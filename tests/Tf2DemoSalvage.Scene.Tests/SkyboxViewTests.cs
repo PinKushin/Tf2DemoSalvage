@@ -119,7 +119,7 @@ public sealed class SkyboxViewTests
     }
 
     [Test]
-    public void DrawsByDefault_IsOneAndNotCheatGated()
+    public void DrawsByDefault_AsShipped_IsOneAndNotCheatGated()
     {
         // `static ConVar r_3dsky( "r_3dsky","1", 0, ... )` — the 0 is the FLAGS argument, where
         // r_skybox on the next line carries FCVAR_CHEAT. Turning the 3D sky off is something a
@@ -128,7 +128,7 @@ public sealed class SkyboxViewTests
     }
 
     [Test]
-    public void FarPlane_IsTheDiagonalOfTheCoordinateSpace()
+    public void FarPlane_AsShipped_IsTheDiagonalOfTheCoordinateSpace()
     {
         // MAX_TRACE_LENGTH = 1.732050807569 * COORD_EXTENT, COORD_EXTENT = 2 * 16384
         // (worldsize.h:19-32). Asserted because a round number in its place would be a departure

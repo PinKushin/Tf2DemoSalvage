@@ -14,6 +14,6 @@ public sealed class CorpusPlayerFlagsTests
 {
     [TestCase("tf2-2009-build3862-spec-pov-cp_granary", 1 << 5, TestName = "FrozenFlag_The2009Specimen_IsBitFive")]
     [TestCase("tf2-2013-build1729296-spec-pov-cp_granary", 1 << 6, TestName = "FrozenFlag_The2013Specimen_IsBitSix")]
-    public void FrozenFlag_ByEra(string demo, int expected) =>
+    public void FrozenFlag_ByEra_IsThatErasBit(string demo, int expected) =>
         TimelineCache.For(Corpus.Demo(demo)).FrozenFlag.ShouldBe(expected);
 }

@@ -246,7 +246,7 @@ public sealed class FxBlendConformanceTests
     }
 
     [Test]
-    public void Compute_ClampsTheResultToAByte()
+    public void Compute_APulseAtItsPeakFrom250_ClampsTheResultToAByte()
     {
         // `blend = clamp( blend, 0, 255 )`. A wide pulse on an already-opaque entity overshoots.
         float peak = MathF.PI / 4f;

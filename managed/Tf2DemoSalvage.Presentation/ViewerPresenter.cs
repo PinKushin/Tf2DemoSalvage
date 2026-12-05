@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
@@ -73,6 +74,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>Decides what should be audible at a tick.</summary>
     private readonly SoundPresenter _sound;
+
+    /// <summary>The sound presenter, for a test of what a frame leaves it (B918).</summary>
+    internal SoundPresenter Sound => _sound;
 
     /// <summary>The `snd_musicvolume` each sound system reads every pass, one-shots and loops then soundscapes (B545).</summary>
     internal (float Sounds, float Soundscapes) MusicVolumes => (_sound.MusicVolume(), _soundscape.MusicVolume());
@@ -242,6 +246,7 @@ public sealed partial class ViewerPresenter : IDisposable
             RagdollOf = CorpseOf,
             EntityOf = ObjectOf,
             ServerTickAt = tick => _timeline?.ServerTickAt(tick),
+            ClientTickAt = tick => _timeline?.ClientTickAt(tick) ?? tick,
 
             // The moment samples its players with the window's `Playing`; the cameras follow those same bodies (B747).
             Interpolating = () => _viewerWindow?.Frame().Playing ?? true,
@@ -314,15 +319,22 @@ public sealed partial class ViewerPresenter : IDisposable
         Frames = new FrameReporter(ledger, _models, new StopwatchTime(), _renderLog);
 
         // Everything a frame makes around its models, composed in one presenter (D92, D214).
-        _effects = new FramePresenter(_models, _moment, _moments, _sound, _renderLog, _mapLog, _audioLog);
+        _effects = new FramePresenter(_models, _moment, _moments, _sound, _renderLog, _mapLog, _audioLog)
+        {
+            // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
+            CameraAt = _camera.ViewCameraAt,
+            FollowedAt = _camera.Followed,
+
+            // A seek's HUD speaker list, replayed from who the playthrough heard (B876 review 10): this demo's plan only.
+            SpeakingAt = tick => ReferenceEquals(_voiceTimeline, _timeline) ? _voice.SpeakingAt(tick) : NoSpeakers,
+        };
 
         // **The one fact that travels from the models back to the demo** (B269). Only a model says
         // which pose parameters wrap, and only the interpolator needs to know — `OnNewModel` in the
         // engine, where `m_iv_flPoseParameter.SetLooping` is called. Read through the property
         // rather than captured, because the source arrives with a demo and this runs before one is
         // open.
-        _models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            _moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+        _moments.Hear(_models);
 
         // **Registered here, after every system exists, and this is the only place the list is
         // written.** A system added later is added to this call rather than to whichever method
@@ -563,28 +575,8 @@ public sealed partial class ViewerPresenter : IDisposable
             : null;
 
     /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
-    private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick)
-    {
-        if (_timeline is not { } timeline)
-        {
-            return null;
-        }
-
-        foreach (SceneBuilding building in timeline.BuildingsAt(tick))
-        {
-            // Where the building is drawn, `GetAbsOrigin()` (B860 review 13, Fable).
-            if (building.EntityIndex == entity && timeline.TrackFor(entity, tick) is { } track &&
-                timeline.DrawnPose(entity, track, tick) is { } pose)
-            {
-                return (
-                    new Vector3(pose.X, pose.Y, pose.Z),
-                    building.MiniBuilding ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,
-                    pose.Scale);
-            }
-        }
-
-        return null;
-    }
+    private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
+        _timeline is { } timeline ? ObserverRagdolls.BuildingOf(timeline, entity, tick) : null;
 
     /// <summary>Lets go of the background corpse pass. The window cancels its shutdown token first, which the pass is linked to.</summary>
     public void ReleaseCorpseRecord()
@@ -601,6 +593,21 @@ public sealed partial class ViewerPresenter : IDisposable
     public void Dispose()
     {
         ReleaseCorpseRecord();
+
+        // **Waited for here, unlike a demo switch** (B910): a closed presenter must not keep reading the demo's file or
+        // building a timeline on the pass's thread. The pass stops at its next tick or decode step once cancelled.
+        if (_checkpointPass is { } pass)
+        {
+            pass.Cancel();
+
+            if (!pass.Join(PassStopWait))
+            {
+                _log.LogWarning("{Message}", $"the checkpoint pass had not stopped {PassStopWait.TotalSeconds} s after closing");
+            }
+        }
+
+        _checkpointPass?.Dispose();
+        _checkpointPass = null;
         ReleaseVoice();
 
         _audio?.Dispose();
@@ -689,7 +696,180 @@ public sealed partial class ViewerPresenter : IDisposable
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
         StartCorpseRecord();
+
+        // The checkpoint pass too (D271): its pipeline is bound to the map and the install the window's now has.
+        StartCheckpointPass();
     }
+
+    /// <summary>Stops the background checkpoint pass for the demo and map being closed (D271); never waits for it.</summary>
+    private void StopCheckpointPass()
+    {
+        _checkpointPass?.Dispose();
+        _checkpointPass = null;
+        _effects.Follow(null);
+    }
+
+    /// <summary>
+    /// Starts the background checkpoint pass over the open demo and its map (D271): a pipeline of its own, bound by the same
+    /// methods as the window's (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), over
+    /// a timeline decoded again from the same file with the same inputs, on the pass's thread.
+    /// </summary>
+    /// <remarks>
+    /// Its seeks then follow it (`FramePresenter.Follow`). **No pass without a map**: with no geometry nothing animates, and a
+    /// map read later would make every checkpoint it kept a scene with no models. A demo opened with no file to read again (a
+    /// test's synthetic one) has none either: seeks pose from what they keep, as before.
+    /// </remarks>
+    private void StartCheckpointPass()
+    {
+        StopCheckpointPass();
+
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_timeline is not { } serves || _loaded is not { } map || _passInputs is not { } inputs || !File.Exists(inputs.Path))
+        {
+            return;
+        }
+
+        GameContent? game = _game;
+        DemoSystems demos = _demoSystems;
+
+        // The `demo_*` ConVars as they stand, read here on the window's thread (B876 review 7, Sonnet, Fable M2): the pass
+        // thread must not read the console's store while the window writes it, and its checkpoints are kept under these
+        // values, so a change restarts it (`RestartCheckpointPassIfTheViewChanged`).
+        DemoViewConVars viewConVars = demos.ViewConVars();
+        _passViewConVars = viewConVars;
+
+        // The window's schedule and catalog, read here on its thread: the pass deals from its own cursor into them (B876).
+        (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
+            _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
+
+        // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
+        // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
+        // 9, Fable M1). Its field of view and shape are the window's as they stand: a change restarts the pass (L2).
+        CameraWindow shape = _window();
+        ViewerSettings settings = _settingsOwner.Current;
+
+        _passCamera = CameraKeyNow();
+
+        // Its death cam reads the window's corpse record through a reader of its own (B876 fix 8c item 3), waiting for a tick
+        // the record has not reached (fix 8d item 4).
+        CorpseRecord? record = _models.Corpses.Record;
+        Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
+
+        Func<int, int, ObserverRagdoll?>? Corpses(CancellationToken waitWith) =>
+            record is not null && serves.Corpses is { } corpses ? new RecordedObserverRagdolls(record, corpses, geometry, waitWith).Of : null;
+
+        Posing? Open(CancellationToken token)
+        {
+            // Decoded whole, once (B876, the lead's call): a pass one window at a time held 0.2-0.8 GB less live heap but
+            // took 63-77% longer, keeping D271's approximate frames up longer; this timeline's heap is released when it ends.
+            // Cancelled inside the decode too (B876 review 7, Sonnet, Fable M3): a demo switch while it decodes (28-103 s) must
+            // not keep a second timeline alive, nor stack one decode per switch. The decode reports progress throughout.
+            DemoTimeline timeline = DemoTimeline.Build(
+                File.ReadAllBytes(inputs.Path), _ => token.ThrowIfCancellationRequested(), inputs.Interp, inputs.Classes, inputs.Models);
+
+            token.ThrowIfCancellationRequested();
+
+            EntityModelSet models = new();
+            MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
+            MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+            PlayerAppearances appearances = new(NullLogger.Instance);
+
+            moments.Hear(models);
+            LevelSystems.Bind(moment, models, map, LevelLighting.Unlit(NullLogger.Instance));
+
+            if (game is not null)
+            {
+                LevelSystems.BindGame(moment, appearances, game);
+            }
+
+            moments.Appearances = appearances;
+            demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
+
+            // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I). No corpses: their impacts
+            // only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4). Two decks (B876 fix 8c item 2): the
+            // camera-free one, and the demo camera's with its view's sounds on top.
+            SoundPresenter? Dealing() =>
+                deck is { } dealing
+                    ? SoundPresenter.DealsOnly(
+                        dealing.Scripts,
+                        dealing.Sounds,
+                        ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
+                        timeline)
+                    : null;
+
+            // The landings the demo's camera hears, through decals of the pass's own over its own models (D272).
+            BulletStrikes strikes = new(models, NullLogger.Instance);
+            DecalEffects decals = new(models, strikes, NullLogger.Instance);
+
+            // And the tracers' whizzes it hears, through bursts of the pass's own offering nothing (B876 fix 11).
+            BurstEffects bursts = new(new ParticleEffects(), models, strikes, NullLogger.Instance);
+
+            return new Posing(timeline, models, moment, moments)
+            {
+                // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
+                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses(token)).At,
+                Leaves = map.Level.ViewLeaves(),
+                Deals = Dealing(),
+                ViewDeals = Dealing(),
+                Landings = tick => decals.LandingSounds(new DecalFrame(
+                    timeline, map, game, tick, moments.PlayersShownAt(tick), new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true), 0, 0, deck?.Scripts, Silent: false)),
+                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(FramePresenter.LightBurstFrame(timeline, map, game, tick, camera, moments.Source, deck?.Scripts), gate),
+            };
+        }
+
+        _checkpointPass = new CheckpointPass(serves, Open, _renderLog, _shutdown);
+        _effects.Follow(_checkpointPass);
+    }
+
+    /// <summary>The background checkpoint pass over the open demo, or null (D271).</summary>
+    private CheckpointPass? _checkpointPass;
+
+    /// <summary>How long <see cref="Dispose"/> waits for a cancelled pass to end before it says so and lets go (B910).</summary>
+    private static readonly TimeSpan PassStopWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>The `demo_*` ConVars the running pass keeps its checkpoints under, or null with no pass.</summary>
+    private DemoViewConVars? _passViewConVars;
+
+    /// <summary>
+    /// What the pass's camera culls by that the window can change — its shape, its exclusive full screen (`FovRestricted`) and
+    /// `demo_fov_override`, the one setting a camera reads — or null with no pass: **its field of view and aspect cull** (B876
+    /// review 9, Fable L2, GLM 4), so a change restarts the pass, as a `demo_*` change does, rather than leave
+    /// `WatchesWithTheDemosCamera` false for the rest of the demo.
+    /// </summary>
+    private (int Width, int Height, bool Exclusive, float Fov)? _passCamera;
+
+    private (int Width, int Height, bool Exclusive, float Fov) CameraKeyNow()
+    {
+        CameraWindow shape = _window();
+
+        return (shape.Width, shape.Height, shape.FullScreenExclusive, _settingsOwner.Current.DemoFovOverride);
+    }
+
+    /// <summary>
+    /// Restarts the checkpoint pass when the window's `demo_*` ConVars no longer match the ones it keeps under (B876 review 7):
+    /// its checkpoints would otherwise mix two settings. Called once a frame on the window's thread.
+    /// </summary>
+    /// <returns>Whether it restarted.</returns>
+    internal bool RestartCheckpointPassIfTheViewChanged()
+    {
+        if (_checkpointPass is null || _passViewConVars is not { } kept ||
+            (_demoSystems.ViewConVars() == kept && _passCamera == CameraKeyNow()))
+        {
+            return false;
+        }
+
+        StartCheckpointPass();
+
+        // A seek under way restored a checkpoint kept under the old setting: begun again over the new pass's store (review 8, 5a).
+        _effects.RestartSeek();
+        return true;
+    }
+
+    /// <summary>The pass, for a test or a probe that waits on it; null with none.</summary>
+    public CheckpointPass? CheckpointPass => _checkpointPass;
+
+    /// <summary>What the open demo was decoded from and with, which the checkpoint pass decodes again (D271).</summary>
+    private (string Path, Core.Net.ClientInterp? Interp, Core.Scene.IClassAnimationScripts? Classes, Core.Scene.IModelFacts? Models)? _passInputs;
 
     /// <summary><see cref="LoadMap"/>, with every reason the read gave about its map.</summary>
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
@@ -917,6 +1097,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // without a world falls through the map for its whole life, and `Clear` on a map change
             // is what stops one outliving its geometry.
             StopCorpseRecord();
+            StopCheckpointPass();
             _models.Corpses.Clear();
 
             // **The corpses' environment is the ported driver's, with the map's collide in it** (D172, D179): the world, the
@@ -965,8 +1146,15 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             GameContent game = _levels.Install(_maps.GameFolder);
 
+            // **The level's pakfile first, as the asynchronous load reads it** (B873 review 2): the installed map only — this
+            // load fetches nothing — and the install alone when there is none (D224).
             return Apply(DecodedDemo.Read(
-                path, _demoLog, interp: _settings.Interp, classes: game.ClassAnimation, keepBytes: CheckWindows, models: game.ModelFacts));
+                path,
+                _demoLog,
+                interp: _settings.Interp,
+                classes: game.ClassAnimation,
+                keepBytes: CheckWindows,
+                models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
         {
@@ -1036,23 +1224,60 @@ public sealed partial class ViewerPresenter : IDisposable
             // is the same crash the map fetch had.
             // **The map is found or fetched from the HEADER, in parallel with the decode** (B507): the fetch used to start
             // only after a decode of tens of seconds, and its read then raced the render loop off the load's barrier.
+            // **A fetch says so on the overlay** (B873 review 2): the decode waits for it below, so without this the overlay
+            // would read "decoding 0" for the whole download. **Posted the way the decode's own reports are** (review 3,
+            // item 13), never `Invoke`d from the pool thread: a closing form throws out of `Invoke`, and a form with no
+            // handle yet would run the report on this thread against a control. The post is queued before the decode can
+            // post anything — the decode awaits the very task that calls this — so it still lands first; dropped for a
+            // superseded load. A post that cannot be queued any more is a window going away, which ends the load anyway.
+            IProgress<string> fetchReport = new Progress<string>(_ =>
+            {
+                if (_loads.IsCurrent(ticket))
+                {
+                    _view.ReportLoading(LoadingFetch, fraction: null);
+                }
+            });
+
             Task<MapFetch> mapReady = _maps.PrepareAsync(
                 path,
-                mapName => _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it"),
+                mapName =>
+                {
+                    _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it");
+
+                    try
+                    {
+                        fetchReport.Report(mapName);
+                    }
+                    catch (Exception closing) when (closing is InvalidOperationException or ObjectDisposedException)
+                    {
+                        _mapLog.LogInformation(closing, "{Message}", "the window is closing; the fetch goes unreported");
+                    }
+                },
                 _shutdown);
 
             // **The install is opened first, because the decode reads its class scripts** (B437): `DontDoAirwalk` and
             // `DontDoNewJump` are anim-state inputs the demo does not carry. **Prepared here, published on the UI thread
             // below** (B603): the worker opens it and loads its catalogs, and `Install` hands the five things the frame
             // reads to their systems between frames, so no frame sees some set and others not.
+            //
+            // **The decode waits for the map** (B873 part 2): the engine has the level's pakfile mounted before the first
+            // entity packet, so the model facts read it first. An installed map's task finished long ago; one being fetched
+            // is waited for as the engine waits for it, and a map that cannot be had is the install alone (D224).
             DecodedDemo decoded = await Task
                 .Run(
-                    () =>
+                    async () =>
                     {
                         GameContent game = _levels.Prepare(_maps.GameFolder);
+                        MapFetch map = await mapReady.ConfigureAwait(false);
 
                         return DecodedDemo.Read(
-                            path, demoLog, progress.Report, interp, game.ClassAnimation, keepBytes: CheckWindows, models: game.ModelFacts);
+                            path,
+                            demoLog,
+                            progress.Report,
+                            interp,
+                            game.ClassAnimation,
+                            keepBytes: CheckWindows,
+                            models: game.ModelFactsAt(map.Path, demoLog));
                     },
                     _shutdown)
                 .ConfigureAwait(false);
@@ -1310,6 +1535,9 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         StopCorpseRecord();
 
+        // The live corpses and the record step on the demo's one client clock (`CorpsePhysics.Clock`, B880 review 14).
+        _models.Corpses.Clock = _timeline?.Clock ?? Tf2DemoSalvage.Core.Scene.ClientClock.None;
+
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_moments.Source is not TimelineMoments source || source.RecordedCorpses() is not { Count: > 0 } corpses)
         {
@@ -1331,22 +1559,42 @@ public sealed partial class ViewerPresenter : IDisposable
         Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces = _models.Corpses.Surfaces;
         float interval = source.IntervalPerTick;
         CancellationToken token = _corpseRecording.Token;
+        Tf2DemoSalvage.Core.Scene.ClientClock clock = _models.Corpses.Clock;
         ILogger log = _renderLog;
 
-        CorpseRecording = Task.Run(
-            () =>
+        Stopwatch taken = Stopwatch.StartNew();
+
+        // **Whatever ended it is said** (B876 review 9, Fable L5): a cancelled or failed record was silent, and the death cams
+        // that read it (the checkpoint pass's) then aim at no corpse past where it stopped.
+        CorpseRecording = record.Start(geometry, createWorld, surfaces, interval, token, clock).ContinueWith(
+            ended =>
             {
-                Stopwatch taken = Stopwatch.StartNew();
-                record.Run(geometry, createWorld, surfaces, interval, token);
                 // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-                log.LogInformation(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"corpse record: {corpses.Count} bodies to tick {record.Reached} in {taken.Elapsed.TotalSeconds:F1} s"));
+                string line = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{CorpseRecordLine}: {corpses.Count} bodies to tick {record.Reached} in {taken.Elapsed.TotalSeconds:F1} s");
+
+                if (ended.Exception?.InnerException is OperationCanceledException && token.IsCancellationRequested)
+                {
+                    log.LogInformation("{Message}", $"{line} (cancelled)");
+                }
+                else if (ended.IsFaulted)
+                {
+                    log.LogError(ended.Exception, "{Message}", $"{line}; failed, death cams aim at no corpse past it");
+                    ended.GetAwaiter().GetResult();
+                }
+                else
+                {
+                    log.LogInformation("{Message}", line);
+                }
             },
-            token);
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
     }
+
+    /// <summary>The start of the line the corpse record writes when it ends, finished, cancelled or failed.</summary>
+    public const string CorpseRecordLine = "corpse record";
 
     /// <summary>Cancels the pass on a demo or map change, and on shutdown through <see cref="_shutdown"/>.</summary>
     private CancellationTokenSource? _corpseRecording;
@@ -1359,6 +1607,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The overlay's words for the map read.</summary>
     private const string LoadingMap = "Loading the map";
+
+    /// <summary>The overlay's words while the decode waits for a map being downloaded (B873 review 2).</summary>
+    public const string LoadingFetch = "Fetching the map";
 
     /// <summary>The overlay's words for the model and sound precache.</summary>
     private const string LoadingAssets = "Loading models and sounds";
@@ -1395,6 +1646,12 @@ public sealed partial class ViewerPresenter : IDisposable
     // load went off-thread, precisely so it could not reach the form — so the only thing keeping it
     // here, and untested, was the file it sat in. That is the drift D89 names.
 
+    /// <summary>
+    /// The model facts the shown demo was decoded with — carried from the decode, an instrument (B873 review 3, item 12):
+    /// a test reads which facts a load handed the build, the level's pakfile or the install alone.
+    /// </summary>
+    internal Core.Scene.IModelFacts? DecodedWith { get; private set; }
+
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
     /// <param name="read">Whether the map was already read off-thread, or null to read it here.</param>
@@ -1407,7 +1664,10 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoLoadResult Apply(DecodedDemo decoded, (bool Drawn, IReadOnlyList<string> Said)? read = null)
     {
         _effects.DropSkip();
+        StopCheckpointPass();
         _demo = decoded.Demo;
+        DecodedWith = decoded.Models;
+        _passInputs = (decoded.Demo.Path, _settings.Interp, decoded.Classes, decoded.Models);
 
         // The previous demo's effect sounds go with it, until this load schedules its own (B814 review 2, Fable, Gemini).
         _emitted = [];
@@ -1528,6 +1788,8 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoLoadResult CouldNotOpen(string path, Exception failure)
     {
         _effects.DropSkip();
+        StopCheckpointPass();
+        _passInputs = null;
         _demo = null;
         _timeline = null;
         _emitted = [];

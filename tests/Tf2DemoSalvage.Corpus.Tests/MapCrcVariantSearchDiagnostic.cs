@@ -37,7 +37,7 @@ public sealed class MapCrcVariantSearchDiagnostic
         @"F:\tf2-builds\tf2-2007\Team Fortress 2\tf\maps\cp_granary.bsp";
 
     [Test]
-    public void SearchForTheSelectionThatMatches()
+    public void Search_The2007MapsLumpSelections_ReportsTheOneThatMatches()
     {
         if (!File.Exists(Map))
         {

@@ -232,8 +232,6 @@ public sealed partial class SoundPresenter(
             // life of the process, across demos and maps alike (B504).
             _schedule = value;
             _playedTo = null;
-            _skipReads.Clear();
-            _walk = null;
         }
     }
 
@@ -242,85 +240,15 @@ public sealed partial class SoundPresenter(
     /// <summary>The last tick a pass reached, or null before the first pass of a schedule.</summary>
     private int? _playedTo;
 
-    /// <summary>A skip's frames read since the last pass, each with whether a reload came before it (B550).</summary>
-    private readonly List<(int Through, bool Reload)> _skipReads = [];
-
-    /// <summary>What the frames of the skip under way have dispatched: through which tick (null: none yet, from the start), and whether one reloaded.</summary>
-    private (int? DispatchedTo, bool Reloaded)? _walk;
-
-    /// <summary>Whether the last <see cref="Update"/> landed a reload: every channel was stopped, here or by the skip's frames (B550).</summary>
+    /// <summary>Whether the last <see cref="Update"/> landed a reload: every channel was stopped (B550).</summary>
     public bool Reloaded { get; private set; }
 
-    /// <summary>A frame of a skip has read its batch, through a tick; its sounds start at the next pass (B550).</summary>
-    /// <param name="through">The batch's last tick.</param>
-    /// <param name="reload">Whether the walk reloaded the demo before this batch.</param>
-    public void SkipFrameRead(int through, bool reload) => _skipReads.Add((through, reload));
-
     /// <summary>
-    /// A frame drawn during a skip: the batches it read dispatch their static sounds and stops, after a reload's stop of everything, and then
-    /// the playing sounds follow the listener (B550).
+    /// How many reloads have stopped every channel: a sound kept by another presenter across frames that may not see the
+    /// one <see cref="Reloaded"/> names — a crit-boosted player's CritPower loop (B903) — compares this, the decision itself,
+    /// rather than working out a second time whether a seek went back.
     /// </summary>
-    /// <param name="output">Where sound goes.</param>
-    /// <param name="listener">Where the ears are.</param>
-    /// <param name="right">The listener's right vector, for the pan.</param>
-    /// <remarks>
-    /// **In the frame that read them, so the mixer runs between batches**: `CL_DispatchSound` (engine.dll FUN_18008caf0) runs as each packet
-    /// is read, and a skip's batches are a frame each (<see cref="DemoSkip"/>). A one-shot that ends between two frames frees its static
-    /// channel for the next; dispatched all at the landing, f12's 7,782 static one-shots would fill the 64 channels with the oldest and
-    /// leave no channel for the map's hums (`static-sounds` probe).
-    /// </remarks>
-    public void PlaySkipFrames(IAudioSink output, (float X, float Y, float Z) listener, (float X, float Y, float Z) right)
-    {
-        ArgumentNullException.ThrowIfNull(output);
-
-        StopLevelPatches(output, listener, right);
-        DispatchSkipReads(output, listener, right);
-        FollowListener(output, listener, right);
-    }
-
-    /// <summary>A skip was abandoned (a rewind, a new demo): what its frames read and did is no landing's.</summary>
-    public void DropSkip()
-    {
-        _skipReads.Clear();
-        _walk = null;
-    }
-
-    /// <summary>Starts what the batches read since the last pass dispatch, each after its reload's stop of everything.</summary>
-    /// <remarks>
-    /// *Interpolated:* a frame that reads several batches (`DemoSkip.BatchesThisFrame`) dispatches them back to back here, as the engine's
-    /// read loop does within one frame; the mixer runs only between frames, so this matches it at one batch a frame and is no worse above.
-    /// </remarks>
-    private void DispatchSkipReads(IAudioSink output, (float X, float Y, float Z) listener, (float X, float Y, float Z) right)
-    {
-        if (Schedule is { } schedule)
-        {
-            foreach ((int through, bool reload) in _skipReads)
-            {
-                if (reload)
-                {
-                    StopForReload(output);
-                    _walk = (null, true);
-                }
-
-                (int? dispatchedTo, bool reloaded) = _walk ?? (_playedTo, false);
-
-                // The batch's own tick, so its channels start, and the frame follows, where its entities are then (B724).
-                _originTick = through;
-
-                foreach (SceneSound sound in SkipDispatched(schedule, dispatchedTo, through))
-                {
-                    if (InRange(sound, listener))
-                    {
-                        Start(output, sound, listener, right);
-                    }
-                }
-
-                _walk = (through, reloaded);
-            }
-        }
-
-        _skipReads.Clear();
-    }
+    public int Reloads { get; private set; }
 
     /// <summary>`S_StopAllSounds( true )`, as `StartPlayback` begins (B550): every channel and those followed, the soundscape, the late.</summary>
     private void StopForReload(IAudioSink output)
@@ -370,9 +298,8 @@ public sealed partial class SoundPresenter(
     /// <c>CHAN_AUTO</c> too (the by-name stop has no auto-channel guard); the loop tracking is told; and a patch still
     /// waiting for its wave is dropped from the late starts (finding 90), so it never starts when its data arrives. First
     /// in the pass, before anything it starts: the stop belongs to the level change, which came before them. So its tick, which
-    /// only a "stopped while loading" log line reads, is whatever tick the last pass left set — after a skip frame, its last batch's; after a landing, the landing's — on
-    /// every path: <see cref="Update"/> and <see cref="PlaySkipFrames"/> set theirs only after the stops, and
-    /// <see cref="FollowListener"/> sets none.
+    /// only a "stopped while loading" log line reads, is whatever tick the last pass left set — after a landing, the landing's — on
+    /// every path: <see cref="Update"/> sets its own only after the stops, and <see cref="FollowListener"/> sets none.
     /// </remarks>
     private void StopLevelPatches(IAudioSink output, (float X, float Y, float Z) listener, (float X, float Y, float Z) right)
     {
@@ -401,6 +328,22 @@ public sealed partial class SoundPresenter(
         }
     }
 
+    /// <summary>
+    /// A played frame that starts nothing — no audio device, or no ears (B918): its moves are seen, and what the client emitted
+    /// is forgotten, so it neither piles up for the session nor starts on a later frame.
+    /// </summary>
+    /// <param name="move">The frame's skip decision, or null.</param>
+    /// <remarks>
+    /// **Not dealt** (B918 review, Sonnet): such a frame does not advance the schedule either, so dealing the emits alone would
+    /// put them ahead of the scheduled sounds the next pass deals for the same ticks, past a pending checkpoint deck, and into a
+    /// deal log nothing trims. The deck's divergence on these frames, scheduled and emitted alike, is the one before this fix.
+    /// </remarks>
+    public void SitOut(FrameSkip? move)
+    {
+        Pass(move);
+        ClearEmitted();
+    }
+
     /// <summary>The soundscripts the game loaded, or null until an install is opened.</summary>
     /// <remarks>
     /// **The emitter's own table** — `soundemitterbase` in the engine. `svc_Sounds` arrive already resolved to a
@@ -425,8 +368,10 @@ public sealed partial class SoundPresenter(
         }
     }
 
-    /// <summary>Sounds the client emitted since the last pass, started by the next.</summary>
-    private readonly List<SceneSound> _emitted = [];
+    /// <summary>
+    /// Sounds the client emitted since the last pass, started by the next, each with whether it is the view's (<see cref="Emit"/>).
+    /// </summary>
+    private readonly List<(SceneSound Sound, bool View)> _emitted = [];
 
     /// <summary>Every script's wave flags, as the sounds played so far left them (B503), and what each draw was dealt (B782).</summary>
     private readonly ScriptWaveDeck _deck = new();
@@ -436,8 +381,21 @@ public sealed partial class SoundPresenter(
 
     /// <summary>Plays a sound the client decides as playback reaches it, such as its own bullet's impact (B415).</summary>
     /// <param name="sound">The sound, started at the next <see cref="Update"/> if its camera gate allows.</param>
+    /// <param name="view">
+    /// Whether the view decided it — the HUD's, a client bullet's landing, a first-person viewmodel's, a tracer's whiz — so an
+    /// in-place adoption under another camera deals it again onto the checkpoint's deck (B876 fix 11, L4).
+    /// </param>
     /// <remarks>A seek before that pass drops it, as it silences everything in flight.</remarks>
-    public void Emit(SceneSound sound) => _emitted.Add(sound);
+    public void Emit(SceneSound sound, bool view = false)
+    {
+        _emitted.Add((sound, view));
+    }
+
+    /// <summary>How many emits wait for the next pass (B918).</summary>
+    internal int EmittedHeld => _emitted.Count;
+
+    /// <summary>Forgets what was emitted, dealt or dropped.</summary>
+    private void ClearEmitted() => _emitted.Clear();
 
     /// <summary>The frames of a skip go on with what is playing: every channel follows the ears and its entity, and nothing starts (B708, B724).</summary>
     /// <param name="output">Where sound goes.</param>
@@ -456,15 +414,8 @@ public sealed partial class SoundPresenter(
         Attenuate(output, listener, right);
     }
 
-    /// <summary>Hands over what the client made during a skip, for the next <see cref="Update"/> at its tick to deal (B504).</summary>
-    /// <param name="skip">The skip's frames.</param>
-    public void Skipped(SoundSkip skip) => _skip = skip;
-
     /// <summary>The waves the last skip dealt, in order, hashed — logged so two builds' skips can be compared exactly.</summary>
     private ulong _skipDealt;
-
-    /// <summary>The frames of the skip the next update lands on, or null.</summary>
-    private SoundSkip? _skip;
 
     /// <summary>Whether a sound's own camera gate lets it start — <see cref="SceneSound.AudibleWithin"/>, strictly within.</summary>
     /// <param name="sound">The sound.</param>
@@ -531,7 +482,13 @@ public sealed partial class SoundPresenter(
 
         if (Schedule is not { } schedule)
         {
+            // No demo with a timeline open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing
+            // emitted now plays into the demo opened later. Each is still dealt, as `EmitSoundByHandle` deals before audibility
+            // is decided and the deck outlives demos (B504).
             Pass(move);
+            Reloaded = false;
+            DealSilently([], _emitted, tick);
+            ClearEmitted();
 
             return default;
         }
@@ -551,47 +508,37 @@ public sealed partial class SoundPresenter(
 
         IReadOnlyList<SceneSound> starting = schedule.Advance(tick, skipped);
 
-        // **The engine cannot seek; it skips, and only a skip back reloads** (B550). `CDemoPlayer::SkipToTick` (engine.dll
-        // FUN_180074e10) reloads the demo through `StartPlayback` (FUN_180074ed0) when the target is behind, and only sets
-        // the skip tick when it is ahead. Opening a demo is a `StartPlayback` too. A reload read before a later one (B708)
-        // reads from the start as well. A skip whose frames already ran (`PlaySkipFrames`) has dispatched, and stopped, up to
-        // where they read: the landing goes on from there.
-        // Batches read in the frame that lands, or with no ears to hear them, start here, before the landing goes on from them.
-        if (schedule.Repositioned)
-        {
-            DispatchSkipReads(output, listener, right);
+        // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
+        // batch deals on top of the playthrough's deck.
+        bool landsARebuild = DealRebuiltLanding(schedule, tick);
 
-            // Each batch started, and the frame followed, at its own tick; the landing goes on at its own (B793).
-            _originTick = tick;
+        if (landsARebuild && !schedule.Repositioned)
+        {
+            starting = [];
         }
 
-        _skipReads.Clear();
+        // **The engine cannot seek; it skips, and only a skip back reloads** (B550). `CDemoPlayer::SkipToTick` (engine.dll
+        // FUN_180074e10) reloads the demo through `StartPlayback` (FUN_180074ed0) when the target is behind, and only sets
+        // the skip tick when it is ahead. Opening a demo is a `StartPlayback` too.
+        int? from = _playedTo;
+        bool reloads = schedule.Repositioned && (from is not { } was || tick < was);
 
-        (int? DispatchedTo, bool Reloaded)? walked = schedule.Repositioned ? _walk : null;
-        int? from = walked is { } walk ? walk.DispatchedTo : _playedTo;
-
-        // A skip handed over is this landing's only when it reached here from where playback was, as `DealSkip` takes it.
-        bool reloads = schedule.Repositioned &&
-            (from is not { } was
-                ? walked is null
-                : tick < was || (walked is null && _skip is { Reloaded.Count: > 0 } skip && skip.To <= tick && skip.To > was));
-
-        if (schedule.Repositioned)
+        // A seek's deck is its pre-roll's (`DealRebuiltLanding`); a reposition with none — the opening's, or a caller with no
+        // presenter — deals what a skip deals.
+        if (schedule.Repositioned && !landsARebuild)
         {
             Skip(schedule, _playedTo, tick);
         }
 
         _playedTo = tick;
-
-        // Frames that stopped everything stopped it whatever this pass is; a voice must not go on following what they ended.
-        Reloaded = reloads || _walk is { Reloaded: true };
-        _walk = null;
+        Reloaded = reloads;
 
         // **A reload silences what is in flight; a skip ahead does not.** `StartPlayback` opens with
         // `SCR_BeginLoadingPlaque` (FUN_1800e9ba0), which calls `S_StopAllSounds( true )` (FUN_18002ffb0, "Stopped sound
         // %s"); nothing on the way ahead stops anything, so what was playing keeps playing.
         if (reloads)
         {
+            Reloads++;
             StopForReload(output);
         }
 
@@ -663,10 +610,26 @@ public sealed partial class SoundPresenter(
         // **Scheduled and emitted sounds are dealt in ONE order, the frame's**, because a script's waves are one deck whoever
         // emits them (B503) — and before the camera gate, since `GetParametersForSoundEx` deals in `EmitSoundByHandle`
         // before the engine decides anything about audibility. The scheduled go first on a tie.
-        List<SceneSound> emitted = schedule.Jumped ? [] : _emitted;
+        List<(SceneSound Sound, bool View)> emitted = schedule.Jumped ? [] : _emitted;
 
-        foreach ((SceneSound next, bool scheduled) in InFrameOrder(starting, emitted))
+        // The view's deals older than an adoption's window are no longer asked for (L4); the log is in deal order, so one left
+        // behind a later tick's is excluded by the window instead. **Never past a pending adoption's window** (B876 review 10,
+        // Gemini and Fable L1): a frame landing past the checkpoint's tick would forget the window's first deals before the
+        // merge below reads them.
+        int forgetThrough = tick - Scene.SceneCheckpoints.PreRollTicks;
+
+        if (_checkpointDeck is { WithTheView: true } pending)
         {
+            forgetThrough = Math.Min(forgetThrough, pending.Through - Scene.SceneCheckpoints.PreRollTicks);
+        }
+
+        ForgetDealtThrough(forgetThrough);
+
+        foreach ((SceneSound next, bool scheduled, bool view) in InFrameOrder(starting, emitted))
+        {
+            // An adopted checkpoint's deck from its tick on (B876 review 8 item 2).
+            TakeCheckpointDeckBefore(next.Tick);
+
             if (scheduled)
             {
                 // A skip dispatches only `svc_Sounds`, which name their wave (`SkipDispatched`): nothing to deal.
@@ -688,6 +651,8 @@ public sealed partial class SoundPresenter(
                 continue;
             }
 
+            NoteDealt(next, view, next.Tick);
+
             if (InRange(live, listener))
             {
                 Start(output, live, listener, right);
@@ -704,7 +669,8 @@ public sealed partial class SoundPresenter(
             }
         }
 
-        _emitted.Clear();
+        ClearEmitted();
+        TakeCheckpointDeckBefore(tick + 1);
 
         return new SoundPhases(
             advanced - began,
@@ -716,8 +682,8 @@ public sealed partial class SoundPresenter(
 
     /// <summary>One frame's sounds in the order the client makes them: phase first, then tick, then place (B505).</summary>
     /// <param name="scheduled">The schedule's sounds this frame crossed, in tick order.</param>
-    /// <param name="emitted">The sounds the client emitted this frame, in tick order.</param>
-    /// <returns>Each sound, and whether it came from the schedule; a scheduled one first on a tie.</returns>
+    /// <param name="emitted">The sounds the client emitted this frame, in tick order, each with whether it is the view's (<see cref="Emit"/>).</param>
+    /// <returns>Each sound, whether it came from the schedule, and whether it is the view's; a scheduled one first on a tie.</returns>
     /// <remarks>
     /// **A frame that crosses several ticks parses every one of them before it renders once.** `_Host_RunFrame` (engine.dll
     /// FUN_1801a4570) calls `_Host_RunFrame_Client` (FUN_1801a5860) → `CL_ReadPackets` once per tick it crossed, and each
@@ -726,18 +692,19 @@ public sealed partial class SoundPresenter(
     /// a later tick's HUD sound precedes an earlier tick's blast, and the phase outranks the tick. With one tick per frame
     /// this is the tick order it replaced.
     /// </remarks>
-    private static IEnumerable<(SceneSound Sound, bool Scheduled)> InFrameOrder(IReadOnlyList<SceneSound> scheduled, List<SceneSound> emitted)
+    private static IEnumerable<(SceneSound Sound, bool Scheduled, bool View)> InFrameOrder(
+        IReadOnlyList<SceneSound> scheduled, List<(SceneSound Sound, bool View)> emitted)
     {
-        List<(SceneSound Sound, bool Scheduled)> frame = new(scheduled.Count + emitted.Count);
+        List<(SceneSound Sound, bool Scheduled, bool View)> frame = new(scheduled.Count + emitted.Count);
 
         foreach (SceneSound sound in scheduled)
         {
-            frame.Add((sound, true));
+            frame.Add((sound, true, false));
         }
 
-        foreach (SceneSound sound in emitted)
+        foreach ((SceneSound sound, bool view) in emitted)
         {
-            frame.Add((sound, false));
+            frame.Add((sound, false, view));
         }
 
         // `OrderBy` is stable, so a tie keeps the schedule first. *Interpolated, and untested:* a true tie is two sounds of
@@ -759,71 +726,38 @@ public sealed partial class SoundPresenter(
     /// (FUN_1800905d0) fires it with no skipping test; `EmitSoundByHandle` → `GetParametersForSoundEx`
     /// (`SoundEmitterSystem.cpp:465`) has none either. Nothing resets the flags: they live in soundemittersystem.dll,
     /// which a demo reload does not touch, so a skip back deals the start's reliable sounds AGAIN on top of whatever
-    /// playing dealt. A read deals nothing a later pick could see, so it is not replayed. **And the client renders while it
-    /// skips** — a frame per batch of packets — so the HUD and animation-event sounds the view made in each frame
-    /// (<see cref="Skipped"/>) deal with that frame's temp entities, in the frame's order (<see cref="InFrameOrder"/>).
+    /// playing dealt. A read deals nothing a later pick could see, so it is not replayed. TF2's client also renders a frame
+    /// per batch of packets while it skips, whose HUD and animation-event sounds deal; a seek in this viewer is the
+    /// playthrough's instead (D270; its pre-roll deals, `DealOnly`), so this is left only the opening's skip from nothing.
     /// </remarks>
     private void Skip(SoundSchedule schedule, int? from, int to)
-    {
-        SoundSkip? skip = _skip;
-
-        _skip = null;
-        _skipDealt = SequenceHash.Empty;
-
-        // What it read before a reload dealt first, as those frames ran first; and each reload then reads from the start (B708).
-        foreach (SoundSkip reloaded in skip?.Reloaded ?? [])
-        {
-            DealSkip(schedule, from, reloaded.To, reloaded, closes: false);
-            from = null;
-        }
-
-        DealSkip(schedule, from, to, skip, closes: true);
-    }
-
-    /// <summary>Deals one read of the demo: its temp entities' sounds and its frames, each frame after the sounds before it.</summary>
-    /// <param name="schedule">The demo's sounds.</param>
-    /// <param name="from">Where the read began, or null from the start.</param>
-    /// <param name="to">The last tick it read.</param>
-    /// <param name="skip">The client's frames during it, or null.</param>
-    /// <param name="closes">Whether this read lands: the landing frame then closes the list.</param>
-    private void DealSkip(SoundSchedule schedule, int? from, int to, SoundSkip? skip, bool closes)
     {
         long began = Stopwatch.GetTimestamp();
         int after = from is { } at && at <= to ? at : int.MinValue;
         int dealt = 0;
 
-        // The client's frames during the skip, handed over by the view as it built the moment — which this update may reach a
-        // tick or two later; one beyond it, or behind where playback was, is not this skip's. Without them, one frame.
-        // The landing frame — the batch that reaches the target — closes the list; its own sounds come through `Emit`.
-        List<SkipFrame> frames = skip is not null && skip.To <= to && skip.To > after ? [.. skip.Frames] : [];
-
-        if (closes && (frames.Count == 0 || frames[^1].Through < to))
-        {
-            frames.Add(new SkipFrame(to, []));
-        }
-
         List<SceneSound> fired = [];
-        int frame = 0;
+
+        _skipDealt = SequenceHash.Empty;
 
         foreach (SceneSound sound in schedule.Through(to))
         {
-            if (sound.Tick <= after || !sound.DealtBySkip || sound.WaveDraw is not { Emitted: true } || !Deals(sound))
+            if (sound.Tick > after && sound.DealtBySkip && sound.WaveDraw is { Emitted: true } && Deals(sound))
             {
-                continue;
+                fired.Add(sound);
             }
-
-            // Every frame this sound's batch comes after renders first.
-            while (frame < frames.Count - 1 && sound.Tick > frames[frame].Through)
-            {
-                dealt += DealFrame(fired, frames[frame++]);
-            }
-
-            fired.Add(sound);
         }
 
-        while (frame < frames.Count)
+        // One frame, the landing's: its temp entities fire in the frame's order (`InFrameOrder`).
+        foreach ((SceneSound sound, _, _) in InFrameOrder(fired, []))
         {
-            dealt += DealFrame(fired, frames[frame++]);
+            if (Dealt(sound) is { } played)
+            {
+                NoteDealt(sound, view: false, to);
+
+                _skipDealt = SequenceHash.Add(_skipDealt, played.Name);
+                dealt++;
+            }
         }
 
         audio.LogInformation(
@@ -831,29 +765,7 @@ public sealed partial class SoundPresenter(
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"wave deck: a skip to tick {to} from {(after == int.MinValue ? "the start" : after.ToString(CultureInfo.InvariantCulture))} " +
-                $"over {frames.Count} frames dealt {dealt} script sounds (sequence {_skipDealt:x16}) in {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0.0} ms"));
-    }
-
-    /// <summary>Deals one skip frame: its temp entities' sounds and the sounds the client made in it, in the frame's order.</summary>
-    /// <param name="fired">The temp entities' sounds the frame fires; emptied.</param>
-    /// <param name="frame">The frame.</param>
-    /// <returns>How many were dealt.</returns>
-    private int DealFrame(List<SceneSound> fired, SkipFrame frame)
-    {
-        int dealt = 0;
-
-        foreach ((SceneSound sound, _) in InFrameOrder(fired, [.. frame.Live]))
-        {
-            if (sound.WaveDraw is { Emitted: true } && Deals(sound) && Dealt(sound) is { } played)
-            {
-                _skipDealt = SequenceHash.Add(_skipDealt, played.Name);
-                dealt++;
-            }
-        }
-
-        fired.Clear();
-
-        return dealt;
+                $"dealt {dealt} script sounds (sequence {_skipDealt:x16}) in {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0.0} ms"));
     }
 
     /// <summary>The sounds a skip's ticks still dispatch, in order: the server's `CHAN_STATIC` sounds and `SND_STOP`s (B550).</summary>
@@ -1054,6 +966,22 @@ public sealed partial class SoundPresenter(
         return sound with { DelaySeconds = delay, ServerTimed = false };
     }
 
+    /// <summary>
+    /// The other half of `snd_showstart`'s start line: TF2 prints `&lt;sound&gt; Stopped.` for a start carrying SND_STOP, so a
+    /// loop's end can be lined up with the game's as its start is (B903). The tick is the stop's stamp.
+    /// </summary>
+    private void LogStop(SceneSound sound, string what)
+    {
+        if (audio.IsEnabled(LogLevel.Debug))
+        {
+            audio.LogDebug(
+                "{Message}",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"sound stop tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : {what}"));
+        }
+    }
+
     /// <summary>Plays, or silences, one sound the schedule produced.</summary>
     private void Start(
         IAudioSink output,
@@ -1109,6 +1037,8 @@ public sealed partial class SoundPresenter(
 
             if (sound.Name.Length == 0)
             {
+                LogStop(sound, "names no sound");
+
                 return;
             }
 
@@ -1147,6 +1077,25 @@ public sealed partial class SoundPresenter(
                     "{Message}",
                     $"stopped while loading '{sound.Name}' (tick {sound.Tick.ToString(CultureInfo.InvariantCulture)})");
             }
+
+            // What it stopped is the value used here. A sink without handles silences by name and cannot say whether it
+            // matched, so that case says so rather than "nothing".
+            string what = "stopped nothing";
+
+            if (hit)
+            {
+                what = "stopped a voice";
+            }
+            else if (waiting >= 0)
+            {
+                what = "stopped a waiting start";
+            }
+            else if (!output.HandsOutVoices)
+            {
+                what = "silenced by name, the sink cannot say what";
+            }
+
+            LogStop(sound, what);
 
             return;
         }

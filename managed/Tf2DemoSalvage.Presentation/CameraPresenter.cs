@@ -286,8 +286,25 @@ public sealed class CameraPresenter
     /// recorded on <c>SpectatorView.Chase</c>: `C_HLTVCamera` keeps one target with a mode beside
     /// it, so two independent choices would let the modes drift apart.
     /// </remarks>
-    private FreeCamera? ChaseCamera(double seconds) =>
-        _spectator.Chase(_window().ShownTick, Aspect, seconds)?.WithFieldOfView(ViewFovNow().Rendered(Aspect, FovRestricted()));
+    private FreeCamera? ChaseCamera(double seconds) => ChaseCameraAt(_window().ShownTick, seconds);
+
+    private FreeCamera? ChaseCameraAt(double tick, double seconds) =>
+        _spectator.Chase(tick, Aspect, seconds)?.WithFieldOfView(ViewFovNow().Rendered(Aspect, FovRestricted()));
+
+    /// <summary>
+    /// The camera the view would be seen through at <paramref name="tick"/>, in the mode on now: a seek's pre-roll culls its
+    /// window's ticks with it (D271, the lead's design), so what each of them sets up bones for and light-averages is what
+    /// playing through that tick would have drawn. **The free camera is the user's camera now**, which no tick moves. Zero
+    /// seconds: a pre-roll's tick is no frame, so the chase camera's wall recovery does not advance.
+    /// </summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>The camera.</returns>
+    public FreeCamera ViewCameraAt(double tick) =>
+        ViewCamera.Active(
+            _effectiveMode,
+            _effectiveMode == CameraMode.FirstPerson ? FirstPersonCameraAt(tick) : null,
+            _effectiveMode == CameraMode.ThirdPerson ? ChaseCameraAt(tick, 0d) : null,
+            FreeLookCamera());
 
     /// <summary>Whether the fov's widening stops at 1.85:1 this frame — `view.cpp:1077-1078`, `ViewFov.RestrictsAspect`.</summary>
     /// <remarks>
@@ -514,8 +531,10 @@ public sealed class CameraPresenter
     /// **The field of view is the view's, as in the free camera**: `CalcInEyeCamView` and `CalcChaseCamView` both end with
     /// `fov = GetFOV()` (c_baseplayer.cpp:1609, :1751). Both cameras were built at the compiled-in 90 and ignored the setting.
     /// </remarks>
-    public FreeCamera? FirstPersonCamera() =>
-        _spectator.Eye(_window().ShownTick, Aspect)?.WithFieldOfView(ViewFovNow().Rendered(Aspect, FovRestricted()));
+    public FreeCamera? FirstPersonCamera() => FirstPersonCameraAt(_window().ShownTick);
+
+    private FreeCamera? FirstPersonCameraAt(double tick) =>
+        _spectator.Eye(tick, Aspect)?.WithFieldOfView(ViewFovNow().Rendered(Aspect, FovRestricted()));
 
     /// <summary>The free camera, placed by the controller if nothing has placed it yet.</summary>
     /// <remarks>

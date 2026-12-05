@@ -64,7 +64,7 @@ public sealed class BlockUploadDescriptionTests
     }
 
     [Test]
-    public void BlockPitch_IsMeasuredInBlocksRatherThanPixels()
+    public void BlockPitch_Dxt1AndDxt5At256Wide_IsMeasuredInBlocksRatherThanPixels()
     {
         // A 256-wide BC1 texture is 64 blocks across at 8 bytes each: 512 bytes a row. The pixel
         // answer — 256 * 4 — is 1024, and handing that to Direct3D reads every other row.

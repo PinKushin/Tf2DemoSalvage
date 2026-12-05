@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 public sealed class DecalsCvarConformanceTests
 {
     [Test]
-    public void DecalsCommand_IsValvesName() => ViewerSettings.DecalsCommand.ShouldBe("r_decals");
+    public void DecalsCommand_AsAConfigNamesIt_IsValvesName() => ViewerSettings.DecalsCommand.ShouldBe("r_decals");
 
     /// <remarks>`r_decals`' shipped default, "2048".</remarks>
     [Test]

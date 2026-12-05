@@ -156,6 +156,47 @@ public sealed class TfHudVoiceStatusConformanceTests
         surface.Runs.Select(run => run.Text).ShouldBe(["unconnected"]);
     }
 
+    /// <summary>
+    /// **A seek's speaker list is the playthrough's** (D270, above Valve; B876 review 10, GLM F1): entity 5 speaks over ticks
+    /// 0–99 and 3 over 50–199, fading in and out over half a second (33.3 ticks). Played through, at each target the list holds
+    /// who is listed, in join order, at the alphas the fades left; replayed from where the list was last empty, a reset frame
+    /// at the target then thinks one tick on, as the playthrough's frame does. Red with the replay starting 20 ticks back
+    /// instead of at the list's last empty tick (every target), and with the reset frame's own think given no frame time (60,
+    /// 120; at 150 both alphas sit at their bounds).
+    /// </summary>
+    /// <param name="target">The reset frame's tick.</param>
+    [TestCase(60)]
+    [TestCase(120)]
+    [TestCase(150)]
+    public void Replay_ASeeksResetFrame_LeavesThePlaythroughsSpeakers(int target)
+    {
+        const float Interval = 0.015f;
+        static HashSet<int> At(int tick) => [.. new[] { tick < 100 ? 5 : 0, tick is >= 50 and < 200 ? 3 : 0 }.Where(speaker => speaker != 0)];
+
+        (TfHudVoiceStatus played, _) = Status();
+        played.SetAnimationValue("fade_in_time", 0.5f);
+        played.SetAnimationValue("fade_out_time", 0.5f);
+
+        for (int tick = 0; tick <= target; tick++)
+        {
+            Think(played, Speaking([.. At(tick)]), tick * Interval);
+        }
+
+        (TfHudVoiceStatus sought, _) = Status();
+        sought.SetAnimationValue("fade_in_time", 0.5f);
+        sought.SetAnimationValue("fade_out_time", 0.5f);
+
+        // Whatever the viewer drew before: another moment entirely.
+        Think(sought, Speaking(7), 30f);
+        sought.LevelShutdown();
+        sought.Replay(At, sought.ReplayFrom(At, 0, target, Interval), target, Interval, target * Interval);
+        Think(sought, Speaking([.. At(target)]), target * Interval);
+
+        played.Speakers.ShouldNotBeEmpty("the control: someone listed");
+        sought.Speakers.Select(speaker => (speaker.PlayerId, speaker.Speaking, System.MathF.Round(speaker.Alpha, 5)))
+            .ShouldBe(played.Speakers.Select(speaker => (speaker.PlayerId, speaker.Speaking, System.MathF.Round(speaker.Alpha, 5))));
+    }
+
     /// <summary>A fade in (:280): from 0 by `frametime / fade_in_time` a think, held at 1.</summary>
     [Test]
     public void OnThink_AFadeInTime_RampsTheRowToOne()

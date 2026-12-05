@@ -199,7 +199,7 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         FakeFrameDevice device = new();
 
-        frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick), null);
+        frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick));
         frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the control: the first move is a skip");
 
         frames.DrawOver(Frame(tick: 100), AlongX, device);
@@ -208,6 +208,59 @@ public sealed class FramePresenterTests
         frames.SeekPending.ShouldBeTrue();
     }
 
+    /// <remarks>
+    /// **The CritPower loops read the sound side's own reload decision** (B903 merge review): a seek's landing on a frame
+    /// that runs no effects hears the reload count the sound presenter kept, here two — the open and a skip back. Without
+    /// the seek no landing is taken and nothing is heard — the control.
+    /// </remarks>
+    [TestCase(true, 2)]
+    [TestCase(false, 0)]
+    public void DrawOver_ASeeksLandingWithNoTrailDefinition_HearsTheSoundSidesReloads(bool seek, int heard)
+    {
+        EntityModelSet models = new();
+        MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        SoundPresenter sound = new(
+            new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
+            new ActiveLoops(),
+            static _ => null,
+            NullLogger.Instance) { Schedule = new SoundSchedule([]) };
+        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+        ScriptWaveDeckConformanceTests.Silent sink = new();
+
+        sound.Update(sink, 100, (0f, 0f, 0f), (0f, -1f, 0f), 1.5d);
+        sound.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), 0.75d);
+        sound.Reloads.ShouldBe(2, "the condition: the open and the skip back each reloaded");
+
+        if (seek)
+        {
+            frames.ShowMomentOver(Frame(tick: 50), 50d, null, static tick => Frame(tick: (int)tick));
+        }
+
+        frames.DrawOver(Frame(tick: 50), AlongX, new FakeFrameDevice());
+
+        frames.CritPowerReloadsHeard.ShouldBe(heard);
+    }
+
+    /// <remarks>
+    /// **The glow gate fades on `gpGlobals->frametime`** (`GetFractionVisible`, `c_pixel_visibility.cpp:362, 390`), which
+    /// `GetFrameTime` answers 0 while paused (B880 review 13d): a paused frame of 0.05 real seconds fades nothing; a playing
+    /// one at half speed fades its 0.025 demo seconds, not the real 0.05.
+    /// </remarks>
+    [TestCase(0d, 0f)]
+    [TestCase(0.025d, 0.025f)]
+    public void GlowFadeSeconds_AFrameOfRealSecondsAndDemoSeconds_IsTheDemoSeconds(double demoSeconds, float expected) =>
+        FramePresenter.GlowFadeSeconds(Frame() with { FrameSeconds = 0.05f, DemoFrameSeconds = demoSeconds }, capture: null).ShouldBe(expected);
+
+    /// <remarks>
+    /// **A pending capture is a paused frame and gets a tick of time anyway** (B880 review 14, item 3; B520 for exposure):
+    /// TF2 reaches a tick by playing to it, so its glows have had time to fade in; with 0 a `--shot` on a lamp waited for
+    /// ever (granary, `--tick 2000`: killed after 180 s). The control is the case above: no capture, 0 stays 0.
+    /// </remarks>
+    [Test]
+    public void GlowFadeSeconds_APausedFrameWhileACaptureWaits_IsTheCapturesTick() =>
+        FramePresenter.GlowFadeSeconds(Frame() with { DemoFrameSeconds = 0d }, capture: 0.015f).ShouldBe(0.015f);
+
     /// <remarks>A new demo's first move is a skip: it does not move from the last demo's tick (D221).</remarks>
     [Test]
     public void ShowMomentOver_ANewDemoAtTheSameTickAndJumpCount_IsASkip()
@@ -215,10 +268,10 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         DemoTimeline next = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
 
-        frames.ShowMomentOver(Frame(tick: 500), 500d, null, static tick => Frame(tick: (int)tick), null, jumps: 1);
+        frames.ShowMomentOver(Frame(tick: 500), 500d, null, static tick => Frame(tick: (int)tick), jumps: 1);
         int skips = frames.Skip.ShouldNotBeNull().Skips;
 
-        frames.ShowMomentOver(Frame(next, 500), 500d, null, tick => Frame(next, (int)tick), null, jumps: 1);
+        frames.ShowMomentOver(Frame(next, 500), 500d, null, tick => Frame(next, (int)tick), jumps: 1);
 
         frames.Skip.ShouldNotBeNull().Skips.ShouldBe(skips + 1);
     }
@@ -244,10 +297,10 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         (int, int) sound = default;
 
-        frames.ShowMomentOver(Frame(tick: 400), 400d, null, static tick => Frame(tick: (int)tick), null, jumps: 1);
+        frames.ShowMomentOver(Frame(tick: 400), 400d, null, static tick => Frame(tick: (int)tick), jumps: 1);
         frames.Skip!.Take(ref sound);
-        frames.ShowMomentOver(Frame(tick: 20000), 20000d, null, static tick => Frame(tick: (int)tick), null, jumps: 2);
-        frames.ShowMomentOver(Frame(tick: 20053), 20053d, null, static tick => Frame(tick: (int)tick), null, jumps: 2);
+        frames.ShowMomentOver(Frame(tick: 20000), 20000d, null, static tick => Frame(tick: (int)tick), jumps: 2);
+        frames.ShowMomentOver(Frame(tick: 20053), 20053d, null, static tick => Frame(tick: (int)tick), jumps: 2);
 
         FrameSkip last = frames.Skip.ShouldNotBeNull();
 

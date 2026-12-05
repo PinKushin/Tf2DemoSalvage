@@ -258,4 +258,19 @@ public sealed class ClientLeafSystemConformanceTests
 
         Build(system, [3], frustum: awayFromOrigin).Opaque(3).ShouldBe([(bare, 0)]);
     }
+
+    /// <summary>
+    /// Ours (D271): the view that sees nothing — a seek's pre-roll — collates no box, an unplaced one included, so the pre-roll
+    /// sets up no bones for drawing whatever touches no leaf. The control is the same box under an unbuilt view, collated.
+    /// </summary>
+    [Test]
+    public void BuildRenderablesList_AnUnplacedBoxUnderTheViewThatSeesNothing_IsNotCollated()
+    {
+        ClientLeafSystem system = Row();
+        int bare = system.AddRenderable(default);
+        system.PreRender();
+
+        Build(system, [3]).Opaque(3).ShouldBe([(bare, 0)], "the control: an unplaced box joins a view");
+        Build(system, [3], frustum: ViewFrustum.Nothing).Collated.ShouldBeEmpty();
+    }
 }

@@ -25,6 +25,16 @@ public sealed class WeaponRolesTests
 {
     private static string Game => GameInstall.Require();
 
+    /// <remarks>`tf_weapon_parse.cpp:134-167` compares with `Q_strcmp`, which is case-sensitive; anything else keeps the
+    /// constructor's `TF_WPN_TYPE_PRIMARY` (`:51`).</remarks>
+    [TestCase("secondary", 1)]
+    [TestCase("Secondary", 0)]
+    [TestCase("item2", 7)]
+    [TestCase("utility", 0)]
+    [TestCase(null, 0)]
+    public void ParseWeaponType_AScriptsText_IsQStrcmpsMatchOrPrimary(string? text, int expected) =>
+        WeaponRoles.ParseWeaponType(text).ShouldBe(expected);
+
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void WeaponRoles_AWeapon_ReportsTheSlotItIsCarriedIn()

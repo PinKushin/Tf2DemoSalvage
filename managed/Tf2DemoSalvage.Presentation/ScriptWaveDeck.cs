@@ -192,6 +192,47 @@ public sealed class ScriptWaveDeck
         return sound with { Name = dealt.Wave, Volume = sound.Volume * dealt.Volume };
     }
 
+    /// <summary>
+    /// Each script's available waves, copied (D270): what every wave emitted since the level loaded left, which a seek's
+    /// checkpoint keeps. The draws are not kept — each deal reseeds the stream from its sound's position — nor the playing
+    /// patches, which a reload's `S_StopAllSounds` ends anyway (<see cref="ForgetPlaying"/>).
+    /// </summary>
+    /// <returns>The copy, which <see cref="Restore"/> puts back.</returns>
+    public SavedScriptWaves Save()
+    {
+        Dictionary<string, bool[]> copy = new(_available.Count, StringComparer.OrdinalIgnoreCase);
+
+        foreach (KeyValuePair<string, bool[]> pair in _available)
+        {
+            copy[pair.Key] = (bool[])pair.Value.Clone();
+        }
+
+        return new SavedScriptWaves(copy);
+    }
+
+    /// <summary>The available waves as <see cref="Save"/> copied them, every patch and chain forgotten (D270).</summary>
+    /// <param name="saved">The copy; null leaves every wave available, as a client that has emitted nothing.</param>
+    public void Restore(SavedScriptWaves? saved)
+    {
+        Clear();
+        ReplaceWaves(saved);
+    }
+
+    /// <summary>
+    /// Every script's available waves replaced by <paramref name="saved"/>'s, the patches and chains in flight kept (B876, the
+    /// lead's call): what a seek's pre-roll dealt, adopted by the deck the window plays from.
+    /// </summary>
+    /// <param name="saved">The copy; null leaves every wave available.</param>
+    public void ReplaceWaves(SavedScriptWaves? saved)
+    {
+        _available.Clear();
+
+        foreach (KeyValuePair<string, bool[]> pair in saved?.Available ?? new Dictionary<string, bool[]>())
+        {
+            _available[pair.Key] = (bool[])pair.Value.Clone();
+        }
+    }
+
     /// <summary>Every wave available again — the state of a client that has emitted nothing — and nothing dealt against them.</summary>
     public void Clear()
     {
@@ -282,4 +323,39 @@ public sealed class ScriptWaveDeck
 
     /// <summary>A dealt patch: its wave, the script volume it drew, and the entity and channel it plays on.</summary>
     private readonly record struct Dealt(string Wave, float Volume, int Entity, int Channel);
+}
+
+/// <summary>A deck's available waves at one tick (<see cref="ScriptWaveDeck.Save"/>, D270).</summary>
+/// <param name="Available">Each script's flags.</param>
+public sealed record SavedScriptWaves(IReadOnlyDictionary<string, bool[]> Available)
+{
+    /// <summary>
+    /// The flags as text, script by script in ordinal order, for a test comparing two decks; a script with every wave available
+    /// is left out, since a read makes one and it deals as no entry does.
+    /// </summary>
+    /// <param name="only">Which scripts to print; null for all.</param>
+    /// <returns>The text.</returns>
+    public string Fingerprint(Func<string, bool>? only = null)
+    {
+        System.Text.StringBuilder text = new();
+
+        foreach (KeyValuePair<string, bool[]> pair in System.Linq.Enumerable.OrderBy(Available, static pair => pair.Key.ToUpperInvariant(), StringComparer.Ordinal))
+        {
+            if (Array.TrueForAll(pair.Value, static one => one) || only?.Invoke(pair.Key) == false)
+            {
+                continue;
+            }
+
+            text.Append(pair.Key.ToUpperInvariant()).Append('=');
+
+            foreach (bool one in pair.Value)
+            {
+                text.Append(one ? '1' : '0');
+            }
+
+            text.Append(' ');
+        }
+
+        return text.ToString();
+    }
 }

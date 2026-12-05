@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 public sealed class CorpusSchemaTests
 {
     [Test]
-    public void LaunchBuildSourceTv_TruncatesItsSchemaAtSixtyFourKilobytes()
+    public void DataTables_LaunchBuildSourceTv_IsTruncatedAtSixtyFourKilobytes()
     {
         // The finding: TF2's launch build truncates dem_datatables at exactly 65,536 bytes when
         // SourceTV writes it. The POV recording of the SAME session carries 85,063, which is what
@@ -113,7 +113,7 @@ public sealed class CorpusSchemaTests
     }
 
     [Test]
-    public void Schema_ParsesAndNamesAreRecognisable()
+    public void Schema_EveryDemo_ParsesWithRecognisableNames()
     {
         foreach (string path in Corpus.FilesWithSchema())
         {
@@ -146,7 +146,7 @@ public sealed class CorpusSchemaTests
     }
 
     [Test]
-    public void Schema_ServerClassCountMatchesWhatServerInfoReported()
+    public void Schema_EveryDemo_ServerClassCountMatchesWhatServerInfoReported()
     {
         // Two completely separate paths: a 16-bit count at the end of the datatables command,
         // and MaxClasses inside svc_ServerInfo in the signon stream. Agreement is the best

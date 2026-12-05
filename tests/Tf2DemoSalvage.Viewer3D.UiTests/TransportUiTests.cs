@@ -82,9 +82,12 @@ public sealed class TransportUiTests
             $"TRANSPORT speed reads '{speed.Name}'");
     }
 
-    /// <summary>Rewind through the real bar on a real demo (D246): the jump to the start lands at once, and no walk ever lands there.</summary>
+    /// <summary>
+    /// Rewind through the real bar on a real demo (D246): the jump to the start lands, posing its own window (D270). B876
+    /// superseded the "no walk" half: no seek walks TF2's skip frames any more.
+    /// </summary>
     [Test]
-    public void Transport_JumpBackToTheStart_ShowsItWithNoWalk()
+    public void Transport_JumpBackToTheStart_ShowsIt()
     {
         string Readout() => _viewer.Find(TransportBar.TickLabelId).Name;
 
@@ -98,15 +101,16 @@ public sealed class TransportUiTests
         string tick = shown.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1];
         string end = shown.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1];
 
-        // The control: going forward again walks, and its landing line reaching the log means anything before it has too.
+        // The control: going forward again lands, and its line reaching the log means anything before it has too.
         _viewer.Find(TransportBar.EndButtonId).AsButton().Invoke();
         Retry.WhileFalse(
-            () => ViewerSession.App.LastLine($"{FramePresenter.SkipLandedLine} {end} ") is not null,
+            () => ViewerSession.App.LastLine($" ticks before {end} in ") is not null,
             TimeSpan.FromSeconds(120),
             throwOnTimeout: true,
-            timeoutMessage: "The walk forward never landed, so the log says nothing about the jump back.");
+            timeoutMessage: "The seek forward never landed, so the log says nothing about the jump back.");
 
-        ViewerSession.App.LastLine($"{FramePresenter.SkipLandedLine} {tick} ").ShouldBeNull("a step back must not walk from the start");
+        ViewerSession.App.LastLine($"{FramePresenter.RewindRebuiltLine} ").ShouldNotBeNull();
+        ViewerSession.App.LastLine($" ticks before {tick} in ").ShouldNotBeNull("the jump back posed its window and landed");
     }
 
     [Test]
@@ -308,7 +312,7 @@ public sealed class TransportUiTests
     /// The alternative — reading the readout and stepping toward it — would depend on parsing a
     /// label this file deliberately does not parse.
     /// </remarks>
-    private static void StepTo(double speed)
+    internal static void StepTo(double speed)
     {
         // Each control found once, not once per press or poll (see the slider test).
         Button slower = _viewer.Find(TransportBar.SlowerButtonId).AsButton();

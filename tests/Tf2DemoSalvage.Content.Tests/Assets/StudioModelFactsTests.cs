@@ -73,6 +73,49 @@ public sealed class StudioModelFactsTests
     }
 
     /// <summary>
+    /// **A weapon's world model is the schema's answer, handed through as asked** (B873); with no schema, null — the
+    /// no-install answer, which sets no model.
+    /// </summary>
+    [Test]
+    public void WeaponWorldModel_WithAndWithoutTheSchema_IsItsAnswerOrNull()
+    {
+        WeaponModelQuestion question = new("CWeaponMedigun", 211, null, 5, 2, null, _ => null, 0);
+
+        new StudioModelFacts(_ => null, new Echo())
+            .ShouldSatisfyAllConditions(
+                facts => facts.WeaponWorldModel(question).ShouldBe(new WeaponModelAnswer("211 CWeaponMedigun 5", false)),
+                facts => facts.CreatedViewModel(question).ShouldBe("view 211"),
+                facts => facts.TauntProp(30000, 6).ShouldBe("prop 30000 6"),
+                facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(2f),
+                facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeTrue("forwarded"),
+                facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeFalse("forwarded, with its argument"));
+
+        StudioModelFacts none = new(_ => null);
+
+        none.ShouldSatisfyAllConditions(
+            facts => facts.WeaponWorldModel(question).ShouldBeNull(),
+            facts => facts.CreatedViewModel(question).ShouldBeNull(),
+            facts => facts.TauntProp(30000, 6).ShouldBeNull(),
+            facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(1f, "the value unchanged"),
+            facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeFalse("no install: no holiday"));
+    }
+
+    /// <summary>Answers each weapon question with what it was asked, so a forwarding reader is seen to forward.</summary>
+    private sealed class Echo : IWeaponModelFacts
+    {
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) =>
+            new($"{question.Item} {question.WeaponClass} {question.OwnerClass}", FromScript: false);
+
+        public string? CreatedViewModel(WeaponModelQuestion question) => $"view {question.Item}";
+
+        public string? TauntProp(int tauntItem, int playerClass) => $"prop {tauntItem} {playerClass}";
+
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value + 1f;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => mapHolidayType == 2;
+    }
+
+    /// <summary>
     /// **No file, or one that is not a studio model, is the engine's no-header answer**: null, so the build resizes
     /// nothing (`c_baseanimating.cpp:1042-1072`).
     /// </summary>
@@ -145,7 +188,7 @@ public sealed class StudioModelFactsTests
     /// A 512-byte studio header: `IDST`, version 48, the flags word, and `numlocalposeparameters` /
     /// `localposeparamindex` at 300 and 304 pointing at `mstudioposeparamdesc_t` entries (name, flags, start, end, loop).
     /// </summary>
-    private static byte[] Header(int flags, params (string Name, float Loop)[] parameters)
+    internal static byte[] Header(int flags, params (string Name, float Loop)[] parameters)
     {
         const int entries = 320;
         const int stride = 20;

@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 public sealed class PropertyValueTests
 {
     [Test]
-    public void EachKind_RoundTripsThroughItsOwnAccessor()
+    public void Accessor_EachKind_RoundTripsThroughItsOwnAccessor()
     {
         PropertyValue.FromInt(-42).AsInt.ShouldBe(-42);
         PropertyValue.FromFloat(1.5f).AsFloat.ShouldBe(1.5f);
@@ -28,7 +28,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void EachKind_ReportsItself()
+    public void Kind_OfEachFactory_ReportsItself()
     {
         PropertyValue.FromInt(0).Kind.ShouldBe(PropertyValueKind.Int);
         PropertyValue.FromFloat(0f).Kind.ShouldBe(PropertyValueKind.Float);
@@ -39,7 +39,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void ReadingAsTheWrongKind_ThrowsAndNamesBothKinds()
+    public void Accessor_ReadingAsTheWrongKind_ThrowsAndNamesBothKinds()
     {
         // A float read as an int is the dangerous case - both are numbers, so without the tag
         // the mistake produces a plausible value rather than a failure.
@@ -50,7 +50,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void EveryAccessor_RejectsEveryOtherKind()
+    public void Accessor_EveryOtherKind_IsRejected()
     {
         // One wrong-kind read per accessor. Without this each accessor's guard is only ever
         // exercised on its success path, where the check itself cannot be observed.
@@ -65,7 +65,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void DefaultValue_IsAnIntAndNotAStringOrArray()
+    public void Kind_OfTheDefaultValue_IsAnIntAndNotAStringOrArray()
     {
         // A default struct has Kind Int with null string and array fields. The accessors must
         // not hand back a null as though it were a value - that is the one path where the tag
@@ -79,7 +79,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void NullPayloads_AreNormalisedToEmptyRatherThanStored()
+    public void FromStringAndFromArray_NullPayloads_AreNormalisedToEmptyRatherThanStored()
     {
         // The constructor coerces null to empty so the fields are never null whatever the
         // kind, which is what lets the accessors check only the tag. For every other kind that
@@ -94,7 +94,7 @@ public sealed class PropertyValueTests
     [TestCase(PropertyValueKind.VectorXY, "(4, 5)")]
     [TestCase(PropertyValueKind.String, "hello")]
     [TestCase(PropertyValueKind.Array, "[2]")]
-    public void ToString_DescribesEachKind(PropertyValueKind kind, string expected)
+    public void ToString_EachKind_DescribesItsValue(PropertyValueKind kind, string expected)
     {
         // Exact strings, not "contains a digit". This is what a text dump prints, so a format
         // that quietly changed would rewrite every line of output.
@@ -113,7 +113,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void ToString_RoundsFloatsToThreeDecimalsAndUsesInvariantCulture()
+    public void ToString_AFloatOrVector_RoundsToThreeDecimalsInInvariantCulture()
     {
         // A decimal point, never a comma - the dump has to read the same on any machine.
         PropertyValue.FromFloat(1.23456f).ToString().ShouldBe("1.235");
@@ -121,7 +121,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void Equality_ComparesKindAndPayload()
+    public void Equals_SameOrDifferentKindAndPayload_ComparesBoth()
     {
         // A record struct, so this is generated - but an int 1 and a float 1 must not compare
         // equal, and that depends on Kind participating.
@@ -131,7 +131,7 @@ public sealed class PropertyValueTests
     }
 
     [Test]
-    public void NestedArrays_AreCarriedIntact()
+    public void FromArray_NestedArrays_AreCarriedIntact()
     {
         IReadOnlyList<PropertyValue> inner =
             [PropertyValue.FromString("a"), PropertyValue.FromString("b")];

@@ -121,7 +121,7 @@ public sealed class ArrayElementShapeTests
     }
 
     [Test]
-    public void EntityEndBits_ReportsWhereEachEntityFinished()
+    public void EntityEndBits_TwoEntities_ReportsWhereEachEntityFinished()
     {
         // The diagnostic that made B27 findable. A snapshot-wide difference says nothing about
         // which of three hundred entities caused it; subtracting consecutive entries here gives

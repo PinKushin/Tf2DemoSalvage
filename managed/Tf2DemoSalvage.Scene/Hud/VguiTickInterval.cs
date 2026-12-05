@@ -29,6 +29,16 @@ public sealed class VguiTickInterval(int intervalMilliseconds)
         _started = true;
     }
 
+    /// <summary>Moves the next tick by a step of the clock it runs on (<see cref="HudViewport.ShiftClocks"/>); nothing before a start.</summary>
+    /// <param name="milliseconds">The step.</param>
+    public void Shift(int milliseconds)
+    {
+        if (_started)
+        {
+            _next += milliseconds;
+        }
+    }
+
     /// <summary>`RunFrame`'s test for this entry; a schedule never started starts here and does not tick.</summary>
     /// <param name="nowMilliseconds">`system()->GetTimeMillis()`.</param>
     /// <returns>Whether `OnTick` runs this frame.</returns>

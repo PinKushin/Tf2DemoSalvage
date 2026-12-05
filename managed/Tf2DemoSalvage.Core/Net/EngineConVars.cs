@@ -133,6 +133,9 @@ public static class EngineConVars
         new("cl_interp","0.1", Replicated: false, Cheat: false, UserInfo: true, Min: 0f, Max: 0.5f), // cdll_bounded_cvars.cpp:104
         new("cl_interp_ratio", "2.0", Replicated: false, Cheat: false, UserInfo: true),
         new("cl_updaterate", "20", Replicated: false, Cheat: false, UserInfo: true),
+        // `ConVar cl_interp_all( "cl_interp_all", "0", 0, "Disable interpolation list optimizations.", … )`
+        // (`c_baseentity.cpp:82`, its callback `cc_cl_interp_all_changed` at :62-77): flags 0 — not a cheat, not replicated (B876).
+        new("cl_interp_all", "0", Replicated: false, Cheat: false),
         new("sv_client_min_interp_ratio", "1", Replicated: true, Cheat: false),
         new("sv_client_max_interp_ratio", "5", Replicated: true, Cheat: false),
         // engine.dll 0x180009460 / 0x1800093e0: "10" and "66", FCVAR_REPLICATED — the bounds
@@ -150,6 +153,11 @@ public static class EngineConVars
         new("snd_refdb", "60", Replicated: false, Cheat: true),
         new("snd_gain", "1", Replicated: false, Cheat: true),
         new("snd_gain_min", "0.01", Replicated: false, Cheat: true),
+
+        // **The watcher's spectator Pyrovision** (B873 review 5, item 6): `c_tf_player.cpp:218`, "0", `FCVAR_ARCHIVE`, a
+        // client cvar the decode reads (`GetVisionFilterFlags`, `:8083`). Undeclared, a config's set of it was refused as no
+        // client ConVar and never reached the decode.
+        new("tf_spectate_pyrovision", "0", Replicated: false, Cheat: false),
 
         // **The watcher's own mix**, all `archive`: TF2's `help name`, 2026-10-14 (MixerConVarConformanceTests).
         new("volume", "1.0", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
@@ -286,6 +294,10 @@ public static class EngineConVars
         // settings and `HudConVars` by; undeclared, it would read "0" and the addition would silently be off.
         // Absent from `cvarlist.log`, held by `CvarNameConformanceTests.Ours`.
         new("demo_retimeview", "1", Replicated: false, Cheat: false),
+
+        // **OURS too** (D276): whether every reverse-play frame's HUD runs the full seek pre-roll (1), or only the first frame
+        // after reverse ends (0, the default) — `ReverseHudPolicies` in Presentation. Declared for the same reason as above.
+        new("demo_reverse_hud_exact", "0", Replicated: false, Cheat: false),
 
         // **Tournament mode, so `IsInTournamentMode` can be modelled instead of taken as off.**
         // All three `FCVAR_REPLICATED`, none `FCVAR_CHEAT` — a server sets them, not a player.

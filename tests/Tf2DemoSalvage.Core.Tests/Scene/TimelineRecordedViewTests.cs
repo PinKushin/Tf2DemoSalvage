@@ -72,7 +72,7 @@ public sealed class TimelineRecordedViewTests
     }
 
     [Test]
-    public void HasRecordedView_SaysWhetherAPointOfViewCameraIsAvailableAtAll()
+    public void HasRecordedView_PovAndSourceTvDemos_SaysWhetherAPointOfViewCameraIsAvailableAtAll()
     {
         // The viewer asks this once, to decide whether the mode can be offered — a per-frame null
         // check cannot tell "not yet" from "never".

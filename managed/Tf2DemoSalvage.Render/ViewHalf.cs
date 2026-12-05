@@ -198,9 +198,11 @@ internal readonly record struct CameraUpload(
 /// <param name="ResetToneMapping">The followed player changed since the last hand-off: the draw resets the tone mapping
 /// first, as <c>SetObserverTarget</c>'s <c>ResetToneMapping( 1.0 )</c> did on the game thread.</param>
 /// <param name="FreezeFrame">Whether the frame is drawn, taken or held (B738).</param>
+/// <param name="Bloom">Whether the bloom amount holds, the viewer being paused (D279, B915).</param>
 internal readonly record struct DrawFeeds(
     bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong,
     Tf2DemoSalvage.Core.Scene.SceneFog? WorldFog, Tf2DemoSalvage.Core.Scene.SceneFog? SkyFog,
     Tf2DemoSalvage.Core.Scene.SceneTonemap Tonemap,
     float ExposureSeconds, bool ResetToneMapping,
-    Tf2DemoSalvage.Scene.FreezeFrameDraw FreezeFrame = Tf2DemoSalvage.Scene.FreezeFrameDraw.Normal);
+    Tf2DemoSalvage.Scene.FreezeFrameDraw FreezeFrame = Tf2DemoSalvage.Scene.FreezeFrameDraw.Normal,
+    Tf2DemoSalvage.Scene.BloomHold Bloom = default);

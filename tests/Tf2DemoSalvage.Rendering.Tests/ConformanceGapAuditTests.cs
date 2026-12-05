@@ -70,7 +70,7 @@ public sealed class ConformanceGapAuditTests
     // **A fifth for `EyeRefract_IsNotImplemented` (B725)**, retired with the port in the same change.
 
     // **Two rows stood here for `Cubemaps_AreNotRead` and `EnvironmentMaps_AreNotImplemented` and
-    // both markers had just been deleted.** `TheAudit_NamesOnlyMarkersThatStillExist` caught it on
+    // both markers had just been deleted.** `Markers_EachRow_NamesATestThatStillExists` caught it on
     // the first run, which is the whole reason that test is here: a row for a marker that no longer
     // exists checks nothing while looking exactly like coverage.
     //
@@ -102,7 +102,7 @@ public sealed class ConformanceGapAuditTests
     }
 
     [Test]
-    public void TheAudit_NamesOnlyMarkersThatStillExist()
+    public void Markers_EachRow_NamesATestThatStillExists()
     {
         // **The half that is easy to omit, and omitting it is what makes an audit rot.** A row for a
         // deleted marker checks nothing while looking like coverage — and the next person adding a
@@ -138,7 +138,7 @@ public sealed class ConformanceGapAuditTests
     /// that is not a claim. What a heading says IS the claim.
     /// </remarks>
     [Test]
-    public void TheCostOrderedGapList_NamesNoParameterThatIsImplemented()
+    public void ConformanceDoc_TheCostOrderedGapList_NamesNoParameterThatIsImplemented()
     {
         string path = Path.GetFullPath(Path.Combine(
             TestContext.CurrentContext.TestDirectory,
@@ -199,7 +199,7 @@ public sealed class ConformanceGapAuditTests
     }
 
     [Test]
-    public void TheAudit_CoversEveryMarkerThatCanBeChecked()
+    public void Markers_EveryCheckableGap_HasExactlyOneRow()
     {
         // Pinned to an exact count so a new marker reddens here and has to be classified: either a
         // parameter gap, or a behavioural one, or something neither can see — which is worth

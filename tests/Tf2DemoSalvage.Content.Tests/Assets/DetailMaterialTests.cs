@@ -29,7 +29,7 @@ public sealed class DetailMaterialTests
     }
 
     [Test]
-    public void Detail_NamesTheTexture()
+    public void Parse_ADetailTexture_NamesTheTexture()
     {
         VmtMaterial material = Parse(
             "\"LightMappedGeneric\"\n{\n" +
@@ -61,7 +61,7 @@ public sealed class DetailMaterialTests
     }
 
     [Test]
-    public void DetailScale_CanBeTwoNumbers()
+    public void DetailScale_GivenAsTwoNumbers_ReadsBoth()
     {
         // **A scalar broadcasts, a vector does not**, which is Valve's own branch in
         // SetVertexShaderTextureScaledTransform: a vector supplies U and V independently, and
@@ -80,7 +80,7 @@ public sealed class DetailMaterialTests
     }
 
     [Test]
-    public void DetailScale_IsReadInvariantOfTheMachinesCulture()
+    public void DetailScale_WithALeadingPoint_IsReadInvariantOfTheMachinesCulture()
     {
         // A material file always uses a point, and a machine set to a comma locale parses "7.5"
         // as 75 under the current culture. The result is a plausible number four times too large,
@@ -172,7 +172,7 @@ public sealed class DetailMaterialTests
     }
 
     [Test]
-    public void BumpMap_NamesTheTextureAndSaysWhetherItIsSelfShadowing()
+    public void BumpMap_WithASelfShadowingFlag_NamesTheTextureAndSaysWhetherItIsSelfShadowing()
     {
         // Verbatim from the game: TF2's own concrete declares both keys, and the suffix in the
         // path is a convention rather than the signal - $ssbump is what the material states.
@@ -220,7 +220,7 @@ public sealed class DetailMaterialTests
     }
 
     [Test]
-    public void SelfIllum_IsMaskedByTheBaseTexturesAlphaAndCarriesATint()
+    public void SelfIllum_WithATint_IsMaskedByTheBaseTexturesAlphaAndCarriesTheTint()
     {
         // **The base texture's alpha is the mask**, which is why a self-illuminated material must
         // keep its alpha channel through upload. Valve lerps from the lit colour to the tinted

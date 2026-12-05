@@ -36,7 +36,7 @@ public sealed class DetailCombineConformanceTests
     }
 
     [Test]
-    public void EveryModeWeName_HasTheEnginesNumber()
+    public void DetailModes_EveryOneWeName_HasTheEnginesNumber()
     {
         IReadOnlyDictionary<string, int> engine = Declared();
 

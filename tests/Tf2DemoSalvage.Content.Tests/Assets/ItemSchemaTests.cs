@@ -170,7 +170,7 @@ public sealed class ItemSchemaTests
     }
 
     [Test]
-    public void AttachesToHands_IsInheritedFromThePrefabChain()
+    public void AttachesToHands_ThroughAPrefabChain_IsInherited()
     {
         // ShouldAttachToHands, which decides whether the weapon is a SEPARATE model parented to the
         // arms or whether the viewmodel itself is the weapon. The shovel inherits it from

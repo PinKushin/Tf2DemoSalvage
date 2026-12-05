@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class PlayerCompletenessTests
 {
     [Test]
-    public void EveryFieldOfAPlayer_SurvivesBeingRebuilt()
+    public void Rebuild_EveryFieldOfAPlayer_Survives()
     {
         // A `with` expression is the operation this checks, because it is what PlayersAt does to
         // attach position and movement to a player taken from a frame. Anything the rebuild drops
@@ -59,7 +59,7 @@ public sealed class PlayerCompletenessTests
     }
 
     [Test]
-    public void EveryFieldOfAPlayer_HasADistinctiveValueInThisTest()
+    public void Fixture_EveryFieldOfAPlayer_HasADistinctiveValue()
     {
         // **The control that keeps the test above honest**, and the one that fails when someone adds
         // a field. Without it a new property sits at its default on both sides of every comparison
@@ -147,11 +147,6 @@ public sealed class PlayerCompletenessTests
         DisguiseMaskClass: 5,
         IsEnemy: true,
 
-        // **When this player last teleported or respawned** (B346), non-zero so losing it reads as
-        // "never jumped" rather than as a default — and distinct from every other clock here, since
-        // a discontinuity is its own event.
-        DiscontinuitySeconds: 6.5d,
-
         // Non-zero, so losing it reads as level rather than as a default.
         EyePitch: 21f,
 
@@ -222,6 +217,12 @@ public sealed class PlayerCompletenessTests
         // The item effect meters' inputs: each non-default, the draining flag set.
         RageMeter = 64f,
         RageDraining = true,
+
+        // A shield charge part spent and a melee crit owed (B903): null is the default for both.
+        ChargeMeter = 37f,
+        NextMeleeCrit = 2,
+        HolsterAnimTime = 12.5f,
+        SwitchTo = 77,
         ItemChargeMeter = [0f, 50f],
 
         // The freeze panel's nemesis input (B748): player 5 dominates this one.
@@ -246,6 +247,9 @@ public sealed class PlayerCompletenessTests
 
         // Standing on entity 0, the world, since null is "no ground entity" (B768).
         GroundEntity = 0,
+
+        // A no-interpolation frame, since false is the default (B880 review 3).
+        NoInterpolationFrame = true,
 
         // The recorder's view angles, which its eyes read (B725), present where anyone else's is null.
         ViewAngles = (11f, -95f),
@@ -290,6 +294,9 @@ public sealed class PlayerCompletenessTests
         IsCoaching = true,
         Student = 6,
         Posture = new TfPosture(IsLoser: true, AirDashing: true),
+
+        // Non-zero, so a player that dropped it would restart no main cycle (B876 part 2).
+        MainRestarts = 4,
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

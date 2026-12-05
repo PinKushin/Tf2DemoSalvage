@@ -613,7 +613,7 @@ public class VguiBaseModelPanel : VguiMdlPanel
     /// **Activity is an EXACT scan, not the weighted selection <c>SequenceWithActivity</c> does.**
     /// <c>FindSequenceFromActivity</c> (:229-244) walks <c>pStudioHdr-&gt;pSeqdesc(i)</c> in order and returns the
     /// first whose <c>pszActivityName()</c> matches — no weight, no randomness — so this scans
-    /// <see cref="PropModels.SkinnedModel.Groups"/>'s group 0 the same way rather than reusing the weighted lookup,
+    /// <see cref="StudioMergedModel.Groups"/>'s group 0 the same way rather than reusing the weighted lookup,
     /// which could pick a different sequence than Valve's own linear scan would for a model with more than one
     /// sequence sharing the activity.
     /// </remarks>
@@ -677,7 +677,7 @@ public class VguiBaseModelPanel : VguiMdlPanel
     /// <remarks>
     /// **Duration is derived, not read, because nothing at this layer exposes <c>Studio_Duration</c> directly.**
     /// One cycle's length is the reciprocal of <see cref="PropModels.SkinnedModel.CyclesPerSecond"/> — the same
-    /// quantity <c>Studio_CPS</c> feeds (<c>bone_setup.cpp</c>, cited on <see cref="PropModels.SkinnedModel.BlendedCyclesPerSecond"/>)
+    /// quantity <c>Studio_CPS</c> feeds (<c>bone_setup.cpp</c>, cited on <see cref="StudioMergedModel.BlendedCyclesPerSecond"/>)
     /// — rather than a second reading of the animation's frame count and fps.
     /// </remarks>
     public void PlaySequence(string sequenceName)

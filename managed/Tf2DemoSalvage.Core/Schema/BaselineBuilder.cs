@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Tf2DemoSalvage.Core.Net;
@@ -22,6 +23,34 @@ public static class BaselineBuilder
 {
     /// <summary>The table this reads. Updates name their table only by id, not by name.</summary>
     public const string TableName = "instancebaseline";
+
+    /// <summary>Hands a message to the decoder's class baselines when it is this table's create or update.</summary>
+    /// <param name="message">Any decoded message.</param>
+    /// <param name="state">The decode state, which names an update's table by id.</param>
+    /// <param name="decoder">Decoder whose class baselines it feeds.</param>
+    /// <returns>Whether the message was this table's.</returns>
+    /// <remarks>
+    /// The timeline's route, shared with every instrument that restates it (B880 review 8), so the two cannot hold
+    /// different baselines: a create replaces (B452), an update merges.
+    /// </remarks>
+    public static bool Route(INetMessage message, NetDecodeState state, EntityDecoder decoder)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        switch (message)
+        {
+            case CreateStringTableMessage { Name: TableName } create:
+                Replace(create.Entries, decoder);
+                return true;
+
+            case UpdateStringTableMessage update when state.StringTableName(update.TableId) == TableName:
+                Apply(update.Entries, decoder);
+                return true;
+
+            default:
+                return false;
+        }
+    }
 
     /// <summary>Starts the baselines again from a create's entries: a class it leaves out has none.</summary>
     /// <param name="entries">The create's entries.</param>

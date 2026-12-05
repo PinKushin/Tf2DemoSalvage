@@ -190,6 +190,9 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
     /// <summary>`Reset` (:123): hidden.</summary>
     public void Reset() => Hide();
 
+    /// <summary>When the snapshot prompt is due: `freezecam_started`'s `curtime` plus 1.25 s, for a seek's test (D275).</summary>
+    internal float ShowSnapshotAt => _showSnapshotAt;
+
     /// <summary>`FireGameEvent` (:223).</summary>
     /// <param name="fired">The event.</param>
     /// <param name="state">The game state.</param>
@@ -350,7 +353,7 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
         string name = PlayerName(state, killer.EntityIndex);
 
         // `IsCarryingRune()`: `GetCarryingRuneType() != RUNE_NONE`.
-        if (TfAmmo.CarryingRuneType(killer.Conditions) is var rune and >= 0)
+        if (TfAmmo.CarryingRuneType(killer.Conditions) is int rune and >= 0)
         {
             if (rune < PowerupItems.Length && schema.ItemDefinitionIndex(PowerupItems[rune]) is { } powerup)
             {
@@ -789,5 +792,6 @@ public sealed class FreezeEvents
     }
 
     private static SceneGameEvent Event(string name, Dictionary<string, object?> fields) =>
-        new(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>());
+        // The panel's own event, read from no command (`SceneGameEvent.Read`).
+        new(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 }

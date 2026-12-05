@@ -697,13 +697,13 @@ public sealed class TfHudTimeStatus : VguiEditablePanel
             SetTeamBackground(state);
         }
 
-        // A seek moves the clock back; the throttle starts again from there.
-        if (state.CurTime < _lastCurTime)
+        // A seek moves the clock back; the throttle starts again from there. Told by the run clock (B880 review 15, item 3).
+        if (state.SeekClock < _lastCurTime)
         {
             _nextThink = 0f;
         }
 
-        _lastCurTime = state.CurTime;
+        _lastCurTime = state.SeekClock;
 
         if (_nextThink >= state.CurTime)
         {

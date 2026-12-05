@@ -15,6 +15,48 @@ public sealed class PlayerFeetTests
 
     private const float Eyes = 100f;
 
+    /// <summary>
+    /// **A seek draws the feet playing through drew** (D270, above Valve): standing feet keep a turn made long before, so a
+    /// seek restores them from a checkpoint (<see cref="PlayerFeet.Save"/>) taken one frame a tick, and turns them on one
+    /// frame a tick. Eyes at 0 to 120, then 100, then 30 from 160: the feet stop inside the 45 degree allowance and keep it.
+    /// The restoring feet had drawn 300 first. The control, restored from nothing, plants him under his eyes at 30.
+    /// </summary>
+    [TestCase(true, TestName = "Restore_ACheckpointThenATickAFrame_DrawsThePlaythroughsFeet")]
+    [TestCase(false, TestName = "Restore_NothingThenATickAFrame_PlantsAnotherYaw")]
+    public void Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries(bool kept)
+    {
+        static float EyesAt(int tick) => tick switch { < 120 => 0f, < 160 => Eyes, _ => 30f };
+
+        PlayerFeet played = new();
+        PlayerFeet seeker = new();
+        SavedFeet? checkpoint = null;
+        float drew = float.NaN;
+
+        for (int tick = 100; tick <= 300; tick++)
+        {
+            drew = played.Advance(1, tick, EyesAt(tick), 0f, 0f, Interval);
+            seeker.Advance(1, tick, EyesAt(tick), 0f, 0f, Interval);
+            checkpoint = tick == 200 ? played.Save() : checkpoint;
+        }
+
+        seeker.Restore(kept ? checkpoint : null);
+        float sought = float.NaN;
+
+        for (int tick = 201; tick <= 300; tick++)
+        {
+            sought = seeker.Advance(1, tick, EyesAt(tick), 0f, 0f, Interval);
+        }
+
+        if (kept)
+        {
+            sought.ShouldBe(drew);
+        }
+        else
+        {
+            System.MathF.Abs(sought - drew).ShouldBeGreaterThan(0.5f);
+        }
+    }
+
     [Test]
     public void Advance_APlayerNotAskedForAFrame_TurnsByTheFramesTimeNotHisGap()
     {

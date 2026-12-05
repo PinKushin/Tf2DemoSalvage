@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class NetBitReadingTests
 {
     [Test]
-    public void ReadString_StopsAtTheTerminator()
+    public void ReadString_BytesAfterATerminator_StopsAtTheTerminator()
     {
         BitReader reader = new([(byte)'h', (byte)'i', 0, (byte)'X']);
 

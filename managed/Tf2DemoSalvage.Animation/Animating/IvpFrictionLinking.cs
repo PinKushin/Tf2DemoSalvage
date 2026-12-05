@@ -129,6 +129,10 @@ public static class IvpFrictionLinking
     /// <param name="firstCore">Synapse record 0's core.</param>
     /// <param name="secondCore">Synapse record 1's core.</param>
     /// <param name="environment">The impact environment a freshly built system needs.</param>
+    /// <param name="keep">
+    /// The unit a unit merge must keep — <c>FUN_180090e50</c>'s fourth argument: the revived core's own in a revive (a unit being
+    /// woken must survive its own walk), the collision's choice in a collision; null keeps M's.
+    /// </param>
     /// <returns>The system the contact now belongs to.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="NotSupportedException">Both cores are immovable, a pair the engine's own filter never collides.</exception>
@@ -137,7 +141,8 @@ public static class IvpFrictionLinking
     /// M = the core not unmovable, the first when both or neither;  S = the other
     /// M has a system T:   S's share in T → file;  S movable in a system of its own → merge it into T → file;  else S joins T
     /// M has none:         S movable in a system T → M joins T;  else a new T, M joins, S joins
-    /// file:  cp into T and its pair;  cp onto both shares;  unless either is unmovable or they share one, their units merge
+    /// file:  cp into T and its pair;  cp onto both shares;  unless either is unmovable or they share one, their units merge:
+    ///        S's unit is keep → M's merged into S's;  else S's into M's;  the other destroyed
     /// </code>
     /// </remarks>
     /// <remarks>
@@ -153,7 +158,7 @@ public static class IvpFrictionLinking
     /// Found by a hanging test, not read from the native, which never reaches this call for an already-linked point.
     /// </remarks>
     public static IvpFrictionSystem LinkContactByCore(
-        IvpContactPoint contact, IvpRigidBody firstCore, IvpRigidBody secondCore, IvpImpactEnvironment environment)
+        IvpContactPoint contact, IvpRigidBody firstCore, IvpRigidBody secondCore, IvpImpactEnvironment environment, IvpSimulationUnit? keep = null)
     {
         ArgumentNullException.ThrowIfNull(contact);
         ArgumentNullException.ThrowIfNull(firstCore);
@@ -212,10 +217,12 @@ public static class IvpFrictionLinking
             system.Link(contact);
         }
 
-        // `FUN_180074e40`: two movable cores in one friction system are simulated as one unit.
+        // `FUN_180074e40`: two movable cores in one friction system are simulated as one unit — into the unit the caller keeps
+        // when that is S's (`CMP RBX, [RSP+0xa8]` at `18009118f`), else into M's (B911).
         if (!movable.Immovable && !other.Immovable && !ReferenceEquals(movable.Unit, other.Unit))
         {
-            environment.MergeUnits?.Invoke(movable, other);
+            bool intoOther = keep is not null && ReferenceEquals(other.Unit, keep);
+            environment.MergeUnits?.Invoke(intoOther ? other : movable, intoOther ? movable : other);
         }
 
         return system;
@@ -226,6 +233,7 @@ public static class IvpFrictionLinking
     /// <param name="firstCore">Synapse A's core.</param>
     /// <param name="secondCore">The other core.</param>
     /// <param name="environment">The impact environment.</param>
+    /// <param name="keep">The unit a unit merge keeps, <c>FUN_180090e50</c>'s fourth argument — see <see cref="LinkContactByCore"/>.</param>
     /// <returns>The system the contact now belongs to.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -238,9 +246,9 @@ public static class IvpFrictionLinking
     /// The engine weighs before the unit merge and this after it; the merge changes no field the weigh reads.
     /// </remarks>
     public static IvpFrictionSystem FileNew(
-        IvpContactPoint contact, IvpRigidBody firstCore, IvpRigidBody secondCore, IvpImpactEnvironment environment)
+        IvpContactPoint contact, IvpRigidBody firstCore, IvpRigidBody secondCore, IvpImpactEnvironment environment, IvpSimulationUnit? keep)
     {
-        IvpFrictionSystem system = LinkContactByCore(contact, firstCore, secondCore, environment);
+        IvpFrictionSystem system = LinkContactByCore(contact, firstCore, secondCore, environment, keep);
         contact.Weigh();
         return system;
     }

@@ -168,7 +168,7 @@ public sealed class SendTableParserTests
     [TestCase(ExcludeFlag, true)]
     [TestCase(ExcludeFlag | 1, true)]
     [TestCase(1 << 5, false)]
-    public void IsExcluded_ReadsOnlyItsOwnFlag(int flags, bool expected)
+    public void IsExcluded_EachFlagCombination_ReadsOnlyItsOwnFlag(int flags, bool expected)
     {
         BitWriter writer = new();
         WriteTable(writer, "DT_A", needsDecoder: false,
@@ -181,7 +181,7 @@ public sealed class SendTableParserTests
     [TestCase(1 << 10, true)]
     [TestCase((1 << 10) | 1, true)]
     [TestCase(1 << 9, false)]
-    public void ChangesOften_ReadsOnlyItsOwnFlag(int flags, bool expected)
+    public void ChangesOften_EachFlagCombination_ReadsOnlyItsOwnFlag(int flags, bool expected)
     {
         // This flag reorders the flattened property list, and entity deltas index into that
         // list. Misreading it would silently read the wrong fields - see RISKS.md B4.
@@ -232,7 +232,7 @@ public sealed class SendTableParserTests
     }
 
     [Test]
-    public void Parse_LooksUpTablesByName()
+    public void Parse_TwoTables_LooksThemUpByName()
     {
         BitWriter writer = new();
         WriteTable(writer, "DT_A", needsDecoder: false, (SendPropType.Int, "x", 1, (0f, 1f, 4)));
@@ -255,7 +255,7 @@ public sealed class SendTableParserTests
     }
 
     [Test]
-    public void Parse_FlagsUseSixteenBitsNotSeventeen()
+    public void Parse_AllSixteenFlagBitsSet_UsesSixteenBitsNotSeventeen()
     {
         // The trap this whole file exists to guard. Flags are transmitted with
         // SPROP_NUMFLAGBITS_NETWORKED (16); the 17th flag is server-side only. Reading 17
@@ -279,7 +279,7 @@ public sealed class SendTableParserTests
     [TestCase((ushort)24, 7)]
     [TestCase((ushort)15, 7)]
     [TestCase((ushort)14, 6)]
-    public void BitCountField_NarrowsBelowProtocol15(ushort protocol, int expectedWidth)
+    public void Parse_TheBitCountFieldBelowProtocol15_IsNarrower(ushort protocol, int expectedWidth)
     {
         // Measured, not read from a header. Valve's proto_version.h does not mention this - the
         // same blind spot as the message type width (B17) and the SendPropType renumbering (B18).
@@ -323,7 +323,7 @@ public sealed class SendTableParserTests
     [TestCase((ushort)15, (uint)2, SendPropType.Vector)]    // 2009, below the insertion point: unshifted
     [TestCase((ushort)15, (uint)1, SendPropType.Float)]
     [TestCase((ushort)15, (uint)0, SendPropType.Int)]
-    public void PropertyType_IsNumberedByEra(ushort protocol, uint wireType, SendPropType expected)
+    public void Parse_APropertyTypeNumber_IsReadByItsEra(ushort protocol, uint wireType, SendPropType expected)
     {
         // Valve's dt_common.h, compared between the orangebox branch (2009) and the tf2 branch:
         //

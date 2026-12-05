@@ -679,14 +679,14 @@ public sealed class EconParticleRuns
     {
         List<int> indices = [];
 
-        if (effect.Attachment is { } attachment && attachmentIndex(owner, effect.OnViewModel, attachment) is > 0 and var found)
+        if (effect.Attachment is { } attachment && attachmentIndex(owner, effect.OnViewModel, attachment) is > 0 and int found)
         {
             indices.Add(found);
         }
 
         foreach ((int _, string name) in effect.ControlPoints)
         {
-            if (attachmentIndex(item, false, name) is > 0 and var point)
+            if (attachmentIndex(item, false, name) is > 0 and int point)
             {
                 indices.Add(point);
             }

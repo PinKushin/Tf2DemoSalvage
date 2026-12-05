@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Content.Tests.Bsp;
 public sealed class BspAmbientLightTests
 {
     [Test]
-    public void ASurfaceFacingAnAxis_TakesThatFacesColourAlone()
+    public void Light_ANormalAlongAnAxis_TakesThatFacesColourAlone()
     {
         // The squared normal sums to one for a unit normal, so a surface facing exactly along an
         // axis takes one face of the cube and nothing else. That is the property that makes the
@@ -32,7 +32,7 @@ public sealed class BspAmbientLightTests
     }
 
     [Test]
-    public void ANegativeNormal_TakesTheOppositeFace()
+    public void Light_ANegativeNormal_TakesTheOppositeFace()
     {
         // **The half of the cube a wrong sign test would lose.** Facing down is not facing up, and
         // a model lit from the wrong side looks like a lighting bug rather than an indexing one -
@@ -45,7 +45,7 @@ public sealed class BspAmbientLightTests
     }
 
     [Test]
-    public void ADiagonalNormal_BlendsByTheSquares()
+    public void Light_ADiagonalNormal_BlendsByTheSquares()
     {
         // Valve's own arithmetic: nSquared weights the faces. At 45 degrees between +X and +Z each
         // squared component is 0.5, so the result is half of each face.
@@ -65,7 +65,7 @@ public sealed class BspAmbientLightTests
     }
 
     [Test]
-    public void AnEmptyCube_LightsNothing()
+    public void Light_AnEmptyCube_LightsNothing()
     {
         // A leaf with no samples is solid or outside the map. Black is the honest answer; the
         // alternative is inventing light for a place the compiler never lit.

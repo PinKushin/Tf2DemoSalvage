@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 ///
 /// Two tests, and the difference matters:
 ///
-/// - <see cref="EveryWritableMessage_ReproducesItsOwnBitsExactly"/> is a **gate**. Any message the
+/// - <see cref="RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly"/> is a **gate**. Any message the
 ///   writer claims it can write has to come back identical, on every demo in the corpus. It fails
 ///   naming the demo, the message type and the bit offset.
 /// - <see cref="PayloadRoundTrip_TheCorpus_IsReported"/> reports the share of each demo's payload
@@ -47,7 +47,7 @@ public sealed class CorpusMessageRoundTripTests
     private const int CommandLimit = 1500;
 
     [Test]
-    public void EveryWritableMessage_ReproducesItsOwnBitsExactly()
+    public void RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly()
     {
         int checkedMessages = 0;
 

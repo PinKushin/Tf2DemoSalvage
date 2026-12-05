@@ -146,6 +146,12 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// </remarks>
     public double Seconds { get; set; }
 
+    /// <summary>The shader API's `CurrentTime()` (B916), or null for <see cref="Seconds"/>: set apart so a test can tell the two clocks' readers apart.</summary>
+    public double? ShaderSeconds { get; set; }
+
+    /// <summary>The scroll constant the last water surface uploaded (B916 review 6), or zeros before any.</summary>
+    internal (float, float, float, float) WaterScrollWritten => _world?.WaterScrollWritten ?? default;
+
     /// <summary>
     /// Draws world geometry through the real world shader, for tests with no screen.
     /// </summary>
@@ -232,6 +238,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             world.DrawWorld = drawWorld;
             world.Wireframe = Wireframe;
             world.Seconds = Seconds;
+            world.ShaderSeconds = ShaderSeconds ?? Seconds;
 
             // **Textures first, because the shader clips on their alpha.** With none bound the sample
             // returns zero and every fragment is discarded - which reads as "the geometry is wrong".
@@ -524,6 +531,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         WorldRenderer world = EnsureWorld();
 
         world.Seconds = Seconds;
+        world.ShaderSeconds = ShaderSeconds ?? Seconds;
         world.UploadTextures(_device, _context, assets);
         _uploaded = assets;
         world.HdrType = hdr ?? assets.Hdr;
@@ -922,6 +930,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="heightFog">A water volume's height fog, as a refraction view sets it before its models draw, or null; cleared after.</param>
     /// <param name="modelPath">The model's name: a studio model's path, or a brush entity's <c>*N</c>.</param>
     /// <param name="facePlanes">A brush entity's stored face planes, as the upload hands them (B803 review 6), or null.</param>
+    /// <param name="glow">The entity's <c>ModelGlowColor</c> multiplier (B903), or null for white.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The model path is not the world path and the difference has hidden a defect.** Every
@@ -962,7 +971,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         WeaponSkin? weaponSkin = null,
         VolumeFog? heightFog = null,
         string modelPath = "offscreen/posed.mdl",
-        IReadOnlyList<StoredPlane>? facePlanes = null)
+        IReadOnlyList<StoredPlane>? facePlanes = null,
+        (float Red, float Green, float Blue)? glow = null)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -976,6 +986,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         EnsureWorld();
         _world.Seconds = Seconds;
+        _world.ShaderSeconds = ShaderSeconds ?? Seconds;
         _world.DrawBumped = bumpMap;
         _world.ModelVertexCap = ModelVertexCap;
         _world.Glint = Glint;
@@ -1059,7 +1070,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             _world.DrawModel(
                 _context, Posed, model, _world.ModelBatches(Posed), light, sun, bones: bones?.Count ?? 0, bothSides: bothSides,
                 origin: origin, locals: locals, overrideMaterial: overrideMaterial, bakedColours: bakedColours, cloak: cloak,
-                flex: flex, flexRange: flexRange, eyes: eyes, mouth: mouth, weaponSkin: weaponSkin);
+                flex: flex, flexRange: flexRange, eyes: eyes, mouth: mouth, weaponSkin: weaponSkin, glow: glow);
         }
         finally
         {

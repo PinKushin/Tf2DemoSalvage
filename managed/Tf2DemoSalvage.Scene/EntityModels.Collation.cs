@@ -74,8 +74,9 @@ public sealed partial class EntityModelSet
     public const string UndrawnPass = "undrawn";
 
     /// <summary>
-    /// The pass for the zoomed local player, whom no view draws, a monitor's included (B598): simulated and in the scene
-    /// for a decal's bones, never posed, and like <see cref="UndrawnPass"/> it fires no event.
+    /// The pass for what no view draws, a monitor's included: the zoomed local player (B598), for a decal's bones, and every
+    /// weapon a player carries but does not draw, for a crit glow's hitboxes (B903). Simulated and in the scene, posed only
+    /// on a query's demand, and like <see cref="UndrawnPass"/> it fires no event.
     /// </summary>
     public const string HiddenPass = "hidden";
 

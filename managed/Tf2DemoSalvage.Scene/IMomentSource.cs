@@ -64,6 +64,16 @@ public interface IMomentSource
     {
     }
 
+    /// <summary>The players' feet as the frames so far turned them, copied for a seek's checkpoint (D270); null for none carried.</summary>
+    /// <returns>The copy, or null.</returns>
+    public SavedFeet? SaveFeet() => null;
+
+    /// <summary>The feet put back as a checkpoint kept them, or forgotten for null (D270).</summary>
+    /// <param name="saved">The checkpoint's feet, or null.</param>
+    public void RestoreFeet(SavedFeet? saved)
+    {
+    }
+
     /// <summary>Fills a buffer with the props at a moment, fraction included.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="into">The buffer to fill; cleared first.</param>
@@ -109,6 +119,27 @@ public interface IMomentSource
     /// <returns>`TF_VISION_FILTER_HALLOWEEN` (2) during Halloween or a full moon, else 0.</returns>
     public int HolidayVisionFlagsAt(double tick) => 0;
 
+    /// <summary>
+    /// The local player's vision flags for the frame drawing a tick, the watcher's `tf_spectate_pyrovision` read now (B873
+    /// review 6, items 2-3); null for a source with no recording.
+    /// </summary>
+    /// <param name="frameRead">
+    /// The tick the frame had read through before its own packets (`FRAME_START`, B860): a packet above it is this frame's,
+    /// which draws with that packet's receiving flags (B873 review 7, item 9c).
+    /// </param>
+    /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
+    /// <param name="hostFrame">The host frame showing it (B873 review 14, item 1); null outside one.</param>
+    /// <returns>The frame's flags, or null.</returns>
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null) => null;
+
+    /// <summary>
+    /// The local player's vision flags a game event found on the playthrough one frame a tick — for the events a seek's HUD
+    /// hears from a window it did not play: a rewind's, a forward skip's, a cold seek's (D270, above Valve; B876).
+    /// </summary>
+    /// <param name="fired">The event.</param>
+    /// <returns>`g_nLocalPlayerVisionFlags` as the frame drawing the tick before it left them; null for a source with no recording.</returns>
+    public int? VisionPlayedBefore(SceneGameEvent fired) => null;
+
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns>The scenario; 4 is Hightower.</returns>
@@ -129,6 +160,32 @@ public interface IMomentSource
     /// <param name="tick">The demo tick, fractional while playing.</param>
     /// <returns>The demo's own clock where it carries no server tick.</returns>
     public float ServerTimeAt(double tick) => (float)(tick * IntervalPerTick);
+
+    /// <summary>The client's clocks the recording's packets ran (<see cref="MomentInfo.Clock"/>); one that never lags for a source with none.</summary>
+    public ClientClock Clock => ClientClock.None;
+
+    /// <summary>The local player's charge-glow cool-down at a moment (<see cref="LocalChargeGlow"/>); none for a source with no recording.</summary>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
+    /// <returns>The cool-down's `flGlow`, or null.</returns>
+    public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) => null;
+
+    /// <summary>A no-draw entity's prop at a moment, such as a holstered weapon, which the props leave out; none for a source with no recording.</summary>
+    /// <param name="entity">The entity's slot.</param>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <returns>Its prop, hidden, or null when nothing occupies the slot.</returns>
+    public SceneProp? HiddenPropAt(int entity, double tick) => null;
+
+    /// <summary>
+    /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
+    /// nothing for a source that does not interpolate.
+    /// </summary>
+    /// <param name="resumedAt">
+    /// The tick after the viewer's last paused frame, or null (review 16, item 3b): that frame is <c>resumedAt − 1</c>.
+    /// </param>
+    public void ViewerPause(int? resumedAt)
+    {
+    }
 
     /// <summary>The players out of the PVS at a moment, which no one draws and `UpdateLookAt` still finds (B725).</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -275,6 +332,49 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <remarks>A supplier read per call, for the reason every other one here is: the map is read on its own schedule.</remarks>
     public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
 
+    /// <summary>The watcher's own cvars, read each frame — `tf_spectate_pyrovision` (B873 review 6, item 3); null for defaults.</summary>
+    public Func<string, string?>? WatcherConVar { get; set; }
+
+    /// <summary>`tf_spectate_pyrovision` as each update was played, for a TF weapon's translation (B873 review 6, item 3).</summary>
+    private readonly ConVarPlayback _spectatePyrovision = new();
+
+    /// <summary>The renders this source's playback made, for a test of the whole frame path (B873 review 13c).</summary>
+    internal ConVarPlayback Played => _spectatePyrovision;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
+    /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
+    /// </remarks>
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
+    {
+        // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
+        if (!timeline.LocalVision.Computed)
+        {
+            return null;
+        }
+
+        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
+
+        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, hostFrame);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The cvar as read now, as a played frame's events find it.</remarks>
+    public int? VisionPlayedBefore(SceneGameEvent fired)
+    {
+        ArgumentNullException.ThrowIfNull(fired);
+
+        return timeline.LocalVision.Computed
+            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+            : null;
+    }
+
+    /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
+    private readonly ConVarPlayback _playthrough = new();
+
+    private const string SpectatePyrovision = "tf_spectate_pyrovision";
+
     /// <summary>The viewer's demo player, whose viewpoint places a point-of-view demo's recorder (B56, B442).</summary>
     /// <remarks>
     /// The same instance <c>TimelineEyes</c> holds, so the camera and the recorder's body read one
@@ -296,7 +396,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void PlayersAt(
         double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
         timeline.PlayersAt(
-            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick));
+            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick), Clock);
 
     /// <inheritdoc />
     /// <remarks>
@@ -320,6 +420,21 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public void FrameStart(double lastRead, double frameTick) => timeline.FrameStart(lastRead, frameTick);
 
+    /// <inheritdoc/>
+    public SavedFeet? SaveFeet() => _playerFeet.Save();
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// **And the view's bone setups forgotten** (B876 review 7 E): a seek's window sets them up again as playing through it
+    /// would (each is remembered for less than the window), where a setup kept from after the target would judge the window's
+    /// samples against a frame the playthrough never drew. Made again at the next report, as a new source's.
+    /// </remarks>
+    public void RestoreFeet(SavedFeet? saved)
+    {
+        _playerFeet.Restore(saved);
+        _setups = null;
+    }
+
     /// <summary>
     /// The drawing view's bone setups (B878), made at the first report: until then nothing has said what is drawn, and a
     /// reader that never reports samples as before.
@@ -342,7 +457,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(into);
 
-        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups);
+        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
         InformOccupants(tick, into);
 
         // **A rewind forgets every corpse's timer**, for the reason `DemoTimeline.PropsAt`
@@ -361,7 +476,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
         if (Arrows?.Invoke() is { Count: > 0 } arrows)
         {
-            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into);
+            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, Clock);
         }
 
         // **After, because `PropsAt` clears the buffer first.** Corpses are not prop tracks and
@@ -397,7 +512,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 // and `BodyAtDeath` treats either being null as "no install".
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
-                timeline.RecorderEntityIndex);
+                timeline.RecorderEntityIndex,
+                Clock);
         }
     }
 
@@ -412,7 +528,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Gibs,
                 timeline.IntervalPerTick,
                 Appearance?.Invoke(),
-                Bodygroups?.Invoke())
+                Bodygroups?.Invoke(),
+                timeline.Clock)
             : [];
 
     /// <inheritdoc />
@@ -482,14 +599,46 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public int? Recorder => timeline.RecorderEntityIndex;
 
-    /// <inheritdoc/>
-    /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>
-    public float ServerTimeAt(double tick)
-    {
-        int whole = (int)Math.Floor(tick);
+    /// <inheritdoc />
+    /// <remarks>The playthrough's on every path, a seek's included (D270, above Valve).</remarks>
+    public ClientClock Clock => timeline.Clock;
 
-        return (float)(((timeline.ServerTickAt(whole) ?? whole) + (tick - whole)) * timeline.IntervalPerTick);
-    }
+    /// <inheritdoc />
+    public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;
+
+    /// <inheritdoc />
+    /// <remarks>Stepped from the recorded ticks on every path, so a seek's is a playthrough's (D270).</remarks>
+    public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) =>
+        _localChargeGlow.At(
+            tick,
+            _localAt ??= at => PlayerLookup.Of(timeline.PlayersAt(at), timeline.RecorderEntityIndex),
+            _packetTimeAt ??= ChargePacketTimeAt,
+            _frameTimeAt ??= ChargeFrameTimeAt,
+            weaponCrits);
+
+    /// <summary>The packet curtime <see cref="LocalChargeGlowAt"/> steps `UpdateChargeMeter` on; public so a probe prints the value used.</summary>
+    public float ChargePacketTimeAt(double tick) => timeline.PacketTimeAt((int)tick);
+
+    /// <summary>The frame curtime <see cref="LocalChargeGlowAt"/> binds the proxy at; public so a probe prints the value used.</summary>
+    public float ChargeFrameTimeAt(double tick) => (float)(timeline.CurTickAt(tick) * timeline.IntervalPerTick);
+
+    /// <summary>The local player's cool-down, kept from frame to frame.</summary>
+    private readonly LocalChargeGlow _localChargeGlow = new();
+
+    /// <summary>The local player on a tick, which <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
+    private Func<int, ScenePlayer?>? _localAt;
+
+    /// <summary>A packet's curtime on the frame clock's base, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
+    private Func<double, float>? _packetTimeAt;
+
+    /// <summary>The frame's curtime at a moment — the client clock the HUD reads too — which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
+    private Func<double, float>? _frameTimeAt;
+
+    /// <inheritdoc/>
+    public float ServerTimeAt(double tick) => timeline.ServerTimeAt(tick);
+
+    /// <inheritdoc/>
+    public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);
 
     /// <inheritdoc />
     public void OnNewModel(

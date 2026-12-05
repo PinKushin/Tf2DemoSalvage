@@ -97,7 +97,7 @@ public sealed class IvpCompactLedgeSolverConformanceTests
     /// `0.20000001788…`, so the point a unit off the line is at `0.999999925494202`, not `1`.
     /// </remarks>
     [Test]
-    public void LineDistanceSquared_SubtractsTheCrossInDoubleAndTheDivisorInFloat()
+    public void LineDistanceSquared_PointOffTheEdge_SubtractsTheCrossInDoubleAndTheDivisorInFloat()
     {
         IvpLedgeSide side = Side([(0.1f, 0f, 0f), (0.3f, 0f, 0f), (0f, 1f, 0f)], (0d, 0d, 0d));
 

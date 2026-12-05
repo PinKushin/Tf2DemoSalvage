@@ -150,6 +150,30 @@ public sealed class SpectatorViewObserverTests
         view.Eye(tick: 100.5, aspect: 16f / 9f).ShouldNotBeNull().Origin.X.ShouldBe(550f, 0.01f);
     }
 
+    /// <summary>
+    /// **The chase distance eases by `gpGlobals->frametime`** (`CalcDeathCamView`, c_tf_player.cpp:7177; B880 review 14,
+    /// item 1), which a server pause holds: from tick 100 to 110 the camera backs off 48 units a second for ten ticks (7.2),
+    /// but across a pause read at 102 and lifted at 107 the client's clock has run five (3.6).
+    /// </summary>
+    [TestCase(false, 48f * 10 * 0.015f, TestName = "Eye_TheDeathCamTenTicksOn_BacksOffTenTicksOfGrowth")]
+    [TestCase(true, 48f * 5 * 0.015f, TestName = "Eye_TheDeathCamTenTicksOnAcrossAServerPause_BacksOffTheClientsFive")]
+    public void Eye_TheDeathCamAroundAServerPause_EasesOnTheClientsFrameTime(bool paused, float expected)
+    {
+        ClientClock clock = PausedClock.From(102, 107);
+        SpectatorView view = new(new RecordingLogger())
+        {
+            Eyes = new Demo(ObserverModes.DeathCam),
+            SecondsPerTick = 0.015f,
+            ClientTickAt = paused ? clock.ClientTickAt : null,
+        };
+
+        // Along the camera's own axis, which pitches down to the killer's eyes: the distance between the two eyes.
+        (float X, float Y, float Z) before = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull().Origin;
+        (float X, float Y, float Z) after = view.Eye(tick: 110, aspect: 16f / 9f).ShouldNotBeNull().Origin;
+
+        Vector3.Distance(new(before.X, before.Y, before.Z), new(after.X, after.Y, after.Z)).ShouldBe(expected, 1e-4f);
+    }
+
     [Test]
     public void Eye_InEyeOnAMovingTargetWhilePaused_IsWhereHeIsHeld()
     {

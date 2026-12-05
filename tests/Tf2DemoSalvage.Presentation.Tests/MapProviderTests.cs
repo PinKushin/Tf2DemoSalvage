@@ -55,6 +55,26 @@ public sealed class MapProviderTests
         maps.Locate("cp_badlands").ShouldBeNull();
     }
 
+    /// <summary>
+    /// **B890's failing-first test, `[Explicit]` until B890's branch**: with no Steam root named,
+    /// <see cref="MapProvider.SteamLibraryFile"/> is the empty string, which is passed here as the plain string it is
+    /// (no seam for <c>ProgramFilesX86</c> needed). The game folder's own <c>maps</c> holds the map, so the viewer's
+    /// search must find it (D203); today `MapLocator`'s constructor refuses the empty library path and `Locate`
+    /// answers null before that folder is searched. Run explicitly, this fails on today's code.
+    /// </summary>
+    [Test]
+    [Explicit("B890: fails until the game folder's maps are searched with no Steam library named")]
+    public void Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder()
+    {
+        string tf = TempFolder();
+        string expected = Path.Combine(Directory.CreateDirectory(Path.Combine(tf, "maps")).FullName, "cp_badlands.bsp");
+        File.WriteAllBytes(expected, BspHeader);
+
+        using MapProvider maps = new(steamLibraryFile: string.Empty, TempFolder(), () => Downloader(TempFolder()), () => tf);
+
+        maps.Locate("cp_badlands").ShouldBe(expected);
+    }
+
     [Test]
     public async Task FetchAsync_WhenTheDownloadFails_ReportsTheDownloadersOwnDescription()
     {
@@ -352,6 +372,28 @@ public sealed class MapProviderTests
 
         fetch.Path.ShouldBe(cached);
         announced.ShouldBeEmpty();
+        mirror.Requests.ShouldBe(0);
+    }
+
+    /// <remarks>
+    /// **The synchronous load's map is the one on disk, never a download** (B873 review 2, item 12): `Installed` names the
+    /// cached map and makes no request; a map not on disk is null, still with no request; and a file that is no demo is
+    /// null rather than a throw, the decode reporting it.
+    /// </remarks>
+    [Test]
+    public async Task Installed_ADemosMapOnDiskOrNot_IsItsPathOrNullWithNoRequest()
+    {
+        string folder = TempFolder();
+        string cached = Path.Combine(folder, "cp_fake.bsp");
+        await File.WriteAllBytesAsync(cached, FakeMap(seed: 4)).ConfigureAwait(false);
+        UrlHandler mirror = new((MirrorUrl + "maps/cp_other.bsp", FakeMap(seed: 3)));
+        using MapProvider maps = MirrorProvider(folder, mirror);
+        string notADemo = Path.Combine(folder, "broken.dem");
+        await File.WriteAllTextAsync(notADemo, "version https://git-lfs.github.com/spec/v1").ConfigureAwait(false);
+
+        maps.Installed(HeaderOnlyDemo("cp_fake")).ShouldBe(cached);
+        maps.Installed(HeaderOnlyDemo("cp_other")).ShouldBeNull();
+        maps.Installed(notADemo).ShouldBeNull();
         mirror.Requests.ShouldBe(0);
     }
 

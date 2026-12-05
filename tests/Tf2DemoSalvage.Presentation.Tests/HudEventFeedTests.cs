@@ -6,14 +6,14 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
-/// <summary>Which game events a frame delivers: each once going forward, the last twelve seconds again after a seek.</summary>
+/// <summary>Which game events a frame delivers: each once going forward; after a seek, what its HUD pre-roll names (D275).</summary>
 /// <remarks>Events at ticks 100, 200, … 2000; one tick is 0.015 s, so twelve seconds is 800 ticks.</remarks>
 public sealed class HudEventFeedTests
 {
     private const float Interval = 0.015f;
 
     private static readonly IReadOnlyList<SceneGameEvent> Events =
-        [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()))];
+        [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = i })];
 
     [TestCase("player_death")]
     [TestCase("teamplay_update_timer")]
@@ -33,32 +33,70 @@ public sealed class HudEventFeedTests
         crossed.Select(fired => fired.Tick).ShouldBe([200, 300]);
     }
 
+    /// <remarks>
+    /// **A seek's HUD pre-roll begins with <see cref="HudEventFeed.Forget"/>, naming the last tick it does not hear** (D275,
+    /// above Valve): a forward jump of 200 ticks resets and hears what came after the tick named — the pre-roll's own ticks
+    /// then each hear their own — or, named nothing, its own tick alone. Until D275 a reset replayed the feed's whole window
+    /// in one frame (superseded: `Advance_AfterForget_ReplaysTheWindow`). The control: the same move without a seek crosses
+    /// the two ticks.
+    /// </remarks>
+    /// <param name="forgets">Whether the move was a seek.</param>
+    /// <param name="since">The tick the seek names, or null.</param>
+    /// <param name="expected">The ticks the move delivers.</param>
+    [TestCase(true, 250, new[] { 300, 400 })]
+    [TestCase(true, 50, new[] { 100, 200, 300, 400 })]
+    [TestCase(true, null, new[] { 400 })]
+    [TestCase(false, null, new[] { 300, 400 })]
+    public void Advance_AfterForget_HearsWhatCameAfterTheTickNamed(bool forgets, int? since, int[] expected)
+    {
+        HudEventFeed feed = new();
+
+        feed.Advance(Events, Interval, 200);
+
+        if (forgets)
+        {
+            feed.Forget(since);
+        }
+
+        (bool reset, IReadOnlyList<SceneGameEvent> crossed) = feed.Advance(Events, Interval, 400);
+
+        reset.ShouldBe(forgets);
+        crossed.Select(fired => fired.Tick).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A step back with no seek resets and hears its own tick** (D275): what came before it is the pre-roll's to hear
+    /// (`FramePresenter.HudPreRollBefore`, which a reset overlay runs first). Superseded: the window replay of ticks 201-1000.
+    /// </remarks>
     [Test]
-    public void Advance_ASeekBackward_ResetsAndReplaysTheWindow()
+    public void Advance_AStepBackward_ResetsAndHearsItsOwnTick()
     {
         HudEventFeed feed = new();
 
         feed.Advance(Events, Interval, 2000);
+        feed.Resets(1000, Interval).ShouldBeTrue();
         (bool reset, IReadOnlyList<SceneGameEvent> crossed) = feed.Advance(Events, Interval, 1000);
 
         reset.ShouldBeTrue();
-        crossed.Select(fired => fired.Tick).ShouldBe([300, 400, 500, 600, 700, 800, 900, 1000], "ticks 201 to 1000");
+        crossed.Select(fired => fired.Tick).ShouldBe([1000]);
     }
 
     /// <remarks>
-    /// **The span is the settings' (`WindowReach.FeedTicks`), the one the timeline's reach uses**: a 9 s kill feed lives
-    /// 18 s for the local player, 1,200 ticks, so a seek back to 2,000 replays from tick 801 — events 900 to 2,000.
+    /// **The longest move a played frame makes is the HUD's reach (`WindowReach.HudTicks`), the one the seek's pre-roll and
+    /// the timeline's output lists use**: a 9 s kill feed lives 18 s for the local player, 1,200 ticks, so 1,100 ticks forward
+    /// is no reset and 1,300 is. Superseded: the reset's replay of that span.
     /// </remarks>
-    [Test]
-    public void Advance_ASeekWithALongerKillFeed_ReplaysTheLongerSpan()
+    /// <param name="to">The tick moved to from 100.</param>
+    /// <param name="resets">Whether the move resets.</param>
+    [TestCase(1200, false)]
+    [TestCase(1400, true)]
+    public void Resets_AMoveAgainstALongerKillFeedsReach_IsAResetPastIt(int to, bool resets)
     {
         HudEventFeed feed = new() { Settings = new WindowSettings(DeathNoticeSeconds: 9d) };
 
         feed.Advance(Events, Interval, 100);
-        (bool reset, IReadOnlyList<SceneGameEvent> crossed) = feed.Advance(Events, Interval, 2000);
 
-        reset.ShouldBeTrue();
-        crossed.Select(fired => fired.Tick).ShouldBe([.. Enumerable.Range(9, 12).Select(i => i * 100)]);
+        feed.Resets(to, Interval).ShouldBe(resets);
     }
 
     [Test]
@@ -68,7 +106,7 @@ public sealed class HudEventFeedTests
 
         feed.Advance(Events, Interval, 100);
 
-        feed.Advance(Events, Interval, 1000).Reset.ShouldBeTrue("900 ticks is past the 800 a notice can live");
+        feed.Advance(Events, Interval, 1000).Reset.ShouldBeTrue("900 ticks is past the HUD's reach of 800");
     }
 
     /// <remarks>
@@ -137,7 +175,7 @@ public sealed class HudEventFeedTests
         IReadOnlyList<SceneUserMessage> messages = [.. ticks.Select(Message)];
         HudEventFeed feed = new();
         int? last = null;
-        int windowTicks = WindowReach.FeedTicks(feed.Settings, Interval);
+        int windowTicks = WindowReach.HudTicks(feed.Settings, Interval);
         int shown = 0;
 
         for (int frame = 0; frame < 2000; frame++)
@@ -152,7 +190,7 @@ public sealed class HudEventFeedTests
             };
 
             bool reset = last is not { } previous || shown < previous || shown - previous > windowTicks;
-            int from = reset ? shown - windowTicks : last!.Value;
+            int from = reset ? shown - 1 : last!.Value;
             last = shown;
 
             (bool actualReset, IReadOnlyList<SceneGameEvent> actualEvents, IReadOnlyList<SceneUserMessage> actualMessages) =
@@ -165,7 +203,7 @@ public sealed class HudEventFeedTests
     }
 
     private static SceneGameEvent Event(int tick, int id) =>
-        new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>());
+        new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
     private static SceneUserMessage Message(int tick) => new(tick, 4, new byte[] { (byte)tick });
 }

@@ -33,6 +33,12 @@ public interface IPlayerAppearance
     /// <returns>Activity to replacement, as `GetActivityOverride( iTeam, … )` reads them.</returns>
     public IReadOnlyDictionary<string, string>? ItemActivities(int? weaponItem, int team) => null;
 
+    /// <summary>The held item's `player_poseparam` rows for a team, or none (B876).</summary>
+    /// <param name="weaponItem">The weapon's <c>m_iItemDefinitionIndex</c>, or null.</param>
+    /// <param name="team">The holder's team.</param>
+    /// <returns>Each name and raw value, as `CTFWeaponBase::GetPlayerPoseParamList` (`tf_weaponbase.cpp:748-759`) reads them.</returns>
+    public IReadOnlyList<(string Name, float Value)> ItemPlayerPoseParameters(int? weaponItem, int team) => [];
+
     /// <summary>The arms a class shows in first person, or null when the install cannot say.</summary>
     /// <param name="playerClass">The class being drawn.</param>
     /// <returns>The <c>c_&lt;class&gt;_arms</c> model, or null.</returns>
@@ -217,6 +223,10 @@ public sealed record GameAppearance(
     /// <inheritdoc/>
     public IReadOnlyDictionary<string, string>? ItemActivities(int? weaponItem, int team) =>
         weaponItem is { } item ? Items?.ActivityReplacements(item, team) : null;
+
+    /// <inheritdoc/>
+    public IReadOnlyList<(string Name, float Value)> ItemPlayerPoseParameters(int? weaponItem, int team) =>
+        weaponItem is { } item && Items is { } items ? items.PlayerPoseParametersFor(item, team) : [];
 
     /// <inheritdoc/>
     public string? Hands(int playerClass) => Classes?.Hands(playerClass);
@@ -450,18 +460,18 @@ public static class PlayerProps
                     // `GetGroundEntity()`, which the duck-jump offset is gated on (B768).
                     GroundEntity = player.GroundEntity,
 
-                    // **The one that made this comment's warning real** (B346). Carried on the
-                    // prop track first, where it stamped zero across 570 tracks — because all 332
-                    // sends that change it belong to `CTFPlayer`, and a player is not a prop track.
-                    // Every unit test passed throughout, which is why
-                    // `PlayerPoseWiringCompletenessTests` now guards this hop as a CLASS rather
-                    // than one field at a time — it has lost four now (B259, B312 x3, B346).
-                    DiscontinuitySeconds = player.DiscontinuitySeconds,
+                    // `IsNoInterpolationFrame()`, which the transitioner reads at the setup (B880 review 3). **The
+                    // one that made this comment's warning real** (B346, as the stamp it replaced): carried on the prop
+                    // track first, where it read zero across 570 tracks — all 332 sends that change it belong to
+                    // `CTFPlayer`, and a player is not a prop track. `PlayerPoseWiringCompletenessTests` guards this hop
+                    // as a CLASS rather than one field at a time — it has lost four now (B259, B312 x3, B346).
+                    NoInterpolationFrame = player.NoInterpolationFrame,
 
                     // **With the item, whose `anim_slot` outranks the script** (B105) — the demoman's launchers are
                     // each the other's table without it.
                     Slot = translation.Slot,
                     JumpActivity = player.JumpActivity,
+                    MainRestarts = player.MainRestarts,
                     ActivityOverride = translation.ActivityOverride,
                     CompetitiveWinnerClass = translation.CompetitiveWinnerClass,
                     Posture = player.Posture,
@@ -476,6 +486,9 @@ public static class PlayerProps
                     // direction regardless of facing.
                     MoveX = player.MoveX,
                     MoveY = player.MoveY,
+                    AnimStateWritesPose = player.AnimStateWritesPose,
+                    AnimStateUpdates = player.AnimStateUpdates,
+                    WeaponPoseParameters = WeaponPoseParameters(player, appearance),
 
                     // **RED is skin 0 and BLU is skin 1**, which is the game's own convention:
                     // `m_nSkin = ( team == TF_TEAM_RED ) ? 0 : 1`. Without it every player draws in
@@ -540,6 +553,42 @@ public static class PlayerProps
                 SerialNumber: player.SerialNumber));
         }
     }
+
+    /// <summary>
+    /// The active weapon's `GetPlayerPoseParamList` (`tf_playeranimstate.cpp:392-412`), which the anim state sets on the
+    /// player every update (B876).
+    /// </summary>
+    /// <param name="player">The holder.</param>
+    /// <param name="appearance">The item schema's reader.</param>
+    /// <returns>Each name and raw value, in the list's order; none without an active weapon.</returns>
+    /// <remarks>
+    /// `CTFGrapplingHook` overrides it with a table of its own by the owner's class (`tf_weapon_grapplinghook.cpp:171-198`);
+    /// every other weapon takes `CTFWeaponBase`'s, the item's `player_poseparam` for the owner's team
+    /// (`tf_weaponbase.cpp:748-759`).
+    /// </remarks>
+    internal static IReadOnlyList<(string Name, float Value)> WeaponPoseParameters(ScenePlayer player, IPlayerAppearance appearance)
+    {
+        if (player.ActiveWeapon is null)
+        {
+            return [];
+        }
+
+        if (player.WeaponClass == "CTFGrapplingHook")
+        {
+            return player.PlayerClass == EngineerClass ? GrapplingHookEngineer : GrapplingHookNormal;
+        }
+
+        return appearance.ItemPlayerPoseParameters(player.WeaponItem, player.Team ?? 0);
+    }
+
+    /// <summary>`TF_CLASS_ENGINEER` (`tf_shareddefs.h`).</summary>
+    private const int EngineerClass = 9;
+
+    /// <summary>`s_grapplinghook_normal_poseparamtable` (`tf_weapon_grapplinghook.cpp:171-175`).</summary>
+    private static readonly (string Name, float Value)[] GrapplingHookNormal = [("R_hand_grip", 14f), ("R_arm", 2f)];
+
+    /// <summary>`s_grapplinghook_engineer_poseparamtable` (`tf_weapon_grapplinghook.cpp:177-180`).</summary>
+    private static readonly (string Name, float Value)[] GrapplingHookEngineer = [("r_handposes_engineer", 1f)];
 
     /// <summary>`TranslateActivity`'s inputs, resolved against the installed game: the body's and each gesture's (B619).</summary>
     /// <param name="holder">What the player holds and is.</param>

@@ -26,14 +26,14 @@ public sealed class WireBoundsTests
     }
 
     [Test]
-    public void ACountNeedingMoreBitsThanRemain_IsRejected()
+    public void EnsureCountFits_ACountNeedingMoreBitsThanRemain_IsRejected()
     {
         Should.Throw<InvalidDataException>(
             () => WireBounds.EnsureCountFits("test", count: 11, minBitsPerItem: 8, bitsRemaining: 80));
     }
 
     [Test]
-    public void TheWireMaximumAgainstAnEmptyRemainder_IsRejected()
+    public void EnsureCountFits_TheWireMaximumAgainstAnEmptyRemainder_IsRejected()
     {
         // The case that actually occurs: a 16-bit count field reading 65535 with almost nothing
         // left in the message, which is what a desynchronised stream produces.

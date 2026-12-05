@@ -501,3 +501,11 @@ checked` is cumulative from device creation, so 851,000 "checked" were ~848,000 
 measured ones. And `TF2VIEW_FRAME_HASH` with a fixed frame is not deterministic A against A in its image, particle and
 HUD hashes. **How to apply:** before quoting a column, read which thread and which interval the code takes it on; run
 the A-against-A control before believing an A-against-C differential (measurements/2026-10-25-b599-three-allocation-sites.md).
+
+## A heap read without a forced collection measures garbage (B876 D271, 2026-12-01)
+
+The D271 checkpoint pass was reported as +7.2 GB of managed heap on z1800 (5.5 → 12.7 GB) and a redesign was briefed to
+remove it. The probe read the heap with no full compacting collection first; measured after one, the pass's second
+timeline holds +1.34 GB (f12 +1.98 GB) — the rest was uncollected garbage. **How to apply:** a memory claim is a
+`GC.Collect(2, Forced, blocking, compacting)` + `GetTotalMemory(true)` read (or retained heap from a dump), never a
+sampled `GetTotalMemory(false)` or working set; state which in the record (measurements/2026-12-01-b876-pass-one-window.md).

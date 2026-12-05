@@ -53,7 +53,7 @@ public sealed class CorpusEntityDecodeTests
     private const int SnapshotCap = 4000;
 
     [Test]
-    public void OpeningSnapshot_DecodesEveryEntityItNames()
+    public void Decode_TheOpeningSnapshot_YieldsEveryEntityItNames()
     {
         foreach (string path in SourceTvDemos())
         {
@@ -111,7 +111,7 @@ public sealed class CorpusEntityDecodeTests
 
 
     [Test]
-    public void ContinuousDecoding_SurvivesAtLeastAHundredConsecutiveSnapshots()
+    public void Decode_ConsecutiveSnapshots_SurvivesAtLeastAHundred()
     {
         // Every corpus demo now decodes end to end - 14,385 snapshots for z1800, 73,182 for
         // serveme, 118,280 for the POV demo - so this cap is arbitrary rather than a limit.
@@ -204,7 +204,7 @@ public sealed class CorpusEntityDecodeTests
     }
 
     [Test]
-    public void PointOfViewDemos_DecodeToo()
+    public void Decode_PointOfViewDemos_SucceedsToo()
     {
         // This test used to assert the opposite - that a POV demo carries no full snapshot at
         // all, having scanned two thousand consecutive deltas without finding one. That was

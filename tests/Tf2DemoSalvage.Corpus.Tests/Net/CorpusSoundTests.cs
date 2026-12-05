@@ -33,7 +33,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class CorpusSoundTests
 {
     [Test]
-    public void SoundNumbers_AddressTheSoundPrecacheTable()
+    public void SoundNumber_EveryDemo_AddressesTheSoundPrecacheTable()
     {
         // **The sharpest check available on this decoder, and the closest thing it has to a
         // differential.** demostf/parser does not decode sound bodies at all, so there is no

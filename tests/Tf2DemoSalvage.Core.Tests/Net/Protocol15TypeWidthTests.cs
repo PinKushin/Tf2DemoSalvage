@@ -41,7 +41,7 @@ public sealed class Protocol15TypeWidthTests
         // The later builds. The second packet carries no ServerInfo of its own, so it only reads if
         // the width the first one settled is still in force.
         ServerInfoMessage info = Info(Protocol);
-        byte[] demo = SyntheticDemo.From(
+        byte[] demo = SyntheticDemo.AsRecorded(
             Protocol,
             SyntheticDemo.SixBitPacket(null, 0, Signon(info)),
             SyntheticDemo.SixBitPacket(info, 1, Later()));
@@ -55,7 +55,7 @@ public sealed class Protocol15TypeWidthTests
         // Build 3862, the control: the protocol-15 demo this project could always read, and the one
         // gcor's 2009 POV is. Whatever decides the width must not take this one to six.
         ServerInfoMessage info = Info(Protocol);
-        byte[] demo = SyntheticDemo.From(
+        byte[] demo = SyntheticDemo.AsRecorded(
             Protocol,
             SyntheticDemo.Packet(Protocol, 0, Signon(info)),
             SyntheticDemo.PacketAfter(info, 1, Later()));

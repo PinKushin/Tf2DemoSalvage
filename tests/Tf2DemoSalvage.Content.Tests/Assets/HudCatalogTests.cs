@@ -94,7 +94,7 @@ public sealed class HudCatalogTests
     }
 
     [Test]
-    public void Options_AlwaysStartsWithTf2Default()
+    public void Options_WithNoGameFolder_StartsWithTf2Default()
     {
         HudOption first = HudCatalog.Options(null)[0];
 

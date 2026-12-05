@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class GameEventCodecTests
 {
     [Test]
-    public void GameEventList_DecodesDefinitionsFieldsAndTypes()
+    public void Read_GameEventList_DecodesDefinitionsFieldsAndTypes()
     {
         byte[] packet = EventList(
             (25, "player_death",
@@ -46,7 +46,7 @@ public sealed class GameEventCodecTests
     }
 
     [Test]
-    public void GameEventList_LeavesTheReaderPositionedForTheNextMessage()
+    public void Read_GameEventList_LeavesTheReaderPositionedForTheNextMessage()
     {
         // The whole point of the length prefix: whatever follows must still decode. If the
         // body were consumed by even one bit too few or too many, this net_Tick becomes noise.
@@ -66,7 +66,7 @@ public sealed class GameEventCodecTests
     }
 
     [Test]
-    public void GameEvent_DecodesAgainstADefinitionSeenEarlier()
+    public void Read_GameEvent_DecodesAgainstADefinitionSeenEarlier()
     {
         NetDecodeState state = new();
 
@@ -129,7 +129,7 @@ public sealed class GameEventCodecTests
     }
 
     [Test]
-    public void GameEvent_DecodesEveryValueType()
+    public void Read_GameEvent_DecodesEveryValueType()
     {
         NetDecodeState state = new();
         NetMessageReader.Read(
@@ -259,7 +259,7 @@ public sealed class GameEventCodecTests
     [TestCase(9)]
     [TestCase(15)]
     [TestCase(16)]
-    public void BodyLengthsThatAreNotWholeBytes_StillLeaveTheReaderAligned(int extraBits)
+    public void Read_GameEventBodiesThatAreNotWholeBytes_StillLeaveTheReaderAligned(int extraBits)
     {
         // CopyBits handles the partial trailing byte, and every survivor from the first
         // mutation run lived in exactly that arithmetic.

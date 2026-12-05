@@ -90,7 +90,7 @@ public sealed class RecorderGate
 
         return route switch
         {
-            RecorderRoute.Hybrid => Recorder(RecorderRoute.Networked, tick) is { IsAlive: true, Speed: var speed } && !Decides(speed, Margin)
+            RecorderRoute.Hybrid => Recorder(RecorderRoute.Networked, tick) is { IsAlive: true, Speed: float speed } && !Decides(speed, Margin)
                 ? Recorder(RecorderRoute.Exact, tick)
                 : Recorder(RecorderRoute.Networked, tick),
             RecorderRoute.Track => timeline.PlayerAt(tick, entity),

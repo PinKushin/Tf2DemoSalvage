@@ -67,6 +67,22 @@ public sealed class SoundPresenterSkipConformanceTests
         sink.Played.ShouldBe([Shot, Hum, Hum], "the reload's skip starts the hum again and drops the shot");
     }
 
+    /// <remarks>The reloads are counted where they are decided, for what plays across them (B903): the open and the skip back.</remarks>
+    [Test]
+    public void Update_ASkipAheadThenOneBack_CountsTwoReloads()
+    {
+        (SoundPresenter presenter, Recording sink) = Presenter([Sound(50, Shot, 22, Weapon)]);
+
+        foreach (int tick in (int[])[40, 60, 1000])
+        {
+            Update(presenter, sink, tick);
+        }
+
+        presenter.Reloads.ShouldBe(1, "the control: the open, and a skip ahead reloads nothing");
+        Update(presenter, sink, 500);
+        presenter.Reloads.ShouldBe(2);
+    }
+
     [Test]
     public void Update_OpeningAtATick_StartsOnlyTheStaticSoundsBeforeIt()
     {
@@ -82,60 +98,6 @@ public sealed class SoundPresenterSkipConformanceTests
         Recording sink = Run([Sound(41, Hum, 20, Static), Sound(1000, Bell, 21, Static)], 40, 41, 1000);
 
         sink.Played.ShouldBe([Hum, Bell], "the hum at 41 played as playback reached it, and the skip does not start it again");
-    }
-
-    /// <remarks>
-    /// **The frames dispatch, and the landing goes on from where they read** (`CL_DispatchSound` runs as each batch is read). The walk's
-    /// reload stops everything at its first frame; the landing stops nothing more.
-    /// </remarks>
-    [Test]
-    public void PlaySkipFrames_AWalkBack_StopsAtItsFirstFrameAndTheLandingGoesOnFromItsFrames()
-    {
-        (SoundPresenter presenter, Recording sink) = Presenter(
-            [Sound(100, Hum, 20, Static), Sound(200, Bell, 21, Static), Sound(300, Hum, 25, Static)]);
-
-        Update(presenter, sink, 40);
-        Update(presenter, sink, 41);
-        Update(presenter, sink, 1000);
-        sink.Played.ShouldBe([Hum, Bell, Hum], "the control: the skip ahead dispatched all three");
-
-        presenter.SkipFrameRead(139, reload: true);
-        presenter.PlaySkipFrames(sink, (0f, 0f, 0f), (0f, -1f, 0f));
-        sink.SilencedAll.ShouldBe(2, "the walk back's first frame is the reload");
-        sink.Played.ShouldBe([Hum, Bell, Hum, Hum], "the first frame starts its own batch's hum and nothing later");
-
-        presenter.SkipFrameRead(238, reload: false);
-        presenter.PlaySkipFrames(sink, (0f, 0f, 0f), (0f, -1f, 0f));
-        sink.Played.ShouldBe([Hum, Bell, Hum, Hum, Bell], "the second frame its bell");
-        Update(presenter, sink, 500);
-
-        sink.Played.ShouldBe([Hum, Bell, Hum, Hum, Bell, Hum], "each frame its batch, the landing the rest");
-        sink.SilencedAll.ShouldBe(2, "the landing does not stop again what the frames started");
-        presenter.Reloaded.ShouldBeTrue();
-    }
-
-    /// <remarks>
-    /// A batch read in the frame that lands starts at the landing, before it goes on; nothing is left for the next skip. **The walk
-    /// reloaded and then landed AHEAD of where playback was** (a `Retarget` back, then forward): only the read knows of the reload, as the
-    /// landing alone would see a skip ahead.
-    /// </remarks>
-    [Test]
-    public void Update_ALandingWithAReloadReadNotYetPlayed_StopsAndStartsItThenLeavesNothingForTheNextSkip()
-    {
-        (SoundPresenter presenter, Recording sink) = Presenter([Sound(100, Hum, 20, Static), Sound(1500, Bell, 21, Static)]);
-
-        Update(presenter, sink, 40);
-        Update(presenter, sink, 41);
-        Update(presenter, sink, 1000);
-        presenter.SkipFrameRead(139, reload: true);
-        Update(presenter, sink, 2000);
-
-        sink.SilencedAll.ShouldBe(2, "the read's reload stopped everything, once");
-        sink.Played.ShouldBe([Hum, Hum, Bell], "the reload's batch starts the hum again, and the landing goes on to the bell");
-
-        Update(presenter, sink, 3000);
-
-        sink.SilencedAll.ShouldBe(2, "the next skip, ahead, finds no read left to reload");
     }
 
     private static void Update(SoundPresenter presenter, Recording sink, int tick) =>

@@ -15,8 +15,9 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// **This hop has now lost a field four times, and each time a new per-field test was written for
 /// the one that was lost.** B259 lost `ClientSideAnimated` — no parameter at all, so every player
 /// animated on the wrong clock. B312 lost the three per-bone scales, which is what
-/// `PlayerBoneScaleWiringTests` guards. B346 lost `DiscontinuitySeconds`, and the timeline stamped
-/// zero across 570 prop tracks while every unit test passed.
+/// `PlayerBoneScaleWiringTests` guards. B346 lost `DiscontinuitySeconds` (since replaced by
+/// `NoInterpolationFrame`, B880), and the timeline stamped zero across 570 prop tracks while every unit
+/// test passed.
 ///
 /// **A test per lost field cannot catch the next one**, which is the whole reason this exists. It
 /// asserts the CLASS of defect rather than an instance: give a player a distinctive value for every
@@ -199,13 +200,14 @@ public sealed class PlayerPoseWiringCompletenessTests
             Flags = 1,
             GroundEntity = 7,
             JumpActivity = PlayerActivity.JumpStart,
+            MainRestarts = 5,
             ActivityOverride = PlayerActivityOverride.KartState,
             CompetitiveWinner = true,
             EyePitch = 11f,
             EyeYaw = 22f,
             AimYaw = 33f,
             WaterLevel = 2,
-            DiscontinuitySeconds = 4.5d,
+            NoInterpolationFrame = true,
             Posture = new TfPosture(IsLoser: true, HoldsDeployedPose: true),
         };
 

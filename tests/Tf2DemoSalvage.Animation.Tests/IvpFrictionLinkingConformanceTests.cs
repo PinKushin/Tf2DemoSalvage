@@ -176,6 +176,25 @@ public sealed class IvpFrictionLinkingConformanceTests
     }
 
     /// <remarks>
+    /// **The unit the caller names is the one kept** (B911): `FUN_180090e50`'s fourth argument. When it is S's unit, M's is merged
+    /// into it (`CMP RBX, [RSP+0xa8]; JNZ` at `18009118f`, then `FUN_180074e40(S's unit, M's unit)`); otherwise S's into M's.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LinkContactByCore_TheUnitToKeep_IsTheOneMergedInto(bool keepTheSecond)
+    {
+        IvpRigidBody first = new() { Unit = new IvpSimulationUnit() };
+        IvpRigidBody second = new() { Unit = new IvpSimulationUnit() };
+        IvpImpactEnvironment environment = NewEnvironment();
+        (IvpRigidBody, IvpRigidBody)? merged = null;
+        environment.MergeUnits = (a, b) => merged = (a, b);
+
+        IvpFrictionLinking.LinkContactByCore(ContactBetween(first, second), first, second, environment, keepTheSecond ? second.Unit : first.Unit);
+
+        merged.ShouldBe(keepTheSecond ? (second, first) : (first, second));
+    }
+
+    /// <remarks>
     /// **A movable core in a system of its own is merged in** (<c>FUN_180086240</c>): its contacts, its world core and itself move
     /// to the first core's system, and its old system is left empty with its faces gone from the core.
     /// </remarks>

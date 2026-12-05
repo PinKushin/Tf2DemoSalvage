@@ -40,9 +40,11 @@ public static class IvpMindistCollide
     /// <remarks>
     /// <code>
     /// each core: +0x1 &lt; 8 and not flags &amp; 0x10 → FUN_180078d60;  env+0x1a4 += 1
-    /// cp = FUN_180090e50 (find or allocate, link, record, materials);  pair+0x28 = env+0x188
+    /// cp = FUN_180090e50 (find or allocate, link, record, materials; the unit kept: A+0x78 &lt; 8 ? B's core's : A's core's)
+    /// pair+0x28 = env+0x188
     /// FUN_18008ed60(record, cores, FUN_18008fca0(cp), cp)
-    /// v = record+0x30, negated when B's core has flags &amp; 2;  FUN_180090700(block, mindist, system, pair, cp);  record+0x30 = v
+    /// v = record+0x30, negated when record 1's core (arg 3's, not synapse B's) has flags &amp; 2;  FUN_180090700(block, mindist, system, pair, cp)
+    /// record+0x30 = v
     /// </code>
     /// *Not carried here*: `FUN_180074360` on each object (state 8) — the caller wakes the units first
     /// (<see cref="IvpSimulation"/>) — the deferral count at `env+0xf8`, and the listeners.
@@ -100,8 +102,12 @@ public static class IvpMindistCollide
             now);
         contact.SetMaterials(materials);
 
+        // `FUN_18008ef60`'s unit to keep (`CMP byte [RDX+0x78], 8; JL` at `18008ef7d`): record 1's core's when record 0's object's signed low byte is
+        // below state 8, else record 0's (B911).
+        IvpSimulationUnit? keep = unchecked((sbyte)firstObject.MovementState) < 8 ? secondCore.Unit : firstCore.Unit;
+
         IvpFrictionSystem system = isNew
-            ? IvpFrictionLinking.FileNew(contact, coreA, coreB, environment)
+            ? IvpFrictionLinking.FileNew(contact, coreA, coreB, environment, keep)
             : contact.FrictionSystem!;
 
         IvpFrictionPair pair = system.PairFor(coreA, coreB)
@@ -120,7 +126,8 @@ public static class IvpMindistCollide
 
         (float X, float Y, float Z) relative = record.RelativeVelocity;
 
-        if (coreB.Immovable)
+        // RECORD 1's core, not the contact's second: `TEST byte [R13], 2` at `18008f081`, R13 = arg 3's core (`18008ef8e`).
+        if (secondCore.Immovable)
         {
             relative = (-relative.X, -relative.Y, -relative.Z);
         }

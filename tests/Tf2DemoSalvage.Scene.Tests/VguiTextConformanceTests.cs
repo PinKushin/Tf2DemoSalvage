@@ -59,7 +59,7 @@ public sealed class VguiTextConformanceTests
     }
 
     [Test]
-    public void DrawSetTextColor_BakesTheAlphaMultiplierIn()
+    public void DrawSetTextColor_WithAHalfAlphaMultiplier_BakesTheMultiplierIn()
     {
         VguiDrawList list = Current(out VguiFontAmalgam font);
 
@@ -73,7 +73,7 @@ public sealed class VguiTextConformanceTests
     }
 
     [Test]
-    public void GlyphPage_HoldsTheRasterisedGlyphAtItsCell()
+    public void DrawUnicodeChar_TheFirstGlyph_HoldsTheRasterisedGlyphAtItsPageCell()
     {
         VguiDrawList list = Current(out VguiFontAmalgam font);
 

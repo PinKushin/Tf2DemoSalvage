@@ -12,6 +12,13 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `GetPlayerInfo` answer while the event is being handled, since a slot can be reused later.</param>
 public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<string, object?> Values, IReadOnlyDictionary<int, PlayerInfo> Roster)
 {
+    /// <summary>
+    /// The ordinal of the `Packet` or `Signon` command that carried it, counted from the file's first (<see cref="LocalVisionHistory.Reads"/>);
+    /// which skip read loop heard it (B873 review 11, items 5-6). Required (review 12, item 13): the build stamps every event
+    /// it reads; an event the client makes itself, which no skip resolves, says 0.
+    /// </summary>
+    public required int Read { get; init; }
+
     /// <summary>`IGameEvent::GetInt`: a whole-number field, or <paramref name="fallback"/> when absent.</summary>
     /// <param name="key">The field.</param>
     /// <param name="fallback">The default.</param>

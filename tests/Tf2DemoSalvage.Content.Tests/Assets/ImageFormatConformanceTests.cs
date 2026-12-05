@@ -37,7 +37,7 @@ public sealed class ImageFormatConformanceTests
     }
 
     [Test]
-    public void EveryFormatWeDecode_HasTheEnginesNumber()
+    public void ImageFormats_EveryOneWeDecode_HasTheEnginesNumber()
     {
         IReadOnlyDictionary<string, int> engine = Declared();
 

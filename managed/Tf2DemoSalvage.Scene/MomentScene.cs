@@ -181,13 +181,23 @@ public sealed class MomentScene : IGameSystemPerFrame
         _dynamic.Clear();
         _decayedAt = null;
 
-        _drawn.Clear();
-        _viewmodelWearables.Clear();
+        foreach (List<SceneProp> list in _drawnBy)
+        {
+            list.Clear();
+        }
+
+        foreach (List<SceneProp> list in _viewmodelWearablesBy)
+        {
+            list.Clear();
+        }
+
         _econOwners.Clear();
         _econAwake.Clear();
         _econTick = null;
-        _instancesByHalf[0].Clear();
-        _instancesByHalf[1].Clear();
+        foreach (List<ModelInstance> instances in _instancesByHalf)
+        {
+            instances.Clear();
+        }
 
         // **The model set forgets the level with the level** (the outside audit's finding 1). Its
         // caches are path-keyed and a path is a map-scoped name — `*3` is a different door on the
@@ -209,8 +219,11 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The dlights as the last posed frame drew them, before its decay: what the world's lightmaps are built from.</summary>
     public DynamicLights WorldLights { get; } = new();
 
-    /// <summary>The demo time of the last `CL_DecayLights`, which the next one's frame time is measured from.</summary>
-    private double? _decayedAt;
+    /// <summary>
+    /// The last `CL_DecayLights`' demo tick, which tells a seek and the pause's floor, and its run time, which the next one's
+    /// frame time is measured from.
+    /// </summary>
+    private (double Tick, double Run)? _decayedAt;
 
     /// <summary>`IMPLEMENT_CLIENTCLASS` name of the Dragon's Fury fireball (`tf_projectile_dragons_fury.cpp`).</summary>
     private const string FireballClass = "CTFProjectile_BallOfFire";
@@ -247,7 +260,27 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     private readonly WeaponPropModels _weaponModels = new();
 
-    private readonly List<SceneProp> _drawn = [];
+    /// <summary>What the last build drew: the full build's list or the entities-only one's (<see cref="Build"/>).</summary>
+    private List<SceneProp> _drawn;
+
+    /// <summary>
+    /// <see cref="_drawn"/>, <see cref="_undrawn"/>, <see cref="_hidden"/>, <see cref="_hiddenInstances"/> and
+    /// <see cref="_viewmodelWearables"/> for a full build (0) and an entities-only one (1): **a seek's batch builds into its
+    /// own** (B876 review 9, Fable M3, Gemini, GLM), so a frame drawn between batches reads — its shadows, labels, effects and
+    /// monitor models — the build of the instances it draws (<see cref="_drawnHalf"/>), never a batch's.
+    /// </summary>
+    private readonly List<SceneProp>[] _drawnBy = [[], []];
+
+    private readonly List<SceneProp>[] _undrawnBy = [[], []];
+
+    private readonly List<SceneProp>[] _hiddenBy = [[], []];
+
+    private readonly List<ModelInstance>[] _hiddenInstancesBy = [[], []];
+
+    private readonly List<SceneProp>[] _viewmodelWearablesBy = [[], []];
+
+    /// <summary>The lists a reader outside a build reads: the entities-only build's while one is posing, else the full one's.</summary>
+    private int Built => EntitiesOnly ? 1 : 0;
 
     /// <summary>The players <see cref="Build"/> was given, held for <see cref="Pose"/>.</summary>
     /// <remarks>
@@ -274,21 +307,34 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     public Func<long>? HandOffs { get; set; }
 
-    /// <summary>The world pass's list, one per pose half; <see cref="_instances"/> is the half last posed.</summary>
-    private readonly List<ModelInstance>[] _instancesByHalf = [[], []];
+    /// <summary>The world pass's list, one per pose half and <see cref="PoseHalves.Undrawn"/>; <see cref="_instances"/> is the one last posed.</summary>
+    private readonly List<ModelInstance>[] _instancesByHalf = [[], [], []];
 
     /// <summary>The undrawn pass's, likewise: a monitor draws it, so it is read by the frame in flight too.</summary>
-    private readonly List<ModelInstance>[] _undrawnByHalf = [[], []];
+    private readonly List<ModelInstance>[] _undrawnByHalf = [[], [], []];
 
     /// <summary>The viewmodel pass's, likewise.</summary>
-    private readonly List<ModelInstance>[] _viewmodelByHalf = [[], []];
+    private readonly List<ModelInstance>[] _viewmodelByHalf = [[], [], []];
+
+    /// <summary>The viewmodel pass's camera, likewise.</summary>
+    private readonly FreeCamera?[] _viewmodelCameraByHalf = new FreeCamera?[PoseHalves.Count];
+
+    /// <summary>
+    /// The half the draw reads: the last pose's, unless that pose was entities only (B876). **A seek's pre-roll batch poses
+    /// into <see cref="PoseHalves.Undrawn"/>**, so a frame drawn between its batches — which poses nothing of its own (review 8
+    /// item 3) — draws the last full frame's lists, its static props included, and not a batch's entities-only collation.
+    /// </summary>
+    private int _drawnHalf;
+
+    /// <summary>The half the pose in progress writes.</summary>
+    private int _posingHalf;
 
     private List<ModelInstance> _instances;
     /// <summary>The followed player's own model in first person: posed so it can take a decal, never drawn.</summary>
-    private readonly List<SceneProp> _undrawn = [];
+    private List<SceneProp> _undrawn;
 
     /// <summary>The moment's viewmodel wearables that pass their own rules, for the first-person pass (B771).</summary>
-    private readonly List<SceneProp> _viewmodelWearables = [];
+    private List<SceneProp> _viewmodelWearables;
 
     /// <summary>The frame's econ entities with particle systems, as it decided them (B69 g).</summary>
     private readonly List<EconParticleItem> _econItems = [];
@@ -354,20 +400,20 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IReadOnlyList<EconParticleItem> EconItems => _econItems;
 
     /// <summary>The viewmodel wearables the last <see cref="Build"/> handed the first-person pass (B771).</summary>
-    public IReadOnlyList<SceneProp> ViewmodelWearables => _viewmodelWearables;
-
-    /// <summary>Where the undrawn pass writes its instances: the half last posed.</summary>
-    private List<ModelInstance> _undrawnInstances;
+    public IReadOnlyList<SceneProp> ViewmodelWearables => _viewmodelWearablesBy[Built];
 
     /// <summary>The followed player in first person, posed but not in the main view: what a monitor view adds (B511).</summary>
     /// <remarks>Never the zoomed recorder, whom a monitor does not bring back (B598); a followed other player, yes.</remarks>
-    public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawn.Count > 0 ? _undrawnInstances : [];
+    public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawnBy[Built].Count > 0 ? _undrawnByHalf[_drawnHalf] : [];
 
-    /// <summary>The zoomed recorder and what goes with him: in no view, a monitor's included, but kept for a decal (B598).</summary>
-    private readonly List<SceneProp> _hidden = [];
+    /// <summary>
+    /// What no view draws, a monitor's included, but whose bones a query may ask for: the zoomed recorder and what goes with
+    /// him, for a decal (B598), and every carried weapon not drawn, for a crit glow (B903).
+    /// </summary>
+    private List<SceneProp> _hidden;
 
     /// <summary>Where the hidden pass writes, which it never does: it is posed for no view.</summary>
-    private readonly List<ModelInstance> _hiddenInstances = [];
+    private List<ModelInstance> _hiddenInstances;
 
     private List<ModelInstance> _viewmodelInstances;
 
@@ -391,8 +437,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         _render = render;
         _models.PlayerPropAt = EarlierPlayerProp;
         _instances = _instancesByHalf[0];
-        _undrawnInstances = _undrawnByHalf[0];
         _viewmodelInstances = _viewmodelByHalf[0];
+        (_drawn, _undrawn, _hidden, _hiddenInstances, _viewmodelWearables) =
+            (_drawnBy[0], _undrawnBy[0], _hiddenBy[0], _hiddenInstancesBy[0], _viewmodelWearablesBy[0]);
     }
 
     /// <summary>One player at an earlier moment, side-effect free (<see cref="IMomentSource.ActivityPlayerAt"/>); null for none.</summary>
@@ -474,6 +521,16 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Whether a moment is built for simulation alone — a skip's frame (B504) — and so holds entities only.</summary>
     public bool EntitiesOnly { get; set; }
 
+    /// <summary>
+    /// Whether a moment is built and posed for a checkpoint's state alone — a pre-roll's light step (D271, above Valve): no
+    /// econ particle inputs, no dynamic lights, and the models' own light step (<see cref="EntityModelSet.LightStep"/>).
+    /// </summary>
+    public bool LightStep
+    {
+        get => _models.LightStep;
+        set => _models.LightStep = value;
+    }
+
     /// <summary>How a player is dressed, set once the game's archives are open.</summary>
     public IPlayerAppearance Appearance { get; set; } = NoAppearance.Instance;
 
@@ -506,6 +563,24 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     public WeaponModels Weapons { get; set; } = WeaponModels.None(NullLogger.Instance);
 
+    /// <summary>`IsCritBoosted`'s active-weapon branches over <see cref="Weapons"/> (B903), made again only when they change.</summary>
+    public Func<ScenePlayer, bool> WeaponCrits
+    {
+        get
+        {
+            if (_weaponCrits is null || !ReferenceEquals(Weapons, _weaponCritsOf.Weapons) || !ReferenceEquals(Weapons.Items, _weaponCritsOf.Schema))
+            {
+                _weaponCritsOf = (Weapons, Weapons.Items);
+                _weaponCrits = CritBoostEffects.WeaponCrits(Weapons, Weapons.Items is { } schema ? new AttributeHooks(schema) : null);
+            }
+
+            return _weaponCrits;
+        }
+    }
+
+    private Func<ScenePlayer, bool>? _weaponCrits;
+    private (WeaponModels? Weapons, object? Schema) _weaponCritsOf;
+
     /// <summary>The weapon model the follower last held, so a change can be reported once.</summary>
     private string? _lastWeaponModel;
 
@@ -516,7 +591,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     private bool _lastAlive = true;
 
     /// <summary>What this moment draws, after every visibility rule.</summary>
-    public IReadOnlyList<SceneProp> Drawn => _drawn;
+    public IReadOnlyList<SceneProp> Drawn => _drawnBy[Built];
 
     /// <summary>Which entities the cull accepted last rebuild, for the corpse fade (B385).</summary>
     /// <remarks>
@@ -529,19 +604,23 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IReadOnlySet<int> InView => _models.InView;
 
     /// <summary>One matrix per drawn entity.</summary>
-    public IReadOnlyList<ModelInstance> Instances => _instances;
+    public IReadOnlyList<ModelInstance> Instances => _instancesByHalf[_drawnHalf];
 
-    /// <summary>The water views' renderables for the half last posed, indices into <see cref="Instances"/> (B711).</summary>
-    public IReadOnlyList<IReadOnlyList<ViewEntry>> WaterEntries => _models.WaterEntriesOf(_instances);
+    /// <summary>The water views' renderables for the half drawn, indices into <see cref="Instances"/> (B711).</summary>
+    public IReadOnlyList<IReadOnlyList<ViewEntry>> WaterEntries => _models.WaterEntriesOf(_instancesByHalf[_drawnHalf]);
 
-    /// <summary>Each monitor view's renderables for the half last posed, indices into <see cref="Instances"/> (B711, B715).</summary>
-    public IReadOnlyList<IReadOnlyList<ViewEntry>> MonitorEntries => _models.MonitorEntriesOf(_instances);
+    /// <summary>Each monitor view's renderables for the half drawn, indices into <see cref="Instances"/> (B711, B715).</summary>
+    public IReadOnlyList<IReadOnlyList<ViewEntry>> MonitorEntries => _models.MonitorEntriesOf(_instancesByHalf[_drawnHalf]);
 
     /// <summary>The first-person pass's own instances, drawn with their own camera.</summary>
-    public IReadOnlyList<ModelInstance> ViewmodelInstances => _viewmodelInstances;
+    public IReadOnlyList<ModelInstance> ViewmodelInstances => _viewmodelByHalf[_drawnHalf];
 
-    /// <summary>The camera the viewmodel pass draws with, or null when it draws none.</summary>
-    public FreeCamera? ViewmodelCamera { get; private set; }
+    /// <summary>The camera the viewmodel pass draws with, or null when it draws none; the half drawn, written by the half posing.</summary>
+    public FreeCamera? ViewmodelCamera
+    {
+        get => _viewmodelCameraByHalf[_drawnHalf];
+        private set => _viewmodelCameraByHalf[_posingHalf] = value;
+    }
 
     // **`Uploaded` was here and is gone** (B219). It said whether the packed set had reached a
     // device, and callers had to reset it whenever the device's world was cleared — a belief about
@@ -581,16 +660,31 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // `gpGlobals->realtime` for the jiggle bones (B615), first: the placement below poses a parent on demand. Demo time
         // stands in for a caller without a wall clock.
-        _models.RealTime = info.RealTime ?? info.Seconds;
+        _models.RealTime = info.RealTime ?? info.RunSeconds;
+        _models.HoldsJiggle = info.HoldsJiggle;
+        _models.JiggleJumps = info.JiggleJumps;
+
+        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
+        // review 14, item 5).
+        ClockTheCycles(info);
 
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
 
-        ThinkDynamicLights(props, info);
+        if (!LightStep)
+        {
+            ThinkDynamicLights(props, info);
+        }
 
         // **Players become props, rather than getting a pipeline of their own.** A player is a model
         // at a pose, which is exactly what the prop path already draws, lights and interpolates — and
         // a second implementation would agree with the first only until one of them gained a feature.
+        // **An entities-only build fills lists of its own** (B876 review 9, Fable M3), as its pose fills its own half: a frame
+        // drawn between a seek's batches reads the last full build's, with the instances it draws (`Built`).
+        int built = EntitiesOnly ? 1 : 0;
+
+        (_drawn, _undrawn, _hidden, _hiddenInstances, _viewmodelWearables) =
+            (_drawnBy[built], _undrawnBy[built], _hiddenBy[built], _hiddenInstancesBy[built], _viewmodelWearablesBy[built]);
         _drawn.Clear();
         _drawn.AddRange(props);
 
@@ -615,6 +709,28 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **A held weapon asks the item's `model_world` first** (`CTFWeaponBase::GetWorldModel`,
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
         _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
+
+        // The no-draw weapons, which the props leave out, with their item's model (B903, `_holstered`).
+        NoDrawWeapons(players, info);
+        _weaponModels.Resolve(_holstered, players, Weapons.For, Weapons.WorldDisplayModel);
+
+        // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
+        // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
+        // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
+        if (info.Vision is { } frame)
+        {
+            ValidateModels(_drawn, players, frame, _validated);
+
+            // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
+            // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
+            ValidateModels(_holstered, players, frame, _validatedHidden);
+        }
+        else
+        {
+            // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
+            _validated.EndFrame();
+            _validatedHidden.EndFrame();
+        }
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
@@ -709,6 +825,27 @@ public sealed class MomentScene : IGameSystemPerFrame
         // (`c_tf_player.cpp:1935`) — which is the same chain, written out in the engine.
         _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo, players);
 
+        // **The crit, hype and buff tint** (B903). `CProxyModelGlowColor` binds only through `IHasOwner` — a TF weapon, a
+        // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`, `econ_entity.h:229`) —
+        // so a combat weapon or a first-person prop here, and never a player or a wearable (a `CTFWearableVM` too), which
+        // keep white. A first-person prop's owner is `pVM->GetOwner()`, whom the camera follows, as `CloakOf` finds it.
+        int? localPlayer = info.Recorder;
+        int? viewmodelOwner = info.Followed;
+        float? localCooldown = info.LocalChargeGlow;
+        Func<ScenePlayer, bool> weaponCrits = WeaponCrits;
+        _models.GlowColor = prop =>
+        {
+            if (!prop.FirstPerson && prop.WeaponState is null)
+            {
+                return null;
+            }
+
+            int? owner = prop.FirstPerson ? viewmodelOwner : prop.OwnedBy ?? prop.AttachedTo;
+
+            return MaterialProxies.ModelGlowColor(
+                PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer, localCooldown, weaponCrits);
+        };
+
         // **The invisibility proxies, per entity** — `spy_invis` and `invis`, which write `$cloakfactor` on every player,
         // weapon and cosmetic material. Both find the player through the entity, its move parent or its owner.
         (int? recorder, float serverTime, int? followed) = (info.Recorder, info.ServerTime, info.Followed);
@@ -749,11 +886,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // mask is a bodygroup named `spyMask` whose index differs per model, so the rule
         // (`Disguise.WearsMask`) and the arithmetic (`WithBodygroup`) meet here — the same shape as
         // `Appearance`, which the player prop already asks for its model and weapon suffix.
-        // `GetVisionFilterFlags` of the local player (c_tf_player.cpp:8028-8105): what the recorder's gear opts into,
-        // plus Halloween while the holiday is active. Asked before the players join, of the gear already listed.
+        // `g_nLocalPlayerVisionFlags` of this frame (`cdll_util.cpp:94-104`): the ONE value item hiding, holiday lights and
+        // the drawn models' `ValidateModelIndex` all read (B873 review 7, item 2). With no recording to compute it from, the
+        // holiday alone, which needs no install.
         long preparedAt = Stopwatch.GetTimestamp();
 
-        int viewerFlags = VisionVisibility.ViewerFlags(_drawn, info.Recorder, VisionGrantedBy) | info.HolidayVisionFlags;
+        int viewerFlags = info.Vision?.Vision ?? info.HolidayVisionFlags;
 
         ViewerVisionFlags = viewerFlags;
 
@@ -798,6 +936,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 }
             }
 
+            Holstered(_undrawn);
             DrawList.KeepOnly(_undrawn, WeaponVisibility.Visible(_undrawn));
             DrawList.KeepOnly(_drawn, seen);
         }
@@ -814,9 +953,8 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         if (hiddenLocal is { } local)
         {
-            // Holstered weapons are hidden from everyone anyway (WeaponVisibility); they need no bones.
-            MoveHidden(_drawn, local, skipHolstered: true);
-            MoveHidden(_undrawn, local, skipHolstered: false);
+            MoveHidden(_drawn, local);
+            MoveHidden(_undrawn, local);
         }
 
         long firstPersonAt = Stopwatch.GetTimestamp();
@@ -824,8 +962,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **Every camera, not just first person.** `C_BaseCombatWeapon::ShouldDraw` hides a player's
         // holstered weapons from everybody — it is a property of the weapon rather than of who is
         // looking — so this sits outside the first-person block above. A player carries three and
-        // holds one; without it all three bone-merge into the same hand.
+        // holds one; without it all three bone-merge into the same hand. **Hidden, not dropped** (B903): see
+        // <see cref="_holstered"/>.
+        Holstered(_drawn);
         DrawList.KeepOnly(_drawn, WeaponVisibility.Visible(_drawn));
+        _hidden.AddRange(_holstered);
+        _heldWeapons.Clear();
+        HeldWeapons(_drawn);
+        HeldWeapons(_undrawn);
 
         // **A disguise's gear is shown to the ENEMY and to nobody else**, and a spy's own cosmetics
         // are hidden from everyone while he is disguised — `CTFWearable::ShouldDraw`
@@ -881,6 +1025,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // handle.
         DrawList.KeepOnly(_drawn, WeaponWearableVisibility.Visible(_drawn, props, players));
         DrawList.KeepOnly(_undrawn, WeaponWearableVisibility.Visible(_undrawn, props, players));
+        UndrawnHeldWeapons();
 
         // **A viewmodel wearable is in no world list and on its viewmodel instead** (B771, `econ_wearable.cpp:375-393`):
         // every player a world list draws is drawn, so `bUseViewModel` is false for all of them. Moved out LAST, so the ones
@@ -896,7 +1041,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         // survived every rule above, so this runs after the last of them.
         _econItems.Clear();
 
-        if (Weapons.Items is { } items && hooks is not null)
+        // Particle inputs only, which a light step draws none of (D271).
+        if (Weapons.Items is { } items && hooks is not null && !LightStep)
         {
             // Reused with its question, not made each frame (B69 review).
             _econShown.Clear();
@@ -947,7 +1093,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack();
+        Pack(info.Seconds);
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -973,9 +1119,117 @@ public sealed class MomentScene : IGameSystemPerFrame
                 FirstPerson: firstPersonAt - placedAt));
     }
 
+    /// <summary>
+    /// This build's holstered weapons, which join the hidden pass: posed on a hitbox query's demand, never drawn (B903).
+    /// </summary>
+    /// <remarks>
+    /// **The engine simulates every weapon and sets up its bones only when asked**, whatever `ShouldDraw` says: a crit glow
+    /// left on a holstered weapon reads its hitboxes every frame (`GetControllingObjectHitBoxInfo`,
+    /// `particlesystemquery.cpp:392-462`), and the glow stays on it after a switch (`tf_condition.cpp:370-393`), an instant
+    /// one included, which no event marks. So every holstered weapon is kept, not only those a glow is known to be on: the
+    /// ones in the props, which `WeaponVisibility` takes out of the draw, and the no-draw ones the props leave out
+    /// (<see cref="MomentInfo.HiddenPropAt"/>) — among them a control-stunned player's ACTIVE weapon, which
+    /// `OnControlStunned` makes no-draw (`tf_weaponbase.cpp:4696-4702`, `:2735-2744`; review 10).
+    /// </remarks>
+    private readonly List<SceneProp> _holstered = [];
+
+    /// <summary>Starts <see cref="_holstered"/> with each no-draw weapon of a present player, which no prop list holds.</summary>
+    private void NoDrawWeapons(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
+    {
+        _holstered.Clear();
+
+        if (info.HiddenPropAt is not { } hiddenAt)
+        {
+            return;
+        }
+
+        // Indexed: a `foreach` over the interface boxes an enumerator every frame.
+        for (int p = 0; p < players.Count; p++)
+        {
+            if (players[p].Items is not { } items)
+            {
+                continue;
+            }
+
+            for (int at = 0; at < items.Count; at++)
+            {
+                if (items[at] is { IsWeapon: true } item && hiddenAt(item.EntityIndex) is { } weapon)
+                {
+                    _holstered.Add(weapon);
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds a list's holstered weapons to <see cref="_holstered"/>, before the draw drops them.</summary>
+    private void Holstered(List<SceneProp> list)
+    {
+        foreach (SceneProp prop in list)
+        {
+            if (WeaponVisibility.IsHolstered(prop))
+            {
+                _holstered.Add(prop);
+            }
+        }
+    }
+
+    /// <summary>The weapons a list draws before the rules about whose gear it is (B903 review 9).</summary>
+    /// <remarks>
+    /// **A weapon those rules take out of the draw is still posed on demand**: a control-stunned or ghost player's active
+    /// weapon is not drawn (`CTFWeaponBase::ShouldDraw`, `tf_weaponbase.cpp:3219-3226`), yet a glow on it reads its bones
+    /// all the same (`particlesystemquery.cpp:412-417`). <see cref="UndrawnHeldWeapons"/> moves those into the hidden pass.
+    /// </remarks>
+    private readonly List<SceneProp> _heldWeapons = [];
+
+    /// <summary>Adds a list's weapons to <see cref="_heldWeapons"/>.</summary>
+    private void HeldWeapons(List<SceneProp> list)
+    {
+        foreach (SceneProp prop in list)
+        {
+            if (prop.WeaponState is not null)
+            {
+                _heldWeapons.Add(prop);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds each of <see cref="_heldWeapons"/> a later rule took out of both the world's and the monitor's lists to
+    /// <see cref="_hidden"/>.
+    /// </summary>
+    /// <remarks>
+    /// Both lists: a followed player's own weapon is in the monitor's, and his glow is on that world weapon
+    /// (`tf_player_shared.cpp:7559-7569`, review 10). By reference, never a record's structural `Equals` (B578).
+    /// ponytail: a scan of both lists per held weapon, one per player; a reference set if that ever shows in the frame.
+    /// </remarks>
+    private void UndrawnHeldWeapons()
+    {
+        foreach (SceneProp weapon in _heldWeapons)
+        {
+            if (!Holds(_drawn, weapon) && !Holds(_undrawn, weapon))
+            {
+                _hidden.Add(weapon);
+            }
+        }
+    }
+
+    /// <summary>Whether a list holds this very prop.</summary>
+    private static bool Holds(List<SceneProp> list, SceneProp prop)
+    {
+        for (int at = 0; at < list.Count; at++)
+        {
+            if (ReferenceEquals(list[at], prop))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Moves the hidden recorder's props out of a list into <see cref="_hidden"/>, in place.</summary>
     /// <remarks>His cosmetics stay where they are when his own test does not reach them (B765).</remarks>
-    private void MoveHidden(List<SceneProp> list, (int Entity, bool KeepsCosmetics) local, bool skipHolstered)
+    private void MoveHidden(List<SceneProp> list, (int Entity, bool KeepsCosmetics) local)
     {
         int kept = 0;
 
@@ -995,7 +1249,7 @@ public sealed class MomentScene : IGameSystemPerFrame
             }
 
             // Hidden ones keep their bones for `AddDecal`, which no viewmodel wearable is given: dropped, not kept.
-            else if (!viewModelWearable && (!skipHolstered || !WeaponVisibility.IsHolstered(prop)))
+            else if (!viewModelWearable)
             {
                 _hidden.Add(prop);
             }
@@ -1111,11 +1365,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **This frame's pose half** (B581 rung 3): every list and per-entity buffer the draw reads by reference comes from
         // it, so the frame in flight, which was handed the other, keeps drawing while this one is posed. The count is the
         // scene's own source, never a caller's argument, so a seek's pose cannot pass a wrong one (review of rung 3).
-        int half = _halves.Next(HandOffs?.Invoke() ?? 0);
+        // **An entities-only pose is never drawn** (B876): a pre-roll batch's writes the third copy and moves no half, so the
+        // frame between batches draws the last full frame's lists and the next full pose picks its half as before.
+        int half = EntitiesOnly ? PoseHalves.Undrawn : _halves.Next(HandOffs?.Invoke() ?? 0);
 
+        _posingHalf = half;
+        _drawnHalf = EntitiesOnly ? _drawnHalf : half;
         _models.PoseHalf = half;
         _instances = _instancesByHalf[half];
-        _undrawnInstances = _undrawnByHalf[half];
         _viewmodelInstances = _viewmodelByHalf[half];
 
         // Only a monitor draws the first-person player (B511); without one his pass simulates and is not posed.
@@ -1156,7 +1413,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         // `gpGlobals->realtime` for the jiggle bones (B615); demo time stands in for a caller without a wall clock.
-        _models.RealTime = info.RealTime ?? info.Seconds;
+        _models.RealTime = info.RealTime ?? info.RunSeconds;
+        _models.HoldsJiggle = info.HoldsJiggle;
+        _models.JiggleJumps = info.JiggleJumps;
+
+        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
+        // review 14, item 5).
+        ClockTheCycles(info);
 
         // `r_framecount` for the light cache: its miss budget is per frame (`LightcacheGet`, `0x1801b9cd0`).
         Lighting.Frame++;
@@ -1179,7 +1442,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.ViewModelModel = info.FirstPerson && info.Followed is { } viewer
             ? Viewmodels?.MainHandAt(info.CurrentTick, viewer)?.ModelPath
             : null;
-        DecideEconParticles?.Invoke(info);
+        if (!LightStep)
+        {
+            DecideEconParticles?.Invoke(info);
+        }
+
         Uncull(info.CurrentTick);
 
         // Every pass's scene is this frame's or empty: a pass skipped below must not answer with last frame's props.
@@ -1212,11 +1479,12 @@ public sealed class MomentScene : IGameSystemPerFrame
             // A monitor draws it as an ordinary model, so it lights through the light cache with dynamic lights, as the
             // world pass does (model draws pass LightcacheGet flags 0xf, `0x1800f1bd0` → `0x1801b9cd0`).
             _models.Instances(
-                _undrawn, _undrawnInstances, Lighting.ModelLightingAt, Lighting.ModelSunAt, info.Seconds,
+                _undrawn, _undrawnByHalf[half], Lighting.ModelLightingAt, Lighting.ModelSunAt, info.Seconds,
                 pass: EntityModelSet.UndrawnPass);
         }
 
-        // The zoomed recorder, whom no view draws (B598): simulated and in the scene, his bones built on a decal's demand.
+        // The zoomed recorder, whom no view draws (B598), and the undrawn weapons (B903): simulated and in the scene, their
+        // bones built on a decal's or a glow's demand.
         if (_hidden.Count > 0)
         {
             _models.Instances(
@@ -1306,11 +1574,15 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         ReportInstances();
 
-        // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
-        _dynamic.CopyTo(WorldLights);
+        // A light step lit nothing and thought no light (D271).
+        if (!LightStep)
+        {
+            // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
+            _dynamic.CopyTo(WorldLights);
 
-        // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
-        DecayDynamicLights(info);
+            // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
+            DecayDynamicLights(info);
+        }
 
         return new MomentPhases(
             Total: Stopwatch.GetTimestamp() - posingAt,
@@ -1356,20 +1628,79 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>`CL_DecayLights` with the demo time since the last one; a jump backwards is a seek, which clears the list.</summary>
-    /// <remarks>The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it.</remarks>
+    /// <summary>A players-only build — the seek's decal replay — held on the models, where it guards the main-sequence cache (B876).</summary>
+    public bool PlayersOnly
+    {
+        get => _models.PlayersOnly;
+        set => _models.PlayersOnly = value;
+    }
+
+    /// <summary>The clock the last moment shown was handed, or null when none was set (B876 session 5m).</summary>
+    public ClientClock? FrameClock { get; private set; }
+
+    /// <summary>The models' cycle and gesture clocks for this moment: one cached delegate over the moment's clock and tick.</summary>
+    /// <param name="info">The moment.</param>
+    /// <remarks>
+    /// Per entity, from the tick it joined the client-side animation list (B880 review 15, item 4): the delegate reads the
+    /// fields this sets, so a frame allocates nothing.
+    /// </remarks>
+    private void ClockTheCycles(in MomentInfo info)
+    {
+        // The frame's clock for the effects drawn after the moment (B876 session 5m): a seek's own after one.
+        (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
+        FrameClock = info.SetClock;
+
+        // The live corpses age on the frame's clock too (`CorpsePhysics.Clock`): a seek's own after one. The record's pass
+        // took its clock when it started and keeps it.
+        if (info.SetClock is { } frameClock)
+        {
+            _models.Corpses.Clock = frameClock;
+        }
+        _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
+        _models.RunSeconds = info.RunSeconds;
+
+        // Where the frame read on from: a jump starts the per-frame latch from the wire (B876 session 5m).
+        _models.FrameReadFrom = info.ReadFrom;
+    }
+
+    private ClientClock _cycleClock = ClientClock.None;
+    private double _cycleTick;
+    private double _cycleInterval;
+    private Func<int, double>? _cycleSecondsFrom;
+
+    /// <summary>`CL_DecayLights` with the client's run time since the last one; a jump backwards is a seek, which clears the list.</summary>
+    /// <remarks>
+    /// The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it. Decayed by
+    /// the frame's time, which a slam does not move (<see cref="MomentInfo.RunSeconds"/>, B880 review 14 item 5), so a
+    /// back-step of curtime is not mistaken for a seek. *Read* (B880 review 15, item 12): `CL_DecayLights`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) takes `GetFrameTime()` for the decay and
+    /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>), and returns first on a frame time of 0 or less — so
+    /// a frame the pause holds (<see cref="ClientClock.HeldAtThePauseFloor"/>) neither decays, kills nor clears, and keeps
+    /// the last run time: the viewer's own pause draws the whole tick, a step back that is no seek (B880 review 16, item 2).
+    /// A scrub while paused is a seek like any other (review 17, item 2): back a tick or more clears, forward decays. **The
+    /// floor and the seek are told on the demo's tick** (review 18, item 2): a server pause holds the run clock, so a paused
+    /// scrub back inside one moved the run time less than a tick and passed for the floor; the demo tick never holds.
+    /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {
-        if (_decayedAt is { } last && info.Seconds < last)
+        if (_decayedAt is { } last)
         {
-            _dynamic.Clear();
-        }
-        else if (_decayedAt is { } previous)
-        {
-            _dynamic.Decay((float)(info.Seconds - previous));
+            if (ClientClock.HeldAtThePauseFloor(info.Playing, info.Tick, last.Tick, 1d))
+            {
+                return;
+            }
+
+            if (info.Tick < last.Tick)
+            {
+                _dynamic.Clear();
+            }
+            else
+            {
+                _dynamic.Decay((float)(info.RunSeconds - last.Run));
+            }
         }
 
-        _decayedAt = info.Seconds;
+        _decayedAt = (info.Tick, info.RunSeconds);
     }
 
     /// <summary>When the last <see cref="Pack"/> began, in stopwatch ticks — the first writer of the models' frames a HUD paint fork must finish before (finding 105 B7).</summary>
@@ -1512,14 +1843,18 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack()
+    private void Pack(double seconds)
     {
         long addedAt = Stopwatch.GetTimestamp();
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only
         // "did MY Add add something" left that geometry in the set and off the device.
-        bool grew = _models.Add(_drawn) || _models.Grown;
+        // The hidden pass's and the monitor's too: a holstered weapon a seek meets has never been drawn, and a followed
+        // player's weapon in first person is in the monitor's list only, so neither model was ever read (B903).
+        bool grewHidden = _models.Add(_hidden);
+        bool grewUndrawn = _models.Add(_undrawn);
+        bool grew = _models.Add(_drawn) || grewHidden || grewUndrawn || _models.Grown;
 
         double addSeconds = (Stopwatch.GetTimestamp() - addedAt) / (double)Stopwatch.Frequency;
 
@@ -1532,7 +1867,8 @@ public sealed class MomentScene : IGameSystemPerFrame
                 "{Message}",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"STALL reading models took {addSeconds * 1000d:0} ms for {_drawn.Count} props " +
+                    $"STALL reading models took {addSeconds * 1000d:0} ms for {_drawn.Count} props, " +
+                    $"{_hidden.Count} hidden and {_undrawn.Count} undrawn " +
                     $"({_models.Count} packed); this frame is a freeze"));
 
             // Stryker restore all
@@ -1548,6 +1884,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // he is posed in whatever sequence he last had: standing while the server crouched him, 29 units off his hitboxes.
         _models.UpdateClientSideAnimations(_undrawn);
         _models.UpdateClientSideAnimations(_hidden);
+
+        // `InterpolateServerEntities`, then each client-side entity's per-frame `LATCH_ANIMATION_VAR` latch (B876 session 5h):
+        // both before `SimulateEntities` reads the pose parameters (`cdll_client_int.cpp:2156`, `:2189`).
+        _models.LatchAnimationVariables(_drawn, seconds);
+        _models.LatchAnimationVariables(_undrawn, seconds);
+        _models.LatchAnimationVariables(_hidden, seconds);
 
         // **An old demo's sequence numbers, into today's models** (B380, D160) — after `Add`, which
         // loads the tables they translate into, and before `Instances`, whose `Simulate` advances each
@@ -1671,6 +2013,52 @@ public sealed class MomentScene : IGameSystemPerFrame
         return 0f;
     }
 
+    /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
+    /// <param name="drawn">The props.</param>
+    /// <param name="players">This moment's players, for a parachute owner's condition.</param>
+    /// <param name="frame">The frame's vision flags.</param>
+    /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
+    /// <remarks>
+    /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
+    /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
+    /// </remarks>
+    internal static void ValidateModels(
+        List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame, ValidatedProps? validated = null)
+    {
+        for (int index = 0; index < drawn.Count; index++)
+        {
+            SceneProp prop = drawn[index];
+
+            if (prop.Vision is not { } vision)
+            {
+                continue;
+            }
+
+            bool parachuteActive = false;
+
+            if (vision.ParachuteOwner is { } owner)
+            {
+                for (int playerAt = 0; playerAt < players.Count; playerAt++)
+                {
+                    parachuteActive |= players[playerAt].EntityIndex == owner
+                        && players[playerAt].Conditions.Has(ParachuteActiveCondition);
+                }
+            }
+
+            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive);
+
+            if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
+            {
+                drawn[index] = validated?.Copy(prop, model) ?? prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
+            }
+        }
+
+        validated?.EndFrame();
+    }
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>
     /// <param name="prop">The entity being drawn.</param>
     /// <param name="players">This moment's players.</param>
@@ -1788,6 +2176,12 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </summary>
     public int ViewerVisionFlags { get; private set; }
 
+    /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
+    private readonly ValidatedProps _validated = new();
+
+    /// <summary>The same for the no-draw weapons of <see cref="_holstered"/> (B903 review 10), which end their own frame.</summary>
+    private readonly ValidatedProps _validatedHidden = new();
+
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
     /// <param name="players">This moment's players.</param>
@@ -1806,83 +2200,16 @@ public sealed class MomentScene : IGameSystemPerFrame
     private static (float Red, float Green, float Blue) UrineTintOf(
         int? entity, IReadOnlyList<ScenePlayer> players)
     {
-        if (entity is null)
-        {
-            return (1f, 1f, 1f);
-        }
-
-        // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; playerAt < players.Count; playerAt++)
-        {
-            ScenePlayer player = players[playerAt];
-
-            if (player.EntityIndex == entity)
-            {
-                return MaterialProxies.YellowLevel(
-                    player.Conditions.Has(PlayerConditions.Urine),
-                    isBlue: player.Team == SceneTeams.Blu);
-            }
-        }
-
-        return (1f, 1f, 1f);
+        return PlayerOf(entity, players) is { } player
+            ? MaterialProxies.YellowLevel(player.Conditions.Has(PlayerConditions.Urine), isBlue: player.Team == SceneTeams.Blu)
+            : (1f, 1f, 1f);
     }
 
-    private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players)
-    {
-        if (entity is null)
-        {
-            return null;
-        }
+    /// <summary>The player in an entity slot among this moment's players, or null.</summary>
+    private static ScenePlayer? PlayerOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerLookup.Of(players, entity);
 
-        // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; playerAt < players.Count; playerAt++)
-        {
-            ScenePlayer player = players[playerAt];
+    private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerOf(entity, players)?.Team;
 
-            if (player.EntityIndex == entity)
-            {
-                return player.Team;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>The vision one carried item grants whoever carries it (B354).</summary>
-    /// <param name="prop">A worn or held item belonging to the recorder.</param>
-    /// <returns>Its <c>vision opt in flags</c>, or 0 — which is all but a handful of items.</returns>
-    /// <remarks>
-    /// **Resolved through <see cref="WeaponModels.AttributesFor"/>, like every other attribute
-    /// question here**, so the four branches of `IterateAttributes` cannot be applied differently
-    /// to this one. `CALL_ATTRIB_HOOK_INT( nVisionOptInFlags, vision_opt_in_flags )`
-    /// (`c_tf_player.cpp:8043`) reads the same merged list.
-    ///
-    /// **`(int)Value`, not `AsInteger`.** The attribute definition sets `stored_as_integer 0`, so
-    /// its 32 bits are a float whose VALUE is the flag set — `"1"` is 1.0f. Reinterpreting the bits
-    /// gives 1065353216, which has the PYRO bit clear and every viewer losing Pyroland.
-    /// </remarks>
-    private int VisionGrantedBy(SceneProp prop)
-    {
-        if (Weapons.Items?.AttributeDefinitionIndex(VisionVisibility.OptInAttribute)
-            is not { } optIn)
-        {
-            return 0;
-        }
-
-        int flags = 0;
-
-        foreach (EconAttributeValue attribute in Weapons.AttributesFor(prop))
-        {
-            if (attribute.DefinitionIndex == optIn)
-            {
-                // `iTmp |= (int)flValueModifier` — `ATTDESCFORM_VALUE_IS_OR`,
-                // `attribute_manager.cpp:613`. Summing would turn two grants of 1 into 2.
-                flags |= (int)attribute.Value;
-            }
-        }
-
-        return flags;
-    }
 
     private void AddViewmodel(List<ScenePlayer> players, in MomentInfo info)
     {
@@ -2145,7 +2472,10 @@ public sealed class MomentScene : IGameSystemPerFrame
                 item => Weapons.Items?.FlipsViewmodel(item) ?? false,
 
                 // B771: the wearables that follow a viewmodel, judged in `Build`.
-                _viewmodelWearables);
+                _viewmodelWearables,
+
+                // B876 session 5m: the frame's clock — a seek's own after one.
+                info.SetClock);
 
         long addAt = Stopwatch.GetTimestamp();
 

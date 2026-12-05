@@ -156,6 +156,27 @@ internal static class SyntheticWeapon
     {
         ArgumentNullException.ThrowIfNull(states);
 
+        (int Tick, int State, int Effects)[] merged = new (int, int, int)[states.Length];
+
+        for (int index = 0; index < states.Length; index++)
+        {
+            merged[index] = (states[index].Tick, states[index].State, BoneMerge);
+        }
+
+        return DemoOfStates(ownerEntity, merged);
+    }
+
+    /// <summary>A demo of one carried weapon in the given states, with the weapon's own <c>m_fEffects</c> in each.</summary>
+    /// <param name="ownerEntity">The entity slot that owns it.</param>
+    /// <param name="states">
+    /// The tick, <c>m_iState</c> and <c>m_fEffects</c> of each snapshot: <c>EF_BONEMERGE</c> is 0x001 and <c>EF_NODRAW</c>
+    /// 0x020 (<c>const.h</c>), which a holstered weapon carries (B903).
+    /// </param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoOfStates(int ownerEntity, params (int Tick, int State, int Effects)[] states)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+
         DemoSchema schema = Schema();
 
         EntityDecoder decoder = new(
@@ -178,12 +199,12 @@ internal static class SyntheticWeapon
 
         for (int index = 0; index < states.Length; index++)
         {
-            (int tick, int state) = states[index];
+            (int tick, int state, int effects) = states[index];
 
             List<DecodedProperty> properties =
             [
                 Property(flat, "m_hOwnerEntity", PropertyValue.FromInt(Handle(ownerEntity))),
-                Property(flat, "m_fEffects", PropertyValue.FromInt(BoneMerge)),
+                Property(flat, "m_fEffects", PropertyValue.FromInt(effects)),
                 Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(Medigun)),
                 Property(flat, "m_iState", PropertyValue.FromInt(state)),
             ];
@@ -234,13 +255,15 @@ internal static class SyntheticWeapon
     /// the move parent, the world model index and the whole attribute list — and **no
     /// `m_iState`**. So its owner drew a medigun and a melee weapon in the same hand.
     ///
-    /// **The class deliberately gets no instance baseline here**, because the real one does not:
-    /// only 68 of that demo's 363 classes carry an entry, and `CTFBonesaw` is not among them. That
-    /// is the case where nothing but the reset itself can restore a default.
+    /// **The class gets the instance baseline the real one has** (B880 review 8): `CTFBonesaw`'s, read through the
+    /// timeline's route (the `dem_stringtables` block, B452), states `m_iState 1`, `WEAPON_IS_CARRIED_BY_PLAYER`, and
+    /// every one of those re-entries decodes it from there (`reentry-fields`). Until review 8 this fixture had none, on
+    /// a probe's report that the real class had none (68 of 363 — the probe skipped the block, B896), and the
+    /// re-entry's "reset" was this reader forgetting; the engine keeps the object (`CL_CopyNewEntity`, engine.dll x64
+    /// PE stamp `0x6AC41507`, `FUN_180088f40`) and decodes the baseline into it.
     ///
-    /// The re-entry carries a single unrelated property, which is what makes this a test of the
-    /// RESET rather than of an empty update: a reader that simply ignored silent `ENTER`s would
-    /// still pass if the packet were empty.
+    /// The re-entry carries a single unrelated property, so a reader that ignored silent `ENTER`s would not pass by
+    /// accident.
     /// </remarks>
     public static byte[] DemoOfPvsCycle(int ownerEntity, int active)
     {
@@ -262,6 +285,18 @@ internal static class SyntheticWeapon
                     [string.Empty, "models/unused.mdl", WorldModelPath],
                     maxEntries: 8)),
             SyntheticDemo.DataTables(schema),
+
+            // The class baseline, stating `m_iState` as the real `CTFBonesaw`'s does: carried, 1.
+            SyntheticDemo.PacketAfter(
+                ServerInfo(),
+                0,
+                SyntheticDemo.StringTable(
+                    BaselineBuilder.TableName,
+                    [(
+                        WeaponClassId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        (IReadOnlyList<byte>)EntityDecoder.EncodeProperties(
+                            [Property(flat, "m_iState", PropertyValue.FromInt(WeaponCarriedByPlayer))])
+                    )])),
         ];
 
         // Tick 100 — created, owned, merged, and ACTIVE.
@@ -346,6 +381,9 @@ internal static class SyntheticWeapon
 
     /// <summary>The owner's serial, which its handle must agree with.</summary>
     private const int OwnerSerial = 1;
+
+    /// <summary><c>WEAPON_IS_CARRIED_BY_PLAYER</c>, <c>shareddefs.h:297</c>: what the real bonesaw's baseline states.</summary>
+    public const int WeaponCarriedByPlayer = 1;
 
     /// <summary>The <c>svc_ServerInfo</c> a timeline needs to know its tick rate.</summary>
     private static ServerInfoMessage ServerInfo() => new(

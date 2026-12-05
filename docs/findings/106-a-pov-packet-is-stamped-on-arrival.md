@@ -89,3 +89,83 @@ server would not show it at all. Both were wrong.
   moves within one at host hitches. What sets it is unread.
 - The banner and convars match TF2's shipped `server_casual.cfg` (*measured*). That it was a Valve server reached
   through the relay is *inferred*, and the FakeIP range is recalled.
+
+**What the drift does to playback: the engine plays on the server's clock, not the demo's** (B880 review 10, 2026-11-27).
+Three rounds of B880 placed interpolation stamps on the demo's axis at some packet's offset — review 8 at the latch's,
+review 9 at the write's — and argued which packet was right. Neither: each `net_Tick` sets the client tick
+(`CClockDriftMgr::SetServerTick`, engine.dll `0x180165fa0`, *decompile*, B876 session 5d), so a frame draws at its newest
+packet's server tick plus the ticks since, and every stamp is a server time. Spans are server spans; only the frame's
+position moves with the offset. *Measured* with the `tick-offset` probe: a SourceTV recording keeps one offset
+(`z1800`, 14,386 snapshots) until the server's clock stops (`cp_gullywash_f9`, one jump of +1,416); the 2026 pub POV
+recording has 171 offsets over 27,478 snapshots, and after a client hitch a burst of packets read at one demo tick sets
+the client 46 ticks BACK at the next packet — the engine redraws an entity where it stood 46 ticks before, a prop just
+teleported included. Moving the stamps to one offset and the target by the clock's lag changed 0 drawn places on the two
+steady SourceTV recordings (the control) and 1,547 and 10,912 on the two POV ones.
+
+**Wrong in its second half: `net_Tick` does not set the client tick during playback** (B880 review 11, 2026-11-27).
+The "client tick := packet tick" reading took the branch where clock correction is OFF. `SetServerTick` slams the client
+tick to `n − simTicksThisFrame + 1` only when correction is off, `clientTick + simTicksThisFrame − 1` is 0 (not the client tick alone), or
+`|n − (clientTick + simTicksThisFrame − 1)| > (int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)` — 10 ticks at
+66.67 Hz (`cl_clockdrift_max_ms` 150, a cheat; `_threadmode` under the threaded-host flag). Correction is on when
+`cl_clock_correction` is set and the threaded-host flag or `NET_IsMultiplayer` (`0x1801d7a10`) holds, less a listen server
+with no fake lag. *Read* from the disassembly, then *observed* live: TF2 playing `tf2-2026-pub-pov-clean` with
+`cl_clock_showdebuginfo 1` printed `CClockDriftMgr::ShowDebugInfo`'s drift line (the same predicate, `0x180166120`) every
+frame, never "Clock drift disabled.", with 0.00 ms adjustment — `AdjustFrameTime` (`0x180165c70`) skips a demo being
+played back. So a ±1 or ±2 offset step moves nothing; only a jump past 10 ticks does. Through the hitch the engine
+printed, after the 4,506 burst, `lo -12, hi 0, avg -3.000, ex -9`, and at 4,553 `hi 37, avg 2.312, ex 0`; the rule fed
+the probe's server ticks reproduces every one (slams at 10297, 10309, 10321; the client ends 9 behind 10330; 4,553 finds
+it 37 ahead, not 46). Production's clock now changes 29 times on the pub POV (15 back-steps), once on `rgl-pug` (0
+back-steps), where round 10's changed 12,162 and 53,674 times. While a packet is read `curtime` is the packet's server
+tick regardless (`CClientState::ProcessTick`, `0x1801fb8c0`), which is what a reset seeds with. The round-10 drawn
+differences were measured under the every-packet clock and are not the engine's; they were not re-measured.
+
+**A signon's `net_Tick` is not at its block's tick** (B880 review 11b, *measured*). Carrying birth from the creating
+packet made a 2008 prop vanish from the stepped sampler, and the cause was the clock, not the sampler: the 2008 granary
+POV's signon blocks are stamped 3,725 and 3,822 with `net_Tick` 70 and 119 — the server's tick when recording began, as
+its convars' are (B843) — while its packets start at demo tick 0 (server ~1,533). The clock's rule that "a packet stamped
+below the newest change is read after it" filed the first packet's slam at 3,822, so the lag read 0 from demo 0 to 3,821
+and every frame there aimed ~5,000 ticks before the history; the lazy birth sat on the same wrong axis and hid it. A
+signon is read before every packet (or after the last packet read), and its `net_Tick` now is too.
+
+**Every walker now shares that rule, and the counts it gives** (B880 review 12, item 1, *measured* 2026-11-28). The
+probes and corpus walkers had kept filing a signon's `net_Tick` at its block tick while production did not, so the
+`tick-offset` counts above came from a different clock than the viewer's. `EntityStateTable.ReadAt` now places a
+signon's messages for every walker, and the probe runs production's table. Production clock changes (back-steps, the
+lag rising): `tf2-2026-pub-pov-clean` 30 (15), `rgl-pug-2026-08-10-pov` 7 (3), `z1800` 0,
+`tf2-2008-build3420-spec-pov-cp_granary` 19 (17). The review-11 figures (29, 1, 1) came from the walker's misplaced
+signon: `rgl-pug`'s first offset is its signon's, −10,315, and its first packet (server 12,760) slams from there.
+
+**The first packet's clock: what the file can and cannot say** (review 12, item 4). The signon's `net_Tick` slams the
+client (`clientTick + simTicksThisFrame − 1` is 0 then, which `SetServerTick` slams on); from there the client runs a
+tick a host frame until the first packet, and how many frames the watcher's client spends loading is not in the file —
+a named D259 exception. Where the gap from the last signon's server tick to the first packet's exceeds the drift limit,
+the first packet slams and the question is moot. *Measured*, last signon → first packet, server ticks:
+
+| demo | gap | demo | gap |
+|---|---|---|---|
+| 2007 POV | 8,243 | 2007 STV | 4 |
+| 2008 POV | 1,414 | 2008 STV | 4 |
+| 2009 POV | 5,919 | 2009 STV | 4 |
+| 2010 POV | 1,214 | 2010 STV | 8 |
+| 2011 POV | 1,223 | 2011 STV | 7 |
+| 2013 POV | 198 | 2013 STV | 3 |
+| live POV | 1,966 | live STV | 4 |
+| pub POV / `rgl-pug` | 2,166 / 2,042 | `z1800` | 6 |
+
+Every POV slams; every SourceTV recording and `z1800` is inside the limit, where the offset is the watcher's.
+*Observed* live on the shortest-gap playable one, `tf2-live-build11138802-spec-stv-cp_granary` (signon 2,196; first
+packet at demo 4, server 2,200): with `cl_clock_showdebuginfo 1` the engine printed `lo -2196` (the signon's slam from
+0), then `lo -4, ex -4` at the first packet and `ex 0` at every later packet. That client spent no tick loading: it sat at
+2,196 and read the demo-4 packet at the start of playback, then ran at demo time + 2,196 — the signon's offset, which
+production holds (lag 0 throughout). The one difference is that first packet read at playback start rather than at its
+demo tick, a demo-player schedule question the clock does not model; *not filed here*, for the lead.
+
+**Settled and modelled in B880 review 12b, measured in 12c.** *Read*: `CDemoPlayer::ReadPacket` (`0x1800741e0`) holds a
+command back for its tick only at signon state 6, which the first full packet entities set
+(`CClientState::ProcessPacketEntities`, `0x18006ac80`: `if ( state == 5 ) SetSignonState( 6, … )`), so every command
+through that packet is read on frame 0 (`EntityStateTable.ReadAt`). That rests on the first packet carrying the full
+entities, *measured* with `tick-offset`'s "first entities" line: on `z1800` (demo 6, 545 entries), the 2008 granary POV
+(demo 0, 227) and SourceTV (demo 4, 399), the live SourceTV granary (demo 4, 348), `rgl-pug-2026-08-10-pov` (demo 0, 214)
+and `tf2-2026-pub-pov-clean` (demo 0, 650), the first `PacketEntities` read is full — no delta-from — and sits in the
+first packet beside its `net_Tick`. The control is in the same line: each demo's first full snapshot was found, so the
+instrument sees one when it is there. The live granary's `ex -4` is now what the model computes.

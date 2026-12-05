@@ -21,10 +21,19 @@ public sealed class InterpCvarConformanceTests
             .Interp.ShouldBe(new Core.Net.ClientInterp(0f, 1f, 66f));
     }
 
+    /// <summary>`cl_interp_all` is the watcher's too (B876 review 3, item 5): Valve's 0 unless the config says otherwise.</summary>
+    [TestCase("", false)]
+    [TestCase("cl_interp_all 1\n", true)]
+    [TestCase("cl_interp_all 0\n", false)]
+    public void Parse_ClInterpAll_IsReadAsASwitch(string config, bool expected)
+    {
+        ViewerSettings.Parse(config).Interp.All.ShouldBe(expected);
+    }
+
     [Test]
     public void Write_ThenParse_KeepsTheSettings()
     {
-        ViewerSettings written = ViewerSettings.Parse("cl_interp 0.033\ncl_interp_ratio 1\ncl_updaterate 66\n");
+        ViewerSettings written = ViewerSettings.Parse("cl_interp 0.033\ncl_interp_ratio 1\ncl_updaterate 66\ncl_interp_all 1\n");
 
         ViewerSettings.Parse(written.Write()).Interp.ShouldBe(written.Interp);
     }

@@ -393,11 +393,9 @@ public sealed partial class EntityModelSet
     /// **Weights come from `GetFadeout`'s spline**, and an entry at or below zero is removed rather
     /// than accumulated at nothing, which is what bounds the queue.
     ///
-    /// **Not reproduced: `m_nNewSequenceParity`.** The engine also forces a transition when the
-    /// parity counter moves, which restarts a sequence that has not changed number. This project
-    /// carries that counter on the pose as `ResetEventsParity`'s neighbour and uses it for the
-    /// animation start, so a restart already resets the cycle — but a restart of the SAME sequence
-    /// does not currently cross-fade.
+    /// **Run where the bones are set up, as `MaintainSequenceTransitions` is** (B880): its one caller is
+    /// `StandardBlendingRules` (`c_baseanimating.cpp:1990`), inside `SetupBones`, so an entity the frame does not set up
+    /// neither updates nor compares its queue — its last setup's sequence, cycle, time and parity stand until the next.
     /// </remarks>
     private void TransitionsFor(
         SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float cycle, double seconds, List<FadingRoot> fading)
@@ -411,11 +409,10 @@ public sealed partial class EntityModelSet
         }
 
         if (!_currentSequence.TryGetValue(
-            prop.EntityIndex, out (int Sequence, float Cycle, double Seconds, double StartedAt, double JumpedAt) was))
+            prop.EntityIndex, out (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate) was))
         {
             _currentSequence[prop.EntityIndex] =
-                (sequence, cycle, seconds, prop.Pose.AnimationStartSeconds,
-                    prop.Pose.DiscontinuitySeconds);
+                (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
 
             return;
         }
@@ -425,35 +422,26 @@ public sealed partial class EntityModelSet
         // `currentblend->m_nSequence != nCurSequence || bForceNewSequence`
         // (`sequence_Transitioner.cpp:38`), and `bForceNewSequence` is
         // `m_nNewSequenceParity != m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1831`) — a
-        // counter the server bumps on every `SetSequence`, so a cabinet opened twice restarts twice
-        // and only the counter says the second one began.
+        // counter the server bumps on every `ResetSequenceInfo` (`baseanimating.cpp:1001`), so a cabinet opened twice
+        // restarts twice and only the counter says the second one began.
         //
-        // **Reaching here the restart is already an `AnimationStartSeconds`**, which the timeline
-        // stamps from that same parity (and, for a client-side entity, from
-        // `m_bClientSideFrameReset`). Comparing it is the same event one hop later rather than a
-        // second derivation of it — the parity itself is not carried this far, and adding a second
-        // copy of the signal is how two answers to one question start disagreeing.
-        //
-        // **Exact, deliberately.** This is not a computed quantity being tested for near-equality:
-        // it is a stamp the timeline wrote once and this copies verbatim, so it either is the same
-        // stamp or names a different run. A tolerance here would merge two restarts a frame apart,
-        // which is the case a repeated gesture produces.
-#pragma warning disable S1244
-        bool restarted = prop.Pose.AnimationStartSeconds != was.StartedAt;
-#pragma warning restore S1244
+        // **The parity itself, against the one this method last stored — at the last bone setup** (B880): the engine
+        // writes `m_nPrevNewSequenceParity` there (`:1835`) and nowhere else in a running entity. The timeline's
+        // `AnimationStartSeconds` was compared here before, and it is not the same signal: it also moves on a client-side
+        // entity's `m_bClientSideFrameReset` (which `SetCycle( 0 )`s and forces no transition), and it counts eight starts
+        // between two setups as a restart where the 3-bit counter has come back to the stored value. **A second store of
+        // the setup's parity beside B878's `BoneSetup.ParityThen`, deliberately**: that one is the newest update's, for the
+        // cycle history the timeline keeps; this one is the drawn pose's, as its sequence is — the two fields the
+        // transitioner compares must come from one moment.
+        bool restarted = prop.Pose.NewSequenceParity != was.Parity;
 
-        // **The other half of the same guard, and it was quoted here while only half of it ran**
-        // (B346). `bInterpolate` is `!IsNoInterpolationFrame()` (`c_baseanimating.cpp:1832`), which
-        // is `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) — a
-        // networked parity whose declaration says what it is for: "Call this to cause a
-        // discontinuity (teleport)" (`baseentity.h:878`).
-        //
-        // **Exact, for the reason the restart stamp above is exact**: a time the timeline wrote
-        // once and this copies verbatim, not a computed quantity. A tolerance would merge two
-        // discontinuities a frame apart.
-#pragma warning disable S1244
-        bool jumped = prop.Pose.DiscontinuitySeconds != was.JumpedAt;
-#pragma warning restore S1244
+        // **The other half of the same guard** (B346): `bInterpolate` is `!IsNoInterpolationFrame()`
+        // (`c_baseanimating.cpp:1832`), `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) —
+        // "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`). **The newest update's answer**, carried on
+        // the pose (`ScenePose.NoInterpolationFrame`): the old value is copied only in `PreDataUpdate`
+        // (`c_baseentity.cpp:2198`), so the test holds from the toggling update until the entity's next, however many
+        // frames (B880 review 3) — neither one simulated frame (review 2) nor everything since the last setup (review 1).
+        bool jumped = prop.Pose.NoInterpolationFrame;
 
         if (was.Sequence != sequence || restarted)
         {
@@ -492,10 +480,10 @@ public sealed partial class EntityModelSet
                     TransitionsCreated++;
 
                     // **Pushed as `UpdateCurrent` last left it** (B712): `CheckForSequenceChange` restamps nothing, so its
-                    // `m_flLayerAnimtime` and `m_flCycle` are the last frame it was current (`sequence_Transitioner.cpp:36-65`,
-                    // `:94-97`). Stamped with this frame's time, a change seen across a seek's gap faded at full weight.
+                    // `m_flLayerAnimtime`, `m_flCycle` and `m_flPlaybackRate` are the last setup's
+                    // (`sequence_Transitioner.cpp:36-65`, `:94-97`) — the rate too, not this frame's (B880 review 1, Fable).
                     queue.Add(new FadingSequence(
-                        was.Sequence, was.Cycle, was.Seconds, window, prop.Pose.PlaybackRate));
+                        was.Sequence, was.Cycle, was.Seconds, window, was.PlaybackRate));
                 }
             }
 
@@ -509,7 +497,7 @@ public sealed partial class EntityModelSet
         }
 
         _currentSequence[prop.EntityIndex] =
-            (sequence, cycle, seconds, prop.Pose.AnimationStartSeconds, prop.Pose.DiscontinuitySeconds);
+            (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
 
         for (int index = queue.Count - 1; index >= 0; index--)
         {
@@ -589,6 +577,9 @@ public sealed partial class EntityModelSet
     /// </summary>
     private float _barrelFrameTime;
 
+    /// <summary>The previous frame's demo time, NaN before the second frame: what a client-side prop's creation is placed against.</summary>
+    private double _previousFrameSeconds = double.NaN;
+
     /// <summary>The bone frame <see cref="_barrelFrameTime"/> was taken for.</summary>
     private long _barrelBoneFrame = -1;
 
@@ -601,6 +592,7 @@ public sealed partial class EntityModelSet
         }
 
         _barrelBoneFrame = _boneFrames.Frame;
+        _previousFrameSeconds = _barrelSeconds;
         _barrelFrameTime = double.IsNaN(_barrelSeconds) ? 0f : (float)Math.Max(seconds - _barrelSeconds, 0d);
         _barrelSeconds = seconds;
     }
@@ -745,13 +737,17 @@ public sealed partial class EntityModelSet
         return found;
     }
 
-    /// <summary>What sequence each entity was playing last frame, where its cycle stood, and that frame's demo time.</summary>
+    /// <summary>
+    /// What sequence each entity was playing at its last bone setup, where its cycle stood, that setup's demo time and the
+    /// parity it stored (B880).
+    /// </summary>
     /// <remarks>
     /// **`UpdateCurrent`'s job**, kept per entity for the same reason the queue is. The cycle is
     /// remembered as well as the number because a sequence being left has to carry on from where it
-    /// was rather than restarting; the time is `m_flLayerAnimtime`, which its fade is measured from (B712).
+    /// was rather than restarting; the time is `m_flLayerAnimtime`, which its fade is measured from (B712). The parity is
+    /// `m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1835`).
     /// </remarks>
-    private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, double StartedAt, double JumpedAt)>
+    private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate)>
         _currentSequence = [];
 
     /// <summary>Walks one entity's events for this frame.</summary>

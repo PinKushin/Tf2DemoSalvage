@@ -28,7 +28,7 @@ public sealed class DemoAssemblyFileTests
     [Test]
     public void ExportThenCompile_WholeDemo_ReproducesBytes()
     {
-        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] demo = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
 
         RoundTrip(demo).ShouldBe(demo);
     }
@@ -37,8 +37,8 @@ public sealed class DemoAssemblyFileTests
     public void ExportThenCompile_CutDemoWithATail_ReproducesBytes()
     {
         // Two packets, no dem_stop, the second cut three bytes in: the tail must come back (B448).
-        byte[] one = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1));
-        byte[] two = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] one = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1));
+        byte[] two = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
         byte[] cut = two[..(one.Length - 4 + 3)];
 
         RoundTrip(cut).ShouldBe(cut);
@@ -48,7 +48,7 @@ public sealed class DemoAssemblyFileTests
     public void Export_TwoPacketsAndAStop_ReportsThreeCommands()
     {
         string demoPath = Path.Combine(_folder, "in.dem");
-        File.WriteAllBytes(demoPath, SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2)));
+        File.WriteAllBytes(demoPath, SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2)));
 
         DemoAssembly.Export(demoPath, Path.Combine(_folder, "out.txt")).ShouldBe(3);
     }
@@ -56,7 +56,7 @@ public sealed class DemoAssemblyFileTests
     [Test]
     public void Compile_TwoPacketsAndAStop_ReportsThreeCommandsAndTheBytesWritten()
     {
-        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] demo = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
         string demoPath = Path.Combine(_folder, "in.dem");
         string text = Path.Combine(_folder, "in.txt");
         File.WriteAllBytes(demoPath, demo);
@@ -82,7 +82,7 @@ public sealed class DemoAssemblyFileTests
     public void Compile_IntoAStreamAfterThreeBytes_WritesTheDemoAfterThemAndReportsItsLength()
     {
         // The header is written last, over a placeholder, so it must land where the stream started (B449).
-        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] demo = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
 
         (int commands, long bytes, byte[] written) = CompileToStream(demo);
 
@@ -93,8 +93,8 @@ public sealed class DemoAssemblyFileTests
     [Test]
     public void Compile_IntoAStreamFromACutDemo_WritesTheTail()
     {
-        byte[] one = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1));
-        byte[] two = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] one = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1));
+        byte[] two = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
         byte[] cut = two[..(one.Length - 4 + 3)];
 
         CompileToStream(cut).Written.ShouldBe([9, 9, 9, .. cut]);
@@ -104,7 +104,7 @@ public sealed class DemoAssemblyFileTests
     public void Compile_IntoAStreamWithACommandAfterTheStop_CountsItAndWritesNothingAfterTheStop()
     {
         // Parse then DemoWriter.Write counted it and wrote nothing past dem_stop; the stream does the same.
-        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] demo = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
 
         (int commands, long bytes, byte[] written) = CompileToStream(demo, "consolecmd 5 data 6869\n");
 

@@ -45,8 +45,9 @@ public sealed class ClientSideCycleConformanceTests
     private static void Update(
         ScenePropTrack track, int tick, float cycle, int animationTime, bool clientSide, int simulationTime = 0)
     {
-        track.Add(tick, new ScenePose { Cycle = cycle }, appliedAt: simulationTime, animationAppliedAt: animationTime);
+        // The flag before `Add`, as `DemoTimeline` sets it: `Add` reads the flip (B876 item 12's one owner).
         track.ClientSideAnimated = clientSide;
+        track.Add(tick, new ScenePose { Cycle = cycle }, appliedAt: simulationTime, animationAppliedAt: animationTime);
         track.Stamp(tick);
     }
 

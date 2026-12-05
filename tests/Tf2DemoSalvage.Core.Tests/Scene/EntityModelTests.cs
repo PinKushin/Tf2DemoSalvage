@@ -41,7 +41,7 @@ public sealed class EntityModelTests
     }
 
     [Test]
-    public void Angles_AreReadAsPitchYawRoll()
+    public void Angles_ThreeSentComponents_AreReadAsPitchYawRoll()
     {
         // A QAngle is (pitch, yaw, roll) - Valve's own order, and the order PropTransform already
         // expects. Reading it as (x, y, z) and hoping puts every prop in the map facing wrongly,
@@ -64,7 +64,7 @@ public sealed class EntityModelTests
     }
 
     [Test]
-    public void Animation_ReadsSequenceCycleAndRate()
+    public void Animation_SentFields_ReadsSequenceCycleAndRate()
     {
         // The three that make a model move: which animation, how far through it, and how fast.
         // c_baseanimating.cpp networks all three (lines 173, 152, 186).
@@ -145,7 +145,7 @@ public sealed class EntityModelTests
     }
 
     [Test]
-    public void AnEntityWithNoDraw_IsHidden()
+    public void IsDrawn_AnEntityWithNoDraw_IsFalse()
     {
         // **How a taken health pack disappears, and it is not by being deleted.** A pickup
         // respawns, so the server hides it: CTFPowerup::SetDisabled calls AddEffects(EF_NODRAW),
@@ -160,7 +160,7 @@ public sealed class EntityModelTests
     }
 
     [Test]
-    public void AnEntityWithOtherEffects_IsStillDrawn()
+    public void IsDrawn_AnEntityWithOtherEffects_IsStillTrue()
     {
         // The control. m_fEffects is a bit field carrying a dozen unrelated flags - EF_BONEMERGE,
         // EF_DIMLIGHT, EF_NOSHADOW - and testing it for non-zero rather than for the one bit would
@@ -172,7 +172,7 @@ public sealed class EntityModelTests
     }
 
     [Test]
-    public void AnEntityThatSentNoEffects_IsDrawn()
+    public void IsDrawn_AnEntityThatSentNoEffects_IsTrue()
     {
         // Absence is not concealment. Most entities never send the property at all.
         EntityState entity = State(Property("DT_BaseEntity", "m_nModelIndex", PropertyValue.FromInt(3)));
@@ -181,7 +181,7 @@ public sealed class EntityModelTests
     }
 
     [Test]
-    public void AnEntityAtKRenderNone_IsStillInTheScene()
+    public void IsDrawn_AnEntityAtKRenderNone_IsStillInTheScene()
     {
         // **`kRenderNone` does NOT belong here, and putting it here deleted the gates entirely**
         // (B240). `ShouldDraw` (`c_baseentity.cpp:1447`) refuses rendermode 10 — but it decides

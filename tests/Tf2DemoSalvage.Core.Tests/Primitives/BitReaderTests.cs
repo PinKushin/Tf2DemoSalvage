@@ -145,7 +145,7 @@ public sealed class BitReaderTests
     }
 
     [Test]
-    public void MaxByteLength_IsTheLargestLengthWhoseBitCountFitsInInt32()
+    public void MaxByteLength_InBits_IsTheLargestLengthThatFitsInInt32()
     {
         ((long)BitReader.MaxByteLength * 8).ShouldBeLessThanOrEqualTo(int.MaxValue);
         ((long)(BitReader.MaxByteLength + 1) * 8).ShouldBeGreaterThan(int.MaxValue);

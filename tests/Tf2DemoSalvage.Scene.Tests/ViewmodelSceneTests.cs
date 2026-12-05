@@ -405,6 +405,30 @@ public sealed class ViewmodelSceneTests
             (925, (int?)Player, ViewModelWearables.ClassName, false, false));
     }
 
+    /// <summary>
+    /// **Each viewmodel's `m_nNewSequenceParity` reaches its pose** (B880): the transitioner keys a restart on it
+    /// (`c_baseanimating.cpp:1831`), and `SendViewModelMatchingSequence` bumps it through `ResetSequenceInfo` on every
+    /// animation it hands the viewmodel (`baseviewmodel_shared.cpp:357-379`). Main hand and off hand each carry their own.
+    /// </summary>
+    [Test]
+    public void Build_EachViewmodelsSequenceParity_ReachesItsPose()
+    {
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels
+            {
+                MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with { NewSequenceParity = 5 },
+                OffHand = Weapon("models/weapons/v_models/v_watch_spy.mdl") with { Slot = SceneViewmodel.OffHand, NewSequenceParity = 3 },
+            },
+            Tick,
+            Player,
+            At,
+            hands: null,
+            heldWeapon: null);
+
+        scene.Props.Single(prop => prop.EntityIndex == ViewmodelScene.ArmsEntityIndex).Pose.NewSequenceParity.ShouldBe(5);
+        scene.Props.Single(prop => prop.EntityIndex == ViewmodelScene.OffHandEntityIndex).Pose.NewSequenceParity.ShouldBe(3);
+    }
+
     private static SceneProp Wearable(int attachedTo, int entity) =>
         new(
             EntityIndex: entity,

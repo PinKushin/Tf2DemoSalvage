@@ -18,7 +18,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
 {
     private const int Kit = 7;
     private const int Item = 200;
-    private const string KitMaterial = "models/paintkits/test/item200";
+    internal const string KitMaterial = "models/paintkits/test/item200";
 
     [Test]
     public void MaterialOverrideFor_AKitNamingAMaterial_StompsTheDefinitionsOwn()
@@ -167,7 +167,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
             ((KitMaterial + ".vmt", "200_7_wear_03", 3, false), "models/own.vmt", (WeaponSkin?)null));
     }
 
-    private static WeaponModels Weapons() =>
+    internal static WeaponModels Weapons() =>
         new(
             path => path switch
             {
@@ -178,7 +178,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
             },
             new RecordingLogger());
 
-    private static SceneProp Painted(int item = Item, int team = 2, int? seedLow = null, int? seedHigh = null)
+    internal static SceneProp Painted(int item = Item, int team = 2, int? seedLow = null, int? seedHigh = null)
     {
         List<EconAttributeValue> local =
         [

@@ -39,7 +39,7 @@ public sealed class SendPropDecoderTests
         new(type, "p", flags, string.Empty, low, high, bits, 0);
 
     [Test]
-    public void UnsignedInt_RoundTripsAtAnyWidth()
+    public void Decode_AnUnsignedIntAtAnyWidth_RoundTrips()
     {
         Gen.Select(Gen.UInt, Gen.Int[1, 31]).Sample(t =>
         {
@@ -56,7 +56,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void SignedInt_IsSignExtendedFromItsOwnWidth()
+    public void Decode_ASignedInt_IsSignExtendedFromItsOwnWidth()
     {
         // The failure this guards: a negative value read at 11 bits comes back as a large
         // positive one, which is wrong in a way that still looks like a plausible number.
@@ -73,7 +73,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void UnsignedThirtyTwoBitInteger_DoesNotWrapNegative()
+    public void Decode_AnUnsignedThirtyTwoBitInteger_DoesNotWrapNegative()
     {
         // The whole range of a uint cannot fit in an int, so a 32-bit unsigned property read
         // into one comes back as -1 for 0xFFFFFFFF. Found by the per-snapshot differential:
@@ -91,7 +91,7 @@ public sealed class SendPropDecoderTests
     [TestCase(2147483648L)]
     [TestCase(3000000000L)]
     [TestCase(4294967294L)]
-    public void UnsignedValuesAboveIntMaxValue_SurviveIntact(long expected)
+    public void Decode_UnsignedValuesAboveIntMaxValue_SurviveIntact(long expected)
     {
         BitWriter writer = new();
         writer.Write((uint)expected, 32);
@@ -102,7 +102,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void SignedThirtyTwoBitInteger_IsStillNegativeWhereItShouldBe()
+    public void Decode_ASignedThirtyTwoBitInteger_IsStillNegativeWhereItShouldBe()
     {
         // The control. Widening the return type must not turn signed -1 into 4294967295.
         BitWriter writer = new();
@@ -115,7 +115,7 @@ public sealed class SendPropDecoderTests
     [TestCase(-2048, 12)]
     [TestCase(2047, 12)]
     [TestCase(-1, 32)]
-    public void SignedInt_KnownBoundaries(int value, int bits)
+    public void Decode_ASignedIntAtItsBoundaries_IsTheExpectedValue(int value, int bits)
     {
         BitWriter writer = new();
         writer.Write((uint)value & (bits == 32 ? uint.MaxValue : (1u << bits) - 1), bits);
@@ -129,7 +129,7 @@ public sealed class SendPropDecoderTests
                         "the value survives untouched. A tolerance here would pass even if " +
                         "the encoding quietly became lossy.")]
     [Test]
-    public void NoScaleFloat_IsExactlyTheOriginal()
+    public void Decode_ANoScaleFloat_IsExactlyTheOriginal()
     {
         // SPROP_NOSCALE exists precisely so a value survives untouched, so this is the one
         // float encoding where exact equality is the right assertion.
@@ -144,7 +144,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void RangeEncodedFloat_LandsWithinItsQuantisationStep()
+    public void Decode_ARangeEncodedFloat_LandsWithinItsQuantisationStep()
     {
         // Range encoding is lossy by design: the value is a fraction of the way from low to
         // high, so the round trip is only accurate to one step.
@@ -166,7 +166,7 @@ public sealed class SendPropDecoderTests
     }
     [TestCase(0u, 0f)]
     [TestCase(255u, 100f)]
-    public void RangeEncodedFloat_HitsItsEndpointsExactly(uint raw, float expected)
+    public void Decode_ARangeEncodedFloatAtItsEndpoints_HitsThemExactly(uint raw, float expected)
     {
         BitWriter writer = new();
         writer.Write(raw, 8);
@@ -177,7 +177,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void Normal_DecodesSignAndMagnitudeWithinRange()
+    public void Decode_ANormalFloat_DecodesSignAndMagnitudeWithinRange()
     {
         Gen.Select(Gen.Bool, Gen.UInt[0, 2047]).Sample(t =>
         {
@@ -194,7 +194,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void Vector_ReadsThreeComponents()
+    public void Decode_AVector_ReadsThreeComponents()
     {
         BitWriter writer = new();
         foreach (float component in new[] { 1f, 2f, 3f })
@@ -209,7 +209,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void NormalVector_DerivesTheThirdComponentFromTheFirstTwo()
+    public void Decode_ANormalVector_DerivesTheThirdComponentFromTheFirstTwo()
     {
         // A unit normal only transmits a sign bit for z. Reading a whole float instead would
         // consume bits belonging to the next property - a desynchronisation, not a wrong value.
@@ -228,7 +228,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void VectorXY_ReadsTwoComponentsAndStopsThere()
+    public void Decode_AVectorXY_ReadsTwoComponentsAndStopsThere()
     {
         BitWriter writer = new();
         writer.Write((uint)BitConverter.SingleToInt32Bits(4f), 32);
@@ -242,7 +242,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void String_IsLengthPrefixedNotNulTerminated()
+    public void Decode_AString_IsLengthPrefixedNotNulTerminated()
     {
         // The message layer uses NUL-terminated strings; entity properties use a nine-bit
         // length prefix. Confusing the two desynchronises the entity rather than failing.
@@ -290,7 +290,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void EmptyString_ReadsAsEmptyAndConsumesOnlyItsLength()
+    public void Decode_AnEmptyString_ReadsAsEmptyAndConsumesOnlyItsLength()
     {
         BitWriter writer = new();
         writer.Write(0, 9);
@@ -302,7 +302,7 @@ public sealed class SendPropDecoderTests
     [TestCase(0.6f, 0.8f, false)]
     [TestCase(0.6f, 0.8f, true)]
     [TestCase(1f, 0f, false)]
-    public void NormalVector_ReconstructsAUnitLengthZ(float x, float y, bool negative)
+    public void Decode_ANormalVector_ReconstructsAUnitLengthZ(float x, float y, bool negative)
     {
         // z is derived so the vector is unit length. Getting the arithmetic wrong yields a
         // number rather than an error, so the length is asserted rather than the components.
@@ -358,7 +358,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void NormalFloat_UsesTheFullElevenBitRange()
+    public void Decode_ANormalFloat_UsesTheFullElevenBitRange()
     {
         BitWriter writer = new();
         writer.Write(0, 1).Write(2047, 11);
@@ -370,7 +370,7 @@ public sealed class SendPropDecoderTests
     [TestCase(0u, -50f)]
     [TestCase(255u, 50f)]
     [TestCase(128u, 0.2f)]
-    public void RangeEncodedFloat_SpansANegativeToPositiveRange(uint raw, float expected)
+    public void Decode_ARangeEncodedFloat_SpansANegativeToPositiveRange(uint raw, float expected)
     {
         // Both endpoints and the middle. The lower endpoint alone is not enough: at raw 0 the
         // span is multiplied by zero, so a decoder that added the bounds instead of
@@ -386,7 +386,7 @@ public sealed class SendPropDecoderTests
     [TestCase(1u, 1)]
     [TestCase(300u, 300)]
     [TestCase(70000u, 70000)]
-    public void UnsignedVarIntInteger_IsReadAsAVarIntNotAFixedWidthField(uint value, int expected)
+    public void Decode_AnUnsignedVarIntInteger_IsReadAsAVarIntNotAFixedWidthField(uint value, int expected)
     {
         // Flag 32 is SPROP_NORMAL on a float and SPROP_VARINT on an integer. Reading a varint
         // as BitCount bits consumes the wrong number of bits and desynchronises everything
@@ -405,7 +405,7 @@ public sealed class SendPropDecoderTests
     [TestCase(1)]
     [TestCase(-300)]
     [TestCase(300)]
-    public void SignedVarIntInteger_IsZigZagDecoded(int value)
+    public void Decode_ASignedVarIntInteger_IsZigZagDecoded(int value)
     {
         // Signed varints are zig-zag encoded, so -1 is one byte rather than five. Decoding a
         // signed varint as unsigned turns -1 into 1 - a plausible number, not an error, which
@@ -418,7 +418,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void VarIntFlagOnAFloat_StillMeansNormalNotVarInt()
+    public void Decode_TheVarIntFlagOnAFloat_StillMeansNormalNotVarInt()
     {
         // The same bit, the other meaning. If ReadFloat took the varint path the sentinel
         // below would not line up - which is what makes this a test of the overload rather
@@ -432,7 +432,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void DataTableProperties_AreTheOnlyUnsupportedKind()
+    public void IsSupported_DataTableProperties_AreTheOnlyUnsupportedKind()
     {
         // DataTable is structure rather than a value and never reaches a flattened list.
         // Everything else decodes now, coordinates included.
@@ -536,7 +536,7 @@ public sealed class SendPropDecoderTests
     [TestCase(3, 16, false, 3.5f)]
     [TestCase(3, 16, true, -3.5f)]
     [TestCase(16384, 31, false, 16384.96875f)]
-    public void Coord_KnownValues(int intPart, int frac, bool negative, float expected)
+    public void Decode_ACoordAtKnownValues_IsTheExpectedValue(int intPart, int frac, bool negative, float expected)
     {
         BitWriter writer = new();
         WriteCoord(writer, intPart, frac, negative);
@@ -551,7 +551,7 @@ public sealed class SendPropDecoderTests
                         "exactly representable in a float. A tolerance would accept a decoder " +
                         "that landed on the wrong grid point, which is the failure being tested.")]
     [Test]
-    public void Coord_RoundTripsAcrossItsWholeGrid()
+    public void Decode_ACoordAcrossItsWholeGrid_RoundTrips()
     {
         // Every representable coordinate is a multiple of 1/32, which is exact in a float, so
         // this is equality rather than tolerance. The zero-parts case writes a different
@@ -574,7 +574,7 @@ public sealed class SendPropDecoderTests
     [TestCase(true, 100, 8, false, 100.25f)]
     [TestCase(false, 5000, 0, false, 5000f)]
     [TestCase(true, 0, 16, true, -0.5f)]
-    public void CoordMp_KnownValues(bool inBounds, int intPart, int frac, bool negative, float expected)
+    public void Decode_ACoordMpAtKnownValues_IsTheExpectedValue(bool inBounds, int intPart, int frac, bool negative, float expected)
     {
         // The in-bounds bit narrows the integer to 11 bits; out of bounds keeps the full 14.
         // 5000 does not fit in 11 bits, so the out-of-bounds row fails if the width selection
@@ -591,7 +591,7 @@ public sealed class SendPropDecoderTests
         Justification = "As above - the 1/32 grid is exact in a float, and a tolerance would " +
                         "hide a decoder landing on an adjacent grid point.")]
     [Test]
-    public void CoordMp_RoundTripsAcrossTheGrid()
+    public void Decode_ACoordMpAcrossTheGrid_RoundTrips()
     {
         Gen.Select(Gen.Bool, Gen.Int[0, 2048], Gen.Int[0, 31], Gen.Bool).Sample(t =>
         {
@@ -609,7 +609,7 @@ public sealed class SendPropDecoderTests
     [TestCase(true, 7, false, 7f)]
     [TestCase(false, 10000, false, 10000f)]
     [TestCase(true, 7, true, -7f)]
-    public void CoordMpIntegral_KnownValues(bool inBounds, int intPart, bool negative, float expected)
+    public void Decode_ACoordMpIntegralAtKnownValues_IsTheExpectedValue(bool inBounds, int intPart, bool negative, float expected)
     {
         // Integral coords have no fraction bits at all, and read the sign only when an
         // integer is present - a different shape from the non-integral variant, not a subset.
@@ -635,7 +635,7 @@ public sealed class SendPropDecoderTests
     }
     [TestCase(0, 4, 0.5f)]
     [TestCase(3, 2, 3.25f)]
-    public void CoordMpLowPrecision_UsesThreeFractionBitsAtOneEighthResolution(
+    public void Decode_ACoordMpLowPrecision_UsesThreeFractionBitsAtOneEighthResolution(
         int intPart, int frac, float expected)
     {
         BitWriter writer = new();
@@ -648,7 +648,7 @@ public sealed class SendPropDecoderTests
     [TestCase(CoordMp | CoordMpLowPrecision)]
     [TestCase(CoordMp | CoordMpIntegral)]
     [TestCase(CoordMp | CoordMpLowPrecision | CoordMpIntegral)]
-    public void CoordFlags_AreFirstMatchNotIndependentModifiers(int flags)
+    public void Decode_CombinedCoordFlags_AreFirstMatchNotIndependentModifiers(int flags)
     {
         // The engine tests these in order and takes the first: COORD, COORD_MP, LOWPRECISION,
         // INTEGRAL. Treating the later ones as modifiers that refine COORD_MP changes how many
@@ -667,7 +667,7 @@ public sealed class SendPropDecoderTests
     }
 
     [Test]
-    public void CoordVector_ReadsThreeCoordComponents()
+    public void Decode_ACoordVector_ReadsThreeCoordComponents()
     {
         // m_vecOrigin is exactly this: a vector whose components are coordinate-encoded.
         // The wrong failure mode here is desynchronisation, so a sentinel follows the vector.

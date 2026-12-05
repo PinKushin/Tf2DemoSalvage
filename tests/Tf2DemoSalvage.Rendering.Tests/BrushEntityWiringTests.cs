@@ -34,7 +34,7 @@ public sealed class BrushEntityWiringTests
         "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
 
     [Test]
-    public void AMovingGatesGeometry_IsCompiledWhereTheDemoSaysItRests()
+    public void BrushModels_AMovingGateOnProcess_IsCompiledWhereTheDemoSaysItRests()
     {
         // **B94's second question, once the demo excluded the mapper.** Three gates move on
         // cp_process -- submodels 80, 81 and 186 -- and the demo's own m_vecOrigin says all three
@@ -99,7 +99,7 @@ public sealed class BrushEntityWiringTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ARealMapsBrushEntities_ReachTheEntityModelTable()
+    public void BrushModels_ARealMapsBrushEntities_ReachTheEntityModelTable()
     {
         if (!Directory.Exists(GamePath) || !File.Exists(MapPath))
         {

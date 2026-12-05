@@ -12,7 +12,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `hltv_chat` become lines through `ChatPrintf` (:1731) and `InsertAndColorizeText` (:1403), each range in its colour —
 /// a name in its team's `TFColors.ChatTextRed`/`Blue`, the rest `TFColors.ChatTextYellow`, from the chat's own
 /// `ChatScheme.res` — then faded after `hud_saytext_time` (12) over `CHAT_HISTORY_IDLE_FADE_TIME` (2.5) on the wall clock.
-/// `Clear` stops message mode and never empties the history, so a seek replays lines over those already faded.
+/// `Clear` stops message mode and never empties the history, so a seek ends every line's fade and replays its window's
+/// lines over them, each at the playthrough's age (`VguiHud`, D270; B876 fix 10).
 /// **Not modelled:** the input line, message mode and the filters button, all invisible while nobody types; voice subtitles;
 /// party chat; `titles.txt` lookups in `SayText` and `TextMsg`; the profanity filter and Steam-ignored players; muted
 /// players; `IsInTraining`'s filter; the freeze-cam screenshot; `COLOR_CUSTOM`, which nothing in TF sets; and the
@@ -272,7 +273,7 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         int nameStart = 0;
         int nameLength = 0;
 
-        if (name.Length > 0 && text.IndexOf(name, StringComparison.Ordinal) is >= 0 and var found)
+        if (name.Length > 0 && text.IndexOf(name, StringComparison.Ordinal) is >= 0 and int found)
         {
             nameStart = found;
             nameLength = name.Length;

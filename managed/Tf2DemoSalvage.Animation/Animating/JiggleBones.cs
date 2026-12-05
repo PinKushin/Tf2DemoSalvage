@@ -71,6 +71,25 @@ internal sealed class JiggleBoneState
     /// </remarks>
     public int UseJiggleBoneCount = 16;
 
+    /// <summary>The goal the last build was given, as a `matrix3x4_t` (D279, B912).</summary>
+    /// <remarks>Ours, not Valve's: the engine never holds a jiggle bone. The pause's first build carries relative to it.</remarks>
+    public float[] LastGoal = new float[12];
+
+    /// <summary>What the last build wrote, as a `matrix3x4_t` (D279, B912).</summary>
+    public float[] LastResult = new float[12];
+
+    /// <summary>Whether the last build was held: the next held one is not the pause's first (D279, B912).</summary>
+    public bool Holding;
+
+    /// <summary>The swing a held build carries on its goal, taken once on the pause's first build (D279, B912).</summary>
+    public Matrix4x4 HeldOnGoal = Matrix4x4.Identity;
+
+    /// <summary>The transport's jumps at the last build; a held build seeing another count re-seeds (D279 review 3).</summary>
+    public int Jumps;
+
+    /// <summary>Which of the viewer's pauses the last held build was in (D279 review 4).</summary>
+    public int Pause;
+
     /// <summary>Re-seeds every field, as <c>JiggleData::Init</c> does.</summary>
     /// <param name="currentTime">Now.</param>
     /// <param name="basePosition">Where the bone's base is.</param>
@@ -195,6 +214,21 @@ public sealed class JiggleBones
     /// <param name="goal">Where the animation put the bone: a row-major 3x4 of twelve floats.</param>
     /// <param name="into">Where to write the result, also twelve floats. May alias <paramref name="goal"/>.</param>
     /// <param name="flipped">Whether the coordinate system is mirrored, as for a left-handed viewmodel.</param>
+    /// <param name="held">
+    /// The viewer's own pause (D279, above Valve; B912): no step at all — the bone carries the swing its last played build
+    /// left it on its goal, taken once on the pause's first build, and the clock is taken as read so playing again steps
+    /// one frame. TF2 steps through a pause. **A held build after a jump is re-seeded on its goal** (reviews 1-3, Fable and
+    /// Sonnet): a paused seek's landing, or a jump with the pause in one frame, where the last swing and the world-space tip
+    /// belong to another tick and would whip the bone on resuming; so is the pause's first build of a bone stale before it.
+    /// A goal merely moved — the pause's first build samples a tick or an interpolation from the last played — carries the
+    /// swing (review 2). **A bone stale past <see cref="RestartAfter"/> while held keeps its clock** (review 2), so the first
+    /// played build is the engine's restart (`jigglebones.cpp`) and a stalled frame loop does not change the paused picture.
+    /// </param>
+    /// <param name="jumps">The transport's count of jumps (D279 review 3): a held build after it changed re-seeds.</param>
+    /// <param name="pause">
+    /// Which of the viewer's pauses a held build is in (D279 review 4): a bone held in an earlier one and culled while
+    /// playing takes its first build in this one as the pause's first, so it carries or, stale, re-seeds.
+    /// </param>
     /// <exception cref="ArgumentException">Either matrix is not twelve floats.</exception>
     /// <remarks>
     /// **`goal` is Valve's `goalMX`** — the bone's local transform already concatenated onto its
@@ -208,7 +242,10 @@ public sealed class JiggleBones
         in StudioJiggleBone jiggle,
         ReadOnlySpan<float> goal,
         Span<float> into,
-        bool flipped)
+        bool flipped,
+        bool held = false,
+        int jumps = 0,
+        int pause = 0)
     {
         if (goal.Length != 12 || into.Length != 12)
         {
@@ -216,6 +253,92 @@ public sealed class JiggleBones
                 "A jiggle bone takes and writes a matrix3x4_t of twelve floats.");
         }
 
+        if (held)
+        {
+            if (!_state.TryGetValue(bone, out JiggleBoneState? known))
+            {
+                goal.CopyTo(into);
+                return;
+            }
+
+            bool stale = currentTime - known.LastUpdate > RestartAfter;
+
+            // The pause's first build of this bone: its last build played, or was held in an earlier pause — one it
+            // was not built after, culled while playing (review 4, Fable).
+            bool first = !known.Holding || known.Pause != pause;
+
+            if (known.Jumps != jumps || (first && stale))
+            {
+                // A jump since the bone's last build — a paused seek, or one with the pause in the same frame — puts it at
+                // another tick, where its swing and world-space tip would whip it on resuming; a bone stale before the
+                // pause is one the engine's next build re-inits (reviews 2 and 3, Fable and Sonnet).
+                Vector3 basePosition = new(goal[3], goal[7], goal[11]);
+                Vector3 forward = new(goal[2], goal[6], goal[10]);
+                known.Reset(currentTime, basePosition, basePosition + (jiggle.Length * forward));
+                known.HeldOnGoal = Matrix4x4.Identity;
+            }
+            else if (first)
+            {
+                // The pause's first build: the last swing, relative to the goal it was built on, is carried on this goal,
+                // which may sit a tick or an interpolation away from the last played one (review 2, Fable).
+                known.HeldOnGoal = Matrix4x4.Invert(Affine(known.LastGoal), out Matrix4x4 inverse)
+                    ? Affine(known.LastResult) * inverse
+                    : Matrix4x4.Identity;
+            }
+
+            // Stale while held keeps its clock, so the first played build is the engine's restart, and a stalled frame loop
+            // does not change the paused picture (review 2, Sonnet and Fable). A re-seed has just set it.
+            if (!stale)
+            {
+                known.LastUpdate = currentTime;
+            }
+
+            known.Holding = true;
+            known.Jumps = jumps;
+            known.Pause = pause;
+            goal.CopyTo(known.LastGoal);
+            Write(known.HeldOnGoal * Affine(goal), into);
+            into.CopyTo(known.LastResult);
+            return;
+        }
+
+        // `goal` may alias `into`, so it is kept before the step writes.
+        Span<float> given = stackalloc float[12];
+        goal.CopyTo(given);
+
+        Simulate(bone, currentTime, jiggle, goal, into, flipped);
+
+        if (_state.TryGetValue(bone, out JiggleBoneState? data))
+        {
+            data.Holding = false;
+            data.Jumps = jumps;
+            given.CopyTo(data.LastGoal);
+            into.CopyTo(data.LastResult);
+        }
+    }
+
+    /// <summary>A `matrix3x4_t` (row-major, position in column three) as a row-vector affine matrix.</summary>
+    private static Matrix4x4 Affine(ReadOnlySpan<float> m) =>
+        new(m[0], m[4], m[8], 0f, m[1], m[5], m[9], 0f, m[2], m[6], m[10], 0f, m[3], m[7], m[11], 1f);
+
+    /// <summary>Writes a row-vector affine matrix back as a `matrix3x4_t`.</summary>
+    private static void Write(in Matrix4x4 m, Span<float> into)
+    {
+        (into[0], into[4], into[8]) = (m.M11, m.M12, m.M13);
+        (into[1], into[5], into[9]) = (m.M21, m.M22, m.M23);
+        (into[2], into[6], into[10]) = (m.M31, m.M32, m.M33);
+        (into[3], into[7], into[11]) = (m.M41, m.M42, m.M43);
+    }
+
+    /// <summary>`BuildJiggleTransformations` itself: one bone's step, as Valve's.</summary>
+    private void Simulate(
+        int bone,
+        float currentTime,
+        in StudioJiggleBone jiggle,
+        ReadOnlySpan<float> goal,
+        Span<float> into,
+        bool flipped)
+    {
         // MatrixPosition is column three; MatrixGetColumn 0, 1 and 2 are left, up and forward.
         Vector3 basePosition = new(goal[3], goal[7], goal[11]);
         Vector3 left = new(goal[0], goal[4], goal[8]);

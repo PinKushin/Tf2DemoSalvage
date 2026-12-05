@@ -158,6 +158,40 @@ public sealed class LoadedMap
         return used;
     }
 
+    /// <summary>
+    /// **The particle systems this demo's effects reach** (B415), whose materials a map load resolves. Definitions for all
+    /// 9,050 are read regardless; this is the much smaller set whose TEXTURES get uploaded, computed when the map is read for
+    /// the same reason the sprite list is — the timeline is already built, so what the demo will ask for is known before
+    /// anything is drawn. A map read with no demo — the map viewer — wants none.
+    /// </summary>
+    /// <param name="game">What the install provides.</param>
+    /// <param name="timeline">The open demo, or null.</param>
+    /// <param name="tracers">Every tracer the demo's shots draw.</param>
+    /// <returns>The systems, children not expanded.</returns>
+    internal static List<string> ParticleSystemsUsed(GameContent game, DemoTimeline? timeline, IReadOnlyList<ShotTracer> tracers) =>
+        timeline is null
+            ? []
+            : [
+                .. new ExplosionEffects(game.Archives.Read).Used(timeline.Explosions.All),
+                .. tracers.Select(static tracer => tracer.Effect).Distinct(StringComparer.OrdinalIgnoreCase),
+                .. BloodEffects.Systems,
+                .. SentryMuzzleFlash.Systems,
+                .. HealBeamSystems(game, timeline),
+                .. WeaponMuzzleSystems(game, timeline),
+                .. timeline.Dispatches.All
+                    .Where(dispatch => timeline.Dispatches.Names.Name(dispatch.Name) == "ParticleEffect")
+                    .Concat(timeline.TfParticleEffects.All)
+                    .Select(dispatch => timeline.Dispatches.ParticleNames.Name(dispatch.HitBox))
+                    .OfType<string>()
+                    .Distinct(StringComparer.OrdinalIgnoreCase),
+                .. BulletWater.Systems,
+
+                // Both teams' crit-boost glows, which every player precaches (tf_player.cpp:3034-3035) and no message names:
+                // the client makes them (B903 part 5).
+                CritBoostEffects.EffectName(2),
+                CritBoostEffects.EffectName(3),
+            ];
+
     /// <summary>Reads a map and everything drawing it needs.</summary>
     /// <param name="bytes">The whole BSP.</param>
     /// <param name="game">What the install provides.</param>
@@ -347,6 +381,13 @@ public sealed class LoadedMap
         try
         {
             MapAssets assets;
+            List<string> precached;
+
+            // Timed on its own, as it was inside "reading textures" before the warm-up needed the list too.
+            using (assetLog.Time("listing the particle systems used"))
+            {
+                precached = ParticleSystemsUsed(game, timeline, tracers);
+            }
 
             using (assetLog.Time("reading textures"))
             {
@@ -367,29 +408,7 @@ public sealed class LoadedMap
                     // argument for one build.
                     spriteMaterials: DemoModels.Sprites(timeline),
 
-                    // **The particle systems this demo's explosions reach** (B415). Definitions for all 9,050
-                    // are read regardless; this is the much smaller set whose TEXTURES get uploaded, and it is
-                    // computed here for the same reason the sprite list is — the timeline is already built, so
-                    // what the demo will ask for is known before anything is drawn.
-                    // A map read with no demo — the map viewer — has no explosions and so wants no
-                    // explosion textures, which is what the empty set asks for.
-                    particleSystemsUsed: timeline is null
-                        ? []
-                        : [
-                            .. new ExplosionEffects(game.Archives.Read).Used(timeline.Explosions.All),
-                            .. tracers.Select(static tracer => tracer.Effect).Distinct(StringComparer.OrdinalIgnoreCase),
-                            .. BloodEffects.Systems,
-                            .. SentryMuzzleFlash.Systems,
-                            .. HealBeamSystems(game, timeline),
-                            .. WeaponMuzzleSystems(game, timeline),
-                            .. timeline.Dispatches.All
-                                .Where(dispatch => timeline.Dispatches.Names.Name(dispatch.Name) == "ParticleEffect")
-                                .Concat(timeline.TfParticleEffects.All)
-                                .Select(dispatch => timeline.Dispatches.ParticleNames.Name(dispatch.HitBox))
-                                .OfType<string>()
-                                .Distinct(StringComparer.OrdinalIgnoreCase),
-                            .. BulletWater.Systems,
-                        ],
+                    particleSystemsUsed: precached,
 
                     // **A factory rather than finished geometry, because the atlas is packed inside
                     // Load.** A door's faces carry baked lightmap samples in the same atlas as the
@@ -432,6 +451,14 @@ public sealed class LoadedMap
             }
 
             Report(level, assets, textureQuality, assetLog);
+
+            // The precached systems run once here, so the first one born in playback compiles none of the particle code in
+            // its frame (B909: the crit glow's first two frames held 28 and 18 ms of JIT). TF2's is native and ready at
+            // precache (`PrecacheParticleSystem`, cdll_client_int.cpp:806-810). A system that throws is logged and skipped.
+            using (assetLog.Time("warming the particle systems"))
+            {
+                _ = ParticleEffects.WarmUp(precached, assets.ParticleSystemsByName, assets.ParticleMaterials, assetLog);
+            }
 
             // What a static prop's decal keeps alive (B421): each placed model's own corners, once per model.
             HashSet<PropShape> kept = new(ReferenceEqualityComparer.Instance);

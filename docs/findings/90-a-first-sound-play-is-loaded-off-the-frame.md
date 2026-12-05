@@ -136,6 +136,16 @@ sound is not started (`late sound '<name>' ... did not arrive`). Each late start
   restart one-shots, which is the existing rule.
 - The before run was the busier machine (68 frames over 100 ms against 16), so its frame times are not a comparison.
 
+## The live client loads late too (B909, 2026-12-05)
+
+The wrong turn: a late first start of `weapons/crit_power.wav` was filed as a divergence because its start stamps were
+read as proof that TF2's first start was on time. A stamp says when a start was made, not when it was heard. TF2's own
+async spew (*measured*) shows it also loads that wave asynchronously at first use. By the engine reading (*read*), it
+also starts the wave whole once the data arrives. A second wrong turn followed: TF2's first live reading came from a
+cold disk, made TF2 look slower than us, and B909 was briefly closed on it. A warm reading reversed that. Then the wait
+was split by measurement: it is the next frame's camera before its sound pass, not the loader. Evidence and figures:
+`docs/RISKS.md` B909, their only home.
+
 ## Evidence classes
 
 - The engine's precache and readiness paths are **read from the shipped binary** (disassembly and decompiler view in

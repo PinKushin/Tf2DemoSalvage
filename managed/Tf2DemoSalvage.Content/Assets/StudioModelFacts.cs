@@ -12,27 +12,56 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// What `C_BaseAnimating::OnNewModel` reads of a model, from the installed game's files, for the build (B870).
 /// </summary>
 /// <param name="readFile">Opens a game file by path; null when absent.</param>
+/// <param name="weapons">
+/// The install's <see cref="IWeaponModelFacts"/>, which this reader cannot answer from a model file (B873); null for none,
+/// the no-install answer: no model, no prop, the hook's value unchanged.
+/// </param>
 /// <remarks>
 /// **The studio header alone, with what it includes**: the pose parameters merged across the base model and its
 /// `$includemodel`s in group order (`StudioPoseParameterMerge`), `STUDIOHDR_FLAGS_STATIC_PROP`, and each merged sequence's
 /// `STUDIO_LOOPING`. The same reads `PropModels` makes when it loads a model to draw, without the geometry. Cached per path:
 /// a match sets a few hundred models tens of thousands of times.
 /// </remarks>
-public sealed class StudioModelFacts(Func<string, byte[]?> readFile) : IModelFacts
+public sealed class StudioModelFacts(
+    Func<string, byte[]?> readFile, IWeaponModelFacts? weapons = null) : IModelFacts
 {
-    private readonly ConcurrentDictionary<string, ModelFacts?> _facts = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The reader these facts open files through — the install's archives, or a level's pakfile ahead of them: an
+    /// instrument, so a caller can say which facts a decode read without comparing objects.
+    /// </summary>
+    public Func<string, byte[]?> Reader => readFile;
+
+    /// <summary>The per-path header cache.</summary>
+    private ConcurrentDictionary<string, ModelFacts?> Cache { get; } = new(StringComparer.Ordinal);
+
+    /// <inheritdoc/>
+    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => weapons?.WeaponWorldModel(question);
+
+    /// <inheritdoc/>
+    public string? CreatedViewModel(WeaponModelQuestion question) => weapons?.CreatedViewModel(question);
+
+    /// <inheritdoc/>
+    public string? TauntProp(int tauntItem, int playerClass) => weapons?.TauntProp(tauntItem, playerClass);
+
+    /// <inheritdoc/>
+    public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
+        weapons?.AttributeHook(attributeClass, value, sources) ?? value;
+
+    /// <inheritdoc/>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+        weapons?.HalloweenOrFullMoon(serverConVar, mapHolidayType) ?? false;
 
     /// <inheritdoc/>
     public ModelFacts? FactsOf(string modelPath)
     {
-        if (_facts.TryGetValue(modelPath, out ModelFacts? known))
+        if (Cache.TryGetValue(modelPath, out ModelFacts? known))
         {
             return known;
         }
 
         try
         {
-            return _facts.GetOrAdd(modelPath, readFile(modelPath) is { } root ? Read(root) : null);
+            return Cache.GetOrAdd(modelPath, readFile(modelPath) is { } root ? Read(root) : null);
         }
         catch (Exception failure) when (failure is InvalidDataException or IOException)
         {
@@ -41,7 +70,7 @@ public sealed class StudioModelFacts(Func<string, byte[]?> readFile) : IModelFac
             // demo opening; the viewer reports it when it loads it to draw. **Cached either way** (B870 review 4): an
             // uncached read failure let the whole timeline and a window walk of the same bytes disagree, and re-read a bad
             // archive entry on every update that set the model.
-            return _facts.GetOrAdd(modelPath, value: null);
+            return Cache.GetOrAdd(modelPath, value: null);
         }
     }
 
@@ -49,18 +78,78 @@ public sealed class StudioModelFacts(Func<string, byte[]?> readFile) : IModelFac
     {
         StudioModelInfo model = StudioModel.Read(root);
 
-        List<byte[]> files = [root, .. StudioModelGroups.Read(root).Select(Include).OfType<byte[]>()];
+        List<byte[]> files = Files(root);
         List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
             [.. files.Select((file, group) => (group, StudioSequences.Read(file)))];
 
         StudioSequenceTable table = StudioSequenceTable.Merge(groups);
 
-        (IReadOnlyList<StudioPoseParameter> pose, _) =
+        (IReadOnlyList<StudioPoseParameter> pose, IReadOnlyList<IReadOnlyList<int>> masterPose) =
             StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]);
 
-        return new ModelFacts(
-            [.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(LoopingFlags(table, groups)));
+        bool[] looping = LoopingFlags(table, groups);
+        StudioRates rates = new(files, table, groups, pose, masterPose);
+
+        // **The root header's controllers alone** (B876): `CStudioHdr::numbonecontrollers` and `pBonecontroller` read the
+        // model's own `studiohdr_t`, not its includes.
+        return new ModelFacts([.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(looping))
+        {
+            BoneControllers =
+            [
+                .. StudioBoneControllers.Read(root).Select(
+                    controller => new ModelBoneController(controller.Type, controller.Start, controller.End, controller.InputField)),
+            ],
+            SequenceLooping = AsWritten(looping),
+            SequenceCycleRate = rates.SequenceCycleRate,
+        };
     }
+
+    /// <summary>The merged model's sequences and blend grids, with each animation's rate read once instead of its bytes.</summary>
+    /// <remarks>
+    /// **The scene's `Studio_CPS` and `GetSequenceCycleRate`, inherited, not a copy** (B876 session 5e). The sequences and
+    /// pose parameters are kept because the rate blends by the pose drawn; the model files are not, so a cached model holds
+    /// one float per animation rather than its animation data.
+    /// </remarks>
+    internal sealed record StudioRates : StudioMergedModel
+    {
+        private readonly float[][] _rates;
+
+        public StudioRates(
+            List<byte[]> files,
+            StudioSequenceTable table,
+            List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups,
+            IReadOnlyList<StudioPoseParameter> pose,
+            IReadOnlyList<IReadOnlyList<int>> masterPose)
+            : base([.. files.Select(_ => Array.Empty<byte>())], table, groups, pose, masterPose) =>
+            _rates =
+            [
+                .. files.Select(file => Enumerable.Range(0, StudioAnimation.Count(file))
+                    .Select(animation => StudioAnimation.CyclesPerSecond(file, animation))
+                    .ToArray()),
+            ];
+
+        protected override float AnimationCyclesPerSecond(int group, int animation) =>
+            animation >= 0 && animation < _rates[group].Length ? _rates[group][animation] : 0f;
+    }
+
+    /// <summary>`IsSequenceLooping( hdr, sequence )` as written: false out of range (`game/shared/animation.cpp:572-580`, B876).</summary>
+    internal static Func<int, bool> AsWritten(bool[] looping) =>
+        sequence => sequence >= 0 && sequence < looping.Length && looping[sequence];
+
+    /// <summary>
+    /// The merged pose parameters <see cref="FactsOf"/> reads its loop flags from — names, ranges and loops — for an
+    /// instrument comparing two models (the `vision-poses` probe, B873 review 8, item 8); null without the file.
+    /// </summary>
+    /// <param name="modelPath">The model.</param>
+    /// <returns>The parameters, in the merged order.</returns>
+    public IReadOnlyList<StudioPoseParameter>? PoseParametersOf(string modelPath) =>
+        readFile(modelPath) is { } root ? MergedPoseParameters(Files(root)) : null;
+
+    /// <summary>The root model and the `$includemodel`s it reads, in group order.</summary>
+    private List<byte[]> Files(byte[] root) => [root, .. StudioModelGroups.Read(root).Select(Include).OfType<byte[]>()];
+
+    private static IReadOnlyList<StudioPoseParameter> MergedPoseParameters(List<byte[]> files) =>
+        StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]).Item1;
 
     /// <summary>An `$includemodel`'s bytes, or null when it cannot be read — skipped as `PropModels.Find` skips it (B870 review 5).</summary>
     /// <remarks>

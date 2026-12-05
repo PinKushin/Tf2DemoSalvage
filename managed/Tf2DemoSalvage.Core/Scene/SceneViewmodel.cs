@@ -54,6 +54,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="OwnerFlipsViewModels">The owner's <c>m_bFlipViewModels</c>, or null when no owner is named (B515).</param>
 /// <param name="WeaponItemTeam">The held weapon's item view <c>m_iTeamNumber</c>, or null with no weapon (B754).</param>
 /// <param name="EntityIndex">The viewmodel's own entity slot, which its viewmodel wearables hang from (B771).</param>
+/// <param name="NewSequenceParity">`m_nNewSequenceParity`, which the viewmodel's sequence transitions key on (B880).</param>
 public readonly record struct SceneViewmodel(
     string ModelPath,
     int Sequence,
@@ -84,7 +85,13 @@ public readonly record struct SceneViewmodel(
     // **The viewmodel's own entity slot** (B771): a `CTFWearableVM` follows `pOwner->GetViewModel()`
     // (`econ_wearable.cpp:185-192`), so the first-person pass finds the wearables hanging from it by this. Null only
     // for a viewmodel built by hand.
-    int? EntityIndex = null)
+    int? EntityIndex = null,
+
+    // **`m_nNewSequenceParity`, the counter the viewmodel's transitions key on** (B880): `MaintainSequenceTransitions`
+    // forces a change when it differs from the parity at the last bone setup (`c_baseanimating.cpp:1831`, `:1835`), and
+    // `SendViewModelMatchingSequence` bumps it through `ResetSequenceInfo` on every animation the server hands it
+    // (`baseviewmodel_shared.cpp:357-379`, `baseanimating.cpp:1001`) — a re-fire included.
+    int NewSequenceParity = 0)
 {
     /// <summary>The slot TF2 puts the weapon in the player's hands in.</summary>
     public const int MainHand = 0;

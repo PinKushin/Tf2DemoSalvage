@@ -29,7 +29,7 @@ public sealed class ViewmodelStateTests
     private const int Owner = 2;
 
     [Test]
-    public void ViewmodelModelIndex_IsFoundInTheViewmodelsOwnTable()
+    public void ViewmodelModelIndex_OfAViewmodel_IsFoundInItsOwnTable()
     {
         // ModelIndex() looks in DT_BaseEntity and finds nothing, which is not the same as the
         // entity having no model.
@@ -40,7 +40,7 @@ public sealed class ViewmodelStateTests
     }
 
     [Test]
-    public void ViewmodelOwner_IsFoundInTheViewmodelsOwnTable()
+    public void ViewmodelOwner_OfAViewmodel_IsFoundInItsOwnTable()
     {
         // **m_hOwner, not m_hOwnerEntity.** Two different properties in two different tables, and
         // the existing one is additionally gated on EF_BONEMERGE which a viewmodel never sets.

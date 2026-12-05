@@ -59,6 +59,9 @@ public sealed class SoundSchedule
         _tick = int.MinValue;
     }
 
+    /// <summary>The sounds it reads, which a cursor of another's own may read too (the checkpoint pass, a seek's pre-roll, B876).</summary>
+    public IReadOnlyList<SceneSound> Sounds => _sounds;
+
     /// <summary>Whether the last call was treated as a seek rather than as playback.</summary>
     public bool Jumped { get; private set; }
 

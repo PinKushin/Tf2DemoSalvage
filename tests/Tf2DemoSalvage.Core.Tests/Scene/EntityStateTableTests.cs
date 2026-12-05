@@ -18,6 +18,226 @@ public sealed class EntityStateTableTests
 {
     private const string PlayerClass = "CTFPlayer";
 
+    /// <summary>
+    /// **A signon's <c>net_Tick</c> is read before every packet, not at its block tick** (B880 review 12, item 1): the one
+    /// rule every walker shares. Hand-computed: the signon (block 5,000, server 100) is taken as read at demo 0, offset
+    /// −100; the packet at demo 0, server 130, is 30 off and slams, lag −30 from demo 0. Filed at block 5,000 the first
+    /// offset would be 4,900 and the lag at demo 0 −5,030. A signon after the packet applies from the tick after it.
+    /// </summary>
+    [Test]
+    public void NoteNetTick_ASignonBeforeEveryPacket_IsReadAtDemoZero()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        table.NoteNetTick(100, Core.Container.DemoCommandType.Signon, 5000);
+        table.NoteNetTick(130, Core.Container.DemoCommandType.Packet, 0);
+        table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 0);
+
+        table.StampOffset.ShouldBe(-100);
+        table.Clock.LagAt(0).ShouldBe(-30);
+        table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
+        table.NotePacket(7);
+        table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
+    }
+
+    /// <summary>
+    /// **A delta before any full snapshot is dropped unread** (B880 review 14, item 7): `CClientState::ProcessPacketEntities`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1801faf60</c>) returns before `CL_ProcessPacketEntities` for a
+    /// delta while `m_nDeltaTick` is −1, which only a full packet sets (<c>0x18006ac80</c>). The delta before the full one
+    /// is dropped; the full one and the delta after it are not — the control.
+    /// </summary>
+    [Test]
+    public void Drops_ADeltaBeforeTheFirstFullSnapshot_IsTrueAndAfterItFalse()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteClock(DeltaSnapshot, Packet, 0);
+        bool before = table.Drops(DeltaSnapshot);
+        table.NoteClock(FullSnapshot, Packet, 1);
+        bool full = table.Drops(FullSnapshot);
+        table.NoteClock(DeltaSnapshot, Packet, 2);
+
+        (before, full, table.Drops(DeltaSnapshot), table.SignonFull).ShouldBe((true, false, false, true));
+    }
+
+    /// <summary>
+    /// A walker that hands only its clock messages to <see cref="EntityStateTable.NoteClock"/> still reaches signon state
+    /// 6 when it asks about the full snapshot (B880 review 14, item 7): the delta after it is kept, as the engine's one call
+    /// both drops and sets the state. Before the fix every such walker dropped every delta.
+    /// </summary>
+    [Test]
+    public void Drops_AFullSnapshotNeverNotedAsAClockMessage_StillKeepsTheDeltasAfterIt()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        (table.Drops(DeltaSnapshot), table.Drops(FullSnapshot), table.Drops(DeltaSnapshot)).ShouldBe((true, false, false));
+    }
+
+    /// <summary>
+    /// The timeline drops the same deltas (B880 review 14, item 7): a prop at X = tick, entering in a delta at tick 1, the
+    /// first full snapshot at frame index 4 (tick 5), so the first state the timeline holds is X 5; with no full snapshot
+    /// there is no prop and <see cref="DemoTimeline.ReadAFullSnapshot"/> is false. The control: full from the first packet,
+    /// X 1.
+    /// </summary>
+    [TestCase(4, 5f, true)]
+    [TestCase(99, null, false)]
+    [TestCase(0, 1f, true)]
+    public void Build_ADeltaBeforeTheFirstFullSnapshot_IsDropped(int firstFull, float? firstX, bool full)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithFullAt(
+            firstFull, [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
+
+        timeline.ReadAFullSnapshot.ShouldBe(full);
+        timeline.Props.Select(track => (float?)track.Keyframes[0].Pose.X).DefaultIfEmpty(null).Min().ShouldBe(firstX);
+    }
+
+    /// <summary>An empty full <c>PacketEntities</c>: signon state 6 (<see cref="EntityStateTable.ReadAt"/>).</summary>
+    private static readonly Core.Net.PacketEntitiesMessage FullSnapshot = new(64, false, null, false, 0, 0, false, default);
+
+    /// <summary>An empty delta <c>PacketEntities</c>, which leaves the signon state at 5.</summary>
+    private static readonly Core.Net.PacketEntitiesMessage DeltaSnapshot = new(64, true, 4, false, 0, 0, false, default);
+
+    /// <summary>
+    /// **A later packet at the first full packet's demo tick is held until its tick** (B880 review 13b, item 4a).
+    /// `CDemoPlayer::ReadPacket` (<c>0x1800741e0</c>) holds a packet whose tick is past the playback tick once the signon
+    /// state is 6, which the first full snapshot set (<c>0x18006ac80</c>). Hand-computed: the full packet at demo 6 is
+    /// read at 0; the next, also demo 6, at 6 — not 0, which a rule keyed on the first packet's tick would give.
+    /// </summary>
+    [Test]
+    public void ReadAt_ALaterPacketAtTheFirstFullPacketsTick_IsHeldUntilItsTick()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NotePacket(6);
+        int first = table.ReadAt(Packet, 6);
+        table.NoteClock(FullSnapshot, Packet, 6).ShouldBeFalse("a snapshot is the caller's to apply");
+        table.NotePacket(6);
+
+        (first, table.ReadAt(Packet, 6)).ShouldBe((0, 6));
+    }
+
+    /// <summary>
+    /// **One first-frame latch per packet, set at its start** (B880 review 14, item 6): `CDemoPlayer::ReadPacket`
+    /// (<c>0x1800741e0</c>) decides once, before the packet's messages, so a <c>net_Tick</c> read after the packet's full
+    /// <c>PacketEntities</c> is still read on frame 0. Hand-computed: signon server 1,000 (offset −1,000); the packet at
+    /// demo 6 carries the full snapshot, then <c>net_Tick</c> 1,300: read at 0, so lag −300 from 0. Re-latched mid-packet
+    /// it was read at 6, leaving lag 0 before 6.
+    /// </summary>
+    [Test]
+    public void NoteClock_ANetTickAfterThePacketsFullSnapshot_IsReadOnThePacketsFrame()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteNetTick(1000, Core.Container.DemoCommandType.Signon, 5000);
+        table.NotePacket(6);
+        table.NoteClock(FullSnapshot, Packet, 6);
+        table.NoteClock(new Core.Net.NetTickMessage(1300, 0, 0), Packet, 6);
+
+        (table.Clock.LagAt(0), table.ReadAt(Packet, 6)).ShouldBe((-300, 0));
+    }
+
+    /// <summary>
+    /// **A packet with a <c>svc_SetPause</c> and no <c>net_Tick</c> is its own packet** (B880 review 14, item 6): a walker
+    /// that routes only clock messages still starts it. Hand-computed: the full packet at demo 0; the next, at 10, carries
+    /// only the pause, read at 10 once signon state is 6 — so frame 5 is not paused. A stale latch read it at 0.
+    /// </summary>
+    [Test]
+    public void NoteClock_APauseAloneInAPacketAfterTheFullOne_IsReadAtItsOwnTick()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Packet, 0);
+        table.NoteClock(FullSnapshot, Packet, 0);
+        table.NoteClock(new Core.Net.SetPauseMessage(true), Packet, 10);
+
+        (table.Clock.ServerPausedAt(5), table.Clock.ServerPausedAt(10)).ShouldBe((false, true));
+    }
+
+    /// <summary>
+    /// **A first packet that is not full leaves the signon state at 5, so reading goes on at frame 0** (B880 review 13b,
+    /// item 4b; <c>0x18006ac80</c> moves 5 → 6 on a full snapshot only). Hand-computed: packets at demo 5 (no entities)
+    /// and 6 (a delta) and the full one at 8 are all read at 0; the packet at 9 at 9. A `ConsoleCmd` at demo 7, before
+    /// the full one, is read at 0 too, and one at 9 after it at 9.
+    /// </summary>
+    [Test]
+    public void ReadAt_AFirstPacketThatIsNotFull_ReadsOnAtFrameZeroThroughTheFirstFullOne()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+        const Core.Container.DemoCommandType Console = Core.Container.DemoCommandType.ConsoleCmd;
+        List<int> read = [];
+
+        table.NotePacket(5);
+        read.Add(table.ReadAt(Packet, 5));
+        table.NotePacket(6);
+        table.NoteClock(DeltaSnapshot, Packet, 6);
+        read.Add(table.ReadAt(Packet, 6));
+        read.Add(table.ReadAt(Console, 7));
+        table.NotePacket(8);
+        read.Add(table.ReadAt(Packet, 8));
+        table.NoteClock(FullSnapshot, Packet, 8);
+        read.Add(table.ReadAt(Packet, 8));
+        table.NotePacket(9);
+        read.Add(table.ReadAt(Packet, 9));
+        read.Add(table.ReadAt(Console, 9));
+
+        read.ShouldBe([0, 0, 0, 0, 0, 9, 9]);
+    }
+
+    /// <summary>
+    /// **The first packet is read at playback start, not at its demo tick** (B880 review 12b, item 4).
+    /// `CDemoPlayer::ReadPacket` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800741e0</c>) holds a packet back for
+    /// its tick only once the client's signon state is 6 (FULL); `dem_synctick` starts the playback tick at 0, and the
+    /// client reaches FULL only on the first packet entities (`CClientState::ProcessPacketEntities`, <c>0x18006ac80</c>:
+    /// state 5 → 6). So the first packet, at demo 6, is read on frame 0. Hand-computed: the signon (server 1,000) sets the
+    /// offset 0 − 1,000; the first packet, server 1,300, is 300 off and slams on frame 0: client 1,300 there, lag −300. The
+    /// packet at demo 7, server 1,301, finds the client at 1,307, 6 off: no slam, lag −300. Read at its demo tick the slam
+    /// would leave lag −294.
+    /// </summary>
+    [Test]
+    public void NoteNetTick_TheFirstPacket_IsReadAtPlaybackStart()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        table.NoteNetTick(1000, Core.Container.DemoCommandType.Signon, 5000);
+        table.NoteNetTick(1300, Core.Container.DemoCommandType.Packet, 6);
+        table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 6);
+        table.NoteNetTick(1301, Core.Container.DemoCommandType.Packet, 7);
+
+        (table.Clock.LagAt(0), table.Clock.LagAt(7)).ShouldBe((-300, -300));
+        table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7, "the control: a later packet at its own tick");
+    }
+
+    /// <summary>
+    /// **Every walker reads the clock's messages through one route** (B880 review 12c, item 1): `NoteClock` takes a
+    /// <c>net_Tick</c> and a <c>svc_SetPause</c>, so a walker that routes its messages there cannot drop the pause.
+    /// `CL_ReadPackets` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only while
+    /// not paused. Hand-computed: the signon (server 100) sets offset −100; paused at demo 10, the frozen server's packet
+    /// at demo 40 says 110 and the server unpauses there. Frames 11–40 held: lag 15 at demo 25 and 30 at 40, the packet's
+    /// offset −70 matching the held −100 + 30 (no slam). Without the pause the lag is 0 at 25 and the packet slams to 30.
+    /// </summary>
+    [Test]
+    public void NoteClock_ASetPauseThroughTheSharedRoute_HoldsTheClientTick()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Core.Container.DemoCommandType.Signon, 5000).ShouldBeTrue();
+        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Packet, 0).ShouldBeTrue();
+        table.NoteClock(FullSnapshot, Packet, 0).ShouldBeFalse();
+        table.NotePacket(10);
+        table.NoteClock(new Core.Net.SetPauseMessage(true), Packet, 10).ShouldBeTrue();
+        table.NoteClock(new Core.Net.NetTickMessage(110, 0, 0), Packet, 40).ShouldBeTrue();
+        table.NoteClock(new Core.Net.SetPauseMessage(false), Packet, 40).ShouldBeTrue();
+
+        (table.Clock.LagAt(25), table.Clock.LagAt(40), table.Clock.LagAt(60)).ShouldBe((15, 30, 30));
+        table.NoteClock(new Core.Net.SetConVarMessage([]), Packet, 41).ShouldBeFalse("the control: not a clock message");
+    }
+
     [Test]
     public void EntityState_ADelta_KeepsPropertiesEarlierSnapshotsSet()
     {
@@ -154,9 +374,10 @@ public sealed class EntityStateTableTests
         // **What this test used to claim past that point, and no longer does** (B245): that the
         // entity "will come back with a DELTA, not a fresh ENTER", and therefore keeps its health
         // through the return. The first half is wrong — a decompilation of `engine.dll` shows an
-        // entity re-entering the visible set goes through `CL_CopyNewEntity`, which decodes it
-        // against a baseline rather than against what the client holds, and the corpus agrees:
-        // entity 1138 of `tf2-2026-pub-pov-clean` re-ENTERS at ticks 8317 and 10901.
+        // entity re-entering the visible set goes through `CL_CopyNewEntity`, and the corpus agrees:
+        // entity 1138 of `tf2-2026-pub-pov-clean` re-ENTERS at ticks 8317 and 10901. That path keeps
+        // the same-serial object and decodes its baseline INTO it (B880 reviews 7 and 8: a field the
+        // baseline omits keeps its value), so the health survives unless the baseline restates it.
         //
         // The RETURN is therefore a question about baselines, and it is asked where a baseline can
         // be modelled — `ReentryPreservesStateTests`. What belongs here is the leave itself.

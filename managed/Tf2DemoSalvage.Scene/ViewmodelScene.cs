@@ -48,6 +48,23 @@ public interface IViewmodelSource
     /// a viewer answering only with the main hand is one model short of what that player saw.
     /// </remarks>
     public SceneViewmodel? OffHandAt(int tick, int player);
+
+    /// <summary>
+    /// The client's clocks (B880 review 16, item 9, as <see cref="IMomentSource.Clock"/>): the viewmodel reads curtime,
+    /// <see cref="ClientClock.CurTickAt"/> — a server pause holds it, a slam moves it (B880 review 14 items 1 and 5) — with no
+    /// restamped peak (`C_BaseViewModel::Interpolate`, <c>c_baseviewmodel.cpp:175-195</c>); the demo's own for a source that
+    /// never pauses.
+    /// </summary>
+    public ClientClock Clock => ClientClock.None;
+
+    /// <summary>
+    /// The paused frame a viewmodel's cycle stands at while a pause has taken it off the interpolation list and no update has
+    /// latched it back (<c>DemoTimeline.ViewmodelHeldAt</c>, B880 review 15, item 6); null for a source that never pauses.
+    /// </summary>
+    /// <param name="viewmodelEntity">The viewmodel's entity slot; null when the record names none.</param>
+    /// <param name="tick">The demo tick.</param>
+    /// <returns>The frame, or null while it interpolates.</returns>
+    public int? HeldAt(int? viewmodelEntity, int tick) => null;
 }
 
 /// <summary>A demo timeline, as a source of viewmodels.</summary>
@@ -65,6 +82,13 @@ public sealed class TimelineViewmodels(DemoTimeline timeline) : IViewmodelSource
     /// <inheritdoc/>
     public SceneViewmodel? OffHandAt(int tick, int player) =>
         timeline.OffHandViewmodelAt(tick, player);
+
+    /// <inheritdoc/>
+    public ClientClock Clock => timeline.Clock;
+
+    /// <inheritdoc/>
+    public int? HeldAt(int? viewmodelEntity, int tick) =>
+        viewmodelEntity is { } entity ? timeline.ViewmodelHeldAt(entity, tick) : null;
 }
 
 /// <summary>
@@ -126,6 +150,7 @@ public sealed class ViewmodelScene
     /// model, the weapon is a second model and <paramref name="heldWeapon"/> supplies it.
     /// </param>
     /// <param name="heldWeapon">The weapon's own viewmodel, for the two-model scheme.</param>
+    /// <param name="clock">The frame's clock — a seek's own after one — or null for the source's.</param>
     /// <returns>The props to draw, and whether this differs from the last tick asked about.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="viewmodels"/> is null.</exception>
     /// <remarks>
@@ -172,9 +197,14 @@ public sealed class ViewmodelScene
         Func<int, int?>? teamOf = null,
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
-        IReadOnlyList<SceneProp>? wearables = null)
+        IReadOnlyList<SceneProp>? wearables = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
+
+        // **The frame's clock** (B876 session 5m): after a seek, curtime runs on the clock the skip left, not the
+        // playthrough's; the source's own clock otherwise.
+        ClientClock curtime = clock ?? viewmodels.Clock;
 
         // **B515: `ShouldFlipViewModel`, per viewmodel** — its weapon's item against the owner's preference, or the
         // watcher's `cl_flipviewmodels` when the viewmodel names no owner. The attached `c_` weapon takes its
@@ -211,7 +241,14 @@ public sealed class ViewmodelScene
         // **Now, less however long ago the animation restarted** — expressed as elapsed TICKS rather
         // than by rebuilding demo time from the tick, so it holds whatever the caller's clock is.
         // `m_nAnimationParity` is what says it restarted at all; see `ViewmodelAnimation.RestartAt`.
-        double started = seconds - ((tick - weapon.AnimationStartTick) * intervalPerTick);
+        // Elapsed on the client's clock, which `seconds` is on and a server pause holds (B880 review 14, item 1):
+        // `C_BaseViewModel::Interpolate` and `StudioFrameAdvance` read `gpGlobals->curtime` (c_baseviewmodel.cpp:175-183,
+        // c_baseanimating.cpp:5340-5353).
+        // **Off the interpolation list after a pause until its next update, its cycle stands** at the last paused frame's
+        // (B880 review 15, item 6; `IViewmodelSource.HeldAt`).
+        double started = seconds -
+            ((curtime.CurTickAt(viewmodels.HeldAt(weapon.EntityIndex, tick) ?? tick)
+                - curtime.CurTickAt(weapon.AnimationStartTick)) * intervalPerTick);
 
         // **The skin family, from the WEAPON'S OWNER** — `CEconItemView::GetSkin( iTeam, … )` takes
         // `pOwner->GetTeamNumber()`. Family 0 is RED on every two-family `c_` model, measured:
@@ -238,7 +275,7 @@ public sealed class ViewmodelScene
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin),
+                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin, weapon.NewSequenceParity),
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
@@ -352,14 +389,15 @@ public sealed class ViewmodelScene
             // **Its own parity, not the main hand's.** The off hand is a separate viewmodel entity
             // with its own `m_nAnimationParity`, so a spy's watch restarts when the watch restarts —
             // borrowing the weapon's start would tie two independent animations together.
-            double offHandStarted =
-                seconds - ((tick - offHand.AnimationStartTick) * intervalPerTick);
+            double offHandStarted = seconds -
+                ((curtime.CurTickAt(viewmodels.HeldAt(offHand.EntityIndex, tick) ?? tick)
+                    - curtime.CurTickAt(offHand.AnimationStartTick)) * intervalPerTick);
 
             props.Add(new SceneProp(
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin),
+                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin, offHand.NewSequenceParity),
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
@@ -474,10 +512,12 @@ public readonly record struct ViewmodelPlacement(
     /// <param name="skin">
     /// Which skin family, from the owner's team — <c>CEconItemView::GetSkin( iTeam, bViewmodel )</c>.
     /// </param>
+    /// <param name="newSequenceParity">`m_nNewSequenceParity`, which the transitions key on (B880).</param>
     public ScenePose PoseFor(
-        int sequence, float playbackRate, double animationStartSeconds = 0d, int skin = 0) =>
+        int sequence, float playbackRate, double animationStartSeconds = 0d, int skin = 0, int newSequenceParity = 0) =>
         new()
         {
+            NewSequenceParity = newSequenceParity,
             Skin = skin,
             X = X,
             Y = Y,

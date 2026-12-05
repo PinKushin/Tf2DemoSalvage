@@ -19,7 +19,7 @@ public sealed class CorpusSteamSilkVoiceTests
 {
     [TestCase("20120909_1804_cp_gullywash_final1_red_fags.dem", 454)]
     [TestCase("20150120_2113_cp_process_final_red_blu.dem", 522)]
-    public void EveryPacket_FramesChecksumsAndDecodesAsSilk(string demo, int expectedPackets)
+    public void Decode_EverySteamPacket_FramesChecksumsAndDecodesAsSilk(string demo, int expectedPackets)
     {
         if (!SilkVoiceDecoder.IsAvailable)
         {

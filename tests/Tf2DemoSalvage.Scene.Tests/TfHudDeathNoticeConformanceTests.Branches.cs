@@ -157,7 +157,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
     [TestCase(14, true, TestName = "ShouldShowDeathNotice_ASilentKillOfATeammate_IsHidden")]
     [TestCase(11, false, TestName = "ShouldShowDeathNotice_ASilentKillOfTheRecorder_IsShown")]
     [TestCase(13, false, TestName = "ShouldShowDeathNotice_ASilentKillOfAnEnemy_IsShown")]
-    public void ShouldShowDeathNotice_SilentKill(int victim, bool hidden) =>
+    public void ShouldShowDeathNotice_SilentKill_HidesOnlyATeammate(int victim, bool hidden) =>
         // tf_hud_deathnotice.cpp:695–703.
         Fed(Kill(12, victim, more: new() { ["silent_kill"] = true })).Notices.Count.ShouldBe(hidden ? 0 : 1);
 
@@ -166,7 +166,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
     [TestCase(12, 13, 11, 0, false, TestName = "ShouldShowDeathNotice_AnInvaderKillAssistedByTheRecorder_IsShown")]
     [TestCase(12, 13, -1, 0x0200, false, TestName = "ShouldShowDeathNotice_AMinibossInvader_IsShown")]
     [TestCase(12, 14, -1, 0, false, TestName = "ShouldShowDeathNotice_ADefenderInMannVsMachine_IsShown")]
-    public void ShouldShowDeathNotice_MannVsMachine(int attacker, int victim, int assister, int flags, bool hidden) =>
+    public void ShouldShowDeathNotice_MannVsMachine_HidesOnlyAnInvaderKilledByAnother(int attacker, int victim, int assister, int flags, bool hidden) =>
         // tf_hud_deathnotice.cpp:705–717: TF_TEAM_PVE_INVADERS is BLU.
         Fed(Kill(attacker, victim, more: new() { ["assister"] = assister, ["death_flags"] = flags }, rules: new SceneGameRules(true, 0, false)))
             .Notices.Count(notice => notice.VictimId == victim).ShouldBe(hidden ? 0 : 1);
@@ -290,7 +290,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
 
     [TestCase(4, false, TestName = "HandleGameEvent_ADroppedFlag_IsNotShown")]
     [TestCase(1, true, TestName = "HandleGameEvent_AFlagEventInPlayerDestruction_IsNotShown")]
-    public void HandleGameEvent_UnsupportedFlagEvent(int type, bool playerDestruction) =>
+    public void HandleGameEvent_UnsupportedFlagEvent_IsNotShown(int type, bool playerDestruction) =>
         // hud_basedeathnotice.cpp:654 and the switch's default.
         Fed(Fire("teamplay_flag_event", new() { ["eventtype"] = type, ["player"] = 2 }, rules: new SceneGameRules(false, 0, playerDestruction)))
             .Notices.ShouldBeEmpty();
@@ -343,7 +343,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
     [TestCase(93, 14, 1, TestName = "UseExistingNotice_TheSameGrenadeThrowableTwice_IsOneLine")]
     [TestCase(72, 13, 2, TestName = "UseExistingNotice_AFishKillOfAnotherVictim_IsASecondLine")]
     [TestCase(10, 14, 2, TestName = "UseExistingNotice_ANonStackingWeaponTwice_IsTwoLines")]
-    public void UseExistingNotice_Stacking(int weapon, int secondVictim, int lines)
+    public void UseExistingNotice_ARepeatedKill_StacksOnlyForStackingWeapons(int weapon, int secondVictim, int lines)
     {
         // tf_hud_deathnotice.cpp:1638–1663.
         TfHudDeathNotice feed = Feed();
@@ -561,7 +561,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
 
     [TestCase(0x0002, TestName = "HandleGameEvent_AnAssisterDominationWithNoAssister_AddsNothing")]
     [TestCase(0x0008, TestName = "HandleGameEvent_AnAssisterRevengeWithNoAssister_AddsNothing")]
-    public void HandleGameEvent_AssisterFlagWithoutAssister(int flags) =>
+    public void HandleGameEvent_AssisterFlagWithoutAssister_AddsNothing(int flags) =>
         Fed(Kill(12, 14, more: new() { ["death_flags"] = flags })).Notices.Count.ShouldBe(1);
 
     [TestCase(0x0001, "dom?")]
@@ -733,6 +733,30 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         TfStreakNotice banner = Fed(Kill(12, 14, more: new() { ["assister"] = 13, ["kill_streak_assist"] = 5 })).Streak!;
 
         banner.Text.ShouldBe("\u0002Medic\u0001 is on a \u0003spree\u0001 (5)");
+    }
+
+    /// <summary>
+    /// **A seek's reset frame forgets the streak banner** (D270, above Valve; B876 review 10, Fable M3): a 25th kill's banner
+    /// up (`#Msg_KillStreak5`, tier 5), then the window's fifth at the same moment. Without the forget the 25th's count holds the fifth back
+    /// (`IsCurrentStreakHigherPriority`, tf_hud_deathnotice.cpp:550 — the control); forgotten, the window's banner shows.
+    /// </summary>
+    [Test]
+    public void Forget_ABannerBeforeASeek_LetsTheWindowsLowerStreakShow()
+    {
+        TfHudDeathNotice kept = Feed();
+
+        kept.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 25 }));
+        kept.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 5 }));
+        kept.Streak!.CurrentStreakCount.ShouldBe(25, "the control: unforgotten, the 25th holds the fifth back");
+
+        TfHudDeathNotice sought = Feed();
+
+        sought.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 25 }));
+        sought.Streak!.Forget();
+        sought.Streak.Visible.ShouldBeFalse("forgotten, nothing from before the seek stays up");
+        sought.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 5 }));
+
+        (sought.Streak.CurrentStreakCount, sought.Streak.Visible).ShouldBe((5, true));
     }
 
     [Test]

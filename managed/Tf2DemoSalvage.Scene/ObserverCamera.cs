@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
+using System.Threading;
 
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
@@ -273,6 +275,100 @@ public static class ObserverRagdolls
         }
 
         return null;
+    }
+
+    /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="entity">The building's entity index.</param>
+    /// <param name="tick">The tick.</param>
+    /// <returns>Where it is drawn and what it is, or null when no building has that index then.</returns>
+    /// <remarks>The timeline's alone, so the window's death cam and the demo's own camera (D272) read the same one.</remarks>
+    public static (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? BuildingOf(DemoTimeline timeline, int entity, int tick)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+
+        foreach (SceneBuilding building in timeline.BuildingsAt(tick))
+        {
+            // Where the building is drawn, `GetAbsOrigin()` (B860 review 13, Fable).
+            if (building.EntityIndex == entity && timeline.TrackFor(entity, tick) is { } track &&
+                timeline.DrawnPose(entity, track, tick) is { } pose)
+            {
+                return (
+                    new Vector3(pose.X, pose.Y, pose.Z),
+                    building.MiniBuilding ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,
+                    pose.Scale);
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
+/// **The death view's corpses read from the corpse record alone** (D272; B876 fix 8c item 3): for the demo's own camera, whose
+/// rig has no corpses of its own — the checkpoint pass makes none. Each tick the record has reached is shown through a model
+/// set of its own, as the window's corpses show a recorded tick (`CorpsePhysics.ShowRecorded`), and read as the window's death
+/// cam reads its own (`ObserverRagdolls.Of`), so the two aim alike.
+/// </summary>
+/// <param name="record">The window's corpse record, read only.</param>
+/// <param name="corpses">The recording's corpses, as the window's death cam reads them.</param>
+/// <param name="geometry">The map's model frames, read only.</param>
+/// <param name="waitWith">
+/// Waits for a tick the record has not reached, until this is cancelled (<see cref="CorpseRecord.WaitFor"/>): the checkpoint
+/// pass's reader, which must not run ahead of the record (B876 fix 8d item 4). Null never waits: the window's, whose thread
+/// must not block — its light ticks run behind the pass, which has waited.
+/// </param>
+/// <remarks>
+/// One instance per thread: its model set is its own. **A tick the record has not reached has no corpse here** unless the
+/// reader waits for it: the window simulates that tick live, and the record is the same simulation (`CorpseRecordTests`).
+/// </remarks>
+public sealed class RecordedObserverRagdolls(
+    CorpseRecord record, IReadOnlyList<SceneRagdoll> corpses, Func<string, PropModels.ModelFrames?> geometry, CancellationToken? waitWith = null)
+{
+    private readonly EntityModelSet _models = new() { Geometry = geometry };
+    private readonly List<SceneProp> _alive = [];
+    private int _shown = int.MinValue;
+
+    /// <summary>A player's corpse at a tick, as `ObserverRagdolls.Of` reads the window's.</summary>
+    /// <param name="player">The dead player's entity index.</param>
+    /// <param name="tick">The tick.</param>
+    /// <returns>The corpse, or null when he has none, or the record has not reached the tick.</returns>
+    public ObserverRagdoll? Of(int player, int tick)
+    {
+        if (tick > record.Reached && (waitWith is not { } token || !record.WaitFor(tick, token)))
+        {
+            return null;
+        }
+
+        if (tick != _shown)
+        {
+            Show(tick);
+        }
+
+        return ObserverRagdolls.Of(corpses, _models.Corpses.Roots, player, tick, _models.Corpses.MassCentres, _models.Corpses.Placements);
+    }
+
+    private void Show(int tick)
+    {
+        if (_models.Corpses.Record is null)
+        {
+            _models.Corpses.Record = record;
+            _models.Add([.. record.Corpses.Select(static recorded => recorded.Corpse)], geometry);
+        }
+
+        _alive.Clear();
+
+        foreach (RecordedCorpse recorded in record.Corpses)
+        {
+            if (recorded.Corpse.FirstTick <= tick && tick <= recorded.LastTick)
+            {
+                _alive.Add(recorded.Corpse);
+            }
+        }
+
+        _models.CurrentTick = tick;
+        _models.AdvanceCorpsesAlone(_alive, tick * (double)_models.IntervalPerTick);
+        _shown = tick;
     }
 }
 

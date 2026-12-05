@@ -9,23 +9,22 @@ namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>The game events playback crossed since the last frame, as the HUD's listeners receive them.</summary>
 /// <remarks>
-/// Playing forward, each event fires once, in stream order, as its tick is reached. A seek — backward, or forward past
-/// <see cref="Window"/> — is `demo_gototick`: the engine reads every packet to the new tick, rendering a frame per 99
-/// (B504), so listeners hear each event. The viewer's skip runs the HUD through those frames itself (`MainForm.ReplaySkip`),
-/// so this feed is reset only where no skip ran first — no HUD yet. Replaying the last <see cref="Window"/> seconds is then
-/// the same picture, because no line outlives it (`hud_deathnotice_time` × 2, hud_basedeathnotice.cpp:923; `hud_saytext_time`).
-/// **ponytail:** an event older than the window that a later one would have merged into (`UseExistingNotice`) is not
-/// replayed; the merged line would already have expired, so only its count can differ.
+/// Playing forward, each event fires once, in stream order, as its tick is reached. A seek of any kind resets it
+/// (<see cref="Forget"/>; D270, above Valve), and its HUD pre-roll (D275, `FramePresenter`) hears every tick from the
+/// reach before its target a frame a tick, so the reset frame hears only what <see cref="Forget"/> names — its own tick,
+/// or everything before a pre-roll that starts at the demo's first. Until D275 a reset replayed the last
+/// `WindowSettings.FeedSeconds` in one frame, each item at its playthrough age; the pre-roll replaced it. TF2's
+/// `demo_gototick` renders a frame per 99 packets on its way (B504); the viewer ran its HUD through those until B876.
 /// </remarks>
 public sealed class HudEventFeed
 {
     private int? _lastTick;
 
-    /// <summary>The viewer's settings, whose HUD feed times set how much a seek replays — the one owner of that span (D220).</summary>
-    public WindowSettings Settings { get; set; } = new();
+    /// <summary>What the next reset hears after: set by <see cref="Forget"/>, else the reset tick's own items alone.</summary>
+    private int? _since;
 
-    /// <summary>The seconds replayed after a seek: the longest feed line's life (<see cref="WindowSettings.FeedSeconds"/>).</summary>
-    public float Window => (float)Settings.FeedSeconds;
+    /// <summary>The viewer's settings, whose HUD reach marks a move too long for a played frame (D220, D275).</summary>
+    public WindowSettings Settings { get; set; } = new();
 
     /// <summary>The events to deliver this frame, and whether the HUD must be emptied first.</summary>
     /// <param name="timeline">The demo.</param>
@@ -68,11 +67,11 @@ public sealed class HudEventFeed
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(messages);
 
-        int windowTicks = WindowReach.FeedTicks(Settings, interval);
-        bool reset = _lastTick is not { } last || tick < last || tick - last > windowTicks;
-        int from = reset ? tick - windowTicks : _lastTick!.Value;
+        bool reset = Resets(tick, interval);
+        int from = reset ? _since ?? tick - 1 : _lastTick!.Value;
 
         _lastTick = tick;
+        _since = null;
 
         List<SceneGameEvent> crossed = Crossed(events, static fired => fired.Tick, ref _eventsOrderOf, ref _eventsInOrder, from, tick, out int eventsExamined);
         List<SceneUserMessage> arrived = Crossed(messages, static message => message.Tick, ref _messagesOrderOf, ref _messagesInOrder, from, tick, out int messagesExamined);
@@ -81,6 +80,21 @@ public sealed class HudEventFeed
 
         return (reset, crossed, arrived);
     }
+
+    /// <summary>Whether <see cref="Advance(DemoTimeline, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
+    /// <param name="tick">The tick to be shown.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <returns>True for a reset.</returns>
+    public bool Resets(int tick, float interval) =>
+        _lastTick is not { } last || tick < last || tick - last > WindowReach.HudTicks(Settings, interval);
+
+    /// <summary>
+    /// A seek's HUD pre-roll begins (D270, D275, above Valve; B876): the next <see cref="Advance(DemoTimeline, int)"/> resets
+    /// and hears the items after <paramref name="since"/> — the tick before the pre-roll's first, or, from the demo's first
+    /// tick, everything before it.
+    /// </summary>
+    /// <param name="since">The last tick not heard, or null for the reset tick's own items alone.</param>
+    public void Forget(int? since = null) => (_lastTick, _since) = (null, since);
 
     /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, int)"/> looked at.</summary>
     public int Examined { get; private set; }
@@ -116,17 +130,34 @@ public sealed class HudEventFeed
     /// <param name="timeline">The demo.</param>
     /// <param name="events">The events.</param>
     /// <param name="mapName">The demo's map, such as `cp_process_final`.</param>
-    /// <param name="hooks">The attribute hooks, or null where no install is open — then no vision is granted.</param>
+    /// <param name="localVisionFlags">
+    /// `g_nLocalPlayerVisionFlags` as the events find it: the flags the frame before computed (<see cref="MomentPresenter.VisionHeld"/>).
+    /// </param>
     /// <returns>The events as the HUD receives them.</returns>
     /// <remarks>
-    /// `GetLocalPlayerVisionFilterFlags` (c_tf_player.cpp:8028) is `CALL_ATTRIB_HOOK_INT( vision_opt_in_flags )` on the local
-    /// player. **Not applied:** `tf_spectate_pyrovision`, 0 by default, and the Halloween and Rome arms, whose bits no death
-    /// notice tests.
+    /// **One value, the frame's** (B873 review 8, item 4): `CTFHudDeathNotice::OnGameEvent` asks
+    /// `IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` (`tf_hud_deathnotice.cpp:790`), which reads
+    /// `g_nLocalPlayerVisionFlags` (`cdll_util.cpp:117-125`) — set once a frame by `UpdateLocalPlayerVisionFlags` in
+    /// `OnRenderStart` (`cdll_client_int.cpp:2151`), after the frame's packets, whose game events fire as they are read. So an
+    /// event sees the flags the frame BEFORE computed: the opt-in hook over the local player and his providers, the watcher's
+    /// `tf_spectate_pyrovision` on SourceTV, the freeze cam's, the holiday's. Review 7 hooked the recorder's own list here,
+    /// a second computation: 0 on SourceTV, blind to the cvar, providers and the freeze cam.
     /// </remarks>
-    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, AttributeHooks? hooks)
+    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, int localVisionFlags) =>
+        Resolve(timeline, events, mapName, _ => localVisionFlags);
+
+    /// <summary>The same, each event with the flags it found (B873 review 10, item 3: a skip's window, event by event).</summary>
+    /// <param name="timeline">The recording.</param>
+    /// <param name="events">The events crossed.</param>
+    /// <param name="mapName">The map's name.</param>
+    /// <param name="localVisionFlags">`GetLocalPlayerVisionFilterFlags()` as each event found it.</param>
+    /// <returns>The events the HUD listens for.</returns>
+    public static IReadOnlyList<HudGameEvent> Resolve(
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, Func<SceneGameEvent, int> localVisionFlags)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(localVisionFlags);
 
         List<HudGameEvent> resolved = [];
         int local = timeline.RecorderEntityIndex ?? 0;
@@ -139,24 +170,44 @@ public sealed class HudEventFeed
             }
 
             IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(fired.Tick);
-            int vision = 0;
 
-            foreach (ScenePlayer player in players)
-            {
-                if (player.EntityIndex == local && hooks is not null)
-                {
-                    vision = AttributeHooks.RoundFloatToInt(hooks.OnPlayer(player, "vision_opt_in_flags", 0f));
-                }
-            }
+            float interval = Interval(timeline);
 
             resolved.Add(new HudGameEvent(
-                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", vision));
+                fired, fired.Tick * interval, players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired))
+            {
+                // `HudStates.For`'s `CurTime` at the event's tick.
+                Client = ((float)(timeline.CurTickAt(fired.Tick) * interval), interval),
+            });
         }
 
         return resolved;
     }
 
+    /// <summary>
+    /// One HUD frame's events with the flags production resolves them with — the one route the viewer and the probes take
+    /// (B873 review 10, item 9; B243).
+    /// </summary>
+    /// <param name="timeline">The recording.</param>
+    /// <param name="events">The events the feed crossed this frame.</param>
+    /// <param name="mapName">The map's name.</param>
+    /// <param name="reset">Whether the feed replayed a window no HUD heard.</param>
+    /// <param name="source">The moment source, or null.</param>
+    /// <param name="held">The flags the frame before this one computed, or null with none.</param>
+    /// <returns>The events the HUD listens for.</returns>
+    /// <remarks>
+    /// The events of a played frame's packets fire as they are read, before this frame's computation
+    /// (`cdll_client_int.cpp:2151`), so they find the frame before's (B873 review 8, item 4). A reset window — a rewind's,
+    /// a forward skip's, or the first overlay of a demo opened part-way — is heard as the playthrough one frame a tick heard
+    /// it, each event finding the frame before its own tick (D270, above Valve; B876), not TF2's skip loops.
+    /// </remarks>
+    public static IReadOnlyList<HudGameEvent> ResolveFrame(
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, IMomentSource? source, VisionFrame? held) =>
+        reset
+            ? Resolve(timeline, events, mapName, fired => source?.VisionPlayedBefore(fired) ?? held?.Vision ?? 0)
+            : Resolve(timeline, events, mapName, held?.Vision ?? 0);
+
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
-    private static float Interval(DemoTimeline timeline) =>
+    internal static float Interval(DemoTimeline timeline) =>
         timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
 }

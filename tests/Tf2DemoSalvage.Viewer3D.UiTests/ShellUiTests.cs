@@ -172,7 +172,7 @@ public sealed class ShellUiTests
     }
 
     [Test]
-    public void FullScreen_CoversTheWholeScreenAndDropsTheSidebar()
+    public void FullScreen_PressingF11_CoversTheWholeScreenAndDropsTheSidebar()
     {
         // Two defects found by looking at it, neither visible without a real window.
         //

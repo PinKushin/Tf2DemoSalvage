@@ -421,7 +421,7 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>Each entity's skinning matrices, reused between frames, one set per pose half.</summary>
-    private readonly Dictionary<int, float[][]>[] _skinning = [[], []];
+    private readonly Dictionary<int, float[][]>[] _skinning = [[], [], []];
 
     /// <summary>The skinning a query (<see cref="SkinningOf"/>) builds: its own buffers, never one a draw was handed.</summary>
     /// <remarks>

@@ -52,7 +52,7 @@ public sealed class DirectorShotCorpusTests
 
     [Test]
     [Explicit("Diagnostic: what the director asks for, per demo.")]
-    public void ReportDirectorShots()
+    public void Report_DirectorShots_ListsWhatTheDirectorAsksFor()
     {
         foreach (string name in new[] { "cp_process_f12", "tf2-2013-build1729296-spec-pov-cp_granary" })
         {

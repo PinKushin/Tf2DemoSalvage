@@ -21,7 +21,7 @@ public sealed class PixelVisibilityRenderTests
     [Test]
     public void Count_AProxyHalfBehindAnOccluder_PassesHalfItsPixels()
     {
-        if (Counted(proxyDepth: 0.5f) is not var (pixels, possible))
+        if (Counted(proxyDepth: 0.5f) is not (int pixels, int possible))
         {
             return;
         }
@@ -34,7 +34,7 @@ public sealed class PixelVisibilityRenderTests
     [Test]
     public void Count_AProxyInFrontOfTheOccluder_PassesAllItsPixels()
     {
-        if (Counted(proxyDepth: 0.2f) is not var (pixels, possible))
+        if (Counted(proxyDepth: 0.2f) is not (int pixels, int possible))
         {
             return;
         }
@@ -151,7 +151,7 @@ public sealed class PixelVisibilityRenderTests
     [Test]
     public void Count_AnOccluderNearerThanTheSqueezedRange_HidesTheCountingQueryToo()
     {
-        if (Counted(proxyDepth: 0.5f, wallDepth: 0.001f) is not var (pixels, possible))
+        if (Counted(proxyDepth: 0.5f, wallDepth: 0.001f) is not (int pixels, int possible))
         {
             return;
         }

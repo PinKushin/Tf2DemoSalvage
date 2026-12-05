@@ -72,6 +72,18 @@ public sealed class PlaybackPresenterTests
     }
 
     /// <remarks>**A jump is a seek or a scrub, never a played frame** (D221): only `demo_gototick` skips in the engine.</remarks>
+    /// <remarks>A load is a jump too, so a jiggle bone held across it re-seeds (D279 review 5, GLM).</remarks>
+    [Test]
+    public void Jumps_ALoad_CountsOne()
+    {
+        (PlaybackPresenter presenter, _, _) = Wired(lastTick: 1000);
+        int before = presenter.Jumps;
+
+        presenter.Load(Clock(500));
+
+        presenter.Jumps.ShouldBe(before + 1);
+    }
+
     [Test]
     public void Jumps_ASeekAgainstAPlayedFrame_CountsOnlyTheSeek()
     {
@@ -392,7 +404,7 @@ public sealed class PlaybackPresenterTests
     }
 
     [Test]
-    public void Speed_IsAppliedToElapsedTimeRatherThanToTheTickRate()
+    public void Advance_AtDoubleSpeed_ScalesElapsedTimeRatherThanTheTickRate()
     {
         // Valve's own replay editor multiplies elapsed by host_timescale
         // (replayperformanceeditor.cpp). Scaling the RATE instead would move the current position
@@ -449,8 +461,38 @@ public sealed class PlaybackPresenterTests
         view.LastShownTick.ShouldBe(0);
     }
 
+    /// <summary>
+    /// **Reverse play is running only while playing at a negative speed** (D276: what the overlay's cheap HUD reset keys on):
+    /// paused at -1 it is not, playing at -1 it is, playing at 1 it is not, and it ends at the start, where playback stops.
+    /// </summary>
     [Test]
-    public void Scrub_SeeksTheClockAndReportsTheMomentWithoutPlaying()
+    public void Reversing_PlayingAtANegativeSpeed_IsTrueUntilPausedForwardOrAtTheStart()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, FakeElapsedTime time) = Wired(lastTick: 100);
+
+        view.Scrub(2);
+        view.ChooseSpeed(-1f);
+        bool paused = presenter.Reversing;
+
+        view.PressPlayPause(true);
+        bool playing = presenter.Reversing;
+
+        view.ChooseSpeed(1f);
+        bool forwards = presenter.Reversing;
+
+        view.ChooseSpeed(-1f);
+        time.Seconds = PlaybackPresenter.MaximumFrameSeconds;
+        presenter.Advance();
+
+        paused.ShouldBeFalse();
+        playing.ShouldBeTrue();
+        forwards.ShouldBeFalse();
+        view.LastShownTick.ShouldBe(0, "the control: the frame reached the start");
+        presenter.Reversing.ShouldBeFalse();
+    }
+
+    [Test]
+    public void Scrub_ToATick_SeeksTheClockAndReportsTheMomentWithoutPlaying()
     {
         (PlaybackPresenter presenter, FakePlaybackView view, _) = Wired();
 

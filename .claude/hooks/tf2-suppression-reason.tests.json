@@ -1,0 +1,11 @@
+[
+  { "name": "bare pragma", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "#pragma warning disable S1244\nif (x == y) { }"}, "expect": "deny" },
+  { "name": "bare SuppressMessage", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "    [SuppressMessage(\"Major\", \"S1215\")]\n    void F() { }"}, "expect": "deny" },
+  { "name": "bare assembly SuppressMessage, Write", "input": {"file_path": "tests/X/GlobalSuppressions.cs", "content": "[assembly: SuppressMessage(\"Style\", \"IDE0001\")]\n"}, "expect": "deny" },
+  { "name": "pragma with same-line reason", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "#pragma warning disable S1244 // the engine's exact compare"}, "expect": "allow" },
+  { "name": "pragma with comment above", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "    // GC.Collect is the measurement here.\n#pragma warning disable S1215"}, "expect": "allow" },
+  { "name": "SuppressMessage with Justification", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "    [SuppressMessage(\"Major\", \"S1215\", Justification = \"the test forces a collection\")]"}, "expect": "allow" },
+  { "name": "restore is not a suppression", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "#pragma warning restore S1244"}, "expect": "allow" },
+  { "name": "old bare pragma kept by an edit", "input": {"file_path": "managed/A.cs", "old_string": "#pragma warning disable S3011\n        a();", "new_string": "#pragma warning disable S3011\n        b();"}, "expect": "allow" },
+  { "name": "not C#", "input": {"file_path": "docs/X.md", "old_string": "a", "new_string": "#pragma warning disable S1244"}, "expect": "allow" }
+]

@@ -205,13 +205,14 @@ public sealed class TfHudPlayerClass : VguiEditablePanel
     /// <param name="state">The game state.</param>
     public void Think(HudState state)
     {
-        // A seek backwards restarts playback, which `ResetHUD` answers with `Reset` — as `TfHudPlayerHealth` does.
-        if (state.CurTime < _lastCurTime)
+        // A seek backwards restarts playback, which `ResetHUD` answers with `Reset` — as `TfHudPlayerHealth` does. Told by the
+        // run clock: a slam's back-step of curtime is no seek (B880 review 15, item 3).
+        if (state.SeekClock < _lastCurTime)
         {
             Reset(state.CurTime);
         }
 
-        _lastCurTime = state.CurTime;
+        _lastCurTime = state.SeekClock;
 
         // `CTFPlayerShared::ClientKillStreakBuffThink` runs every client frame (tf_player_shared.cpp:6520), not on the
         // HUD's half second: it keeps the eye state `SetEyeGlowEffect` reads below.

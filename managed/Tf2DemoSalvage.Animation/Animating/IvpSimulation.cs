@@ -835,7 +835,8 @@ public sealed class IvpSimulation
                     continue;
                 }
 
-                if (LinkRestingContact(mindist))
+                // `MOV R9, [RSI+0x1f8]` at `1800865f9`: the merge keeps this core's own unit — the one a revive is walking (B911).
+                if (LinkRestingContact(mindist, core.Unit))
                 {
                     built = true;
                     other.RestAnchorTime = Environment.Now;
@@ -852,7 +853,7 @@ public sealed class IvpSimulation
     /// set and is linked into a friction system.
     /// </summary>
     /// <returns>Whether the contact point was new.</returns>
-    private bool LinkRestingContact(IvpMindist mindist)
+    private bool LinkRestingContact(IvpMindist mindist, IvpSimulationUnit? keep)
     {
         (IvpLedgeSide first, IvpLedgeSide second) = SidesOf(mindist);
         IvpCollisionObject firstObject = ObjectOf(mindist.HullRecord(0));
@@ -880,7 +881,7 @@ public sealed class IvpSimulation
             return false;
         }
 
-        _ = IvpFrictionLinking.FileNew(contact, coreA, coreB, Environment);
+        _ = IvpFrictionLinking.FileNew(contact, coreA, coreB, Environment, keep);
         return true;
     }
 

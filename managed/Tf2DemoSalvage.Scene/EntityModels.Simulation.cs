@@ -72,6 +72,13 @@ public sealed partial class EntityModelSet
     /// <summary>Whether a pose only advances cycles and walks events — a skip's frame, which draws nothing (B504).</summary>
     public bool SimulatesOnly { get; set; }
 
+    /// <summary>
+    /// Whether a pose runs only what advances a checkpoint's state (<see cref="SavedEntityState"/>): a pre-roll's light step,
+    /// before the ticks its target's own window rebuilds (D271, above Valve). The world pass simulates and stops: no faces,
+    /// no collation against a view that sees nothing. Every other pass runs whole.
+    /// </summary>
+    public bool LightStep { get; set; }
+
     /// <summary>Brings every entity's animation state up to date, before any bones are built.</summary>
     /// <param name="props">What exists at this tick.</param>
     /// <param name="seconds">Demo time, for advancing cycles.</param>
@@ -259,13 +266,18 @@ public sealed partial class EntityModelSet
             // `SetCycle( 0 )` and `m_flAnimTime = curtime` on a parity change, so a restarted
             // animation begins at frame zero rather than wherever a free-running clock happens to
             // be. Everything else leaves `AnimationStartSeconds` at zero and is unaffected.
-            double elapsed = seconds - where.AnimationStartSeconds;
+            // On the entity's restamped clock for `FrameAdvance`, on curtime for a viewmodel (B880 review 14 item 5, review 15
+            // item 4; `CycleSecondsFrom`).
+            double cycleClock = prop.FirstPerson ? seconds : CycleSecondsFrom?.Invoke(where.AnimationJoinTick) ?? seconds;
+            double elapsed = cycleClock - where.AnimationStartSeconds;
 
             // **A viewmodel's negative elapsed time is zero** (B726): `if ( elapsed_time < 0 ) elapsed_time = 0;`, Valve's
             // "Prediction errors?" guard (`C_BaseViewModel::Interpolate`, `c_baseviewmodel.cpp:191-195`). `FirstPerson` is
             // set only on `ViewmodelScene`'s viewmodels; a viewmodel wearable drawn in that pass is a `C_BaseAnimating`
-            // and keeps it false (B771).
-            if (prop.FirstPerson && elapsed < 0d)
+            // and keeps it false (B771). **A client-animated entity's too** (B880 review 17, item 5): `FrameAdvance` returns
+            // on `curtime − m_flAnimTime <= 0.001` without restamping (`c_baseanimating.cpp:5480-5485`), so a networked
+            // `m_flAnimTime` ahead of curtime at the takeover holds the cycle until curtime passes it.
+            if (elapsed < 0d && (prop.FirstPerson || prop.ClientSideAnimated))
             {
                 elapsed = 0d;
             }
@@ -293,8 +305,30 @@ public sealed partial class EntityModelSet
             // and reaches here on the pose; only the BAKED vertex path multiplied by it, so every
             // skinned entity played at rate 1 whatever the demo said.
             float[] poseValues = PoseValues(skinned, where, sequence);
+            double cyclesPerSecond = skinned.BlendedCyclesPerSecond(sequence, poseValues);
+
+            // **A prop's track integrates its rate** (B876 review 3, item 8(b)): `PlayedSeconds` is the rate-weighted clock,
+            // so a rate change mid-sequence bends the cycle where the engine's per-frame `addcycle` does (`:5492-5493`).
+            // Extended to THIS frame's time (review 4, item 1): the track measures it to a moment fixed until the next update,
+            // so a settled pose served unchanged still plays, as `FrameAdvance` does every frame (`:5134-5146`).
+            // **Nothing before the clock's first frame** (B876, the grid step): a cold seek landing in the loop that created
+            // the prop draws its first `FrameAdvance`, which stamps only (`c_baseanimating.cpp:5487-5490`); the track says so
+            // by measuring to that loop's end, or to infinity where the file ends first. **On the entity's restamped curtime**
+            // (item 5(e)), the axis the track measured to: `FrameAdvance`'s `curtime − m_flAnimTime` (`:5480-5481`).
+            double played = where.PlayedSeconds is { } integral
+                ? integral + (Math.Max(0d, cycleClock - where.PlayedAtSeconds) * where.PlaybackRate)
+                : elapsed * where.PlaybackRate;
+            // **A client-side entity's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (B876 sessions 5f and
+            // 5g, `c_baseanimating.cpp:5492`) — a prop's and a player's alike, since both run `FrameAdvance`: the networked
+            // sequence unmapped, so one the model lacks plays at 10 cycles a second (`SequenceDuration`'s 0.1 s,
+            // `:5604-5608`) — not the played sequence's `Studio_CPS`.
             double advanced = prop.ClientSideAnimated && !still
-                ? Advance(prop, elapsed, seconds, skinned.BlendedCyclesPerSecond(sequence, poseValues) * where.PlaybackRate)
+                ? Advance(
+                    prop,
+                    where.Cycle + (played * cyclesPerSecond),
+                    cycleClock,
+                    skinned.SequenceCycleRate(NetworkedSequence(prop, seconds), poseValues) * where.PlaybackRate,
+                    skinned.Loops(sequence))
                 : where.Cycle;
 
             // **Wrapped only if the sequence LOOPS** (first ported as `C_BaseAnimating::ClampCycle`; B726 replaced that
@@ -343,7 +377,7 @@ public sealed partial class EntityModelSet
                 // anything else by `FrameAdvance` (a one-shot at ONE, a loop truncated toward zero, `c_baseanimating.cpp:5533-5544`).
                 cycle = prop.FirstPerson
                     ? StudioSequences.ViewmodelCycle((float)advanced, skinned.Loops(sequence))
-                    : StudioSequences.FrameAdvanceCycle((float)advanced, skinned.Loops(sequence));
+                    : ScenePropTrack.FrameAdvanceCycle((float)advanced, skinned.Loops(sequence));
             }
 
             float phase = still ? cycle : SampledCycle(skinned, sequence, cycle, seconds, poseValues);
@@ -353,6 +387,9 @@ public sealed partial class EntityModelSet
             // `gpGlobals->realtime`, which the springs step on (B615, `c_baseanimating.cpp:1586`): set before the skip below,
             // so a bone built on demand before the next full frame reads this frame's clock.
             posed.RealTime = RealTime;
+            posed.HoldsJiggle = HoldsJiggle;
+            posed.JiggleJumps = JiggleJumps;
+            posed.JigglePause = JigglePauses;
             _stateFor[prop.EntityIndex] = (_boneFrames.Frame, secondsBits, sequence, phase);
 
             // **`m_flCycle` as `SetCycle` stores it, every simulated entity, drawn or culled** (B723): what its
@@ -360,11 +397,20 @@ public sealed partial class EntityModelSet
             // phase**: `STUDIO_REALTIME`'s clock reaches only the bones (`bone_setup.cpp:1955-1960`), so a server-animated
             // entity on such a sequence keys on its wire cycle and keeps its cell while its pose turns; a client-animated one
             // is dirtied by `FrameAdvance`'s advance (`:5546`) all the same.
-            _cycles[prop.EntityIndex] = (prop.ModelPath, sequence, cycle);
+            NoteCycle(prop.EntityIndex, prop.ModelPath, sequence, cycle);
 
             // **The cycle, which each animation turns into its own frame and fraction** (B279, B742): `CalcPoseSingle`
             // hands it to every blend-grid corner's `CalcAnimation` (`bone_setup.cpp:1993-2010`, `:913-917`).
             posed.Cycle = phase;
+
+            // **Every animated player's gesture clocks, stepped whether or not his bones are built** (B876 part 2): the anim
+            // state's `ComputeGestureSequence` runs for every entity on the client-side animation list each frame, drawn,
+            // culled or on a skip's frame alike (`c_baseanimating.cpp:6368-6381`, `c_tf_player.cpp:4275-4288`,
+            // `multiplayer_animstate.cpp:1257-1270`). The layers built on demand later read the same clocks.
+            if (prop.Pose.Speed is not null && prop.Pose.Gestures is { Count: > 0 } stepped)
+            {
+                StepGestureClocks(prop, skinned, stepped, seconds);
+            }
 
             // **A frame that draws nothing stops here** (B504): what follows — layers, transitions, IK, the barrel, the duck
             // jump — is `SetupBones`' input, and the engine builds bones only for what it draws. `C_BaseAnimating::Simulate`
@@ -394,12 +440,11 @@ public sealed partial class EntityModelSet
             // **Into the skeleton's own list, emptied and refilled** (B574): the engine accumulates into the bone
             // setup's arrays, and a new list here each frame was the corpse worker's `PoseLayer[]` churn. Every reader
             // of `Layers` reads it within the frame.
-            // **The layers and IK rules are built when the bones are** (finding 102): `StandardBlendingRules` runs inside
-            // `SetupBones` (`c_baseanimating.cpp:1953`, `:2796`), so an entity nobody draws or asks for builds none this
-            // frame. Only `TransitionsFor` runs here, because its queue watches every frame's sequence for a change and
-            // moving it would change what an entity re-entering the view blends — a divergence kept, not ported (D131).
+            // **The layers, IK rules and transitions are built when the bones are** (finding 102, B880):
+            // `StandardBlendingRules` runs inside `SetupBones` (`c_baseanimating.cpp:1953`, `:2796`), and
+            // `MaintainSequenceTransitions` with it (`:1990`), so an entity nobody draws or asks for builds none this frame
+            // and its transition queue stands as its last setup left it.
             PendingBlend pending = PendingFor(prop.EntityIndex, animating);
-            TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
             pending.Set(prop, skinned, sequence, phase, poseValues, seconds, still);
 
 
@@ -427,12 +472,6 @@ public sealed partial class EntityModelSet
             // both have been read and dropped until now.
             posed.Controllers = skinned.Controllers;
             posed.BoneControllers = where.BoneControllers;
-
-            // **`CTFMinigun::StandardBlendingRules`, which overwrites one bone after everything
-            // else** (B347). The barrel's angle is not on the wire — the client integrates it from
-            // `m_iWeaponState` alone — so this is the same shape as the burn clock: watch the
-            // networked state and run the engine's own arithmetic from it.
-            SpinBarrel(prop, skinned, posed);
 
             // **The grenade launcher's chamber, the other weapon in this override family** (B348).
             // A different mechanism from the minigun's — a fixed-length keyframed animation rather
@@ -719,7 +758,10 @@ public sealed partial class EntityModelSet
             ResolvedModel model = ResolvedFor(prop);
 
             if (IsDrawable(prop.Kind) && model.Batches is { Count: > 0 } baked &&
-                baked[Math.Clamp(SelectWith(model.Frames, prop, seconds).Frame, 0, baked.Count - 1)].Count > 0)
+                baked[Math.Clamp(
+                    SelectWith(model.Frames, prop, CycleSecondsFrom?.Invoke(prop.Pose.AnimationJoinTick) ?? seconds).Frame,
+                    0,
+                    baked.Count - 1)].Count > 0)
             {
                 _drawnPlacements[prop.EntityIndex] = placed;
             }
@@ -802,6 +844,19 @@ public sealed partial class EntityModelSet
             posed.IkErrors = none;
             return;
         }
+
+        // **`StandardBlendingRules` has run `SetSequence( 0 )` on a sequence the model lacks** (`c_baseanimating.cpp:1967-1970`),
+        // here inside `SetupBones`: the client's `m_nSequence` is 0 from now until the wire sends another (B876 session 5g).
+        if (sequence != prop.Pose.Sequence)
+        {
+            _sequenceResets[prop.EntityIndex] = (prop.Pose.Sequence, seconds);
+        }
+
+        // **`MaintainSequenceTransitions`, here and only here** (B880): `StandardBlendingRules` calls it inside `SetupBones`
+        // (`c_baseanimating.cpp:1990`, after the `SetSequence( 0 )` above at `:1967-1970`), so the queue is compared and
+        // stamped at each setup, not each simulated frame.
+        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
+
         AutoLayersFor(skinned, sequence, phase, 1f, poseValues, local: true, LayerDepth, seconds, composed);
 
         // Those are the main sequence's `pos2` pass, which its own blend weighs when it is not a copy (B740).
@@ -822,7 +877,8 @@ public sealed partial class EntityModelSet
                 skinned, fading.Sequence, fading.Cycle, fading.Weight, poseValues, LayerDepth, seconds, composed);
         }
 
-        LayersFor(prop, skinned, seconds, poseValues, composed);
+        // Gesture and scene layers step `frametime`: the run clock (B880 review 14, item 5; `RunSeconds`).
+        LayersFor(prop, skinned, RunSeconds ?? seconds, poseValues, composed);
 
         // **`CalcAutoplaySequences` LAST of the three** (`c_baseanimating.cpp:1996`), B291.
         AutoplayFor(skinned, seconds, poseValues, composed);
@@ -849,5 +905,21 @@ public sealed partial class EntityModelSet
         }
 
         posed.IkErrors = asked;
+
+        // **`CTFMinigun::StandardBlendingRules`, which overwrites one bone after everything else** (B347): the barrel's angle
+        // is not on the wire — the client integrates it from `m_iWeaponState` alone. **Here, at the setup, and only for an
+        // entity whose bones are set up** (B876 review 7 A): `UpdateBarrelMovement` runs from `StandardBlendingRules`
+        // (`tf_weapon_minigun.cpp:1068-1074`), inside `SetupBones`, so a culled minigun's barrel neither winds nor turns.
+        SpinBarrel(prop, skinned, posed);
     }
+
+    /// <summary>
+    /// Whether this frame's setup of the entity can write what a checkpoint keeps of the draw (D272): <see cref="BuildBlend"/>'s
+    /// own guards — a sequence reset where the sequence posed is not the wire's, a barrel's spin where <see cref="SpinBarrel"/>
+    /// finds a minigun state and a `barrel` bone. A light tick under the demo's camera sets up only these (B876 fix 8c item 1).
+    /// </summary>
+    private bool WritesDrawnState(PendingBlend pending) =>
+        pending is { Ready: true, Still: false, Prop: { } prop, Skinned: { } skinned } &&
+        (pending.Sequence != prop.Pose.Sequence ||
+            (prop.Pose.MinigunState is not null && BoneNamed(skinned, prop.ModelPath, "barrel") >= 0));
 }

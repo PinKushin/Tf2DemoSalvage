@@ -74,7 +74,7 @@ public sealed class OldProtocolTests
     [TestCase((ushort)16)]    // replay flag appears
     [TestCase((ushort)18)]    // 16-byte hash appears
     [TestCase((ushort)24)]    // current
-    public void ServerInfo_LeavesTheReaderAlignedAtEveryProtocol(ushort protocol)
+    public void Read_ServerInfoAtEachProtocol_LeavesTheReaderAligned(ushort protocol)
     {
         NetMessageReadResult result = NetMessageReader.Read(ServerInfo(protocol));
 
@@ -86,7 +86,7 @@ public sealed class OldProtocolTests
     [TestCase((ushort)15)]
     [TestCase((ushort)18)]
     [TestCase((ushort)24)]
-    public void ServerInfo_ReadsItsFieldsAtEveryProtocol(ushort protocol)
+    public void Read_ServerInfoAtEachProtocol_ReadsItsFields(ushort protocol)
     {
         ServerInfoMessage info = NetMessageReader.Read(ServerInfo(protocol))
             .Messages.OfType<ServerInfoMessage>().ShouldHaveSingleItem();
@@ -100,7 +100,7 @@ public sealed class OldProtocolTests
     [TestCase((ushort)22, 13)]
     [TestCase((ushort)23, 14)]    // widened
     [TestCase((ushort)24, 14)]
-    public void Prefetch_UsesTheWidthItsProtocolDefines(ushort protocol, int indexBits)
+    public void Read_PrefetchAtEachProtocol_UsesTheWidthItsProtocolDefines(ushort protocol, int indexBits)
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.Prefetch).Write(1234, indexBits);
@@ -112,7 +112,7 @@ public sealed class OldProtocolTests
     }
     [TestCase((ushort)15)]    // pre-24: a fixed 17-bit length
     [TestCase((ushort)23)]
-    public void TempEntities_UsesAFixedLengthBeforeProtocol24(ushort protocol)
+    public void Read_TempEntitiesBeforeProtocol24_UsesAFixedLength(ushort protocol)
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.TempEntities).Write(2, 8).Write(16, 17);
@@ -125,7 +125,7 @@ public sealed class OldProtocolTests
     }
     [TestCase((ushort)15, 5)]    // 2009: highest id is svc_GetCvarValue at 31
     [TestCase((ushort)24, 6)]    // current: svc_PaintmapData at 33 needs six
-    public void MessageTypeField_UsesTheWidthItsProtocolDefines(ushort protocol, int typeBits)
+    public void Read_TheMessageTypeFieldAtEachProtocol_UsesTheWidthItsProtocolDefines(ushort protocol, int typeBits)
     {
         // The single largest era difference found so far, and the one that is *not* in Valve's
         // proto_version.h. Source sizes the field by `2^NETMSG_TYPE_BITS > SVC_LASTMSG`, so it

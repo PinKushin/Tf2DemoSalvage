@@ -148,6 +148,102 @@ public sealed class VguiHud
     /// <summary>`CTFHudPlayerStatus`.</summary>
     public TfHudPlayerStatus PlayerStatus { get; }
 
+    /// <summary>
+    /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed, and
+    /// whom the span was taken for with how many items he carried; null or empty replays none (D270, above Valve; B876 fix 10).
+    /// </summary>
+    public Func<(IReadOnlyList<HudState> States, int Target, int Items)>? ItemWalkBefore { get; set; }
+
+    /// <summary>
+    /// The spectator tip's inputs from the demo's first tick and how many precede a reset frame, over which its tip walk is
+    /// replayed (<see cref="TfSpectatorGui.ReplayTips"/>; D270, above Valve; B876 fix 10 (d)); null replays none.
+    /// </summary>
+    public Func<HudState, (IReadOnlyList<HudStep> Steps, int Count)>? HudStepsBefore { get; set; }
+
+    /// <summary>
+    /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
+    /// voice speaker list is replayed (<see cref="TfHudVoiceStatus.Replay"/>; D270, above Valve; B876 review 10); null replays none.
+    /// </summary>
+    public Func<(Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)?>? VoiceBefore { get; set; }
+
+    /// <summary>
+    /// The demo's `duck_xp_level_up` events at or before a reset frame's tick, over which the streak banner's stream is replayed
+    /// (<see cref="TfStreakNotice.ReplayDuckLevelUps"/>; D270, above Valve; B876 review 10); null replays none.
+    /// </summary>
+    public Func<IReadOnlyList<Core.Scene.SceneGameEvent>>? DuckLevelUpsBefore { get; set; }
+
+    /// <summary>
+    /// How many duck level-up banners the playthrough made before a reset frame's replayed window: each event of
+    /// <paramref name="ducks"/> not in <paramref name="replayed"/> that `AddStreakMsg` passes — a level of at least one
+    /// (`MinStreakForType`) and `cl_hud_killstreak_display_time` above zero at its tick — since `StreakUpdated` never refuses one.
+    /// </summary>
+    /// <param name="ducks">The demo's duck level-ups at or before the frame.</param>
+    /// <param name="replayed">The window the frame replays, whose events draw for themselves.</param>
+    /// <param name="state">The frame's state, whose ConVars each tick's are read from.</param>
+    /// <returns>The banners.</returns>
+    internal static int DuckBannersBefore(IReadOnlyList<Core.Scene.SceneGameEvent> ducks, IReadOnlyList<HudGameEvent>? replayed, in HudState state)
+    {
+        ArgumentNullException.ThrowIfNull(ducks);
+
+        HashSet<Core.Scene.SceneGameEvent> window = new(ReferenceEqualityComparer.Instance);
+
+        foreach (HudGameEvent fired in replayed ?? [])
+        {
+            window.Add(fired.Event);
+        }
+
+        int banners = 0;
+
+        foreach (Core.Scene.SceneGameEvent duck in ducks)
+        {
+            if (!window.Contains(duck)
+                && duck.GetInt("level") >= TfStreakNotice.MinStreakForType(TfStreakType.DuckLevelUp, mannVsMachine: false)
+                && state.ConVars.At(duck.Tick).GetInt("cl_hud_killstreak_display_time") > 0)
+            {
+                banners++;
+            }
+        }
+
+        return banners;
+    }
+
+    /// <summary>
+    /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
+    /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
+    /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
+    /// </summary>
+    private void ReplayItemWalk(Func<(IReadOnlyList<HudState> States, int Target, int Items)>? states)
+    {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        (IReadOnlyList<HudState> walk, int target, int items) = states?.Invoke() ?? ([], 0, 0);
+
+        SpectatorGui.ResetItemPanel();
+
+        for (int at = 0; at < walk.Count; at++)
+        {
+            Viewport.SetState(walk[at]);
+
+            if (at == 0)
+            {
+                SpectatorGui.SeedItemPanel(walk[at]);
+            }
+            else
+            {
+                SpectatorGui.ReplayItemPanel(walk[at]);
+            }
+        }
+
+        // Carried from the replay itself (B243): its ticks, the stopwatch over building their states and walking them, and the
+        // span's two inputs.
+        LastItemWalk = (walk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds, target, items);
+    }
+
+    /// <summary>
+    /// The last reset frame's item-walk replay: how many ticks, the milliseconds it took, states built included, and whom the
+    /// span was taken for with how many items.
+    /// </summary>
+    public (int Ticks, double Milliseconds, int Target, int Items) LastItemWalk { get; private set; }
+
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
     /// <param name="events">The game events fired since the last frame, or null for none.</param>
@@ -174,6 +270,13 @@ public sealed class VguiHud
         if (Think(state, events, reset, userMessages, showScoreboard, paint))
         {
             Paint(state, reset);
+        }
+        else if (!paint && _context is { } context)
+        {
+            // **An unpainted frame still runs VGUI's frame** (B876 fix 15): `CVGui::RunFrame` dispatches the tick signals and
+            // solves the tree — the think traversal, `CBaseViewport::OnThink`'s `UpdateAnimations` — every host frame, apart
+            // from the paint. A seek's window steps its schedules and animations a frame at a time, as the playthrough did.
+            VguiLayout.SolveTraverse(Viewport, context);
         }
     }
 
@@ -205,6 +308,9 @@ public sealed class VguiHud
 
         return conVars == state.ConVars ? state : state with { ConVars = conVars };
     }
+
+    /// <summary>The frame's own ConVars again, after an item heard with its tick's (<see cref="HeardAt"/>).</summary>
+    private void HeardNow(in HudState state) => Viewport.SetConVars(state.ConVars);
 
     /// <summary>The serial half of <see cref="Frame"/>: scheme, think, events, lifecycle, updates — every side effect (finding 105 B4).</summary>
     /// <returns>Whether <see cref="Paint"/> should follow: false with no scheme, or for a frame that is not painted.</returns>
@@ -238,6 +344,9 @@ public sealed class VguiHud
         // `CMDLPanel::GetAutoPlayTime()` — the model panel's cycle clock is real time too (mdlpanel.cpp:638) — and its
         // particles step by `gpGlobals->frametime` (basemodel_panel.cpp:908), the game clock's step, 0 when paused.
         TfPlayerModelPanel modelPanel = PlayerStatus.PlayerClass.PlayerModelPanel;
+
+        // A seek's step of both clocks, from the moment drawn before (`HudViewport.ShiftClocks`).
+        (float curTimeStep, float realTimeBefore) = (state.CurTime - _lastCurTime, Viewport.State.TickTime ?? Viewport.State.RealTime);
 
         modelPanel.RealTimeSeconds = state.RealTime;
         modelPanel.FrameTime = Math.Max(0f, state.CurTime - _lastCurTime);
@@ -282,9 +391,24 @@ public sealed class VguiHud
 
         if (reset)
         {
+            Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.TickTime ?? state.RealTime);
             DeathNotice.Clear();
+            DeathNotice.Streak?.Forget();
+
+            if (DeathNotice.Streak is { } streak && DuckLevelUpsBefore?.Invoke() is { } ducks)
+            {
+                streak.ReplayDuckLevelUps(DuckBannersBefore(ducks, events, state));
+            }
+
+            // A chat line from before the seek is not ended here: the HUD's clock lands a whole reach on (D275,
+            // `FramePresenter.HudClockAt`), longer than any line lives, so it has faded by the landing as the playthrough's had.
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
+
+            if (VoiceBefore?.Invoke() is ({ } speakingAt, int first, int at, float interval))
+            {
+                VoiceStatus.Replay(speakingAt, VoiceStatus.ReplayFrom(speakingAt, first, at, interval), at, interval, state.CurTime);
+            }
 
             // `CTFHudObjectiveStatus::Reset` (tf_hud_objectivestatus.cpp:114-144), in its order: the flag panel, robot
             // destruction, then Pass Time, whose ball status guesses its state again. The training panel's own `Reset`
@@ -299,10 +423,16 @@ public sealed class VguiHud
                 icon.Countdown.SeekLanded = true;
             }
             ObjectiveStatus.RobotDestruction?.Reset();
-            ObjectiveStatus.Passtime.BallStatus.Reset();
+            ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
-            SpectatorGui.ResetItemPanel();
+            ReplayItemWalk(ItemWalkBefore);
+
+            // SourceTV's tip is the one string `#Tip_HLTV`: nothing to replay.
+            if (!state.IsHltv && HudStepsBefore?.Invoke(state) is ({ } steps, int count))
+            {
+                SpectatorGui.ReplayTips(steps, count, state);
+            }
         }
 
         // The host frame (engine.dll `_Host_RunFrame`, 0x1801a4570) runs `_Host_RunFrame_Input` (0x1801a5b90) first, whose
@@ -386,7 +516,7 @@ public sealed class VguiHud
                 FreezePanel.HandleGameEvent(fired, heard);
             }
 
-            Viewport.SetConVars(state.ConVars);
+            HeardNow(state);
         }
 
         // `show_freezepanel`, `hide_freezepanel` and `freezecam_started` are fired client-side (c_baseplayer.cpp:905, :922,
@@ -413,7 +543,11 @@ public sealed class VguiHud
             && TfHudPlayerClass.LocalPlayerChangeDisguise(before, after) is { } disguised)
         {
             PlayerStatus.PlayerClass.HandleGameEvent(
-                new SceneGameEvent(0, "localplayer_changedisguise", new Dictionary<string, object?> { ["disguised"] = disguised }, new Dictionary<int, Core.Net.PlayerInfo>()),
+                new SceneGameEvent(0, "localplayer_changedisguise", new Dictionary<string, object?> { ["disguised"] = disguised }, new Dictionary<int, Core.Net.PlayerInfo>())
+                {
+                    // The client's own event, read from no command (`SceneGameEvent.Read`).
+                    Read = 0,
+                },
                 state);
         }
 
@@ -438,12 +572,13 @@ public sealed class VguiHud
                 Chat.HandleUserMessage(message, heard);
             }
 
-            Viewport.SetConVars(state.ConVars);
+            HeardNow(state);
         }
 
         // `C_TFPlayer::ClientThink`'s `g_ItemEffectMeterManager.Update( this )` for the local player (c_tf_player.cpp:6021),
         // from `SimulateEntities` at `FRAME_RENDER_START` (cdll_client_int.cpp:2005, :2207, :2279) — which `SCR_UpdateScreen`
-        // (0x1800e8b40) raises in `_Host_RunFrame_Render` (0x1801a5d30), after the packets.
+        // (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) raises in `_Host_RunFrame_Render` (0x1801a5d30,
+        // the earlier build's), after the packets.
         ItemEffectMeters.ScoreboardVisible = showScoreboard;
         ItemEffectMeters.Update(local);
 
@@ -554,7 +689,7 @@ public sealed class VguiHud
 
     /// <summary>An event the client fires itself, with no fields — `FireEventClientSide`.</summary>
     private static SceneGameEvent ClientEvent(int tick, string name) =>
-        new(tick, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>());
+        new(tick, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 
     /// <summary>
     /// What the local `C_TFPlayer` does for the item effect meters as its data changes: `OnPlayerClassChange` sets the meters'

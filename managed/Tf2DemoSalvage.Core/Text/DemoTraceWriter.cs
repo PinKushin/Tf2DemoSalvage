@@ -157,34 +157,25 @@ public static class DemoTraceWriter
         if (message is CreateStringTableMessage createdTable)
         {
             soundNames.Add(createdTable);
-
-            // **An entity ENTER is a delta against its class baseline, not against zero.**
-            // Without this the trace decoded every entity from nothing, so any property the
-            // map sets once at init and never resends was simply missing from the dump:
-            // m_iNumControlPoints, m_vCPPositions, m_bCPIsVisible and the rest, absent from
-            // 782 MB of cp_process trace while the same entity's gameplay properties appeared
-            // hundreds of times.
-            //
-            // Applied inside the message loop rather than in a pre-pass, because the table
-            // must be recorded before the snapshot that relies on it and both can share a
-            // packet. DemoTimeline has always done this; only the trace did not.
-            // A create is a fresh table (`NameTable.Replace`, B452).
-            if (entities is not null && createdTable.Name == BaselineBuilder.TableName)
-            {
-                BaselineBuilder.Replace(createdTable.Entries, entities);
-            }
         }
         else if (message is UpdateStringTableMessage updatedTable)
         {
             soundNames.Add(updatedTable, state.StringTableName(updatedTable.TableId));
+        }
 
-            // Updates name their table only by id, so the id is resolved through the decode
-            // state exactly as the sound path above does.
-            if (entities is not null &&
-                state.StringTableName(updatedTable.TableId) == BaselineBuilder.TableName)
-            {
-                BaselineBuilder.Apply(updatedTable.Entries, entities);
-            }
+        // **An entity ENTER is a delta against its class baseline, not against zero.**
+        // Without this the trace decoded every entity from nothing, so any property the
+        // map sets once at init and never resends was simply missing from the dump:
+        // m_iNumControlPoints, m_vCPPositions, m_bCPIsVisible and the rest, absent from
+        // 782 MB of cp_process trace while the same entity's gameplay properties appeared
+        // hundreds of times.
+        //
+        // Applied inside the message loop rather than in a pre-pass, because the table
+        // must be recorded before the snapshot that relies on it and both can share a
+        // packet. The timeline's own route (B880 review 9), so the two cannot hold different baselines.
+        if (entities is not null)
+        {
+            BaselineBuilder.Route(message, state, entities);
         }
     }
 

@@ -129,7 +129,7 @@ public sealed class VtfTextureTests
     }
 
     [Test]
-    public void Decode_ChoosesTheFullSizeMipByDefault()
+    public void Decode_ATwoMipTexture_ChoosesTheFullSizeMipByDefault()
     {
         // Two mips: 8x8 at level 0 and 4x4 at level 1, stored SMALLEST FIRST. The small one is
         // pure blue and the large one pure red, so reading the wrong level is unmistakable.

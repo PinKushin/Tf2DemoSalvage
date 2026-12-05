@@ -143,7 +143,7 @@ public sealed class MapWorldTests
     }
 
     [Test]
-    public void Build_EachBatchCoversOnlyItsOwnMaterialsVertices()
+    public void Build_TwoMaterials_EachBatchCoversOnlyItsOwnMaterialsVertices()
     {
         // **The measurement that matters.** Three surfaces over two materials, interleaved, so a
         // builder that emitted them in encounter order would produce batches whose ranges overlap
@@ -175,7 +175,7 @@ public sealed class MapWorldTests
     }
 
     [Test]
-    public void Build_LightmapCoordinatesLandInsideTheFacesAtlasRectangle()
+    public void Build_TheSecondFace_LightmapCoordinatesLandInsideItsAtlasRectangle()
     {
         // The remap: a face's own 0..1 coordinates have to become coordinates in the shared atlas,
         // or every surface samples the top-left corner of it.
@@ -195,7 +195,7 @@ public sealed class MapWorldTests
     }
 
     [Test]
-    public void Build_TextureCoordinatesArePassedThroughUnchanged()
+    public void Build_ATextureCoordinate_IsPassedThroughUnchanged()
     {
         // Tiling is correct and must survive: a wall repeats its texture, so coordinates outside
         // 0..1 are the normal case and clamping them would stretch one texel across the surface.

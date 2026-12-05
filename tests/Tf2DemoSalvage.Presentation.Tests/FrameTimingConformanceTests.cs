@@ -91,7 +91,7 @@ public sealed class FrameTimingConformanceTests
     }
 
     [Test]
-    public void TheSoundscapeClock_IsWallTimeRatherThanTheSimulationClock()
+    public void SoundscapeFade_AtHalfSpeed_RunsOnWallTimeRatherThanTheSimulationClock()
     {
         // **`realtime` versus `curtime`, which is Valve's split and already this viewer's.** The
         // soundscape crossfade is `soundscape_fadetime` seconds of WALL clock, so a fade tied to the

@@ -172,6 +172,27 @@ public sealed class VguiAnimationController : VguiPanel
         UpdateActiveAnimations(runToCompletion: true);
     }
 
+    /// <summary>
+    /// Moves every running animation, posted message and the controller's clock by a step of `curtime`
+    /// (<see cref="HudViewport.ShiftClocks"/>; D270, above Valve): what was scheduled goes on as though the step had not come.
+    /// </summary>
+    /// <param name="seconds">The step, new less old.</param>
+    public void Shift(float seconds)
+    {
+        _currentTime += seconds;
+
+        foreach (ActiveAnimation animation in _active)
+        {
+            animation.StartTime += seconds;
+            animation.EndTime += seconds;
+        }
+
+        for (int at = 0; at < _posted.Count; at++)
+        {
+            _posted[at] = _posted[at] with { StartTime = _posted[at].StartTime + seconds };
+        }
+    }
+
     /// <summary>`CancelAllAnimations`: every cancellable animation and message dropped.</summary>
     public void CancelAllAnimations()
     {
@@ -671,7 +692,7 @@ public sealed class VguiAnimationController : VguiPanel
         List<(string Event, VguiPanel? Parent)> ranThisFrame = [];
 
         // "reset the count, start the whole queue again" after each message, because running one can change the queue.
-        while (_posted.FindIndex(message => (message.CanBeCancelled || !runToCompletion) && (_currentTime >= message.StartTime || runToCompletion)) is var index and >= 0)
+        while (_posted.FindIndex(message => (message.CanBeCancelled || !runToCompletion) && (_currentTime >= message.StartTime || runToCompletion)) is int index and >= 0)
         {
             PostedMessage due = _posted[index];
 
@@ -1117,9 +1138,9 @@ public sealed class VguiAnimationController : VguiPanel
 
         public float Parameter { get; } = parameter;
 
-        public float StartTime { get; } = startTime;
+        public float StartTime { get; set; } = startTime;
 
-        public float EndTime { get; } = endTime;
+        public float EndTime { get; set; } = endTime;
 
         public (float, float, float, float) EndValue { get; } = endValue;
 

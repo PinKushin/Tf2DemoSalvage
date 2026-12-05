@@ -85,10 +85,12 @@ public sealed class MapFetchUiTests
         string cache = Directory.CreateDirectory(Path.Combine(_root, "cache")).FullName;
         Directory.CreateDirectory(Path.Combine(_root, "emptysteam"));
 
-        // **The download is held until the decode has finished** — the owner's case, where a 35 MB map arrives after
-        // the timeline is built. A local file served at once would beat any decode and hide a load that never waits.
-        TaskCompletionSource decoded = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using LocalMirror mirror = new(MapName, map, decoded.Task);
+        // **The download is held until the fetch has been announced** — a slow download. A local file served at once would
+        // hide a load that never waits. It used to be held until the decode finished, but since B873 part 2 the decode WAITS
+        // for the map (`ViewerPresenter.LoadDemoAsync`: the engine has the level's pakfile mounted before the first entity
+        // packet, so the model facts read it first), and the two then waited on each other until the timeout (B873 gate).
+        TaskCompletionSource announced = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using LocalMirror mirror = new(MapName, map, announced.Task);
 
         using ViewerApplication viewer = ViewerApplication.Launch(
             new Dictionary<string, string?>
@@ -101,8 +103,9 @@ public sealed class MapFetchUiTests
             askForGameFolder: false,
             DemoPath);
 
-        Retry.WhileFalse(() => viewer.Count(DecodedLine) > 0, TimeSpan.FromSeconds(180), throwOnTimeout: true);
-        decoded.SetResult();
+        Retry.WhileFalse(() => viewer.Count(FetchLine) > 0, TimeSpan.FromSeconds(180), throwOnTimeout: true);
+        viewer.Count(DecodedLine).ShouldBe(0, "the decode waits for the map, so it cannot finish while the download is held");
+        announced.SetResult();
 
         // The condition, never the clock: the world line is the last thing the map load writes.
         Retry.WhileFalse(() => viewer.Count(WorldBuilt) > 0, TimeSpan.FromSeconds(180), throwOnTimeout: true);

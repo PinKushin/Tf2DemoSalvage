@@ -57,7 +57,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void SaveThenLoad_KeepsTheChoice()
+    public void SaveThenLoad_ExclusiveFullScreen_KeepsTheChoice()
     {
         string file = Path.Combine(_folder, "settings.cfg");
 
@@ -67,7 +67,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void Save_CreatesTheFolder()
+    public void Save_IntoAMissingNestedFolder_CreatesTheFolder()
     {
         // First run on a new machine: nothing under LocalApplicationData exists yet.
         string file = Path.Combine(_folder, "nested", "deeper", "settings.json");
@@ -78,7 +78,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void SaveThenLoad_KeepsTheTextureQuality()
+    public void SaveThenLoad_FullTextureQuality_KeepsTheTextureQuality()
     {
         // Both settings in one file, so a reader that dropped one while keeping the other would
         // fail here rather than looking fine.
@@ -104,7 +104,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void SaveThenLoad_KeepsTheChosenHud()
+    public void SaveThenLoad_ACustomHudPath_KeepsTheChosenHud()
     {
         string file = Path.Combine(_folder, "settings.cfg");
         string hud = Path.Combine(_folder, "custom", "frag_hud");
@@ -115,7 +115,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void SaveThenLoad_KeepsTheViewmodelFieldOfView()
+    public void SaveThenLoad_AViewmodelFieldOfView_KeepsTheViewmodelFieldOfView()
     {
         // **TF2 lets a player change this, so this viewer does too** — the standing rule in
         // docs/findings/13-settings-parity.md. It was nearly shipped as a constant off the back of
@@ -225,7 +225,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void Write_LooksLikeASourceConfig()
+    public void Write_ExclusiveAndLowTextures_LooksLikeASourceConfig()
     {
         // The format is TF2's own: one command per line, value after a space, // for comments.
         // Someone who has edited config.cfg can edit this without being told how.
@@ -241,7 +241,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void Parse_ReadsAHandWrittenConfig()
+    public void Parse_AHandWrittenConfig_ReadsItsCommentedValues()
     {
         // Written the way a person would: comments, a trailing comment, odd spacing, quotes.
         ViewerSettings settings = ViewerSettings.Parse(
@@ -257,7 +257,7 @@ public sealed class ViewerSettingsTests
     }
 
     [Test]
-    public void Parse_IgnoresACommandItDoesNotKnow()
+    public void Parse_ACommandItDoesNotKnow_IsIgnored()
     {
         // A config from a later version must not stop this one starting, which is how Source
         // treats a cvar it does not have.

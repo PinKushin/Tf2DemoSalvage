@@ -138,6 +138,9 @@ public readonly record struct ViewFrustum
     /// </remarks>
     public static ViewFrustum Nothing { get; } = new([new CullPlane(0f, 0f, 0f, float.PositiveInfinity)]);
 
+    /// <summary>Whether this is <see cref="Nothing"/>, which no box escapes, an unplaced one included (D271).</summary>
+    public bool SeesNothing => _planes is not null && ReferenceEquals(_planes, Nothing._planes);
+
     /// <summary>One of the six planes, in Valve's order.</summary>
     /// <param name="index">Right 0, left 1, top 2, bottom 3, near 4, far 5.</param>
     /// <returns>The plane.</returns>

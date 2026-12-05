@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class BrushModelsTests
 {
     [Test]
-    public void ASubmodel_TakesOnlyItsOwnFaces()
+    public void Build_ASubmodel_TakesOnlyItsOwnFaces()
     {
         // Face 0 is the world's, faces 1 and 2 belong to model 1. A single-face submodel could not
         // tell "took its faces" apart from "took one face and stopped".
@@ -89,7 +89,7 @@ public sealed class BrushModelsTests
     }
 
     [Test]
-    public void TheWorldModel_IsNotABrushEntity()
+    public void Build_TheWorldModel_IsNotABrushEntity()
     {
         // Index 0 is worldspawn. Nothing references *0, and building it would duplicate the whole
         // map as an entity - the exact double-draw this work exists to remove.
@@ -101,7 +101,7 @@ public sealed class BrushModelsTests
     }
 
     [Test]
-    public void ASubmodelOfToolBrushes_BuildsNothingRatherThanAnEmptyModel()
+    public void Build_ASubmodelOfToolBrushes_BuildsNothingRatherThanAnEmptyModel()
     {
         // A trigger volume is a brush entity whose faces the map never gives us. Recording it with
         // no geometry would make the renderer report a model that loaded and drew zero triangles,
@@ -114,7 +114,7 @@ public sealed class BrushModelsTests
     }
 
     [Test]
-    public void Vertices_KeepTheirWorldCoordinates()
+    public void Build_ASubmodelsVertices_KeepTheirWorldCoordinates()
     {
         // The claim vbsp's origin-brush handling rests on. If this ever re-centres, every closed
         // door moves to wherever the re-centring put it.

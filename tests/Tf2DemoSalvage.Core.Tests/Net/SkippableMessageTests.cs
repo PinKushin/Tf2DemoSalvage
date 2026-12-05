@@ -75,7 +75,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void AllThreeInOnePacket_StillReachTheMessageBehindThem()
+    public void Read_AllThreeInOnePacket_StillReachTheMessageBehindThem()
     {
         // The real shape of the problem: a gameplay packet carries several of these before its
         // entity snapshot, so any one of them stopping the reader loses the snapshot.
@@ -95,7 +95,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void SetView_IsElevenBits()
+    public void Read_SetView_IsElevenBits()
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.SetView).Write(1500, 11);
@@ -105,7 +105,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void SignOnState_IsAByteAndAThirtyTwoBitCount()
+    public void Read_SignOnState_IsAByteAndAThirtyTwoBitCount()
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.SignOnState).Write(6, 8).Write(42, 32);
@@ -115,7 +115,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void VoiceData_ReportsWhoSpoke()
+    public void Read_VoiceData_ReportsWhoSpoke()
     {
         // The client index was already being read and then discarded, so a trace said
         // `svc_voicedata bits 1376` and threw away the only thing a reader wants from a voice
@@ -148,7 +148,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void VoiceInit_OmitsTheSampleRateUnlessQualityIs255()
+    public void Read_VoiceInitBelowQuality255_OmitsTheSampleRate()
     {
         // The rate is only on the wire for quality 255; older messages imply it from the codec
         // name. Reading sixteen bits unconditionally would eat whatever follows.
@@ -160,7 +160,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void VoiceInit_ReadsTheSampleRateWhenQualityIs255()
+    public void Read_VoiceInitAtQuality255_ReadsTheSampleRate()
     {
         // The other half of the same branch. Skipping the rate here would leave sixteen bits
         // to be read as a message type and body.
@@ -173,7 +173,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void UserMessage_IsTypeThenAnElevenBitLength()
+    public void Read_UserMessage_IsTypeThenAnElevenBitLength()
     {
         // The message that was costing both SourceTV demos their run: it appears at packet 336
         // in each, and losing that packet's snapshot broke every delta after it.
@@ -188,7 +188,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void EntityMessage_CarriesAnIndexAndClassBeforeItsLength()
+    public void Read_EntityMessage_CarriesAnIndexAndClassBeforeItsLength()
     {
         // Index and class id come first, so a reader that went straight for the length would
         // take twenty of their bits as the length and run off the end.
@@ -204,7 +204,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void VoiceData_IsTwoBytesThenASixteenBitLength()
+    public void Read_VoiceData_IsTwoBytesThenASixteenBitLength()
     {
         // 420 of these appear in z1800, which is a Mumble-era demo carrying voice comms. Each
         // one stopped its packet and cost the snapshot behind it.
@@ -220,7 +220,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void SetPause_IsASingleBit()
+    public void Read_SetPause_IsASingleBit()
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.SetPause).Write(1, 1);
@@ -230,7 +230,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void FixAngle_IsAFlagAndThreeSixteenBitAngles()
+    public void Read_FixAngle_IsAFlagAndThreeSixteenBitAngles()
     {
         // Angles travel as a fraction of a full turn in 16 bits, so degrees are raw x 360 / 65536:
         // a quarter turn is 16384 and an eighth is 8192.
@@ -258,7 +258,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void File_IsAnIdAThenNameAndAFlag()
+    public void Read_File_IsAnIdThenANameAndAFlag()
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.File).Write(7, 32).String("maps/cp_process.bsp").Write(1, 1);
@@ -268,7 +268,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void GetCvarValue_IsACookieAndAName()
+    public void Read_GetCvarValue_IsACookieAndAName()
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.GetCvarValue).Write(99, 32).String("sv_cheats");
@@ -278,7 +278,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void Menu_LengthIsInBytesNotBits()
+    public void Read_Menu_HasItsLengthInBytesNotBits()
     {
         // The one trap in this group: Menu and CmdKeyValues state their payload length in
         // bytes, while every other length in this format is in bits. Reading it as bits
@@ -292,7 +292,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void CmdKeyValues_LengthIsAlsoInBytes()
+    public void Read_CmdKeyValues_HasItsLengthInBytesToo()
     {
         BitWriter writer = new();
         writer.Message(NetMessageType.CmdKeyValues).Write(3, 32);
@@ -303,7 +303,7 @@ public sealed class SkippableMessageTests
     }
 
     [Test]
-    public void BspDecal_ReadsOnlyThePresentCoordinateAxes()
+    public void Read_BspDecal_ReadsOnlyThePresentCoordinateAxes()
     {
         // The only variable-width message in this group. Three presence bits choose which axes
         // follow, and each present axis is SPROP_COORD - the same encoding entity positions

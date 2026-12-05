@@ -35,10 +35,9 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// Balloonicorn, the Pet Reindoonicorn, the Infernal Orchestrina, the Burning Bongos) and nineteen
 /// MvM robot skins at `TF_VISION_FILTER_ROME` (`shareddefs.h:977`).
 ///
-/// **The viewer of a demo is its recorder**, and their flags come from the items they carry —
-/// `CALL_ATTRIB_HOOK_INT( nVisionOptInFlags, vision_opt_in_flags )` (`c_tf_player.cpp:8043`). The
-/// items that grant Pyrovision are largely the Pyroland items themselves: the Rainblower, the
-/// Lollichop, the Balloonicorn and the Reindoonicorn all both grant it and require it.
+/// **The viewer's flags are `g_nLocalPlayerVisionFlags`, one value a frame** (B873 review 7, item 2): the timeline's
+/// `LocalVisionHistory` with the watcher's cvar, tested where it is computed (`WeaponWorldModelBranchConformanceTests`,
+/// `VisionFrameTests`). The scene's own recomputation from the recorder's worn items, and its tests, are deleted.
 /// </remarks>
 public sealed class VisionVisibilityConformanceTests
 {
@@ -134,65 +133,11 @@ public sealed class VisionVisibilityConformanceTests
         kept.Count.ShouldBe(2);
     }
 
-    /// <remarks>
-    /// **The viewer's flags are an OR, not a sum**, and that is read from the engine rather than
-    /// assumed: `ATTDESCFORM_VALUE_IS_OR` applies as `iTmp |= (int)flValueModifier`
-    /// (`attribute_manager.cpp:613`). Two Pyroland items each granting 1 are the ordinary case — a
-    /// player with the Rainblower and a Balloonicorn — and adding gives 2, which is the HALLOWEEN
-    /// bit and grants Pyrovision to nobody.
-    /// </remarks>
-    [Test]
-    public void ViewerFlags_ForTwoItemsGrantingTheSameVision_AreOredNotSummed()
-    {
-        VisionVisibility.ViewerFlags(
-            [Worn(Balloonicorn, entity: 20), Worn(Rainblower, entity: 21)],
-            recorder: 3,
-            OptIn).ShouldBe(Pyro);
-    }
-
-    /// <remarks>
-    /// Two DIFFERENT visions do combine, which is what makes the test above a statement about the
-    /// operation rather than about the number 1.
-    /// </remarks>
-    [Test]
-    public void ViewerFlags_ForItemsGrantingDifferentVisions_CombineThem()
-    {
-        VisionVisibility.ViewerFlags(
-            [Worn(Balloonicorn, entity: 20), Worn(RomeGranting, entity: 21)],
-            recorder: 3,
-            OptIn).ShouldBe(Pyro | Rome);
-    }
-
-    /// <remarks>
-    /// **Only the RECORDER's items count.** The filter asks about the local player, so a Balloonicorn
-    /// on somebody else grants the viewer nothing — which is exactly the case that makes Pyroland
-    /// cosmetics invisible to the players who are not in Pyroland.
-    /// </remarks>
-    [Test]
-    public void ViewerFlags_ForAnItemOnAnotherPlayer_GrantNothing()
-    {
-        VisionVisibility.ViewerFlags(
-            [Worn(Balloonicorn, wearer: 4)], recorder: 3, OptIn).ShouldBe(NoVision);
-    }
-
-    /// <remarks>
-    /// A SourceTV recording has no recorder entity, and a spectator carries nothing — so the flags
-    /// are zero and every filtered item is hidden, which is what a live spectator sees with
-    /// `tf_spectate_pyrovision` at its default of 0 (`c_tf_player.cpp:218`).
-    /// </remarks>
-    [Test]
-    public void ViewerFlags_WithNoRecorder_AreNone()
-    {
-        VisionVisibility.ViewerFlags([Worn(Balloonicorn)], recorder: null, OptIn)
-            .ShouldBe(NoVision);
-    }
-
     private const int NoVision = 0;
     private const int Pyro = 1;
     private const int Rome = 4;
 
     private const int Balloonicorn = 738;
-    private const int Rainblower = 741;
     private const int RomeGranting = 30143;
     private const int WantsBoth = 900;
     private const int Hat = 100;
@@ -203,14 +148,6 @@ public sealed class VisionVisibilityConformanceTests
         Balloonicorn => Pyro,
         RomeGranting => Rome,
         WantsBoth => Pyro | Rome,
-        _ => NoVision,
-    };
-
-    /// <summary>What each prop GRANTS its wearer, asked of the prop as production asks it.</summary>
-    private static int OptIn(SceneProp prop) => prop.ItemDefinitionIndex switch
-    {
-        Balloonicorn or Rainblower => Pyro,
-        RomeGranting => Rome,
         _ => NoVision,
     };
 

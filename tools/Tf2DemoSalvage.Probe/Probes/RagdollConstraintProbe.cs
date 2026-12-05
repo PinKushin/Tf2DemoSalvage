@@ -53,8 +53,7 @@ public sealed class RagdollConstraintProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder)
-                .FindGameFolder() is not { } folder)
+        if (ProbeInstall.Folder(output) is not { } folder)
         {
             output.WriteLine("The game folder could not be found.");
             return;
@@ -191,7 +190,7 @@ public sealed class RagdollConstraintProbe : IProbe
 
             foreach (string block in blocks.Keys.ToList())
             {
-                if (Occurrences(tail, block + " {") is var count && count > 0)
+                if (Occurrences(tail, block + " {") is int count && count > 0)
                 {
                     blocks[block]++;
                 }

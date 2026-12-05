@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class ModelConformanceTests
 {
     [Test]
-    public void BonesAndSequences_AreRead()
+    public void BonesAndSequences_InTheViewer_AreRead()
     {
         // The skeleton, the animation table and the blend grids a sequence names. Without these a
         // model draws in its modelling pose, which for a player is lying along Y.
@@ -26,7 +26,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void SkinFamilies_AreRead()
+    public void SkinFamilies_InTheViewer_AreRead()
     {
         // Team colour is a skin family rather than a tint, and the lookup is
         // pSkinref(skin * numskinref + material).
@@ -34,7 +34,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void IncludedModels_AreResolved()
+    public void IncludedModels_InTheViewer_AreResolved()
     {
         // A TF2 player model carries almost no animation of its own: the sequences live in shared
         // include models, merged by LABEL — AppendSequences, studio_virtualmodel.cpp:142.
@@ -48,7 +48,7 @@ public sealed class ModelConformanceTests
     // wrong. Covered by `AttachmentPlacementTests`.
 
     [Test]
-    public void JiggleBones_AreNotSimulated()
+    public void JiggleBones_InTheViewer_AreNotSimulated()
     {
         // mstudiojigglebone_t, studio.h:195 — springs on a bone, with flags for flexible, rigid
         // and boing behaviours.
@@ -59,7 +59,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void Flexes_AreNotApplied()
+    public void Flexes_InTheViewer_AreNotApplied()
     {
         // mstudioflex_t, studio.h:1144 — the morph targets that drive facial expression, with the
         // controllers a game sets to blend them.
@@ -70,7 +70,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void InverseKinematics_IsNotApplied()
+    public void InverseKinematics_InTheViewer_IsNotApplied()
     {
         // mstudioikrule_t and mstudioiklink_t, studio.h:557 and 1277 — the chains that plant feet
         // on the ground and hands on a weapon.
@@ -81,7 +81,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void Hitboxes_AreNotRead()
+    public void Hitboxes_InTheViewer_AreNotRead()
     {
         // mstudiobbox_t and mstudiohitboxset_t, studio.h:453 and 1686.
         //
@@ -92,7 +92,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void LevelsOfDetail_AreNotSelected()
+    public void LevelsOfDetail_InTheViewer_AreNotSelected()
     {
         // The .vtx carries a mesh per LOD and this project always reads level zero.
         //
@@ -103,7 +103,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void Ragdolls_AreNotSimulated()
+    public void Ragdolls_InTheViewer_AreNotSimulated()
     {
         // A dead player becomes a ragdoll driven by the physics solver, from the model's own
         // collision data.
@@ -116,7 +116,7 @@ public sealed class ModelConformanceTests
     }
 
     [Test]
-    public void Gibs_AreNotDrawn()
+    public void Gibs_InTheViewer_AreNotDrawn()
     {
         // TF2 replaces a gibbed player with separate models per body part.
         //

@@ -154,13 +154,75 @@ public readonly record struct MomentInfo(
     /// </summary>
     public Func<int, int?>? DormantSince { get; init; }
 
-    /// <summary>How far into the demo this moment is, in seconds.</summary>
+    /// <summary>
+    /// A no-draw entity's prop this moment — a holstered weapon (<see cref="IMomentSource.HiddenPropAt"/>) — or null for a
+    /// caller that keeps none: a crit-boosted player's holstered weapons are posed, never drawn (B903).
+    /// </summary>
+    public Func<int, SceneProp?>? HiddenPropAt { get; init; }
+
+    /// <summary>
+    /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a jump — a seek's
+    /// first frame, or a demo opened part-way — else the position it read on from, a forward skip's batches included (B876
+    /// session 5m, item 3); null for a caller that does not say.
+    /// </summary>
+    public double? ReadFrom { get; init; }
+
+    /// <summary>
+    /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
+    /// item 2); null for a caller with no recording, which validates nothing.
+    /// </summary>
+    public VisionFrame? Vision { get; init; }
+
+    /// <summary>The local player's charge-glow cool-down, `flGlow` of `ModelGlowColor`'s two fade branches (B903); null for none.</summary>
+    public float? LocalChargeGlow { get; init; }
+
+    /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
+    /// <remarks>The viewer's own transport, never a pause recorded in the demo, which TF2 plays through.</remarks>
+    public bool HoldsJiggle { get; init; }
+
+    /// <summary>The transport's count of jumps, after which a held jiggle bone re-seeds on its goal (D279 review 3).</summary>
+    public int JiggleJumps { get; init; }
+
+    /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
-    /// **Demo time, from the demo's own tick interval rather than an assumed 66.67.** The cycle of
-    /// an animation is advanced by elapsed time, the way the client advances it in
-    /// <c>C_BaseAnimating::FrameAdvance</c> — the server never sends one, so a viewer replaying only
-    /// what was networked leaves every health pack frozen on its first frame.
+    /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):
+    /// a server pause holds it, and a slam moves it — curtime is the client tick, which `SetServerTick` sets (item 5,
+    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSeconds"/>, `FrameAdvance`'s
+    /// restamped clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
     /// </remarks>
-    public double Seconds =>
-        Tick * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
-}
+    public double Seconds => Clock.CurTickAt(Tick) * SecondsPerTick;
+
+    /// <summary>The time the client has run, in seconds: the sum of `gpGlobals->frametime`, which no slam moves (<c>ClientClock.ClientTickAt</c>).</summary>
+    public double RunSeconds => Clock.ClientTickAt(Tick) * SecondsPerTick;
+
+    /// <summary>
+    /// `FrameAdvance`'s restamped clock for an entity, in seconds: the highest curtime drawn since it joined the client-side
+    /// animation list (<c>ClientClock.HighestCurTickBetween</c>, B880 review 15, item 4) — the rule `MomentScene` hands the
+    /// models as a delegate (B880 review 16, item 8; review 17, item 9 cut the instance form only tests read).
+    /// </summary>
+    /// <param name="clock">The client's clocks.</param>
+    /// <param name="joined">The demo tick the entity joined the client-side animation list.</param>
+    /// <param name="tick">The moment drawn.</param>
+    /// <param name="secondsPerTick">Seconds per tick.</param>
+    /// <returns>The seconds.</returns>
+    public static double CycleSeconds(ClientClock clock, int joined, double tick, double secondsPerTick)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+
+        return clock.HighestCurTickBetween(joined, tick) * secondsPerTick;
+    }
+
+    /// <summary>
+    /// The client's clocks (run time, curtime, the highest curtime): one object, so no consumer can take a stamp on one and
+    /// "now" on another; <see cref="ClientClock.None"/> for a caller with no recorded clock, which runs on the demo's.
+    /// </summary>
+    /// <remarks>A struct's default skips initializers, so an unset clock reads as <see cref="ClientClock.None"/> here.</remarks>
+    public ClientClock Clock { get => _clock ?? ClientClock.None; init => _clock = value; }
+
+    private readonly ClientClock? _clock;
+
+    /// <summary>The clock a caller set, or null when none was — so a consumer with a clock of its own keeps it (B876).</summary>
+    public ClientClock? SetClock => _clock;
+
+    /// <summary>Seconds per tick: the demo's own, or TF2's where it gave none.</summary>
+    public double SecondsPerTick => IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;}

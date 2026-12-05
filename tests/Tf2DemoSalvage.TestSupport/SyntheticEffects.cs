@@ -169,6 +169,48 @@ internal static class SyntheticEffects
         params Effect[] effects) =>
         DemoWithLightStyles(entities, effectNames, particleNames, [], changes, effects);
 
+    /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <returns>The padded demo's bytes.</returns>
+    /// <remarks>
+    /// **A skip's read loops are counted in commands, not ticks** (B873 review 11, item 5): a demo of a handful of packets
+    /// skips to any target in one loop, as the engine's would. A recording has a packet every tick, so a skip's frames
+    /// fall every 99 ticks only when the fixture has one too.
+    /// </remarks>
+    public static byte[] WithAPacketEveryTick(byte[] demo)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
+        HashSet<int> written = [.. read.Where(command => command.Type == DemoCommandType.Packet).Select(command => command.Tick)];
+        List<DemoCommand> padded = [];
+        int next = read.First(command => command.Type == DemoCommandType.Packet).Tick + 1;
+
+        foreach (DemoCommand command in read)
+        {
+            for (; command.Type == DemoCommandType.Packet && next < command.Tick; next++)
+            {
+                if (!written.Contains(next))
+                {
+                    padded.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, next));
+                }
+            }
+
+            padded.Add(command);
+        }
+
+        for (; next <= last; next++)
+        {
+            if (!written.Contains(next))
+            {
+                padded.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, next));
+            }
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. padded]);
+    }
+
     /// <summary>The same, with a `lightstyles` table at signon: each style's pattern, by index.</summary>
     /// <param name="entities">Each entity's slot, class and properties.</param>
     /// <param name="effectNames">The `EffectDispatch` string table, by index.</param>
@@ -184,7 +226,24 @@ internal static class SyntheticEffects
         IReadOnlyList<string> particleNames,
         IReadOnlyList<string> lightStyles,
         IReadOnlyList<Change> changes,
-        params Effect[] effects)
+        params Effect[] effects) =>
+        Built(entities, effectNames, particleNames, lightStyles, changes, sourceTv: true, effects);
+
+    /// <summary>The same as <see cref="Demo"/>, recorded by a player rather than SourceTV: its ServerInfo says so.</summary>
+    /// <param name="entities">Each entity's slot, class and properties.</param>
+    /// <param name="changes">Later changes, in tick order, each after <see cref="PlayersTick"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PointOfViewDemo(IReadOnlyList<Placed> entities, IReadOnlyList<Change> changes) =>
+        Built(entities, [], [], [], changes, sourceTv: false, []);
+
+    private static byte[] Built(
+        IReadOnlyList<Placed> entities,
+        IReadOnlyList<string> effectNames,
+        IReadOnlyList<string> particleNames,
+        IReadOnlyList<string> lightStyles,
+        IReadOnlyList<Change> changes,
+        bool sourceTv,
+        Effect[] effects)
     {
         ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(effectNames);
@@ -199,7 +258,7 @@ internal static class SyntheticEffects
         // **Every later packet is written AFTER this one**, as a reader reads it: `SyntheticDemo.Packet` encodes at
         // protocol 0, where `svc_TempEntities` states its length in 17 bits and not a VarInt, and the body then lands
         // nine bits out and decodes to "no class" (B112).
-        ServerInfoMessage serverInfo = ServerInfo(schema.ServerClasses.Count);
+        ServerInfoMessage serverInfo = ServerInfo(schema.ServerClasses.Count, sourceTv);
 
         // A style's entry is its index as text; the PATTERN travels in the entry's user data (`LightStyleFeed`).
         List<INetMessage> signon =
@@ -369,10 +428,10 @@ internal static class SyntheticEffects
             nameof(name));
     }
 
-    private static ServerInfoMessage ServerInfo(int classes) => new(
+    private static ServerInfoMessage ServerInfo(int classes, bool sourceTv) => new(
         NetworkProtocol: SyntheticDemo.DefaultProtocol,
         ServerCount: 1,
-        IsSourceTv: true,
+        IsSourceTv: sourceTv,
         IsDedicated: true,
         MapCrc: 0,
         MaxClasses: (ushort)classes,

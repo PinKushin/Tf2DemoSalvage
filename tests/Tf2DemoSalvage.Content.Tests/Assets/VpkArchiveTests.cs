@@ -30,7 +30,7 @@ public sealed class VpkArchiveTests
     }
 
     [Test]
-    public void Read_ListsEveryFileWithItsFullPath()
+    public void Read_TwoFilesInTwoFolders_ListsEveryFileWithItsFullPath()
     {
         byte[] vpk = Vpk(
             new VpkFile("vmt", "materials/concrete", "concretefloor007b", 1, 0u, 100u, []),
@@ -44,7 +44,7 @@ public sealed class VpkArchiveTests
     }
 
     [Test]
-    public void Read_ARootFolderIsASpace()
+    public void Read_AFolderStoredAsASpace_IsTheRoot()
     {
         // " " is the archive root. Read literally it produces a path of " /name.ext", which never
         // matches anything and looks exactly like a missing file.
@@ -56,7 +56,7 @@ public sealed class VpkArchiveTests
     }
 
     [Test]
-    public void Find_IsCaseInsensitiveAndSlashAgnostic()
+    public void TryFind_AnotherCaseOrSlash_StillFindsTheFile()
     {
         // Material names come out of a BSP compiled on someone else's machine, in whatever case
         // and separator that machine used.
@@ -114,60 +114,5 @@ public sealed class VpkArchiveTests
         Should.Throw<InvalidDataException>(() => VpkArchive.Read(vpk));
     }
 
-    /// <summary>One file to put in a fixture archive.</summary>
-    private sealed record VpkFile(
-        string Extension, string Folder, string Name, int Archive, uint Offset, uint Length,
-        byte[] Preload);
-
-    /// <summary>Builds a version 2 VPK directory holding the given entries.</summary>
-    private static byte[] Vpk(params VpkFile[] files)
-    {
-        List<byte> tree = [];
-
-        // Grouped the way the format nests: extension, then folder, then name.
-        foreach (IGrouping<string, VpkFile> byExtension in
-            files.GroupBy(file => file.Extension, StringComparer.Ordinal))
-        {
-            Write(tree, byExtension.Key);
-
-            foreach (IGrouping<string, VpkFile> byFolder in
-                byExtension.GroupBy(file => file.Folder, StringComparer.Ordinal))
-            {
-                Write(tree, byFolder.Key);
-
-                foreach (VpkFile file in byFolder)
-                {
-                    Write(tree, file.Name);
-
-                    tree.AddRange(BitConverter.GetBytes(0u));                      // CRC
-                    tree.AddRange(BitConverter.GetBytes((ushort)file.Preload.Length));
-                    tree.AddRange(BitConverter.GetBytes((ushort)file.Archive));
-                    tree.AddRange(BitConverter.GetBytes(file.Offset));
-                    tree.AddRange(BitConverter.GetBytes(file.Length));
-                    tree.AddRange(BitConverter.GetBytes((ushort)0xFFFF));
-                    tree.AddRange(file.Preload);
-                }
-
-                tree.Add(0);
-            }
-
-            tree.Add(0);
-        }
-
-        tree.Add(0);
-
-        byte[] vpk = new byte[28 + tree.Count];
-        BinaryPrimitives.WriteUInt32LittleEndian(vpk, 0x55AA1234);
-        BinaryPrimitives.WriteUInt32LittleEndian(vpk.AsSpan(4), 2);
-        BinaryPrimitives.WriteUInt32LittleEndian(vpk.AsSpan(8), (uint)tree.Count);
-        tree.CopyTo(vpk, 28);
-
-        return vpk;
-    }
-
-    private static void Write(List<byte> tree, string text)
-    {
-        tree.AddRange(Encoding.UTF8.GetBytes(text));
-        tree.Add(0);
-    }
+    private static byte[] Vpk(params VpkFile[] files) => VpkFixture.Build(files);
 }

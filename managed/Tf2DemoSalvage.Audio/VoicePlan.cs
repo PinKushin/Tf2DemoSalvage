@@ -110,7 +110,7 @@ public static class VoicePlan
         init switch
         {
             { Codec: "steam", SampleRate: null or 0 } => 44100,
-            { SampleRate: > 0 and var rate } => rate,
+            { SampleRate: > 0 and int rate } => rate,
             _ => codecRate,
         };
 

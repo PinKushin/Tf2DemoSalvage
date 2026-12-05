@@ -821,6 +821,119 @@ public sealed class CModelPanelConformanceTests
         panel.ViewTarget.ShouldBeSameAs(written);
     }
 
+    /// <remarks>
+    /// B917: a CModelPanel draws `new C_BaseAnimating`s (`basemodelpanel.cpp:468`), whose jiggle bones step on
+    /// `gpGlobals->realtime` (`c_baseanimating.cpp:1586`) — the HUD's animation clock here. The viewer's pause holds them
+    /// (D279, above Valve): ten paints played, then ten held, keep the bone exactly where the hold found it. The control is
+    /// the same frozen clock without the hold, which still steps the spring by its smallest step and moves it.
+    /// </remarks>
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void Paint_AJiggleBonePlayedThenHeld_StepsOnRealTimeAndHoldsWithThePause(bool held, bool attached)
+    {
+        JigglePanel panel = new(attached);
+        float played = panel.Played();
+
+        float after = played;
+
+        for (int frame = 0; frame < 10; frame++)
+        {
+            after = panel.Paint(0.1d, held, pauses: 1);
+        }
+
+        // Within a float's rounding: the hold carries the swing as the last result over the last goal, applied to the goal.
+        if (held)
+        {
+            after.ShouldBe(played, 1e-6f, "held where the pause found it");
+        }
+        else
+        {
+            MathF.Abs(after - played).ShouldBeGreaterThan(1e-4f, "a frozen clock alone still steps the spring");
+        }
+    }
+
+    /// <remarks>
+    /// B917 review 6 (Gemini, Sonnet): a held bone stale past `RestartAfter` re-seeds on its goal at a NEW pause's first build
+    /// (D279 review 4), and the pause is the HUD state's count, so a panel hidden across the edge still sees it. Held in pause
+    /// 1, then held again 5 s later: in the same pause it keeps the swing; in pause 2 it re-seeds and leaves it.
+    /// </remarks>
+    /// <remarks>
+    /// B917 review 6 (Fable): the spring steps on the HUD clock handed in, not a clock of its own. Ten paints 10 ms apart
+    /// swing it further than ten on a stopped clock, where each step is clamped to `JiggleBones.SmallestStep`.
+    /// </remarks>
+    [Test]
+    public void Paint_PlayedOnTheHudClock_SwingsOtherwiseThanOnAStoppedOne()
+    {
+        float played = new JigglePanel(attached: false).Played();
+        JigglePanel stopped = new(attached: false);
+        float still = 0f;
+
+        for (int frame = 1; frame <= 10; frame++)
+        {
+            still = stopped.Paint(0.01d, hold: false, pauses: 0);
+        }
+
+        MathF.Abs(played - still).ShouldBeGreaterThan(1e-4f);
+    }
+
+    [TestCase(1, true)]
+    [TestCase(2, false)]
+    public void Paint_AStaleHeldBone_ReseedsOnlyInANewPause(int pause, bool keeps)
+    {
+        JigglePanel panel = new(attached: false);
+        float played = panel.Played();
+        panel.Paint(0.1d, hold: true, pauses: 1).ShouldBe(played, 1e-6f, "the control: held in pause 1");
+
+        float later = panel.Paint(5.1d, hold: true, pauses: pause);
+
+        if (keeps)
+        {
+            later.ShouldBe(played, 1e-6f);
+        }
+        else
+        {
+            MathF.Abs(later - played).ShouldBeGreaterThan(1e-4f);
+        }
+    }
+
+    /// <summary>A model panel drawing <see cref="MomentSceneJiggleClockTests.Jiggling"/>, as its root or attached to a plain one.</summary>
+    private sealed class JigglePanel(bool attached)
+    {
+        private readonly VguiModelPanel _panel = attached
+            ? Framed(startFramed: false, attached: MomentSceneJiggleClockTests.Jiggling("ref"))
+            : Framed(startFramed: false, root: MomentSceneJiggleClockTests.Jiggling("ref"));
+
+        private readonly VguiModelPanelConformanceTests.RecordingModelSurface _surface = new();
+
+        /// <summary>Paints at that HUD clock and hold; the jiggle bone's forward axis's world Z, the bone matrix's element 10.</summary>
+        public float Paint(double realTime, bool hold, int pauses)
+        {
+            HudViewport viewport = (HudViewport)_panel.Parent!;
+            viewport.Think(new HudState(
+                true, true, 0, 100, true, ObserverMode: ObserverModes.None, CurTime: 1f, RealTime: (float)realTime, AnimationHeld: hold, AnimationPauses: pauses));
+            _panel.Paint(_surface, viewport.Context!);
+
+            return _surface.Draws[^1].Models[attached ? 1 : 0].Bones.ShouldNotBeNull()[0][10];
+        }
+
+        /// <summary>Ten paints played 10 ms apart; the last.</summary>
+        public float Played()
+        {
+            float first = Paint(0.01d, hold: false, pauses: 0);
+            float played = first;
+
+            for (int frame = 2; frame <= 10; frame++)
+            {
+                played = Paint(frame * 0.01d, hold: false, pauses: 0);
+            }
+
+            played.ShouldNotBe(first, "the control: the spring swings on the played clock");
+
+            return played;
+        }
+    }
+
     private static VguiModelPanel Framed(
         bool startFramed,
         bool eyed = false,
@@ -925,7 +1038,7 @@ public sealed class CModelPanelConformanceTests
             fields[key] = value;
         }
 
-        return new HudGameEvent(new SceneGameEvent(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>()), 10f, [], 1, rules, "cp_test", 0);
+        return new HudGameEvent(new SceneGameEvent(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 }, 10f, [], 1, rules, "cp_test", 0);
     }
 
     private static PropModels.SkinnedModel Labelled()

@@ -82,7 +82,7 @@ public sealed class SceneTrackTests
     public void Equals_Null_IsFalse() => Track().Equals(null).ShouldBeFalse();
 
     [Test]
-    public void GetHashCode_IsTheCombinationOfTheDistanceCountAndTheSummedHillCounts() =>
+    public void GetHashCode_ATrack_IsTheCombinationOfTheDistanceCountAndTheSummedHillCounts() =>
         Track().GetHashCode().ShouldBe(System.HashCode.Combine(2, 6));
 
     private static IEnumerable<TestCaseData> Differing()

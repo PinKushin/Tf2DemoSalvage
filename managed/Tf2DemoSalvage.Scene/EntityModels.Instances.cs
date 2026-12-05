@@ -51,6 +51,55 @@ public sealed partial class EntityModelSet
     /// <remarks>Set by the caller each frame, as <see cref="CurrentTick"/> is; pause and demo speed do not stop it.</remarks>
     public double RealTime { get; set; }
 
+    /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
+    /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is; a pause recorded in the demo never sets it.</remarks>
+    public bool HoldsJiggle
+    {
+        get => _holdsJiggle;
+        set
+        {
+            if (value && !_holdsJiggle)
+            {
+                JigglePauses++;
+            }
+
+            _holdsJiggle = value;
+        }
+    }
+
+    private bool _holdsJiggle;
+
+    /// <summary>How many pauses <see cref="HoldsJiggle"/> has begun: which pause a held build is in (D279 review 4).</summary>
+    /// <remarks>
+    /// A bone held in one pause and not built while playing — culled — knows the next pause is a new one by this, where its
+    /// own flag still says held (Fable).
+    /// </remarks>
+    public int JigglePauses { get; private set; }
+
+    /// <summary>The transport's count of jumps, set beside <see cref="HoldsJiggle"/> (D279 review 3).</summary>
+    public int JiggleJumps { get; set; }
+
+    /// <summary>
+    /// The `m_flAnimTime` `FrameAdvance` has restamped an entity to, in seconds, from the tick it joined the client-side
+    /// animation list: the highest `gpGlobals->curtime` drawn since (<c>ClientClock.HighestCurTickBetween</c>, B880 review
+    /// 14 item 5, review 15 item 4); null runs a client-animated cycle on the pass's own time.
+    /// </summary>
+    /// <remarks>
+    /// Set by the caller each frame, as <see cref="RealTime"/> is. `FrameAdvance` returns without restamping while curtime
+    /// is at or below the stamp (<c>c_baseanimating.cpp:5480-5485</c>), so a back-step holds the cycle and a fall adds its
+    /// span; a new entity's stamp begins at its own curtime. A viewmodel's `C_BaseViewModel::Interpolate`
+    /// (<c>c_baseviewmodel.cpp:175-195</c>) keeps no such stamp and runs on curtime itself.
+    /// </remarks>
+    public Func<int, double>? CycleSecondsFrom { get; set; }
+
+    /// <summary>
+    /// The client's run time in seconds, the sum of `gpGlobals->frametime` (<c>ClientClock.ClientTickAt</c>): what a gesture
+    /// or scene layer steps on (multiplayer_animstate.cpp:1289, c_sceneentity.cpp:992), which a slam does not move (B880
+    /// review 14, item 5); null runs them on the pass's own time.
+    /// </summary>
+    /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is.</remarks>
+    public double? RunSeconds { get; set; }
+
     /// <summary>The bone-clock frame the last world pass ran on (finding 102).</summary>
     private long _worldBoneFrame;
 
@@ -169,7 +218,7 @@ public sealed partial class EntityModelSet
 
         Simulate(props, seconds, fireEvents: FiresEvents(pass));
 
-        if (string.Equals(pass, WorldPass, StringComparison.Ordinal))
+        if (string.Equals(pass, WorldPass, StringComparison.Ordinal) && !LightStep)
         {
             BeginFaces(props, seconds);
         }
@@ -236,6 +285,16 @@ public sealed partial class EntityModelSet
         // is missing and why.
         bool world = string.Equals(pass, WorldPass, StringComparison.Ordinal);
 
+        // **A light step's world pass ends with its simulation** (D271): it draws nothing, so nothing is collated or posed. The
+        // resolutions are swept as the collation would, or every prop object of every light tick stays held. **Under the
+        // demo's own camera it collates as a drawn frame does** (D272) and sets bones up only where a checkpoint's draw-dependent
+        // state can change (below); faces, lights and particles stay unbuilt.
+        if (world && LightStep && frustum.SeesNothing)
+        {
+            SweepResolved();
+            return;
+        }
+
         _tally.Begin(props.Count + (world && GathersStaticProps ? _drawableStatics : 0), pass);
 
         // **Collated before anything is posed, in collation order** (B254, B262): `BuildRenderablesList` over each
@@ -246,6 +305,15 @@ public sealed partial class EntityModelSet
         Collate(props, frustum, views, pass);
 
         CollateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - collatedAt;
+
+        // **Under the demo's camera a light step sets up only what can write a checkpoint's draw-dependent state** (B876 fix 8c
+        // item 1, the lead's call: setting up all it drew made the z1800 pass four times longer). Culled exactly as the draw
+        // below culls — collated, drawn, with geometry — so what is kept equals a full setup's.
+        if (world && LightStep)
+        {
+            SetUpWhatACheckpointKeeps(seconds);
+            return;
+        }
 
         // The static props the gather reached, and no others (finding 83 item 1).
         if (world)
@@ -825,6 +893,7 @@ public sealed partial class EntityModelSet
             WeaponSkin? weaponSkin = WeaponSkin?.Invoke(prop);
             float burn = BurnLevel?.Invoke(prop) ?? 0f;
             (float Red, float Green, float Blue) urine = UrineTint?.Invoke(prop) ?? (1f, 1f, 1f);
+            GlowTint? glow = GlowColor?.Invoke(prop);
             long boundAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceBindsTicks += boundAt - buildingAt;
 
@@ -933,6 +1002,7 @@ public sealed partial class EntityModelSet
                 // different from "not on fire" when the engine does not.
                 Burn: burn,
                 Urine: urine,
+                Glow: glow,
 
                 // `CullMode( MATERIAL_CULLMODE_CW )` around a flipped viewmodel's draw (`c_baseviewmodel.cpp:374`), B515.
                 Mirrored: prop.FlipViewModel,
@@ -1129,6 +1199,33 @@ public sealed partial class EntityModelSet
         _ = _roots[index].Entity.SetupBonesFromPreviousMask(_prePoseSeconds);
 
         _rootTicks[index] = System.Diagnostics.Stopwatch.GetTimestamp() - at;
+    }
+
+    /// <summary>
+    /// A light step's draw under the demo's camera (D272; B876 fix 8c item 1): `SetupBones` for each collated entity whose setup
+    /// can write what a checkpoint keeps (<see cref="WritesDrawnState"/>), with the draw loop's own refusals, and nothing else —
+    /// no lighting, skinning or instance. A bone merge builds its parent here as it does there.
+    /// </summary>
+    private void SetUpWhatACheckpointKeeps(double seconds)
+    {
+        foreach ((SceneProp prop, _, _, _, _, _) in _ordered)
+        {
+            // The draw loop's own refusals, in its order: `kRenderNone`, no animating entity, no geometry at its frame.
+            if (prop.Pose.RenderMode == RenderModes.None ||
+                !_pendingBlends.TryGetValue(prop.EntityIndex, out PendingBlend? pending) ||
+                !WritesDrawnState(pending) ||
+                !_entities.TryGetValue(prop.EntityIndex, out AnimatingEntity? animating))
+            {
+                continue;
+            }
+
+            ResolvedModel resolved = ResolvedFor(prop);
+
+            if (resolved.Frames?.Skinned is not null && HasGeometry(resolved, SelectWith(resolved.Frames, prop, seconds).Frame))
+            {
+                _ = animating.SetupBones(StudioBoneFlags.UsedByAnything, seconds);
+            }
+        }
     }
 
     /// <summary>Poses every eligible root the draw loop is about to reach, before it does (finding 105 A7.2).</summary>

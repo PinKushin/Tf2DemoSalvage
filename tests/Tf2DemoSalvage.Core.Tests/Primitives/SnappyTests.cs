@@ -72,7 +72,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void LiteralRun_RoundTripsAnyInput()
+    public void Decompress_ALiteralRun_RoundTripsAnyInput()
     {
         // Spans both literal encodings: up to 60 bytes inline, beyond that in a trailing byte.
         Gen.Byte.Array[1, 200].Sample(data =>
@@ -80,7 +80,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void ShortLiteral_StoresItsLengthMinusOne()
+    public void Decompress_AShortLiteral_StoresItsLengthMinusOne()
     {
         // A single byte is length 0 in the tag. Reading it as a literal length rather than
         // length-minus-one drops the byte entirely and still parses.
@@ -90,7 +90,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void CopyWithOneByteOffset_TakesItsLengthFromTheTag()
+    public void Decompress_ACopyWithOneByteOffset_TakesItsLengthFromTheTag()
     {
         // "abc" then a copy of 4 bytes from 3 back, giving "abcabca" - the copy runs one byte
         // past its source and picks up the byte it just wrote.
@@ -109,7 +109,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void OverlappingCopy_ReadsBytesAsItWritesThem()
+    public void Decompress_AnOverlappingCopy_ReadsBytesAsItWritesThem()
     {
         // The case that separates a correct decoder from one copying via a snapshot: one byte
         // repeated ten times, encoded as a literal plus a copy of length 10 from one back.
@@ -119,7 +119,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void CopyWithTwoByteOffset_ReadsTheOffsetLittleEndian()
+    public void Decompress_ACopyWithTwoByteOffset_ReadsTheOffsetLittleEndian()
     {
         // A two-byte offset reaches further back than a one-byte copy can. Reading it
         // big-endian would point somewhere else entirely and usually still be in range.
@@ -148,7 +148,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void CopyWithFourByteOffset_ReadsAllFourBytesLittleEndian()
+    public void Decompress_ACopyWithFourByteOffset_ReadsAllFourBytesLittleEndian()
     {
         // Tag 11. Never exercised until the mutation gate pointed at it - the earlier tests
         // used one and two byte offsets only, so the whole four-byte branch was untested.
@@ -177,7 +177,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void CopyRunningPastTheDeclaredLength_IsRejected()
+    public void Decompress_ACopyRunningPastTheDeclaredLength_IsRejected()
     {
         // A copy, rather than a literal, overrunning the declared output. The literal path had
         // a test for this and the copy path did not.
@@ -187,7 +187,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void TruncatedFourByteOffset_IsRejected()
+    public void Decompress_ATruncatedFourByteOffset_IsRejected()
     {
         byte[] compressed = [8, 0 << 2, (byte)'a', (byte)(((5 - 1) << 2) | 3), 0x01];
 
@@ -195,7 +195,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void StreamEndingInsideItsLengthPreamble_SaysSo()
+    public void Decompress_AStreamEndingInsideItsLengthPreamble_SaysSo()
     {
         // A varint whose continuation bit promises another byte that never arrives.
         InvalidDataException error =
@@ -205,7 +205,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void DeclaredLength_IsTheContract()
+    public void Decompress_LessOutputThanTheDeclaredLength_IsRejected()
     {
         // The varint preamble says how long the output is. A stream that produces less has
         // been truncated, and returning the short result would read as a complete table.
@@ -215,7 +215,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void OutputLongerThanDeclared_IsRejected()
+    public void Decompress_OutputLongerThanDeclared_IsRejected()
     {
         byte[] compressed = [2, 4 << 2, (byte)'a', (byte)'b', (byte)'c', (byte)'d', (byte)'e'];
 
@@ -223,7 +223,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void CopyReachingBeforeTheStart_IsRejected()
+    public void Decompress_ACopyReachingBeforeTheStart_IsRejected()
     {
         // Without the check this reads whatever precedes the buffer - a silent wrong answer.
         byte[] compressed = [5, 0 << 2, (byte)'a', .. Copy1(offset: 9, length: 4)];
@@ -232,7 +232,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void ZeroOffsetCopy_IsRejectedRatherThanLooping()
+    public void Decompress_AZeroOffsetCopy_IsRejectedRatherThanLooping()
     {
         // An offset of zero names the byte about to be written. Left unchecked it either
         // repeats uninitialised memory or spins, depending on how the copy is written.
@@ -242,13 +242,13 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void EmptyInput_IsRejected()
+    public void Decompress_EmptyInput_IsRejected()
     {
         Should.Throw<InvalidDataException>(() => Snappy.Decompress([]));
     }
 
     [Test]
-    public void TruncatedLiteral_IsRejected()
+    public void Decompress_ATruncatedLiteral_IsRejected()
     {
         byte[] compressed = [10, 9 << 2, (byte)'a', (byte)'b'];
 
@@ -256,7 +256,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void ALiteralLengthWithItsTopBitSet_IsRejectedRatherThanGoingNegative()
+    public void Decompress_ALiteralLengthWithItsTopBitSet_IsRejectedRatherThanGoingNegative()
     {
         // Found by the fuzzer on fuzz-box, 2026-08-11, in under sixty seconds of the snappy
         // target's first scheduled-mode run — eleven bytes, reported as
@@ -279,7 +279,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void ALiteralLongerThanTheStream_IsRejected()
+    public void Decompress_ALiteralLongerThanTheStream_IsRejected()
     {
         // The control: a length that is genuinely positive and merely too long. This already
         // passes, and must keep passing — it is the bystander proving the fix narrows the
@@ -302,7 +302,7 @@ public sealed class SnappyTests
     ];
 
     [Test]
-    public void ALiteralLengthOfExactlyIntMaxLessOne_IsRefusedRatherThanOverflowing()
+    public void Decompress_ALiteralLengthOfExactlyIntMaxLessOne_IsRefusedRatherThanOverflowing()
     {
         // **The fuzzer's own reproducer, nine bytes**, found on fuzz-box 2026-08-13 and kept as a
         // permanent fixture:
@@ -328,7 +328,7 @@ public sealed class SnappyTests
     }
 
     [Test]
-    public void ALiteralLongerThanTheStream_IsRefused()
+    public void Decompress_TheFuzzedLiteralLongerThanTheStream_IsRefused()
     {
         // The ordinary case of the same fault, without needing the overflow to reach it. A
         // literal declaring more bytes than the stream holds is corrupt whatever the number is,

@@ -97,8 +97,7 @@ public sealed class ParticleProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder)
-                .FindGameFolder() is not { } game)
+        if (ProbeInstall.Folder(output) is not { } game)
         {
             output.WriteLine("No TF2 install found, so there is nothing to measure.");
             return;
@@ -398,7 +397,9 @@ public sealed class ParticleProbe : IProbe
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture, $"  '{blast.Name}' after {ticks} ticks ({ticks * interval:0.###} s):"));
 
-            foreach (ParticleEffect child in effect.Children)
+            // The root draws too: `critgun_weaponmodel_blu`'s lightning is the root's own sprites (B903), which a walk of
+            // the children alone never printed.
+            foreach (ParticleEffect child in (IEnumerable<ParticleEffect>)[effect, .. effect.Children])
             {
                 string material = ParticleEffects.MaterialOf(child.System);
 

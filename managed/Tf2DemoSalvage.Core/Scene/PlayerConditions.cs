@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -5,7 +6,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>
 /// The five condition bitfields a TF player networks, read the way the engine reads them.
 /// </summary>
-/// <param name="Cond"><c>m_nPlayerCond</c>, conditions 0..31.</param>
+/// <param name="Cond"><c>m_nPlayerCond</c> OR <c>m_ConditionList</c>'s <c>_condition_bits</c>, conditions 0..31 (B902).</param>
 /// <param name="Ex"><c>m_nPlayerCondEx</c>, conditions 32..63.</param>
 /// <param name="Ex2"><c>m_nPlayerCondEx2</c>, conditions 64..95.</param>
 /// <param name="Ex3"><c>m_nPlayerCondEx3</c>, conditions 96..127.</param>
@@ -20,11 +21,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// 66, and the owner's recording carries `m_nPlayerCond` through `m_nPlayerCondEx3` — measured on
 /// the demo, not assumed from the SDK.
 ///
-/// **Deliberately NOT implemented, and named rather than omitted:** the other half of the engine's
-/// first line, <c>if ( eCond &lt; 32 &amp;&amp; m_ConditionList.InCond( eCond ) ) return true;</c>.
-/// `m_ConditionList` is a networked `CUtlVector` of per-condition records rather than a bitfield;
-/// the bit is the path the engine falls through to and the one this recording populates. A
-/// condition set ONLY in the list reads as absent here.
+/// **The other half of the engine's first line is in <see cref="Cond"/> too** (B902):
+/// <c>if ( eCond &lt; 32 &amp;&amp; m_ConditionList.InCond( eCond ) ) return true;</c>. This first said the list was a
+/// networked `CUtlVector` of records and left it out — wrong: what is networked is one word, `_condition_bits`
+/// (`tf_condition.cpp:25-33`), and it is the ONLY place `TF_COND_CRITBOOSTED` is set (`tf_player_shared.cpp:1135-1139`).
+/// `EntityState.Conditions` ORs it into the first word.
 /// </remarks>
 [SuppressMessage(
     "Naming",
@@ -46,6 +47,9 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
 
     /// <summary><c>TF_COND_STUNNED</c>, <c>tf_shareddefs.h:705</c> — "Any type of stun. Check iStunFlags for more info."</summary>
     public const int Stunned = 15;
+
+    /// <summary>`TF_COND_TAUNTING` (`tf_shareddefs.h:697`).</summary>
+    public const int Taunting = 7;
 
     /// <summary>`TF_COND_HALLOWEEN_KART` (`tf_shareddefs.h:772`).</summary>
     public const int HalloweenKart = 82;
@@ -110,6 +114,62 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// nothing at all until somebody is hit.
     /// </remarks>
     public const int Urine = 24;
+
+    /// <summary>`TF_COND_STEALTHED_BLINK` (`tf_shareddefs.h:699`) — a cloaked spy bumped or hit, flickering.</summary>
+    public const int StealthedBlink = 9;
+
+    /// <summary>`TF_COND_OFFENSEBUFF` (`tf_shareddefs.h:706`) — the Buff Banner's minicrits.</summary>
+    public const int OffenseBuff = 16;
+
+    /// <summary>`TF_COND_SHIELD_CHARGE` (`tf_shareddefs.h:707`) — a demoman's shield charge.</summary>
+    public const int ShieldCharge = 17;
+
+    /// <summary>`TF_COND_ENERGY_BUFF` (`tf_shareddefs.h:709`) — Crit-a-Cola.</summary>
+    public const int EnergyBuff = 19;
+
+    /// <summary>`TF_COND_CRITBOOSTED_DEMO_CHARGE` (`tf_shareddefs.h:725`) — a demoman's charge crit.</summary>
+    public const int CritBoostedDemoCharge = 35;
+
+    /// <summary>`TF_COND_SODAPOPPER_HYPE` (`tf_shareddefs.h:726`): `CTFPlayerShared::IsHypeBuffed` (`tf_player_shared.h:527`).</summary>
+    public const int SodaPopperHype = 36;
+
+    /// <summary>`TF_COND_CRITBOOSTED_RAGE_BUFF` (`tf_shareddefs.h:734`) — the pyro's rage, crits on a primary weapon only.</summary>
+    public const int CritBoostedRageBuff = 44;
+
+    /// <summary>`TF_COND_SNIPERCHARGE_RAGE_BUFF` (`tf_shareddefs.h:736`).</summary>
+    public const int SniperChargeRageBuff = 46;
+
+    /// <summary>`TF_COND_CRITBOOSTED` (`tf_shareddefs.h:701`) — the Kritzkrieg's and revenge crits, held by the condition list.</summary>
+    public const int CritBoosted = 11;
+
+    /// <summary>`TF_COND_STEALTHED_USER_BUFF` (`tf_shareddefs.h:754`) — any class's cloak.</summary>
+    public const int StealthedUserBuff = 64;
+
+    /// <summary>`IsCritBoosted`'s all-weapon conditions on the client, `tf_player_shared.cpp:8058-8069`.</summary>
+    private static readonly int[] AllWeaponCrits = [CritBoosted, 33, 34, 35, 37, 38, 39, 40, 56, 105];
+
+    /// <summary>`IsCritBoosted`'s all-weapon conditions, as a list for a reader that must name each (B903).</summary>
+    public static IReadOnlyList<int> AllWeaponCritConditions => AllWeaponCrits;
+
+    /// <summary>`CTFPlayerShared::IsCritBoosted`'s all-weapon conditions on the client (`tf_player_shared.cpp:8058-8069`).</summary>
+    /// <remarks>
+    /// The weapon branches at :8075-8091 need the active weapon and are `CritBoostEffects.IsCritBoosted`'s.
+    /// </remarks>
+    public bool AllWeaponCritBoosted
+    {
+        get
+        {
+            foreach (int condition in AllWeaponCrits)
+            {
+                if (Has(condition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>How many conditions one variable carries.</summary>
     private const int PerVariable = 32;

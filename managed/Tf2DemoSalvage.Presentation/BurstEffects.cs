@@ -30,6 +30,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Scripts">The soundscripts the game loaded, or null.</param>
 /// <param name="Silent">Whether this pass is a seek's replay, which nobody hears.</param>
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision, a transport jump (`FrameSkip`) — what rebuilds a burst (D221).</param>
+/// <param name="Reloads">The sound side's reload count (`SoundPresenter.Reloads`), which the CritPower loops read (B903).</param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -46,7 +47,8 @@ public readonly record struct BurstFrame(
     bool HealTargetMarker,
     SoundScriptCatalog? Scripts,
     bool Silent,
-    bool Seeked = false);
+    bool Seeked = false,
+    int Reloads = 0);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -153,6 +155,9 @@ public sealed class BurstEffects
     /// <summary>Overhead icon keys sit above the decapitations': start, icon and player (B765).</summary>
     private const long OverheadKeys = 11L << 32;
 
+    /// <summary>Crit-boost glow keys sit above the overhead icons': start and player (B903).</summary>
+    private const long CritBoostKeys = 12L << 32;
+
     /// <summary>
     /// An econ item's attached effects sit above every other burst's, in a space wide enough for start, entry and entity
     /// whole (<see cref="EconKey"/>; B69 g, review F).
@@ -214,11 +219,29 @@ public sealed class BurstEffects
     /// <summary>Where each tracer was drawn from and to, by its index in the map's list, fixed at first sight.</summary>
     private readonly Dictionary<int, ((float X, float Y, float Z) From, (float X, float Y, float Z) To)> _tracerStarts = [];
 
-    /// <summary>`g_BulletWhiz.m_nextWhizTime`, in demo seconds.</summary>
-    private double _nextWhizSeconds;
+    /// <summary>
+    /// The whiz decision a played frame asks (B876 fix 11): the sound presenter's own (`SoundPresenter.Whizzes`, wired by
+    /// `FramePresenter`), which a seek's landing hands its pre-roll's wait to; one of its own otherwise.
+    /// </summary>
+    internal TracerWhizGate Whizzes { get; set; } = new();
 
-    /// <summary>The demo time a whiz was last asked about, so a seek back can reset the wait.</summary>
-    private double _lastWhizAsked;
+    /// <summary>
+    /// Forgets every tracer's fixed path (B876 fix 11): a seek's pre-roll meets the tracers of its ticks again, each on its own
+    /// tick as the playthrough did, and decides their whizzes; a path fixed by playing elsewhere would keep a tracer from it.
+    /// </summary>
+    /// <param name="from">
+    /// The pre-roll's first tick. **A tracer fired before it whizzes no more** (B876 review 10, Grok): the playthrough met it on
+    /// its own tick, before the restored state, and decided its whiz there — with that tick's ears and path, which the restored
+    /// wait carries; met again a tick later it would be judged from the next tick's camera, and could whiz where playing did not.
+    /// </param>
+    public void ForgetTracers(int from)
+    {
+        _tracerStarts.Clear();
+        _tracersHeardFrom = from;
+    }
+
+    /// <summary>The first tick whose tracers may still whiz when met (<see cref="ForgetTracers"/>); none before a seek.</summary>
+    private int _tracersHeardFrom = int.MinValue;
 
     /// <summary>The whizzes this frame's tracers made, handed back by <see cref="Step"/>; reused.</summary>
     private readonly List<SceneSound> _whizzes = [];
@@ -258,6 +281,15 @@ public sealed class BurstEffects
 
     /// <summary>Which players show overheal pluses, and since when.</summary>
     private readonly OverhealEffects _overheals = new();
+
+    /// <summary>Which weapons glow crit-boosted (B903).</summary>
+    private readonly CritBoostEffects _critBoosts = new();
+
+    /// <summary>The schema the crit glow's attribute hooks were made over.</summary>
+    private ItemSchema? _critHooksOf;
+
+    /// <summary>The crit glows already logged, by burst key.</summary>
+    private readonly HashSet<long> _loggedCritBoosts = [];
 
     /// <summary>Every weapon flash in the window this tick, reused.</summary>
     private readonly List<(int Index, SceneMuzzleFlash Flash)> _weaponFlashesNow = [];
@@ -402,6 +434,7 @@ public sealed class BurstEffects
     {
         // Indexed by the map's own tracer list, which goes with it.
         _tracerStarts.Clear();
+        _tracersHeardFrom = int.MinValue;
         _bloodBursts.Clear();
         _particleDispatchPoints.Clear();
         _healBeamFrom.Clear();
@@ -427,27 +460,36 @@ public sealed class BurstEffects
     /// </remarks>
     public IReadOnlyList<SceneSound> Step(in BurstFrame frame)
     {
-        // The game's reader as one delegate, made when the game changes and not every frame.
-        if (!ReferenceEquals(frame.Game, _readOf))
+        ReadFrom(frame.Game);
+
+        return StepOver(frame, WorldOf(frame));
+    }
+
+    /// <summary>The game's reader as one delegate, made when the game changes and not every frame.</summary>
+    private void ReadFrom(GameContent? game)
+    {
+        if (!ReferenceEquals(game, _readOf))
         {
-            _readOf = frame.Game;
-            _read = frame.Game is { } content ? content.Archives.Read : null;
+            _readOf = game;
+            _read = game is { } content ? content.Archives.Read : null;
 
             // The game's own, its scripts read before play by `LevelSystems.OpenGame` (B595 part 6).
-            _weaponMuzzles = frame.Game?.MuzzleFlashes;
+            _weaponMuzzles = game?.MuzzleFlashes;
         }
-
-        return StepOver(
-            frame,
-            new BurstWorld(
-                frame.Loaded?.Assets?.ParticleSystemsByName,
-                frame.Loaded?.Tracers,
-                frame.Loaded?.Impacts,
-                frame.Loaded?.Level,
-                _read,
-                frame.Game?.Weapons.Items,
-                frame.Scripts?.Entries));
     }
+
+    /// <summary>What a test gives in place of a map and a game (tracers without a map, as `DecalEffects.Given`); null reads the frame's.</summary>
+    internal BurstWorld? Given { get; set; }
+
+    /// <summary>What a frame's map and game hold, as data.</summary>
+    private BurstWorld WorldOf(in BurstFrame frame) => Given ?? new BurstWorld(
+            frame.Loaded?.Assets?.ParticleSystemsByName,
+            frame.Loaded?.Tracers,
+            frame.Loaded?.Impacts,
+            frame.Loaded?.Level,
+            _read,
+            frame.Game?.Weapons.Items,
+            frame.Scripts?.Entries);
 
     /// <summary>The rate line's parts under `--measure`, else null.</summary>
     internal FrameParts? Parts { get; set; }
@@ -478,6 +520,7 @@ public sealed class BurstEffects
         _frame = frame;
         _world = world;
         _whizzes.Clear();
+        CritPowerSounds = [];
 
         DemoTimeline? timeline = frame.Timeline;
         Func<string, byte[]?>? read = world.Read;
@@ -485,6 +528,8 @@ public sealed class BurstEffects
 
         if (timeline is null || read is null || systems is null || systems.Count <= 0)
         {
+            PassCritPower(frame.Tick, frame.Silent, frame.Seeked, frame.Reloads);
+
             return _whizzes;
         }
 
@@ -535,6 +580,10 @@ public sealed class BurstEffects
         _played = !frame.Seeked && tick >= _offeredTick;
         _offeredTick = tick;
 
+        // The frame's clock, a seek's own after one (B876 session 5m): the moment source's, else the timeline's — set before
+        // any offerer runs, so the heal beams' fade reads it too.
+        _particles.Clock = frame.Source?.Clock ?? timeline.Clock;
+
         if (!ReferenceEquals(timeline, _lastOffersOf))
         {
             _lastOffersOf = timeline;
@@ -564,6 +613,8 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/beams", partAt);
         AddOverheals(timeline, tick, systems);
         partAt = Part("camera particles/bursts/overheals", partAt);
+        AddCritBoosts(timeline, tick, systems);
+        partAt = Part("camera particles/bursts/crits", partAt);
         AddOverheadIcons(timeline, tick, systems);
         partAt = Part("camera particles/bursts/overhead", partAt);
         // Decided at the start of the frame's pose (`DecideEconParticles`, B69 g); offered here, placed by that pose.
@@ -580,7 +631,8 @@ public sealed class BurstEffects
             systems,
             tick,
             frame.ShownTick,
-            frame.Seeked);
+            frame.Seeked,
+            frame.Playing);
 
         long steppedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         BurstTicks += steppedAt - steppingAt;
@@ -641,29 +693,59 @@ public sealed class BurstEffects
             return;
         }
 
-        double now = tick * (_frame.Timeline?.IntervalPerTick ?? (1f / 66f));
-
-        if (now < _lastWhizAsked)
-        {
-            // A seek back: the timer belongs to a future this playback has not reached.
-            _nextWhizSeconds = 0d;
-        }
-
-        _lastWhizAsked = now;
-
-        Vector3 start = new(from.X, from.Y, from.Z);
-
-        if (now < _nextWhizSeconds || !TracerWhiz.Hears(start, new Vector3(to.X, to.Y, to.Z), eye))
-        {
-            return;
-        }
-
-        if (TracerWhiz.SoundAt(tick, from, scripts, order) is { } whiz)
+        if (Whizzes.Ask(_frame.Timeline, tick, from, to, eye, scripts, order) is { } whiz)
         {
             _whizzes.Add(whiz);
         }
+    }
 
-        _nextWhizSeconds = now + TracerWhiz.CooldownSeconds;
+    /// <summary>
+    /// **The whizzes the tracers of a tick nobody draws make** (B876 fix 11, D270): a seek's pre-roll tick or the checkpoint
+    /// pass's, posed as the played frame at the tick would be, its tracers met and their paths fixed by the played frame's own
+    /// walk (<see cref="AddTracers"/>) and their whizzes decided through <paramref name="gate"/>, from <paramref name="frame"/>'s
+    /// camera — starting no effect.
+    /// </summary>
+    /// <param name="frame">The tick, posed; <see cref="BurstFrame.Viewing"/> is the ears.</param>
+    /// <param name="gate">The deck's whiz decision.</param>
+    /// <returns>The whizzes, valid until the next call.</returns>
+    public IReadOnlyList<SceneSound> WhizzesAt(in BurstFrame frame, TracerWhizGate gate)
+    {
+        ReadFrom(frame.Game);
+
+        return WhizzesOver(frame, WorldOf(frame), gate);
+    }
+
+    /// <summary>The same, over what the frame's map and game hold as data, which a test can supply (D214).</summary>
+    /// <param name="frame">The tick.</param>
+    /// <param name="world">What its map and game hold.</param>
+    /// <param name="gate">The deck's whiz decision.</param>
+    /// <returns>The whizzes.</returns>
+    internal IReadOnlyList<SceneSound> WhizzesOver(in BurstFrame frame, in BurstWorld world, TracerWhizGate gate)
+    {
+        _frame = frame;
+        _world = world;
+        _whizzes.Clear();
+
+        // The played frame's own guards (`StepOver`): no whiz where it would offer no tracer.
+        if (frame.Timeline is null || world.Read is null || world.Systems is not { Count: > 0 } systems)
+        {
+            return _whizzes;
+        }
+
+        TracerWhizGate played = Whizzes;
+
+        Whizzes = gate;
+
+        try
+        {
+            AddTracers(frame.Tick, systems, new Vector3(frame.Viewing.Origin.X, frame.Viewing.Origin.Y, frame.Viewing.Origin.Z), offer: false);
+        }
+        finally
+        {
+            Whizzes = played;
+        }
+
+        return _whizzes;
     }
 
     /// <summary>Adds a burst for every tracer in the window — `ParticleTracerCallback` (B415).</summary>
@@ -678,7 +760,12 @@ public sealed class BurstEffects
     /// offered, as the engine reads it once when the shot arrives: re-read every frame, a tracer would follow the gun.
     /// A seek that lands mid-flight reads the gun where it is then, which is the nearest pose there is.
     /// </remarks>
-    private void AddTracers(int tick, IReadOnlyDictionary<string, ParticleSystem> systems, Vector3 eye)
+    /// <param name="tick">The tick.</param>
+    /// <param name="systems">The map's particle systems.</param>
+    /// <param name="eye">The ears, for the whiz.</param>
+    /// <param name="offer">False for a tick nobody draws (<see cref="WhizzesOver"/>): the paths are fixed and the whizzes
+    /// decided as a played frame's, and no burst is offered.</param>
+    private void AddTracers(int tick, IReadOnlyDictionary<string, ParticleSystem> systems, Vector3 eye, bool offer = true)
     {
         IReadOnlyList<ShotTracer>? tracers = _world.Tracers;
 
@@ -723,7 +810,7 @@ public sealed class BurstEffects
 
                     // `ParticleTracerCallback` → `FX_TracerSound`, once, as the tracer is made; a tracer met by a seek
                     // was made in a stretch nobody heard.
-                    if (tick - tracer.Tick <= 1)
+                    if (tick - tracer.Tick <= 1 && tracer.Tick >= _tracersHeardFrom)
                     {
                         Whiz(tracer.Tick, path.From, path.To, eye, BulletStrikes.ShotOrder(_frame.Timeline, tracer.Shot, tracer.Bullet));
                     }
@@ -746,6 +833,11 @@ public sealed class BurstEffects
                             $"{(_models.IsPosed(tracer.Weapon) ? string.Empty : "; weapon not posed yet")}; " +
                             $"ends {shortened:0.0} units short of the world"));
                 }
+            }
+
+            if (!offer)
+            {
+                continue;
             }
 
             (float X, float Y, float Z) from = path.From;
@@ -967,7 +1059,8 @@ public sealed class BurstEffects
             beam => beam.Owner is { } owner &&
                     timeline.ViewmodelAt(tick, owner) is { } held &&
                     string.Equals(held.WeaponClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal) &&
-                    held.WeaponItem == beam.Item);
+                    held.WeaponItem == beam.Item,
+            _particles.Clock);
     }
 
     /// <summary>The same over the demo's beams as data, which a test can supply (D214).</summary>
@@ -981,6 +1074,10 @@ public sealed class BurstEffects
     /// <param name="systems">The loaded particle systems by name.</param>
     /// <param name="inEyesOf">The player whose eyes the view is in, or null for any other camera.</param>
     /// <param name="handsHold">Whether the beam's medic holds THIS medigun in his hands; null for never.</param>
+    /// <param name="clock">
+    /// The client's clock the fade window is counted on (B880 review 14, item 1): a stopped beam's particles live out their
+    /// lives on `gpGlobals->frametime`, which a server pause holds; null for one that never pauses.
+    /// </param>
     internal void AddHealBeams(
         IReadOnlyList<SceneHealBeam> beams,
         int? recorder,
@@ -991,8 +1088,12 @@ public sealed class BurstEffects
         int tick,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         int? inEyesOf = null,
-        Func<SceneHealBeam, bool>? handsHold = null)
+        Func<SceneHealBeam, bool>? handsHold = null,
+        ClientClock? clock = null)
     {
+        clock ??= ClientClock.None;
+        double now = clock.ClientTickAt(tick);
+
         if (tick < _healBeamTick)
         {
             _healBeamFrom.Clear();
@@ -1009,7 +1110,7 @@ public sealed class BurstEffects
         {
             SceneHealBeam beam = beams[index];
 
-            if (beam.Start > tick || (beam.End is { } end && tick >= end + HealBeamFadeTicks))
+            if (beam.Start > tick || (beam.End is { } end && now >= clock.ClientTickAt(end) + HealBeamFadeTicks))
             {
                 continue;
             }
@@ -1036,7 +1137,7 @@ public sealed class BurstEffects
 
             if (!_healBeamFrom.TryGetValue(index, out int from))
             {
-                from = Math.Max(beam.Start, tick - HealBeamFadeTicks);
+                from = Math.Max(beam.Start, (int)clock.DemoTickAt(now - HealBeamFadeTicks));
                 _healBeamFrom[index] = from;
             }
 
@@ -1227,6 +1328,535 @@ public sealed class BurstEffects
                 });
         }
     }
+
+    /// <summary>Draws the glow on every crit-boosted player's weapon — `CTFPlayerShared::UpdateCritBoostEffect` (B903).</summary>
+    /// <remarks>
+    /// `critgun_weaponmodel_red` or `_blu` on the weapon the run began with (`PATTACH_ABSORIGIN_FOLLOW`: a bone-merged
+    /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes, a holstered one's included, which the
+    /// moment poses in its hidden pass (`MomentScene.NoDrawWeapons`, `Holstered`, `UndrawnHeldWeapons`). Offered undrawn while the weapon is not posed.
+    /// </remarks>
+    private void AddCritBoosts(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        if (!ReferenceEquals(_readOf?.Weapons.Items, _critHooksOf) || !ReferenceEquals(_readOf?.Weapons, _critWeaponsOf))
+        {
+            _critHooksOf = _readOf?.Weapons.Items;
+            _critWeaponsOf = _readOf?.Weapons;
+            AttributeHooks? hooks = _critHooksOf is { } schema ? new AttributeHooks(schema) : null;
+            _weaponCrits = _critWeaponsOf is { } weapons ? CritBoostEffects.WeaponCrits(weapons, hooks) : null;
+            _critCanBeBoosted = player => CritBoostEffects.CanBeCritBoosted(hooks, player);
+        }
+
+        if (!ReferenceEquals(timeline, _critTimelineOf) || _critPlayersAt is null || _critPlayedAt is null)
+        {
+            _critTimelineOf = timeline;
+            _critPlayersAt = timeline.PlayersAt;
+            _critPacketAt = timeline.PacketTickAt;
+            _critDormantAt = timeline.Dormancy.IsDormant;
+            _critCurtimeAt = then => timeline.ServerTimeAt(then);
+            _critDeletedAfter = timeline.Dormancy.DeletedAfter;
+            _critPlayedAt = then => PlayedAt(timeline, then);
+            _critPower.Forget();
+
+            // A new recording's glows are logged again, even one with the same start and player (B903 merge review).
+            _loggedCritBoosts.Clear();
+        }
+
+        AddCritBoosts(
+            _critPlayersAt,
+            timeline.RecorderEntityIndex,
+            _critPlayedAt,
+            !_frame.Playing,
+            _critCanBeBoosted ?? (static player => CritBoostEffects.CanBeCritBoosted(null, player)),
+            tick,
+            systems,
+            _weaponCrits,
+            timeline.FirstTick,
+            _critCurtimeAt,
+            _critDeletedAfter,
+            _critPacketAt,
+            _critDormantAt,
+            timeline.DormantPlayersAt);
+
+        StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked, _frame.Reloads);
+    }
+
+    /// <summary>
+    /// The players' `Weapon_General.CritPower` loops started and stopped this frame, after the demo charges' crit sounds it
+    /// reached (<see cref="CritPowerSounds"/>, B906).
+    /// </summary>
+    internal IReadOnlyList<SceneSound> CritPowerSounds { get; private set; } = [];
+
+    /// <summary>The CritPower loops playing.</summary>
+    private readonly CritPowerSounds _critPower = new();
+
+    /// <summary>
+    /// The loops alive at the tick the glows were just replayed to, from where each player is drawn — the loop plays from
+    /// his entity (`entindex()`).
+    /// </summary>
+    /// <param name="tick">The tick <see cref="AddCritBoosts(DemoTimeline, int, IReadOnlyDictionary{string, ParticleSystem})"/> replayed to.</param>
+    /// <param name="scripts">The sound scripts, or null without an install, which starts nothing.</param>
+    /// <param name="silent">Whether the frame is a seek's replay.</param>
+    /// <param name="seeked">Whether the frame landed by a seek.</param>
+    /// <param name="reloads">The sound side's reload count (<see cref="SoundPresenter.Reloads"/>).</param>
+    /// <remarks>
+    /// Stepped without scripts too, against none, so a landing held there is heard and never left for a later recording's
+    /// first frame (B903 review 16, Sonnet); none starts nothing.
+    /// </remarks>
+    internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked, int reloads = 0) =>
+        CritPowerSounds = _critPower.Step(
+            tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked, reloads, _critBoosts.ChargeCrits);
+
+    /// <summary>The scripts of no install.</summary>
+    private static readonly Dictionary<string, SoundScriptEntry> NoScripts = [];
+
+    /// <summary>A rebuild lands on the next frame: the loops hold their changes until the frame after (<see cref="CritPowerSounds.Land"/>).</summary>
+    internal void LandCritPower() => _critPower.Land();
+
+    /// <inheritdoc cref="CritPowerSounds.Landing"/>
+    internal bool CritPowerLanding => _critPower.Landing;
+
+    /// <inheritdoc cref="CritPowerSounds.ReloadsHeard"/>
+    internal int CritPowerReloadsHeard => _critPower.ReloadsHeard;
+
+    /// <summary>
+    /// A frame whose effects do not run — no demo, no game, no particle systems or no trail definition — and so steps no
+    /// loop: a landing held or a seek is still taken there, reading no loops, so none stops and none is left for a later
+    /// recording's first frame (B903 reviews 16, 17, 20). Nothing else changes: a missing effect never destroys the loop,
+    /// which only the display ending or a refresh does (`tf_player_shared.cpp:7541-7547`).
+    /// </summary>
+    /// <param name="tick">The frame's tick.</param>
+    /// <param name="silent">Whether the frame is a seek's replay.</param>
+    /// <param name="seeked">Whether the frame landed by a seek.</param>
+    /// <param name="reloads">The sound side's reload count (<see cref="SoundPresenter.Reloads"/>).</param>
+    internal void PassCritPower(int tick, bool silent, bool seeked, int reloads)
+    {
+        if (_critPower.Landing || seeked)
+        {
+            CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, silent, seeked, reloads);
+        }
+        else
+        {
+            _critPower.PassCharges(tick, silent);
+        }
+    }
+
+    /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>
+    private Func<int, (float X, float Y, float Z)>? _critPowerAt;
+
+    /// <summary>
+    /// Where the frame drew a player, else where the recording has him: the loop names his entity
+    /// (`tf_player_shared.cpp:7608`), and a dormant entity keeps its last origin. *Interpolated:* one in neither plays from
+    /// the world's origin.
+    /// </summary>
+    private (float X, float Y, float Z) CritPowerAt(int entity)
+    {
+        if (_playersNow.TryGetValue(entity, out Vector3 drawn))
+        {
+            return (drawn.X, drawn.Y, drawn.Z);
+        }
+
+        // By index: a list's enumerator through the interface is an allocation per frame.
+        IReadOnlyList<ScenePlayer> recorded = _critRecorded ?? [];
+
+        for (int index = 0; index < recorded.Count; index++)
+        {
+            if (recorded[index].EntityIndex == entity)
+            {
+                return (recorded[index].X, recorded[index].Y, recorded[index].Z);
+            }
+        }
+
+        IReadOnlyList<SceneDormantPlayer> dormant = _critDormantPlayers ?? [];
+
+        for (int index = 0; index < dormant.Count; index++)
+        {
+            if (dormant[index].EntityIndex == entity)
+            {
+                return (dormant[index].X, dormant[index].Y, dormant[index].Z);
+            }
+        }
+
+        return default;
+    }
+
+    /// <summary>The dormant players on the tick the crit glows last showed, with the origin last received.</summary>
+    private IReadOnlyList<SceneDormantPlayer>? _critDormantPlayers;
+
+    /// <summary>
+    /// A recorded player's eye height, ducked (`FL_DUCKING`) or standing (`g_TFClassViewVectors`). *Interpolated:* one not
+    /// recorded on the tick takes `TF_CLASS_UNDEFINED`'s standing height, never his feet.
+    /// </summary>
+    private float EyeHeight(int entity)
+    {
+        IReadOnlyList<ScenePlayer> recorded = _critRecorded ?? [];
+
+        for (int index = 0; index < recorded.Count; index++)
+        {
+            ScenePlayer player = recorded[index];
+
+            if (player.EntityIndex == entity)
+            {
+                int playerClass = player.PlayerClass ?? 0;
+
+                return player.IsCrouched ? PlayerEye.Ducking(playerClass) : PlayerEye.Standing(playerClass);
+            }
+        }
+
+        return PlayerEye.Standing(0);
+    }
+
+    /// <summary>The recorded players on the tick the crit glows last showed.</summary>
+    private IReadOnlyList<ScenePlayer>? _critRecorded;
+
+    /// <summary>The timeline's dormancy of an entity at a tick, made once per timeline rather than each frame.</summary>
+    private Func<int, int, bool>? _critDormantAt;
+
+    /// <summary>The timeline's recorded players and their packet's tick, made once per timeline rather than each frame.</summary>
+    private Func<int, IReadOnlyList<ScenePlayer>>? _critPlayersAt;
+
+    /// <inheritdoc cref="_critPlayersAt"/>
+    private Func<int, int?>? _critPacketAt;
+
+    /// <summary>The timeline <see cref="_critCurtimeAt"/> and <see cref="_critDeletedAfter"/> were made over.</summary>
+    private DemoTimeline? _critTimelineOf;
+
+    /// <summary>The timeline's curtime at a tick, made once rather than each frame.</summary>
+    private Func<int, float>? _critCurtimeAt;
+
+    /// <summary>The timeline's next deletion of an entity index after a tick, made once rather than each frame.</summary>
+    private Func<int, int, int?>? _critDeletedAfter;
+
+    /// <summary>Every player as a playing frame at a tick draws him, made once per timeline rather than each frame.</summary>
+    private Func<int, Dictionary<int, ScenePlayer>>? _critPlayedAt;
+
+    /// <summary>`CanBeCritBoosted` over the schema's hooks, made once per schema rather than each frame.</summary>
+    private Func<ScenePlayer, bool>? _critCanBeBoosted;
+
+    /// <summary>The weapon scripts <see cref="_weaponCrits"/> was made over.</summary>
+    private WeaponModels? _critWeaponsOf;
+
+    /// <summary>`IsCritBoosted`'s active-weapon branches (B903), or null before the install is read.</summary>
+    private Func<ScenePlayer, bool>? _weaponCrits;
+
+    /// <summary>The ticks <see cref="WarmUpCritBoosts"/> runs the crit path for, from the boost's first.</summary>
+    private const int CritWarmUpTicks = 3;
+
+    /// <summary>
+    /// Runs the crit glow's own path once at level load on scratch state, so the first crit-boosted frame compiles none of
+    /// it (B909): its glow offer, its `Weapon_General.CritPower` loop and that loop's deal.
+    /// </summary>
+    /// <param name="systems">The loaded particle systems by name.</param>
+    /// <param name="scripts">The level's sound scripts, or null without an install, which deals nothing.</param>
+    /// <param name="log">Where a throw is named.</param>
+    /// <returns>
+    /// How many glows were offered, how many effects the scratch scene built for them and how many sounds the scratch deck
+    /// dealt; null when it threw.
+    /// </returns>
+    /// <remarks>
+    /// **Parity of readiness, as <see cref="ParticleEffects.WarmUp"/>.** After that warm-up the glow's first frame on
+    /// `b903_local.dem` still held 229 methods and 17.0 ms of main-thread tier-0 JIT, all crit-only, and it put the first
+    /// `crit_power` start at tick 178 for 177. TF2 has nothing to compile.
+    ///
+    /// **The glow is offered drawn, as playback's first is**: the weapon is posed with one box (<see cref="OneWeaponPosed"/>),
+    /// so the offer takes its model and history, and the scratch scene builds and steps the effect. The loop's start runs
+    /// `EntitySounds.Emit` inside <see cref="StepCritPower"/>, and its deal here is <see cref="ScriptWaveDeck.Deal"/>.
+    ///
+    /// **Nothing shared with playback is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
+    /// and a posed set of its own, a new <see cref="ScriptWaveDeck"/>, a null log, and the particle births left out of the
+    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). The sounds are made and dealt, not played. A throw is
+    /// logged and passed over, since this runs inside the map load.
+    /// </remarks>
+#pragma warning disable CA1031 // The warm-up is not needed for playback; any failure in it must not fail the map load (above).
+    internal static (int Glows, int Built, int Sounds)? WarmUpCritBoosts(
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
+        ILogger log)
+    {
+        ArgumentNullException.ThrowIfNull(systems);
+        ArgumentNullException.ThrowIfNull(log);
+
+        try
+        {
+            using IDisposable uncounted = ParticleEffect.Uncounted();
+
+            const int Entity = 1;
+            const int Weapon = 2;
+            const int From = 1;
+
+            EntityModelSet models = new();
+            ParticleEffects particles = new();
+            ILogger nowhere = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+            BurstEffects bursts = new(particles, new OneWeaponPosed(Weapon), new BulletStrikes(models, nowhere), nowhere);
+            ScriptWaveDeck deck = new();
+            ScenePlayer boosted = new(Entity, 0f, 0f, 0f, 2, 150, 1)
+            {
+                // `TF_COND_CRITBOOSTED` is in the first word, which carries the condition list's bits (B902).
+                Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0),
+                ActiveWeapon = Weapon,
+            };
+            IReadOnlyList<ScenePlayer> recorded = [boosted];
+            int glows = 0;
+            int sounds = 0;
+
+            for (int tick = From; tick < From + CritWarmUpTicks; tick++)
+            {
+                // Each tick's offer alone, as `StepOver` clears it.
+                bursts._burstsNow.Clear();
+                bursts.DrawnPlayers(recorded, tick);
+                bursts.AddCritBoosts(_ => recorded, null, static _ => [], paused: false, static _ => true, tick, systems);
+                glows = Math.Max(glows, bursts.Bursts.Count);
+                bursts.StepCritPower(tick, scripts, silent: false, seeked: false);
+                particles.Bursts(bursts.Bursts, PlaybackClock.DefaultIntervalPerTick, systems, tick);
+
+                foreach (SceneSound sound in bursts.CritPowerSounds)
+                {
+                    sounds += scripts is not null && deck.Deal(sound, scripts) is not null ? 1 : 0;
+                }
+            }
+
+            // Playback asks the model set itself, which the stand-in above is not: its weapon boxes, and the view model's glow
+            // its origin (`PATTACH_ABSORIGIN_FOLLOW`), asked only once it is posed. Empty here, each compiles and answers null.
+            _ = models.PosedHitboxes(Weapon);
+            _ = models.AbsOrigin(Weapon);
+
+            return (glows, particles.BurstBuilds, sounds);
+        }
+        catch (Exception failure)
+        {
+            log.LogWarning(failure, "{Message}", "warming the crit glow's path failed; its first frame compiles it");
+
+            return null;
+        }
+    }
+#pragma warning restore CA1031
+
+    /// <summary>
+    /// <see cref="WarmUpCritBoosts"/>'s posed entities: one weapon posed with one box at the world's origin, and nothing else
+    /// posed — so the glow takes the drawn branch with no model loaded.
+    /// </summary>
+    private sealed class OneWeaponPosed(int weapon) : IPosedEntities
+    {
+        private readonly (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt) _posed =
+            ([ModelHitbox.At(-Vector3.One, Vector3.One, Vector3.Zero)], Vector3.Zero);
+
+        public CollationView? WorldView => null;
+
+        public (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? PosedHitboxes(int entity) => entity == weapon ? _posed : null;
+
+        public bool IsPosed(int entity) => entity == weapon;
+
+        public (float X, float Y, float Z)? AttachmentPosition(int entity, string name) => null;
+
+        public (float X, float Y, float Z)? AttachmentPosition(int entity, int number) => null;
+
+        public ParticleControlPoint? AttachmentPoint(int entity, int number) => null;
+
+        public ParticleControlPoint? AttachmentPoint(int entity, string name) => null;
+
+        public int AttachmentIndex(int entity, string name) => 0;
+
+        public int ModelAttachmentIndex(string model, string name) => 0;
+
+        public ParticleControlPoint? AbsOrigin(int entity) => null;
+
+        public ParticleControlPoint? HeadBone(int entity) => null;
+
+        public ParticleControlPoint? RootBone(int entity) => null;
+
+        public ParticleControlPoint ViewModelEffectPoint(ParticleControlPoint point) => point;
+
+        public float? TraceHitboxes(int entity, Vector3 start, Vector3 delta, int mask) => null;
+
+        public (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)? SkinningOf(int entity) => null;
+
+        public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath) => null;
+
+        public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point) => null;
+
+        public (int Sequence, float Cycle)? CycleOf(int entityIndex) => null;
+
+        public float? DuckJumpOffsetOf(int entityIndex) => null;
+
+        public Vector3? HitboxPointNearest(int entity, int number, Vector3 viewer) => null;
+
+        public (Vector3 Min, Vector3 Max) RenderBoundsWorldspace(SceneProp prop) => default;
+
+        public void TakeFiredEvents(ICollection<FiredAnimationEvent> into)
+        {
+            // Nothing is animated here, so no event fires.
+        }
+    }
+
+    /// <summary>The same over the demo's players as data, which a test can supply (D214).</summary>
+    /// <param name="recordedAt">The recorded players on a tick.</param>
+    /// <param name="recorder">The recording player's entity, or null.</param>
+    /// <param name="playedAt">Every player as a playing frame at a tick draws him, by entity.</param>
+    /// <param name="paused">Whether playback is paused.</param>
+    /// <param name="canBeCritBoosted">`CanBeCritBoosted` of a player's active weapon.</param>
+    /// <param name="tick">The tick being shown.</param>
+    /// <param name="systems">The loaded particle systems by name.</param>
+    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
+    /// <param name="firstTick">The recording's first tick.</param>
+    /// <param name="curtimeAt">The server's curtime at a tick, or null.</param>
+    /// <param name="deletedAfter">An entity index's next deletion after a tick, or null.</param>
+    /// <param name="packetAt">The tick of the packet <paramref name="recordedAt"/> answers from, or null for every tick.</param>
+    /// <param name="dormantAt">Whether an entity was dormant at a tick, or null for never.</param>
+    /// <param name="dormantPlayersAt">The players out of the PVS on a tick, as the client holds them, or null for none.</param>
+    /// <remarks>
+    /// Every run is offered, undrawn when its player or weapon is not posed this frame, since one unoffered is removed: the
+    /// engine's every end of the glow is `StopEmissionAndDestroyImmediately` (`tf_player_shared.cpp:7530`). The exception is
+    /// a weapon deleted under it, whose property releases it (`particle_property.cpp:69-74`, :259-279): drawn on the weapon's
+    /// last points, stopped and released, it goes at once when asleep; restarted, it emits there again; stopped by a refresh
+    /// or the display ending, it fades.
+    /// </remarks>
+    internal void AddCritBoosts(
+        Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
+        int? recorder,
+        Func<int, Dictionary<int, ScenePlayer>> playedAt,
+        bool paused,
+        Func<ScenePlayer, bool> canBeCritBoosted,
+        int tick,
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        Func<ScenePlayer, bool>? weaponCrits = null,
+        int firstTick = 0,
+        Func<int, float>? curtimeAt = null,
+        Func<int, int, int?>? deletedAfter = null,
+        Func<int, int?>? packetAt = null,
+        Func<int, int, bool>? dormantAt = null,
+        Func<int, IReadOnlyList<SceneDormantPlayer>>? dormantPlayersAt = null)
+    {
+        _critRecorded = recordedAt(tick);
+        _critDormantPlayers = dormantPlayersAt?.Invoke(tick);
+
+        foreach (CritBoostRun run in _critBoosts.At(
+                     tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter, packetAt))
+        {
+            int entity = run.Entity;
+            long key = CritBoostKeys + ((long)run.From << 7) + entity;
+            bool loaded = systems.TryGetValue(CritBoostEffects.EffectName(run.Team), out ParticleSystem? definition);
+            bool shown = _playersNow.TryGetValue(entity, out Vector3 drawn);
+            (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = _models.PosedHitboxes(run.Weapon);
+
+            // The local player's is on his view model (`tf_player_shared.cpp:7555-7557`), posed only while it is drawn —
+            // first person on him — and he is not: it stands at the view model's origin (`PATTACH_ABSORIGIN_FOLLOW`).
+            ParticleControlPoint? viewModelAt = run.OnViewModel && posed is not null ? _models.AbsOrigin(run.Weapon) : null;
+            shown = run.OnViewModel ? viewModelAt is not null : shown;
+
+            // Once per run, at Information: the viewer logs no Debug, and whether a glow was offered is the first question.
+            if (_renderLog.IsEnabled(LogLevel.Information) && _loggedCritBoosts.Add(key))
+            {
+                // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+                _renderLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"crit glow from tick {run.From} on player {entity}, weapon {run.Weapon}: " +
+                        $"{(loaded ? "loaded" : "NO DEFINITION")}, {(shown ? "player drawn" : "player NOT DRAWN")}, " +
+                        $"{(posed is { Boxes.Count: > 0 } boxes ? $"{boxes.Boxes.Count} boxes posed at {boxes.PosedAt}, first box at {boxes.Boxes[0].Within(new Vector3(0.5f))}" : "weapon NOT POSED")}, " +
+                        $"player at {drawn}"));
+            }
+
+            if (!loaded)
+            {
+                continue;
+            }
+
+            // Unposed, the view model is still where each frame puts it, the view's eye (`CViewRender::SetUpViews`,
+            // view.cpp:690-693, :764-767), which playing his recording is his. *Interpolated:* facing his yaw, not his pitch;
+            // without `CalcViewModelView`'s bob and offset (:767); and no eye height mid-duck, only standing or ducked.
+            ParticleControlPoint now = viewModelAt ?? ParticleControlPoint.Facing(
+                run.OnViewModel ? drawn + new Vector3(0f, 0f, EyeHeight(entity)) : drawn, _yawsNow.GetValueOrDefault(entity));
+
+            // *Interpolated:* the view model keeps no history here, so a replay takes its point as it is now.
+            Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = run.OnViewModel
+                ? _ => (now, null)
+                : then =>
+                    (playedAt(then).TryGetValue(entity, out ScenePlayer was)
+                        ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                        : now,
+                     null);
+
+            // Released, its weapon deleted: its property is gone, so nothing moves its points from the weapon's last tick.
+            // It is drawn all the same — `CNewParticleEffect::DrawModel` asks nothing of an owner (particles_new.cpp:509-601).
+            // *Interpolated:* its control point's entity is taken to read null, giving no boxes (the hitbox initializers
+            // over a deleted entity are not read), and a tick no playing frame drew him takes where he is now.
+            ParticleControlPoint here = now;
+
+            if (run.Released is { } released)
+            {
+                (ParticleControlPoint At, ParticleControlPoint? End) last = history(released - 1);
+                Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> owned = history;
+
+                history = then => then < released ? owned(then) : last;
+                here = last.At;
+                posed = null;
+            }
+
+            // Not posed or the player not drawn: offered undrawn on its last points (ParticleEffects), never left out.
+            bool undrawn = run.Released is null && (!shown || posed is null);
+            Func<int, bool>? weaponDormant = dormantAt is null || run.OnViewModel
+                ? null
+                : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.Made, tick), run.Released);
+
+            _burstsNow.Add(
+                new ParticleBurst(
+                    key,
+                    definition!,
+                    paused ? history(tick).At : here,
+                    run.From,
+                    null,
+
+                    // A released glow stops at the deletion, or, restarted, where a refresh or the display ending stops it.
+                    run.Rearmed is null ? run.Released : run.Stop,
+                    history)
+                {
+                    Model = posed is { } weaponBoxes ? () => weaponBoxes : null,
+                    Undrawn = undrawn,
+
+                    // Every end of an owned glow is `StopEmissionAndDestroyImmediately` (:7530); a released one's only
+                    // stops it (:7533-7536), and it fades.
+                    RemovedWhenUnoffered = run.Released is null,
+
+                    // Its property's release: removed at once if asleep, which only a glow still stopped since can be.
+                    Released = run.Released is not null && run.Rearmed is null,
+
+                    // The local player's: `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (:7587-7593), drawn in the view-model pass.
+                    ViewModel = run.OnViewModel,
+
+                    // The weapon's property holds it, so the weapon's dormancy stops its emission (`OwnerSetDormantTo`,
+                    // particle_property.cpp:465-475), from the weapon's first wake after the make, as for an econ effect —
+                    // the make, not the window a seek steps from (D270). A released glow's property was destroyed with its
+                    // weapon (`~CParticleProperty`, particle_property.cpp:69-74), so a later dormancy of the index never
+                    // reaches it: held as it was. Restarted, it was stopped from the deletion to the restart, which
+                    // `SetDormant` is too (`StopEmission`/`StartEmission`). The view model is the scene's own, never dormant.
+                    DormantAt = run is { Released: { } stop, Rearmed: { } restart }
+                        ? StoppedBetween(weaponDormant, stop, restart, run.From)
+                        : weaponDormant,
+                });
+        }
+    }
+
+    /// <summary>
+    /// A restarted glow's emission: stopped from its release to its restart, and by its weapon's dormancy before.
+    /// </summary>
+    /// <remarks>
+    /// The weapon's dormancy stops nothing from the release on: its property is gone (`~CParticleProperty`,
+    /// particle_property.cpp:69-74), and `StartEmission` (`tf_player_shared.cpp:7595-7598`) re-arms a glow it had stopped.
+    ///
+    /// *Interpolated:* a seek whose window starts inside the stop steps that first tick emitting, since a stopped first
+    /// tick reads as an owner that makes nothing (ParticleEffects): one tick of births, in a replay that is ours (D221).
+    /// </remarks>
+    private static Func<int, bool> StoppedBetween(Func<int, bool>? weaponDormant, int stop, int restart, int from) =>
+        then => then < stop ? weaponDormant?.Invoke(then) ?? false : then > from && then < restart;
+
+    /// <summary>An owner's dormancy from a tick on, awake before it, and held from the tick before a release on.</summary>
+    private static Func<int, bool> DormantFrom(Func<int, int, bool> dormantAt, int owner, int awake, int? released = null) =>
+        then =>
+        {
+            int asked = released is { } stop ? Math.Min(then, stop - 1) : then;
+
+            return asked >= awake && dormantAt(owner, asked);
+        };
 
     /// <summary>
     /// Draws the icons over players' heads — `C_TFPlayer::AddOverheadEffect` and `UpdateOverheadEffects` (B765): each at his

@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Cli.Tests;
 public sealed class CommandLineTests
 {
     [Test]
-    public void DemoPath_IsTheFirstArgument()
+    public void Parse_ADemoAlone_TakesItAsTheDemoPathWithTheDumpFormat()
     {
         CommandLine line = CommandLine.Parse(["a.dem"]);
 
@@ -29,13 +29,13 @@ public sealed class CommandLineTests
     [TestCase("--trace", OutputFormat.Trace)]
     [TestCase("-j", OutputFormat.JsonLines)]
     [TestCase("--jsonl", OutputFormat.JsonLines)]
-    public void FormatFlags_SelectTheirFormat(string flag, OutputFormat expected)
+    public void Parse_AFormatFlag_SelectsItsFormat(string flag, OutputFormat expected)
     {
         CommandLine.Parse(["a.dem", flag]).Format.ShouldBe(expected);
     }
 
     [Test]
-    public void OutputPath_ConsumesTheFollowingArgument()
+    public void Parse_DashOThenAPath_ConsumesTheFollowingArgument()
     {
         // The measurement is the flag *after* the path, not the path itself. An option that
         // failed to consume its value would leave "out.txt" to be read as an option, and the
@@ -48,7 +48,7 @@ public sealed class CommandLineTests
     }
 
     [Test]
-    public void OutputPathThatLooksLikeAFlag_IsStillTakenAsThePath()
+    public void Parse_AnOutputPathThatLooksLikeAFlag_IsStillTakenAsThePath()
     {
         // A value is a value. Treating "-s" here as a format flag would silently write the
         // summary to standard output instead of writing a dump to a file called "-s".
@@ -56,7 +56,7 @@ public sealed class CommandLineTests
     }
 
     [Test]
-    public void EntityLimit_ImpliesEntities()
+    public void Parse_AnEntityLimit_ImpliesEntities()
     {
         // Asking for a limit without asking for entities describes a run that would do nothing
         // with either. Reading it as a request for both is the interpretation that cannot be a
@@ -68,7 +68,7 @@ public sealed class CommandLineTests
     }
 
     [Test]
-    public void Entities_CanBeAskedForWithoutALimit()
+    public void Parse_EntitiesWithoutALimit_IncludesEntitiesWithNoLimit()
     {
         CommandLine line = CommandLine.Parse(["a.dem", "-t", "-e"]);
 
@@ -78,13 +78,13 @@ public sealed class CommandLineTests
     [TestCase(new[] { "a.dem", "-o" }, "-o requires a path")]
     [TestCase(new[] { "a.dem", "--entity-limit" }, "--entity-limit requires a count")]
     [TestCase(new[] { "a.dem", "-x" }, "unrecognised option '-x'")]
-    public void MalformedArguments_AreReportedRatherThanIgnored(string[] args, string expected)
+    public void Parse_MalformedArguments_AreReportedRatherThanIgnored(string[] args, string expected)
     {
         CommandLine.Parse(args).Error.ShouldBe(expected);
     }
     [TestCase("nonsense")]
     [TestCase("-3")]
-    public void EntityLimit_RejectsWhatIsNotACount(string value)
+    public void Parse_AnEntityLimitThatIsNotACount_IsAnError(string value)
     {
         // Negative and non-numeric both, because a limit is used as a comparison bound - a
         // negative one would silently expand nothing while looking like it asked for something.
@@ -99,7 +99,7 @@ public sealed class CommandLineTests
     [TestCase("-h")]
     [TestCase("--help")]
     [TestCase("/?")]
-    public void HelpFlags_AreRecognisedAndAreNotErrors(string flag)
+    public void Parse_AHelpFlag_IsRecognisedAndIsNotAnError(string flag)
     {
         CommandLine line = CommandLine.Parse([flag]);
 
@@ -130,7 +130,7 @@ public sealed class CommandLineTests
     }
 
     [Test]
-    public void EntityLimitOfZero_IsValidAndMeansAll()
+    public void Parse_AnEntityLimitOfZero_IsValidAndMeansAll()
     {
         // Zero is the documented "no limit" value, so rejecting it is a bug rather than
         // strictness. Mutation testing found this too: changing the guard from `limit < 0` to
@@ -143,19 +143,19 @@ public sealed class CommandLineTests
     }
     [TestCase("--output")]
     [TestCase("-o")]
-    public void BothOutputSpellings_Work(string flag)
+    public void Parse_EitherOutputSpelling_TakesThePath(string flag)
     {
         CommandLine.Parse(["a.dem", flag, "out.txt"]).OutputPath.ShouldBe("out.txt");
     }
     [TestCase("--entities")]
     [TestCase("-e")]
-    public void BothEntitySpellings_Work(string flag)
+    public void Parse_EitherEntitySpelling_IncludesEntities(string flag)
     {
         CommandLine.Parse(["a.dem", flag]).IncludeEntities.ShouldBeTrue();
     }
 
     [Test]
-    public void ErrorText_NamesWhatWasWrong()
+    public void Error_NoDemoOrABadLimit_NamesWhatWasWrong()
     {
         // The messages are the only thing a user sees when a command line is rejected, so they
         // are behaviour. Every one of these survived mutation to an empty string.
@@ -165,7 +165,7 @@ public sealed class CommandLineTests
     }
 
     [Test]
-    public void AnInvalidCommandLine_HasNoDemoPathToActOn()
+    public void Parse_AnInvalidCommandLine_HasNoDemoPathToActOn()
     {
         // Error and DemoPath are checked together deliberately: a caller that tested only for
         // a null Error would otherwise be handed a path-shaped value to open.
@@ -182,7 +182,7 @@ public sealed class CommandLineTests
     }
     [TestCase("-a")]
     [TestCase("--asm")]
-    public void AsmFlag_SelectsTheAssemblyFormat(string flag)
+    public void Parse_TheAsmFlag_SelectsTheAssemblyFormat(string flag)
     {
         CommandLine.Parse(["demo.dem", flag]).Format.ShouldBe(OutputFormat.Assembly);
     }

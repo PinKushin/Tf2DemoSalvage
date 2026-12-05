@@ -16,13 +16,13 @@ public sealed class PlayerFlagsTests
     [TestCase(9, 1 << 5, TestName = "Frozen_NinePlayerFlagBits_IsBitFive")]
     [TestCase(11, 1 << 6, TestName = "Frozen_ElevenPlayerFlagBits_IsBitSix")]
     [TestCase(32, 1 << 6, TestName = "Frozen_ThirtyTwoPlayerFlagBits_IsBitSix")]
-    public void Frozen_ByTheDeclaredWidth(int bits, int expected) =>
+    public void Frozen_ByTheDeclaredWidth_IsThatLayoutsBit(int bits, int expected) =>
         PlayerFlags.Frozen(Schema(bits)).ShouldBe(expected);
 
     /// <remarks>Orangebox const.h: WATERJUMP 2, FROZEN 5, ATCONTROLS 6, INWATER 9; with ANIMDUCKING: 3, 6, 7, 10.</remarks>
     [TestCase(9, 1 << 2, 1 << 5, 1 << 6, 1 << 9, TestName = "For_NinePlayerFlagBits_IsTheOrangeBoxList")]
     [TestCase(11, 1 << 3, 1 << 6, 1 << 7, 1 << 10, TestName = "For_ElevenPlayerFlagBits_IsTheListWithAnimDucking")]
-    public void For_ByTheDeclaredWidth(int bits, int waterJump, int frozen, int atControls, int inWater)
+    public void For_ByTheDeclaredWidth_IsThatLayoutsList(int bits, int waterJump, int frozen, int atControls, int inWater)
     {
         PlayerFlagLayout layout = PlayerFlagLayout.For(Schema(bits));
 

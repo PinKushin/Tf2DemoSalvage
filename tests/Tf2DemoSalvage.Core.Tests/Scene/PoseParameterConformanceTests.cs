@@ -220,6 +220,21 @@ public sealed class PoseParameterConformanceTests
         track.At(13d)!.Value.PoseParameters.ShouldBeSameAs(values);
     }
 
+    /// <remarks>
+    /// **The bone controllers follow the same array rule** (`baseanimating.cpp:248`, `SendPropArray3( m_flEncodedController )`):
+    /// each input in its own slot, a gap read as zero, and a key of another array or another kind not read as one.
+    /// </remarks>
+    [Test]
+    public void BoneControllers_WithAGapAndOtherKeys_KeepsEveryInputInItsOwnSlot()
+    {
+        EntityState state = Animating((1, 0.25f));
+        state.Set("DT_BaseAnimating.m_flEncodedController.002", PropertyValue.FromFloat(0.75f));
+        state.Set("DT_BaseAnimating.m_flEncodedController.000", PropertyValue.FromInt(1));
+        state.Set("DT_BaseAnimating.m_nSequence", PropertyValue.FromInt(4));
+
+        state.BoneControllers().ShouldBe([0f, 0f, 0.75f]);
+    }
+
     /// <summary>An animating entity that sent the given elements of the array.</summary>
     private static EntityState Animating(params (int Index, float Value)[] elements)
     {

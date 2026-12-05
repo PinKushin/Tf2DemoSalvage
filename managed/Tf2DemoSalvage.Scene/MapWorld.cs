@@ -19,22 +19,13 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="FaceSpans">
 /// Where each world face's triangles ended up in <see cref="Vertices"/>, in buffer order. This is
 /// what makes per-frame visibility possible: a leaf names faces, and this says which vertices a
-/// face owns. Empty for a build that was not asked to record them.
+/// face owns. Required: the one build always records them, so there is no "not recorded" state to default.
 /// </param>
 public readonly record struct MapWorld(
     IReadOnlyList<WorldVertex> Vertices,
     IReadOnlyList<WorldBatch> Batches,
     IReadOnlyList<OverlayFragment> OverlayFragments,
-    IReadOnlyList<WorldFaceSpan> FaceSpans = null!)
-{
-    /// <summary>Where each world face's triangles are, or an empty list.</summary>
-    /// <remarks>
-    /// **Defaulted to empty rather than left null**, because every consumer would otherwise repeat
-    /// the same null check and one of them would forget. A map built without spans simply cannot be
-    /// culled by leaf, and the caller that wants to say so is the renderer, once.
-    /// </remarks>
-    public IReadOnlyList<WorldFaceSpan> FaceSpans { get; init; } = FaceSpans ?? [];
-}
+    IReadOnlyList<WorldFaceSpan> FaceSpans);
 
 /// <summary>Which vertices one BSP face contributed, and to which batch.</summary>
 /// <param name="Face">The face's index in the FACES lump — what a leaf's face list names.</param>

@@ -28,8 +28,11 @@ public sealed class FrameSequenceTests
 
         FrameSequence.Run(steps);
 
+        // Every stage inside one host frame (B873 review 10, items 1-2): a reprojection in `ProjectWorld` is the frame its
+        // skip landed in.
         steps.Ran.ShouldBe(
         [
+            "HostFrame open",
             "TakeShot",
             "Simulate",
             "PlaceCamera",
@@ -37,6 +40,7 @@ public sealed class FrameSequenceTests
             "ProjectWorld",
             "BuildOverlay",
             "Draw",
+            "HostFrame close",
         ]);
     }
 
@@ -63,6 +67,11 @@ public sealed class FrameSequenceTests
 
         /// <summary>The tick and camera of the pose the draw was handed.</summary>
         public (int Tick, int Camera) Drawn { get; private set; } = (-1, -1);
+
+        public void HostFrame(bool open)
+        {
+            // No moment is shown: no frame identity to keep.
+        }
 
         public void TakeShot() => _state = (soughtTick, soughtCamera);
 
@@ -227,6 +236,11 @@ public sealed class FrameSequenceTests
         /// <summary>The thread the last draw ran on.</summary>
         public int DrewOn { get; private set; } = -1;
 
+        public void HostFrame(bool open)
+        {
+            // No moment is shown: no frame identity to keep.
+        }
+
         public void TakeShot() => Note("TakeShot");
 
         public void Simulate() => Note("Simulate");
@@ -326,6 +340,8 @@ public sealed class FrameSequenceTests
         public void ProjectWorld() => Mark("ProjectWorld");
 
         public void TakeShot() => Mark("TakeShot");
+
+        public void HostFrame(bool open) => Ran.Add(open ? "HostFrame open" : "HostFrame close");
 
         public FrameOverlay BuildOverlay()
         {

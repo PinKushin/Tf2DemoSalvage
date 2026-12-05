@@ -160,7 +160,7 @@ internal static class KeyNames
             // failing: `Enum.TryParse` accepts a NUMERIC string as an enum value, so `"1"` became
             // `Keys.LButton`, `"2"` became `Keys.RButton`, and `"0"` became `Keys.None`. A digit
             // binding was silently attached to a key that cannot be pressed.
-            [var only] when char.IsAsciiDigit(only) => Keys.D0 + (only - '0'),
+            [char only] when char.IsAsciiDigit(only) => Keys.D0 + (only - '0'),
 
             // **The numeric guard closes the same hole for anything else**, such as a hand-typed
             // `"13"`. A name is a NAME; a number that happens to index the enum is not one, and
@@ -222,7 +222,7 @@ internal static class KeyNames
         >= Keys.D0 and <= Keys.D9 => ((char)('0' + (key & Keys.KeyCode) - Keys.D0)).ToString(),
 
         Keys.None => string.Empty,
-        var code => Tf2Names.FirstOrDefault(pair => pair.Key == code).Name ?? Enum.GetName(code) ?? string.Empty,
+        Keys code => Tf2Names.FirstOrDefault(pair => pair.Key == code).Name ?? Enum.GetName(code) ?? string.Empty,
     };
 
     /// <summary>What a config would call this mouse button.</summary>

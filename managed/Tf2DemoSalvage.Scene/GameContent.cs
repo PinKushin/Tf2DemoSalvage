@@ -201,10 +201,79 @@ public sealed class GameContent
 
     private ClassAnimation? _classAnimation;
 
-    /// <summary>What `OnNewModel` reads of each model, which the decode hands the track when an update sets one (B870).</summary>
-    public StudioModelFacts ModelFacts => _modelFacts ??= new StudioModelFacts(Archives.Read);
+    /// <summary>
+    /// What `OnNewModel` reads of each model, which the decode hands the track when an update sets one (B870); and which
+    /// model a TF weapon's item sets, from the item schema (B873).
+    /// </summary>
+    public StudioModelFacts ModelFacts =>
+        _modelFacts ??= new StudioModelFacts(Archives.Read, Weapons);
 
     private StudioModelFacts? _modelFacts;
+
+    /// <summary>The model facts a level's decode reads: its map's pakfile first, then the install (B873 part 2).</summary>
+    /// <param name="mapFile">The demo's map, or null when it is not to be had.</param>
+    /// <param name="log">Where an unreadable pakfile or entry is reported.</param>
+    /// <returns><see cref="ModelFacts"/> for no map or a map that packs nothing; otherwise facts over the level's reader.</returns>
+    /// <remarks>
+    /// **The engine has the level's pakfile before any entity packet**: the client loads the map while it signs on and
+    /// mounts its pakfile at the head of <c>"GAME"</c> (<see cref="PakFile.AheadOf"/>), so every `OnNewModel` reads a model
+    /// the map packs — or shadows — through it. Only the zip's directory is read here (<see cref="PakFile.ReadDirectory"/>);
+    /// an entry is read when a model is asked. A map that is absent or unreadable is the install alone, as a demo without
+    /// its map fails soft (D224).
+    /// </remarks>
+    public StudioModelFacts ModelFactsAt(string? mapFile, ILogger log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+
+        if (mapFile is null)
+        {
+            return ModelFacts;
+        }
+
+        PakFile pak;
+
+        try
+        {
+            pak = PakFile.ReadDirectory(mapFile);
+        }
+        catch (Exception failure) when (Unreadable(failure))
+        {
+            log.LogWarning(failure, "{Message}", $"{Path.GetFileName(mapFile)}'s pakfile could not be listed, so its models have no facts");
+            return ModelFacts;
+        }
+
+        if (pak.Rejected is { } why)
+        {
+            log.LogWarning("{Message}", $"{Path.GetFileName(mapFile)}'s pakfile is listed only in part: {why}");
+        }
+
+        if (pak.Count == 0)
+        {
+            return ModelFacts;
+        }
+
+        return new StudioModelFacts(
+            path =>
+            {
+                try
+                {
+                    return pak.ReadFile(path) ?? Archives.Read(path);
+                }
+                catch (Exception failure) when (Unreadable(failure))
+                {
+                    log.LogWarning(failure, "{Message}", $"{path} could not be read from {Path.GetFileName(mapFile)}'s pakfile");
+                    return Archives.Read(path);
+                }
+            },
+            Weapons);
+    }
+
+    /// <summary>
+    /// What a map file on disk can throw when read — the listing and each entry alike, since an entry is read from the same
+    /// file later (B873 review 2): the file gone or locked, its permissions changed, or its bytes not what they claim.
+    /// </summary>
+    private static bool Unreadable(Exception failure) =>
+        failure is IOException or InvalidDataException or UnauthorizedAccessException;
 
     /// <summary>What model is in a player's hands, from <c>items_game.txt</c>.</summary>
     /// <remarks>A real resolver that answers nothing when there is no install, never null (D83).</remarks>
@@ -264,7 +333,7 @@ public sealed class GameContent
             classes,
             archives.IsEmpty
                 ? WeaponModels.None(render)
-                : new WeaponModels(archives.Read, render))
+                : new WeaponModels(archives.Read, render) { Hands = playerClass => classes?.Hands(playerClass) })
         {
             Surfaces = ReadSurfaces(archives, assets),
         };

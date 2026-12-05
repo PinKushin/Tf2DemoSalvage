@@ -103,7 +103,7 @@ public sealed class VguiBorderConformanceTests
             """).Get("Nothing").ShouldBeNull();
 
     [Test]
-    public void Get_IsCaseInsensitive()
+    public void Get_TheNameInAnotherCase_FindsTheSameBorder()
     {
         VguiBorders borders = Borders("""
             "Frame" { }

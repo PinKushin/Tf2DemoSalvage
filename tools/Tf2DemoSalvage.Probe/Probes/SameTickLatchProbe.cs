@@ -93,9 +93,9 @@ public sealed class SameTickLatchProbe : IProbe
                     tracks++;
                     schedules.Add(track.Interpolation);
                     simulation.Count(
-                        track.Simulation, track.Interpolation,
-                        [(ScenePropTrack.OriginVariable, null), (ScenePropTrack.AnglesVariable, null)]);
-                    animation.Count(track.Animation, track.Interpolation, [(ScenePropTrack.CycleVariable, track)]);
+                        track, track.Simulation, track.Interpolation,
+                        [ScenePropTrack.OriginVariable, ScenePropTrack.AnglesVariable]);
+                    animation.Count(track, track.Animation, track.Interpolation, [ScenePropTrack.CycleVariable]);
                 }
             }
 
@@ -144,13 +144,16 @@ public sealed class SameTickLatchProbe : IProbe
         private long _regressing;
         private readonly HashSet<(InterpolatedHistory, int)> _lateTicks = [];
 
+        /// <summary>Two changetimes this close are one tick's: the histories store them as floats (B880's stamps).</summary>
+        private const double SameTime = 0.0001d;
+
         public void Count(
-            InterpolatedHistory history, InterpolationSchedule schedule,
-            (ScenePropTrack.HistoryVariable Variable, ScenePropTrack? CycleOf)[] variables)
+            ScenePropTrack track, InterpolatedHistory history, InterpolationSchedule schedule,
+            ScenePropTrack.HistoryVariable[] variables)
         {
             _entries += history.Count;
             _storedResets += history.ResetCount;
-            bool[] pruned = Pruned(history, schedule, variables, out long walked);
+            bool[] pruned = Pruned(track, history, schedule, variables, out long walked);
             _walked += walked;
             _toWalk += (long)history.Count * variables.Length;
             int newest = int.MinValue;
@@ -198,14 +201,14 @@ public sealed class SameTickLatchProbe : IProbe
                     continue;
                 }
 
-                int before = history.ChangeTimeAt(index - 1);
-                int after = history.ChangeTimeAt(index);
+                double before = history.ChangeTimeAt(index - 1);
+                double after = history.ChangeTimeAt(index);
 
-                if (after > before)
+                if (after > before + SameTime)
                 {
                     _rising++;
                 }
-                else if (after == before)
+                else if (after >= before - SameTime)
                 {
                     _equal++;
                 }
@@ -236,7 +239,7 @@ public sealed class SameTickLatchProbe : IProbe
 
             for (int entry = start; entry < start + 3; entry++)
             {
-                if (history.ArrivalAt(entry).Received != received || history.ChangeTimeAt(entry) != received)
+                if (history.ArrivalAt(entry).Received != received || Math.Abs(history.ChangeTimeAt(entry) - received) > SameTime)
                 {
                     return false;
                 }
@@ -258,8 +261,8 @@ public sealed class SameTickLatchProbe : IProbe
         /// `interpolatedvar.h:740-752`) and start a new list.
         /// </remarks>
         private static bool[] Pruned(
-            InterpolatedHistory history, InterpolationSchedule schedule,
-            (ScenePropTrack.HistoryVariable Variable, ScenePropTrack? CycleOf)[] variables, out long walked)
+            ScenePropTrack track, InterpolatedHistory history, InterpolationSchedule schedule,
+            ScenePropTrack.HistoryVariable[] variables, out long walked)
         {
             bool[] pruned = new bool[history.Count];
             walked = 0;
@@ -272,7 +275,7 @@ public sealed class SameTickLatchProbe : IProbe
             double interval = schedule.IntervalPerTick > 0d ? schedule.IntervalPerTick : ScenePropTrack.Tf2TickInterval;
             double extra = 0.05d / interval;
 
-            foreach ((ScenePropTrack.HistoryVariable variable, ScenePropTrack? cycleOf) in variables)
+            foreach (ScenePropTrack.HistoryVariable variable in variables)
             {
                 int start = 0;
                 int index = 0;
@@ -288,7 +291,7 @@ public sealed class SameTickLatchProbe : IProbe
                     for (; frame < arrival; frame++)
                     {
                         if (index > 0 && history.PruneOnce(start, index - 1, frame, CutAt(frame)) is { } kept &&
-                            ScenePropTrack.Listed(history, frame, schedule, variable, cycleOf))
+                            track.Listed(history, frame, schedule, variable))
                         {
                             start = kept;
                         }
@@ -317,7 +320,7 @@ public sealed class SameTickLatchProbe : IProbe
             return pruned;
 
             // The production frame target, carried (B243), as `TargetFor`'s `cutOf` takes it.
-            double CutAt(int frame) => ScenePropTrack.FrameTarget(frame, schedule) - extra;
+            double CutAt(int frame) => track.FrameTarget(frame, schedule) - extra;
         }
 
         public override string ToString() => string.Create(

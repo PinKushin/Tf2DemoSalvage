@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Net;
@@ -38,6 +39,7 @@ public sealed class NameTable
             }
 
             _names[entry.Index] = entry.Text;
+            _held = null;
         }
     }
 
@@ -51,6 +53,7 @@ public sealed class NameTable
     public void Replace(IReadOnlyList<StringTableEntry>? entries)
     {
         _names.Clear();
+        _held = null;
         Apply(entries);
     }
 
@@ -58,4 +61,17 @@ public sealed class NameTable
     /// <param name="index">The index the demo sent.</param>
     /// <returns>The name.</returns>
     public string? Name(int index) => _names.TryGetValue(index, out string? name) ? name : null;
+
+    /// <summary>Whether any index holds this name, compared without case.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>True when the table holds it.</returns>
+    /// <remarks>
+    /// A set built on the first ask after a change (B873 review 2): the Caber asks every update, and a walk over a
+    /// thousand-entry precache per update was the cost.
+    /// </remarks>
+    public bool Contains(string name) =>
+        (_held ??= new HashSet<string>(_names.Values, StringComparer.OrdinalIgnoreCase)).Contains(name);
+
+    /// <summary>Every name held, without case; null until asked after a change.</summary>
+    private HashSet<string>? _held;
 }

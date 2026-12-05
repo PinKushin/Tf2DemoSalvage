@@ -362,7 +362,7 @@ public sealed class FileLogWriter : IDisposable
             {
                 Interlocked.Decrement(ref _pending);
 
-                if (Interlocked.Exchange(ref _droppedUnreported, 0) is var dropped and > 0)
+                if (Interlocked.Exchange(ref _droppedUnreported, 0) is long dropped and > 0)
                 {
                     _writer?.WriteLine(string.Create(
                         CultureInfo.InvariantCulture, $"({dropped} log lines dropped here: the queue was full)"));

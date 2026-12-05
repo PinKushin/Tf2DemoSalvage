@@ -93,7 +93,7 @@ public sealed class MapLocatorTests
     }
 
     [Test]
-    public void AMapIsFoundInTheLibraryThatHasTf2()
+    public void Find_ALibraryThatHasTf2_FindsTheMapThere()
     {
         string library = CreateLibrary("GameDrive", "cp_process_final");
         string vdf = WriteLibraryFile((library, HasTf2: true));

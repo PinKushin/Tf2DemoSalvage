@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class WorldConformanceTests
 {
     [Test]
-    public void Displacements_AreRead()
+    public void Displacements_InTheViewer_AreRead()
     {
         // LUMP_DISPINFO 26 and LUMP_DISP_VERTS 33. Terrain is displacement geometry, and a map
         // without it has holes where every hill and bank should be — cp_process mid is the case
@@ -26,7 +26,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void Overlays_AreRead()
+    public void Overlays_InTheViewer_AreRead()
     {
         // LUMP_OVERLAYS 45. Decals authored into the map: the team stripes, signage, grime. The
         // face list on an overlay is the set of surfaces to CLIP against, not candidates to place
@@ -35,14 +35,14 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void StaticProps_AreRead()
+    public void StaticProps_InTheViewer_AreRead()
     {
         // LUMP_GAME_LUMP 35, sprp. Most of what a map looks like is props rather than brushwork.
         typeof(BspStaticProps).ShouldNotBeNull();
     }
 
     [Test]
-    public void LeafAmbientLighting_IsRead()
+    public void LeafAmbientLighting_InTheViewer_IsRead()
     {
         // LUMP_LEAF_AMBIENT_LIGHTING 56 and its index at 52, with the HDR pair at 55 and 51. This
         // is the only light a model gets besides the sun, and the header notes it "overrides part
@@ -51,7 +51,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void Lightmaps_AreRead()
+    public void Lightmaps_InTheViewer_AreRead()
     {
         // LUMP_LIGHTING 8, with LUMP_LIGHTING_HDR at 53. Without it the world is flat-lit and every
         // room reads the same brightness.
@@ -59,7 +59,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void WorldLights_AreRead()
+    public void WorldLights_InTheViewer_AreRead()
     {
         // LUMP_WORLDLIGHTS 15. Where the sun is, which is what gives models their direct term.
         typeof(BspWorldLights).ShouldNotBeNull();
@@ -72,7 +72,7 @@ public sealed class WorldConformanceTests
     // as a gap. See ConformanceGapAuditTests, which now fails when a marker outlives its gap.
 
     [Test]
-    public void Visibility_IsNotUsed()
+    public void Visibility_InTheViewer_IsNotUsed()
     {
         // LUMP_VISIBILITY 4, the PVS. The engine draws only what a leaf can see from where the
         // camera stands.
@@ -85,7 +85,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void AreaportalsAndOcclusion_AreNotUsed()
+    public void AreaportalsAndOcclusion_InTheViewer_AreNotUsed()
     {
         // LUMP_AREAPORTALS 21 and LUMP_OCCLUSION 9. Both are culling aids the engine uses to stop
         // drawing what a doorway hides.
@@ -97,7 +97,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void Water_IsNotDrawn()
+    public void Water_InTheViewer_IsNotDrawn()
     {
         // LUMP_WATEROVERLAYS 50, and the engine's water shader with its reflection and refraction
         // render targets.
@@ -109,7 +109,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void ThreeDimensionalSkybox_IsNotDrawn()
+    public void ThreeDimensionalSkybox_InTheViewer_IsNotDrawn()
     {
         // The sky_camera entity and the scaled-down world drawn around it, plus the 2D skybox
         // material named by the map's worldspawn.
@@ -121,7 +121,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void BrushEntities_Move()
+    public void BrushEntities_InTheViewer_Move()
     {
         // **This marker said "doors never open" and was stale — the fifth such this session.** All
         // four of B71's steps were done by the time anyone checked, and nothing said so because a
@@ -147,7 +147,7 @@ public sealed class WorldConformanceTests
     }
 
     [Test]
-    public void DetailProps_AreNotDrawn()
+    public void DetailProps_InTheViewer_AreNotDrawn()
     {
         // LUMP_GAME_LUMP 35, dprp — the grass and clutter sprites a map scatters, distinct from
         // static props and stored per leaf.

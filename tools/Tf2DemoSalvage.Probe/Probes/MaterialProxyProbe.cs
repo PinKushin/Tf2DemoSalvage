@@ -55,19 +55,20 @@ public sealed class MaterialProxyProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder)
-            .FindGameFolder() is not { } folder)
+        if (ProbeInstall.Folder(output) is null)
         {
             output.WriteLine("The game is not installed.");
             return;
         }
 
-        GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
+        GameContent game = ProbeInstall.Game(output);
 
         string? wanted = arguments.Count > 0 ? arguments[0] : null;
 
         Dictionary<string, int> proxies = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, int> variables = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> flows = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> examples = new(StringComparer.OrdinalIgnoreCase);
         List<string> carrying = [];
 
         int materials = 0;
@@ -92,9 +93,30 @@ public sealed class MaterialProxyProbe : IProbe
             // that decides whether implementing one matters is how many materials it changes.
             HashSet<string> here = new(StringComparer.OrdinalIgnoreCase);
 
+            // **Which source lands in which result, per block** (B903 part 3): a tally of keys alone cannot say where the
+            // 1,670 `Equals` from `$glowcolor` write. A block opens with an empty key, so the pair is closed there.
+            (string? Source, string? Result) block = (null, null);
+
             foreach ((string proxy, string key, string value) in Inside(text))
             {
                 here.Add(proxy);
+
+                if (wanted is not null && proxy.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (key.Length == 0)
+                    {
+                        Pair(flows, block, path, examples);
+                        block = (null, null);
+                    }
+                    else if (key.Equals("srcVar1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        block = (value, block.Result);
+                    }
+                    else if (key.Equals("resultVar", StringComparison.OrdinalIgnoreCase))
+                    {
+                        block = (block.Source, value);
+                    }
+                }
 
                 if (key.Equals("resultVar", StringComparison.OrdinalIgnoreCase))
                 {
@@ -112,6 +134,8 @@ public sealed class MaterialProxyProbe : IProbe
                     }
                 }
             }
+
+            Pair(flows, block, path, examples);
 
             if (here.Count > 0)
             {
@@ -149,11 +173,31 @@ public sealed class MaterialProxyProbe : IProbe
         }
 
         output.WriteLine();
+        output.WriteLine($"srcVar1 -> resultVar, per '{wanted}' block:");
+
+        foreach ((string flow, int count) in flows.OrderByDescending(entry => entry.Value).Take(40))
+        {
+            output.WriteLine($"  {count,6}  {flow}  (first in {examples[flow]})");
+        }
+
+        output.WriteLine();
         output.WriteLine("running it:");
 
         foreach (string path in carrying)
         {
             output.WriteLine($"  {path}");
+        }
+    }
+
+    /// <summary>Counts one block's source and result, when it named both, and keeps the first material that did.</summary>
+    private static void Pair(
+        Dictionary<string, int> flows, (string? Source, string? Result) block, string path, Dictionary<string, string> examples)
+    {
+        if (block is ({ } source, { } result))
+        {
+            string flow = $"{source} -> {result}";
+            flows[flow] = flows.GetValueOrDefault(flow) + 1;
+            examples.TryAdd(flow, path);
         }
     }
 

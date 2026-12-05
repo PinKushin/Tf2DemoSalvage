@@ -999,7 +999,8 @@ public sealed class MomentSceneTests
     /// <remarks>
     /// **The viewer's own vision, not none** (B772 review): a recorder carrying the Rainblower has Pyrovision
     /// (`IsLocalPlayerUsingVisionFilterFlags`, `econ_entity.cpp:1824`), so the Pyroland item he wears shows in his mirror —
-    /// him, the Rainblower and the item. A filter handed zero flags would drop it.
+    /// him, the Rainblower and the item. A filter handed zero flags would drop it. The flags are the frame's
+    /// `g_nLocalPlayerVisionFlags` (B873 review 7, item 2), which the timeline computed from his providers.
     /// </remarks>
     [Test]
     public void Pose_AMonitorOfARecorderWithPyrovision_ShowsHisPyrolandItem()
@@ -1014,7 +1015,14 @@ public sealed class MomentSceneTests
             ItemDefinitionIndex = 738,
         };
         SceneProp rainblower = pyroland with { EntityIndex = 43, ClassName = "CTFWearable", ItemDefinitionIndex = 741 };
-        MomentInfo info = Info() with { FirstPerson = true, Followed = 3, Recorder = 3, EyeCamera = Eye() };
+        MomentInfo info = Info() with
+        {
+            FirstPerson = true,
+            Followed = 3,
+            Recorder = 3,
+            EyeCamera = Eye(),
+            Vision = new VisionFrame(VisionModels.PyroFlag, VisionModels.PyroFlag, new ConVarPlayback()),
+        };
 
         scene.Build(
             [Soldier(entity: 3), Soldier(entity: 4)], [pyroland, rainblower, Prop("models/props/crate.mdl", entity: 5)], info);
@@ -1129,6 +1137,136 @@ public sealed class MomentSceneTests
         models.SkinningOf(3).ShouldNotBeNull("AddDecal sets up his bones though he is not drawn");
         models.SkinningOf(4).ShouldNotBeNull("the control: a drawn player answers");
     }
+
+    /// <remarks>
+    /// **A crit glow left on a holstered weapon reads its hitboxes, drawn or not** (B903): `GetControllingObjectHitBoxInfo`
+    /// sets up the weapon's bones (`particlesystemquery.cpp:392-462`), and an instant switch leaves the glow on it with no
+    /// event to say so, so every holstered weapon is posed on demand in the hidden pass and drawn in no view: the no-draw
+    /// launcher the props leave out (41) and the shotgun the props hold, carried (42). The held melee (43) is drawn, unless
+    /// a control stun hides it (`tf_weaponbase.cpp:3219-3220`), and posed on demand either way (review 9): in the props, as
+    /// the client's own `ShouldDraw` hides it; no-draw, as `OnControlStunned` makes it on the wire (`:4696-4702`, review
+    /// 10); and followed in first person, where it is in the monitor's list before the stun takes it out (review 10).
+    /// </remarks>
+    [TestCase(false, false, false, TestName = "Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn")]
+    [TestCase(true, false, false, TestName = "Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    [TestCase(true, true, false, TestName = "Pose_AControlStunnedPlayersNoDrawActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    [TestCase(true, false, true, TestName = "Pose_AFollowedControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    public void Pose_APlayersWeapons_ArePosedOnDemandAndDrawnOnlyWhenHeld(bool stunned, bool shovelNoDraw, bool followed)
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            // `TF_STUN_CONTROLS` is 1 << 1 (tf_shareddefs.h:1334), with an active stun and `TF_COND_STUNNED`.
+            Conditions = stunned ? new(1 << PlayerConditions.Stunned, 0, 0, 0, 0) : default,
+            StunIndex = stunned ? 0 : null,
+            StunFlags = stunned ? 1 << 1 : null,
+            ActiveWeapon = 43,
+            Items =
+            [
+                new SceneItem(41, "CTFRocketLauncher", 18, none, true),
+                new SceneItem(42, "CTFShotgun_Soldier", 10, none, true),
+                new SceneItem(43, "CTFShovel", 6, none, true),
+            ],
+        };
+        SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with { Pose = new ScenePose { Hidden = true } };
+        SceneProp shovel = Weapon(43, EntityState.WeaponActive);
+        SceneProp hiddenShovel = shovel with { Pose = new ScenePose { Hidden = true } };
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity switch { 41 => launcher, 43 when shovelNoDraw => hiddenShovel, _ => null },
+            Recorder = 4,
+            FirstPerson = followed,
+            Followed = followed ? 3 : null,
+            EyeCamera = followed ? Eye() : null,
+        };
+        List<SceneProp> props = shovelNoDraw ? [Weapon(42, EntityState.WeaponCarried)] : [Weapon(42, EntityState.WeaponCarried), shovel];
+
+        scene.Build([soldier, Soldier(entity: 4)], props, info);
+        scene.Pose(info, monitor: followed);
+
+        int[] drawn = [.. scene.Drawn.Select(prop => prop.EntityIndex)];
+        (drawn.Contains(41), drawn.Contains(42), drawn.Contains(43)).ShouldBe((false, false, !stunned));
+        models.SkinningOf(41).ShouldNotBeNull("the no-draw holstered launcher");
+        models.SkinningOf(42).ShouldNotBeNull("the holstered shotgun the props hold");
+        models.SkinningOf(43).ShouldNotBeNull("the active shovel, drawn or stunned");
+    }
+
+    /// <remarks>
+    /// **The monitor's list is packed too** (B903 review 11): a followed player's held weapon in first person is only in
+    /// the monitor's list, and his crit glow reads its hitboxes (`tf_player_shared.cpp:7559-7569`), so a model no other
+    /// pass holds must still be read. The shovel's model is in no other list here.
+    /// </remarks>
+    [Test]
+    public void Pose_AFollowedPlayersHeldWeaponInNoOtherList_IsPacked()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            ActiveWeapon = 43,
+            Items = [new SceneItem(43, "CTFShovel", 6, none, true)],
+        };
+        SceneProp shovel = Weapon(43, EntityState.WeaponActive) with
+        {
+            ModelPath = "models/weapons/c_models/c_shovel/c_shovel.mdl",
+        };
+        MomentInfo info = Info() with { Recorder = 4, FirstPerson = true, Followed = 3, EyeCamera = Eye() };
+
+        scene.Build([soldier, Soldier(entity: 4)], [shovel], info);
+        scene.Pose(info, monitor: true);
+
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldNotContain(43);
+        models.SkinningOf(43).ShouldNotBeNull("his shovel, in the monitor's list only");
+    }
+
+    /// <remarks>
+    /// **A no-draw holstered weapon's model is validated like a drawn one's** (B903 review 9): `ValidateModelIndex` runs on
+    /// every update, drawn or not (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes. Its Pyrovision
+    /// override is unprecached, the NULL model (`SetModelByIndex`), so under Pyro it has no bones to read; the control is the
+    /// same weapon under no vision, posed.
+    /// </remarks>
+    [TestCase(VisionModels.PyroFlag, false)]
+    [TestCase(0, true)]
+    public void Pose_ANoDrawHolsteredWeaponWithAVisionOverride_IsPosedAsItsValidatedModel(int vision, bool posed)
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            ActiveWeapon = 43,
+            Items = [new SceneItem(41, "CTFRocketLauncher", 18, none, true), new SceneItem(43, "CTFShovel", 6, none, true)],
+        };
+        SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with
+        {
+            Pose = new ScenePose { Hidden = true },
+            Vision = new VisionModels(null, string.Empty, null, null, null, null),
+        };
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity == 41 ? launcher : null,
+            Vision = new VisionFrame(vision, vision, new ConVarPlayback()),
+        };
+
+        scene.Build([soldier], [Weapon(43, EntityState.WeaponActive)], info);
+        scene.Pose(info);
+
+        (models.SkinningOf(41) is not null).ShouldBe(posed);
+        models.SkinningOf(43).ShouldNotBeNull("the control: the held shovel is posed under either vision");
+    }
+
+    /// <summary>A soldier's weapon, bone-merged on him (entity 3), in a weapon state.</summary>
+    private static SceneProp Weapon(int entity, int state) =>
+        Prop("models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", entity) with
+        {
+            AttachedTo = 3,
+            OwnedBy = 3,
+            BoneMerged = true,
+            WeaponState = state,
+        };
 
     /// <remarks>
     /// **A recorder hidden from himself by his custom model wears his cosmetics on a body posed and not drawn** (B765):
@@ -1510,7 +1648,7 @@ public sealed class MomentSceneTests
     }
 
     [Test]
-    public void Build_ReportsThePhasesItSpentTimeIn()
+    public void Build_OneProp_ReportsThePhasesItSpentTimeIn()
     {
         // **A ledger with a residual, not a threshold on one event.** Every direct column being
         // small while the remainder is large is what says the cost is in something unmeasured — the
@@ -1772,6 +1910,102 @@ public sealed class MomentSceneTests
         scene.Build([], [], after);
         scene.Pose(after);
         scene.Instances.ShouldHaveSingleItem().Locals!.ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// **A viewer pause mid-tick is no seek** (B880 review 16, item 2). Paused, the moment drawn is the whole tick
+    /// (`IsPaused` includes `demo_pause`, `0x1800a47c0`), so a frame drawn at 1.4 is followed by one at 1; but
+    /// `CL_DecayLights` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) returns on a frame time of 0, so
+    /// the light the fireball left is neither decayed, killed nor cleared, and the frame playing on from 1.41 still draws
+    /// it. The control: the same step back while playing is a seek, which clears it after that frame is drawn. **And a
+    /// scrub while paused is a seek too** (B880 review 17, item 2): back to 0, a whole tick and more, clears it; forward to
+    /// 30 decays it past its life (review 18, item 2); forward to 2 decays it, still alive — a decay, not a clear (review
+    /// 19, item 3).
+    /// </remarks>
+    [TestCase(false, 1d, 1)]
+    [TestCase(true, 1d, 0)]
+    [TestCase(false, 0d, 0)]
+    [TestCase(false, 30d, 0)]
+    [TestCase(false, 2d, 1)]
+    public void Pose_AStepBackToTheWholeTick_ClearsTheLightsOnlyWhenItRuns(bool playing, double held, int lights)
+    {
+        MomentScene scene = Posable();
+        scene.Lighting = LevelLightingTests.Lit([]);
+        scene.StaticProps =
+            [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/crate.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)];
+        SceneProp fireball = new(
+            300, "models/empty.mdl", SceneModelKind.Studio, new ScenePose { Z = 120f }, OwnedBy: 9,
+            ClassName: "CTFProjectile_BallOfFire");
+        MomentInfo lit = Info() with { Tick = 1.4d, Recorder = 9 };
+
+        scene.Build([], [fireball], lit);
+        scene.Pose(lit);
+
+        MomentInfo stood = Info() with { Tick = held, Recorder = 9, Playing = playing };
+        scene.Build([], [], stood);
+        scene.Pose(stood);
+
+        MomentInfo resumed = Info() with { Tick = held + 0.41d, Recorder = 9 };
+        scene.Build([], [], resumed);
+        scene.Pose(resumed);
+
+        scene.Instances.ShouldHaveSingleItem().Locals!.Count.ShouldBe(lights);
+    }
+
+    /// <remarks>
+    /// **A scrub inside a server pause is told on the demo tick** (B880 review 18, item 2): paused by the server from 2 to
+    /// 40, the run clock holds at 2, so a paused scrub from 9.5 back to 5 moves it not at all. On the demo tick it is a seek
+    /// of four and a half ticks, which clears the light the fireball left. The control: back to 9, less than a tick, is the
+    /// pause's floor, and the next frame, at 9.91 and still inside the server pause, still draws the light.
+    /// </remarks>
+    /// <remarks>
+    /// **The live corpses age on the frame's clock** (B876 session 5m): `CorpsePhysics` stamps a corpse's settle and its seed
+    /// on curtime, which after a seek runs on the clock the skip left. A moment handed a clock hands it to the corpses; one
+    /// handed none leaves the clock the corpse record's start set.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_AMomentHandedASeeksClock_AgesTheLiveCorpsesOnIt(bool handed)
+    {
+        EntityModelSet models = new();
+        ClientClock started = new();
+        models.Corpses.Clock = started;
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Upload = new Uploads(), Appearance = new Appearance() };
+        ClientClock seek = new();
+
+        scene.Build([], [], handed ? Info() with { Clock = seek } : Info());
+
+        models.Corpses.Clock.ShouldBeSameAs(handed ? seek : started);
+    }
+
+    [TestCase(5d, 0)]
+    [TestCase(9d, 1)]
+    public void Pose_APausedScrubInsideAServerPause_ClearsOnTheDemoTick(double scrubbed, int lights)
+    {
+        ClientClock clock = new();
+        clock.Pause(2, paused: true);
+        clock.Pause(40, paused: false);
+        MomentScene scene = Posable();
+        scene.Lighting = LevelLightingTests.Lit([]);
+        scene.StaticProps =
+            [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/crate.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)];
+        SceneProp fireball = new(
+            300, "models/empty.mdl", SceneModelKind.Studio, new ScenePose { Z = 120f }, OwnedBy: 9,
+            ClassName: "CTFProjectile_BallOfFire");
+        MomentInfo lit = Info() with { Tick = 9.5d, Recorder = 9, Clock = clock, Playing = false };
+
+        scene.Build([], [fireball], lit);
+        scene.Pose(lit);
+
+        MomentInfo stood = lit with { Tick = scrubbed };
+        scene.Build([], [], stood);
+        scene.Pose(stood);
+
+        MomentInfo resumed = lit with { Tick = scrubbed + 0.91d };
+        scene.Build([], [], resumed);
+        scene.Pose(resumed);
+
+        scene.Instances.ShouldHaveSingleItem().Locals!.Count.ShouldBe(lights);
     }
 
     /// <remarks>

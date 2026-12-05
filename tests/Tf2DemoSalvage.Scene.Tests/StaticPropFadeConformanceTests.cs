@@ -71,7 +71,7 @@ public sealed class StaticPropFadeConformanceTests
         Band().Alpha((x, 0f, 0f), (0f, 0f, 0f), 1f).ShouldBe((byte)expected);
 
     [Test]
-    public void Alpha_MeasuresFromTheViewOrigin() =>
+    public void Alpha_PropAndViewApart_MeasuresFromTheViewOrigin() =>
         Band().Alpha((1000f, 0f, 0f), (800f, 0f, 0f), 1f).ShouldBe((byte)159);
 
     [Test]

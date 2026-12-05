@@ -463,25 +463,33 @@ public sealed record MapLevel(
             return null;
         }
 
-        // **Which AREA the 3D skybox room is, found once from the map's own `sky_camera`.** The
-        // engine sets exactly that area's bit for the sky pass and the ordinary bits for the main
-        // one (`viewrender.cpp:4877`), which is how the miniature room is drawn separately instead
-        // of sitting in the world at its literal size (B152).
-        //
-        // **−1 for a map with no `sky_camera`**, and that is not an error: an indoor map has
-        // nothing to put in a 3D skybox. It gives every leaf to the main pass, which is what every
-        // map did before this existed.
-        int skyArea = BspEntities.SkyCamera(Entities) is { } sky
-            ? tree.AreaAt(sky.Origin.X, sky.Origin.Y, sky.Origin.Z)
-            : -1;
-
         WorldCulling culling = new(tree, Visibility ?? BspVisibility.None, faces, spans)
         {
-            SkyArea = skyArea,
+            SkyArea = SkyArea(tree),
         };
 
         return culling.CanCull ? culling : null;
     }
+
+    /// <summary>
+    /// The main view's world list from a camera, with no device (B876, D271): what a seek's pre-roll collates its window's
+    /// ticks over, as the draw collates over <see cref="Culling"/>'s; null with no tree, where the draw lists every leaf too.
+    /// </summary>
+    /// <returns>The map's own, with working state of its own; null with no tree.</returns>
+    public ViewLeaves? ViewLeaves() =>
+        Leaves is { IsEmpty: false } tree ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree)) : null;
+
+    /// <summary>
+    /// **Which AREA the 3D skybox room is, found once from the map's own `sky_camera`.** The engine sets exactly that area's
+    /// bit for the sky pass and the ordinary bits for the main one (`viewrender.cpp:4877`), which is how the miniature room is
+    /// drawn separately instead of sitting in the world at its literal size (B152).
+    /// </summary>
+    /// <remarks>
+    /// **−1 for a map with no `sky_camera`**, and that is not an error: an indoor map has nothing to put in a 3D skybox. It
+    /// gives every leaf to the main pass, which is what every map did before this existed.
+    /// </remarks>
+    private int SkyArea(BspLeafTree tree) =>
+        BspEntities.SkyCamera(Entities) is { } sky ? tree.AreaAt(sky.Origin.X, sky.Origin.Y, sky.Origin.Z) : -1;
 
     /// <summary>Reads every lump the viewer keeps, once.</summary>
     /// <param name="bytes">The whole BSP.</param>

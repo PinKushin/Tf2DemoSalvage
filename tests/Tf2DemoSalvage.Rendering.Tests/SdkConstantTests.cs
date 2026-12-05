@@ -42,7 +42,7 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheBspVersionsWeAccept_AreTheOnesTheEngineDeclares()
+    public void BspVersions_WeAccept_AreTheOnesTheEngineDeclares()
     {
         // bspfile.h: MINBSPVERSION 19, BSPVERSION 20. TF2 ships 20, and 19 exists because the
         // engine still loads the older one — a reader that demanded 20 exactly would refuse maps
@@ -54,7 +54,7 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheLumpNumbersWeRead_AreTheOnesTheEngineDeclares()
+    public void LumpNumbers_WeRead_AreTheOnesTheEngineDeclares()
     {
         // **The single highest-risk set of numbers in the project.** A lump index off by one reads
         // another lump's bytes as its own: entirely valid data, entirely wrong meaning, and no
@@ -90,7 +90,7 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheHdrAndLdrLightingPairs_AreDistinctLumps()
+    public void LightingLumps_HdrAndLdrPairs_AreDistinct()
     {
         // **The pairing that is easy to get half right.** Lighting, faces and leaf ambient each
         // exist twice, and a map compiled for HDR carries its real data in the second of each pair
@@ -105,7 +105,7 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheStudioVersionsWeAccept_BracketTheOneTheEngineShips()
+    public void StudioVersions_WeAccept_BracketTheOneTheEngineShips()
     {
         // studio.h: STUDIO_VERSION 48. This project accepts 44 to 49, which is deliberately wider —
         // TF2 has shipped models across that range and the fields these readers touch have not
@@ -121,14 +121,14 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheVertexFileVersionWeAccept_IsTheOneTheEngineDeclares()
+    public void VertexFileVersion_WeAccept_IsTheOneTheEngineDeclares()
     {
         // studio.h: MODEL_VERTEX_FILE_VERSION 4, the .vvd beside every model.
         Constants("src/public/studio.h")["MODEL_VERTEX_FILE_VERSION"].ShouldBe(4);
     }
 
     [Test]
-    public void TheBonesPerVertexWeRead_IsTheEnginesLimit()
+    public void BonesPerVertex_WeRead_IsTheEnginesLimit()
     {
         // studio.h: MAX_NUM_BONES_PER_VERT 3. This project carries exactly three bone indices and
         // three weights per vertex, in PropVertex and in the shader's skinning path — so a model
@@ -137,7 +137,7 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheDisplacementPowerWeSupport_IsTheEnginesMaximum()
+    public void DisplacementPower_WeSupport_IsTheEnginesMaximum()
     {
         // bspfile.h: MAX_MAP_DISP_POWER 4, so a displacement is at most (1<<4)+1 = 17 vertices on a
         // side. Terrain reading sizes its grids from the power in each dispinfo; the cap is what
@@ -153,7 +153,7 @@ public sealed class SdkConstantTests
     }
 
     [Test]
-    public void TheLodCountTheFormatAllows_IsKnown()
+    public void LodCount_TheFormatAllows_IsEight()
     {
         // studio.h: MAX_NUM_LODS 8. This project always reads level zero, which is a deliberate
         // choice recorded in ModelConformanceTests rather than an accident — and the number here is

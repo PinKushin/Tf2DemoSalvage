@@ -43,8 +43,13 @@ If the file is not a demo, `--shot` and `--measure` exit with code 1 and print t
   scrub bar or the speed slider has focus, it takes the arrow keys, **Home**, **End**, **Page Up** and
   **Page Down** for itself, so **Home** moves that slider instead of resetting the speed.
 
-Seeking forward replays the skipped ticks, and a rewind restarts from the beginning, as the game does. A seek
-also silences every sound except the loops. Both are listed in `RELEASE-NOTES.md` under *Known gaps*.
+A seek, a scrub, a rewind and a forward skip all land on the same picture playing to that tick would show, like
+scrubbing a video file. The game's own seek can land a few ticks off its playback; the viewer's does not. To do it
+the viewer saves the state animations build up over time (walk cycles, feet, minigun barrels, footsteps, sound
+variants) every two seconds, in a background pass that starts after a demo loads. On a long demo that pass takes one
+to three minutes and holds up to 2 GB more memory, released when it ends. A seek to a part it has not reached yet is
+drawn at once and corrected a moment later, when the pass gets there. A seek also silences every sound except the
+loops.
 
 ## Cameras
 
@@ -261,6 +266,12 @@ them. The default is `1`. For TF2's exact camera, put `demo_retimeview 0` in `se
 `tf2demoview <demo> +demo_retimeview 0`. On one stuttering demo, frames more than 50% off their neighbors fell from 20.7%
 to 3.2% (`docs/measurements/2026-10-27-retime-view-by-server-tick.md`). It has costs and limits, listed in
 `RELEASE-NOTES.md` under *Known gaps*. A SourceTV demo is unchanged by it.
+
+`demo_reverse_hud_exact` decides the HUD while the demo plays backwards. By default (`0`) the HUD is approximate while
+reverse play runs, so it stays as fast as playing forwards: the kill feed is empty and the spectator item panel is not
+replayed. The first frame after reverse play stops (paused, played forwards, or a seek) rebuilds the HUD exactly, as a seek
+does. `demo_reverse_hud_exact 1` rebuilds it exactly on every reverse frame, at about 28 to 56 ms a frame on the demos
+measured (`docs/measurements/2026-12-02-b876-fix17.md`).
 
 Opening a map takes about half a second longer than in the last release, because the viewer now builds every static
 prop's lighting at load, as TF2 does, so that none is built while the demo plays

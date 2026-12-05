@@ -39,9 +39,9 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///   }
 /// </code>
 ///
-/// **Both fields are on the wire and this project asks for neither.** `m_nNewSequenceParity` is read
-/// only through `ViewmodelNewSequenceParity`, whose own remarks admit it is *"Decoded and not yet
-/// acted on"* — and cite this very line. `m_flAnimTime` is cited in seven comments and decoded
+/// **Both fields are on the wire; when this test was written this project asked for neither.**
+/// `m_nNewSequenceParity` was then read only through `ViewmodelNewSequenceParity`, whose remarks
+/// called it *"Decoded and not yet acted on"* — it reaches the viewmodel's pose since B880. `m_flAnimTime` is cited in seven comments and decoded
 /// nowhere; the schema puts it in <c>DT_AnimTimeMustBeFirst</c>, not <c>DT_BaseEntity</c>, so
 /// asking under the obvious name is silently no match
 /// (`docs/memory/a-property-name-needs-its-declaring-table.md`).
@@ -173,9 +173,13 @@ public sealed class SequenceParityConformanceTests
             "the toggle means nothing to a server-animated entity, so nothing restarted");
     }
 
-    /// <summary>The animation clock on the track's final keyframe.</summary>
+    /// <summary>The animation clock as the track's final keyframe is drawn.</summary>
+    /// <remarks>
+    /// Drawn, not stored (B876 review 6, R10): a client-side frame reset is the drawing clock's, put on the pose where its
+    /// start is, so the keyframe the build stores no longer carries it.
+    /// </remarks>
     private static double Last(ScenePropTrack track) =>
-        track.Keyframes[^1].Pose.AnimationStartSeconds;
+        track.Held(track.Keyframes[^1].Tick)!.Value.AnimationStartSeconds;
 
     private static ScenePropTrack Single(DemoTimeline timeline)
     {
@@ -190,17 +194,7 @@ public sealed class SequenceParityConformanceTests
         throw new System.InvalidOperationException("the fixture produced no prop track");
     }
 
-    /// <summary>When the animation showing at that tick was stamped as having begun.</summary>
-    private static double Started(ScenePropTrack track, int at)
-    {
-        foreach ((int Tick, ScenePose Pose) frame in track.Keyframes)
-        {
-            if (frame.Tick == at)
-            {
-                return frame.Pose.AnimationStartSeconds;
-            }
-        }
-
-        throw new System.InvalidOperationException($"no keyframe at tick {at}");
-    }
+    /// <summary>When the animation showing at that tick was stamped as having begun, as drawn there.</summary>
+    private static double Started(ScenePropTrack track, int at) =>
+        track.Held(at)?.AnimationStartSeconds ?? throw new System.InvalidOperationException($"nothing drawn at tick {at}");
 }

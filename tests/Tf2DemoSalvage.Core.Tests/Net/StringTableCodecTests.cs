@@ -99,14 +99,14 @@ public sealed class StringTableCodecTests
         /// The production function rather than a copy of it, deliberately. A builder that
         /// recomputes a derived width agrees with the codec whatever the codec believes, so every
         /// test built on it is blind to the one thing it most needs to check. See
-        /// <see cref="CapacityThatIsNotAPowerOfTwo_SizesIndexAndCountByFloorLogTwo"/>, which
+        /// <see cref="Create_ACapacityThatIsNotAPowerOfTwo_SizesIndexAndCountByFloorLogTwo"/>, which
         /// states the widths as literals and is what actually pins them.
         /// </remarks>
         internal static int BitsFor(int capacity) => WireWidths.StringTableIndex(capacity);
     }
 
     [Test]
-    public void CapacityThatIsNotAPowerOfTwo_SizesIndexAndCountByFloorLogTwo()
+    public void Create_ACapacityThatIsNotAPowerOfTwo_SizesIndexAndCountByFloorLogTwo()
     {
         // Two derived widths come off a table's capacity: the entry count is
         // floor(log2(max)) + 1 bits, and an explicit entry index is floor(log2(max)). Neither is
@@ -244,7 +244,7 @@ public sealed class StringTableCodecTests
     [TestCase((ushort)14)]    // last build without the flag
     [TestCase((ushort)15)]    // flag appears
     [TestCase((ushort)24)]
-    public void CompressionFlag_IsOnTheWireOnlyAbove14(ushort protocol)
+    public void Create_AtEachProtocol_CarriesTheCompressionFlagOnlyAbove14(ushort protocol)
     {
         // Found in Valve's own proto_version.h, which is still shipped in the current TF2 SDK
         // because the engine keeps reading old demos: PROTOCOL_VERSION_14 is annotated "create
@@ -274,7 +274,7 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
-    public void Create_DecodesNameCapacityAndPlainEntries()
+    public void Create_PlainEntries_DecodesNameCapacityAndEntries()
     {
         TableBuilder table = new TableBuilder(256).Next("alpha").Next("beta").Next("gamma");
 
@@ -505,7 +505,7 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
-    public void Create_LeavesTheReaderPositionedForTheNextMessage()
+    public void Create_FollowedByAnotherMessage_LeavesTheReaderPositionedForIt()
     {
         // The length prefix is what makes an undecodable table survivable, so it has to be
         // consumed exactly - whether or not the entries were read.
@@ -521,7 +521,7 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
-    public void Create_TwentyBitLengthAtOlderProtocols()
+    public void Create_AtOlderProtocols_ReadsATwentyBitLength()
     {
         // Protocol 23 and below use a fixed 20-bit length rather than a varint. No specimen
         // behind this branch - the corpus is entirely protocol 24 - so it is pinned, not
@@ -603,7 +603,7 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
-    public void Create_HistoryEvictsOldestBeyondThirtyTwoEntries()
+    public void Create_ThirtyThreeEntries_HistoryEvictsTheOldest()
     {
         // The history window is 32. After 33 strings the first has been evicted, so index 0
         // now refers to what was originally the second string.
@@ -650,7 +650,7 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
-    public void Update_CarriesUserDataUsingTheVariableLengthEncoding()
+    public void Update_WithUserData_CarriesItUsingTheVariableLengthEncoding()
     {
         TableBuilder table = new TableBuilder(256).Next("who", userData: [9, 8]);
 
@@ -710,7 +710,7 @@ public sealed class StringTableCodecTests
     }
 
     [Test]
-    public void StringTableCapacity_IsRememberedPerTableAndZeroForUnknownIds()
+    public void StringTableCapacity_KnownAndUnknownIds_IsRememberedPerTableAndZeroOtherwise()
     {
         NetDecodeState state = new();
         state.AddStringTable("userinfo", 128);

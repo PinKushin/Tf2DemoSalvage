@@ -1956,7 +1956,7 @@ had that defect — it asked "does the feature work" and so failed for ever once
 removed — and its second version caught two dead rows on the first run.
 
 **What it cannot do.** A marker with no cheap probe — jiggle bones, ragdolls, particles — has no row,
-and `TheAudit_CoversEveryMarkerThatCanBeChecked` pins the count so a new marker has to be classified
+and `Markers_EveryCheckableGap_HasExactlyOneRow` pins the count so a new marker has to be classified
 rather than silently unpoliced. That is a smaller claim than "every marker is policed", and it is
 made deliberately: the alternative is a probe that measures the wrong quantity, which the audit did
 once already and which accused a correct entry (`MaterialProxies_AreNotEvaluated`, whose real gap was
@@ -8503,6 +8503,11 @@ practice: learn the steps from DepotDownloader, write them ourselves, and do not
 already computes the CRC as the engine does. Valve maps keep their names across changes, so the name
 cannot choose the version and the CRC can.
 
+*Pointer (2026-11-27, B874 review 6):* the field is `MapHash`, not `MapCrc` — finding 43 measured `mapCRC` as
+`FFFFFFFF`, never filled, from 2013 on, with the map hash carrying the CRC or MD5; `MapProvider.Find`'s `checksum` takes
+`DemoTimeline.MapHash`. Before 2013, the era this decision is about, `MapCrc` is an unidentified value that matches
+nothing and `MapHash` is 4 bytes (`docs/memory/a-demo-names-a-map-version.md`). No production caller passes it yet: B894.
+
 **Steam login is the user's, through QR.** SteamKit2's QR session: the program shows a code, the user
 approves it in the Steam mobile app, and no password passes through this program. That goes a step
 beyond what the owner asked, which was only that the program need not handle credentials.
@@ -9027,6 +9032,18 @@ needs** — here `CONTENTS_SOLID`/`MASK_SOLID` (to `IvpRagdollWorld`) and the IV
 `IvpTransform.SourcePosition(Vector3)`, its B400 conformance tests retargeted) — and **port a test whose ENGINE RULE still holds**
 onto the component that now implements it (the killing blow, the twist axis and the joint anchors moved to `IvpRagdollTests`), rather
 than deleting the rule with the old code.
+
+**Addition (2026-11-27), an instrument on production code.** B873 review 9 asked whether counters and logs on code production
+runs are dead under this rule. The owner, verbatim: *"'The record's reading is that a test or probe isn't a reader, because
+testing code nothing runs proves nothing about the product.' that is correct, the GLM gemini one is correct, that sounds like it
+is testing or loggin thats getting called dead. but if the reason they are there is gone, they should be removed"*. So: a counter,
+a log, or a test seam on code production runs is not dead under D180 while its reason stands — an open question for an
+instrument; for a seam, a test that cannot observe the behaviour any other way (B873 review 10: `FramePresenter.HudEventsHeard`,
+kept while the CI install has no HUD scheme, so `VguiHud.Think` returns before any listener hears an event). Once the reason is
+gone — the measurement recorded and nothing open needs it, or the behaviour observable without the seam — it is deleted with
+its probe use and tests. Applied the same day: `VisionCallCounts` (`TfWeaponModels.Calls`,
+`DemoTimeline.VisionCalls`; B873 review 8 item 1d's measurement is in RISKS) and `ValidatedProps.Made`/`Reused`/`Held` with the
+`validated-props` probe (item 9's reuse measurement is in RISKS).
 
 Related: D172, D179.
 
@@ -11775,3 +11792,326 @@ the owner deciding it here.
 **How to apply.** Keep the exact-binding rule in `ConfigConsole.KeyDown` and the button-only `Perform` for every other
 route; `KeyDown_ASpectatorButtonByEveryRoute_MovesTheCameraOnlyForAnExactBinding` holds it. The rest of B845 (the
 viewer's camera keys on a point-of-view demo, its screenshot key during playback) is not decided by this.
+
+## D267 — a skip frame's frame time is the viewer's own, as TF2's is its machine's (2026-11-30)
+
+**The question.** After a seek, TF2 runs a player's animation state once per skip frame, and `ConvergeYawAngles` turns
+the feet by `720 × gpGlobals->frametime` (`multiplayer_animstate.cpp:1759`); during a skip that frame time is the host's
+real frame length, so how far a player's feet have turned when the seek lands depends on how fast the machine skipped.
+The engine is ambiguous here — the answer is the hardware's — so the lead asked (B876 part 2).
+
+**The owner chose "Viewer's own frame time"** (2026-11-30, from three offered: the viewer's own frame time, a fixed value
+measured once from TF2, or one tick). No reason was given beyond the choice.
+
+**Why it follows.** It is TF2's mechanism exactly: each program uses the time its own frame took. The cost, accepted with
+the choice, is that a seek's result is not repeatable across runs or machines.
+
+**How to apply.** The scene's seek replay runs the player animation state once per skip frame with the frame time the
+viewer's own seek takes per skip frame; tests inject the frame time rather than read a clock.
+
+## D268 — a player's feet start under his eyes, above Valve (2026-11-30)
+
+**The question.** TF2's `CMultiPlayerAnimState` constructor zeroes the goal and current feet yaw
+(`multiplayer_animstate.cpp:63-64`); only a standing update sets them under the eyes (`:1726-1731`), so a player first
+updated while moving swings his lower body round from yaw 0 at 720°/s (`:1759`) over his first frames. The viewer plants
+the feet under the eyes at once (B450/B750). The change is one the owner can see, so the lead asked (B876 part 2).
+
+**The owner chose "Keep planting"** (2026-11-30, offered against "Match TF2"), and then, on applying it: *"i think above
+valve at least, if you dont do shit right, right now, you are going to fuck up seeking"* — an above-Valve rule must hold
+on every path at once, or a seek draws feet a playthrough to the same tick does not.
+
+**Why it follows.** It is a visible behaviour above the engine, so it stands only on the owner's word, and it is listed in
+`docs/ABOVE-VALVE.md` with its test.
+
+**How to apply.** Every new player animation state starts with its feet under its eyes — on first sight in playback and
+on a seek's replay of the skip frames (`FeetYaw.Spawned`'s yaw-0 start is not used for a player), so the two paths agree.
+
+## D269 — a fifth review round is a symptom: stop and find why the reviews are not coming back clean (2026-11-30)
+
+**The question.** B876 reached review round 7, and the owner noted this had been happening on other bugs too. Each round's
+seats found real defects, so the rounds were not wasted, but the count itself says the work arriving at review was not done.
+
+**The owner** (2026-11-30): *"damn these reviews have been finding a lot, why is the code so bad it needs 7 fucking
+reviews"*, then *"if we are hitting more than 3-4 review rounds before the reviews start coming back clean, theres
+something going wrong"*, and *"at least IMO, some things obviously could take longer, but it shouldnt be happening every
+time"*.
+
+**What the lead found when asked why.** Two causes, both on B876:
+
+- **Structure.** The engine is one forward-running client whose rules read a field (the state before this update,
+  `curtime` now). This project samples a built timeline on five paths (playback, reload seek, forward skip, rewind, a
+  checkpoint window), each able to run on its own client clock, so every rule is a query over history that must agree on
+  all of them. Each round found another path or clock where a rule's re-expression differed, because the fix's test
+  covered only the path the finding named.
+- **The lead's own errors.** Code removed because no test reddened, when no test could reach its case (the `newClock`
+  resync, `Builder.HistoryCut`: both restored by later rounds), and fix rounds that introduced new defects (a stack
+  overflow, a respawn-restart regression, an `int.MinValue` overflow).
+
+**How to apply.**
+
+- **Round 5 is a signal, not a cap.** At a fifth round the lead names why rounds 1–4 did not come back clean, and
+  changes how the remaining fixes are made, not only what they fix. Some bugs will need more rounds; it must not be the
+  usual case.
+- **The hook reminds and nothing more** (`.claude/hooks/tf2-review-round-five-names-its-cause.ps1`, PostToolUse on a
+  `*-review-N.md` brief, N ≥ 5). The lead first drafted it to deny a brief without a cause section; the owner corrected
+  that: *"hook should remind, not ask, not deny, just act as a memory which pops up when reviews go crazy"*.
+- **A rule the timeline re-expresses is tested on every path at once** (playback, reload seek, forward skip, rewind,
+  window, and a seek clock) when it is written, not path by path as reviews find the siblings
+  (`docs/memory/an-above-valve-rule-holds-on-every-path.md` says the rule; this makes it the test's shape).
+- **No removal without a reaching test**: before deleting code as redundant, write the case it exists for and show it
+  reddens with the code gone.
+
+## D270 — a seek or scrub to a tick draws what playing to that tick draws, above Valve (2026-11-30)
+
+**The question.** B873 and B876 built TF2's own seek: `SkipToTick` reads 99 commands a frame, so after a jump the client's
+clock lags or leads the one playing through would have, and every clock-stamped animation (a client-side cycle, a flip's
+seed, a frame reset, an interpolation target) can land a few ticks off what a playthrough to the same tick draws. That
+made a seek's draw depend on how the tick was reached, and B876 spent review rounds 3 to 7 making every rule agree on
+every such clock (D269). The lead put the conflict to the owner: TF2's seek, or a video file's.
+
+**The owner** (2026-11-30): *"this is probably over the 3rd time we have changed the seek behavior. I wanted us to be
+able to scrub over the demo like it was a raw video file in adobe or something. smotth frame by frame seeking, and
+scubbing. but i also know how we did it originally worked great, but basically required 32+ gigs of ram, and even then a
+long demo would max out"* — then chose **"Same as playing to it"**, offered against "What TF2 draws after a seek". And then: *"thats honestly a tf2 bug, im sure thats not what valve
+really wanted to happen, so i want our seeks to be determinite really"*.
+
+**Why it follows.** It is a visible behaviour above the engine, so it stands on the owner's word and goes in
+`docs/ABOVE-VALVE.md` with its test. The memory cost that ended the whole-timeline design (D217) is not the reason to
+choose either way: checkpoints plus decode-forward serve both.
+
+**How to apply.**
+- Tick T draws one picture whatever path reached it — playback, a reload, a forward skip, a rewind, a checkpoint window.
+  The oracle is the playthrough: every seek path is tested equal to playing to T.
+- Everything that exists only to give a seek its own client clock or its own frame grouping comes out, each removal with a
+  test that a seek still equals the playthrough. Rules about playback itself stay at full parity (the latch, flips, frame
+  resets per played frame, two-packet ticks).
+- Supersedes B873's and B876's per-seek clock (`ClientClock.AfterReload`/`AfterSkip` and their readers) and the
+  "seek's clock" parts of D267 where they differ from playback.
+
+## D271 — a seek the checkpoint pass has not reached draws now, then snaps to the exact frame (2026-11-30)
+
+**The question.** D270's exact seek restores the scene state saved at a checkpoint and poses one frame a tick from there.
+A seek into a stretch no checkpoint covers yet replayed from the demo's start: measured 42 s on z1800 at 30000 and 55 s
+on f12 at 60000, against 3-4 s before (`docs/measurements/2026-11-30-d270-seek-checkpoints.md`). The plan is a lighter
+replay plus a background pass that fills every checkpoint after load; the lead asked what a seek shows before that pass
+reaches its tick: draw at once with the approximate rebuild and snap to the exact frame when the pass arrives; hold the
+frame until it is exact; or run the pass during the load.
+
+**The owner** (2026-11-30): first *"ok keep going"* to the lead's recommendation of the first, then *"yes thats fine, its
+what i would have picked"*.
+
+**Why it follows.** Scrubbing stays instant, which is what D270 was for; the approximate frame is only possible in the
+first stretch after a load, and it is replaced by the exact one, never kept.
+
+**How to apply.** A seek past the pass's progress draws the approximate rebuild at once and re-draws exactly when the pass
+reaches that tick; once the pass is done every seek restores a checkpoint. Nothing approximate is cached as a checkpoint.
+
+## D272 — the checkpoint pass culls with the demo's own camera (2026-12-01)
+
+**The question.** Some state advances only while its entity is drawn, as in TF2: a minigun's barrel spin
+(`CTFMinigun::StandardBlendingRules`, `tf_weapon_minigun.cpp:1068`), the missing-sequence reset (`c_baseanimating.cpp:
+1967-1970`), the view's sound deals (HUD sounds, client bullet landings, viewmodel `AE_CL_PLAYSOUND`). The camera-free pass
+could not keep it, so a seek rebuilt it from the 133 ticks before the target with the viewer's camera — exact for a free
+camera, but in a point-of-view demo watched first-person a seek could draw a firing heavy's barrel spinning slower than
+playing there (B876 review 8, Sonnet). The lead asked which camera the pass should assume: the demo's own, the viewer's for
+the last two seconds only (as built), or as if always on screen (above Valve, playback too).
+
+**The owner** (2026-12-01) picked **"The demo's own camera (Recommended)"** — offered as: the pass culls with the recording's
+camera (POV first-person, SourceTV director); seeks are exact watching with that camera; with a free or other camera the last
+two seconds before the target are rebuilt with the viewer's camera. A picked option, no reasoning stated (D183).
+
+**A correction to the question as asked**: the option said "SourceTV director's shot", but this viewer opens a SourceTV demo
+in the free camera and has no director camera, so "the demo's own camera" is the camera a fresh viewer opens the demo with —
+for SourceTV, the free camera at its opening place (built so in `DemoCamera`, B876 fix round 8). The lead's wording was wrong,
+not the owner's pick; flagged to the owner to confirm.
+
+**How to apply.** The pass culls, sets up bones and deals the view's sounds with the camera the demo itself gives at each
+tick, and keeps the draw-dependent state in its checkpoints, keyed to that camera. A seek watched with the demo's camera
+restores it; with any other camera the 133-tick window rebuilds it with the viewer's camera, as before.
+
+## D273 — no `var` in C#, anywhere, and the build alone does not hold it (2026-12-01)
+
+**The owner** (2026-12-01), when an edit of the lead's failed the build on IDE0008: *"nothing should be a var really, i hate
+var usage"*, then *"thats been a rule since the get go, but never been a hook, so it might have been forgotten"*; and, asked
+later whether the lead had followed it up: *"you said nothing about var usage earlier?"* No further reasoning was given.
+
+**What the lead had wrongly assumed.** That `.editorconfig`'s `csharp_style_var_* = false:error` (IDE0008) made the rule
+whole. It does not: a sweep that day found `var` the analyzer never reports —
+- **`var` patterns** — `is var x`, `is not var (a, b)`, `{ Speed: var speed }`, a switch's `var code =>`: about 85 sites in
+  production, tests and probes;
+- **an anonymous type's** `var` and its `foreach` (`NetworkedPropertyCoverageTests`), which IDE0008 cannot ask to name;
+- **a file outside every project** (`tools/differential/DumpFlattened.cs`), which no build compiles.
+
+**How to apply.** Name the type everywhere: a declaration pattern (`is Keys code`, `is (int, int) pair`), a small named
+record for an anonymous type. A hook on Edit/Write (`tf2-no-var.ps1`, drafted for the owner to install: hook files are
+protected config) refuses `var` in a `.cs` file's written text, comments and string literals aside; the build keeps
+IDE0008 as the second net. **Installed** the same day (owner: *"install it"*); its control fired.
+
+## D274 — the edit-time rules' survivors cleaned up now, test names included (2026-12-01)
+
+**The question.** D273's sweep was repeated for every rule a hook enforces only at the moment of an edit. Survivors: six
+`= null!` (one in `MapWorld`, five test fields), about 800 test methods not named `{Subject}_{Scenario}_{Expected}`, and
+analyzer suppressions with no stated reason (about six bare `#pragma warning disable`). *Corrected 2026-12-03*: this entry
+first also counted 43 `[SuppressMessage]` without a `Justification`; that was a line-count miscount — the attribute spans
+lines, and every one had its `Justification`. The standing test-naming rule was *convert a file's names when already editing it* (CLAUDE.md, memory
+`test-naming-convention`), and nothing refused a new prose-named test.
+
+**The owner** (2026-12-01): *"and you can do those fixes too, and we should probably clean up the test naming now too"*;
+then, on the rule being "convert when editing": *"well i mean we havent been converting, theve just stayed alive lol"* —
+the convert-as-you-edit rule did not hold, as D273's `var` rule did not without a hook. *Measured* (the same count at two
+commits — test methods within six lines of a `[Test]`/`[TestCase]`/`[TestCaseSource]`, a name of fewer than three `_`
+parts counted prose): `df72e9371` (2026-09-10) 5,351 methods, 778 prose; HEAD (2026-12-01) 14,896 methods, **802 prose**.
+None was converted and 24 more were written: the new tests mostly followed the convention, the old ones stayed. (The
+memory's "~2,132" was a different count and does not reproduce.)
+
+**What changes.** The prose-named tests are converted now, in one pass, not file by file as edited — **still never by a
+regex**: each name is chosen by reading what the test asserts. Two hooks join `tf2-no-var`: a new test method must be named
+in the convention, and an analyzer suppression must state its reason on its line or the line above. A rename must also
+re-point every document that names the test (`docs/ABOVE-VALVE.md` lists one per feature, and RISKS and findings quote
+them), because nothing compiles a document.
+
+## D275 — a seek's HUD is rebuilt by a HUD-only pre-roll, not by a replay per element (2026-12-02)
+
+**The question.** B876's seek (D270) was exact for the scene and sound, but each review round found more HUD state a
+seek had to rebuild — chat ages, the item walk, the tip, the speaker list, the streak banner, Pass Time, the HUD's
+schedules — and each got a replay of its own. Three remained after round 15: a looping pulse begun before the window keeps
+the earlier moment's phase, the freeze panel's `freezecam_started` follows the reset frame instead of the death, and robot
+destruction misses events from before the 133-tick window. The lead named the cause (D269): per-element replays find one
+state at a time, and the HUD has more.
+
+**The owner** (2026-12-02) picked **"HUD-only pre-roll (Recommended)"**, offered as: on a seek, run only the HUD — not the
+3D scene — over a longer stretch before the target (about 60 s, the length set by the longest HUD effect), catching these
+three and any HUD state not yet found, without a replay per element; the extra seek work spread over frames and measured
+first; replacing the chat, item-walk and speaker-list replays. A picked option, no reasoning stated (D183).
+
+**How to apply.** A seek's HUD frames run from (target − the HUD reach) through the window, one a tick, painted or not, on
+the seek's HUD clock, so every HUD element — present and future — reaches the playthrough's state by the frame it
+inherits. The reach is ONE function of the settings, as `WindowReach` is for the scene (the longest feed line, a loop's
+period, the freeze cam's length, the item walk's span…). State that outlives any reach (the tip's stream, a finished item
+walk) keeps its per-demo ledger. The per-element replays a HUD pre-roll covers are deleted, each only once a test shows
+the pre-roll reaching its case.
+
+## D276 — reverse play's HUD is exact when it stops, not on every frame (2026-12-02)
+
+**The question.** Under D275 every reverse-play frame is a seek, so each reruns the HUD's 12 s pre-roll to stay exact:
+measured (fix 16, `reversehud` probe, Release) a median 21.4 ms a frame on z1800 and 54.1 ms on the live granary POV,
+against 0.2 ms playing forwards. The HUD runs only forwards, so a cheap exact step back would need a snapshot of the whole
+HUD. The lead offered: exact when stopped; always exact and slower (~20-45 fps on busy demos); or a whole-HUD snapshot.
+
+**The owner** (2026-12-02) picked **"Exact when stopped (Recommended)"**, offered as: while reverse play is running the HUD
+shows each frame's events through a cheap reset, as before D275 — roughly right while moving — and the moment reverse
+stops, or the viewer pauses, the full pre-roll runs once and the HUD is exact; reverse play back to about its pre-D275
+cost. A picked option, no reasoning stated (D183).
+
+**How to apply.** D270's equality holds for every frame that is not mid-reverse: a landed seek, a pause, the first frame
+after reverse ends. A reverse-play frame's HUD is the cheap reset (the window's events, the ledgers for unbounded
+state); the scene stays exact on every frame as before. Recorded in `docs/ABOVE-VALVE.md` beside D270's row.
+
+**Built swappable, the owner's request** (2026-12-02, same day): *"Can we design in a way it can be swapped or easily
+changed if we decide this was a bad choice? Or video editors maybe needing it to be more exact, idk."* So the choice is a
+Strategy — one narrow policy deciding a reverse frame's HUD, with both implementations kept: exact-when-stopped (the
+default) and always-exact (the D275 behaviour) — picked by a user setting (`demo_reverse_hud_exact`, default 0), so
+switching needs no rebuild. The video-editor case was thinking aloud ("idk"), not a decision; the setting serves it if it
+comes.
+
+## D277 — playback at 100% before the Dear ImGui frontend or anything else (2026-12-02)
+
+**The owner** (2026-12-02), told that the large visible systems are drawn and that the open work is parity, performance and
+an unaudited list of unread networked properties: *"if we have basically everything we need to properly and 100% match tf2
+in playback, then we can go to adding the dear imgui frontend soon. but i want playback at 100% before we move to anything
+else really"*. No further reasoning given.
+
+**How to apply.** The Dear ImGui frontend, and every other new direction (the roadmap's free-cam player tags, compressed
+demos, fastdl maps), waits until playback matches TF2 completely. "Complete" is shown, not asserted: the visible-gap audit
+(what the demo carries that TF2 draws and this viewer does not, ranked, each closed or shown false), RISKS' open playback
+divergences closed, and captures compared against TF2's. Inside playback the order is unchanged: bugs, then measured speed,
+then parity, housekeeping in the gaps.
+
+## D278 — B876's fix rounds 16-26 reverted; a seek's HUD rebuilds its fade window only; finished work merges as it lands (2026-12-03)
+
+**The owner** (2026-12-03), after review round 17 still found defects in the HUD seek and fix round 26 was running:
+*"are we running into these things because we have an underlying problem in the way we are trying to solve a problem?"*;
+then *"we need to basically rip out everything we have done, its bad, we cant fix it"*; then *"our easiest option, is to
+revert the whole repo to a state before we wasted all this time. how many days have we been going at this? almost if not
+over a week. you also need to understand the hud only really gives a fuck about the last 5-10 seconds anyway"*; told the
+branch also held seven days of world-side parity work, *"I guess, i dont want to lose real work, but that real work should
+have been folded into main before/already, my god. horrible git commit discipline from you lately."*; and *"check fade time
+for the hud stuff, because some of it is customizable, but its all within like 15-30 secs normally"*.
+
+**What was wrong.** D275's HUD-only pre-roll replays the HUD's fade window, which is all the HUD keeps. Fix rounds 16-26
+then treated every review finding about HUD state OLDER than that window (door end states across rounds, a particle aged
+exactly its lifetime, held animation end states, archive handles, frame stalls) as owed an exact match, and each answer was
+a hand-written rule beside the HUD's own code: ledgers, undo lists, back-dated sequences, catch-ups. Every review found
+another rule missing or off, and the lead briefed fixes instead of ruling the class out of scope. B876 also ran seven days
+and 313 commits on one branch without its gated world-side parts reaching main.
+
+**Decisions.**
+1. `fix/b876-d270` reset to `6b59c1fc3` (D275's pre-roll as it first landed, gated), dropping fix rounds 16-26; D276, D277,
+   the two ROADMAP entries, B901 and the Grok memory note re-applied. The prior head is tagged
+   `backup/b876-before-reset-2026-12-03`. **D276's implementation (`b790e9a3e`) did not re-apply**, being built on fix 16-17,
+   and is owed on the clean base, simply. Fix 20's D278 (warm-up after load) went with its warm-up; this entry takes the
+   number.
+2. **A seek's HUD rebuilds its fade window and nothing older.** The window is the longest HUD fade in force, read from the
+   customizable ConVars (`WindowSettings.HudSeconds`: `hud_deathnotice_time` doubled for the local player,
+   `hud_saytext_time`, `cl_hud_killstreak_display_time`, the freeze cam and the other terms there), so a user's longer
+   settings lengthen it. HUD state older than that window is not a seek defect and is not briefed as one; every review brief
+   says so.
+3. **A bug branch merges to main when a part of it is finished and gated**, not when the whole bug is. No branch runs for
+   days holding gated work. This narrows D258 and D261 for a bug as large as B876; it is the owner's correction above.
+
+## D279 — a paused frame is frozen, every effect included, above Valve (2026-12-03)
+
+**The owner** (2026-12-03), during B903's crit glow: *"ill be legit, in tf2 some of the effects wont actually pause, im not
+sure if this is one of them, but i kinda want our everything to pause, go above valve on that, make video making easier"*;
+asked whether that was a decision or a brainstorm, *"its a decision, too, its an above valve rule"*. The reason given: video
+making is easier when a pause holds still.
+
+**How to apply.** While playback is paused, nothing drawn moves: particles, animations, materials, sounds' visual effects,
+anything. Where TF2 keeps an effect running through a demo pause, this viewer freezes it anyway, and that is an addition
+above the engine, listed in `docs/ABOVE-VALVE.md` with a test once one exists. A parity fix may never unfreeze one (D246).
+The audit that finds what still moves while paused, and the test that holds the rule (a paused frame rendered twice, some
+time apart, is identical), are owed as their own branch after B903; any effect found moving is filed as a bug.
+
+## D280 — `game-file list` and `game-file grep` search the game's shipped data without extracting (2026-12-03)
+
+The owner was forwarded a Linux FUSE tool that mounts VPKs so they can be grepped. **Owner:** *"thats a very good idea i
+think"*, and on whether to build it: *"this is a decision i want it if we dont have anyuthging like it and it will increase
+our speed or make things easier or more token effiecent"*.
+
+**Why it followed.** The condition was "if we don't have anything like it". Checked 2026-12-03: `GameArchives.Paths()`
+enumerated VPK paths for censuses, and `game-file <path>` read one named file, but no probe listed paths by pattern or
+searched file contents, so "which shipped file mentions X" meant extracting archives. We already read VPKs in-process, so
+the FUSE tool's equivalent is a probe mode, not a mount.
+
+**Decisions.**
+1. `game-file list <glob-or-prefix>` and `game-file grep <regex> [path-glob]` extend the existing probe rather than adding
+   one. Both go through `GameArchives` as `gameinfo.txt` declares it: the install's search path, `tf/custom/*` and the
+   loose `tf/` folder included, so a hit can be the user's own content, and each line names its source. The viewer's
+   own HUD choice, its own custom folder and a map's pakfile are not in it.
+2. `GameArchives.Entries(includeLoose)` is the one new enumeration, in search order, with each path's source. `Paths()` is
+   now built on it and stays VPK-only, so a census of what Valve ships still excludes what a user added. VPK paths come
+   out upper case, as the archive's directory keys them.
+3. `grep` prints the first 50 matches as `path:line: text  [source]` and then counts files searched, files skipped and
+   matches, so an empty answer is told from a broken glob. It skips binaries by extension before reading, decodes by
+   byte-order mark (TF2's localization files are UTF-16), treats any other file with a NUL as binary, and cuts a long
+   line to 200 characters around the match. The text rules are `TextSearch`, held by `TextSearchTests`.
+
+**Review (2026-12-04, Fable, Sonnet and Codex; Grok's quota was spent).** The first version claimed it answered "what the
+viewer would read", read every file whole to sniff 512 bytes, skipped UTF-16 files as binary, missed `$` on CRLF lines
+and `^` after a BOM, and let one unreadable subfolder end the walk. All fixed as above.
+
+## D281 — a UI test launches its own viewer only when it needs isolation (2026-12-04)
+
+**The owner** (2026-12-04), after the UI suite took 20 minutes and its slowest tests were found to be the ones launching
+their own viewer: *"the tests that are loading a demo probably need to run the demo and thats why they are loading a new
+viewer, if they do not need isolation they really should be done on the main viewer window"*.
+
+**Why it followed.** Every private launch pays a full demo and map load (z1800: 121 to 147 s measured that day, the others
+about 25 s), where the shared `ViewerSession` pays it once for the whole run.
+
+**How to apply.** A UI test that starts its own viewer names what it needs the isolation for: it plays and moves the demo
+off `ViewerSession.OpeningTick`, it asserts on the process (an exit code, a `--shot` file, `--measure`), it opens a
+different demo, or it needs a launch-only setting. Without a reason it runs on the shared viewer. Several cases that need
+the same launch share it: `HudGoldenImageUiTests` took one capture per case, six full loads for two pictures, and now takes
+one per tick (242 s to 91 s, the first application).
+

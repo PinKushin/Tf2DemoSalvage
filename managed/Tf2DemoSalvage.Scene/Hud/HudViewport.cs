@@ -92,6 +92,19 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// </param>
 /// <param name="Coaching">The local player's `m_bIsCoaching`: the spectator GUI's `m_bCoaching` follows it (B733).</param>
 /// <param name="Student">The local player's `m_hStudent` as an entity index, 0 for none.</param>
+/// <param name="RunTime">The client's run time in seconds, which only a seek sets back (<see cref="SeekClock"/>); null for none.</param>
+/// <param name="TickTime">
+/// `system()->GetTimeMillis()`'s clock in seconds, which the tick signals run on, where it is not <paramref name="RealTime"/>:
+/// while the viewer is paused the animation clock holds and this one runs (D279, above Valve; B913); null is the same clock.
+/// </param>
+/// <param name="AnimationHeld">
+/// Whether the viewer's pause holds <paramref name="RealTime"/> this frame (D279, above Valve): a model panel's jiggle bones
+/// hold with it (B917), since a frozen clock alone still steps a spring by its smallest step.
+/// </param>
+/// <param name="AnimationPauses">
+/// How many of those holds have begun, counted where the hold is decided: a held jiggle bone's new pause (B917), which a
+/// panel hidden across the edge would miss counting for itself.
+/// </param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -147,8 +160,22 @@ public readonly record struct HudState(
     Func<FreezeCalloutSources?>? FreezeCallouts = null,
     int DesiredPlayerClass = 0,
     bool Coaching = false,
-    int Student = 0)
+    int Student = 0,
+    float? RunTime = null,
+    float? TickTime = null,
+    bool AnimationHeld = false,
+    int AnimationPauses = 0)
 {
+    /// <summary>
+    /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),
+    /// which only a seek sets back — not <see cref="CurTime"/>, which a slam also steps back, through which the engine's
+    /// panels keep their `m_flNextThink` and fire flags (B880 review 15, item 3). Curtime where no run time was given.
+    /// **Only a seek, because the run clock is monotone** (review 16 item 1: review 15 item 11's version fell at each pause's
+    /// first frame) **and the HUD is built at whole ticks** (`HudStates.For`), so the viewer pause's whole-tick floor, which
+    /// does step a fractional moment back (review 16 item 2), never reaches a panel.
+    /// </summary>
+    public float SeekClock => RunTime ?? CurTime;
+
     /// <summary>`cl_entitylist->GetEnt` for a dropped weapon or revive marker: the one at that index, or null.</summary>
     /// <param name="index">The entity index.</param>
     /// <returns>The entity.</returns>
@@ -637,7 +664,7 @@ public sealed class HudViewport : VguiEditablePanel
     /// <summary>`system()->GetTimeMillis()` for a frame.</summary>
     /// <param name="state">The frame's state.</param>
     /// <returns>Milliseconds.</returns>
-    public static int TimeMillis(HudState state) => VguiTickInterval.TimeMillis(state.RealTime);
+    public static int TimeMillis(HudState state) => VguiTickInterval.TimeMillis(state.TickTime ?? state.RealTime);
 
     /// <summary>
     /// `ivgui()->AddTickSignal( panel, interval )`: a new panel joins the tail; a listed one, even one marked removed during
@@ -716,6 +743,31 @@ public sealed class HudViewport : VguiEditablePanel
         }
 
         public bool Due(int now) => _tick.Due(now);
+
+        public void Shift(int milliseconds) => _tick.Shift(milliseconds);
+    }
+
+    /// <summary>
+    /// **A seek's reset frame carries what the moment drawn before scheduled across its clocks' step** (D270, above Valve; B876
+    /// review 10): its `curtime` and `realtime` jump to the window's, so a tick signal's next tick and an animation's or posted
+    /// message's times, all set on the old clocks, are moved by the same step. Unmoved, a seek back left every running
+    /// animation waiting for a `curtime` minutes away and every tick signal silent until `realtime` came round again; a seek
+    /// forward ran them all out at once. Moved, each goes on for the window as though no seek had come between.
+    /// </summary>
+    /// <param name="curTimeSeconds">The `curtime` step, new less old.</param>
+    /// <param name="realTimeFrom">The old `realtime`.</param>
+    /// <param name="realTimeTo">The new `realtime`.</param>
+    public void ShiftClocks(float curTimeSeconds, float realTimeFrom, float realTimeTo)
+    {
+        Animations.Shift(curTimeSeconds);
+
+        // In `GetTimeMillis`' own truncated milliseconds, the clock the schedules compare.
+        int milliseconds = VguiTickInterval.TimeMillis(realTimeTo) - VguiTickInterval.TimeMillis(realTimeFrom);
+
+        foreach (TickEntry entry in _tickSignals)
+        {
+            entry.Shift(milliseconds);
+        }
     }
 
     /// <summary>The item panels' shared loading schedule, static in the engine.</summary>

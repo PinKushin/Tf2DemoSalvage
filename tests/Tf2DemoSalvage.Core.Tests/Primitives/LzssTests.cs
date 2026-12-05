@@ -67,7 +67,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void LiteralOnlyStream_RoundTripsAnyInput()
+    public void Decompress_ALiteralOnlyStream_RoundTripsAnyInput()
     {
         Gen.Byte.Array[1, 200].Sample(data =>
         {
@@ -77,7 +77,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void BackReference_CopiesFromWhatHasAlreadyBeenProduced()
+    public void Decompress_ABackReference_CopiesFromWhatHasAlreadyBeenProduced()
     {
         // "abc" then a back-reference three bytes back for three bytes, giving "abcabc".
         // Offset and count are packed across two bytes: offset is 12 bits, count the low 4.
@@ -94,7 +94,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void OverlappingBackReference_ReadsBytesAsItWritesThem()
+    public void Decompress_AnOverlappingBackReference_ReadsBytesAsItWritesThem()
     {
         // The case that separates a correct decoder from one copying via a snapshot: a single
         // byte referenced back one, repeated eight times, must produce "aaaaaaaaa". Copying
@@ -112,7 +112,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void ControlByte_IsReadLowBitFirst()
+    public void Decompress_TheControlByte_IsReadLowBitFirst()
     {
         // Item order follows the control byte's low bit upward. Reading it from the top would
         // take the terminator first and produce nothing at all, and any other order puts the
@@ -130,7 +130,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void MatchOfCountOne_TerminatesTheStream()
+    public void Decompress_AMatchOfCountOne_TerminatesTheStream()
     {
         // The terminator is a match whose encoded count is zero, meaning one. Nothing after it
         // is read, which is how a stream ends without an explicit length in the body.
@@ -163,7 +163,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void TruncatedStream_IsRejectedRatherThanReturningWhatItGot()
+    public void Decompress_ATruncatedStream_IsRejectedRatherThanReturningWhatItGot()
     {
         // A partial table decoded as though complete would be read as real entries.
         byte[] compressed = [.. BitConverter.GetBytes(100), 0b0000_0000, (byte)'a'];
@@ -172,7 +172,7 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void BackReferenceBeforeTheStartOfOutput_IsRejected()
+    public void Decompress_ABackReferenceBeforeTheStartOfOutput_IsRejected()
     {
         // Reaching behind the first byte produced. Without the check this reads whatever
         // happens to precede the buffer, which is a silent wrong answer at best.
@@ -188,13 +188,13 @@ public sealed class LzssTests
     }
 
     [Test]
-    public void HeaderTooShortToHoldItsOwnLength_IsRejected()
+    public void Decompress_AHeaderTooShortToHoldItsOwnLength_IsRejected()
     {
         Should.Throw<InvalidDataException>(() => Lzss.Decompress([1, 2], 4));
     }
 
     [Test]
-    public void DeclaredLengthDisagreeingWithTheHeader_IsRejected()
+    public void Decompress_ADeclaredLengthDisagreeingWithTheHeader_IsRejected()
     {
         // Two independent statements of the same size - the string table message's field and
         // the LZSS header's own. Disagreement means one of them was misread, and continuing

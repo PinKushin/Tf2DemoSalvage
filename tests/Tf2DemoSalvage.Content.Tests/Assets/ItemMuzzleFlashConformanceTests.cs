@@ -70,7 +70,7 @@ public sealed class ItemMuzzleFlashConformanceTests
     }
 
     [Test]
-    public void ItemClass_IsInheritedFromAPrefab()
+    public void ItemClass_OfAnItemWithAPrefab_IsInherited()
     {
         Read().ItemClass(803).ShouldBe("tf_weapon_scattergun");
     }

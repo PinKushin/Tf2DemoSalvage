@@ -115,7 +115,7 @@ public sealed class StudioBlendGridTests
         new(3, 3, [0, 1, 2, 3, 4, 5, 6, 7, 8], 0, 1, -1f, 1f, -1f, 1f, keys);
 
     [Test]
-    public void RunningStraightForward_LandsAtTheTopOfTheFirstAxis()
+    public void Locate_RunningStraightForward_LandsAtTheTopOfTheFirstAxis()
     {
         // move_x = 1 is straight forward, which is the far end of a range running −1 to 1. Valve
         // steps the index back one at the top so the caller can always read index + 1, so the
@@ -142,7 +142,7 @@ public sealed class StudioBlendGridTests
     }
 
     [Test]
-    public void StandingStill_LandsInTheMiddle()
+    public void Locate_StandingStill_LandsInTheMiddle()
     {
         StudioBlendGrid grid = Movement();
 
@@ -154,7 +154,7 @@ public sealed class StudioBlendGridTests
     }
 
     [Test]
-    public void AnAxisWithNoParameter_StaysAtTheStart()
+    public void Locate_AnAxisWithNoParameter_StaysAtTheStart()
     {
         // A sequence that blends on one axis only has −1 for the other's paramindex. Reading a
         // parameter that is not there would index off the end of the model's list.

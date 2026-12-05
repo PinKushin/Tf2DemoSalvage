@@ -91,7 +91,7 @@ public sealed class HeldKeyTests
     }
 
     [Test]
-    public void IsHeldKey_IsCaseInsensitive()
+    public void IsHeldKey_KeyInADifferentCase_StillMatches()
     {
         // Config files spell keys however the person typed them; `bind W` and `bind w` are the same
         // bind to the engine.

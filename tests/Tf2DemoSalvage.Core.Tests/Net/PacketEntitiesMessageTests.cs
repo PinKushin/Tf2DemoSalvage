@@ -21,7 +21,7 @@ public sealed class PacketEntitiesMessageTests
         Body: ReadOnlyMemory<byte>.Empty);
 
     [Test]
-    public void IsFullSnapshot_IsTheInverseOfIsDelta()
+    public void IsFullSnapshot_DeltaAndNotDelta_IsTheInverseOfIsDelta()
     {
         // Both polarities, so neither a dropped negation nor a constant survives.
         Message(isDelta: false, deltaFromTick: null).IsFullSnapshot.ShouldBeTrue();

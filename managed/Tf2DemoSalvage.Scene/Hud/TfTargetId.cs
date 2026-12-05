@@ -479,7 +479,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
             if (_floatingHealthIcon is null && !spectator && (!spy || healthBarVisible) && !DrawHealthIcon(state) && Parent is { } viewport)
             {
                 _floatingHealthIcon = new TfFloatingHealthIcon(
-                    viewport, index, player is { IsMiniBoss: true }, (now, target) => now.Player(now.LocalIndex) is { } me && ShouldHealthBarBeVisible(now, me, target), state.RealTime);
+                    viewport, index, player is { IsMiniBoss: true }, (now, target) => now.Player(now.LocalIndex) is { } me && ShouldHealthBarBeVisible(now, me, target), state.TickTime ?? state.RealTime);
             }
         }
         else if (building is not null && (inSameTeam || spy))
@@ -1086,7 +1086,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         }
 
         // "Check for kill streak data".
-        if (target.KillStreak is > 0 and var streak)
+        if (target.KillStreak is > 0 and int streak)
         {
             return (VguiLocalize.ConstructString(Find("#TF_playerid_ammo"), IdChars, streak.ToString(CultureInfo.InvariantCulture)), DataKind.KillStreak);
         }
@@ -1514,7 +1514,7 @@ public sealed class TfSecondaryTargetId : TfTargetId
 
         foreach (ScenePlayer medic in state.Players ?? [])
         {
-            if (medic.ActiveMedigun is not { HealTarget: { } target, Charge: var charge } || target != state.LocalIndex || !medic.IsAlive)
+            if (medic.ActiveMedigun is not { HealTarget: { } target, Charge: float charge } || target != state.LocalIndex || !medic.IsAlive)
             {
                 continue;
             }

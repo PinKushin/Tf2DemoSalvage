@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Animation.Tests;
 public sealed class IvpFrictionSystemRemoveCoreContactTests
 {
     [Test]
-    public void LinkContactByCore_FilesTheContactOnBothCoresShares()
+    public void LinkContactByCore_MovableAgainstWorld_FilesTheContactOnBothCoresShares()
     {
         // **The producer the removal is the inverse of** — `FUN_180054640` files a contact onto BOTH cores' shares, not
         // just the pair. Asserted on each share directly, because the immovable ("world") core's filing has no other

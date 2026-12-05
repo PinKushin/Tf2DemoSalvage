@@ -52,7 +52,18 @@ internal sealed record ClientSoundWorld(
     SolidBrushEntities Doors,
     VphysicsSurfaceProps? GameSurfaces,
     VphysicsSurfaceProps CorpseSurfaces,
-    IReadOnlyDictionary<int, Vector3> CorpseRoots);
+    IReadOnlyDictionary<int, Vector3> CorpseRoots)
+{
+    /// <summary>What a map and an install hold for these sounds.</summary>
+    /// <param name="loaded">The map, or null.</param>
+    /// <param name="game">The install, or null.</param>
+    /// <param name="corpseSurfaces">The corpse pass's surface properties.</param>
+    /// <param name="corpseRoots">Where each simulated corpse's root body is.</param>
+    /// <returns>The world.</returns>
+    public static ClientSoundWorld Of(
+        LoadedMap? loaded, GameContent? game, VphysicsSurfaceProps corpseSurfaces, IReadOnlyDictionary<int, Vector3> corpseRoots) =>
+        new(loaded?.Level, loaded?.ImpactDecals, loaded?.Doors ?? SolidBrushEntities.None, game?.Surfaces, corpseSurfaces, corpseRoots);
+}
 
 /// <summary>
 /// The sounds the client makes each frame and no demo carries (B172): an animation event's sound and TF2's footstep, the
@@ -73,13 +84,16 @@ public sealed partial class SoundPresenter
     public ILogger ClientSoundLog { get; set; } = NullLogger.Instance;
 
     /// <summary>The sounds emitted and not yet started, for a test of what a frame emitted.</summary>
-    internal IReadOnlyList<SceneSound> Emitted => _emitted;
+    internal IReadOnlyList<SceneSound> Emitted => [.. _emitted.Select(static emitted => emitted.Sound)];
 
     /// <summary>The frame being stepped, for the methods <see cref="StepClientSounds"/> calls.</summary>
     private ClientSoundFrame _frame;
 
     /// <summary>What that frame's map, install and corpses hold.</summary>
-    private ClientSoundWorld _world = new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
+    private ClientSoundWorld _world = NoWorld;
+
+    /// <summary>No map, no install, no corpses: what a presenter steps against before its first frame.</summary>
+    private static readonly ClientSoundWorld NoWorld = new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
 
     /// <summary>The posed entities the frame's events fired on.</summary>
     private IPosedEntities? _models;
@@ -95,20 +109,28 @@ public sealed partial class SoundPresenter
     {
         ArgumentNullException.ThrowIfNull(models);
 
-        if (!ReferenceEquals(frame.Loaded, _worldOf.Loaded) || !ReferenceEquals(frame.Game, _worldOf.Game) ||
+        StepClientSoundsOver(frame, WorldOf(frame.Loaded, frame.Game, models), models);
+    }
+
+    /// <summary>
+    /// What a map, an install and a model set's corpses hold, read out once per change of any: the frame's client sounds and a
+    /// seek's pre-roll deals (its footsteps' ground trace) read the same, so a seek in the first frame after a load reads the
+    /// new map, not the last one the client sounds stepped (B876 review 8, item 5f).
+    /// </summary>
+    /// <param name="loaded">The map, or null.</param>
+    /// <param name="game">The install, or null.</param>
+    /// <param name="models">The model set, whose corpses' surfaces are read.</param>
+    /// <returns>The world.</returns>
+    internal ClientSoundWorld WorldOf(LoadedMap? loaded, GameContent? game, EntityModelSet models)
+    {
+        if (!ReferenceEquals(loaded, _worldOf.Loaded) || !ReferenceEquals(game, _worldOf.Game) ||
             !ReferenceEquals(models.Corpses.Surfaces, _worldOf.Corpses))
         {
-            _worldOf = (frame.Loaded, frame.Game, models.Corpses.Surfaces);
-            _world = new ClientSoundWorld(
-                frame.Loaded?.Level,
-                frame.Loaded?.ImpactDecals,
-                frame.Loaded?.Doors ?? SolidBrushEntities.None,
-                frame.Game?.Surfaces,
-                models.Corpses.Surfaces,
-                models.Corpses.Roots);
+            _worldOf = (loaded, game, models.Corpses.Surfaces);
+            _world = ClientSoundWorld.Of(loaded, game, models.Corpses.Surfaces, models.Corpses.Roots);
         }
 
-        StepClientSoundsOver(frame, _world, models);
+        return _world;
     }
 
     /// <summary>The same, over what the map, the install and the corpses hold as data and any posed entities (D214).</summary>
@@ -208,10 +230,19 @@ public sealed partial class SoundPresenter
             return;
         }
 
+        SoundEvents(tick, eye, _firedEvents, scripts);
+    }
+
+    /// <summary>
+    /// The sounds of one frame's fired events, a played frame's or a pre-roll tick's (review 7 I): one walk, so a seek's
+    /// deals step each foot as playing does. With no posed entities (a deals-only presenter) a sound plays from the origin.
+    /// </summary>
+    private void SoundEvents(int tick, Vector3 eye, IReadOnlyList<FiredAnimationEvent> firedEvents, SoundScriptCatalog scripts)
+    {
         // Filled on the first event that names a player, once per frame.
         _eventPlayers.Clear();
 
-        foreach (FiredAnimationEvent fired in _firedEvents)
+        foreach (FiredAnimationEvent fired in firedEvents)
         {
             if (ClientSoundLog.IsEnabled(LogLevel.Debug))
             {
@@ -228,9 +259,10 @@ public sealed partial class SoundPresenter
                         ? (point.At.X, point.At.Y, point.At.Z)
                         : fired.Origin;
 
-                    if (EntitySounds.Emit(tick, fired.EntityIndex, fired.Event.Options, at, scripts.Entries, emitted: true, ClientSoundPhase.Simulate) is { } sound)
+                    // A first-person viewmodel's is the view's (`ViewmodelScene`'s indices; L4).
+                    if (PlaySoundOf(tick, fired, at, scripts) is { } sound)
                     {
-                        Emit(sound);
+                        Emit(sound, view: fired.EntityIndex >= ViewmodelScene.ArmsEntityIndex);
                     }
 
                     break;
@@ -269,6 +301,12 @@ public sealed partial class SoundPresenter
             }
         }
     }
+
+    /// <summary>An `AE_CL_PLAYSOUND`'s sound, or null for another event or a script the catalog lacks.</summary>
+    private static SceneSound? PlaySoundOf(int tick, FiredAnimationEvent fired, (float X, float Y, float Z) at, SoundScriptCatalog scripts) =>
+        fired.Event.Id == PlaySoundEvent
+            ? EntitySounds.Emit(tick, fired.EntityIndex, fired.Event.Options, at, scripts.Entries, emitted: true, ClientSoundPhase.Simulate)
+            : null;
 
     /// <summary>Impacts the corpse pass raised this frame, by tick — from the record or the live replay, whichever posed them.</summary>
     private readonly Dictionary<int, List<Tf2DemoSalvage.Animation.Animating.PhysicsImpactSound>> _heardCorpseSounds = [];
@@ -463,7 +501,7 @@ public sealed partial class SoundPresenter
     }
 
     private StepSurface? NamedSurface(string name) =>
-        _world.GameSurfaces is { } surfaces && surfaces.GetSurfaceIndex(name) is >= 0 and var index ? SurfaceAt(index) : null;
+        _world.GameSurfaces is { } surfaces && surfaces.GetSurfaceIndex(name) is >= 0 and int index ? SurfaceAt(index) : null;
 
     private StepSurface? SurfaceAt(int index) =>
         _world.GameSurfaces?.GetSurfaceData(index) is { } surface

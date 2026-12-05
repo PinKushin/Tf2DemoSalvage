@@ -11,7 +11,11 @@ namespace Tf2DemoSalvage.Core.Net;
 /// <param name="Interp">`cl_interp`.</param>
 /// <param name="Ratio">`cl_interp_ratio`.</param>
 /// <param name="UpdateRate">`cl_updaterate`.</param>
-public sealed record ClientInterp(float Interp = 0.1f, float Ratio = 2f, float UpdateRate = 20f)
+/// <param name="All">
+/// `cl_interp_all`, default 0 (<c>c_baseentity.cpp:62-77</c>): keeps every listed entity on the interpolation list (B876
+/// review 3).
+/// </param>
+public sealed record ClientInterp(float Interp = 0.1f, float Ratio = 2f, float UpdateRate = 20f, bool All = false)
 {
     /// <summary>`GetClientInterpAmount()`, in seconds, under the recording server's bounds.</summary>
     /// <param name="server">The recording's replicated settings: `sv_client_min_interp_ratio` and `_max_`.</param>

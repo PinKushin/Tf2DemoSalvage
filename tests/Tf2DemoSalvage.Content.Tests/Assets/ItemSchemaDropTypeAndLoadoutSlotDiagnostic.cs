@@ -20,7 +20,7 @@ public sealed class ItemSchemaDropTypeAndLoadoutSlotDiagnostic
     private static string? SchemaPath => GameInstall.Find("scripts/items/items_game.txt");
 
     [Test]
-    public void ReportDropTypeAndLoadoutSlotCounts()
+    public void Report_DropTypeAndLoadoutSlot_CountsEachValue()
     {
         if (SchemaPath is not { } path)
         {

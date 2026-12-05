@@ -110,6 +110,14 @@ public readonly record struct GestureTranslation(
 /// <param name="Sequence">The sequence it plays, in the model's own numbering.</param>
 /// <param name="Cycle">How far through, zero to one.</param>
 /// <param name="Weight">How strongly it is applied, <c>m_flWeight</c>.</param>
+/// <param name="Element">
+/// Which element of <c>m_AnimOverlay</c> it is — the engine's one <c>CInterpolatedVar</c> per element
+/// (<c>c_baseanimatingoverlay.cpp:103-108</c>), so the history it is interpolated in (B876).
+/// </param>
+/// <param name="PrevCycle">
+/// <c>m_flPrevCycle</c> (<c>c_baseanimatingoverlay.cpp:43</c>), which <c>CheckForLayerChanges</c> starts an older entry from
+/// when the sequence changes (<c>:246</c>, B876).
+/// </param>
 /// <remarks>
 /// **A player never has one of these** — <c>tf_player.cpp:774</c> excludes the whole array from the
 /// player's send table, and their layers arrive as temp entities instead (B282). Everything else
@@ -123,7 +131,9 @@ public readonly record struct SceneAnimationLayer(
     int Order,
     int Sequence,
     float Cycle,
-    float Weight);
+    float Weight,
+    int Element = 0,
+    float PrevCycle = 0f);
 
 /// <summary>
 /// Turns the <c>CTEPlayerAnimEvent</c> temp entities a demo carries into per-player gesture slots.
@@ -207,10 +217,15 @@ public sealed class PlayerGestureFeed
     /// not read: the first is this feed's own <see cref="InAirWalk"/>, which is anim-state memory rather than
     /// anything on the player, and the second is the event's own <c>m_nData</c>.
     /// </param>
+    /// <param name="curSeconds">
+    /// `gpGlobals->curtime` when it arrived, which the jump timer and the deployed-pose hold are stamped on
+    /// (multiplayer_animstate.cpp:288, tf_playeranimstate.cpp:1028); <paramref name="seconds"/>, the run clock a gesture's
+    /// `frametime` cycle starts on, when omitted. The two part at a slam (B880 review 14, item 5).
+    /// </param>
     /// <returns>Whether this effect was a gesture event.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="effect"/> is null.</exception>
     public bool Record(
-        string className, DecodedTempEntity effect, double seconds, GestureContext context)
+        string className, DecodedTempEntity effect, double seconds, GestureContext context, double? curSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(effect);
 
@@ -263,7 +278,9 @@ public sealed class PlayerGestureFeed
             // **The jump drives the main sequence, not a layer**: `DoAnimationEvent( PLAYERANIMEVENT_JUMP )` sets
             // `m_bJumping` and `m_flJumpStartTime` (`multiplayer_animstate.cpp:288`), which HandleJumping then reads.
             case PlayerAnimEvent.Jump:
-                _jumpStarted[who] = seconds;
+                _jumpStarted[who] = curSeconds ?? seconds;
+                _firstJumpFrame.Add(who);
+                RestartMainSequence(who);
                 break;
 
             // **The air dash is a jump when none is in force, and it forces the air walk off**
@@ -271,14 +288,19 @@ public sealed class PlayerGestureFeed
             // `m_bInAirWalk = false` unconditionally — so a scout who walks off a ledge and dashes plays the jump
             // phases, and a reload after the dash stands even while he is still in the air.
             case PlayerAnimEvent.DoubleJump:
-                _jumpStarted.TryAdd(who, seconds);
+                if (_jumpStarted.TryAdd(who, curSeconds ?? seconds))
+                {
+                    _firstJumpFrame.Add(who);
+                    RestartMainSequence(who);
+                }
+
                 _inAirWalk.Remove(who);
                 break;
 
             // **A zoomed sniper's shot holds the deployed pose two seconds** (`tf_playeranimstate.cpp:1013-1028`), the
             // `else if` after the minigun — the same test the gesture's own DEPLOYED activity is chosen by.
             case PlayerAnimEvent.AttackPrimary when posture.IsSniperZoomed && !posture.IsMinigun:
-                _holdDeployedUntil[who] = seconds + HoldDeployedSeconds;
+                _holdDeployedUntil[who] = (curSeconds ?? seconds) + HoldDeployedSeconds;
                 break;
 
             // **A respawn clears the animation state** (`multiplayer_animstate.cpp:310-313`).
@@ -401,9 +423,10 @@ public sealed class PlayerGestureFeed
     /// <param name="waistDeep">`GetWaterLevel() &gt;= WL_Waist`.</param>
     /// <param name="grappling">`GetGrapplingHookTarget() != NULL`.</param>
     /// <param name="firingHeavy">A heavy under `TF_COND_AIMING`, for whom the function returns first.</param>
-    /// <param name="seconds">Demo time now, which a landing starts at.</param>
+    /// <param name="seconds">`gpGlobals->curtime` now, which the jump is timed on.</param>
     /// <param name="script">The player's class script: `bValidAirWalkClass` and `bNewJump`.</param>
     /// <param name="modelCrouchWalks">`SelectWeightedSequence( TranslateActivity( ACT_MP_CROUCHWALK ) ) &gt;= 0`.</param>
+    /// <param name="gestureSeconds">The run clock a landing gesture starts on; <paramref name="seconds"/> when omitted.</param>
     /// <returns>
     /// The activity it leaves in `idealActivity` when it returns true, or null when it returns false and
     /// `CalcMainActivity` goes on to the duck, the swim and the run.
@@ -436,12 +459,17 @@ public sealed class PlayerGestureFeed
         bool firingHeavy,
         double seconds,
         ClassAnimationScript script,
-        bool modelCrouchWalks = true)
+        bool modelCrouchWalks = true,
+        double? gestureSeconds = null)
     {
         if (firingHeavy)
         {
             return null;
         }
+
+        // The jump timer reads curtime (`seconds`); a landing gesture's cycle steps `frametime` from its start
+        // (multiplayer_animstate.cpp:1289), so it starts on the run clock — the two part at a slam (B880 review 14, item 5).
+        double landedAt = gestureSeconds ?? seconds;
 
         bool onGround = (flags & PlayerActivityState.OnGround) != 0;
         bool inDuck = (flags & PlayerActivityState.Ducking) != 0 && modelCrouchWalks;
@@ -451,14 +479,17 @@ public sealed class PlayerGestureFeed
             (risingSpeed > PlayerActivityState.AirwalkRiseSpeed || InAirWalk(entityIndex) || grappling) &&
             !inDuck)
         {
-            // The landing (:1449-1453) and the water (:1455-1458) both clear, and both are asked before the air.
+            // The landing (:1449-1453) and the water (:1455-1460) both clear and restart the main sequence, and both are
+            // asked before the air. The water's restart does not ask the latch. Entering the air walk restarts nothing.
             if (onGround && _inAirWalk.Remove(entityIndex))
             {
-                Land(entityIndex, seconds);
+                RestartMainSequence(entityIndex);
+                Land(entityIndex, landedAt);
             }
             else if (waistDeep)
             {
                 _inAirWalk.Remove(entityIndex);
+                RestartMainSequence(entityIndex);
             }
             else if (!onGround)
             {
@@ -466,7 +497,7 @@ public sealed class PlayerGestureFeed
                 _inAirWalk.Add(entityIndex);
             }
         }
-        else if (Jumping(entityIndex, seconds, onGround, waistDeep, script) is { } jumping)
+        else if (Jumping(entityIndex, seconds, onGround, waistDeep, script, landedAt) is { } jumping)
         {
             ideal = PhaseOf(jumping, script);
         }
@@ -534,7 +565,45 @@ public sealed class PlayerGestureFeed
     {
         ClearAnimationState(entityIndex);
         _holdDeployedUntil.Remove(entityIndex);
+
+        // A new anim state's `m_bFirstJumpFrame` is false and `m_bFirstSwimFrame` true (`multiplayer_animstate.cpp:70-74`).
+        // The restart count runs on: the scene forgets the slot's last count with the occupant.
+        _firstJumpFrame.Remove(entityIndex);
+        _swimming.Remove(entityIndex);
     }
+
+    /// <summary>How many times the player's anim state has called `RestartMainSequence` (`multiplayer_animstate.cpp:787-795`).</summary>
+    /// <param name="entityIndex">The player.</param>
+    /// <returns>The count; the scene restarts his main cycle on a frame that sees it move.</returns>
+    public int MainRestarts(int entityIndex) => _mainRestarts.GetValueOrDefault(entityIndex);
+
+    /// <summary>Each player's `RestartMainSequence` count.</summary>
+    private readonly Dictionary<int, int> _mainRestarts = [];
+
+    /// <summary>Players whose `m_bFirstSwimFrame` is false: in the water since `HandleSwimming` last restarted them.</summary>
+    private readonly HashSet<int> _swimming = [];
+
+    /// <summary>`CMultiPlayerAnimState::HandleSwimming`'s restart, on a frame it is reached (`multiplayer_animstate.cpp:869-895`).</summary>
+    /// <param name="entityIndex">The player.</param>
+    /// <param name="waistDeep">`GetWaterLevel() &gt;= WL_Waist`.</param>
+    public void HandleSwimming(int entityIndex, bool waistDeep)
+    {
+        if (!waistDeep)
+        {
+            _swimming.Remove(entityIndex);
+        }
+        else if (_swimming.Add(entityIndex))
+        {
+            RestartMainSequence(entityIndex);
+        }
+    }
+
+    /// <summary>`RestartMainSequence`: counted, for the scene to restart the cycle on (B876 part 2).</summary>
+    private void RestartMainSequence(int entityIndex) =>
+        _mainRestarts[entityIndex] = _mainRestarts.GetValueOrDefault(entityIndex) + 1;
+
+    /// <summary>Players whose `m_bFirstJumpFrame` is set: a jump event since the jump block last ran (`:1484-1488`).</summary>
+    private readonly HashSet<int> _firstJumpFrame = [];
 
     /// <summary>Each player's `m_flJumpStartTime` while `m_bJumping` holds, in demo seconds.</summary>
     private readonly Dictionary<int, double> _jumpStarted = [];
@@ -548,18 +617,32 @@ public sealed class PlayerGestureFeed
     /// <param name="onGround">`FL_ONGROUND`.</param>
     /// <param name="waistDeep">`GetWaterLevel() >= WL_Waist`.</param>
     /// <param name="script">The class script, whose `bNewJump` gates the landing gesture; the engine's default when omitted.</param>
+    /// <param name="gestureSeconds">The run clock a landing gesture starts on; <paramref name="seconds"/> when omitted.</param>
     /// <returns>Seconds since the jump event, or null.</returns>
     public double? Jumping(
-        int entityIndex, double seconds, bool onGround, bool waistDeep, ClassAnimationScript script = default)
+        int entityIndex,
+        double seconds,
+        bool onGround,
+        bool waistDeep,
+        ClassAnimationScript script = default,
+        double? gestureSeconds = null)
     {
         if (!_jumpStarted.TryGetValue(entityIndex, out double started))
         {
             return null;
         }
 
+        // `if ( m_bFirstJumpFrame ) { m_bFirstJumpFrame = false; RestartMainSequence(); }` (:1484-1488), then each clear
+        // restarts it again (:1493-1494, :1502-1503).
+        if (_firstJumpFrame.Remove(entityIndex))
+        {
+            RestartMainSequence(entityIndex);
+        }
+
         if (waistDeep)
         {
             _jumpStarted.Remove(entityIndex);
+            RestartMainSequence(entityIndex);
             return null;
         }
 
@@ -569,10 +652,11 @@ public sealed class PlayerGestureFeed
         if (onGround && seconds - started > GroundBelievedAfterSeconds)
         {
             _jumpStarted.Remove(entityIndex);
+            RestartMainSequence(entityIndex);
 
             if (!script.DontDoNewJump)
             {
-                Land(entityIndex, seconds);
+                Land(entityIndex, gestureSeconds ?? seconds);
             }
 
             return null;

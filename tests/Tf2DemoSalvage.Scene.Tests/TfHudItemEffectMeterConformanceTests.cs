@@ -378,7 +378,7 @@ public sealed class TfHudItemEffectMeterConformanceTests
     private static HudState State(ScenePlayer local) =>
         new(true, true, 0, 100, local.IsAlive, 100, 150, 1f, 2, LocalIndex: 1, Players: [local], ServerTime: 1f);
 
-    private static SceneGameEvent Event(string name) => new(0, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>());
+    private static SceneGameEvent Event(string name) => new(0, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 
     private static (HudViewport Viewport, TfItemEffectMeterManager Manager, VguiContext Context) Built()
     {

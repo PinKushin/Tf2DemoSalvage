@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Tests.Container;
 public sealed class DemoCommandReaderTests
 {
     [Test]
-    public void PacketCommand_CarriesTheCameraItWasRecordedFrom()
+    public void Read_APacketCommand_CarriesTheCameraItWasRecordedFrom()
     {
         // democmdinfo_t was read and discarded on every packet - 76 bytes per command, skipped
         // to reach the payload. It holds the view origin and angles of the recording client,
@@ -52,7 +52,7 @@ public sealed class DemoCommandReaderTests
     }
 
     [Test]
-    public void CommandsWithoutCameraInformation_ReportNone()
+    public void Read_CommandsWithoutCameraInformation_ReportNone()
     {
         // Only dem_signon and dem_packet carry democmdinfo_t. Reporting a zeroed camera for the
         // others would be inventing one, and a viewer cannot tell an invented origin from a real
@@ -167,7 +167,7 @@ public sealed class DemoCommandReaderTests
     }
 
     [Test]
-    public void Read_StopsAtStopEvenWhenBytesFollow()
+    public void Read_BytesAfterAStop_StopsAtTheStop()
     {
         byte[] stream = new StreamBuilder()
             .Command(DemoCommandType.Stop, 5)
@@ -220,7 +220,7 @@ public sealed class DemoCommandReaderTests
     }
 
     [Test]
-    public void Read_SignonCarriesCommandInfoLikePacket()
+    public void Read_ASignonCommand_CarriesCommandInfoLikeAPacket()
     {
         byte[] stream = new StreamBuilder()
             .Command(DemoCommandType.Signon, 0).CommandInfo().RawData(0x5A)

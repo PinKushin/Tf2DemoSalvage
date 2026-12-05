@@ -328,7 +328,7 @@ public sealed class ScenePasstimeReadTests
     public void Equals_Null_IsFalse() => Full().Equals(null).ShouldBeFalse();
 
     [Test]
-    public void GetHashCode_IsTheCombinationOfBallCarrierPowerAndGoalCount() =>
+    public void GetHashCode_AFullReading_IsTheCombinationOfBallCarrierPowerAndGoalCount() =>
         Full().GetHashCode().ShouldBe(System.HashCode.Combine(2, 7, 50, 1));
 
     [Test]

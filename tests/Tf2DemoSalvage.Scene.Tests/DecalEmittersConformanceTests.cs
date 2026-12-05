@@ -91,7 +91,7 @@ public sealed class DecalEmittersConformanceTests
     }
 
     [Test]
-    public void Pick_DrawsOverTheRunningTotal()
+    public void Pick_TwoWeightedEmitters_DrawsOverTheRunningTotal()
     {
         List<(float Least, float Most)> draws = [];
 

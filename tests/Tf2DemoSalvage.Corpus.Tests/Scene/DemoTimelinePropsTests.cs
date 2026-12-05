@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class DemoTimelinePropsTests
 {
     [Test]
-    public void Build_FindsModelsOnEveryEra()
+    public void Build_EveryEra_FindsModels()
     {
         foreach (string path in TimelineCache.WarmFirst(Corpus.FilesWithSchema()))
         {
@@ -88,7 +88,7 @@ public sealed class DemoTimelinePropsTests
     }
 
     [Test]
-    public void Build_KeyframesCostFarLessThanAPosePerFrame()
+    public void Build_EveryDemo_KeyframesCostFarLessThanAPosePerFrame()
     {
         // **The design claim, measured.** Keyframes were chosen over a pose per entity per frame
         // on an arithmetic argument; this is the check that the argument holds on real data rather

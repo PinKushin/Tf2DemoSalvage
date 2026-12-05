@@ -234,7 +234,7 @@ public sealed partial class EntityModelSet
 
         face.Mouth = null;
 
-        if (mouthed && model.Mouths[0].Bone is >= 0 and var mouthBone && mouthBone < bones.Count)
+        if (mouthed && model.Mouths[0].Bone is >= 0 and int mouthBone && mouthBone < bones.Count)
         {
             float[] weights = LastFaceWeights(PoseHalf, prop.EntityIndex)?.Weights ??
                 (IsCBaseFlex(prop) ? RestingWeightsOf(prop.ModelPath, model) : []);
@@ -246,7 +246,7 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>Each entity's face values, reused, one set per pose half (<see cref="FaceShading"/>).</summary>
-    private readonly Dictionary<int, StudioFace>[] _faceShading = [[], []];
+    private readonly Dictionary<int, StudioFace>[] _faceShading = [[], [], []];
 
     /// <summary>A model's descriptor weights at its resting controllers, for a C_BaseFlex no scene drives, kept per model.</summary>
     private readonly Dictionary<string, float[]> _restingWeights = new(StringComparer.OrdinalIgnoreCase);
@@ -514,7 +514,7 @@ public sealed partial class EntityModelSet
     private readonly Dictionary<int, (float[] Delayed, double Time)> _delays = [];
 
     /// <summary>Each drawing entity's last weights and the face they made, reused while they hold; one set per pose half.</summary>
-    private readonly Dictionary<int, (float[] Weights, float[] Delayed, float[]? Face, float[]? Stream, FlexedCorners? Corners)>[] _lastFace = [[], []];
+    private readonly Dictionary<int, (float[] Weights, float[] Delayed, float[]? Face, float[]? Stream, FlexedCorners? Corners)>[] _lastFace = [[], [], []];
 
     /// <summary>The weights and delayed weights a pose half's last rebuilt face of an entity used, as FlexFor stored them.</summary>
     /// <remarks>For the differential that holds FlexFor to its reference (docs/measurements/2026-10-30-flex-for-cost-after.md).</remarks>

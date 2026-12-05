@@ -1,85 +1,85 @@
-- [[a-measurement-hook-checks-the-record-not-the-science]] — pre-run file, verdict, `fix:`/`perf:` names its test; `git cat-file`, not `git show sha:path`.
-- [[handoff-2026-11-26]] READ FIRST — B860, B870, B871 merged (B871 `56dff0058`); B878 merged `ffbbbe2d9`; B874, B873 with implementers; open B873-B877, B879-B881, B862-B869; API credits empty.
-- [[handoff-2026-11-25]] — B834-B841, B843, B844, B848 merged (B844 `e01aa2987`); next B860; open B842, B845-B847, B850-B855, B857-B861 (B845 owner decision); Codex is the third reviewer.
-- [[handoff-2026-11-17]] — through B773 closed (`b35241abe`, D262); B766, B544, B768 merged; next open RISKS by priority.
-- [[handoff-2026-11-16]] — B744-B761 merged, B754 war paints (`82224742d`); next B752, B746, B741; LSP rename uses stale offsets.
-- [[handoff-2026-11-14]] — B724 review, B730-B732, B230, B556, B613, B546 merged; Fable implementer A/B and map label in flight; next the f12 decode.
-- [[handoff-2026-11-13]] — B726-B729, B720 parts 4-5, rewind rebuild over frames (D257); B724 headphone pan, per-ear sources, every channel per frame, model radius.
-- [[handoff-2026-11-11]] — B559 only the HUD portrait is nonlinear (it animates); B680 A/B; B721-B724.
-- [[handoff-2026-11-08]] — B702 open list closed, B711, B712; how to pair a frame with TF2.
-- [[a-coverage-gap-found-is-tested-before-merge]] — an untested path found on a branch gets its test there, not a follow-up B.
-- [[an-open-list-is-not-a-stopping-point]] (D249) — never end a turn on in-scope filed gaps; finish them, readers in parallel.
-- [[a-filed-part-is-not-split-off-to-merge]] (D261) — every part a bug's entry names finishes on its branch.
-- [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — no merge with same-bug parts open; hook `tf2-merge-closes-its-bug` refuses.
-- [[handoff-2026-10-31]] — beta.57 PUBLISHED, tag on `d3e008fe`; supersedes [[handoff-2026-10-29]], which supersedes [[handoff-2026-10-28]].
+- [[merge-gated-parts-as-they-land]] (D278) READ FIRST — B876 reset to `6b59c1fc3` 2026-12-03 (fix 16-26 dropped, tag `backup/b876-before-reset-2026-12-03`); seek HUD = fade window only; D276 merged `ba14aad14`.
+- [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; `ClientTickAt` vs `CurTickAt`.
+- [[a-measurement-hook-checks-the-record-not-the-science]] — `git cat-file`, not `git show sha:path`.
+- [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs.
+- [[a-reentry-keeps-what-its-buffer-omits]] (B895, B896 closed) — forget only for a new object or a full packet.
+- [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
+- Older handoffs, newest first: [[handoff-2026-12-02]] [[handoff-2026-11-30]] [[handoff-2026-11-29]] [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-24]] (beta.71) [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57) [[handoff-2026-10-21-batch-18]].
+- [[an-above-valve-rule-holds-on-every-path]] (D268) — playback, seek replay, skip, rewind at once.
+- [[a-coverage-gap-found-is-tested-before-merge]]; [[an-open-list-is-not-a-stopping-point]] (D249); [[a-filed-part-is-not-split-off-to-merge]] (D261); [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — hook `tf2-merge-closes-its-bug` refuses.
 - [[index-notes]] — D numbers formerly beside links.
-- [[split-a-composite-by-fitting-its-alpha]] (B688) — a red golden over a translucent panel: HUD on and off at both builds, one `1-a` per pixel; [[predict-a-translucent-pixel-before-calling-it-wrong]] (B709).
-- [[implement-inline-on-opus-or-fable]] (D245) — no implementer agents while lead is Opus or Fable; reviews stay.
-- [[mcp-tools-first]] — an installed MCP tool before any hand script.
-- [[cheat-engine-is-for-live-tf2]] — attack live TF2 with it when disassembly stops answering; no ask.
-- [[credits-queue]] — API-credit jobs: JSON in `F:\credits-queue\pending`, owner runs the runner; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
-- [[never-cancel-a-running-review]] — never cancel a running review/trial model; the free account's limits end runs.
-- [[three-reviews-every-merge]] (D263) — three models not the lead's, same brief, no shared findings, parallel; then the lead's integration pass; all four again on every fix.
-- [[review-before-gate]] — review, fix, THEN one gate; never beside the review; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] — `git branch -d`, never `-D`; [[a-gate-that-waits-says-what-it-waits-on]] (B520) — one implementer until UI runs beside phase 1.
-- [[the-lead-publishes-releases]] (D227); [[the-lead-does-not-decide-to-drop-an-item]]; [[when-to-call-the-advisor]] — after the first plan and on the changes.
-- [[how-to-prioritize-the-work]] — bugs, then measured fps/memory wins, then parity, housekeeping in the gaps.
-- [[parity-and-fps-gains-need-no-ask]]; [[parity-includes-how-the-engine-schedules-work]] — audits cover threads/queues/pools, not only what is drawn.
+- [[split-a-composite-by-fitting-its-alpha]] (B688); [[predict-a-translucent-pixel-before-calling-it-wrong]] (B709).
+- [[implement-inline-on-opus-or-fable]] (D245) — owner 2026-11-29: plus ONE implementer sub in parallel.
+- [[mcp-tools-first]]; [[cheat-engine-is-for-live-tf2]] — no ask.
+- [[credits-queue]] — JSON in `F:\credits-queue\pending`; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
+- [[never-cancel-a-running-review]]
+- [[three-reviews-every-merge]] (D263) — three models not the lead's, Grok in the Sonnet seat while its quota lasts (2026-12-01); then the lead's pass.
+- [[read-the-engine-while-the-bisect-runs]]
+- [[a-seek-draws-the-playthrough]] (D270) — seek to T = playing to T; oracle = playthrough.
+- [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method.
+- [[review-before-gate]] — review, fix, THEN one gate; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] (`git branch -d`); [[a-gate-that-waits-says-what-it-waits-on]] (B520).
+- [[the-lead-publishes-releases]] (D227); [[the-lead-does-not-decide-to-drop-an-item]]; [[when-to-call-the-advisor]].
+- [[how-to-prioritize-the-work]] — bugs, then measured fps/memory wins, then parity.
+- [[parity-and-fps-gains-need-no-ask]]; [[parity-includes-how-the-engine-schedules-work]].
 - [[show-a-comparison-dont-ask-him-to-look]]; [[take-your-own-screenshot]]; [[use-each-apps-own-screenshot-command]]; [[read-the-back-buffer-for-a-picture-claim]]; [[take-the-golden-shot-dont-ask]]; [[delete-captures-after-measuring]]; [[delete-leftover-files-yourself]].
 - [[no-task-cards]] (D169/D171); [[no-interim-status-replies]]; [[spend-fewer-tokens]]; [[push-when-work-piles-up]]; [[verify-origin-main-after-push]]; [[check-at-the-owners-moment]].
 - [[one-run-at-a-time]]; [[parallel-agents-lock-the-gate-too]]; [[a-lock-holder-must-time-itself-out]]; [[a-gui-exe-does-not-hold-the-lock]]; [[my-own-processes-are-mine]]; [[take-the-desktop-lock-dont-defer]]; [[announce-before-launching]].
 - [[never-stop-a-working-subagent]]; [[one-subagent-and-prefer-cheap-models]] (D196); [[review-subagents-deeply]]; [[read-the-diff-before-merging-agent-work]]; [[review-for-recall]]; [[one-lsp-instance-is-shared-by-every-agent]].
 - [[steerable-work-is-done-inline]]; [[agents-ask-the-owner-client-questions]]; [[engine-reader-before-implementer]]; [[port-the-engines-bottom-layer-first]]; [[ask-what-the-request-is-for]].
 - [[a-picked-option-is-not-a-voiced-decision]] (D183); [[thinking-aloud-is-not-a-decision]]; [[owner-narration-is-not-an-instruction]]; [[owner-input-does-not-affect-rcon-driven-runs]]; [[quote-the-owner-explicitly-in-the-record]].
-- [[never-use-fable]] — Fable reviews: queue first while it has money, also local reviewer subagent; never implementer; [[use-bash-not-powershell-tool]]; [[debug-is-what-the-owner-runs]] (D176); [[defaults-are-highest-quality]]; [[unread-by-production-is-dead]] (D180).
+- [[grok-reviews-and-docs]] — code reviews only, not docs (2026-11-22); `grok --prompt-file` headless from Bash.
+- [[never-use-fable]] — reviews only, never implementer; [[use-bash-not-powershell-tool]]; [[debug-is-what-the-owner-runs]] (D176); [[defaults-are-highest-quality]]; [[unread-by-production-is-dead]] (D180).
+- [[no-var-anywhere]] (D273) — `var` patterns too; IDE0008 misses them.
 - [[american-english-for-new-text]] (D158); [[keep-packages-current]] (D191); [[international-names-are-required]]; [[nunit-over-xunit-never-deprecated-packages]]; [[nunit-shared-fixture-is-the-standard]]; [[an-assembly-attribute-does-not-travel-with-its-tests]] (D213).
 - [[test-naming-convention]]; [[no-unit-test-opens-a-real-demo]] (D213); [[read-the-trx-total-not-the-console]]; [[nullable-pattern-on-a-struct-is-dead-code]]; [[lifted-equality-matches-two-nulls]] (B746); [[no-hardcoded-controls-ever]] (D101); [[users-never-touch-environment-variables]] (D210).
-- [[local-ui-flakes-are-the-owner]] (D262) — one local UI failure that clears on the next run is the owner; never soak, never file.
+- [[local-ui-flakes-are-the-owner]] (D262); [[a-repeated-ui-failure-is-the-branch]].
+- [[ui-tests-share-the-main-viewer]] — own viewer only when isolation is needed (owner 2026-12-04).
 - [[ui-tests-run-every-time]]; [[a-uia-expanded-menu-eats-later-keys]]; [[ui-tests-use-no-real-input-unless-forced]]; [[a-test-can-outlive-its-design]].
 - [[a-with-switch-expression-can-hang-the-compiler]]; [[the-jit-picks-the-nan-destination]]; [[silence-about-a-missing-feature-is-not-a-preference]].
 - [[ci-is-the-machine-without-tf2]]; [[ci-gates-are-soft-for-now]] (D195); [[runner-migration-notices-are-not-defects]]; [[one-place-or-it-drifts]]; [[key-a-lookup-on-the-question]].
-- [[a-check-is-a-test-or-it-is-not-in]]; [[a-hook-is-not-live-until-a-control-fires-it]] — hooks load from the session's project folder (T3: the t3-* worktree), keep it at main; [[a-config-is-a-program]]; [[observed-not-deduced-and-test-what-you-decide]].
+- [[a-check-is-a-test-or-it-is-not-in]]; [[a-hook-is-not-live-until-a-control-fires-it]]; [[a-config-is-a-program]]; [[observed-not-deduced-and-test-what-you-decide]].
 - [[record-both-points-of-view]]; [[name-the-reading-you-picked]]; [[state-the-assumptions-the-owner-can-falsify]]; [[never-revert-without-asking]]; [[name-the-trade-before-fixing-valve]]; [[a-filed-design-choice-may-not-be-one]].
-- [[game-handles-are-not-personal-information]] — fine in committed docs, no history scrub; [[log-findings-to-the-measurement-box-log]] — `PinKushin/MEASUREMENT-BOX-LOG.md`.
-- [[accessibility-here-is-for-tests]] — TF2 needs sight; keep deaf/motor/colour support; PBJ needs all; [[design-for-what-the-user-sees-during-it]] (D217); [[a-whole-timeline-can-leak-the-future]] (D217 step 3).
+- [[game-handles-are-not-personal-information]]; [[log-findings-to-the-measurement-box-log]] — `PinKushin/MEASUREMENT-BOX-LOG.md`.
+- [[accessibility-here-is-for-tests]]; [[design-for-what-the-user-sees-during-it]] (D217); [[a-whole-timeline-can-leak-the-future]] (D217 step 3).
 - [[tests-before-codecs]]; [[conformance-test-before-implementation]]; [[layer2-is-a-dependency-chain]]; [[length-arithmetic-identifies-a-layout]]; [[fixtures-are-the-weak-point]]; [[a-box-leaf-walk-needs-bounds-in-the-fixture]]; [[author-the-specimen-the-corpus-lacks]].
 - [[numeric-decoding-traps]]; [[padding-is-not-zero]]; [[struct-padding-is-on-disk]]; [[address-a-struct-by-name-not-from-its-end]]; [[a-count-is-not-a-span]] (B521); [[span-guards-testable-without-allocation]]; [[per-item-apis-hide-quadratic-reads]]; [[one-keyvalues-tokenizer]] (B524).
 - [[mutation-score-is-not-the-goal]]; [[stryker-safe-mode-needs-an-inline-comment]]; [[mutation-runs-go-to-the-box]] — stale; [[mutation-box-gets-maps-never-demos]]; [[full-corpus-at-most-once-a-day]]; [[download-every-demo-found]].
 - [[research-before-code]]; [[read-the-encoder-not-the-decoder]]; [[ask-whether-the-data-arrived]]; [[decode-must-be-total]]; [[fallbacks-do-not-make-guesses-safe]]; [[a-fallback-that-makes-sound-hides-itself]]; [[arithmetic-settles-disputes]].
 - [[era-axis-is-measured]]; [[hl2sdk-branches-are-per-era-headers]]; [[a-protocol-can-hide-two-builds]] (B440); [[no-known-protocol-list]] (D211); [[a-sweep-of-three-is-not-a-census]]; [[a-synthetic-packet-without-serverinfo-is-protocol-0]] (B443); [[an-empty-schema-value-is-an-answer]] (B105).
-- [[the-demo-dates-its-own-fields]]; [[round-trip-needs-the-encoding-shape]]; [[wire-faithful-is-not-state-faithful]]; [[demo-ticks-do-not-start-at-zero]]; [[a-header-written-last-is-absent]]; [[a-demo-names-a-map-version]] — MapHash, never MapCrc.
+- [[the-demo-dates-its-own-fields]]; [[round-trip-needs-the-encoding-shape]]; [[wire-faithful-is-not-state-faithful]]; [[demo-ticks-do-not-start-at-zero]]; [[a-header-written-last-is-absent]]; [[a-demo-names-a-map-version]] — MapHash.
 - [[measure-the-output-not-the-capability]]; [[output-level-assertion-or-it-is-not-done]]; [[engine-accepts-authored-demos]]; [[a-test-demo-is-not-demo-repair]]; [[a-picture-is-assertable]]; [[a-demo-without-its-map-fails-soft]] (D224).
 - [[a-changelog-dates-the-complaint]]; [[most-of-a-decoder-is-untested]]; [[boundaries-find-what-tests-cannot]]; [[a-grouped-sabotage-can-redden-for-the-wrong-reason]]; [[the-denominator-decides-what-can-be-lost]].
-- [[builds-leave-the-compiler-server-running]] — `UseSharedCompilation=false DOTNET_CLI_USE_MSBUILD_SERVER=0` on every build/test; stop leftover MSBuild/VBCSCompiler by PID.
-- [[write-tmp-is-not-bash-tmp]] — commit message via Write to a Windows path, check `%B` before push.
-- [[gate-a-run-on-the-build-log-not-a-grep]] — `grep | head && run` measured a stale binary three times.
-- [[instrument-bugs-outnumber-decoder-bugs]] — absence needs a control (B443); [[logs-are-the-debugger]]; [[logging-goes-on-a-background-thread]] (D230); [[a-thread-allocation-counter-counts-the-runtime]] — min over calls.
+- [[builds-leave-the-compiler-server-running]] — `UseSharedCompilation=false DOTNET_CLI_USE_MSBUILD_SERVER=0`.
+- [[write-tmp-is-not-bash-tmp]]; [[gate-a-run-on-the-build-log-not-a-grep]].
+- [[instrument-bugs-outnumber-decoder-bugs]] — absence needs a control (B443); [[logs-are-the-debugger]]; [[logging-goes-on-a-background-thread]] (D230); [[a-thread-allocation-counter-counts-the-runtime]].
 - [[sentinels-conflate-unknown-with-answer]]; [[a-neutral-default-must-be-neutral]]; [[a-default-is-not-a-constant]]; [[a-constant-carries-no-scope]]; [[a-shader-param-default-string-is-not-applied]] (B521); [[a-params-pass-sees-no-texture]] (B720).
 - [[edit-files-with-the-file-tools]]; [[write-can-destroy-what-you-did-not-read]]; [[bone-merge-sends-no-position]]; [[a-merged-entitys-origin-is-the-aim-ent]] (B69); [[a-phy-is-text-except-for-the-hulls]].
 - [[negative-model-indices-are-dynamic]]; [[a-weapons-world-model-is-its-items]]; [[build-time-shortcuts-assume-the-camera]]; [[pose-parameters-live-in-the-included-model]]; [[material-variables-split-three-ways]].
 - [[read-the-map-before-the-renderer]]; [[a-map-cannot-have-a-hole]]; [[surf-and-jump-are-an-audience]]; [[bsp-lumps-are-compressed]]; [[vrad-key-arithmetic-is-not-the-lump]]; [[a-level-reads-its-pakfile-first]] (B465, B485).
 - [[wire-names-are-strings]]; [[a-property-can-be-declared-by-any-table]]; [[a-property-name-needs-its-declaring-table]] (B442); [[an-entity-index-does-not-name-a-track]]; [[a-handle-resolves-through-its-serial]]; [[the-interpolation-pair-is-found-by-changetime]].
-- [[nothing-is-closed]]; [[rename-decompiled-functions]] (D174); [[an-engine-address-belongs-to-one-build]] — TF2 updates weekly, check the PE stamp; [[death-is-ef-nodraw-not-an-animation]]; [[a-tf2-corpse-is-simulated-not-sent]]; [[a-deck-is-dealt-at-play-time]] (B503-B505); [[a-model-names-itself]] (B513); [[a-tf2-face-is-the-scene]] (B513).
+- [[nothing-is-closed]]; [[rename-decompiled-functions]] (D174); [[an-engine-address-belongs-to-one-build]]; [[death-is-ef-nodraw-not-an-animation]]; [[a-tf2-corpse-is-simulated-not-sent]]; [[a-deck-is-dealt-at-play-time]] (B503-B505); [[a-model-names-itself]] (B513); [[a-tf2-face-is-the-scene]] (B513).
 - [[a-player-has-two-viewmodels]]; [[a-player-is-not-a-prop-track]]; [[the-client-builds-what-the-demo-omits]]; [[the-player-send-table-excludes-the-animation]]; [[an-event-is-taken-not-read]] (B473).
 - [[two-matrix-conventions-on-purpose]] (D173); [[the-view-origin-is-the-camera-not-a-player]]; [[point-the-camera-from-the-data]]; [[compare-with-the-same-camera]]; [[measure-tf2-first-then-the-viewer-at-its-tick]]; [[check-which-object-the-pixels-belong-to]] (B669); [[log-the-engine-when-reading-stops]] (B669, B684); [[check-the-reference-subject-before-the-camera]] (B522); [[the-f12-demo-is-the-parity-reference]].
 - [[where-the-game-and-clients-live]] — game `F:`, decompilation `D:`; [[the-game-folder-is-the-users-to-provide]]; [[modern-tf2-is-not-a-stock-reference]]; [[a-client-starts-from-its-shipped-launcher]].
 - [[clip-the-surface-to-the-projection]]; [[a-reflection-is-tinted-and-masked-by-the-helper]] (B521); [[fit-the-reflection-against-every-cube]] (B669); [[a-d3d9-reference-can-carry-a-driver-halo]] (B669); [[the-engine-rewrites-data-between-the-file-and-the-shader]] (B514); [[a-phong-static-prop-is-not-vertex-lit]] (B514); [[a-model-shaders-color-is-gamma]] (B514); [[an-area-light-is-evaluated-at-a-distance]] (B669).
 - [[unlitgeneric-has-no-detailtint]]; [[water-lod-lives-in-a-material-proxy]]; [[a-water-surface-is-two-faces]] (B657); [[the-hud-draws-at-tone-map-scale-one]]; [[a-modulate-output-is-a-multiplier-not-light]] (B635); [[name-the-cvar-before-filing-a-branch-unused]] (B642); [[a-pose-time-gate-misses-what-the-step-adds-after]] (B642); [[tf2-barely-uses-dynamic-lights]] (B425); [[read-the-hdr-set]]; [[auto-exposure-settles]] (D192).
 - [[sound-the-demo-does-not-carry]]; [[a-loop-is-state-not-an-event]]; [[a-pass-must-establish-its-own-state]]; [[a-budget-rule-must-not-gate-a-correctness-rule]]; [[a-parity-rule-may-bound-the-cost]].
-- [[the-engine-decides-not-the-owner]] (D259) — a read engine is the answer; "needs owner" only for above-Valve or ambiguous engine.
+- [[the-engine-decides-not-the-owner]] (D259).
 - [[valve-parity-is-the-first-principle]] (D89/D143/D148/D172); [[valve-shape-beyond-parity]] (D163); [[never-assume-valve-is-broken]]; [[an-addition-above-valve-is-allowed]]; [[parity-is-the-search-not-the-defence]]; [[a-valve-comment-is-not-its-code]] (B463); [[a-reading-that-makes-valve-absurd-is-the-reading]] (B523).
-- [[the-fat-column-is-the-subtracted-one]]; [[custom-folder-and-choosable-huds]] — deliberate, don't "fix"; [[a-partial-thin-view-is-worse-than-none]]; [[ask-if-the-view-must-hold-it]]; [[a-callee-signature-is-the-callers-typeref]] (B540).
+- [[the-fat-column-is-the-subtracted-one]]; [[custom-folder-and-choosable-huds]] — deliberate; [[a-partial-thin-view-is-worse-than-none]]; [[ask-if-the-view-must-hold-it]]; [[a-callee-signature-is-the-callers-typeref]] (B540).
 - [[ask-which-input-differs-before-bisecting]]; [[the-first-step-of-a-sequence-is-not-the-culprit]]; [[rewind-is-ours-parity-first]]; [[a-corpus-sweep-holds-one-demo-at-a-time]] (B439); [[a-streamed-demo-is-read-per-enumeration]] (B449); [[a-corpus-selection-outlives-its-corpus]] (B440).
-- [[portable-half-and-adapter-half]]; [[a-native-api-wrapper-owns-a-library-handle]]; [[a-silk-ref-comptr-does-not-pin]] (B706); [[a-null-literal-is-a-comptr]] (B754) — `? view : null` is an empty ComPtr, not null; [[time-the-window-thread-with-a-sent-message]] (B708); [[a-lazy-cache-makes-reading-a-write]]; [[a-cached-timeline-samples-for-everyone]] (B438); [[a-capturing-cache-factory-allocates-on-a-hit]].
+- [[portable-half-and-adapter-half]]; [[a-native-api-wrapper-owns-a-library-handle]]; [[a-silk-ref-comptr-does-not-pin]] (B706); [[a-null-literal-is-a-comptr]] (B754); [[time-the-window-thread-with-a-sent-message]] (B708); [[a-lazy-cache-makes-reading-a-write]]; [[a-cached-timeline-samples-for-everyone]] (B438); [[a-capturing-cache-factory-allocates-on-a-hit]].
 - [[an-empty-box-must-never-cull]]; [[a-visibility-set-is-four-questions]]; [[a-gap-can-be-filed-backwards]]; [[a-risks-heading-can-be-stale]]; [[filing-a-divergence-is-not-fixing-it]]; [[memory-keeps-lessons-not-superseded-copies]].
 - [[ask-whether-it-still-follows-the-pattern]]; [[ask-about-the-entity-you-are-drawing]]; [[measure-the-route-before-building-on-it]]; [[prove-the-equivalence-before-building-it]]; [[one-look-can-be-two-mechanisms]].
 - [[a-guard-you-remove-may-be-the-mechanism]]; [[an-exception-type-can-be-load-bearing]]; [[the-base-is-not-the-behaviour]]; [[an-unused-method-may-be-the-engines]]; [[a-refusal-comes-after-what-the-engine-already-did]] (B724).
 - [[precache-what-the-engine-precaches]]; [[two-accumulators-cannot-see-order]]; [[determinism-does-not-require-flattening-a-draw]]; [[a-computed-offset-is-a-guess-the-file-can-answer]].
 - [[one-demo-player-serves-camera-and-recorder]] (B56); [[play-fast-to-find-lifecycle-bugs]] (B418); [[driving-tf2-demo-playback]]; [[interp-is-the-watchers-setting]] (D190); [[sourcetv-has-a-local-player]]; [[a-pov-demo-follows-the-recorder-in-everything]] (D188).
-- [[a-seek-rebuilds-what-playing-accumulated]] (B527, B712 transitions fade from last-current); [[a-directorless-stv-chase-does-not-turn]] (B535); [[a-paused-frame-is-two-moments]] (B538); [[a-paused-frame-walks-no-animation-event]] (B541).
+- [[a-seek-rebuilds-what-playing-accumulated]] (B527, B712); [[a-directorless-stv-chase-does-not-turn]] (B535); [[a-paused-frame-is-two-moments]] (B538); [[a-paused-frame-walks-no-animation-event]] (B541); [[a-paused-frame-is-frozen]] (D279, above Valve).
 - [[a-declared-codec-is-not-the-payloads]] (B441); [[a-flag-that-changes-state-belongs-in-the-state-machine]] (B437); [[a-dropped-field-falls-to-a-computed-default]]; [[a-flag-with-no-field-is-set-by-the-loop]].
-- [[an-unanalysed-ghidra-program-shows-no-xrefs]] (B62); [[a-decompile-drops-the-float-return]] (B666) — `void` in the decompile, XMM0 in the disassembly; [[clangd-on-the-sdk]] — never grep; [[lcor-is-not-in-a-worktree]]; [[a-worktree-lcor-is-a-junction]]; [[temp-is-shared-across-worktrees]]; [[check-the-worktree-before-every-git-command]]; [[merge-the-gated-sha-not-the-branch-name]]; [[a-worktree-copies-gcor-demos-never-lfs-pull]]; [[long-desktop-runs-go-while-the-owner-is-away]]; [[start-tf2-directly-and-hijack-for-a-debugger]].
-- [[a-measure-needs-focus]]; [[a-reference-count-can-depend-on-fps]]; [[per-pass-gpu-needs-a-fixed-window-condition]] — run off screen, classify by Clear GPU.
-- [[count-the-changes-before-caching-on-unchanged]] (D236); [[the-bone-clock-advances-once-a-frame]] — once a frame at the world pass; [[a-split-carries-its-first-use-builds]]; [[a-call-count-is-half-an-instrument]].
-- [[a-track-walk-is-a-walk-of-the-whole-recording]] (B259); [[a-win-above-0-01-ms-counts-the-target-is-1000-fps]] — only sub-0.01 ms is "small"; report ms and % of frame; [[a-post-landing-trace-overstates-playback]] — divide its per-20 s rates by ~2.5.
-- [[a-removed-worktree-folder-is-deleted-after]] — `worktree remove` "Permission denied" leaves an empty folder; `Remove-Item` it later, never hand it to the owner.
-- [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[sticking-friction-is-out-of-scope]] (D175).
+- [[an-unanalysed-ghidra-program-shows-no-xrefs]] (B62); [[a-decompile-drops-the-float-return]] (B666); [[clangd-on-the-sdk]]; [[lcor-is-not-in-a-worktree]]; [[a-worktree-lcor-is-a-junction]]; [[temp-is-shared-across-worktrees]]; [[check-the-worktree-before-every-git-command]]; [[merge-the-gated-sha-not-the-branch-name]]; [[a-worktree-copies-gcor-demos-never-lfs-pull]]; [[long-desktop-runs-go-while-the-owner-is-away]]; [[start-tf2-directly-and-hijack-for-a-debugger]].
+- [[a-measure-needs-focus]]; [[a-reference-count-can-depend-on-fps]]; [[per-pass-gpu-needs-a-fixed-window-condition]].
+- [[count-the-changes-before-caching-on-unchanged]] (D236); [[the-bone-clock-advances-once-a-frame]]; [[a-split-carries-its-first-use-builds]]; [[a-call-count-is-half-an-instrument]].
+- [[a-track-walk-is-a-walk-of-the-whole-recording]] (B259); [[a-win-above-0-01-ms-counts-the-target-is-1000-fps]]; [[a-post-landing-trace-overstates-playback]] — divide per-20 s rates by ~2.5.
+- [[a-removed-worktree-folder-is-deleted-after]]; [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[an-owner-check-tf2-can-answer-is-mine]]; [[start-steam-yourself]]; [[sticking-friction-is-out-of-scope]] (D175).
+- [[preparemethod-skips-a-virtual-without-its-entry-point]] (B876 fix 22) — `DOTNET_TC_CallCountingDelayMs=0`.
+- [[a-float-tick-time-misses-a-double-read]] (B876)

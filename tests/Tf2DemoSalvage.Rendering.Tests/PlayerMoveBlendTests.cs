@@ -48,7 +48,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class PlayerMoveBlendTests
 {
     [Test]
-    public void ForwardAndBackwardRunning_SelectDifferentAnimations()
+    public void MoveBlend_ForwardAndBackwardRunning_SelectDifferentAnimations()
     {
         if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
             !Directory.Exists(folder))

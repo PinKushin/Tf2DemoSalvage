@@ -407,12 +407,12 @@ public class VguiPanel
 
         Enabled = Int(block, "enabled", 1) != 0;
 
-        if (Int(block, "paintbackground", -1) is var background and >= 0)
+        if (Int(block, "paintbackground", -1) is int background and >= 0)
         {
             PaintBackgroundEnabled = background != 0;
         }
 
-        if (Int(block, "paintborder", -1) is var border and >= 0)
+        if (Int(block, "paintborder", -1) is int border and >= 0)
         {
             PaintBorderEnabled = border != 0;
         }
@@ -422,7 +422,7 @@ public class VguiPanel
             Border = context.Borders.Get(borderName);
         }
 
-        if (Int(block, "RoundedCorners", -1) is var rounded and >= 0)
+        if (Int(block, "RoundedCorners", -1) is int rounded and >= 0)
         {
             RoundedCorners = rounded;
         }

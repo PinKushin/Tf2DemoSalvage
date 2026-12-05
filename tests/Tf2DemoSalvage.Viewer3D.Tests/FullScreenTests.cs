@@ -50,7 +50,7 @@ public sealed class FullScreenTests
 {
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void EnteringFullScreen_HidesTheChromeAndTakesTheTransportBar()
+    public void SetFullScreen_Entering_HidesTheChromeAndTakesTheTransportBar()
     {
         using MainForm form = new();
 
@@ -70,7 +70,7 @@ public sealed class FullScreenTests
     }
 
     [Test]
-    public void EverythingHiddenForFullScreen_IsADirectChildOfTheForm()
+    public void HiddenInFullScreen_EveryControl_IsADirectChildOfTheForm()
     {
         // **The invariant a real bug broke.** Hiding a control only gives its space back if the
         // hidden control is the one that is docked. When the playlist gained a search box the two
@@ -105,7 +105,7 @@ public sealed class FullScreenTests
     }
 
     [Test]
-    public void LeavingFullScreen_PutsEverythingBack()
+    public void SetFullScreen_EnteredThenLeft_PutsEverythingBack()
     {
         using MainForm form = new();
         FormBorderStyle border = form.FormBorderStyle;

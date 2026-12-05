@@ -33,7 +33,7 @@ public sealed class DemoLoadResultTests
         System.IO.Path.Combine("demos", "season31", "esea_match_13977649.dem");
 
     [Test]
-    public void Opening_NamesTheFileWithoutItsFolder()
+    public void Opening_AFullPath_NamesTheFileWithoutItsFolder()
     {
         // **The file name, not the path.** A status bar is one line and an ESEA path is long enough
         // to push the interesting half off the end.
@@ -41,7 +41,7 @@ public sealed class DemoLoadResultTests
     }
 
     [Test]
-    public void Superseded_SaysWhyItWasDiscarded()
+    public void Superseded_ANewerDemoAskedFor_SaysWhyItWasDiscarded()
     {
         // Double-clicking two demos starts two decodes and the slower must stand aside. Saying so
         // matters: silence there reads as a load that failed.
@@ -52,7 +52,7 @@ public sealed class DemoLoadResultTests
     }
 
     [Test]
-    public void Superseded_IsNotAFailure()
+    public void Superseded_ItsOutcome_IsNotAFailure()
     {
         // **The distinction the outcome exists for.** A superseded load is the transport working as
         // designed, and reporting it as a failure would put an error on screen for a demo the person
@@ -62,7 +62,7 @@ public sealed class DemoLoadResultTests
     }
 
     [Test]
-    public void CouldNotOpen_CarriesTheReasonAndNotJustTheFact()
+    public void CouldNotOpen_AnIoException_CarriesTheReasonAndNotJustTheFact()
     {
         // **The exception's message is the useful half.** "Could not open X" is true of a missing
         // file, a truncated file and a permissions error, and the person's next step differs for

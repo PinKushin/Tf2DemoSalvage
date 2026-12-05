@@ -133,6 +133,46 @@ public sealed class BurstEffectsStepTests
         Triple("m_vecNormal", 0f, 0f, 1f), Number("m_iWeaponID", 0), Number("entindex", 2047),
         Number("m_iCustomParticleIndex", 65535));
 
+    /// <remarks>
+    /// **The bursts step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
+    /// skip left, which the moment source hands; with no source, the timeline's own stands.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepOver_AFrameWhoseSourceHoldsASeeksClock_StepsTheEffectsOnIt(bool fromSource)
+    {
+        DemoTimeline timeline = Timeline(Explosion(100));
+        int fired = timeline.Explosions.All.ShouldHaveSingleItem().Tick;
+        (BurstEffects bursts, _, ParticleEffects particles) = Presenter();
+        ClientClock seek = new();
+        BurstFrame frame = Frame(timeline, fired);
+
+        bursts.StepOver(fromSource ? frame with { Source = new MomentPresenterTests.StubSource { Clock = seek } } : frame, World());
+
+        particles.Clock.ShouldBeSameAs(fromSource ? seek : timeline.Clock);
+    }
+
+    /// <remarks>
+    /// A frame with no particle systems draws no glow, but it is heard: a landing held is taken there, not left for a later
+    /// recording's first frame (B903 review 16, Gemini). Without the landing nothing is held — the control.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepOver_ALandingOnAFrameWithNoSystems_IsHeard(bool landed)
+    {
+        (BurstEffects bursts, _, _) = Presenter();
+
+        if (landed)
+        {
+            bursts.LandCritPower();
+        }
+
+        bursts.CritPowerLanding.ShouldBe(landed);
+        bursts.StepOver(Frame(Timeline(Explosion(100)), 100), World() with { Systems = null });
+
+        (bursts.CritPowerLanding, bursts.CritPowerSounds.Count).ShouldBe((false, 0));
+    }
+
     [Test]
     public void StepOver_AnExplosionOnAFloor_IsTheDefaultEffectAtItsOriginFacingAlongTheNormal()
     {
@@ -320,6 +360,32 @@ public sealed class BurstEffectsStepTests
 
         bursts.StepOver(Frame(Timeline(), 100, BesideThePath), World(tracers)).Count.ShouldBe(1);
         bursts.StepOver(Frame(Timeline(), 103, BesideThePath), World(tracers)).ShouldBeEmpty("g_BulletWhiz.m_nextWhizTime: 0.1 s is 6.7 ticks");
+    }
+
+    /// <summary>
+    /// **The whiz's 0.1 s is `gpGlobals->curtime`** (`FX_TracerSound`, clientsideeffects_test.cpp:262,288; B880 review 14,
+    /// item 1): two tracers eight demo ticks apart (0.12 s) whiz twice, but with a server pause read at 101 and lifted at
+    /// 106 between them the client's clock has run three ticks (0.045 s), so the second is inside the cooldown.
+    /// </summary>
+    [TestCase(false, 2, TestName = "StepOver_TwoTracersEightTicksApart_WhizTwice")]
+    [TestCase(true, 1, TestName = "StepOver_TwoTracersEightTicksApartAcrossAServerPause_WhizOnce")]
+    public void StepOver_TwoTracersAroundAServerPause_CoolDownOnTheClientsClock(bool paused, int expected)
+    {
+        DemoTimeline timeline = Timeline();
+
+        if (paused)
+        {
+            timeline.Clock.Pause(101, true);
+            timeline.Clock.Pause(106, false);
+        }
+
+        (BurstEffects bursts, _, _) = Presenter();
+        ShotTracer[] tracers = [Tracer(100), Tracer(108, bullet: 1)];
+
+        int whizzes = bursts.StepOver(Frame(timeline, 100, BesideThePath), World(tracers)).Count +
+                      bursts.StepOver(Frame(timeline, 108, BesideThePath), World(tracers)).Count;
+
+        whizzes.ShouldBe(expected);
     }
 
     [Test]

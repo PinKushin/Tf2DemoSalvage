@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class CorpusVoiceTests
 {
     [Test]
-    public void EverySteamVoicePacket_ConsumesExactly()
+    public void Parse_EverySteamVoicePacket_ConsumesItsBytesExactly()
     {
         if (!Corpus.AnyDemoUses("steam"))
         {

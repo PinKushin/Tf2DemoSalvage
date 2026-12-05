@@ -359,9 +359,9 @@ public sealed class SharedTargetsTests
                 InterpolationSchedule schedule = ScheduleAt(track, tick);
                 int cleared = history.GenerationArrival((int)Math.Floor(tick)) ?? int.MinValue;
                 (double Target, int Frame)? walked =
-                    ScenePropTrack.WalkBack(history, (int)Math.Ceiling(tick) - 1, cleared, schedule, variable);
+                    track.WalkBack(history, (int)Math.Ceiling(tick) - 1, cleared, schedule, variable);
 
-                ScenePropTrack.LastListedTarget(history, tick, schedule, variable).ShouldBe(walked, $"seed {seed}, {name}, tick {tick}");
+                track.LastListedTarget(history, tick, schedule, variable).ShouldBe(walked, $"seed {seed}, {name}, tick {tick}");
                 found += walked is null ? 0 : 1;
             }
         }

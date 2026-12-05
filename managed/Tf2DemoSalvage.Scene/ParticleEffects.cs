@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
+
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -68,6 +72,15 @@ public sealed class ParticleEffects
 
     /// <summary>How many effects are running.</summary>
     public int Count => _running.Count;
+
+    /// <summary>
+    /// The client's clock the effects simulate on (B880 review 14, item 1): `ParticleMgr()->Simulate( gpGlobals->frametime )`
+    /// (cdll_client_int.cpp:2234), and `frametime` is 0 on a frame a server pause holds (`GetFrameTime`,
+    /// engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>), so every age, step, stop and sleep time is counted on
+    /// <see cref="ClientClock.ClientTickAt"/>; only a past tick's points and dormancy are asked of the recording, at
+    /// <see cref="ClientClock.DemoTickAt"/>.
+    /// </summary>
+    public ClientClock Clock { get; set; } = ClientClock.None;
 
     /// <summary>The sheet each system's material carries, for `Lifetime From Sequence`; null before a map's materials load.</summary>
     public Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? Sheets { get; set; }
@@ -182,6 +195,137 @@ public sealed class ParticleEffects
     /// </remarks>
     public static int NextCreatedSeed() => SeedFor(global::System.Threading.Interlocked.Increment(ref _created));
 
+    /// <summary>The played steps <see cref="WarmUp"/> takes each system through after its creation frame.</summary>
+    public const int WarmUpTicks = 3;
+
+    /// <summary>Runs every precached system off the frame, so the first one born compiles nothing in it (B909).</summary>
+    /// <param name="names">The systems precached at load (<c>LoadedMap.ParticleSystemsUsed</c>); a repeat is run once.</param>
+    /// <param name="systems">Every loaded system, by name; a name with none is skipped.</param>
+    /// <param name="materials">Every particle material, for the gather.</param>
+    /// <param name="log">Where a system that throws is named.</param>
+    /// <param name="stepped">
+    /// Handed each scratch scene once it has run, for a test to read; null for the load, which keeps none, so the load holds
+    /// one scene at a time.
+    /// </param>
+    /// <returns>How many systems were warmed.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// **Parity of readiness, not of mechanism.** The engine's particle code is native, so a system precached at level load
+    /// (`PrecacheParticleSystem`, cdll_client_int.cpp:806-810; `CParticleSystemMgr::PrecacheParticleSystem` caches its
+    /// materials, particles.h:405-406) has nothing left to compile when the first one is born. Ours is compiled on first
+    /// call, which put 28.2 and 18.4 ms of main-thread JIT in the crit glow's first two frames on `b903_local.dem` (B909).
+    ///
+    /// **What is warmed:** each system is offered as a burst on one hitbox, so its model initializers and operators run; met
+    /// on a played frame after it fired, so the creation frame's zero step is taken; then <see cref="WarmUpTicks"/> played
+    /// steps, each followed by the main view's gather with no <see cref="CollationView"/>. Then one more scene offers the
+    /// first warmed system <see cref="DefaultWorkerThreshold"/> + 1 times on a threaded lane, so the forked step
+    /// (<see cref="WorkerLane.For"/> over <see cref="GameWorkers"/>, as playback's lane is) runs too; every other scene's
+    /// lane is serial. **Not warmed:** sheets (<see cref="Sheets"/> is null here), a collated view's sleep and water passes,
+    /// replays and the model panels' build.
+    ///
+    /// Each system runs in its own scene, so one that throws — a bad or custom `.pcf` system, which before failed only at its
+    /// first birth — is logged and passed over without failing the map load. Its births are left out of
+    /// <see cref="ParticleEffect.BirthsBySystem"/> (<see cref="ParticleEffect.Uncounted"/>), so `--measure` still counts
+    /// playback's first. Seeded by its key, as every burst is, so nothing shared with playback changes.
+    /// </remarks>
+    public static int WarmUp(
+        IReadOnlyList<string> names,
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        IReadOnlyDictionary<string, ParticleMaterial> materials,
+        ILogger log,
+        Action<ParticleEffects>? stepped = null)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(systems);
+        ArgumentNullException.ThrowIfNull(materials);
+        ArgumentNullException.ThrowIfNull(log);
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        ParticleSystem? first = null;
+        int warmed = 0;
+
+        using IDisposable uncounted = ParticleEffect.Uncounted();
+
+        foreach (string? name in names)
+        {
+            // A null name is skipped here, where a throw would fail the map load, not inside one system's scene.
+            if (name is null || !seen.Add(name) || !systems.TryGetValue(name, out ParticleSystem? system))
+            {
+                continue;
+            }
+
+            if (WarmedOrLogged(new ParticleEffects(), Offers(system, 1), systems, materials, log) is { } effects)
+            {
+                warmed++;
+                first ??= system;
+                stepped?.Invoke(effects);
+            }
+        }
+
+        // Playback's lane forks a list longer than its threshold (`FramePresenter`'s `WorkerLane` over `GameWorkers`).
+        if (first is not null)
+        {
+            ParticleEffects forking = new()
+            {
+                Workers = new WorkerLane(new GameWorkers { Degree = 2 }) { Threshold = DefaultWorkerThreshold },
+            };
+
+            if (WarmedOrLogged(forking, Offers(first, DefaultWorkerThreshold + 1), systems, materials, log) is { } forked)
+            {
+                stepped?.Invoke(forked);
+            }
+        }
+
+        log.LogInformation(
+            "{Message}", string.Create(CultureInfo.InvariantCulture, $"warmed {warmed} of {seen.Count} precached particle systems"));
+
+        return warmed;
+    }
+
+    /// <summary>A system offered as this many bursts, each on one hitbox.</summary>
+    /// <remarks>Fired at tick 1 and met first at tick 0, so tick 1 is its creation frame and ticks 2 on are played steps.</remarks>
+    private static ParticleBurst[] Offers(ParticleSystem system, int count)
+    {
+        ParticleControlPoint origin = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+        (IReadOnlyList<ModelHitbox>, Vector3) posed = ([ModelHitbox.At(-Vector3.One, Vector3.One, Vector3.Zero)], Vector3.Zero);
+        ParticleBurst[] offered = new ParticleBurst[count];
+
+        for (int key = 0; key < count; key++)
+        {
+            offered[key] = new ParticleBurst(key, system, origin, 1) { Model = () => posed };
+        }
+
+        return offered;
+    }
+
+    /// <summary>One warm-up scene run, or null when it threw, named in the log.</summary>
+#pragma warning disable CA1031 // A system's failure is any exception its own functions throw; it must not fail the map load (above).
+    private static ParticleEffects? WarmedOrLogged(
+        ParticleEffects effects,
+        ParticleBurst[] offered,
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        IReadOnlyDictionary<string, ParticleMaterial> materials,
+        ILogger log)
+    {
+        try
+        {
+            for (int tick = 0; tick <= WarmUpTicks + 1; tick++)
+            {
+                effects.Bursts(offered, PlaybackClock.DefaultIntervalPerTick, systems, tick);
+                _ = effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, materials);
+            }
+
+            return effects;
+        }
+        catch (Exception failure)
+        {
+            log.LogWarning(failure, "{Message}", $"warming particle system '{offered[0].Definition.Name}' failed; it is not warmed");
+
+            return null;
+        }
+    }
+#pragma warning restore CA1031
+
     /// <summary>Steps every effect, starting one for each projectile that has none.</summary>
     /// <param name="projectiles">
     /// The live projectiles this tick: where each is, where it STARTED, and how many ticks ago
@@ -207,6 +351,10 @@ public sealed class ParticleEffects
     /// Each projectile's serial, parallel to <paramref name="projectiles"/>, or null for all zero: a new projectile in an
     /// index is a new entity, whose trail is its own (B727).
     /// </param>
+    /// <param name="frameRuns">
+    /// Whether the frame runs — `gpGlobals->frametime` is not 0. One at the pause's floor steps nothing and keeps the last
+    /// moment (<see cref="ClientClock.HeldAtThePauseFloor"/>; B880 review 16, item 2; review 17, item 2).
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="projectiles"/> is null.</exception>
     /// <remarks>
     /// **Stepped on the timeline's own interval**, which is the same clock `RagdollProps` receives —
@@ -222,7 +370,8 @@ public sealed class ParticleEffects
         int tick = 0,
         double? shown = null,
         bool seeked = false,
-        IReadOnlyList<int>? serials = null)
+        IReadOnlyList<int>? serials = null,
+        bool frameRuns = true)
     {
         ArgumentNullException.ThrowIfNull(projectiles);
 
@@ -232,6 +381,12 @@ public sealed class ParticleEffects
         }
 
         double now = shown ?? tick;
+
+        // A frame that does not run takes no step back: the viewer's own pause draws the whole tick, and its frame time is 0.
+        if (!seeked && ClientClock.HeldAtThePauseFloor(frameRuns, now, _tick, 1d))
+        {
+            now = _tick;
+        }
 
         // **The simulation runs on DEMO time, not on frames.** This used to step once per rendered
         // frame, so a viewer sitting on one tick at 294 fps advanced the trail three hundred times
@@ -266,11 +421,13 @@ public sealed class ParticleEffects
             _trailSleep.Clear();
             _orphans.Clear();
             _serialOf.Clear();
-            advanced = 0d;
         }
 
         // A played frame is one step, of at most 0.1 s (`UpdateAllEffects`, particlemgr.cpp:1947).
-        float last = MathF.Min((float)(advanced * seconds), FrameStepLimit);
+        // `gpGlobals->frametime` on the client's clock: 0 through a server pause (B880 review 14, item 1). Births stay on
+        // the demo's ticks below, compared with the demo's ticks; only the time stepped is the client's.
+        float last = MathF.Min(
+            (float)((played ? Clock.ClientTickAt(now) - Clock.ClientTickAt(previous) : 0d) * seconds), FrameStepLimit);
 
         _alive.Clear();
 
@@ -307,7 +464,7 @@ public sealed class ParticleEffects
                 _running[entity] = effect;
 
                 // `StartEmission` at creation: asleep at now plus the no-draw time unless a draw pushes it on (finding 84).
-                _trailSleep[entity] = now + (ParticleEffect.SleepAfter(definition) / seconds);
+                _trailSleep[entity] = Clock.CurTickAt(now) + (ParticleEffect.SleepAfter(definition) / seconds);
 
                 // **Made in the frame its rocket appeared, it simulates nothing of that frame** (B557 row 6):
                 // `Simulate( 0.0f )` on the first frame (particlemgr.cpp:1572-1575), and it is never replayed. A rocket that
@@ -339,14 +496,16 @@ public sealed class ParticleEffects
                 for (int step = 1; step <= ticks; step++)
                 {
                     float along = (float)step / ticks;
+                    int into = tick - ticks + step;
 
+                    // Each replayed frame's `frametime` on the client's clock: 0 for one a server pause held.
                     effect.Step(
                         new ParticleControlPoint(
                             Vector3.Lerp(start.At, at.At, along),
                             at.Forward,
                             at.Right,
                             at.Up),
-                        seconds);
+                        (float)((Clock.ClientTickAt(into) - Clock.ClientTickAt(into - 1)) * seconds));
                 }
 
                 continue;
@@ -427,7 +586,7 @@ public sealed class ParticleEffects
     /// `BuildParticleSimList`'s skip, `flNow` against `m_flNextSleepTime` (particlemgr.cpp:1775).
     /// </summary>
     private bool TrailAsleep(int entity, ParticleEffect effect, double now) =>
-        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && now >= sleepAt && effect.Particles.Count > 0;
+        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && Clock.CurTickAt(now) >= sleepAt && effect.Particles.Count > 0;
 
     /// <summary>Steps every one-shot, starting one for each that is offered and not already running.</summary>
     /// <param name="live">
@@ -468,17 +627,27 @@ public sealed class ParticleEffects
     /// </remarks>
     /// <param name="seeked">Whether this frame landed by a transport jump rather than by playing; false for a played
     /// frame of any length.</param>
+    /// <param name="frameRuns">
+    /// Whether the frame runs. One that does not, drawn at the pause's whole-tick floor, keeps the last moment: no burst
+    /// steps back and none is rebuilt (B880 review 17, item 2; <see cref="ClientClock.HeldAtThePauseFloor"/>).
+    /// </param>
     public void Bursts(
         IReadOnlyList<ParticleBurst> live,
         float seconds,
         IReadOnlyDictionary<string, ParticleSystem>? others,
         int tick,
         double? shown = null,
-        bool seeked = false)
+        bool seeked = false,
+        bool frameRuns = true)
     {
         ArgumentNullException.ThrowIfNull(live);
 
         double now = shown ?? tick;
+
+        if (!seeked && ClientClock.HeldAtThePauseFloor(frameRuns, now, _burstShown, 1d))
+        {
+            now = _burstShown;
+        }
 
         // The frame's simulation time and tick, which a draw in `Build` pushes the sleep time from.
         _burstNow = now;
@@ -542,9 +711,12 @@ public sealed class ParticleEffects
                 FlushBursts(seconds);
             }
 
-            double wanted = now - burst.Tick;
+            // Its age on the client's clock (B880 review 14, item 1): a server pause between its dispatch and now ages it
+            // not at all. Whether it fired yet is the demo's question, since a pause holds every tick inside it at one time.
+            double fired = Clock.ClientTickAt(burst.Tick);
+            double wanted = Clock.ClientTickAt(now) - fired;
 
-            if (wanted < 0d)
+            if (now < burst.Tick)
             {
                 // Offered before it fires. Nothing to show yet, and starting it would run it early.
                 continue;
@@ -580,7 +752,7 @@ public sealed class ParticleEffects
 
             // **A release removes an asleep effect at once** (`StopEmission( NULL, false, true )`, particle_property.cpp:
             // 267-278): `flNow`, the last simulation's time, at or past `m_flNextSleepTime` (B69).
-            if (burst.Released && !rebuild && running.SimulatedTo >= running.NextSleep)
+            if (burst.Released && !rebuild && CurAge(Clock, running.Tick, running.SimulatedTo) >= running.NextSleep)
             {
                 NextSlot(each).Remove = true;
                 continue;
@@ -601,9 +773,10 @@ public sealed class ParticleEffects
                 // **Replayed from its own tick, whatever its age** — a seek answers what playing through shows, so it walks
                 // the same ticks under the same rules; the replay stops early only once the effect can change no more.
                 // `StartEmission` at creation sets the sleep time to now plus the no-draw time (particles.obj, Ghidra).
+                // Its fire tick from creation: `Advance` asks curtime's age from it before `Commit` (B880 review 17, item 1).
                 running = new RunningBurst(new ParticleEffect(burst.Definition, others, Sheets, SeedFor(burst.Key)), 0, 0d, false)
                 {
-                    NextSleep = noDraw, LastAt = burst.At,
+                    NextSleep = noDraw, LastAt = burst.At, Tick = burst.Tick,
                 };
                 BurstBuilds++;
             }
@@ -630,6 +803,7 @@ public sealed class ParticleEffects
             slot.Running = running;
             slot.Rebuild = rebuild;
             slot.Wanted = wanted;
+            slot.Drawn = (int)Math.Floor(now);
             slot.NoDraw = noDraw;
 
             // **Counted by the loop, not assigned from `wanted`** (B243): the count says what was stepped.
@@ -659,7 +833,9 @@ public sealed class ParticleEffects
             // A rebuild replays whole ticks first, each where its points were then (B527); the last step — the only one a
             // played frame takes — runs to this frame's moment on this frame's points.
             // `StopEmission` lands before the frame's `Simulate`, so a step that crosses the stop is split there.
-            slot.StopAt = burst.StopTick is { } stopping ? stopping - burst.Tick : double.MaxValue;
+            slot.StopAt = burst.StopTick is { } stopping ? Clock.ClientTickAt(stopping) - fired : double.MaxValue;
+            slot.Fired = fired;
+            slot.Clock = Clock;
 
             // **Every step is asked of the caller here, serially, and simulated on the workers** — the ends, the dormancy and,
             // for a replay, each tick's points (`History`) are caller code, asked as `Update` runs `UpdateControlPoint` before
@@ -823,13 +999,26 @@ public sealed class ParticleEffects
             // **Counted where it ran** (B243): each round's simulation, on whichever worker took it, beside the asking.
             long from = System.Diagnostics.Stopwatch.GetTimestamp();
 
-            Advance(slot, Offered[slot.Offer], _flushSeconds);
+            Advance(slot, Offered[slot.Offer], _flushSeconds, Clock);
             slot.ReplayTicks += System.Diagnostics.Stopwatch.GetTimestamp() - from;
             return;
         }
 
-        Advance(slot, Offered[slot.Offer], _flushSeconds);
+        Advance(slot, Offered[slot.Offer], _flushSeconds, Clock);
     }
+
+    /// <summary>
+    /// Curtime's age in ticks of a burst fired at a tick once some ticks of its run time have passed: the clock its sleep is
+    /// stamped and asked on (B880 review 15, item 5).
+    /// </summary>
+    /// <remarks>
+    /// `m_flNextSleepTime` is `Max( m_flNextSleepTime, GetLastSimulationTime() + m_flNoDrawTimeToGoToSleep )`
+    /// (`particles_new.cpp:536`) and `BuildParticleSimList` compares it with `GetLastSimulationTime()` (`particlemgr.cpp:
+    /// 1768-1775`), which `UpdateNewEffects` sets to `gpGlobals->curtime` (`:1833`) — curtime, which a slam moves; the step
+    /// itself is the frame time, the run clock.
+    /// </remarks>
+    internal static double CurAge(ClientClock clock, int fired, double runAge) =>
+        clock.CurTickAt(clock.DemoTickAt(clock.ClientTickAt(fired) + runAge)) - clock.CurTickAt(fired);
 
     /// <summary>
     /// A burst's next step ends, the owner's dormancy for each and, for a replay, each tick's points, asked of the caller on
@@ -850,12 +1039,15 @@ public sealed class ParticleEffects
         while (reachedTo < slot.Wanted && (!slot.Rebuild || slot.Ends.Count < chunk))
         {
             double next = NextEnd(slot, burst, reachedTo);
-            bool dormant = burst.DormantAt?.Invoke(burst.Tick + (int)Math.Floor(next)) == true;
+            // The frame drawn at the step's end (B880 review 18, item 5): the frame's own tick for the step ending at its moment
+            // — a held client time maps to the pause's first frame, so a long frame across an unpause read 102 for a frame
+            // drawn at 106 (review 19, item 1) — and a replayed tick's age mapped, then floored, before it.
+            bool dormant = burst.DormantAt?.Invoke(FrameOf(slot, next)) == true;
 
             // A replayed tick before the moment is stepped on that tick's points; the last step on the frame's (B527).
             bool past = slot.Rebuild && next < slot.Wanted && burst.History is not null;
             (ParticleControlPoint at, ParticleControlPoint? second) =
-                past ? burst.History!(burst.Tick + (int)next) : (default, null);
+                past ? burst.History!(DemoOf(slot, next)) : (default, null);
 
             slot.Ends.Add(new PlannedStep(next, dormant, past, at, second));
             reachedTo = next;
@@ -887,7 +1079,7 @@ public sealed class ParticleEffects
         // snapshot, which lands on a tick.
         if (!slot.Rebuild && burst.DormantAt is { } asked)
         {
-            next = DormancyChange(asked, burst.Tick, reachedTo, wanted);
+            next = DormancyChange(asked, slot, reachedTo, wanted);
         }
 
         if (reachedTo < slot.StopAt && next > slot.StopAt)
@@ -903,7 +1095,7 @@ public sealed class ParticleEffects
     /// Resumable: everything it carries lives in the slot, so a replay's next round goes on from where this one stopped.
     /// The slot is done once it reaches the moment, or its effect has finished and can change no more.
     /// </remarks>
-    private static void Advance(BurstSlot slot, in ParticleBurst burst, float seconds)
+    private static void Advance(BurstSlot slot, in ParticleBurst burst, float seconds, ClientClock clock)
     {
         RunningBurst running = slot.Running;
         bool rebuild = slot.Rebuild;
@@ -936,15 +1128,17 @@ public sealed class ParticleEffects
             // time. `SetDormant` (`0x000e5c60`) checks emission-stopped (`+0x69`) only on ENTERING dormancy, so an
             // effect already stopped never goes dormant; once dormant, the wake calls `StartEmission` whatever stopped
             // since, and that clears the stop.
-            bool stoppedHere = !stopCleared && burst.StopTick is { } stopsAt && burst.Tick + reachedTo >= stopsAt;
+            bool stoppedHere = !stopCleared && reachedTo >= slot.StopAt;
 
             if (wasDormant && !dormant)
             {
                 running.Effect.StartEmission();
-                nextSleep = reachedTo + noDraw;
+
+                // Stamped on curtime, as every `m_flNextSleepTime` is (B880 review 16, item 4).
+                nextSleep = CurAge(clock, running.Tick, reachedTo) + noDraw;
                 // Only a stop already landed is cleared; one still to come stops the effect when it arrives. Same basis
                 // as `stoppedHere`: the time the step starts from, which is where the wake runs.
-                stopCleared = burst.StopTick is { } landed && burst.Tick + reachedTo >= landed;
+                stopCleared = reachedTo >= slot.StopAt;
                 stoppedHere = false;
             }
 
@@ -956,8 +1150,9 @@ public sealed class ParticleEffects
 
             // **Asleep, its clock stands**: `BuildParticleSimList` skips an effect at or past `m_flNextSleepTime` while
             // `m_nActiveParticles > 0` (particlemgr.cpp:1775-1776) — the root collection's own count; its children
-            // are simulated with it and never sleep apart. Only a draw pushes the time on.
-            if (reachedTo >= nextSleep && running.Effect.Particles.Count > 0)
+            // are simulated with it and never sleep apart. Only a draw pushes the time on. `flNow` is the last simulation's
+            // time, curtime (`:1833`), so the step's start is asked as curtime's age (B880 review 16, item 4).
+            if (running.Effect.Particles.Count > 0 && CurAge(clock, running.Tick, reachedTo) >= nextSleep)
             {
                 // **Unless it moved** (B557 row 9): then `Simulate( dt, true )`, bounds only — the frame's time and
                 // the previous points kept, nothing simulated (particlemgr.cpp:1785-1789). The points are read first,
@@ -1001,7 +1196,7 @@ public sealed class ParticleEffects
 
             // A stopped effect only fades: its particles live out their lives and no more are born. **Its points
             // still follow** — `StopEmission` leaves the effect in the property's list (particle_property.cpp:251).
-            if (dormant || (!stopCleared && burst.StopTick is { } stop && burst.Tick + reachedTo >= stop))
+            if (dormant || (!stopCleared && reachedTo >= slot.StopAt))
             {
                 running.Effect.SetControlPoint(0, at);
                 running.Effect.Fade(step);
@@ -1014,7 +1209,7 @@ public sealed class ParticleEffects
             // A replayed tick is a frame that was drawn: `Render` pushes the sleep time on.
             if (rebuild && next < wanted)
             {
-                nextSleep = Math.Max(nextSleep, next + noDraw);
+                nextSleep = Math.Max(nextSleep, CurAge(clock, running.Tick, next) + noDraw);
             }
 
             reachedTo = next;
@@ -1051,7 +1246,7 @@ public sealed class ParticleEffects
         // with no view to collate by**: given one, `Build` pushes it for what the view collated (finding 84, D1).
         if (!_collating && !burst.Undrawn)
         {
-            nextSleep = Math.Max(nextSleep, slot.Wanted + slot.NoDraw);
+            nextSleep = Math.Max(nextSleep, CurAge(Clock, slot.Running.Tick, slot.Wanted) + slot.NoDraw);
         }
 
         if (slot.Rebuild)
@@ -1122,8 +1317,15 @@ public sealed class ParticleEffects
         /// <summary>Whether its steps reached the frame's moment, or its effect finished; until then the flush asks more.</summary>
         public bool Done;
         public double Wanted;
+
+        /// <summary>The demo tick of the frame this offer is stepped for: what the step ending at its moment reads.</summary>
+        public int Drawn;
         public double NoDraw;
         public double StopAt;
+
+        /// <summary>The client's clock and the time on it the burst fired at: every tick count here is since then.</summary>
+        public double Fired;
+        public ClientClock Clock = ClientClock.None;
         public int Taken;
         public double ReachedTo;
         public double NextSleep;
@@ -1192,7 +1394,7 @@ public sealed class ParticleEffects
                 continue;
             }
 
-            double wanted = now - running.Tick;
+            double wanted = Clock.ClientTickAt(now) - Clock.ClientTickAt(running.Tick);
             double reached = running.SimulatedTo;
 
             // Nothing left to fade: the rest of the gap changes nothing, and Retire takes it.
@@ -1241,25 +1443,61 @@ public sealed class ParticleEffects
 
     /// <summary>
     /// Where a played step from <paramref name="from"/> must end so its owner's dormancy is one state throughout: the
-    /// step is asked at the tick it simulates into, so it ends at the last whole tick still in the first tick's state,
-    /// or at <paramref name="to"/> when every tick of the span agrees.
+    /// step is asked at the tick it simulates into, so it ends at the last whole tick still in the first tick's state, at
+    /// the last whole tick when the frame drawn at a fractional end differs from it (B880 review 21), or at
+    /// <paramref name="to"/> when every tick of the span and the end agree.
     /// </summary>
-    private static double DormancyChange(Func<int, bool> dormantAt, int fired, double from, double to)
+    private static double DormancyChange(Func<int, bool> dormantAt, BurstSlot slot, double from, double to)
     {
         int first = (int)Math.Floor(from) + 1;
         int last = (int)Math.Floor(to);
-        bool state = dormantAt(fired + first);
+
+        // A step inside one tick crosses no change: asking `first` would read a frame not yet drawn (B880 review 18, item 5).
+        if (first > last)
+        {
+            return to;
+        }
+
+        bool state = dormantAt(FrameOf(slot, first));
 
         for (int at = first + 1; at <= last; at++)
         {
-            if (dormantAt(fired + at) != state)
+            if (dormantAt(FrameOf(slot, at)) != state)
             {
                 return at - 1;
             }
         }
 
+        // The step's own end when it is not a whole tick: the frame it is drawn at (B880 review 21, item 1). Compared only
+        // at whole ticks, a frame at 106.5 after one at 100.5, paused 102 to 106, asked 101 and 102 for the cut and 106 for
+        // the step. Outside a pause the frame drawn is the last whole tick's own, so this repeats that ask.
+        if (to > last && dormantAt(FrameOf(slot, to)) != state)
+        {
+            return last;
+        }
+
         return to;
     }
+
+    /// <summary>
+    /// The demo tick whose state a step ending at an age reads: the frame's own for the step ending at its moment, else the
+    /// age mapped (<see cref="DemoOf"/>) — one rule for the dormancy cut and the step (B880 review 20, item 1).
+    /// </summary>
+    /// <remarks>
+    /// A played frame reads every packet it covers — an owner's dormancy change reaching its effects there
+    /// (`CParticleProperty::OwnerSetDormantTo`, `particle_property.cpp:465-475`) — then runs one `Simulate( frametime )` with
+    /// that state (`cdll_client_int.cpp:2234`, D221): a long frame across an unpause steps on the unpause frame's state. A held
+    /// client time maps back to the pause's first frame, which is not the frame drawn (review 19, item 1).
+    /// </remarks>
+    private static int FrameOf(BurstSlot slot, double age) => age >= slot.Wanted ? slot.Drawn : DemoOf(slot, age);
+
+    /// <summary>The demo tick of the frame drawing a burst's age, for asking the recording: mapped, then floored.</summary>
+    /// <remarks>
+    /// Mapped first, a positive age is never before the fire tick (review 19 cut review 17 item 7's clamp: dead once the age
+    /// stopped being floored before mapping). The order matters only for a fractional age — a replay step cut at a
+    /// fractional stop; every other age asked is whole (review 20).
+    /// </remarks>
+    private static int DemoOf(BurstSlot slot, double since) => (int)slot.Clock.DemoTickAt(slot.Fired + since);
 
     /// <summary>Sets a burst's <see cref="ParticleBurst.Points"/>.</summary>
     private static void SetPoints(ParticleEffect effect, IReadOnlyList<(int Point, ParticleControlPoint At)>? points)
@@ -1472,7 +1710,7 @@ public sealed class ParticleEffects
             {
                 // `Render`: the sleep time at least this frame's simulation time plus the no-draw time.
                 _trailSleep[entity] = Math.Max(
-                    _trailSleep.GetValueOrDefault(entity), _tick + (ParticleEffect.SleepAfter(effect.System) / _seconds));
+                    _trailSleep.GetValueOrDefault(entity), Clock.CurTickAt(_tick) + (ParticleEffect.SleepAfter(effect.System) / _seconds));
             }
 
             if (view is null || _mainKeys.Contains(TrailKey(entity)))
@@ -1508,7 +1746,10 @@ public sealed class ParticleEffects
             RunningBurst running = _bursts[key];
             double noDraw = ParticleEffect.SleepAfter(running.Effect.System) / _seconds;
 
-            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, (_burstNow - running.Tick) + noDraw) };
+            // The age the frame's simulation reached, as curtime: one route with every other sleep stamp (B880 review 16, 4).
+            double ran = Clock.ClientTickAt(_burstNow) - Clock.ClientTickAt(running.Tick);
+
+            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, CurAge(Clock, running.Tick, ran) + noDraw) };
         }
 
         return _mainGather.Handed;
@@ -1990,7 +2231,10 @@ public sealed class ParticleEffects
 
     private float _seconds = 1f / 66f;
 
-    /// <summary>Each trail's sleep time, in ticks, as a burst's <see cref="RunningBurst.NextSleep"/> is.</summary>
+    /// <summary>
+    /// Each trail's sleep time, curtime in ticks (<see cref="ClientClock.CurTickAt"/>): the clock `m_flNextSleepTime` is
+    /// stamped and asked on (`particles_new.cpp:536`, `particlemgr.cpp:1768-1775, 1833`; B880 review 15, item 5).
+    /// </summary>
     private readonly Dictionary<int, double> _trailSleep = [];
 
     /// <summary>The trails whose projectile is gone: a projectile that appears on one of these indices is a new one.</summary>

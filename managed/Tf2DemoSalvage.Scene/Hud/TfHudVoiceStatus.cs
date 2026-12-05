@@ -134,8 +134,68 @@ public sealed class TfHudVoiceStatus : VguiPanel, IHudElement
         float frameTime = _lastThink is { } last ? Math.Max(0f, state.CurTime - last) : 0f;
         _lastThink = state.CurTime;
 
-        IReadOnlySet<int> speaking = state.Speaking ?? NoSpeakers;
+        Step(state.Speaking ?? NoSpeakers, frameTime);
+    }
 
+    /// <summary>
+    /// **A seek's speaker list is the playthrough's** (D270, above Valve; B876 review 10, GLM F1): emptied and stepped one think
+    /// a tick over <paramref name="from"/> to <paramref name="to"/>, the ticks before the reset frame since the list was last
+    /// empty, as `OnThink` steps it — so who is listed, in what order, and how far each row has faded are what playing there
+    /// left. The engine's own seek keeps the list (`VidInit`, :201); a list from another moment is not this one's.
+    /// </summary>
+    /// <param name="speakingAt">Who sounds at a tick, as `IsPlayerSpeaking` would say it played through.</param>
+    /// <param name="from">The first tick stepped.</param>
+    /// <param name="to">The reset frame's tick, not stepped.</param>
+    /// <param name="interval">Seconds per tick: each think's frame time after the first.</param>
+    /// <param name="curTimeAtTo">The reset frame's curtime: its own think then advances one tick's fade, as the playthrough's.</param>
+    /// <remarks>*Interpolated:* every think in the span is taken as drawn; a playthrough's while the panel was hidden froze.</remarks>
+    public void Replay(Func<int, IReadOnlySet<int>> speakingAt, int from, int to, float interval, float curTimeAtTo)
+    {
+        ArgumentNullException.ThrowIfNull(speakingAt);
+
+        _speakers.Clear();
+
+        for (int tick = from; tick < to; tick++)
+        {
+            Step(speakingAt(tick), tick == from ? 0f : interval);
+        }
+
+        _lastThink = from < to ? curTimeAtTo - interval : null;
+    }
+
+    /// <summary>
+    /// The tick a replay must start from: the first after the last stretch, before <paramref name="to"/>, long enough with
+    /// nobody speaking for every row to have faded out (`fade_out_time`), or <paramref name="first"/>.
+    /// </summary>
+    /// <param name="speakingAt">Who sounds at a tick.</param>
+    /// <param name="first">The demo's first tick.</param>
+    /// <param name="to">The reset frame's tick.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <returns>The tick.</returns>
+    public int ReplayFrom(Func<int, IReadOnlySet<int>> speakingAt, int first, int to, float interval)
+    {
+        ArgumentNullException.ThrowIfNull(speakingAt);
+
+        float fadeOut = GetFloat("fade_out_time");
+        int quiet = fadeOut > 0f ? (int)Math.Ceiling(fadeOut / interval) + 1 : 1;
+        int silent = 0;
+
+        for (int tick = to - 1; tick >= first; tick--)
+        {
+            silent = speakingAt(tick).Count == 0 ? silent + 1 : 0;
+
+            if (silent >= quiet)
+            {
+                return tick + silent;
+            }
+        }
+
+        return first;
+    }
+
+    /// <summary>One think's list: each listed speaker's state, a new speaker added at the tail, then the fades.</summary>
+    private void Step(IReadOnlySet<int> speaking, float frameTime)
+    {
         for (int i = 0; i < _speakers.Count; i++)
         {
             _speakers[i] = _speakers[i] with { Speaking = speaking.Contains(_speakers[i].PlayerId) };

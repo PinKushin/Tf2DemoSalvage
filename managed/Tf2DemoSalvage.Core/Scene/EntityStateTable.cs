@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics.CodeAnalysis;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -117,10 +118,255 @@ public sealed class EntityStateTable
     /// </remarks>
     public int PacketTick { get; set; }
 
+    /// <summary>
+    /// The first <c>net_Tick</c>'s demo-minus-server offset: the ONE offset every tick-encoded time is carried by (B880
+    /// review 10, <see cref="ClientClock"/>), or null before one (stamps on the server's axis).
+    /// </summary>
+    /// <remarks>The first <c>net_Tick</c>, not the first entity packet (B880 review 11): until then the engine's
+    /// <c>clientTick + simTicksThisFrame − 1</c> is 0, which <c>SetServerTick</c> slams on, so that packet sets it.</remarks>
+    public int? StampOffset => Clock.FirstOffset;
+
+    /// <summary>The engine's playback clock against the demo's, run at every <c>net_Tick</c> (<see cref="NoteNetTick"/>).</summary>
+    public ClientClock Clock { get; } = new();
+
+    /// <summary>The demo tick of the last packet read, <see cref="int.MinValue"/> before one (B843 review 6, Fable).</summary>
+    private int _lastPacketTick = int.MinValue;
+
+    /// <summary>A packet read, whatever it carries: where a later signon applies from (<see cref="ReadAt"/>).</summary>
+    /// <param name="demoTick">Its tick.</param>
+    /// <remarks>A packet's <c>net_Tick</c> notes it too, so a walker reading only <c>net_Tick</c>s agrees on every
+    /// recording a server wrote, each of whose packets carries one.</remarks>
+    public void NotePacket(int demoTick)
+    {
+        _packetOnFirstFrame = !_signonFull;
+        _lastPacketTick = demoTick;
+    }
+
+    /// <summary>
+    /// Whether a full <c>PacketEntities</c> has been read: the engine's signon state 6 (FULL), after which a packet is
+    /// held until its own tick (<see cref="ReadAt"/>).
+    /// </summary>
+    private bool _signonFull;
+
+    /// <summary>Whether a full <c>PacketEntities</c> has been read: signon state 6, and `m_nDeltaTick` set.</summary>
+    public bool SignonFull => _signonFull;
+
+    /// <summary>
+    /// Whether the engine drops a snapshot unread: a delta while no full one has been read (B880 review 14, item 7).
+    /// </summary>
+    /// <param name="snapshot">The snapshot, before it is decoded.</param>
+    /// <returns>True for a delta before signon state 6.</returns>
+    /// <remarks>
+    /// `CClientState::ProcessPacketEntities` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1801faf60</c>) returns true
+    /// for a delta while `m_nDeltaTick` (+0x1a8) is −1, before `CL_ProcessPacketEntities` (<c>0x180089550</c>) parses it;
+    /// `CBaseClientState::ProcessPacketEntities` (<c>0x18006ac80</c>) sets `m_nDeltaTick` to the server tick only after a
+    /// full packet (or a delta once it is set), and moves signon state 5 to 6 on that full packet. So until the first full
+    /// snapshot nothing is applied and nothing is decoded.
+    ///
+    /// **A full snapshot asked about is signon state 6**, as the same engine call sets it: a walker that hands only its clock
+    /// messages to <see cref="NoteClock"/> still reaches FULL here, rather than dropping every delta after it.
+    /// </remarks>
+    public bool Drops(Net.PacketEntitiesMessage snapshot)
+    {
+        System.ArgumentNullException.ThrowIfNull(snapshot);
+
+        _signonFull |= snapshot.IsFullSnapshot;
+
+        return snapshot.IsDelta && !_signonFull;
+    }
+
+    /// <summary>Whether the packet being read was read before signon state 6, so on playback frame 0 (<see cref="ReadAt"/>).</summary>
+    private bool _packetOnFirstFrame = true;
+
+    /// <summary>
+    /// The demo tick a command's messages apply at: a packet's own; a signon's before every packet
+    /// (<see cref="int.MinValue"/>), or the tick after the last packet read.
+    /// </summary>
+    /// <param name="type">The command carrying the messages.</param>
+    /// <param name="demoTick">Its block tick.</param>
+    /// <returns>The tick.</returns>
+    /// <remarks>
+    /// A signon's block tick is the server's when recording began, not a playback tick (<c>z1800</c>: 70,718 against a
+    /// first packet at 6; <c>tf2-2008-build3420-spec-pov-cp_granary</c>: 3,822 against packets from 0), and the signon
+    /// applies before any packet (B843 review 4). A signon after a packet (none is known) is taken to apply when read,
+    /// after that packet (<em>interpolated</em>: the demo player's command loop is closed). One rule for the clock and
+    /// the convar history (B880 review 12, item 1).
+    ///
+    /// **The first packet is read at playback start, demo tick 0** (B880 review 12b, item 4). `CDemoPlayer::ReadPacket`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800741e0</c>) holds a command back while its tick is past the
+    /// playback tick only once the signon state is 6 (FULL); `dem_synctick` sets the start tick, so the playback tick is 0
+    /// on that frame; and the state reaches FULL only on the first full packet entities
+    /// (<c>0x18006ac80</c>: <c>if ( state == 5 ) SetSignonState( 6, … )</c>). So every command through the packet carrying
+    /// the first full <c>PacketEntities</c> is read on frame 0 (B880 review 13b, item 4), a packet that carries none or
+    /// only a delta leaving the state at 5; and a later packet at that packet's own demo tick is held until its tick.
+    /// <em>Measured</em> (B880 review 12c, item 3, `tick-offset`'s "first entities" line): on <c>z1800</c> (demo 6, 545
+    /// entries), both 2008 granaries (POV demo 0, 227; SourceTV demo 4, 399), the live SourceTV granary (demo 4, 348),
+    /// <c>rgl-pug-2026-08-10-pov</c> (demo 0, 214) and <c>tf2-2026-pub-pov-clean</c> (demo 0, 650) the first
+    /// <c>PacketEntities</c> read is full (no delta-from) and sits in the first packet, beside its <c>net_Tick</c>.
+    /// </remarks>
+    public int ReadAt(DemoCommandType type, int demoTick)
+    {
+        if (type != DemoCommandType.Signon)
+        {
+            bool onFirstFrame = type == DemoCommandType.Packet ? _packetOnFirstFrame : !_signonFull;
+            return onFirstFrame ? System.Math.Min(demoTick, 0) : demoTick;
+        }
+
+        return _lastPacketTick == int.MinValue ? int.MinValue : _lastPacketTick + 1;
+    }
+
+    /// <summary>A <c>net_Tick</c> read: the server tick for what follows, and the clock it sets.</summary>
+    /// <param name="serverTick">The tick the message carries.</param>
+    /// <param name="type">The command carrying it.</param>
+    /// <param name="demoTick">That command's block tick; a signon's is placed by <see cref="ReadAt"/>.</param>
+    /// <remarks>
+    /// **Once per message, where it is read** (B880 review 11): <c>CClientState::ProcessTick</c> runs
+    /// <c>SetServerTick</c> for every <c>net_Tick</c>, so a packet with no entities, or an empty entity list, moves the
+    /// clock as surely as one that updates a thousand.
+    /// </remarks>
+    public void NoteNetTick(int serverTick, DemoCommandType type, int demoTick)
+    {
+        StartsPacket(type, demoTick);
+        PacketTick = serverTick;
+        Clock.Note(ReadAt(type, demoTick), serverTick);
+    }
+
+    /// <summary>
+    /// One snapshot as the timeline applies it: <see cref="WithFullPacketReleases"/>, then <see cref="Apply(DecodedEntity, bool)"/>
+    /// each in order (B880 review 12b, item 7) — the route a walker shares, in one place, the timeline's included (B880
+    /// review 13, item 3).
+    /// </summary>
+    /// <param name="decoded">What the snapshot listed, in wire order.</param>
+    /// <param name="isDelta">Whether the snapshot was a delta.</param>
+    /// <returns>
+    /// The entities applied, refused ones left out, with any releases. **Lazy**: each is applied as the enumeration reaches
+    /// it, so a caller observing the table per entity sees it as that entity left it — a release's delete before the
+    /// `Enter` that follows it in the same slot.
+    /// </returns>
+    public IEnumerable<DecodedEntity> ApplySnapshot(IReadOnlyList<DecodedEntity> decoded, bool isDelta) =>
+        WithFullPacketReleases(decoded, isDelta).Where(entity => Apply(entity, inFullPacket: !isDelta));
+
+    /// <summary>A <c>svc_SetPause</c> read: the client tick holds while the server is paused (<see cref="ClientClock.Pause"/>).</summary>
+    /// <param name="paused">The message's <c>m_bPaused</c>.</param>
+    /// <param name="type">The command carrying it.</param>
+    /// <param name="demoTick">That command's block tick; a signon's is placed by <see cref="ReadAt"/>.</param>
+    public void NotePause(bool paused, DemoCommandType type, int demoTick)
+    {
+        StartsPacket(type, demoTick);
+        Clock.Pause(ReadAt(type, demoTick), paused);
+    }
+
+    /// <summary>
+    /// A clock message of a packet not yet noted starts it (B880 review 14, item 6): ONE first-frame latch per packet, set
+    /// before its messages as `CDemoPlayer::ReadPacket` (<c>0x1800741e0</c>) decides — never again mid-packet, where a full
+    /// <c>PacketEntities</c> already read would flip it.
+    /// </summary>
+    // ponytail: a packet is told from the last by its demo tick, so a walker that never calls NotePacket reads a second
+    // packet at the same tick with the first's latch; the timeline calls NotePacket at every packet's start.
+    private void StartsPacket(DemoCommandType type, int demoTick)
+    {
+        if (type == DemoCommandType.Packet && demoTick != _lastPacketTick)
+        {
+            NotePacket(demoTick);
+        }
+    }
+
+    /// <summary>
+    /// The clock's messages in one route (B880 review 12c, item 1): a <c>net_Tick</c> (<see cref="NoteNetTick"/>) or a
+    /// <c>svc_SetPause</c> (<see cref="NotePause"/>), so no walker advances the client clock while ignoring a pause.
+    /// </summary>
+    /// <param name="message">Any message read.</param>
+    /// <param name="type">The command carrying it.</param>
+    /// <param name="demoTick">That command's block tick.</param>
+    /// <returns>Whether the message was one of the two, and so consumed.</returns>
+    public bool NoteClock(Net.INetMessage message, DemoCommandType type, int demoTick)
+    {
+        switch (message)
+        {
+            case Net.NetTickMessage netTick:
+                NoteNetTick(netTick.Tick, type, demoTick);
+                return true;
+
+            case Net.SetPauseMessage pause:
+                NotePause(pause.Paused, type, demoTick);
+                return true;
+
+            // Signon state 6 (`ReadAt`); not consumed, the snapshot is still the caller's to apply.
+            case Net.PacketEntitiesMessage { IsFullSnapshot: true }:
+                _signonFull = true;
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// A snapshot's entities as the engine applies them: on a full packet, a delete first for every entity it omits; on
+    /// any packet, a delete just before an <c>Enter</c> that <see cref="Apply(DecodedEntity, bool)"/> will refuse over a
+    /// held entity (B880 review 10).
+    /// </summary>
+    /// <param name="decoded">What the snapshot listed, in wire order.</param>
+    /// <param name="isDelta">Whether the snapshot was a delta.</param>
+    /// <returns><paramref name="decoded"/> itself for a delta refusing nothing held; for a full packet a <see cref="EntityUpdateType.Delete"/> per held
+    /// entity the packet does not list, ascending, then <paramref name="decoded"/>.</returns>
+    /// <remarks>
+    /// **A full packet destroys every client entity and recreates what it lists** (B880 review 9, B877 half 1):
+    /// <c>IClientNetworkable::SetDestroyedOnRecreateEntities</c> (<c>iclientnetworkable.h:99-101</c>), and a full packet
+    /// carries no removal list (<c>EntityDecoder.Decode</c> reads removals only on a delta), so an entity it omits is
+    /// gone without being named. Kept, it was a REUSED object: the next same-serial <c>Enter</c> in a delta packet kept
+    /// its properties (B880's re-entry rule) where the engine's object is new — zeroed, its parity null. Released as a
+    /// delete through the same path, so the table, the dormancy record and the tracks end it as they end any delete.
+    /// Before the listed entities, as the engine destroys all before it recreates any.
+    /// </remarks>
+    /// <exception cref="System.ArgumentNullException"><paramref name="decoded"/> is null.</exception>
+    public IReadOnlyList<DecodedEntity> WithFullPacketReleases(IReadOnlyList<DecodedEntity> decoded, bool isDelta)
+    {
+        System.ArgumentNullException.ThrowIfNull(decoded);
+
+        // **A refused `Enter` releases what the slot held** (B880 review 10): `Apply` drops it, so its observers end it as a
+        // delete, just before the refused `Enter` (which they skip). "Held" is as the packet leaves it up to that `Enter`
+        // (B880 review 11, GLM): a wire `Delete` or a full packet's release earlier in the list has already ended it, so it is
+        // not released twice.
+        if (isDelta && !decoded.Any(entity =>
+            entity.UpdateType == EntityUpdateType.Enter && _entities.ContainsKey(entity.EntityIndex) && _baselines.LacksBuffer(entity)))
+        {
+            return decoded;
+        }
+
+        HashSet<int> listed = isDelta ? [] : [.. decoded.Select(entity => entity.EntityIndex)];
+        List<DecodedEntity> applied = isDelta ? [] : [.. _entities.Values
+            .Where(held => !listed.Contains(held.EntityIndex))
+            .OrderBy(held => held.EntityIndex)
+            .Select(Release)];
+        HashSet<int> ended = [];
+
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (entity.UpdateType == EntityUpdateType.Delete)
+            {
+                ended.Add(entity.EntityIndex);
+            }
+            else if (entity.UpdateType == EntityUpdateType.Enter && _entities.TryGetValue(entity.EntityIndex, out EntityState? held) &&
+                _baselines.LacksBuffer(entity) && ended.Add(entity.EntityIndex))
+            {
+                applied.Add(Release(held));
+            }
+
+            applied.Add(entity);
+        }
+
+        return applied;
+    }
+
+    private static DecodedEntity Release(EntityState held) =>
+        new(held.EntityIndex, held.ClassId, held.SerialNumber, EntityUpdateType.Delete, []);
+
     /// <summary>Applies one snapshot's view of an entity.</summary>
     /// <param name="entity">The entity as a snapshot described it.</param>
     /// <exception cref="System.ArgumentNullException"><paramref name="entity"/> is null.</exception>
-    public void Apply(DecodedEntity entity) => Apply(entity, inFullPacket: false);
+    /// <returns>Whether the update was applied; false for one refused (<see cref="Apply(DecodedEntity, bool)"/>).</returns>
+    public bool Apply(DecodedEntity entity) => Apply(entity, inFullPacket: false);
 
     /// <summary>Applies one snapshot's view of an entity, saying whether the snapshot was a full (non-delta) packet.</summary>
     /// <param name="entity">The entity as a snapshot described it.</param>
@@ -129,19 +375,55 @@ public sealed class EntityStateTable
     /// (`IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`), so each `Enter` in it is
     /// `DATA_UPDATE_CREATED` (B871 review 3).
     /// </param>
+    /// <returns>
+    /// Whether the update was applied: false for an <c>Enter</c> refused for want of a buffer, and for any later update of
+    /// that index until an <c>Enter</c> lands — the caller's observers skip it, as nothing of it exists.
+    /// </returns>
     /// <exception cref="System.ArgumentNullException"><paramref name="entity"/> is null.</exception>
-    public void Apply(DecodedEntity entity, bool inFullPacket)
+    public bool Apply(DecodedEntity entity, bool inFullPacket)
     {
         System.ArgumentNullException.ThrowIfNull(entity);
 
+        // **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
+        // ends in a fatal `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` (engine.dll x64 PE stamp
+        // `0x6AC41507`, `FUN_180088f40`) and plays nothing more. Decode must be total here (decode-must-be-total), so the
+        // viewer refuses the ENTITY, not the recording: nothing is created or kept from it, and each loss is logged through
+        // `DecodeLog.Lost` (B880 review 10 deleted a counter nothing in production read, D180) — never decoded from the wire
+        // alone, which no engine ever drew. Above Valve, listed in `docs/ABOVE-VALVE.md`. Measured 0 on every recording
+        // read (review 8: 0 of 29,440 on `tf2-2026-pub-pov-clean`, 0 of 9,723 on `z1800`).
+        //
+        // **Refused WHOLE** (B880 review 10, Fable, Sonnet): an object held in the slot is dropped — the engine would never
+        // reach a later frame with it — and every later update of the index is refused until an `Enter` lands, as
+        // `CL_CopyExistingEntity: missing client entity %d.` creates nothing from a delta. Kept, a refused new serial
+        // left the old occupant drawn, and the next delta rebuilt an entity from the wire alone.
+        if (_baselines.LacksBuffer(entity))
+        {
+            Remove(entity.EntityIndex);
+            _refused.Add(entity.EntityIndex);
+            Tf2DemoSalvage.Core.Diagnostics.DecodeLog.Lost(
+                "entities",
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"CL_CopyNewEntity: GetClassBaseline({entity.ClassId}) failed; entity {entity.EntityIndex} refused at server tick {PacketTick}."));
+            return false;
+        }
+
+        if (entity.UpdateType == EntityUpdateType.Enter)
+        {
+            _refused.Remove(entity.EntityIndex);
+        }
+        else if (_refused.Contains(entity.EntityIndex))
+        {
+            // **A delete does not end the refusal** (B880 review 11, GLM): the engine has no client entity there either way,
+            // and a delta after the delete still finds none (`CL_CopyExistingEntity: missing client entity`). Only an
+            // `Enter` creates one. A full packet that omits the index leaves it as empty, so the refusal survives that too.
+            return false;
+        }
+
         if (entity.UpdateType == EntityUpdateType.Delete)
         {
-            if (_entities.Remove(entity.EntityIndex, out EntityState? deleted))
-            {
-                _byClass[deleted.ClassId].Remove(deleted.EntityIndex);
-            }
-
-            return;
+            Remove(entity.EntityIndex);
+            return true;
         }
 
         // **Only an Enter states a serial number.** It travels with an entity's creation and
@@ -198,6 +480,18 @@ public sealed class EntityStateTable
         // a recreation's would be (`Forget`); what a full packet omits, and a track's own memory, are kept — B877.
         state.JustCreated = statesSerial && (created || inFullPacket);
 
+        // **`PreDataUpdate`'s copy of the interpolation parity, before this update's values land** (B880 review 4):
+        // `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`), on every data update and only on
+        // one — a `Leave` runs no `PreDataUpdate`. Here because every update passes here; a consumer that skips an entity
+        // on some packets cannot then miss the change. Before `Forget`, so a full packet's restatement compares against
+        // the value held. **Null on every object the engine makes NEW** (B880 review 7): a new slot or serial, and a
+        // full packet's same-serial `Enter`, which the engine recreates as a zeroed allocation (B877) — its first sighting
+        // is not a toggle (B346). Otherwise the held value; a re-entry keeps it unless its buffer restates it (below).
+        if (entity.UpdateType != EntityUpdateType.Leave)
+        {
+            state.OldNoInterpolationParity = created || state.JustCreated ? null : state.HeldNoInterpolationParity;
+        }
+
         // **The entity's state, not the snapshot's bits, and the two differ on every Enter.** An
         // entity entering the visible set is a delta against its class's instance baseline and
         // omits everything equal to it, so `entity.Properties` is what the wire carried rather
@@ -243,15 +537,30 @@ public sealed class EntityStateTable
         // `CL_PreserveExistingEntity` for one that did not change. Only the middle one is a delta
         // against what the client already holds.
         //
-        // **So an Enter forgets first.** Anything the baseline and the update both omit is at its
-        // default, not at whatever this reader last accumulated — which is the rule
-        // `docs/memory/sentinels-conflate-unknown-with-answer.md` states for the wire generally.
+        // **What the baseline and the update both omit: kept on a re-entry, the default on a new object** (B880
+        // review 7, B895; this paragraph said "an Enter forgets first" until then, which was half right). Read in the
+        // installed engine.dll (x64, PE stamp `0x6AC41507`): `CL_CopyNewEntity` (`FUN_180088f40`) keeps the slot's
+        // object when the serial matches and decodes the chosen baseline and the wire INTO it with `RecvTable_Decode`
+        // (`FUN_18018b740`), which writes only the property indices its buffer names — no zeroing pass. A field neither
+        // names keeps the object's value. And baselines do omit fields: on `z1800`, 94 of 109 class baselines leave at
+        // least one flattened property unstated (`m_flCycle`, `m_flAnimTime`, `m_PredictableID` — the ones a send proxy
+        // withholds), so 96 of 118 re-entries leave one unstated. So a same-serial re-entry in a delta packet keeps
+        // every property; a new object, or a full packet's restatement (recreated, B877), starts empty.
         //
-        // Measured cost of not doing it: a `CTFBonesaw` last stated `m_iState 2` at tick 8060 was
-        // still ACTIVE six thousand ticks and eight PVS transitions later, because its class has no
-        // instance baseline at all — 68 of 363 do — and every `ENTER` carried the owner, the move
-        // parent, the world model and the whole attribute list while saying nothing about the
-        // state. Its owner drew a medigun and a melee weapon in the same hand.
+        // **No exception for a buffer "this reader does not hold"** (B880 review 8; review 7 forgot there, B896). That
+        // premise came from the `reentry-fields` probe walking packets and signons and skipping the `dem_stringtables`
+        // block, which this timeline has read since B452: through the timeline's own route (`DemoStringTables.MessagesOf`,
+        // `BaselineBuilder.Route`) `tf2-2026-pub-pov-clean` holds 107 class baselines, `CTFBonesaw`'s among them, and not
+        // one of its 29,440 `Enter`s finds no buffer. B245's bonesaw re-enters with `m_iState 1` STATED by its baseline
+        // (8317, 10901: carried, not active), so keeping is the engine's answer there as everywhere. The engine itself has
+        // no such branch: a missing class baseline is a fatal `Error` (`FUN_1800696d0`), not a forget.
+        //
+        // **`Interp_RestoreToLastNetworked` needs no step here** (B880 review 8, the cavecrew reviewer): the engine's
+        // `PreDataUpdate` for a kept object (`c_baseentity.cpp:2164-2167`) first puts back the last NETWORKED values of its
+        // interpolated variables, which its per-frame interpolation had overwritten with blended ones. This table never
+        // writes a blended value into an entity — interpolation happens on the timeline's tracks — so what it holds is
+        // already the last networked value, and the copy of the old parity above runs against exactly what the engine's
+        // does. A forget, the only reset, runs after that copy and only for a new object, whose old parity is null.
         //
         // **The paragraphs above are B231 and they were RIGHT about what they measured.** Rebuilding
         // a door from the CLASS baseline does take the gate off its door — `CDynamicProp`'s
@@ -261,13 +570,20 @@ public sealed class EntityStateTable
         // it, so the door is described against itself and keeps its parent.
         IReadOnlyList<DecodedProperty> properties = entity.Properties;
 
+        // An `Enter` therefore writes every field, which is why `EntityState.AnimationSentBy` answers "everything" for one
+        // (B876 reviews 1-2): the baseline read here is what the unpack writes over the restore.
         if (entity.UpdateType == EntityUpdateType.Enter)
         {
             properties = _baselines.EffectiveProperties(entity);
-            state.Forget();
+
+            if (state.JustCreated)
+            {
+                state.Forget();
+            }
         }
 
         // A decoded list hands over its key and value without building the property and its definition (D217 step 4).
+        // Which tick-encoded times the update wrote is noted by `EntityState.Set` (B880 review 8; B876 review 2's rule).
         for (int index = 0; properties is DecodedProperties decoded && index < decoded.Count; index++)
         {
             state.Set(decoded.KeyAt(index), decoded.ValueAt(index));
@@ -291,7 +607,27 @@ public sealed class EntityStateTable
         // proxy sits. A tick-encoded offset that survives into the next packet is a number about
         // the wrong base, and this is the only moment the right one is in hand.
         state.NoteTickEncodedTimes(PacketTick);
+        return true;
     }
+
+    /// <summary>Indices whose <c>Enter</c> was refused and which no <c>Enter</c> has landed in since.</summary>
+    private readonly HashSet<int> _refused = [];
+
+    private void Remove(int entityIndex)
+    {
+        if (_entities.Remove(entityIndex, out EntityState? deleted))
+        {
+            _byClass[deleted.ClassId].Remove(deleted.EntityIndex);
+        }
+    }
+
+    /// <summary>
+    /// The properties an `Enter` writes into its entity: its baseline — its own, else its class's — overlaid by its wire,
+    /// as <see cref="Apply(DecodedEntity, bool)"/> decodes it (B873 review 5, item 7).
+    /// </summary>
+    /// <param name="entity">An entering entity.</param>
+    /// <returns>The effective properties; a field neither names is not among them.</returns>
+    public IReadOnlyList<DecodedProperty> Received(DecodedEntity entity) => _baselines.EffectiveProperties(entity);
 
     /// <summary>Looks up an entity's accumulated state.</summary>
     /// <param name="entityIndex">Slot in the entity table.</param>

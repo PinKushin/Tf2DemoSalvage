@@ -177,16 +177,38 @@ public sealed class LevelSystems
         GameContent game = opened.Game;
 
         _sounds.Read = game.Archives.Read;
-        _moment.Weapons = game.Weapons;
         _soundscape.Catalog = opened.Soundscapes;
         _installScripts = opened.Scripts;
         _sound.Scripts = _installScripts;
+        BindGame(_moment, _appearances, game);
+    }
+
+    /// <summary>
+    /// What an install hands a moment and the appearance: the one wiring of a posing pipeline to the game, the window's and the
+    /// background checkpoint pass's alike (D271).
+    /// </summary>
+    /// <param name="moment">The moment, whose weapon table this sets.</param>
+    /// <param name="appearances">The appearance, whose install half this sets.</param>
+    /// <param name="game">The install.</param>
+    /// <remarks>
+    /// The weapon table is the install's one object, shared by every pipeline: its lazily read scripts, schema and paint kits
+    /// are each taken under their own lock, and its per-item paint answers are concurrent dictionaries (`WeaponModels`,
+    /// B919), which is what lets the pass read it beside the frame. A new cache on it must be one or the other.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static void BindGame(MomentScene moment, PlayerAppearances appearances, GameContent game)
+    {
+        ArgumentNullException.ThrowIfNull(moment);
+        ArgumentNullException.ThrowIfNull(appearances);
+        ArgumentNullException.ThrowIfNull(game);
+
+        moment.Weapons = game.Weapons;
 
         // **The install is half of the player appearance and this is when it arrives.** The other
         // half is the demo, which `DemoSystems.Open` supplies — two lifetimes, so two setters, and
         // neither can wait for the other. Set here rather than left for a per-frame reach into a
         // window field, which is what it was (B188, D90).
-        _appearances.Game = game;
+        appearances.Game = game;
     }
 
     /// <summary>Opens the install on a worker without publishing it: the slow half of <see cref="Install"/> (B603).</summary>
@@ -297,38 +319,7 @@ public sealed class LevelSystems
 
         // **The payload, assigned before the walk.** Valve's hooks take no arguments because a
         // system reads globals; ours are handed their data here and then told the level has begun.
-        _moment.Lighting = map.Lighting;
-        _moment.StaticProps = map.Assets?.StaticModels ?? [];
-        _models.StaticPropColours = map.Assets?.StaticModelColours ?? new Dictionary<int, float[]>();
-
-        // **The level screen fade** (B432): `C_World::OnDataChanged` → `SetLevelScreenFadeRange` (`FUN_1801c9e50`).
-        (float minWidth, float maxWidth) = Content.Bsp.BspEntities.PropScreenWidths(map.Level.Entities);
-        _models.LevelScreenFade = ScreenFadeRange.Set(minWidth, maxWidth);
-
-        // **The tree, for the visibility half of the entity cull** (B254). Assigned here with the
-        // lighting because it arrives with the map for the same reason, and left null by a map that
-        // carries none — which leaves the cull frustum-only rather than culling everything.
-        _models.Tree = map.Level.Leaves;
-
-        _models.Geometry = map.Assets is { } content
-            ? content.Geometry
-            : EntityModelSet.NoGeometry;
-
-        // **The map's detail MODELS, packed here because this is where the loader arrives** (B363).
-        // It is also the engine's own moment — `UnserializeModelDict` runs during level load
-        // (`detailobjectsystem.cpp:1587`) — and it must be BEFORE anything demo-side packs, because
-        // the packer skips a path it has already seen. An entry added while the loader was still
-        // `NoGeometry` was empty for ever; since B779 review 20 binding a loader forgets such entries
-        // (`EntityModelSet.Geometry`), but anything packed before this line still packed nothing.
-        if (map.Assets is { DetailModelNames.Count: > 0 } detail)
-        {
-            _models.Precache(detail.DetailModelNames);
-        }
-
-        // **Beside the geometry, because it arrives with the map for the same reason** (B219).
-        // Valve's per-class brush entity colours used to be baked into vertices at load, so the
-        // category view could not be switched without rebuilding; they travel per instance now.
-        _models.EntityTint = map.EntityTintFor;
+        Bind(_moment, _models, map, map.Lighting);
 
         // **The catalog is the LEVEL's, rebuilt with the map's name** (B465): `C_SoundscapeSystem::LevelInitPreEntity`
         // is `Shutdown(); Init();` (`c_soundscape.cpp:99-102`), and `Init` appends the map's own script, read with its
@@ -342,6 +333,23 @@ public sealed class LevelSystems
         // (`SoundEmitterSystem.cpp:258-306`), cleared again at `LevelShutdownPostEntity`.
         _sounds.Level(levelRead);
         _sound.Scripts = _installScripts?.ForLevel(levelRead, mapName);
+
+        // The crit glow's own path, run once here on scratch state, so its first frame compiles none of it (B909).
+        if (timeline is not null && map.Assets is { } assets)
+        {
+            ILogger assetLog = _loggers.CreateLogger("assets");
+            long warmingAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            // A throw was logged as a warning there, and nothing was warmed, so no "warmed" line.
+            if (BurstEffects.WarmUpCritBoosts(assets.ParticleSystemsByName, _sound.Scripts?.Entries, assetLog) is (int glows, int built, int sounds))
+            {
+                assetLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"warmed the crit glow's path ({glows} glows, {built} built, {sounds} sounds dealt) in {System.Diagnostics.Stopwatch.GetElapsedTime(warmingAt).TotalMilliseconds:0.0} ms"));
+            }
+        }
 
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).
         _sound.EntityOrigin = timeline is null
@@ -379,6 +387,60 @@ public sealed class LevelSystems
         Report(map);
 
         return map;
+    }
+
+    /// <summary>
+    /// What a level hands a moment and its models: the one wiring of a posing pipeline to a map, the window's and the background
+    /// checkpoint pass's alike (D271), so the pass cannot keep a checkpoint of a differently wired scene.
+    /// </summary>
+    /// <param name="moment">The moment.</param>
+    /// <param name="models">Its models.</param>
+    /// <param name="map">The level.</param>
+    /// <param name="lighting">
+    /// The map's lighting for the window. **The pass's own unlit one**: `LevelLighting` keeps a per-frame light cache and the
+    /// frame count it budgets by, written on every pose, so one shared between two threads is a race; and a light step lights
+    /// nothing, so no checkpoint reads it.
+    /// </param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static void Bind(MomentScene moment, EntityModelSet models, LoadedMap map, LevelLighting lighting)
+    {
+        ArgumentNullException.ThrowIfNull(moment);
+        ArgumentNullException.ThrowIfNull(models);
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(lighting);
+
+        moment.Lighting = lighting;
+        moment.StaticProps = map.Assets?.StaticModels ?? [];
+        models.StaticPropColours = map.Assets?.StaticModelColours ?? new Dictionary<int, float[]>();
+
+        // **The level screen fade** (B432): `C_World::OnDataChanged` → `SetLevelScreenFadeRange` (`FUN_1801c9e50`).
+        (float minWidth, float maxWidth) = Content.Bsp.BspEntities.PropScreenWidths(map.Level.Entities);
+        models.LevelScreenFade = ScreenFadeRange.Set(minWidth, maxWidth);
+
+        // **The tree, for the visibility half of the entity cull** (B254). Assigned here with the
+        // lighting because it arrives with the map for the same reason, and left null by a map that
+        // carries none — which leaves the cull frustum-only rather than culling everything.
+        models.Tree = map.Level.Leaves;
+
+        models.Geometry = map.Assets is { } content
+            ? content.Geometry
+            : EntityModelSet.NoGeometry;
+
+        // **The map's detail MODELS, packed here because this is where the loader arrives** (B363).
+        // It is also the engine's own moment — `UnserializeModelDict` runs during level load
+        // (`detailobjectsystem.cpp:1587`) — and it must be BEFORE anything demo-side packs, because
+        // the packer skips a path it has already seen. An entry added while the loader was still
+        // `NoGeometry` was empty for ever; since B779 review 20 binding a loader forgets such entries
+        // (`EntityModelSet.Geometry`), but anything packed before this line still packed nothing.
+        if (map.Assets is { DetailModelNames.Count: > 0 } detail)
+        {
+            models.Precache(detail.DetailModelNames);
+        }
+
+        // **Beside the geometry, because it arrives with the map for the same reason** (B219).
+        // Valve's per-class brush entity colours used to be baked into vertices at load, so the
+        // category view could not be switched without rebuilding; they travel per instance now.
+        models.EntityTint = map.EntityTintFor;
     }
 
     /// <summary>The level's <c>"GAME"</c> search path: its pakfile, then the install (B465, B485).</summary>

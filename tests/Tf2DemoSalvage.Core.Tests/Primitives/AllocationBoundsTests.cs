@@ -23,7 +23,7 @@ namespace Tf2DemoSalvage.Core.Tests.Primitives;
 public sealed class AllocationBoundsTests
 {
     [Test]
-    public void Lzss_CannotDeclareAnOutputNoInputThatSizeCouldProduce()
+    public void Decompress_AnOutputNoInputThatSizeCouldProduce_IsRejected()
     {
         // The LZSS header's length and the message's expected length agreed - which is exactly
         // what an author of a malformed file would do, since they write both. Before this bound
@@ -44,7 +44,7 @@ public sealed class AllocationBoundsTests
     }
 
     [Test]
-    public void Lzss_AcceptsARealBackReference()
+    public void Decompress_ARealBackReference_IsAccepted()
     {
         // The control, and it matters more than the rejection: the bound has to leave genuine
         // compression alone. Nine bytes of output from a literal plus a back-reference is real
@@ -68,7 +68,7 @@ public sealed class AllocationBoundsTests
     }
 
     [Test]
-    public void CopyBits_CannotAllocateForMoreBitsThanTheReaderHolds()
+    public void CopyBits_MoreBitsThanTheReaderHolds_IsRejectedBeforeAllocating()
     {
         // svc_GameEventList and friends declare a body length in bits and the body is copied out
         // at that size. Unchecked, a declared two billion bits is a 250 MB allocation that
@@ -102,7 +102,7 @@ public sealed class AllocationBoundsTests
     }
 
     [Test]
-    public void CopyBits_StillCopiesWhatIsActuallyThere()
+    public void CopyBits_BitsThatAreThere_AreStillCopied()
     {
         // The control: a length the reader can satisfy must behave exactly as before.
         BitReader reader = new([0xAB, 0xCD, 0xEF]);
@@ -111,7 +111,7 @@ public sealed class AllocationBoundsTests
     }
 
     [Test]
-    public void CopyBits_RejectsANegativeLength()
+    public void CopyBits_ANegativeLength_IsRejected()
     {
         // A bit count read from the wire into an int arrives negative above int.MaxValue.
         // `(bitCount + 7) / 8` on a negative is a negative size, which throws from the runtime

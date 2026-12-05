@@ -69,6 +69,7 @@ public sealed class FaceSources
     /// <param name="readLength">
     /// A sound's length read from its own file, for one the cache does not list (<see cref="SoundLength"/>); null reads none.
     /// </param>
+    /// <param name="clock">The client's clock every start and stop is carried to; null for one that never pauses.</param>
     public FaceSources(
         IEnumerable<SceneChoreography> scenes,
         Func<string, SceneTaunt?> plan,
@@ -77,9 +78,14 @@ public sealed class FaceSources
         IReadOnlyDictionary<string, Sentence> sentences,
         Func<string, FlexSettings?> expressions,
         IReadOnlyDictionary<string, float>? lengths = null,
-        Func<string, float?>? readLength = null)
+        Func<string, float?>? readLength = null,
+        ClientClock? clock = null)
     {
         _readLength = readLength;
+
+        // Every start and stop on the client's clock, which the faces are read at and a server pause holds (B880 review
+        // 14, item 1): `C_SceneEntity` runs `m_flCurrentTime += gpGlobals->frametime` (c_sceneentity.cpp:992).
+        clock ??= ClientClock.None;
         ArgumentNullException.ThrowIfNull(scenes);
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sounds);
@@ -95,7 +101,7 @@ public sealed class FaceSources
                 continue;
             }
 
-            double? stopped = run.StoppedTick is { } stop ? stop * intervalPerTick : null;
+            double? stopped = run.StoppedTick is { } stop ? clock.ClientTickAt(stop) * intervalPerTick : null;
 
             foreach (int actor in run.Actors)
             {
@@ -105,7 +111,7 @@ public sealed class FaceSources
                     _scenes[actor] = list;
                 }
 
-                list.Add(new FaceScene(resolved, run.Tick * intervalPerTick, stopped));
+                list.Add(new FaceScene(resolved, clock.ClientTickAt(run.Tick) * intervalPerTick, stopped));
             }
         }
 
@@ -118,7 +124,7 @@ public sealed class FaceSources
             // A stop carries no speaker (ClearStopFields, soundinfo.h:153), so it reaches every mouth its entity's sounds
             // have fed, where Voices matches it by entity and channel.
             int mouth = sound.SpeakerEntity >= 0 ? sound.SpeakerEntity : sound.EntityIndex;
-            double start = (sound.Tick * intervalPerTick) + sound.DelaySeconds;
+            double start = (clock.ClientTickAt(sound.Tick) * intervalPerTick) + sound.DelaySeconds;
 
             if (!mouthsOf.TryGetValue(sound.EntityIndex, out HashSet<int>? fed))
             {

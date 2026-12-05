@@ -57,7 +57,7 @@ public sealed class JitterProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path));
+        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
 
         // **A model substring rather than an index, because a door has no index anybody knows.**
         // A brush entity's model is `*NN` and its edict slot is whatever the server handed out, so
@@ -396,7 +396,7 @@ public sealed class JitterProbe : IProbe
         for (int index = 0; index < history.Count; index++)
         {
             (int received, int flushedAt) = history.ArrivalAt(index);
-            int changeTime = history.ChangeTimeAt(index);
+            int changeTime = (int)history.ChangeTimeAt(index);
 
             // The moment the drawn target lands on this entry's changetime. Only meaningful once the entry
             // has arrived, and only while nothing has flushed it — the two bounds `Bracket` itself applies.

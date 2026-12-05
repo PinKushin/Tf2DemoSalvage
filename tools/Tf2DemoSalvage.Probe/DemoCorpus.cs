@@ -141,8 +141,46 @@ public static class DemoCorpus
             return Path.GetFullPath(fragment);
         }
 
-        return Files(log).FirstOrDefault(
+        IReadOnlyList<string> files = Files(log);
+        string? found = files.FirstOrDefault(
             file => Path.GetFileName(file).Contains(fragment, StringComparison.Ordinal));
+
+        // **Never silent** (B876 session 5l, item 2; the B243 casebook): a probe that found nothing printed nothing, which in
+        // a worktree — no lcor there (`docs/memory/lcor-is-not-in-a-worktree.md`) — read as the probe having nothing to say.
+        if (found is null)
+        {
+            log?.WriteLine(NotFound(fragment, files.Count));
+        }
+
+        return found;
+    }
+
+    /// <summary>What <see cref="Find"/> says when no demo matches: the name, each directory searched, and why lcor was not.</summary>
+    /// <param name="fragment">The name asked for.</param>
+    /// <param name="searched">How many demos were searched.</param>
+    /// <returns>The message.</returns>
+    private static string NotFound(string fragment, int searched)
+    {
+        string? demos = Directory();
+
+        if (demos is null)
+        {
+            return $"DEMO NOT FOUND: \"{fragment}\": no tools/corpus/demos above {AppContext.BaseDirectory}";
+        }
+
+        string local = Path.Combine(Path.GetDirectoryName(demos) ?? demos, LocalDirectoryName);
+        string lcor = $"{local} absent (a worktree has no lcor: pass the file's path)";
+
+        if (GcorOnly())
+        {
+            lcor = $"{local} skipped (TF2DEMOSALVAGE_GCOR_ONLY)";
+        }
+        else if (System.IO.Directory.Exists(local))
+        {
+            lcor = local;
+        }
+
+        return $"DEMO NOT FOUND: \"{fragment}\" in {searched} demos; searched {demos} and {lcor}";
     }
 
     /// <summary>Header bits of <c>svc_PacketEntities</c> between its type field and its body, delta tick excluded.</summary>

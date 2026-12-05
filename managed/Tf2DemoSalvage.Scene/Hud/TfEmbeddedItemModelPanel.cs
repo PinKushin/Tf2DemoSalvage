@@ -183,7 +183,7 @@ public sealed class TfEmbeddedItemModelPanel : VguiBaseModelPanel
             UpdateCameraForIcon();
 
             if (schema.StyleBodygroup(item.DefinitionIndex, item.Style(schema)) is { } bodygroup
-                && MdlCache.FindBodygroup(model, bodygroup.Name) is var group and not -1)
+                && MdlCache.FindBodygroup(model, bodygroup.Name) is int group and not -1)
             {
                 SetBody(MdlCache.SetBodygroup(model, group, bodygroup.Submodel, Body));
             }

@@ -332,7 +332,7 @@ public sealed partial class EntityModelSet
 
         foreach (string name in HeadBones)
         {
-            if (BoneNamed(skinned, model, name) is >= 0 and var found)
+            if (BoneNamed(skinned, model, name) is >= 0 and int found)
             {
                 bone = found;
                 break;
@@ -569,7 +569,11 @@ public sealed partial class EntityModelSet
             posed[index] = ModelHitbox.On(box.Min, box.Max, animating.Bones.Bone(box.Bone));
         }
 
-        return (posed, new System.Numerics.Vector3(seen.Pose.X, seen.Pose.Y, seen.Pose.Z));
+        // **A bone-merged item's boxes are on its wearer's bones, posed where the wearer stood** (B903): the item's own pose
+        // is (0, 0, 0) by construction, and carrying its boxes by a control point minus that zero moved them a world away.
+        ScenePose origin = seen.BoneMerged && seen.AttachedTo is { } wearer && InScene(wearer) is { } worn ? worn.Pose : seen.Pose;
+
+        return (posed, new System.Numerics.Vector3(origin.X, origin.Y, origin.Z));
     }
 
     /// <summary>How far a point lies outside one of an entity's posed hitboxes, in the box's own frame — an instrument.</summary>
@@ -811,6 +815,12 @@ public sealed partial class EntityModelSet
         // A new object has had no update this frame, whatever its slot's last one was (B729 review).
         _stateFor.Remove(prop.EntityIndex);
 
+        // **`OnNewModel` empties the transitioner, the current blend included** (`m_SequenceTransitioner.RemoveAll()`,
+        // `c_baseanimating.cpp:1026`; B880 review 1, the cavecrew reviewer): a new model fades nothing of the old one's
+        // sequences, and its first setup pushes nothing.
+        _transitions.Remove(prop.EntityIndex);
+        _currentSequence.Remove(prop.EntityIndex);
+
         return animating;
     }
 
@@ -852,18 +862,27 @@ public sealed partial class EntityModelSet
         _currentSequence.Remove(entity);
         _eventStates.Remove(entity);
         _clientCycles.Remove(entity);
+        _propClocks.Remove(entity);
         _restartCycles.Remove(entity);
         _mainSequences.Remove(entity);
+
+        foreach (GestureSlot slot in Enum.GetValues<GestureSlot>())
+        {
+            _gestureClocks.Remove((entity, slot));
+        }
+
         _duckJumps.Remove(entity);
         _barrelSpin.Remove(entity);
         _cycles.Remove(entity);
         _shadowBias.Remove(entity);
         _faces.Remove(entity);
         _delays.Remove(entity);
-        _faceShading[0].Remove(entity);
-        _faceShading[1].Remove(entity);
-        _lastFace[0].Remove(entity);
-        _lastFace[1].Remove(entity);
+        // Every half, the seek's undrawn one included (B876 review 9).
+        for (int half = 0; half < PoseHalves.Count; half++)
+        {
+            _faceShading[half].Remove(entity);
+            _lastFace[half].Remove(entity);
+        }
         _stateFor.Remove(entity);
 
         // The model instance's light history (`r_lightaverage`): a new entity's instance is new.
@@ -902,7 +921,10 @@ public sealed partial class EntityModelSet
             ? posed.PoseValues
             : [];
 
-    /// <summary>The fading roots an entity's last simulate handed its build: the list itself, carried (B243, B589).</summary>
+    /// <summary>
+    /// The fading roots an entity's last bone setup built: the list itself, carried (B243, B589). Filled where the
+    /// blend is built, not at simulate (B880).
+    /// </summary>
     /// <param name="entityIndex">Slot in the entity table.</param>
     /// <returns>The entity's own list, or null if it has never been simulated.</returns>
     internal IReadOnlyList<FadingRoot>? TransitionsOf(int entityIndex) =>

@@ -44,6 +44,7 @@ rather than assumed:
 | `resetspeed` | `demo_timescale 1` would be faithful and was rejected deliberately: this also clears REVERSE, which the engine cannot express (D97). |
 | `texture_quality` | **Provisional — a question, not an answer.** See below. |
 | `demo_retimeview` | An addition above `CDemoPlayer::InterpolateViewpoint`, which has no such step (D238). A ConVar declared in `EngineConVars` rather than a `ViewerSettings` command, so the counts above do not include it. |
+| `demo_reverse_hud_exact` | Reverse play is this viewer's (D246); which HUD it draws is D276's choice, kept swappable at the owner's request. Declared in `EngineConVars` as `demo_retimeview` is, and likewise not in the counts above. |
 
 **`texture_quality` is the one entry that is unfinished.** Unlike the other seven, Valve DOES ship a
 convar in this area: `mat_picmip`, default `-1`, archived. It is not a rename, because picmip counts
@@ -52,7 +53,7 @@ Recorded as a decision to make rather than carried as a justification.
 
 ## The `demo_` family, which is the one most directly ours
 
-Eighteen entries. **This viewer implements six**, and adds one of its own, `demo_retimeview`.
+Eighteen entries. **This viewer implements six**, and adds two of its own, `demo_retimeview` and `demo_reverse_hud_exact`.
 
 | convar | | note |
 |---|---|---|
@@ -69,6 +70,7 @@ Eighteen entries. **This viewer implements six**, and adds one of its own, `demo
 | `demo_avellimit` | **done** | angular velocity limit before interpolation gives up (B56) |
 | `demo_interplimit` | **done** | origin velocity limit, same idea (B56) |
 | `demo_retimeview` | **ours** | not Valve's: the first-person origin paced by the packets' server ticks, default 1; 0 is the engine (D238) |
+| `demo_reverse_hud_exact` | **ours** | not Valve's (the engine has no reverse play): 1 rebuilds the HUD exactly on every reverse frame, 0 (default) only on the first frame after reverse stops (D276) |
 | `demo_fastforwardstartspeed` | gap | |
 | `demo_fastforwardfinalspeed` | gap | |
 | `demo_fastforwardramptime` | gap | |

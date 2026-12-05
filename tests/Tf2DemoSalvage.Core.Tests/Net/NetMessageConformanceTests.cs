@@ -73,7 +73,7 @@ public sealed class NetMessageConformanceTests
     }
 
     [Test]
-    public void EveryMessageWeName_IsOneTheEngineDeclares()
+    public void NetMessages_EveryOneWeName_IsOneTheEngineDeclares()
     {
         HashSet<string> engine = Declared();
 

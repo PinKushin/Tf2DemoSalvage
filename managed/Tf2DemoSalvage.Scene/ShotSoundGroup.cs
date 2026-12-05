@@ -29,6 +29,13 @@ public sealed class ShotSoundGroup
         }
     }
 
+    /// <summary>Closes the shot's group (`EndGroupingSounds`): the next impact starts a new one, whatever its shot.</summary>
+    public void End()
+    {
+        _shot = int.MinValue;
+        _played.Clear();
+    }
+
     /// <summary>Whether this impact sound plays, recording it when it does.</summary>
     /// <param name="name">The surface's bullet-impact sound, as the script names it (compared as `Q_stricmp` does).</param>
     /// <param name="at">Where it lands.</param>

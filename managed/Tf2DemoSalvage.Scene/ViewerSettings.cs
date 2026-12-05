@@ -259,6 +259,9 @@ public sealed record ViewerSettings
     /// <summary>`cl_updaterate`, default "20" (engine.dll, read from its registration).</summary>
     public const string UpdateRateCommand = "cl_updaterate";
 
+    /// <summary>`cl_interp_all`, default "0" (`c_baseentity.cpp:62-77`): keeps every listed entity interpolating (B876).</summary>
+    public const string InterpAllCommand = "cl_interp_all";
+
     /// <summary>Command name for where screenshots are written.</summary>
     /// <remarks>
     /// **A setting rather than an environment variable, on the owner's direction**: "env vars are a
@@ -1654,7 +1657,8 @@ public sealed record ViewerSettings
             Interp = new ClientInterp(
                 ReadNumber(values, InterpCommand) ?? settings.Interp.Interp,
                 ReadNumber(values, InterpRatioCommand) ?? settings.Interp.Ratio,
-                ReadNumber(values, UpdateRateCommand) ?? settings.Interp.UpdateRate),
+                ReadNumber(values, UpdateRateCommand) ?? settings.Interp.UpdateRate,
+                Read(values, InterpAllCommand) is { } all ? all != 0 : settings.Interp.All),
         };
 
         return settings;
@@ -1794,6 +1798,7 @@ public sealed record ViewerSettings
         (InterpCommand, s => EngineFloat(s.Interp.Interp)),
         (InterpRatioCommand, s => EngineFloat(s.Interp.Ratio)),
         (UpdateRateCommand, s => EngineFloat(s.Interp.UpdateRate)),
+        (InterpAllCommand, s => Switch(s.Interp.All)),
         (ViewmodelFieldOfViewCommand, s => EngineFloat(s.ViewmodelFieldOfView)),
         (DemoViewmodelFieldOfViewCommand, s => EngineFloat(s.ViewmodelFieldOfView)),
         (DrawViewmodelCommand, s => Switch(s.DrawViewmodel)),
@@ -2003,6 +2008,7 @@ public sealed record ViewerSettings
         Setting(text, InterpCommand, Interp.Interp.ToString("0.###", CultureInfo.InvariantCulture), Interp.Interp - Defaults.Interp.Interp is < 0.0005f and > -0.0005f);
         Setting(text, InterpRatioCommand, Interp.Ratio.ToString("0.###", CultureInfo.InvariantCulture), Interp.Ratio - Defaults.Interp.Ratio is < 0.0005f and > -0.0005f);
         Setting(text, UpdateRateCommand, Interp.UpdateRate.ToString("0.###", CultureInfo.InvariantCulture), Interp.UpdateRate - Defaults.Interp.UpdateRate is < 0.0005f and > -0.0005f);
+        Setting(text, InterpAllCommand, Interp.All ? "1" : "0", Interp.All == Defaults.Interp.All);
         text.AppendLine();
         text.AppendLine("// Most frames a second to draw, as in TF2. 0 is uncapped, and uncapped");
         text.AppendLine("// really is uncapped -- there is no engine ceiling. 300 is this viewer's");

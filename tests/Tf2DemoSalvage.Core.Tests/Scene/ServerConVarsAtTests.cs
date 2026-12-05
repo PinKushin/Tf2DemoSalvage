@@ -54,7 +54,8 @@ public sealed class ServerConVarsAtTests
     [Test]
     public void ServerConVarsAt_ASetFromTheSignon_HoldsFromTheFirstTick()
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+        // As recorded, the signon before the first packet (`SyntheticDemo.From` would put its tick-0 packet ahead of it).
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
             [
                 SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
@@ -62,6 +63,7 @@ public sealed class ServerConVarsAtTests
                 {
                     Type = Core.Container.DemoCommandType.Signon,
                 },
+                SyntheticDemo.SignonFull(),
                 .. Enumerable.Range(1, 3).Select(tick => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick)),
                 SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 5, SetConVar("sv_gravity", "200")),
                 .. Enumerable.Range(6, 5).Select(tick => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick)),

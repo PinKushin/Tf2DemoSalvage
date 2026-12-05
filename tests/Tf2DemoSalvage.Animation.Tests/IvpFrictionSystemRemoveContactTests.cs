@@ -40,7 +40,7 @@ public sealed class IvpFrictionSystemRemoveContactTests
     }
 
     [Test]
-    public void RemoveContact_ResetsBothCoresAnchorsToTheGivenTime()
+    public void RemoveContact_TheOnlyContact_ResetsBothCoresAnchorsToTheGivenTime()
     {
         // `FUN_180078820(core)` on each core, before anything is unlinked: core+0x200 and core+0x208 both take env+0x188.
         IvpRigidBody movable = new() { RestAnchorTime = 1d, SettleAnchorTime = 2d };

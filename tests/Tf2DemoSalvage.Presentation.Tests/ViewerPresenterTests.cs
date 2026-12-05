@@ -85,15 +85,19 @@ public sealed class ViewerPresenterTests
         Loader(new SettingsPresenter(NullLoggerFactory.Instance, settings ?? new ViewerSettings(), Path.Combine(_folder, "settings.cfg")), spectateWho);
 
     private (ViewerPresenter Loader, FakeLoadView View, FakePlaybackView Transport) Loader(
-        SettingsPresenter settingsOwner, string? spectateWho = null, Microsoft.Extensions.Logging.ILoggerFactory? loggers = null)
+        SettingsPresenter settingsOwner,
+        string? spectateWho = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggers = null,
+        Func<MapDownloader>? downloader = null,
+        Func<string, string?>? clientConVars = null)
     {
         FakeLoadView view = new();
         FakePlaybackView transport = new();
-#pragma warning disable CA2000 // The provider opens nothing until a map is fetched, and no test here fetches one.
+#pragma warning disable CA2000 // The provider opens nothing until a map is fetched, and no test here downloads one.
         MapProvider maps = new(
             Path.Combine(_folder, "no-steam-library.vdf"),
             Path.Combine(_folder, "maps"),
-            static () => throw new InvalidOperationException("no test here downloads a map"),
+            downloader ?? (static () => throw new InvalidOperationException("no test here downloads a map")),
             gameFolder: static () => null);
 #pragma warning restore CA2000
 
@@ -106,7 +110,7 @@ public sealed class ViewerPresenterTests
             maps,
             settingsOwner,
             new PlaybackPresenter(transport, new FakeElapsedTime()),
-            static _ => null,
+            clientConVars ?? (static _ => null),
             CancellationToken.None);
 
         view.Reading = () => loader.ReadingMap;
@@ -308,6 +312,140 @@ public sealed class ViewerPresenterTests
             ]);
             loader.LoadsInFlight.ShouldBe(0);
         }
+    }
+
+    /// <remarks>
+    /// **A map being fetched says so before the decode starts** (B873 review 2, item 8): the decode waits for the map, so the
+    /// overlay reads "Fetching the map" after the load's first report and before any of the decode's own. The fetch here
+    /// fails at once — the downloader cannot be built — and the load carries on mapless (D224). The control is the
+    /// installed-map load above, whose calls hold no fetch.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_AMapThatIsFetched_ReportsTheFetchBeforeTheDecode()
+    {
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        // **Posted, as the window's thread would run it** (review 3, item 13): a context that runs each post where it is
+        // posted keeps the order observable here, as the window's one message queue keeps it in the viewer.
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlineContext(throwOnFirstPost: false));
+
+        try
+        {
+            using (loader)
+            {
+                DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("fetched")).ConfigureAwait(false);
+
+                result.Loaded.ShouldBeTrue(result.Message);
+
+                List<string> reports = [.. view.Names.Where(name => name.StartsWith("Report: ", StringComparison.Ordinal))];
+
+                reports.Take(2).ShouldBe(["Report: " + FakeLoadView.Decoding, "Report: " + ViewerPresenter.LoadingFetch]);
+                reports.Skip(2).ShouldNotContain("Report: " + ViewerPresenter.LoadingFetch, "reported once, before the decode");
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    /// <remarks>
+    /// **A fetch report that cannot be posted ends nothing** (review 3, item 13): a closing window's queue throws
+    /// `InvalidOperationException` or `ObjectDisposedException`, which the map's task does not catch, so a report thrown
+    /// through it failed the whole load. Now it is logged and dropped, and the load carries on — never marshalled with
+    /// `Invoke` from the pool thread, which threw for a closing form and ran inline against a form with no handle. The
+    /// control posts normally and reports the fetch.
+    /// </remarks>
+    /// <param name="throws">Whether the first post — the fetch report — throws.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task LoadDemoAsync_AFetchReportThatCannotBePosted_StillLoads(bool throws)
+    {
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlineContext(throws));
+
+        try
+        {
+            using (loader)
+            {
+                DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("closing")).ConfigureAwait(false);
+
+                result.Loaded.ShouldBeTrue(result.Message);
+                view.Names.Contains("Report: " + ViewerPresenter.LoadingFetch).ShouldBe(!throws);
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    /// <remarks>
+    /// **The synchronous load reads the installed map's pakfile too** (B873 review 2, item 12; review 3, item 12): its decode
+    /// is handed `ModelFactsAt( installed map )`, not the install's own facts. Seen through the facts the demo was read
+    /// with: a map packing a model gives facts of its own; the control, a map packing nothing, is the install's. Compared by
+    /// the READER the facts open files through, since the decode's facts carry the watcher's cvars on top (review 4, item 7).
+    /// </remarks>
+    /// <param name="packs">Whether the installed map packs a model.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LoadDemo_AnInstalledMapThatPacksAModel_DecodesWithTheMapsFacts(bool packs)
+    {
+        File.WriteAllBytes(
+            Path.Combine(_folder, "maps", Map + ".bsp"),
+            SyntheticBsp.Build(packs ? new Dictionary<int, byte[]> { [40] = Packing("models/packed.mdl") } : []));
+
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("packed")).Loaded.ShouldBeTrue();
+
+            bool installs = ReferenceEquals(
+                loader.DecodedWith.ShouldBeOfType<Tf2DemoSalvage.Content.Assets.StudioModelFacts>().Reader,
+                loader.Game.ShouldNotBeNull().ModelFacts.Reader);
+
+            installs.ShouldBe(!packs);
+        }
+    }
+
+    /// <summary>A zip storing one file, as a BSP's pakfile lump holds it.</summary>
+    private static byte[] Packing(string path)
+    {
+        using MemoryStream zip = new();
+
+        using (System.IO.Compression.ZipArchive archive = new(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using Stream entry = archive.CreateEntry(path, System.IO.Compression.CompressionLevel.NoCompression).Open();
+            entry.Write([1, 2, 3, 4]);
+        }
+
+        return zip.ToArray();
+    }
+
+    /// <summary>Runs each post where it is posted; optionally throws on the first, as a closing window's queue does.</summary>
+    private sealed class InlineContext(bool throwOnFirstPost) : SynchronizationContext
+    {
+        private int _posts;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            if (throwOnFirstPost && Interlocked.Increment(ref _posts) == 1)
+            {
+                throw new InvalidOperationException("the window is closing");
+            }
+
+            d(state);
+        }
+
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
     }
 
     /// <remarks>
@@ -954,19 +1092,45 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The older load is HELD at its first marshal until both are counted** (B873 review 7, item 5). The flake: the
+    /// older's 111-tick decode could finish, marshal and count itself down (`ViewerPresenter.cs` `finally`) before the second
+    /// call counted itself up — writing the newer demo between the two calls widened that window — so `LoadsInFlight` read
+    /// 1, and the older, still current, could open. Both demos are written first, and every marshal waits on a gate the
+    /// test opens after the count: no load can reach its count-down, or its supersede check's result, before then. *Read*
+    /// from the code; one failure observed in review 6, none reproduced by timing.
+    /// </remarks>
     [Test]
     public async Task LoadDemoAsync_ANewerLoad_SupersedesTheOlderAndTakesTheProgressDownOnce()
     {
         WriteMap();
         (ViewerPresenter loader, FakeLoadView view, _) = Loader();
         view.Loads = 2;
+        string olderPath = WriteDemo("older", ticks: 111);
+        string newerPath = WriteDemo("newer", ticks: 222);
+        using ManualResetEventSlim held = new(initialState: false);
+
+        // Only the OLDER load's marshals wait (B873 review 8, item 11): `OnUi` runs in the calling load's async flow, which
+        // carries this marker from the call that started it; the newer load's flow never sees it set.
+        AsyncLocal<bool> olderLoad = new();
+        view.Marshalling = () =>
+        {
+            if (olderLoad.Value && !held.Wait(TimeSpan.FromMinutes(1)))
+            {
+                throw new TimeoutException("the test never opened the marshal gate");
+            }
+        };
 
         using (loader)
         {
-            Task<DemoLoadResult> older = loader.LoadDemoAsync(WriteDemo("older", ticks: 111));
-            Task<DemoLoadResult> newer = loader.LoadDemoAsync(WriteDemo("newer", ticks: 222));
+            olderLoad.Value = true;
+            Task<DemoLoadResult> older = loader.LoadDemoAsync(olderPath);
+            olderLoad.Value = false;
+            Task<DemoLoadResult> newer = loader.LoadDemoAsync(newerPath);
 
-            loader.LoadsInFlight.ShouldBe(2);
+            int counted = loader.LoadsInFlight;
+            held.Set();
+            counted.ShouldBe(2);
 
             DemoLoadResult overtaken = await older.ConfigureAwait(false);
             DemoLoadResult shown = await newer.ConfigureAwait(false);
@@ -1086,6 +1250,37 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>
+    /// A frame that starts nothing leaves no emit behind (B918): with no ears, and with no audio device, every frame's
+    /// emits were kept, piling up for the session and starting together on the first frame that had both.
+    /// </summary>
+    /// <param name="device">Whether there is an audio device (no ears then) or not.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind(bool device)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("emits")).Loaded.ShouldBeTrue();
+            loader.Sound.Emit(new Tf2DemoSalvage.Core.Scene.SceneSound(100, "a.wav", 0, 1, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
+            loader.Sound.EmittedHeld.ShouldBe(1, "the control: the emit waits for a pass");
+
+            if (device)
+            {
+                loader.PlaySoundsOver(new CountingSink(), static () => null, static () => null, tick: 100);
+            }
+            else
+            {
+                loader.PlaySounds(() => Ears, static () => null, tick: 100);
+            }
+
+            loader.Sound.EmittedHeld.ShouldBe(0);
+        }
+    }
+
     [Test]
     public void PlaySoundsOver_WithAListenerAndADemo_AsksForTheEyesAfterTheCameraAndStepsTheSoundOnce()
     {
@@ -1148,13 +1343,19 @@ public sealed class ViewerPresenterTests
 
         public int Clock { get; private set; }
 
+        /// <summary>Whether the window reports the viewer paused (D279).</summary>
+        public bool Paused { get; set; }
+
+        /// <summary>The HUD's real-time clock the window reports.</summary>
+        public double Seconds { get; set; } = 5d;
+
         public ViewerWindow Window(ViewerPresenter presenter) =>
             new(
                 () =>
                 {
                     Frames++;
 
-                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d);
+                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused);
                 },
                 shown =>
                 {
@@ -1164,7 +1365,7 @@ public sealed class ViewerPresenterTests
                 static () => new KeyBindings(),
                 static _ => null,
                 static _ => null,
-                static () => 5d,
+                () => Seconds,
                 () =>
                 {
                     Scores++;
@@ -1256,6 +1457,59 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The material proxies' clock is `curtime` at the moment drawn** (B914): every time-driven proxy (`Sine`,
+    /// `TextureScroll`, `AnimatedTexture`, water's scroll) reads `gpGlobals->curtime`, which the window never handed the
+    /// device, so each drew at 0. The window shows tick 12 of a demo whose packets run to 20, with no pause and no slam, and
+    /// whose ServerInfo states 0.01 s a tick, not the default 0.015; the fake device starts at NaN, so a frame that sets
+    /// nothing fails. With no pause or slam `CurTickAt` equals the shown tick, so this holds the wiring and the interval, not
+    /// the choice of clock: that is `ClientClock`'s own tests. The device's copy into `WorldRenderer.Seconds` needs a window
+    /// and is covered by no test here.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            Core.Net.ServerInfoMessage info = new(
+                NetworkProtocol: Core.Tests.SyntheticDemo.DefaultProtocol,
+                ServerCount: 7,
+                IsSourceTv: false,
+                IsDedicated: true,
+                MapCrc: 0,
+                MaxClasses: 9,
+                MapHash: new byte[16],
+                PlayerSlot: 1,
+                MaxPlayers: 24,
+                IntervalPerTick: 0.01f,
+                Platform: 'w',
+                GameDirectory: "tf",
+                Map: Map,
+                Skybox: "sky_tf2_04",
+                ServerName: "synthetic",
+                IsReplay: false);
+            string demo = Path.Combine(_folder, "proxies.dem");
+            File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
+                Core.Tests.SyntheticDemo.DefaultProtocol,
+                Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+                Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info),
+                Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
+            loader.LoadDemo(demo).Loaded.ShouldBeTrue();
+            loader.Timeline.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the timeline read the stated interval");
+            loader.ShowMoment(12d);
+
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
+
+            device.ProxySeconds.ShouldBe(12d * 0.01f, 1e-6, "the demo's own interval, not the default 0.015");
+        }
+    }
+
     [Test]
     public void BuildOverlay_WithTheWindowAttached_AsksItForTheFrameTheScoreboardKeyAndTheClock()
     {
@@ -1343,6 +1597,7 @@ public sealed class ViewerPresenterTests
             device.Set.ShouldBe(
             [
                 "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
+                "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
                 "ExposureSeconds 0.25", "ObserverTarget nobody",
                 nameof(IViewerDevice.SetCamera),
                 "DrawsMonitor read True",
@@ -1508,6 +1763,73 @@ public sealed class ViewerPresenterTests
     }
 
     /// <remarks>
+    /// **The window's own pause reaches the moment, its re-pose and the bloom** (D279; review, Fable): a shown moment and a
+    /// re-posed one both hold their jiggle bones, and the device is handed a held bloom, exactly when the window says the
+    /// viewer is paused. Each component's own tests hold what the flag does; this is the hop from the window to them.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UploadCameraOver_WithTheViewerPausedOrNot_HoldsTheJiggleAndTheBloomOnlyWhenPaused(bool paused)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new() { Paused = paused };
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("paused")).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the shown moment");
+            device.Set.ShouldContain(line => line.StartsWith($"BloomHold BloomHold {{ Held = {paused}", StringComparison.Ordinal));
+
+            loader.NextFrame();
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the re-posed moment");
+        }
+    }
+
+    /// <remarks>
+    /// **The transport's jumps reach the bloom** (review 2, Sonnet and Fable): a scrub and a pause before the next frame land
+    /// the bloom on the playthrough's amount, though the frame before played and the window's tick did not move. The control
+    /// is the played frame before it, which holds nothing.
+    /// </remarks>
+    [Test]
+    public void UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, FakePlaybackView transport) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("jumped")).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+            device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = False", StringComparison.Ordinal), "the control: played");
+
+            int before = loader.Moments.BuiltFor.ShouldNotBeNull().JiggleJumps;
+
+            asked.Paused = true;
+            transport.Scrub(14);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = True, Landing = 1", StringComparison.Ordinal));
+
+            // The same count reaches the moment, so a held jiggle bone re-seeds after the scrub (D279 review 4, Fable, Sonnet).
+            loader.ShowMoment(14d);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().JiggleJumps.ShouldBe(before + 1, "the scrub is one more jump");
+        }
+    }
+
+    /// <remarks>
     /// **The pose asks the device whether a monitor draws, before posing and once** (B511). What the answer does to the
     /// followed player is `MomentSceneTests.Pose_InFirstPersonWithAMonitorOrNot_BuildsTheFollowedPlayerOnlyForOne`; this is
     /// the hop between the two, both ways.
@@ -1536,6 +1858,42 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// B916: `CShaderAPIDx8::CurrentTime()` is `Plat_FloatTime`, and water scrolls on it (`water.cpp:317-326`). The viewer's
+    /// pause holds it (D279, above Valve) and play goes on from where it stood.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_PlayingThenPausedThenPlaying_HandsTheShaderTheWallClockHeldByThePause()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        FakeViewerDevice device = new();
+        FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("shaderclock")).Loaded.ShouldBeTrue();
+
+            asked.Seconds = 5d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(5d, "the control: playing, the wall clock");
+
+            asked.Paused = true;
+            asked.Seconds = 6d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            asked.Seconds = 9d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(6d, "paused three seconds: held where the pause began");
+
+            asked.Paused = false;
+            asked.Seconds = 10d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(7d, "played on from where it stood, less the time paused");
+        }
+    }
+
     [Test]
     public void DrawSceneOver_WithAnOverlay_SetsTheOverlayMonitorModelsAndWaterEntriesThenDrawsWithThatOverlay()
     {
@@ -1543,9 +1901,11 @@ public sealed class ViewerPresenterTests
         (ViewerPresenter loader, _, _) = Loader();
         FakeViewerDevice device = new();
         FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
 
         using (loader)
         {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
             loader.LoadDemo(WriteDemo("draw")).Loaded.ShouldBeTrue();
 
             loader.DrawSceneOver(device, 0.1f, 0.2f, 0.3f, leafVis: false, overlay);

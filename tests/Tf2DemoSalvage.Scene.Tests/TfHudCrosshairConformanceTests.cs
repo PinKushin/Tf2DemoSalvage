@@ -98,7 +98,7 @@ public sealed class TfHudCrosshairConformanceTests
     /// <remarks>A nine-bit demo's `FL_FROZEN` is `1&lt;&lt;5`, and its `1&lt;&lt;6` is `FL_ATCONTROLS` (orangebox const.h).</remarks>
     [TestCase(1 << 5, false, TestName = "ShouldDraw_FrozenInANineBitDemo_IsHidden")]
     [TestCase(1 << 6, true, TestName = "ShouldDraw_AtControlsInANineBitDemo_Draws")]
-    public void ShouldDraw_InANineBitDemo(int flags, bool drawn)
+    public void ShouldDraw_InANineBitDemo_ReadsFrozenAtItsBit(int flags, bool drawn)
     {
         (TfHudCrosshair crosshair, _) = Painted(Alive("CTFRocketLauncher"));
 
@@ -112,7 +112,7 @@ public sealed class TfHudCrosshairConformanceTests
     /// </remarks>
     [TestCase(5.99f, true, TestName = "HandleGameEvent_ACasualCountdownOf5_HidesBeforeItEnds")]
     [TestCase(6f, false, TestName = "HandleGameEvent_ACasualCountdownOf5_DrawsWhenItEnds")]
-    public void HandleGameEvent_ACasualCountdownOf5(float curTime, bool hidden) =>
+    public void HandleGameEvent_ACasualCountdownOf5_HidesUntilItEnds(float curTime, bool hidden) =>
         Hidden(RestartTimer(5, matchGroup: 7), curTime).ShouldBe(hidden);
 
     /// <remarks>The ladder (2) is `MATCH_TYPE_COMPETITIVE` (tf_match_description_comp.cpp:49).</remarks>
@@ -179,7 +179,7 @@ public sealed class TfHudCrosshairConformanceTests
     [TestCase(61, 0.5f, "280 200 360 280 ", TestName = "Paint_TheAmbassadorHalfASecondAfterAShot_IsTwoAndAHalfTimes")]
     [TestCase(61, 0.75f, "294 214 346 266 ", TestName = "Paint_TheAmbassadorBetween_IsRemapped")]
     [TestCase(24, 0.5f, "304 224 336 256 ", TestName = "Paint_TheStockRevolver_IsUnscaled")]
-    public void Paint_ARevolver(int definition, float sinceShot, string rect)
+    public void Paint_ARevolverAfterAShot_ScalesByItsDefinition(int definition, float sinceShot, string rect)
     {
         (_, TextRecorder surface) = Painted(Revolver(definition, sinceShot), weaponAttribute: AmbassadorMode);
 
@@ -209,7 +209,7 @@ public sealed class TfHudCrosshairConformanceTests
     /// <summary>`restart_timer_time` fired at curtime 1.0 under a match group.</summary>
     private static HudGameEvent RestartTimer(int time, int matchGroup)
     {
-        SceneGameEvent restart = new(0, "restart_timer_time", new Dictionary<string, object?> { ["time"] = time }, new Dictionary<int, Core.Net.PlayerInfo>());
+        SceneGameEvent restart = new(0, "restart_timer_time", new Dictionary<string, object?> { ["time"] = time }, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 
         return new HudGameEvent(restart, 1f, [], 1, new SceneGameRules(false, 0, false) { MatchGroup = matchGroup }, "cp_test", 0);
     }

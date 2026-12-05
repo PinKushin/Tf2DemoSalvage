@@ -19,9 +19,12 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// sounds, the bullets — reads the feet that frame turned, where advancing again would step the 45-degree goal again.
 ///
 /// **One per playing viewer, never on the timeline**, for <see cref="DemoPlayer"/>'s reason: it is per-client state.
-/// **Departures:** the engine's state runs from spawn; a player's here starts from the timeline's feet the first frame he
-/// is asked for, and every player's restarts after a backward move, as a backward move restarts
-/// <see cref="DemoPlayer"/>'s reader. A start plants goal and feet together, where the timeline's goal may differ.
+/// **A seek restores the feet from a checkpoint and turns them one frame a tick** (D270, above Valve): TF2's reload makes
+/// every anim state new and turns it by the skip frames' wall time, which this viewer does not reproduce (<see cref="Restore"/>).
+/// **Above Valve (D268): every new anim state starts with its feet under the eyes**, where the engine's starts at zero
+/// and, first updated moving, turns round at 720 a second (`:63-64`, `:1726-1731`, `:1759`): a player first asked for —
+/// created, the first frame a custom model's branch leaves, after a backward move — is planted at the timeline's feet
+/// (which plant him under his eyes when he is created). So a seek draws the feet playing through drew (`docs/ABOVE-VALVE.md`).
 /// Keyed on the entity index and checked against the serial, so a new player in a reused slot starts afresh, as a new
 /// anim state does (B765 review).
 /// </remarks>
@@ -104,6 +107,33 @@ public sealed class PlayerFeet
         return rendered;
     }
 
+    /// <summary>The feet as they stand, for <see cref="Restore"/> (D270).</summary>
+    /// <returns>A copy.</returns>
+    public SavedFeet Save() => new(new(_players), _frame);
+
+    /// <summary>
+    /// The feet put back as <paramref name="saved"/> kept them, or every player forgotten for null (D270): a seek's
+    /// pre-roll then turns them one frame a tick, as playing through did.
+    /// </summary>
+    /// <param name="saved">The checkpoint, or null for none.</param>
+    public void Restore(SavedFeet? saved)
+    {
+        _players.Clear();
+        _frame = double.NaN;
+
+        if (saved is null)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> pair in saved.Players)
+        {
+            _players[pair.Key] = pair.Value;
+        }
+
+        _frame = saved.Frame;
+    }
+
     /// <summary>Starts <paramref name="tick"/>'s frame, once: every consumer of one frame asks at the same tick.</summary>
     private void BeginFrame(double tick, float intervalPerTick)
     {
@@ -112,21 +142,41 @@ public sealed class PlayerFeet
             return;
         }
 
-        // NaN (no frame yet) and a backward move both fail this; a backward move restarts everyone.
-        if (!(tick >= _frame))
+        // NaN (no frame yet) and a backward move both fail this; a backward move restarts everyone. A seek restores the feet
+        // first (`Restore`), so its pre-roll runs forward from the checkpoint by each frame's ticks (D270).
+        bool back = !(tick >= _frame);
+
+        if (back)
         {
             _players.Clear();
-            _frameSeconds = 0f;
-        }
-        else
-        {
-            _frameSeconds = (float)(tick - _frame) * intervalPerTick;
         }
 
+        _frameSeconds = back ? 0f : (float)(tick - _frame) * intervalPerTick;
         _frame = tick;
     }
 
     /// <summary>The same drawn moment, bit for bit: an identity, not a range.</summary>
     private static bool Same(double left, double right) =>
         System.BitConverter.DoubleToInt64Bits(left) == System.BitConverter.DoubleToInt64Bits(right);
+}
+
+/// <summary>Every player's feet and the frame they were turned at, copied by <see cref="PlayerFeet.Save"/> (D270): a seek's checkpoint.</summary>
+public sealed class SavedFeet
+{
+    internal SavedFeet(Dictionary<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> players, double frame)
+    {
+        Players = players;
+        Frame = frame;
+    }
+
+    internal Dictionary<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> Players { get; }
+
+    internal double Frame { get; }
+
+    /// <summary>Every player's feet and the frame, in entity order, as text that round-trips each number (D271's tests).</summary>
+    /// <returns>One line.</returns>
+    public string Fingerprint() =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"feet {Frame} {string.Join(' ', System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(Players, static pair => pair.Key), static pair => $"{pair.Key}={pair.Value}"))}");
 }

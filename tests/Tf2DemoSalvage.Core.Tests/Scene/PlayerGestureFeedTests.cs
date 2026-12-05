@@ -558,6 +558,89 @@ public sealed class PlayerGestureFeedTests
     }
 
     /// <summary>One step of HandleJumping for its air-walk latch, as the engine's class default sees it.</summary>
+    /// <remarks>
+    /// **The anim state's own `RestartMainSequence` calls, counted** (B876 part 2, the respawn edge): the scene restarts a
+    /// player's cycle when the count moves. A jump calls it three times — the event (`multiplayer_animstate.cpp:288-295`),
+    /// its first frame (`tf_playeranimstate.cpp:1484-1488`) and the landing (`:1500-1503`) — and nothing in between.
+    /// </remarks>
+    [Test]
+    public void MainRestarts_AJumpAndItsLanding_CountsTheEventTheFirstFrameAndTheLanding()
+    {
+        PlayerGestureFeed feed = new();
+        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 10d, default);
+        feed.MainRestarts(4).ShouldBe(1, "the event");
+
+        Latch(feed, 4, 0f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.05d);
+        feed.MainRestarts(4).ShouldBe(2, "the first jump frame");
+
+        Latch(feed, 4, 0f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.3d);
+        feed.MainRestarts(4).ShouldBe(2, "in the air");
+
+        Latch(feed, 4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.6d);
+        feed.MainRestarts(4).ShouldBe(3, "the landing");
+    }
+
+    /// <remarks>
+    /// **A death in the air ends the jump without a restart**: `ClearAnimationState` sets `m_bJumping = false` and calls
+    /// no `RestartMainSequence` (`multiplayer_animstate.cpp:136-146`, `tf_playeranimstate.cpp:112-117`), on every frame
+    /// the dead player is not animated (`:1337-1342`) and at the respawn event (`:310-313`); the first frame back finds
+    /// no jump to land.
+    /// </remarks>
+    [Test]
+    public void MainRestarts_ADeathInTheAirAndARespawnStanding_CountsNothingAfterTheJump()
+    {
+        PlayerGestureFeed feed = new();
+        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Jump), 10d, default);
+        Latch(feed, 4, 0f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 10.05d);
+        feed.MainRestarts(4).ShouldBe(2, "the instrument: the jump's two");
+
+        feed.ClearAnimationState(4);
+        feed.Record(PlayerGestureFeed.EventClassName, Event(player: 4, anEvent: (int)PlayerAnimEvent.Spawn), 15d, default);
+        Latch(feed, 4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 15.05d);
+        Latch(feed, 4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 16d);
+
+        feed.MainRestarts(4).ShouldBe(2);
+    }
+
+    /// <remarks>
+    /// **An air walk starts with no restart** (`tf_playeranimstate.cpp:1461-1472`) and ends with one, on the ground
+    /// (`:1449-1453`) or waist deep (`:1455-1460`).
+    /// </remarks>
+    [Test]
+    public void MainRestarts_AnAirWalk_CountsOnlyItsEnd()
+    {
+        PlayerGestureFeed feed = new();
+        Latch(feed, 4, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 3d).ShouldBeTrue("the instrument");
+        Latch(feed, 4, 0f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 3.5d);
+        feed.MainRestarts(4).ShouldBe(0, "airborne");
+        Latch(feed, 4, 0f, OnGround, waistDeep: false, grappling: false, firingHeavy: false, seconds: 4d);
+        feed.MainRestarts(4).ShouldBe(1, "landed");
+
+        Latch(feed, 9, 700f, InAir, waistDeep: false, grappling: false, firingHeavy: false, seconds: 3d);
+        Latch(feed, 9, 0f, InAir, waistDeep: true, grappling: false, firingHeavy: false, seconds: 3.5d);
+        feed.MainRestarts(9).ShouldBe(1, "in the water");
+    }
+
+    /// <remarks>
+    /// **`m_bFirstSwimFrame`, true from construction** (`multiplayer_animstate.cpp:74`): the first frame `HandleSwimming`
+    /// finds the player waist deep restarts (`:871-878`), staying in does not, and a frame out of the water re-arms it
+    /// (`:884-892`).
+    /// </remarks>
+    [Test]
+    public void HandleSwimming_EnteringStayingLeavingAndReentering_CountsEachEntry()
+    {
+        PlayerGestureFeed feed = new();
+
+        feed.HandleSwimming(4, waistDeep: true);
+        feed.MainRestarts(4).ShouldBe(1, "in");
+        feed.HandleSwimming(4, waistDeep: true);
+        feed.MainRestarts(4).ShouldBe(1, "still in");
+        feed.HandleSwimming(4, waistDeep: false);
+        feed.MainRestarts(4).ShouldBe(1, "out");
+        feed.HandleSwimming(4, waistDeep: true);
+        feed.MainRestarts(4).ShouldBe(2, "in again");
+    }
+
     private static bool Latch(
         PlayerGestureFeed feed, int player, float? rising, int flags, bool waistDeep, bool grappling, bool firingHeavy, double seconds)
     {

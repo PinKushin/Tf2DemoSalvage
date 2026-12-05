@@ -37,7 +37,7 @@ public sealed class VertexFileStructTests
     }
 
     [Test]
-    public void TheVtxNestingStrides_MatchTheirDeclarations()
+    public void VtxNestingStrides_InOptimizeH_MatchTheirDeclarations()
     {
         Vtx("FileHeader_t").Size.ShouldBe(VertexFileLayout.VtxHeaderStride);
         Vtx("BodyPartHeader_t").Size.ShouldBe(VertexFileLayout.VtxBodyPartStride);
@@ -47,7 +47,7 @@ public sealed class VertexFileStructTests
     }
 
     [Test]
-    public void TheVertexLayout_MatchesItsDeclaration()
+    public void VtxVertexLayout_InOptimizeH_MatchesItsDeclaration()
     {
         CLayout vertex = Vtx("Vertex_t");
 
@@ -56,7 +56,7 @@ public sealed class VertexFileStructTests
     }
 
     [Test]
-    public void TheStripStrides_MatchTheirPublishedDeclarations()
+    public void VtxStripStrides_InOptimizeH_MatchTheirPublishedDeclarations()
     {
         Vtx("StripGroupHeader_t").Size.ShouldBe(VertexFileLayout.VtxStripGroupStride);
         Vtx("StripHeader_t").Size.ShouldBe(VertexFileLayout.VtxStripStride);
@@ -101,7 +101,7 @@ public sealed class VertexFileStructTests
     }
 
     [Test]
-    public void TheVvdHeaderAndFixupStrides_MatchTheirDeclarations()
+    public void VvdHeaderAndFixupStrides_InStudioH_MatchTheirDeclarations()
     {
         CLayout header = Layout(VvdFile, "vertexFileHeader_t", pack: null);
 

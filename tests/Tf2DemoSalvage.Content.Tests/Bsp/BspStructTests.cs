@@ -44,7 +44,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void ThePlaneAndVertexAndEdgeSizes_MatchTheirDeclarations()
+    public void PlaneVertexAndEdgeSizes_InBspfileH_MatchTheirDeclarations()
     {
         Size("dplane_t").ShouldBe(BspStructLayout.PlaneStride);
         Size("dvertex_t").ShouldBe(BspStructLayout.VertexStride);
@@ -53,7 +53,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheFaceLayout_MatchesItsDeclaration()
+    public void FaceLayout_OfDface_MatchesItsDeclaration()
     {
         CLayout face = Layout("dface_t");
 
@@ -88,7 +88,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheTexinfoLayout_MatchesItsDeclaration()
+    public void TexinfoLayout_OfTexinfo_MatchesItsDeclaration()
     {
         // Declared as `typedef struct texinfo_s { … } texinfo_t`, so the name in the declaration is
         // the _s one. Asking for texinfo_t would find nothing and — without the refusal check in
@@ -104,13 +104,13 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheTexdataSize_MatchesItsDeclaration()
+    public void TexdataSize_OfDtexdata_MatchesItsDeclaration()
     {
         Size("dtexdata_t").ShouldBe(BspStructLayout.TexdataStride);
     }
 
     [Test]
-    public void TheModelLayout_MatchesItsDeclaration()
+    public void ModelLayout_OfDmodel_MatchesItsDeclaration()
     {
         CLayout model = Layout("dmodel_t");
 
@@ -119,7 +119,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheWorldLightSize_MatchesItsDeclaration()
+    public void WorldLightSize_OfDworldlight_MatchesItsDeclaration()
     {
         // emittype_t is an enum, which is an int. Stated at the call site rather than buried in the
         // parser, because it is the one type here whose size is a language rule rather than a
@@ -128,7 +128,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheWorldLightFalloffFields_MatchTheirDeclaration()
+    public void WorldLightFalloffFields_OfDworldlight_MatchTheirDeclaration()
     {
         // **Derived from Valve's struct, not transcribed from it.** Every one of these offsets was
         // arrived at by adding up field sizes by hand first, and a hand-added offset is exactly the
@@ -155,7 +155,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheOverlayLayout_MatchesItsDeclaration()
+    public void OverlayLayout_OfDoverlay_MatchesItsDeclaration()
     {
         CLayout overlay = Layout("doverlay_t");
 
@@ -173,7 +173,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheLeafSize_MatchesItsDeclarationForVersionOne()
+    public void LeafSize_OfDleafVersionOne_MatchesItsDeclaration()
     {
         // The declaration is the post-version-1 shape: the ambient cube is commented out with a
         // note that it was removed. The older 56-byte leaf is that number plus the cube, checked
@@ -192,7 +192,7 @@ public sealed class BspStructTests
     }
 
     [Test]
-    public void TheAmbientLumpSizes_MatchTheirDeclarations()
+    public void AmbientLumpSizes_InBspfileH_MatchTheirDeclarations()
     {
         // The sample is a light cube plus a position, and the cube's size is derived from its own
         // header rather than stated here — so this checks a chain of three declarations, not a
