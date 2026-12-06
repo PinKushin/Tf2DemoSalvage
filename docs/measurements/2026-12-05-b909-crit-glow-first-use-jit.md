@@ -201,9 +201,11 @@ sound 181 and started it at 182** (`viewer-20261205-175230-25980.log`; raw lines
   main thread jit: 348 methods, 53.5 ms compiling
 ```
 
-Its frames before the glow were 37-41 ms `SLOW CAMERA` frames, nearly all of it waiting on the device, which neither run
-above shows, and the take-in took 20.7 ms. Whether the slower device waits, something the 12-system warm-up leaves
-cold, or something else moved the stamp is not separated by one run; not investigated.
+Its frames before the glow were 37-41 ms `SLOW CAMERA` frames, nearly all of it waiting on the device; between the first
+frame and the start neither run above has a `SLOW CAMERA` frame (run 2 has one `SLOW FRAME 384 ms`, `gc 1/0/0 paused
+380 ms`, at 17:47:27.546, 222 ms before its start, and started on time), and the take-in took 20.7 ms. Whether the
+slower device waits, something the 12-system warm-up leaves cold, or something else moved the stamp is not separated
+by one run; not investigated.
 
 **Every run here is of a 3-tick crit loop.** The retro review's first round changed it to 4 ticks (`<=` for `<`); that
 version was never run in the viewer. Its second round put it back to 3, now bounded by `ParticleEffects.WarmUpTicks`:
@@ -212,8 +214,11 @@ tick, since the scratch scene has shown no earlier tick, then 2 played steps. Th
 count, not its mechanism, which is a frame before the burst fires, a creation frame and then 3 played steps; both go
 through the same `Step`. The code at this branch's head therefore runs the loop the measured runs ran.
 
-**Verdict.** The merged code put the first `crit_power` start on its own tick, 177, in 4 of 5 runs that reached it:
-the two here at `9d0547170` and B905's first pair. The fifth, at `8129505f9` with the slower device waits and B905 not
-yet merged, drew the glow from tick 177, stamped the sound 181 and started it at 182; the other run of that content,
-B905's first before run, was on time, so at `8129505f9` it is 1 of 2. Across every launch of either version: 6 on
-time, that 1 late, and 2 crashed on B919 before tick 177 (since fixed).
+**Verdict, from a census of the log folder** (every `viewer-20261205-*.log` on `b903_local` that warmed the drawn glow,
+`(1 glows, 1 built`; logs from before 15:28 had rotated out of the folder's fifty, so the second step's runs above
+cannot be recounted). Six runs reached the start: on its own tick, 177, in 4 (`154910`, `154938`, `174549`, `174704`);
+one tick late in `viewer-20261205-170207-32832.log` (6,054 systems warmed, so B905's code; its build and command are
+not recorded, and it ran about two minutes, so not this file's `--measure 5`), started at 178; and `175230`, at
+`8129505f9` with the slower device waits, stamped 181 and started at 182. At `8129505f9`'s content it is 1 of 2; with
+B905, 3 of 4. Adding the second step's first version (2 on time, 2 crashed on B919 before tick 177, since fixed):
+6 on time, 2 late, 2 crashed. The late runs are not investigated.

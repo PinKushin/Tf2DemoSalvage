@@ -27,9 +27,10 @@ run in the viewer.
 **Table, as re-measured 2026-12-05 in B909's retro review** (the first runs had no raw memory lines). Before:
 `8129505f9`, detached, one run. After: main `9d0547170` (B905 merged, and B909 as merged), two runs. Same command with
 `TF2VIEW_WINDOW_POS=-3000,100`, through `run-exclusive.ps1`, back to back. Machine load not recorded; the before run's
-frames just ahead of the glow show 37-41 ms `SLOW CAMERA` frames, nearly all of it waiting on the device, which neither
-after run has. Where the new runs differ from the first runs' numbers, the table takes the new runs and the first runs'
-figure is kept in brackets.
+frames just ahead of the glow show 37-41 ms `SLOW CAMERA` frames, nearly all of it waiting on the device; between
+the first frame and the start neither after run has a `SLOW CAMERA` frame (after run 2 has one 384 ms frame, a 380 ms
+GC pause, 222 ms before its start). Where the new runs differ from the first runs' numbers, the table takes the new
+runs and the first runs' figure is kept in brackets.
 
 | | before | after |
 |---|---|---|
@@ -109,14 +110,13 @@ After (`viewer-20261205-154938-34224.log`; its memory line was not kept; the fir
 ```
 
 **Verdict:** the load holds about 680 MB more managed heap, almost all of it on the large object heap (1,420 to
-2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH). Each before figure has one raw line, the re-run's;
-the first pair's before run agrees in the first table but its line was not kept. The after GC heap figure is 2,100 to
-2,102 MB in all three after runs (two raw lines, the third from the first table), and the after LOH figure 1,783 MB in
-the two raw lines that print it.
-Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same build's times moved by
-2.6 to 4.8 s between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so the size of that cost is
-not settled by these runs. Time from `Main entered` to the first frame rose 0.7 s in the first pair (20.1 to 20.8 s)
-and fell 1.6 to 2.4 s in the re-runs. That basis leaves out the startup before `Main`; from process start the first
+2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH). Each before figure has one raw line, the re-run's; the first pair's
+before run is in the first table for private memory only (2,532 MB). The after GC heap figure is 2,100 to 2,102 MB in
+all three after runs (two raw lines, the third from the first table), and the after LOH figure 1,783 MB in the two raw
+lines that print it. Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same
+build's times moved by 2.6 to 4.8 s between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so
+the size of that cost is not settled by these runs. Time from `Main entered` to the first frame rose 0.7 s in the
+first pair (20.1 to 20.8 s) and fell 1.6 to 2.4 s in the re-runs. That basis leaves out the startup before `Main`; from process start the first
 pair rose 1.6 s (20.28 to 21.84 s) and the re-runs fell 1.5 to 3.3 s (25.67 against 24.16 and 22.42 s). The re-runs'
 before run had the slower device waits, so neither pair supports a claim about load time either way. That the engine
 precaches the same materials is *read* from `particles.h:405-406`, not measured. The heap growth's cause is not

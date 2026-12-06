@@ -49766,10 +49766,10 @@ holds the channel and starts it whole (*read*), and checks readiness once a host
 `crit_power` start landed at tick 177, its stamp, in both runs of the first version that reached it — n = 2 of 4
 launches; the other 2 crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed
 and fixed on its own branch `fix/b919-weapon-skins-race`). **The merged code was measured afterwards** (B909's retro
-review): at main `9d0547170`, 177 at 177 in 2 of 2 runs; on B905's branch, 177 at 177 in 1 run; at `8129505f9`'s
-content (the same crit warm-up, before B905), 1 of 2: one run 177 at 177, the other drew the glow from tick 177, stamped
-the sound 181 and started it at 182, after 37-41 ms `SLOW CAMERA` frames spent waiting on the device; the cause was not
-separated
+review, from a census of the surviving logs): six runs reached the start, 4 on tick 177. With B905, 3 of 4: one run
+of unrecorded build and command (`viewer-20261205-170207-32832.log`) started at 178. At `8129505f9`'s content (the
+same crit warm-up, before B905), 1 of 2: the other drew the glow from tick 177, stamped the sound 181 and started it at
+182, after 37-41 ms `SLOW CAMERA` frames spent waiting on the device. Neither late run's cause was separated
 (measurements/2026-12-05-b909-crit-glow-first-use-jit.md, third step). (A first draft closed this with one tick left
 and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
 *Not verified by listening.*
