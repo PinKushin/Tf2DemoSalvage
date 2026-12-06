@@ -48278,8 +48278,15 @@ deletes its copies and uses these. Done as follows:
     arrival's latch does (`AtTheLatch`: the model, parent and render mode the update at that tick replaced), but
     `UpdateClientSideAnimations` runs after every `PostDataUpdate` and `NotifyShouldTransmit` of the frame
     (`cdll_client_int.cpp:2156`, `:2189`). Now `DemoTimeline.InterpolatesAfterTheFrame`, bound as
-    `ShouldInterpolateAfterFrameAt`: the stated pose and facts at the tick, a dormant entity out of the leaf system, a
-    dormant child unlinked; the move-child walk is shared with the arrival's question (`AMoveChildInterpolates`). The
+    `ShouldInterpolateAfterFrameAt`: the stated pose and facts at the tick, a dormant child unlinked
+    (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2118`, `:2460-2486`), and a dormant entity
+    false outright: its END unlinked every child below it, and a child relinks only in its own `PostDataUpdate`
+    (`:2604`), so only while transmitted, which forces its parent's transmit (server `baseentity.cpp:4133-4138`). The
+    same forcing is why an ancestor's END cannot unlink a transmitted entity from below. The move-child walk is shared
+    with the arrival's question (`AMoveChildInterpolates`). Both dormant branches are held by a test each
+    (`…TurnedInvisibleByAnUpdate…` with the entity leaving the PVS, and
+    `At_ABackStepWhileAVisibleMoveChildIsDormant_HoldsTheInvisibleParent`; 4 for 10 and 8 for 10 with the check
+    removed). The
     walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the

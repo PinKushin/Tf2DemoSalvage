@@ -5132,7 +5132,8 @@ public sealed class ScenePropTrack
                 }
 
                 // The latch ending a frame reads the state that frame's updates left, so every frame after a change
-                // answers alike as this one: the frame of the change, reading the state before it, is the next asked.
+                // answers alike as this one. The frame numbered as the change's tick reads the tick before the change
+                // (its latch ended the tick before), so it is the next asked.
                 at = Math.Max(ListingStateSetAt(at - 1), floor);
             }
             else if (_facts.SetAt(at - 1) is { } since && since > floor)
@@ -5234,7 +5235,8 @@ public sealed class ScenePropTrack
             }
             else if (_facts.ChangesAfter(at - 1) is double changes && changes < last)
             {
-                at = (int)changes + 1;
+                // A change between ticks is first read by the latch ending the tick after it.
+                at = (int)Math.Ceiling(changes) + 1;
             }
             else
             {
@@ -7085,17 +7087,17 @@ public sealed class ScenePropTrack
             : InterpolatingThrough(armed - 1, schedule);
 
     /// <summary>
-    /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3, item 5);
-    /// null — a track sampled on its own — takes it as true. **Per latch where one tick has several updates** (B876 review
-    /// 5, A5): each `PostDataUpdate` asks under the state the update before it left, so the second argument names the
-    /// latch's states (<see cref="ListingLatch"/>); null asks of the tick's newest update, as one update a tick is.
-    /// </summary>
-    /// <summary>
     /// `ShouldInterpolate()` at the per-frame client-side latch that ends a frame, under the state the frame's updates
     /// left (B891 merge forward; bound by the timeline). Null asks <see cref="ShouldInterpolateAt"/> of the tick.
     /// </summary>
     internal Func<int, bool>? ShouldInterpolateAfterFrameAt { get; set; }
 
+    /// <summary>
+    /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3, item 5);
+    /// null — a track sampled on its own — takes it as true. **Per latch where one tick has several updates** (B876 review
+    /// 5, A5): each `PostDataUpdate` asks under the state the update before it left, so the second argument names the
+    /// latch's states (<see cref="ListingLatch"/>); null asks of the tick's newest update, as one update a tick is.
+    /// </summary>
     internal Func<int, ListingLatch?, bool>? ShouldInterpolateAt
     {
         get => Volatile.Read(ref _listingAnswers)?.Asked;
