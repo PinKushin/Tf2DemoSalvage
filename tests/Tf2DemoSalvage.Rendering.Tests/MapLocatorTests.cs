@@ -173,6 +173,28 @@ public sealed class MapLocatorTests
         locator.Find("cp_process_final").ShouldBeNull();
     }
 
+    /// <summary>
+    /// **No Steam library named searches every other folder** (B890): with no Steam root at all the library path is
+    /// empty, and refusing it lost the configured folders and our downloads with it. Whitespace is read the same way.
+    /// The empty library also finds no game folder, since it lists none.
+    /// </summary>
+    [TestCase("")]
+    [TestCase("   ")]
+    public void MapLocator_NoLibraryNamed_SearchesTheConfiguredFolderAndOurOwn(string library)
+    {
+        string configured = Path.Combine(_root, "game-maps");
+        string ours = Path.Combine(_root, "own-maps");
+        Directory.CreateDirectory(configured);
+        Directory.CreateDirectory(ours);
+        File.WriteAllBytes(Path.Combine(configured, "cp_badlands.bsp"), new byte[32]);
+        File.WriteAllBytes(Path.Combine(ours, "cp_gullywash_final1.bsp"), new byte[32]);
+
+        MapLocator locator = new(library, ours, configured);
+
+        (locator.Find("cp_badlands"), locator.Find("cp_gullywash_final1"), locator.FindGameFolder())
+            .ShouldBe((Path.Combine(configured, "cp_badlands.bsp"), Path.Combine(ours, "cp_gullywash_final1.bsp"), (string?)null));
+    }
+
     [Test]
     public void MapLocator_AMapNameContainingAPath_IsRefused()
     {

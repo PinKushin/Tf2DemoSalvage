@@ -70,7 +70,10 @@ public sealed class MapProvider : IDisposable
     private MapDownloader? _open;
 
     /// <summary>A provider over explicit search roots.</summary>
-    /// <param name="steamLibraryFile">Steam's `libraryfolders.vdf`.</param>
+    /// <param name="steamLibraryFile">
+    /// Steam's `libraryfolders.vdf`, or empty when no Steam root is known: then no library is searched, while the game
+    /// folder and our downloads still are (B890).
+    /// </param>
     /// <param name="ownMapsFolder">Where our own downloads land.</param>
     /// <param name="downloader">Builds the downloader, once, on first use.</param>
     /// <param name="gameFolder">
@@ -96,7 +99,8 @@ public sealed class MapProvider : IDisposable
     /// <summary>Steam's library index, where an installed TF2's maps are listed.</summary>
     /// <remarks>
     /// From <see cref="SteamInstall"/>, which reads where Steam recorded itself. Empty when no Steam
-    /// folder is named at all, which <see cref="Locate"/> and <see cref="GameFolder"/> answer as null.
+    /// folder is named at all: then no library is searched, while <see cref="Locate"/> still searches
+    /// the game folder's maps and our downloads (B890).
     /// </remarks>
     public static string SteamLibraryFile => SteamInstall.Machine.LibraryFile ?? string.Empty;
 
@@ -145,9 +149,10 @@ public sealed class MapProvider : IDisposable
     /// <param name="mapName">The map, without extension.</param>
     /// <returns>Its path, or null if no search root holds it.</returns>
     /// <remarks>
-    /// **Null rather than an exception when a search root is unusable.** `MapLocator` validates its
-    /// paths, and a viewer whose Steam install is missing or oddly placed must still open a demo —
-    /// it simply cannot find the map that way.
+    /// **Null rather than an exception when the downloads folder or the map name is refused.** `MapLocator`
+    /// refuses an empty or whitespace downloads folder and a map name that is empty or carries a path, and a viewer
+    /// must still open a demo — it simply cannot find the map that way. A missing Steam install is not
+    /// one of these: no library is searched and the other folders still are (B890).
     /// </remarks>
     public string? Locate(string mapName)
     {

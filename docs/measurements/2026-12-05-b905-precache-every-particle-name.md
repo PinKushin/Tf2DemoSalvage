@@ -48,3 +48,26 @@ was shorter in the second run. One run each, with other work possibly on the mac
 not a claim that the change costs no load time. That the engine precaches the same materials is *read* from
 `particles.h:405-406`, not measured. The heap growth's cause is not investigated here; decoded texture bytes kept on
 the CPU after upload is a guess.
+
+## The heap's owner, measured (2026-12-05)
+
+**Environment:** the same demo and command at `9d0547170` (main after the B905 merge), `--measure 90`, the window off
+screen. A full dump was written by `dotnet-dump collect --type Full` during playback, to `D:/heapdumps/` (outside the
+repository), and read by `heap-owners <dump> 30`.
+
+```
+2,108,723 objects reachable from 5750 owners; 1705.5 MB (control: the dump's live total)
+    681.8 MB  Scene.LoadedMap.<Assets>k__BackingField > Scene.MapAssets.<ParticleMaterials>k__BackingField
+    362.9 MB  Presentation.ViewerPresenter._sounds > Audio.SoundCache._cache
+    103.7 MB  Presentation.ViewerPresenter._models > Scene.EntityModelSet._raw
+     84.4 MB  Content.Assets.GameArchives._sources > Content.Assets.VpkArchive._entries
+```
+
+**Verdict:** the particle materials retain 681.8 MB, consistent in size with the growth above; the old load was not
+dumped, so this is a size match, not a before-and-after of the owner. *Read* in the code: a `MapTexture` carries every
+mip level's bytes (`TextureImage.Levels`), and `Device3D.AddDrawable` uploads a sheet on its first draw, keyed by the
+whole `MapTexture`, so the bytes are held for the session. They are not duplicates: materials are keyed by name
+(`LoadRocketTrail`), decodes by `(path, frame)` (`TextureFiles`, on except in a test), and each `MapTexture` holds the
+decode's own `TextureImage`, not a copy (`MapAssets.cs` ~:4405). B407's `MapAssets.ReleaseUploaded` releases the
+world's texture bytes after upload and does not reach the particle materials. Releasing them needs the sheets uploaded
+in that pass and a key that survives the release.

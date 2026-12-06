@@ -13,7 +13,7 @@
 - [[mcp-tools-first]]; [[cheat-engine-is-for-live-tf2]] — no ask.
 - [[credits-queue]] — JSON in `F:\credits-queue\pending`; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
 - [[never-cancel-a-running-review]]
-- [[three-reviews-every-merge]] (D263) — three models not the lead's, Grok in the Sonnet seat while its quota lasts (2026-12-01); then the lead's pass.
+- [[three-reviews-every-merge]] (D263) — Sonnet, Fable, Gemini 4 Hydrogen + GLM, never the lead's model, every merge and fix round; then the lead's pass. Drifted 2026-12-05.
 - [[read-the-engine-while-the-bisect-runs]]
 - [[a-seek-draws-the-playthrough]] (D270) — seek to T = playing to T; oracle = playthrough.
 - [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method.
