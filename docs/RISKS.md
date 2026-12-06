@@ -48419,6 +48419,34 @@ deletes its copies and uses these. Done as follows:
     `LastEntityListedFrameBefore_ALeaveInAPacketWhoseTickRegresses_IsOrderedByTheFile`: 50, and 45 under the old
     filing. Its other case (the middle entity out too, 59) is context, not a discriminator: filed per track the
     grandparent's leave sorts before the middle's and is dominated by it, which gives 59 as well.
+  - **Round 17: the rest of the code keyed the same way (Sonnet).** Two places still used the track's own tick
+    against a leave now filed at the grid's. (1) `TrackSlots.HierarchyLeaves` skipped the slot's own leaves and its
+    descendants', on the reasoning that their keyframes were already change points; a keyframe sits at the track's
+    arrival, which is below the leave's grid tick where packet ticks regress, so a cached answer could outlive the
+    leave. Every leave of the hierarchy now counts: an extra change point is a bound.
+    `DescendantsState_ThePacketAfterARootsLeave_IsAChange` asked of the root with no packet after the leave now reads
+    40, the root's own leave, where it read 30. (2) The arrival latch's cutoff now takes the grid's tick of the
+    parent's read, not its arrival tick. **Not tested, because it cannot yet be observed**: the parent's read is
+    resolved from its arrival tick by `ScenePropTrack.FirstReadAt`, which on a regressed grid finds the first read
+    stamped with that tick rather than the regressed one, so both cutoffs agree. That mapping predates B891. Both
+    need a packet tick below the running maximum, which `packet-tick-order` measured in no real recording (161
+    demos, 2026-11-26), so neither is reachable outside a synthetic file.
+  - **Ceiling, named under D269 (round 17, Fable, Gemini).** Rounds 15, 16 and 17 each found another corner of one
+    cause: a regressed packet tick, which the timeline keys by the track's own running maximum in places (keyframes,
+    `FirstReadAt`, a single-packet arrival's read) and by the grid's in others (leaves, re-entries). Fable's round-17
+    case is the arrival latch in the regressed packet itself: the root updated in a packet stamped 45 after one
+    stamped 50 resolves its read as the first read stamped 45, so an ancestor's leave in the packet stamped 50,
+    filed at 50, sorts after the latch and is missed, where the engine had unlinked the child before the root's
+    latch (`c_baseentity.cpp:2474-2486`). Fixing it means carrying each arrival's read through
+    `ShouldInterpolateAt` for every update, not only a tick's second. **The method changes here rather than a sixth
+    round on the corner**: the cause is real only where packet ticks regress, which no real recording does, so the
+    remaining corners are this ceiling. If a recording with a regressed packet tick turns up, `packet-tick-order`
+    finds it, and the fix is one key throughout: every tick the timeline files per packet is the grid's.
+  - **Signon reads and the playback grid (round 17, Fable, low).** The grid's running maximum also spans signon
+    reads at their entities' read ticks (`DemoTimeline`'s signon branch), while `DemoPlayer.FirstPacketPast` spans
+    `dem_packet` commands only. They agree for every packet after signon; a signon read stamped above a later packet
+    would raise the grid's maximum where playback's is not raised. Not measured; the same `packet-tick-order` walk
+    would show it, since a regression against the signon's tick is a regression of the running maximum.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the

@@ -2043,7 +2043,8 @@ public sealed class ScenePropTrack
     private readonly List<int> _clientSideFlips = [];
 
     /// <summary>
-    /// The arrivals of the updates that took the entity out of the PVS, ascending, or null while it never left (B891
+    /// The packets of the updates that took the entity out of the PVS, each as the grid's tick of its read and the read
+    /// (round 16), ascending, or null while it never left (B891
     /// merge forward, round 10): each is a `SHOULDTRANSMIT_END`, whose `UnlinkFromHierarchy` unlinked every move child
     /// (<c>c_baseentity.cpp:2116-2122</c>, <c>:2460-2486</c>) until the child's own `PostDataUpdate` relinks it
     /// (<c>:2604</c>). Filled in the build's `Add`, once per leave, each with its packet's read (<see cref="Grid"/>'s
@@ -2052,7 +2053,8 @@ public sealed class ScenePropTrack
     private List<(int Tick, int Read)>? _leaves;
 
     /// <summary>
-    /// The arrivals and reads of the updates that brought the entity back into the PVS, ascending (B891 round 13).
+    /// The packets of the updates that brought the entity back into the PVS, as <see cref="_leaves"/> files them,
+    /// ascending (B891 round 13).
     /// </summary>
     private List<(int Tick, int Read)>? _entries;
 
@@ -2065,13 +2067,13 @@ public sealed class ScenePropTrack
     /// </summary>
     /// <param name="tick">The tick.</param>
     /// <param name="read">The read, exclusive.</param>
-    /// <returns>Its arrival and read.</returns>
+    /// <returns>Its packet's grid tick and read.</returns>
     internal (int Tick, int Read)? LastLeaveBefore(int tick, int read) =>
         LastBefore(_leaves, (tick, read), inclusive: false);
 
-    /// <summary>The arrival of the first leave from the PVS after a tick, or null.</summary>
+    /// <summary>The grid tick of the first leave from the PVS after a tick, or null.</summary>
     /// <param name="tick">The tick.</param>
-    /// <returns>Its arrival.</returns>
+    /// <returns>That tick.</returns>
     internal int? FirstLeaveAfter(int tick)
     {
         if (_leaves is null)

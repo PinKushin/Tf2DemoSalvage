@@ -148,7 +148,6 @@ internal sealed class TrackSlots
         }
 
         (int Tick, int Read)? left = null;
-        int? aboveLeft = null;
         int? nextLeave = null;
         LocalVisionHistory? grid = null;
 
@@ -161,21 +160,13 @@ internal sealed class TrackSlots
                 // Any track's grid: every track of a recording shares one (GLM, round 12).
                 grid ??= occupant.Grid;
 
+                // Every leave of the hierarchy, its own and its descendants' included (round 17, Sonnet): a leave is
+                // filed at the grid's tick of its read and its keyframe at the track's arrival, which differ where
+                // packet ticks regress, so a keyframe does not stand in for it. An extra change point is a bound.
                 if (occupant.LastLeaveBefore(tick, int.MaxValue) is { } leave
                     && (left is not { } newest || leave.CompareTo(newest) > 0))
                 {
                     left = leave;
-                }
-
-                // A leave's own keyframe is a change of its slot, counted already for the slot and what is below it.
-                if (tracks == hierarchy[1] || occupant.EntityIndex == entityIndex)
-                {
-                    continue;
-                }
-
-                if (occupant.LastLeaveBefore(tick, int.MaxValue) is { } above && !(aboveLeft >= above.Tick))
-                {
-                    aboveLeft = above.Tick;
                 }
 
                 if (occupant.FirstLeaveAfter(tick) is { } later && !(nextLeave <= later))
@@ -185,7 +176,7 @@ internal sealed class TrackSlots
             }
         }
 
-        return (aboveLeft, left is { } last ? LocalVisionHistory.RelinkAfter(grid, last.Tick, last.Read)?.Tick : null,
+        return (left?.Tick, left is { } last ? LocalVisionHistory.RelinkAfter(grid, last.Tick, last.Read)?.Tick : null,
             nextLeave);
     }
 

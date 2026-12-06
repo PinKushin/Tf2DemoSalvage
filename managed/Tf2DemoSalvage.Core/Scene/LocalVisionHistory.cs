@@ -167,7 +167,7 @@ public sealed class LocalVisionHistory
     /// a track built without a recording's commands, reads one every tick, each with entities.
     /// </summary>
     /// <param name="grid">The recording's grid.</param>
-    /// <param name="tick">The leave's arrival.</param>
+    /// <param name="tick">The grid tick of the leave's read.</param>
     /// <param name="read">The leave's read; 0 for one noted before its track had a grid.</param>
     /// <returns>The relinking read's tick and ordinal.</returns>
     internal static (int Tick, int Read)? RelinkAfter(LocalVisionHistory? grid, int tick, int read)

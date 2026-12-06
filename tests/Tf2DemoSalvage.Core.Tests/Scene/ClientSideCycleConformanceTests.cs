@@ -745,17 +745,19 @@ public sealed class ClientSideCycleConformanceTests
     /// **The packet that relinks is a change the listing walks jump to** (round 11, Sonnet, Fable): it adds no
     /// keyframe, so the cache keys (`TrackSlots`) must name it. The root leaves at 40 over a child and a visible
     /// grandchild that last changed at 30; the next packet is read at 46. The first change after 44 is 46, and the
-    /// last by 50 is 46. With no packet after 40 none comes: the grandchild's 30 is the last change, the tracks' open
-    /// end the next. **Asked of the child** (round 12, Sonnet, Fable), the root is its ancestor, whose leave unlinks
-    /// the grandchild too (`c_baseentity.cpp:2473-2486`) and is a change of the child's hierarchy no keyframe below it
-    /// records: 46 and 46 again, and 40 with no packet after it.
+    /// last by 50 is 46. With no packet after 40 none comes: the root's leave at 40 is the last change, since it
+    /// unlinks what hangs below (`c_baseentity.cpp:2473-2486`; round 17, Sonnet: every leave of the hierarchy counts,
+    /// the slot's own included, because a leave is filed at its read's grid tick and its keyframe need not be), and
+    /// the tracks' open end the next. **Asked of the child** (round 12, Sonnet, Fable), the root is its ancestor, whose
+    /// leave is a change of the child's hierarchy no keyframe below it records: 46 and 46 again, and 40 with no packet
+    /// after it.
     /// </summary>
     /// <param name="readAt46">Whether a packet is read at 46.</param>
     /// <param name="asked">The slot asked: the root, 3, or the child, 4.</param>
     /// <param name="changesAfter44">The first tick after 44 the hierarchy's listing can change at.</param>
     /// <param name="setBy50">The last tick by 50 it can have changed at.</param>
     [TestCase(true, 3, 46, 46)]
-    [TestCase(false, 3, int.MaxValue, 30)]
+    [TestCase(false, 3, int.MaxValue, 40)]
     [TestCase(true, 4, 46, 46)]
     [TestCase(false, 4, int.MaxValue, 40)]
     public void DescendantsState_ThePacketAfterARootsLeave_IsAChange(
