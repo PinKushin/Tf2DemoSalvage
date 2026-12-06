@@ -48432,7 +48432,7 @@ deletes its copies and uses these. Done as follows:
     grid's tick of the parent's read. Round 18 reverted it (Sonnet, Fable): it changes an answer only on a
     regressed grid, where Fable showed one with a tick of several packets (stamped 45, 45, 50, 45), so it is one
     more corner of the ceiling rather than a change to carry alone and untested.
-  - **Ceiling, named under D269 (round 17, Fable, Gemini).** Rounds 15, 16 and 17 each found another corner of one
+  - **Ceiling, named under D269 (round 17, Fable, Gemini).** Rounds 15 to 18 each found another corner of one
     cause: a regressed packet tick, which the timeline keys by the track's own running maximum in places (keyframes,
     `FirstReadAt`, a single-packet arrival's read) and by the grid's in others (leaves, re-entries). Fable's round-17
     case is the arrival latch in the regressed packet itself: the root updated in a packet stamped 45 after one
@@ -48448,7 +48448,11 @@ deletes its copies and uses these. Done as follows:
     maximum also spans signon reads, while `DemoPlayer.FirstPacketPast` spans `dem_packet` commands only. A signon
     read does not take its own stamp: `EntityStateTable.ReadAt` gives `int.MinValue` before any packet and the last
     packet's tick plus one after. So the two maxima differ only where a signon follows a packet and the next packet
-    repeats that packet's tick. Not measured, and `packet-tick-order` would not show it: it skips signon commands.
+    repeats that packet's tick, after the first full snapshot; before it a packet reads at most 0 while
+    `_lastPacketTick` keeps the raw tick, so a signon between two such packets lifts the grid with no repeat (round
+    19, Fable). Not measured. `packet-tick-order` counts signon commands but does not compare a
+    signon's read tick with the running maximum, and its `repeats` control counts every repeated packet tick, not
+    one across a signon (round 19, Sonnet, GLM), so it would not isolate this case.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
