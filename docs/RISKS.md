@@ -48398,8 +48398,20 @@ deletes its copies and uses these. Done as follows:
     `ShouldInterpolateAt_AnArrivalOverAChildOutOfThePvsAtTheRootsLeave_WalksTheGrandchild` (listed; control with the
     child in the PVS, not listed) and the back-in-the-leave's-packet case of
     `…AnAncestorsLeaveBelowAnEntityOutOfThePvs…` (40). Each reddened under its own inverse edit. The bounds search
-    is hand-rolled, because `BinarySearch` lands on
-    any one of several equal entries and a gridless test files its reads as 0.
+    is hand-rolled, because `BinarySearch` lands on any one of several equal entries and a gridless test files its
+    reads as 0.
+  - **Round 15: two more cases tested, no code change.** A child above the root re-entering in the latch packet
+    (Sonnet, Fable): its `PostDataUpdate` has not run at the root's latch, so its subtree is not walked; two rules
+    give that answer (the arrival's unlinked-until-its-own-update check and the latch's index order), and the case
+    of `…AnArrivalOverAChildOutOfThePvsAtTheRootsLeave…` reddens only with both broken. A re-entry in a LATER packet
+    of the leave's tick is still out at the leave (Fable): invisible at the frame latch, where that re-entry is itself
+    a relinking read, but seen at an arrival latch in the later packet
+    (`ShouldInterpolateAt_AnArrivalAfterAReEntryInALaterPacketOfTheLeavesTick_SeesTheChildLinked`, listed; back in
+    the leave's own packet, not listed; looking the re-entry up by tick instead of by read reddens it). **Ceiling,
+    pre-existing (Fable, not verified):** each track files its leaves and re-entries at its own running maximum of
+    packet ticks, so where packet ticks regress two tracks of one packet can file different ticks, and the
+    cross-track `(tick, read)` comparison in `OutOfPvsAtALeave` can misorder them; comparing by read alone where both
+    reads are known would not.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the

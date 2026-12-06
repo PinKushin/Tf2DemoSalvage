@@ -1028,18 +1028,26 @@ public sealed class ClientSideCycleConformanceTests
     /// reached the grandchild (`UnlinkFromHierarchy` walks linked children only, `:2474-2486`), and the child's own
     /// leave was relinked at 31, so the root's latch walks a linked, visible grandchild: listed. Control, the child in
     /// the PVS throughout: the root's leave unlinked the grandchild, whose `PostDataUpdate` comes after the root's:
-    /// not listed.
+    /// not listed. **The child at 4, above the root** (round 15, Sonnet): its `PostDataUpdate` has not run at the
+    /// root's latch, so it is still out and unlinked, and the grandchild is not reached: not listed. Two rules give
+    /// that answer, the arrival's unlinked-until-its-own-update check and the latch's index order; it reddens only
+    /// with both broken.
     /// </summary>
     /// <param name="childOut">Whether the child left the PVS at 30, coming back at 44.</param>
     /// <param name="expected">Whether the root's latch at 44 lists it.</param>
+    /// <param name="childIndex">The child's entity index.</param>
     [TestCase(true, true)]
     [TestCase(false, false)]
+    [TestCase(true, false, 4)]
     public void ShouldInterpolateAt_AnArrivalOverAChildOutOfThePvsAtTheRootsLeave_WalksTheGrandchild(
-        bool childOut, bool expected)
+        bool childOut, bool expected, int childIndex = 2)
     {
         ScenePropTrack root = new(entityIndex: 3, "models/props_gameplay/door.mdl");
-        ScenePropTrack child = new(entityIndex: 2, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
-        ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 2 };
+        ScenePropTrack child = new(childIndex, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl")
+        {
+            AttachedTo = childIndex,
+        };
 
         Stated(root, 0, false, 0f, 0, RenderModes.None);
         Stated(child, 0, false, 0f, 0, RenderModes.None);
@@ -1063,6 +1071,75 @@ public sealed class ClientSideCycleConformanceTests
         Packet(root.Grid!, 44);
 
         root.ShouldInterpolateAt!(44, null).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A re-entry in a later packet of the leave's tick is still out at the leave** (round 15, Fable). Entity 1
+    /// leaves in packet A of 40; the root at 3 hangs from 2, which hangs from 1 and left at 30; a grandchild-level
+    /// child at 4, visible from 30, hangs from the root. Packet B of 40 brings 2 back (index 2, below the root, so its
+    /// `PostDataUpdate` runs first), the root's update and the child's. At A's `SHOULDTRANSMIT_END` 2 was still out,
+    /// so 1's leave never reached the child, relinked since 31: the root's latch in B lists it. Back in A instead, 2
+    /// was linked at the leave (`CL_ProcessPacketEntities`, engine.dll x64 <c>0x180089550</c>: every `PostDataUpdate`
+    /// before any leave), which unlinked the child; B relinks it only in its own `PostDataUpdate`, after the root's
+    /// (`c_baseentity.cpp:2604`): not listed.
+    /// </summary>
+    /// <param name="backInB">Whether 2 comes back in packet B rather than A.</param>
+    /// <param name="expected">Whether the root's latch in B lists it.</param>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void ShouldInterpolateAt_AnArrivalAfterAReEntryInALaterPacketOfTheLeavesTick_SeesTheChildLinked(
+        bool backInB, bool expected)
+    {
+        ScenePropTrack grandparent = new(entityIndex: 1, "models/props_gameplay/door.mdl");
+        ScenePropTrack middle = new(entityIndex: 2, "models/props_gameplay/door.mdl") { AttachedTo = 1 };
+        ScenePropTrack root = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        LocalVisionHistory grid = new();
+
+        foreach (ScenePropTrack track in new[] { grandparent, middle, root, child })
+        {
+            track.Grid = grid;
+        }
+
+        for (int tick = 0; tick <= 30; tick++)
+        {
+            Packet(grid, tick);
+        }
+
+        Stated(grandparent, 0, false, 0f, 0, RenderModes.None);
+        Stated(middle, 0, false, 0f, 0, RenderModes.None);
+        Stated(root, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+        middle.Add(30, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+        middle.Stamp(30);
+
+        for (int tick = 31; tick <= 39; tick++)
+        {
+            Packet(grid, tick);
+        }
+
+        Packet(grid, 40);
+        grandparent.Add(40, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+        grandparent.Stamp(40);
+
+        if (!backInB)
+        {
+            Stated(middle, 40, false, 0f, 0, RenderModes.None);
+        }
+
+        Packet(grid, 40);
+
+        if (backInB)
+        {
+            Stated(middle, 40, false, 0f, 0, RenderModes.None);
+        }
+
+        Stated(root, 40, false, 0f, 0, RenderModes.None, x: 1f);
+        Stated(child, 40, false, 0f, 0, RenderModes.Normal, y: 2f);
+        DemoTimeline.ForTracks([grandparent, middle, root, child]);
+
+        root.ShouldInterpolateAt!(40, null).ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>
