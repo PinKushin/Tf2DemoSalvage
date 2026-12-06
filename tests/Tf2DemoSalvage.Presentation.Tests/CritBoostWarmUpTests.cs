@@ -34,8 +34,9 @@ public sealed class CritBoostWarmUpTests
     /// One glow offered, drawn, so the scratch scene builds its effect once — an undrawn offer is never built, which is how
     /// the first version warmed none of the drawn glow's particle path (B909 review 2). A dealt sound means the loop's
     /// `EntitySounds.Emit` returned it. The control: with no scripts, the glow is still built and nothing is dealt.
-    /// The glow takes <see cref="ParticleEffects.WarmUpTicks"/> played steps after its creation frame, as the particle
-    /// warm-up's systems do (B909 retro review 2: the loop's bound was otherwise unpinned).
+    /// The glow takes <see cref="ParticleEffects.WarmUpTicks"/> steps across its offers: a replay step on the
+    /// first, since the scratch scene has shown no earlier tick, then played ones; no creation frame, unlike the
+    /// particle warm-up's systems. The count pins the loop's bound (B909 retro review 2), not which kind of step ran.
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]

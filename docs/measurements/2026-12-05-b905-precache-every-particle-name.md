@@ -16,7 +16,9 @@ in the first block, including `healthgained_*` (636, 637, 832, 833, 856, 857) an
 **The 6,054 is reached by two routes, and they agree by measurement.** The probe above reads the table's first
 `dem_stringtables` block; the viewer's `warmed 6054 of 6054` counts the names `LoadedMap.ParticleSystemsUsed` handed the
 warm-up, which come through the timeline's routing of that block (`DemoTimeline`, `DemoStringTables.MessagesOf`).
-Neither is computed from the other; the two numbers are equal on this demo, which is all that is claimed.
+Neither is computed from the other; the two numbers are equal on this demo, which is all that is claimed. Every run
+here printed the old line, `warmed N of M precached particle systems`; this branch's head prints `warmed X of Y loaded
+particle systems among N precached names` instead, and that line has not been run in the viewer.
 
 **Table, as re-measured 2026-12-05 in B909's retro review** (the first runs had no raw memory lines). Before:
 `8129505f9`, detached, one run. After: main `9d0547170` (B905 merged, and B909 as merged), two runs. Same command with
@@ -27,7 +29,7 @@ figure is kept in brackets.
 
 | | before | after |
 |---|---|---|
-| systems precached (`warmed N of M`) | 12 | 6,054, 6,054 |
+| systems precached (`warmed N of M`, the old line) | 12 | 6,054, 6,054 |
 | `reading textures` | 3.71 s (first run 6.29 s) | 4.96 s, 6.34 s (first run 9.77 s) |
 | `warming the particle systems` | 0.07 s (0.06 s) | 0.94 s, 0.77 s (0.45 s) |
 | `Main entered` to `first frame after the opening state` (log stamps) | 24.4 s (first run 20.1 s) | 22.8 s, 22.1 s (first run 20.8 s) |
@@ -79,7 +81,8 @@ After, run 2, `viewer-20261205-174704-34180.log` and its stdout:
 
 The first runs' log lines, before (`viewer-20261205-154910-26876.log`; its memory line was not kept; the two `[viewer]`
 stamps were read from the log in the retro review, and the first table's "20.6 s, process start to first frame" is
-replaced by this pair's 20.1 s, `Main entered` to first frame):
+replaced by this pair's 20.1 s, `Main entered` to first frame; the 20.6 s cannot be reproduced from these stamps, which
+give 20.116 + 0.161 = 20.28 s from process start):
 
 ```
 15:49:10.118      [viewer] startup: Main entered 161 ms after the process started
@@ -102,10 +105,12 @@ After (`viewer-20261205-154938-34224.log`; its memory line was not kept; the fir
 ```
 
 **Verdict:** the load holds about 680 MB more managed heap, almost all of it on the large object heap (1,420 to
-2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH), the same in all five runs that print it or were tabled. Texture reading
-grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same build's times moved by 2.6 to 4.8 s
-between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so the size of that cost is not settled by
-these runs. Time to the first frame rose 0.7 s in the first pair (20.1 to 20.8 s) and fell 1.6 to 2.3 s in the re-runs,
-whose before run had the slower device waits, so neither pair supports a claim about load time either way. That the
+2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH), the same in the four runs with a GC heap figure. Texture reading grew
+by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same build's times moved by 2.6 to 4.8 s between
+pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so the size of that cost is not settled by these
+runs. Time from `Main entered` to the first frame rose 0.7 s in the first pair (20.1 to 20.8 s), a basis that leaves
+out the startup before `Main` (161 against 1,022 ms; from process start it is 20.28 to 21.84 s, 1.6 s), and fell 1.6
+to 2.4 s in the re-runs, whose before run had the slower device waits, so neither pair supports a claim about load time
+either way. That the
 engine precaches the same materials is *read* from `particles.h:405-406`, not measured. The heap growth's cause is not
 investigated here; decoded texture bytes kept on the CPU after upload is a guess.

@@ -183,8 +183,8 @@ comparable with the second step's 314 methods: 6,054 systems are warmed here, an
 150 --measure 5` here, `--tick 120 --measure 4` there).
 
 **A third run of the merged B909 code** — `8129505f9`, main just before B905, so the same crit warm-up with 12
-particle systems warmed rather than 6,054 — run for B905's before row, **drew the glow from tick 177, stamped the sound
-181 and started it at 182** (`viewer-20261205-175230-25980.log`; raw lines in
+particle systems warmed rather than 6,054 — run for B905's before row, **drew the glow from tick 177, stamped the
+sound 181 and started it at 182** (`viewer-20261205-175230-25980.log`; raw lines in
 `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`):
 
 ```
@@ -205,8 +205,10 @@ cold, or something else moved the stamp is not separated by one run; not investi
 
 **Every run here is of a 3-tick crit loop.** The retro review's first round changed it to 4 ticks (`<=` for `<`); that
 version was never run in the viewer. Its second round put it back to 3, now bounded by `ParticleEffects.WarmUpTicks`:
-the glow is stepped on every tick it is offered, its first included, so 3 ticks give the warm-up's 3 played steps, which
-`CritBoostWarmUpTests` now pins. The code at this branch's head therefore runs the loop the measured runs ran.
+3 steps, which `CritBoostWarmUpTests` now pins, *read* from the code rather than run: a replay step on the first
+tick, since the scratch scene has shown no earlier tick, then 2 played steps. That matches the particle warm-up's
+count, not its mechanism, which is a creation frame and then 3 played steps; both go through the same `Step`. The
+code at this branch's head therefore runs the loop the measured runs ran.
 
 **Verdict.** The merged code put the first `crit_power` start on its own tick, 177, in 2 of 3 runs that reached it; the
 third, with the slower device waits and with B905 not yet merged, drew the glow from tick 177, stamped the sound 181 and

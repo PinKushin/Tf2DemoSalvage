@@ -1546,8 +1546,9 @@ public sealed class BurstEffects
     /// <param name="scripts">The level's sound scripts, or null without an install, which deals nothing.</param>
     /// <param name="log">Where a throw is named.</param>
     /// <returns>
-    /// How many glows were offered, how many effects the scratch scene built for them, the played steps the last glow
-    /// took and the particles it holds, and how many sounds the scratch deck dealt; null when it threw.
+    /// How many glows were offered, how many effects the scratch scene built for them, the steps the last glow took
+    /// (a replay step, then played ones) and the particles it holds, and how many sounds the scratch deck dealt; null
+    /// when it threw.
     /// </returns>
     /// <remarks>
     /// **Parity of readiness, as <see cref="ParticleEffects.WarmUp"/>.** After that warm-up the glow's first frame on
@@ -1597,8 +1598,10 @@ public sealed class BurstEffects
             int glows = 0;
             int sounds = 0;
 
-            // The glow is stepped on every tick it is offered, its first included, so this many ticks take the particle
-            // warm-up's played steps.
+            // Three steps, not the particle warm-up's creation frame plus three played steps: the scratch
+            // scene has shown no earlier tick (`_burstShown` is NaN), so the first offer replays the run
+            // for one step rather than taking a creation frame, then two played steps follow. The count is
+            // what the measured runs ran.
             for (int tick = From; tick < From + ParticleEffects.WarmUpTicks; tick++)
             {
                 // Each tick's offer alone, as `StepOver` clears it.
@@ -1620,7 +1623,7 @@ public sealed class BurstEffects
             _ = models.PosedHitboxes(Weapon);
             _ = models.AbsOrigin(Weapon);
 
-            // The last offer's glow: how many played steps it took and how many particles it holds, for a test to pin.
+            // The last offer's glow: how many steps it took (replay and played alike) and how many particles it holds.
             long glowKey = bursts.Bursts.Count > 0 ? bursts.Bursts[0].Key : -1L;
 
             int born = particles.BurstParticles(glowKey)?.Count ?? 0;
