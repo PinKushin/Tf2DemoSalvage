@@ -85,12 +85,13 @@ public sealed class ClientSideCycleConformanceTests
     /// <summary>
     /// **A flip back whose latch does not list holds the networked cycle** (Fable, review 14): the entity off the list since
     /// frame 28 (every variable settled); client-side at 31, server-side again at 33 with the animation time unchanged.
-    /// The update at 33 latches all the same under B876's `LatchedEachFrameBefore`: with a model, the client-side frames
-    /// 31-32 ran `FrameAdvance`, which restamps `m_flAnimTime = curtime` (`c_baseanimating.cpp:5525`), so the networked 20
-    /// differs. (This track holds no model, where `FrameAdvance` returns before the restamp, `:5466-5468`; the rule asks no
-    /// model, recorded under B876.) Here `ShouldInterpolate()` refuses that latch, so `OnLatchInterpolatedVariables` adds
-    /// nothing to the list (`c_baseentity.cpp:2832-2836`). (Corrected at the B891 merge forward: the first fixture had no
-    /// latch at 33, which the rule rules out.) The flip arms the cycle; the armed cycle waits for a listing (`ProcessInterpolatedList`
+    /// The update at 33 latches all the same under B876's `LatchedEachFrameBefore`: with a model, the client-side
+    /// frames 31-32 ran `FrameAdvance`, which restamps `m_flAnimTime = curtime` (`c_baseanimating.cpp:5525`), so the
+    /// networked 20 differs. (This track holds no model, where `FrameAdvance` returns before the restamp,
+    /// `:5466-5468`; the rule asks no model, recorded under B876.) Here `ShouldInterpolate()` refuses that latch, so
+    /// `OnLatchInterpolatedVariables` adds nothing to the list (`c_baseentity.cpp:2832-2836`). (Corrected at the B891
+    /// merge forward: the first fixture had no latch at 33, which the rule rules out.) The flip arms the cycle; the
+    /// armed cycle waits for a listing (`ProcessInterpolatedList`
     /// interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so at 33 it shows the networked 0.50 and the
     /// entity stays off the list; a latch at 34 that lists (animation time 21, the cycle unchanged) puts it back, and frame
     /// 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
@@ -126,15 +127,15 @@ public sealed class ClientSideCycleConformanceTests
     /// lists the armed cycle (review 14). Frame 29 pruned at 29 − 8 − 3.33 = 17.67, keeping 17, 16, 15 and newer; the
     /// latch at 30 at 18.67, keeping 18, 17, 16 and newer; frames 30-50 never interpolate it, so nothing else prunes.
     /// Frame 51 aims at 51 − 34 = 17, inside the list (16 … 31): 0.17, listed. Counting the client-side frames as listed
-    /// made frame 38 (target 30) the furthest pruning frame, cut 26.67, keeping 26, 25, 24: 0.24. The control, the same
-    /// updates server-side throughout, interpolates frames 31-38, settles at 38 on the head at 30, and holds 0.30 — the
-    /// latch at 51 changed nothing.
-    /// **A track whose update at 51 restates animation time 30 latches all the same** (corrected at the B891 merge forward;
-    /// the first version held it off the list at the networked 0.30) under B876's `LatchedEachFrameBefore`: with a model,
-    /// every client-side frame 31-50 ran `FrameAdvance`, which sets `m_flAnimTime = curtime` (`c_baseanimating.cpp:5525`),
-    /// so the networked 30 differs from the client's. (No model here, where `FrameAdvance` returns before the restamp,
-    /// `:5466-5468`; the rule asks no model, recorded under B876.) The same 0.17, listed. Both client-side tracks read
-    /// 0.24 if a client-side frame counts as listed.
+    /// made frame 38 (target 30) the furthest pruning frame, cut 26.67, keeping 26, 25, 24: 0.24. The control, the
+    /// same updates server-side throughout, interpolates frames 31-38, settles at 38 on the head at 30, and holds
+    /// 0.30: the latch at 51 changed nothing.
+    /// **A track whose update at 51 restates animation time 30 latches all the same** (corrected at the B891 merge
+    /// forward; the first version held it off the list at the networked 0.30) under B876's `LatchedEachFrameBefore`:
+    /// with a model, every client-side frame 31-50 ran `FrameAdvance`, which sets `m_flAnimTime = curtime`
+    /// (`c_baseanimating.cpp:5525`), so the networked 30 differs from the client's. (No model here, where
+    /// `FrameAdvance` returns before the restamp, `:5466-5468`; the rule asks no model, recorded under B876.) The
+    /// same 0.17, listed. Both client-side tracks read 0.24 if a client-side frame counts as listed.
     /// </summary>
     [Test]
     public void At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly()
@@ -173,13 +174,48 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **A flip's arm is resolved once, carried across a trim** (the B891 merge forward's review, item 3): the cycle last
-    /// changed at 500; updates 580-584 client-side, then 585 server-side, each restating 0.60 at its own time. The flip
-    /// back at 585 lists the entity and arms the cycle, interpolated until frame 593's target reaches the head at 585; the
-    /// update at 600 restates it and lists the entity again. Trimmed at 600, the listing at 585 is gone and the arm's
-    /// answer is carried (`TrimBefore`, `EffectiveArm`'s carry); resolving that answer a second time without the carry
-    /// found no listing at 585 and took the next kept one, 600 — a frame 600 that "starts" there, listed. The untrimmed
-    /// track is the control: listed at 592, settled at 593, not listed at 600.
+    /// **A client-side frame keeps nothing on the list through the cycle** (the merge forward's review round 2,
+    /// item 1): `Interp_Interpolate` loops to `m_nInterpolatedEntries` and ANDs `bNoMoreChanges` over those entries
+    /// only (`c_baseentity.cpp:861-893`); an `EXCLUDE_AUTO_INTERPOLATE` cycle sits past that bound (`:6405-6413`), so
+    /// it is never interpolated and never holds the entity listed. Every walk that asks whether the cycle settled on a
+    /// frame (`LastEntityListedFrameBefore`, a trim's carry, `SettlesFrom`) asks that. The stretch fixture with no
+    /// update at 51: frame 52 aims at 18, inside the cycle's entries (16 to 30), in the rise's reach. Client-side, it
+    /// settles; the control, the same updates server-side throughout, brackets 18-19 with later entries and does not.
+    /// </summary>
+    [Test]
+    public void Settles_AClientSideFrameInARisesReach_IsTrue()
+    {
+        ScenePropTrack advanced = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+        ScenePropTrack control = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        foreach (ScenePropTrack track in (ScenePropTrack[])[advanced, control])
+        {
+            for (int tick = 0; tick <= 30; tick++)
+            {
+                Update(track, tick, tick / 100f, tick, clientSide: tick >= 30 && track != control);
+            }
+        }
+
+        InterpolationSchedule schedule = ScheduleAt(advanced, 52);
+
+        advanced.Settles(advanced.Animation, 52, schedule, ScenePropTrack.CycleVariable).ShouldBeTrue();
+        control.Settles(control.Animation, 52, schedule, ScenePropTrack.CycleVariable).ShouldBeFalse("control");
+    }
+
+    /// <summary>
+    /// **A flip's arm is resolved once, carried across a trim** (the B891 merge forward's review, item 3): the cycle
+    /// last changed at 500; updates 580-584 client-side, then 585 server-side, each restating 0.60 at its own time.
+    /// The flip back at 585 lists the entity and arms the cycle, interpolated until frame 593's target reaches the head
+    /// at 585; the update at 600 restates it and lists the entity again. Trimmed at 600, the listing at 585 is gone and
+    /// the arm's answer is carried (`TrimBefore`, `EffectiveArm`'s carry); resolving that answer a second time without
+    /// the carry found no listing at 585 and took the next kept one, 600: a frame 600 that "starts" there, listed. The
+    /// untrimmed track is the control: listed at 592, settled at 593, not listed at 600.
     /// </summary>
     [Test]
     public void Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed()
@@ -219,12 +255,12 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **An excluded cycle's target is the plain one** (the B891 merge forward's review, item 2): `Interp_Interpolate` never
-    /// reaches an `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`), so a frame that animates it
-    /// client-side neither holds it nor clamps it onto a pruned floor — no walk of earlier frames has anything to answer.
-    /// The stretch above with no update at 51: frame 51 aims at 17. Walked, the cycle's floor is 16, what the latch at 30
-    /// kept; excluded, it has none. The control is the origin, never excluded, whose value never changed after its first
-    /// entry at 0 and which is held there: the rise is in reach, where a target walks.
+    /// **An excluded cycle's target is the plain one** (the B891 merge forward's review, item 2): `Interp_Interpolate`
+    /// never reaches an `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`), so a frame that
+    /// animates it client-side neither holds it nor clamps it onto a pruned floor: no walk of earlier frames has
+    /// anything to answer. The stretch above with no update at 51: frame 51 aims at 17. Walked, the cycle's floor is
+    /// 16, what the latch at 30 kept; excluded, it has none. The control is the origin, never excluded, whose value
+    /// never changed after its first entry at 0 and which is held there: the rise is in reach, where a target walks.
     /// </summary>
     [Test]
     public void TargetsAt_AClientSideFrameAfterARise_IsThePlainTargetForTheCycle()

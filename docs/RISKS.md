@@ -48014,11 +48014,12 @@ checked out in another worktree). Each *read* from the cited lines unless marked
   `TargetFor`'s hold and its prunes. `ClientSideCycleConformanceTests`: a flip back after a rise draws 0.29 and is listed
   (the control, no flip, holds 0.50); a client-side stretch before a rise prunes at its latches only, 0.17 at 51 (0.24
   when the stretch counted as listed); and `Motion` wakes where `At`'s drawn entry moves (37, not 39). *Superseded: the
-  flip-back and wake tests were rewritten or deleted at the merge forward — see "Merged forward onto main" below.* **That test's
-  timeline loop cannot redden today**: the pose parameters' unchanged latches keep `Motion` changing (B864), so only its
-  wake assertion does. `UseClientSideAnimation()` in constructors (`c_tf_player.cpp:581`, `C_NextBot.cpp:35`,
-  `c_tf_passtime_ball.cpp:38`; found by PowerShell `Select-String` over `src/game`, clangd's index being incomplete) sets
-  the member and re-adds nothing; the first update's latch arms an empty history anyway, so no arm tick moves.
+  flip-back and wake tests were rewritten or deleted at the merge forward — see "Merged forward onto main" below.*
+  **That test's timeline loop cannot redden today**: the pose parameters' unchanged latches keep `Motion` changing
+  (B864), so only its wake assertion does. `UseClientSideAnimation()` in constructors (`c_tf_player.cpp:581`,
+  `C_NextBot.cpp:35`, `c_tf_passtime_ball.cpp:38`; found by PowerShell `Select-String` over `src/game`, clangd's
+  index being incomplete) sets the member and re-adds nothing; the first update's latch arms an empty history anyway,
+  so no arm tick moves.
 - **A follower is off the list in `Motion`** (Haiku; `BaseInterpolatePart1`, `c_baseentity.cpp:2838-2850`;
   `IsFollowingEntity`, `:3176-3179`). `FollowingAt` and the wire's `MoveType` ported verbatim from B876's `be2ec3d80`
   (overlap recorded in B876). `IsInterpolationEnabled` is the static `s_bInterpolate` (`c_baseentity.h:2156-2158`, set at
@@ -48085,9 +48086,12 @@ sabotage, listed in its commit:
   (0.29 and 0.17 with no latch: the engine draws 0.50 and 0.30, off the list); each now has a latching twin at the old
   value and a no-latch case at the networked one.
 - **A client-side cycle is never held** (Gemini): `TargetFor`'s hold now skips an excluded frame (Gemini's fixture, 0.05
-  where the hold drew 0.10). *Superseded: the client's own cycle is drawn and this test was deleted at the merge forward,
-  and the excluded cycle's target is now the plain one — see "Merged forward onto main" below.* `Settles` needs no gate: every frame `SettleFrame` scans lies at or after the latest flip at
-  or before a server-side frame (a gate was written and was dead).
+  where the hold drew 0.10). *Superseded: the client's own cycle is drawn and this test was deleted at the merge
+  forward, and the excluded cycle's target is now the plain one — see "Merged forward onto main" below.* `Settles`
+  needs no gate: every frame `SettleFrame` scans lies at or after the latest flip at or before a server-side frame (a
+  gate was written and was dead). *Wrong, corrected at the merge forward's review round 2:
+  `LastEntityListedFrameBefore`, a trim's carry and `SettlesFrom` walk from a latch inside a client-side stretch;
+  `Settles` now has the gate.*
 - **The flip is recorded at the tick `_facts.Set` clamps to** (B548; Gemini, Sonnet, the cavecrew reviewer).
 - **Each anchor owns its seed** (Fable, Sonnet, the cavecrew reviewer, Beam): `CycleAnchor` allocates per lookup that
   finds an unseen reset; `TargetsAt`'s copy is gone.
@@ -48167,14 +48171,14 @@ deletes its copies and uses these. Done as follows:
   with an unchanged networked animation time does not latch. *B876's, which stands* (the lead's decision, read from the
   engine): `C_BaseAnimating::PostDataUpdate` restores the client's own cycle for `m_bClientSideAnimation`
   (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`) and `FrameAdvance` advances it (`:5476-5546`), so the
-  networked cycle is never drawn; and `FrameAdvance` sets `m_flAnimTime = curtime` (`:5525`) on a client-side frame that
-  advances — one with a sequence, a studio header and curtime past the last stamp — while `UpdateClientSideAnimation`
-  latches `LATCH_ANIMATION_VAR` (`:5143`), so a flip back whose networked animation time is "unchanged" differs from the
-  client's restamped one and latches (`LatchedEachFrameBefore`, which asks none of those conditions: recorded under B876,
-  not fixed). Five
-  B891 tests followed: `Motion_AClientSideCycleBelowEveryEntry_IsSettled` now predicts the client's cycle, 0 (no model
-  to advance it); `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` predicts the restated update latching too,
-  0.17 and listed; the flip-back hold is reached through a latch `ShouldInterpolate()` refuses
+  networked cycle is never drawn; and `FrameAdvance` sets `m_flAnimTime = curtime` (`:5525`) on a client-side frame
+  that advances — one with a studio header and curtime past the last stamp — while `UpdateClientSideAnimation`
+  latches `LATCH_ANIMATION_VAR` only while `GetSequence() != -1` (`:5140-5143`), so a flip back whose networked
+  animation time is "unchanged" differs from the client's restamped one and latches (`LatchedEachFrameBefore`, which
+  asks none of those conditions: recorded under B876, not fixed). Five B891 tests followed:
+  `Motion_AClientSideCycleBelowEveryEntry_IsSettled` now predicts the client's cycle, 0 (no model to advance it);
+  `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` predicts the restated update latching too, 0.17 and listed;
+  the flip-back hold is reached through a latch `ShouldInterpolate()` refuses
   (`At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle`). Deleted, as they tested only B276's
   drawing: `At_AClientSideCycleAfterARise_IsNotHeld` (the hold it guarded reaches no drawn value once the client's cycle
   is drawn) and `Motion_AClientSideCycleWithLateEntries_WakesWhereAtsDrawnEntryMoves`, with the `Motion` wake it
@@ -48192,14 +48196,20 @@ deletes its copies and uses these. Done as follows:
   - An excluded cycle's target is the plain one, with no floor and no hold, and `At` finds no neighbours for it: the
     engine never interpolates it (`c_baseentity.cpp:875-890`, `:6405-6413`), and only `FirstPoseAnswers` read the
     walked answer (`TargetsAt_AClientSideFrameAfterARise_IsThePlainTargetForTheCycle`, red first: floor 16).
-    `TargetFor`'s `excluded` went with it: no excluded frame reaches it now (`CycleTargetFor` returns first, and `Settles`
-    asks only frames after the latest flip at or before a server-side frame). *Measured*: a throw on an excluded frame
-    there fired in none of Core, Scene, Presentation and Animation, and three times with `CycleTargetFor`'s return
-    removed, its control.
+    `TargetFor`'s `excluded` went with it. *Measured*: a throw on an excluded frame there fired in none of Core,
+    Scene, Presentation and Animation, and three times with `CycleTargetFor`'s return removed, its control. **That
+    proved nothing about the routes no suite took** (round 2, item 1, all four review seats): `Settles` still reached
+    it on an excluded frame from `LastEntityListedFrameBefore`, a trim's carry (`CarriesAt`), a predicted entity's
+    unrecorded flip and `SettlesFrom`, each walking from a latch inside a client-side stretch. Fixed in `Settles`: an
+    excluded cycle frame settles, since `Interp_Interpolate` ANDs `bNoMoreChanges` only over the entries below
+    `m_nInterpolatedEntries` (`c_baseentity.cpp:861-893`, `:6405-6413`) and the cycle never holds the entity listed
+    (`Settles_AClientSideFrameInARisesReach_IsTrue`, red first; its server-side control does not settle).
   - `Listed` resolves an arm once: `ArmedAt(listing: true)` gives a latch its `EffectiveArm` and a flip its own, carried
     across a trim. Resolving the flip's carried answer a second time without the carry found its listing trimmed away
     and started at the next kept one (`Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed`, red first: listed at
-    610).
+    600, the trim's cut). The latch's path is held by
+    `At_ARiseAfterARefusedLatchMovedASettledCrate_PrunesOnlyAtTheLatch` (red with the raw latch returned under
+    `listing`).
   - The controllers' target, floor and hold are in `FrameTargets` with the other four, computed once a frame for
     `Motion` and `ControllersAt`; `BelowEveryEntryListing` names them too.
   - Test comments that said a model-less fixture's frames ran `FrameAdvance`'s restamp now say the latch is the rule's

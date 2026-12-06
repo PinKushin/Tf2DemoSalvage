@@ -294,14 +294,16 @@ public sealed class PrunedFloorConformanceTests
     /// **The controllers' floor decides as the cycle's does** (the B891 merge forward): the clamped fixture with the value on
     /// the bone controller (`m_iv_flEncodedController`, one engine variable, <c>c_baseanimating.cpp:887-897</c>) and the
     /// entity client-side-animated, so the cycle is never asked. By frame 75 the controller's list holds 35 and newer; the
-    /// latch at 77 stamped 36 with 0.55 differs from the head and flushes 36 and newer: the list is 36, 35. **The per-frame
-    /// client-side latch adds nothing here**: `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame
-    /// (`c_baseanimating.cpp:5143`, the controller included, `:889`) at `m_flAnimTime` (`c_baseentity.cpp:2808`), but with no
-    /// model `FrameAdvance` returns before restamping it (`c_baseanimating.cpp:5466-5468`, before `:5525`), so each frame's
-    /// latch re-adds the update's own changetime with the same value, flushing the entry it replaces
-    /// (`interpolatedvar.h:707-718`). The per-frame latch of an entity with a model is not modelled (B876's record). The target 16
-    /// lies below both, so `GetInterpolationInfo` answers the oldest with no `pNoMoreChanges`
-    /// (<c>interpolatedvar.h:877-882</c>): listed, changing — where the clamped pair alone (35 and 36, both 0.55) reads settled.
+    /// latch at 77 stamped 36 with 0.55 differs from the head and flushes 36 and newer: the list is 36, 35. **The
+    /// per-frame client-side latch adds nothing here**: `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` only
+    /// while `GetSequence() != -1` (`c_baseanimating.cpp:5140-5143`, the controller included, `:889`), which this
+    /// fixture's sequence 0 passes, at `m_flAnimTime` (`c_baseentity.cpp:2808`). With no model `FrameAdvance` returns
+    /// before restamping it (`c_baseanimating.cpp:5466-5468`, before `:5525`), so each frame's latch re-adds the
+    /// update's own changetime with the same value, flushing the entry it replaces (`interpolatedvar.h:707-718`). With
+    /// sequence -1 nothing latches at all; the per-frame latch of an entity with a model is not modelled (B876's
+    /// record). The target 16 lies below both, so `GetInterpolationInfo` answers the oldest with no `pNoMoreChanges`
+    /// (<c>interpolatedvar.h:877-882</c>): listed, changing, where the clamped pair alone (35 and 36, both 0.55)
+    /// reads settled.
     /// </summary>
     [Test]
     public void Motion_AControllerBelowEveryEntryClampedOntoAnEqualHead_IsChanging()
@@ -309,8 +311,9 @@ public sealed class PrunedFloorConformanceTests
         ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true, controller: true);
 
         track.Motion(77, blend: true, ScheduleAt(track, 77), null).Changing.ShouldBeTrue();
-        // The instrument for `BelowEveryEntry`'s argument names the controllers too (the merge forward's review, item 5).
-        track.BelowEveryEntryListing(77, ScheduleAt(track, 77), null).ShouldHaveSingleItem().Name.ShouldBe("controllers");
+        // The instrument for `BelowEveryEntry`'s argument names the controllers, listed (the review, item 5).
+        track.BelowEveryEntryListing(77, ScheduleAt(track, 77), null)
+            .ShouldHaveSingleItem().ShouldBe(("controllers", true));
     }
 
     /// <summary>
@@ -340,8 +343,8 @@ public sealed class PrunedFloorConformanceTests
     /// version read the wire's 0.55, B276): `PostDataUpdate` puts the client's cycle back over the networked one
     /// (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`), from 0 at construction (`:746-747`). The track
     /// holds no model, and `FrameAdvance` returns before advancing anything without a studio header (`:5466-5468`), so
-    /// the cycle stays at that 0 — which is also the default, so the clock's start is asserted beside it (set only by the
-    /// client clock) with no time played: drawn, not the wire's and not never set.
+    /// the cycle stays at that 0, which is also the default, so the clock's start is asserted beside it (set only by
+    /// the client clock) with no time played: drawn, not the wire's and not never set.
     /// </summary>
     [Test]
     public void Motion_AClientSideCycleBelowEveryEntry_IsSettled()

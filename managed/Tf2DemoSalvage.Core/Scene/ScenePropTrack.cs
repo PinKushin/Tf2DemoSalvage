@@ -3091,7 +3091,7 @@ public sealed class ScenePropTrack
         // A changetime is on the stamp axis and the schedule's target on the demo's: the clock's lag carries one to the other,
         // and holds until the next packet, which is a wake of its own (B880 review 10).
         int lag = Clock.LagAt(tick);
-        double delayed = tick - schedule.TicksAt(tick) - lag;
+        double delayed = DelayedTarget(tick, schedule);
         bool clientSideCycle = CycleExcludedAt(tick);
 
         // The controllers are an engine variable like the pose parameters (`m_iv_flEncodedController`), so a held one is
@@ -3341,9 +3341,8 @@ public sealed class ScenePropTrack
         // Birth on the stamp axis — the creation `Reset()`'s `curtime` — and the delayed moment on the engine's clock
         // (B880 review 10).
         int born = Born;
-        int lag = Clock.LagAt(tick);
 
-        return tick - schedule.TicksAt(tick) - lag <= born
+        return DelayedTarget(tick, schedule) <= born
             && Math.Max(Math.Max(target, anglesTarget), Math.Max(animationTarget, poseTarget)) <= born
             && MaxFrameTargetBefore(tick, schedule) <= born;
     }
@@ -4259,7 +4258,7 @@ public sealed class ScenePropTrack
     /// </remarks>
     public int EndTick => _endTick;
 
-    /// <summary>The five variables' targets, floors and holds for one frame, and the view's reset as far as they looked it up.</summary>
+    /// <summary>The five variables' targets, floors and holds for one frame, and the view's reset.</summary>
     internal readonly record struct FrameTargets(
         double Tick,
         InterpolationSchedule Schedule,
@@ -4420,12 +4419,10 @@ public sealed class ScenePropTrack
             return target;
         }
 
-        // **A client-side cycle never reaches here** (B891 review 14, Gemini; the merge forward's review, item 2):
-        // `Interp_Interpolate` never reaches an `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`;
-        // `c_baseanimating.cpp:892-896`), so it neither settles nor holds. `CycleTargetFor` returns the plain target for an
-        // excluded frame before calling this, and every frame `Settles` asks lies after the latest flip at or before a
-        // server-side frame. *Measured*: a throw here on an excluded frame fired in none of Core, Scene, Presentation and
-        // Animation, and fired three times with `CycleTargetFor`'s return removed (its control).
+        // **A client-side cycle never reaches here** (B891 review 14, Gemini; the merge forward's review, item 2, and
+        // round 2, item 1): `Interp_Interpolate` never reaches an `EXCLUDE_AUTO_INTERPOLATE` variable
+        // (`c_baseentity.cpp:875-890`, `:6405-6413`; `c_baseanimating.cpp:892-896`), so it neither settles nor holds.
+        // `CycleTargetFor` returns the plain target on an excluded frame; `Settles` answers one before calling this.
 
         // **A cycle a flip armed off the list holds its networked value** (B891 review 14, Fable): nothing interpolated it
         // since the flip (<see cref="EffectiveArm"/>), so it shows what the last update wrote — the latest change's value.
@@ -4517,9 +4514,10 @@ public sealed class ScenePropTrack
         double tick, InterpolationSchedule schedule, BoneSetup? setup, ref HistoryAnchor? anchor, ref bool looked,
         out int? floor, out bool held)
     {
-        // **An excluded cycle walks nothing** (the merge forward's review, item 2): `Interp_Interpolate` never reaches an
-        // `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`), so it is neither held nor clamped.
-        if (CycleExcludedAt(Math.Floor(tick)))
+        // **An excluded cycle walks nothing** (the merge forward's review, item 2): `Interp_Interpolate` never reaches
+        // an `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`), so it is neither held nor
+        // clamped.
+        if (CycleExcludedAt(tick))
         {
             floor = null;
             held = false;
@@ -4745,8 +4743,9 @@ public sealed class ScenePropTrack
     /// <param name="variable">Which variable of the history.</param>
     /// <param name="schedule">The delay schedule.</param>
     /// <param name="listing">
-    /// True for the frame the arm is first interpolated from: a latch's own `EffectiveArm` too, so the flip's, already
-    /// resolved with its carry across a trim, is never resolved a second time without it (the merge forward's review, item 3).
+    /// True for the frame the arm is first interpolated from: a latch's own `EffectiveArm` too, so the flip's,
+    /// already resolved with its carry across a trim, is never resolved a second time without it (the merge
+    /// forward's review, item 3).
     /// </param>
     private int? ArmedAt(
         InterpolatedHistory history, int frame, HistoryVariable variable, InterpolationSchedule schedule, bool listing = false)
@@ -4801,8 +4800,17 @@ public sealed class ScenePropTrack
     /// asks it of the frame drawn: <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?, out bool, bool)"/>
     /// at the frame, whose prunes are all of earlier frames.
     /// </remarks>
-    private bool Settles(InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable)
+    internal bool Settles(InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable)
     {
+        // **A client-side cycle holds nothing on the list** (the merge forward's review round 2, item 1): it sits past
+        // `m_nInterpolatedEntries`, the bound `Interp_Interpolate` loops to and ANDs `bNoMoreChanges` over
+        // (`c_baseentity.cpp:861-893`, `:6405-6413`). Every walk asks this, so none reaches `TargetFor` on such a
+        // frame.
+        if (IsCycle(variable) && CycleExcludedAt(frame))
+        {
+            return true;
+        }
+
         InterpolatedHistory list = history.ListAt(frame);
         double target = FrameTarget(frame, schedule);
 
