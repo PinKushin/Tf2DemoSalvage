@@ -483,4 +483,36 @@ public sealed class PrunedFloorConformanceTests
             at.PoseParameters[0].ShouldBe(0.55f, 1e-6f, $"pose, tick {tick}");
         }
     }
+
+    /// <summary>
+    /// **The controllers' pruned floor leaves no third sample** (B891 review round 5, item 12): the no-reset fixture
+    /// with one declared controller, 0 through tick 55 and 1 after, at animation time t − 20. Frame 75 kept 37, 36, 35
+    /// and no later frame's cut reaches 35 (at most 32.17 by 96.5), so at 96.5 the target 35.5 pairs 35 (0) with 36
+    /// (1), and 34 is gone: `Truncate( i + 3 )` left no valid `oldestindex` (`interpolatedvar.h:782-795`, `:851`), so
+    /// the blend is linear, 0.5. The stored 34 as a third sample would bend it (`_Interpolate_Hermite`, `:1420-1458`).
+    /// </summary>
+    [Test]
+    public void At_AControllerPairedOnItsPrunedFloor_BlendsLinearly()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = AnchoredRiseConformanceTests.TwoRises(18),
+        };
+
+        track.Add(0, new ScenePose { BoneControllers = [0f] }, appliedAt: 0, animationAppliedAt: -20);
+        // `STUDIO_X`, a translation controller: no wrap.
+        ModelFacts facts = new([], StaticProp: false, SequenceLoops: null)
+        {
+            BoneControllers = [new ModelBoneController(1, 0f, 1f, 0)],
+        };
+        track.OnNewModel(facts, at: 0);
+
+        for (int tick = 1; tick <= 100; tick++)
+        {
+            ScenePose pose = new() { BoneControllers = [tick <= 55 ? 0f : 1f] };
+            track.Add(tick, pose, appliedAt: 0, animationAppliedAt: tick - 20);
+        }
+
+        PoseAt(track, 96.5d, null).BoneControllers[0].ShouldBe(0.5f, 1e-6f);
+    }
 }

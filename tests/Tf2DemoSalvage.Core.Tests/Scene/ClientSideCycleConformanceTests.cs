@@ -302,6 +302,13 @@ public sealed class ClientSideCycleConformanceTests
     /// the carry found no listing at 585 and took the next kept one, 600: a frame 600 that "starts" there, listed. The
     /// untrimmed track is the control: listed at 592, settled there, not listed at 600.
     /// </summary>
+    /// <remarks>
+    /// **`Listed` is the only reading that can differ here** (round 5, item 12; *measured*): with the second
+    /// resolution put back, `Motion(600).Changing` stayed false on both tracks, because every entry holds 0.60, the
+    /// schedule never rises (no pruned floor), and 600 is an arrival, which prunes whether or not the cycle is listed.
+    /// Frame 600 is the only one the wrong answer reaches (from 601 the pair 585-600 holds one value with the head
+    /// newer, so it settles at once, <c>interpolatedvar.h:865-871</c>), so no schedule draws it (*reasoned*).
+    /// </remarks>
     [Test]
     public void Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed()
     {
