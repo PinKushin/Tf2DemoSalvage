@@ -49091,8 +49091,8 @@ that lacks them.
 a hand list, as the crit glows have. None other is known; none was searched for.
 
 *Measured* on `b903_local`: the table holds 6,054 entries; the old list held 12 systems in all, most of them from the
-hand lists, not from the table. The load reads 1.3 to 3.5 s more textures across two before/after pairs (how much is
-not settled: the same build's times moved by 2.6 to 4.8 s between pairs) and holds about 680 MB more managed heap,
+hand lists and the demo's dispatches; the old list never read the table. The load reads 1.3 to 3.5 s more textures
+across two before/after pairs (how much is not settled: the same build's times moved by 2.6 to 4.8 s between pairs) and holds about 680 MB more managed heap,
 nearly all on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`).
 That heap growth is a memory cost this change brings, not a parity question. Its cause is unmeasured: decoded texture
 bytes kept on the CPU after upload is a guess. It wants its own investigation. *Read, not measured*: the engine's
@@ -49765,9 +49765,10 @@ holds the channel and starts it whole (*read*), and checks readiness once a host
 `crit_power` start landed at tick 177, its stamp, in both runs of the first version that reached it — n = 2 of 4
 launches; the other 2 crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed
 and fixed on its own branch `fix/b919-weapon-skins-race`). **The merged code was measured afterwards** (B909's retro
-review): at main `9d0547170`, 177 at 177 in 2 of 2 runs; at `8129505f9` (the same crit warm-up, before B905), one run
-drew the glow from tick 177, stamped the sound 181 and started it at 182, after 37-41 ms `SLOW CAMERA` frames spent
-waiting on the device; the cause was not separated
+review): at main `9d0547170`, 177 at 177 in 2 of 2 runs; on B905's branch, 177 at 177 in 1 run; at `8129505f9`'s
+content (the same crit warm-up, before B905), 1 of 2: one run 177 at 177, the other drew the glow from tick 177, stamped
+the sound 181 and started it at 182, after 37-41 ms `SLOW CAMERA` frames spent waiting on the device; the cause was not
+separated
 (measurements/2026-12-05-b909-crit-glow-first-use-jit.md, third step). (A first draft closed this with one tick left
 and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
 *Not verified by listening.*

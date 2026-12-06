@@ -134,7 +134,7 @@ is the comparison.
 have exclusive access`. The same crash is in three logs from before this branch (`viewer-20261205-124647-35124.log`,
 `-125016-11516.log`, `-125406-31924.log`), whose stack is `WeaponModels.WeaponSkinFor`'s dictionary write
 (`WeaponModels.PaintKits.cs:114`) under `FramePresenter.FinishSkip`. Not this change's: filed as B919 (the paint-kit
-caches written from two threads) and fixed on its own branch, `fix/b919-weapon-skins-race`, merging to main.
+caches written from two threads) and fixed on its own branch, `fix/b919-weapon-skins-race`.
 
 **Verdict.** With the crit path warmed at load, the first `crit_power` start lands on its own tick, 177, in both runs that
 reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): the off-frame load is taken in 1.2 to
@@ -143,8 +143,10 @@ reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): t
 ## Third step: the merged code, measured (2026-12-05, B909's retro review)
 
 **Why.** Every run above was of the first version of the second step. The code that merged (review 2: the glow offered
-drawn through `OneWeaponPosed`, so the scratch scene builds it, and the particle warm-up's forked lane) had not been run
-in the viewer. These runs are of it, with B905 merged too, so 6,054 systems are warmed rather than 12.
+drawn through `OneWeaponPosed`, so the scratch scene builds it, and the particle warm-up's forked lane) had been run in
+the viewer only in B905's first pair (`viewer-20261205-154910-26876.log` at `5797142ac`, equal in content to
+`8129505f9`, and `viewer-20261205-154938-34224.log` on B905's branch), both 177 at 177, but for B905's question, not
+recorded here. These runs are of it for B909's, with B905 merged too, so 6,054 systems are warmed rather than 12.
 
 **Environment.** Debug viewer at main `9d0547170`, a detached checkout, `Tf2DemoSalvage.Viewer3D` built clean in the
 same command (0 warnings, 0 errors). The stock 50 ms listing threshold. Machine load not recorded.
@@ -207,10 +209,11 @@ cold, or something else moved the stamp is not separated by one run; not investi
 version was never run in the viewer. Its second round put it back to 3, now bounded by `ParticleEffects.WarmUpTicks`:
 3 steps, which `CritBoostWarmUpTests` now pins, *read* from the code rather than run: a replay step on the first
 tick, since the scratch scene has shown no earlier tick, then 2 played steps. That matches the particle warm-up's
-count, not its mechanism, which is a creation frame and then 3 played steps; both go through the same `Step`. The
-code at this branch's head therefore runs the loop the measured runs ran.
+count, not its mechanism, which is a frame before the burst fires, a creation frame and then 3 played steps; both go
+through the same `Step`. The code at this branch's head therefore runs the loop the measured runs ran.
 
-**Verdict.** The merged code put the first `crit_power` start on its own tick, 177, in 2 of 3 runs that reached it; the
-third, with the slower device waits and with B905 not yet merged, drew the glow from tick 177, stamped the sound 181 and
-started it at 182. Across every launch of either version: 4 on time, that 1, and 2 crashed on B919 before tick 177
-(since fixed).
+**Verdict.** The merged code put the first `crit_power` start on its own tick, 177, in 4 of 5 runs that reached it:
+the two here at `9d0547170` and B905's first pair. The fifth, at `8129505f9` with the slower device waits and B905 not
+yet merged, drew the glow from tick 177, stamped the sound 181 and started it at 182; the other run of that content,
+B905's first before run, was on time, so at `8129505f9` it is 1 of 2. Across every launch of either version: 6 on
+time, that 1 late, and 2 crashed on B919 before tick 177 (since fixed).

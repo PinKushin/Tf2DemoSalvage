@@ -15,12 +15,14 @@ in the first block, including `healthgained_*` (636, 637, 832, 833, 856, 857) an
 
 **The 6,054 is reached by two routes, and they agree by measurement.** The probe above reads the table's first
 `dem_stringtables` block. The viewer's `warmed 6054 of 6054` is the distinct names of `LoadedMap.ParticleSystemsUsed`:
-the table, as the timeline routes it (`DemoTimeline`, `DemoStringTables.MessagesOf`), joined with the hand lists (the
-crit glows, blood, sentry muzzle flashes, bullet water, heal beams, muzzle flashes). Neither number is computed from
-the other. Their equality on this demo says the table holds every hand-listed system, so the union adds nothing; it is
-not a separate count of the table. Every run here printed the old line, `warmed N of M precached particle systems`;
-this branch's head prints `warmed X of Y loaded particle systems among N listed names` instead, where N counts the list
-with its repeats, and that line has not been run in the viewer.
+the table, as the timeline routes it (`DemoTimeline`, `DemoStringTables.MessagesOf`), joined with the demo's explosion
+effects and tracers and the hand lists (the crit glows, blood, sentry muzzle flashes, bullet water, heal beams, muzzle
+flashes; `LoadedMap.cs:177-178`). Neither number is computed from the other. Their equality on this demo says, by
+arithmetic and assuming both routes read the same table and its 6,054 entries are distinct ignoring case, that the
+table holds every other listed system, so the union adds nothing; it is not a separate count of the table. Every run
+here printed the old line, `warmed N of M precached particle systems`; this branch's head prints `warmed X of Y loaded
+particle systems among N listed names` instead, where N counts the list with its repeats, and that line has not been
+run in the viewer.
 
 **Table, as re-measured 2026-12-05 in B909's retro review** (the first runs had no raw memory lines). Before:
 `8129505f9`, detached, one run. After: main `9d0547170` (B905 merged, and B909 as merged), two runs. Same command with
@@ -34,7 +36,7 @@ figure is kept in brackets.
 | systems precached (`warmed N of M`, the old line) | 12 | 6,054, 6,054 |
 | `reading textures` | 3.71 s (first run 6.29 s) | 4.96 s, 6.34 s (first run 9.77 s) |
 | `warming the particle systems` | 0.07 s (0.06 s) | 0.94 s, 0.77 s (0.45 s) |
-| `Main entered` to `first frame after the opening state` (log stamps) | 24.4 s (first run 20.1 s) | 22.8 s, 22.1 s (first run 20.8 s) |
+| `Main entered` to the first frame (log stamps) | 24.4 s (first run 20.1 s) | 22.8 s, 22.1 s (first run 20.8 s) |
 | private memory | 2,562 MB (2,532 MB) | 3,208 MB, 3,235 MB (3,237 MB) |
 | GC heap | 1,420 MB | 2,101 MB, 2,102 MB (2,100 MB) |
 | large object heap | 1,109 MB | 1,783 MB, 1,783 MB |
@@ -107,8 +109,10 @@ After (`viewer-20261205-154938-34224.log`; its memory line was not kept; the fir
 ```
 
 **Verdict:** the load holds about 680 MB more managed heap, almost all of it on the large object heap (1,420 to
-2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH). The before figures are one run each; the after GC heap figure is the
-same in all three after runs that have one (2,100 to 2,102 MB), and the after LOH figure in the two that print it.
+2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH). Each before figure has one raw line, the re-run's;
+the first pair's before run agrees in the first table but its line was not kept. The after GC heap figure is 2,100 to
+2,102 MB in all three after runs (two raw lines, the third from the first table), and the after LOH figure 1,783 MB in
+the two raw lines that print it.
 Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same build's times moved by
 2.6 to 4.8 s between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so the size of that cost is
 not settled by these runs. Time from `Main entered` to the first frame rose 0.7 s in the first pair (20.1 to 20.8 s)
