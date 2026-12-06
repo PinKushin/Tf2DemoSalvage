@@ -17,7 +17,7 @@ in the first block, including `healthgained_*` (636, 637, 832, 833, 856, 857) an
 `dem_stringtables` block. The viewer's `warmed 6054 of 6054` is the distinct names of `LoadedMap.ParticleSystemsUsed`:
 the table, as the timeline routes it (`DemoTimeline`, `DemoStringTables.MessagesOf`), joined with the demo's explosion
 effects and tracers and the hand lists (the crit glows, blood, sentry muzzle flashes, bullet water, heal beams, muzzle
-flashes; `LoadedMap.cs:177-178`). Neither number is computed from the other. Their equality on this demo says, by
+flashes; `LoadedMap.cs:177-194`). Neither number is computed from the other. Their equality on this demo says, by
 arithmetic and assuming both routes read the same table and its 6,054 entries are distinct ignoring case, that the
 table holds every other listed system, so the union adds nothing; it is not a separate count of the table. Every run
 here printed the old line, `warmed N of M precached particle systems`; this branch's head prints `warmed X of Y loaded
@@ -113,9 +113,11 @@ After (`viewer-20261205-154938-34224.log`; its memory line was not kept; the fir
 2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH). Each before figure has one raw line, the re-run's; the first pair's
 before run is in the first table for private memory only (2,532 MB). The after GC heap figure is 2,100 to 2,102 MB in
 all three after runs (two raw lines, the third from the first table), and the after LOH figure 1,783 MB in the two raw
-lines that print it. Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same
-build's times moved by 2.6 to 4.8 s between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so
-the size of that cost is not settled by these runs. Time from `Main entered` to the first frame rose 0.7 s in the
+lines that print it. Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; across
+these two pairs the same build's times moved by 2.6 to 4.8 s (before 6.29 and 3.71 s, after 9.77 against 4.96 and
+6.34 s), so the size of that cost is not settled by these runs. One more launch of B905's code (by its 6,054-system
+warm-up), `viewer-20261205-170207-32832.log`, read textures in 20.84 s and warmed in 0.85 s; its commit and command
+were not recorded, so it is not counted here. Time from `Main entered` to the first frame rose 0.7 s in the
 first pair (20.1 to 20.8 s) and fell 1.6 to 2.4 s in the re-runs. That basis leaves out the startup before `Main`;
 from process start the first pair rose 1.6 s (20.28 to 21.84 s) and the re-runs fell 1.5 to 3.3 s (25.67 against
 24.16 and 22.42 s). The re-runs' before run had the slower device waits, so neither pair supports a claim about load
