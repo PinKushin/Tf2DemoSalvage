@@ -371,6 +371,53 @@ public sealed class ClientSideCycleConformanceTests
         track.At(41, ScheduleAt(track, 41), null)!.Value.X.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A player track's per-frame latch asks `C_BasePlayer::ShouldInterpolate()`** (B891 merge forward, lead review
+    /// item 4): the local player always (`c_baseplayer.cpp:1426-1430`), anyone else the base answer
+    /// (`c_baseentity.cpp:3029-3053`), which a dormant player fails — out of the leaf system (`:1422`) and with no move
+    /// child here. `C_TFPlayer` does not override it. A player track holds no model path (his model is the class's,
+    /// `DemoTimeline.RecordProp`), yet `C_TFPlayer::ValidateModelIndex` always gives him one, so the model clause passes.
+    /// The back-step fixture of the test above, as player 3 leaving the PVS at 40: not the recorder, frame 41 is not
+    /// listed and the origin holds 10; the control stays in the PVS, is listed, re-arms and draws 4; the recorder
+    /// (entity 3) leaving the PVS is listed all the same and draws 4.
+    /// </summary>
+    /// <param name="outOfPvs">Whether the player leaves the PVS at 40.</param>
+    /// <param name="recorder">The point-of-view recorder's entity.</param>
+    /// <param name="expected">The origin's X drawn at 41.</param>
+    [TestCase(true, 1, 10f)]
+    [TestCase(false, 1, 4f)]
+    [TestCase(true, 3, 4f)]
+    public void At_AClientSidePlayerLeavingThePvs_IsListedPerFrameOnlyAsTheLocalPlayer(
+        bool outOfPvs, int recorder, float expected)
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(41, 10);
+        ScenePropTrack track = new(entityIndex: 3, string.Empty)
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+            Clock = clock,
+            ClassName = "CTFPlayer",
+        };
+        track.OnNewModel(new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => 1f }, 0);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+        track.Add(
+            40,
+            new ScenePose { X = 10f, Cycle = 0.40f, RenderMode = RenderModes.Normal, OutOfPvs = outOfPvs },
+            appliedAt: 10,
+            animationAppliedAt: 40);
+        track.Stamp(40);
+        _ = DemoTimeline.ForPlayerTracks([track], [], recorder);
+
+        track.At(41, ScheduleAt(track, 41), null)!.Value.X.ShouldBe(expected);
+    }
+
     /// <summary>The back-step fixture's track: a model of one cycle rate, refused from a tick on, the clock stepping at 60.</summary>
     private static ScenePropTrack BackStepTrack(string className, float rate, int server, int? refusedFrom) =>
         BackStepTrack(className, rate, 60, server, refusedFrom is { } from ? (tick, _) => tick < from : null);

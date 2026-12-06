@@ -2105,11 +2105,11 @@ public sealed class DemoTimeline
 
         // **`ShouldInterpolate()` at each `AddToInterpolationList` call** (B876 review 3, item 5): the latch and
         // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its answer —
-        // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`; no class this path serves overrides it) — is
-        // `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
+        // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`), with `C_BasePlayer`'s local-player clause first for a
+        // player track (B891 merge forward) — is `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
         // The view entity is null: `GetViewEntity()` names a player or a camera, never one of these props.
         _slots = new TrackSlots(_props.Concat(_playerTracks));
-        BindShouldInterpolate(_props, _slots);
+        BindShouldInterpolate(_props.Concat(_playerTracks), _slots, index => index == RecorderEntityIndex);
 
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
@@ -6246,11 +6246,14 @@ public sealed class DemoTimeline
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
             // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
-            BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)) { SourceTv = isSourceTv });
+            BindShouldInterpolate(
+                props.Concat(playerTracks),
+                new TrackSlots(props.Concat(playerTracks)) { SourceTv = isSourceTv },
+                index => index == recorderSlot + 1);
 
             // **Every track's oldest kept listing answered before any track is trimmed** (B876 review 5, A4): its question
             // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
-            foreach (ScenePropTrack track in props)
+            foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
                 track.CarryListingAt(tracksFrom);
             }
@@ -10174,8 +10177,17 @@ public sealed class DemoTimeline
     }
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
+    /// <remarks>
+    /// **A player always holds one** (B891 merge forward, lead review item 4): his track carries no model path, the model
+    /// not being on the wire (`RecordProp`), but `C_TFPlayer::ValidateModelIndex` sets `m_nModelIndex` from
+    /// his class at every update, so `GetModel()` is his class's — after his creating update, which <see cref="AtTheLatch"/>
+    /// already answers null.
+    /// </remarks>
     private static bool HoldsAModel(ScenePropTrack track, in ScenePropFacts facts) =>
-        track.EntityIndex != 0 && facts.ModelPath.Length > 0;
+        track.EntityIndex != 0 && (facts.ModelPath.Length > 0 || IsPlayerTrack(track));
+
+    /// <summary>Whether a track is a `CTFPlayer`, whose model is his class's rather than the wire's.</summary>
+    private static bool IsPlayerTrack(ScenePropTrack track) => PlayerClass.Equals(track.ClassName, StringComparison.Ordinal);
 
     /// <summary><c>IsVisible()</c> — whether an entity holds a client render handle.</summary>
     /// <param name="track">The entity, for its model and its index.</param>
@@ -10196,11 +10208,10 @@ public sealed class DemoTimeline
     /// </remarks>
     private static bool Visible(ScenePropTrack track, ScenePose? stated, in ScenePropFacts facts) =>
         stated is { Hidden: false, RenderMode: not RenderModes.None }
-        && facts.ModelPath.Length > 0
-        && track.EntityIndex != 0;
+        && HoldsAModel(track, facts);
 
     /// <summary>
-    /// Binds each prop track's `ShouldInterpolate()` at an arrival to <see cref="Interpolates"/> over
+    /// Binds each prop and player track's `ShouldInterpolate()` at an arrival to <see cref="Interpolates"/> over
     /// <paramref name="slots"/> (B876 review 3, item 5; review 4, item 3).
     /// </summary>
     /// <param name="props">The prop tracks.</param>
@@ -10215,12 +10226,20 @@ public sealed class DemoTimeline
     /// `UpdateVisibility` for a changed parent or `ShouldDraw` (`:2647-2656`). So the model, the parent links and the
     /// render mode are the previous update's (<see cref="AtTheLatch"/>); only `EF_NODRAW` is this one's.
     /// </remarks>
-    private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots)
+    /// <param name="isLocal">
+    /// Whether an entity is the local player — the recorder, or SourceTV's own client — read when asked, since the
+    /// timeline learns it after it binds. **`C_BasePlayer::ShouldInterpolate` answers true for him first**
+    /// (`c_baseplayer.cpp:1426-1437`; no `C_TFPlayer` override), whatever the base would say (B891 merge forward, lead
+    /// review item 4). Its HLTV camera-man clause is not modelled: nothing here reads `hltv_cameraman`.
+    /// </param>
+    private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots, Func<int, bool> isLocal)
     {
         foreach (ScenePropTrack track in props)
         {
-            track.ShouldInterpolateAt = (at, latch) => Interpolates(slots, track, at, latch);
-            track.ShouldInterpolateAfterFrameAt = at => InterpolatesAfterTheFrame(slots, track, at);
+            track.ShouldInterpolateAt = (at, latch) =>
+                (IsPlayerTrack(track) && isLocal(track.EntityIndex)) || Interpolates(slots, track, at, latch);
+            track.ShouldInterpolateAfterFrameAt = at =>
+                (IsPlayerTrack(track) && isLocal(track.EntityIndex)) || InterpolatesAfterTheFrame(slots, track, at);
             track.MoveChildrenStateSetAt = at => slots.DescendantsStateSetAt(track.EntityIndex, at);
             track.MoveChildrenStateChangesAfter = at => slots.DescendantsStateChangesAfter(track.EntityIndex, at);
         }

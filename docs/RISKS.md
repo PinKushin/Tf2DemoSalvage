@@ -48456,13 +48456,33 @@ deletes its copies and uses these. Done as follows:
     at or before the cut, which the partial tracks hold whole. No stale answer was shown; not proved for every memo
     either (Fable). (4) **Player tracks are never bound**, so the per-frame latch lists a dormant or `EF_NODRAW`
     player every frame where `C_BasePlayer::ShouldInterpolate` (`c_baseplayer.cpp:1426-1437`) does not: confirmed by
-    Sonnet, Fable and Gemini (GLM's refutation said players are never sampled; `PlayerPoseAt` samples them). Open,
-    to be fixed on this branch before it merges. (5) `Ancestry` rescanned every ancestor's facts per walk step: each
+    Sonnet, Fable and Gemini (GLM's refutation said players are never sampled; `PlayerPoseAt` samples them). Fixed
+    on this branch (see the bullet below). (5) `Ancestry` rescanned every ancestor's facts per walk step: each
     slot's parents are now built once beside the move children. (6) and (7) are bounded costs, (7) deliberate
     (review 14's torn seed); left. (8) The widening-reset walk throws for a narrow span just after the reset: now
     asserted in `LatestChange_AcrossAWidthChange_PassesTheReset`; every resizable history's caller asks whole
     entries. (9) `RelinkAfter` with reads but no entity reads answers null: a leave is itself an entity read, so only
     a fixture that never notes one reaches it; left.
+  - **Player tracks bound to `C_BasePlayer::ShouldInterpolate` (round 20, item 4).** Engine, read:
+    `C_BasePlayer::ShouldInterpolate` answers true for the local player, then for the HLTV camera man, then asks
+    `C_BaseEntity::ShouldInterpolate` (`c_baseplayer.cpp:1426-1437`); nothing between `C_TFPlayer` and `C_BasePlayer`
+    overrides it. `BindShouldInterpolate` now binds props and players, the local player being
+    `RecorderEntityIndex` (the recorder, or SourceTV's own client) read when asked, since the timeline sets it after
+    the constructor binds; the trim binds the same and carries players' oldest listings too. `HoldsAModel` answers
+    true for a `CTFPlayer` track, whose model path is empty because his model is his class's, not the wire's, while
+    `C_TFPlayer::ValidateModelIndex` always gives him one; `Visible` now reads `HoldsAModel`, so a dormant or
+    `EF_NODRAW` player is refused and a visible one is not unlisted wholesale (Fable's warning). Tested by
+    `ClientSideCycleConformanceTests.At_AClientSidePlayerLeavingThePvs_IsListedPerFrameOnlyAsTheLocalPlayer`: a
+    non-recorder leaving the PVS holds 10 (red first: 4 for 10, unbound); the control in the PVS and the recorder
+    leaving both draw 4. Sabotage: the local clause asked of the negated index reddens the recorder case; the player
+    model clause negated reddens the in-PVS control. Measured with the `player-listing` probe (both timelines, one
+    with every `CTFPlayer` unbound) on `20171113_2240_cp_badlands_red_blu`, ticks 5000-8000 at two frames a tick:
+    12,916 of 36,012 per-frame asks refused (12,348 dormant poses), and of 47,316 drawn player frames none differs in
+    origin, eyes, speed or move parameters — a dormant player is not drawn, and the cycle and layers are the anim
+    state's. On `demostf-cp_process_f12` (SourceTV) nothing is refused: no player is ever dormant there. **Not
+    modelled:** the camera-man clause, since nothing here reads `hltv_cameraman` (`hltvcamera.cpp:736-743`, honoured
+    only under `spec_autodirector` or a locked PVS); and `C_BasePlayer::ShouldDraw`'s `ShouldDrawThisPlayer`, which
+    takes the in-eye target out of the leaf system and depends on the watcher's camera.
   - **Signon reads and the playback grid (round 17, Fable, low; corrected round 18, Fable).** The grid's running
     maximum also spans signon reads, while `DemoPlayer.FirstPacketPast` spans `dem_packet` commands only. A signon
     read does not take its own stamp: `EntityStateTable.ReadAt` gives `int.MinValue` before any packet and the last
