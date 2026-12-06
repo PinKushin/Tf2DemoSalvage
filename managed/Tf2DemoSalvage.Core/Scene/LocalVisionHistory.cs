@@ -147,6 +147,22 @@ public sealed class LocalVisionHistory
         return low;
     }
 
+    /// <summary>
+    /// The tick of the first command read after a tick, or null after the last (B891 round 11); a null or empty grid, a
+    /// track built without a recording's commands, reads one every tick.
+    /// </summary>
+    internal static int? NextReadAfter(LocalVisionHistory? grid, int tick)
+    {
+        if (grid is null || grid.Ticks.Count == 0)
+        {
+            return tick + 1;
+        }
+
+        int read = grid.ReadsThrough(tick);
+
+        return read < grid.Ticks.Count ? grid.Ticks[read] : null;
+    }
+
     /// <summary>Every read noted, in order: what a walk hands its windows (B876 "Window vs whole").</summary>
     internal IReadOnlyList<int> ReadTicks => _readTicks;
 

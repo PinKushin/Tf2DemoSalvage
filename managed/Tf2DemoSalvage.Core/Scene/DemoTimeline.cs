@@ -9855,15 +9855,18 @@ public sealed class DemoTimeline
 
         bool sourceTv = slots.SourceTv;
 
-        return AMoveChildInterpolates(slots, asked, at, (hanging, child, parent, tick) =>
+        return AMoveChildInterpolates(slots, asked, at, at - 1, (hanging, child, left, tick) =>
         {
-            // **Unlinked by its parent's last leave until its own update** (<see cref="Linked"/>): a leave before
-            // the tick stands, and of the tick's updates only a lower index has post-updated — unless SourceTV's
-            // fixup relinked it at the frame before. A leave in an earlier packet of the same tick is filed by tick,
-            // not by read, so it is not seen here.
+            // **Unlinked by an ancestor's last leave until the next packet** (<see cref="Linked"/>): a packet read
+            // between relinked it, and this one relinks it as it is read unless it updates the child, whose
+            // `PostDataUpdate` then relinks it only if its index is lower — unless SourceTV's fixup relinked it at the
+            // frame before. A leave in an earlier packet of the same tick is filed by tick, not by read, so it is not
+            // seen here.
             if (!sourceTv
-                && parent.LastLeaveAtOrBefore(tick - 1) is { } left
-                && !(hanging.NewestUpdateAtOrBefore(child < self ? tick : tick - 1) > left))
+                && left is { } since
+                && !(LocalVisionHistory.NextReadAfter(hanging.Grid, since) < tick)
+                && child > self
+                && hanging.NewestUpdateAtOrBefore(tick) == tick)
             {
                 return null;
             }
@@ -9901,9 +9904,10 @@ public sealed class DemoTimeline
                 slots,
                 asked,
                 at,
+                at,
                 slots.SourceTv
                     ? static (hanging, _, _, tick) => Relinked(hanging, tick)
-                    : static (hanging, _, parent, tick) => Linked(hanging, parent, tick));
+                    : static (hanging, _, left, tick) => Linked(hanging, left, tick));
     }
 
     /// <summary>
@@ -9914,32 +9918,39 @@ public sealed class DemoTimeline
         hanging.StatedAt(tick) is { } stated ? (stated, hanging.FactsAt(tick)) : null;
 
     /// <summary>
-    /// A child as the per-frame latch sees it, or null where it hangs from nothing: dormant, or not updated since its
-    /// parent last left the PVS. Each `SHOULDTRANSMIT_END`'s `UnlinkFromHierarchy` unlinked every move child below
-    /// the entity (<c>c_baseentity.cpp:2116-2122</c>, <c>:2473-2486</c>), and a child relinks only in its own
-    /// `PostDataUpdate` (<c>:2604</c>, no dormancy test) — so a parent back in the PVS, and a grandchild under a child
-    /// that left, hold only the children updated since. A leave at the tick counts: `NotifyShouldTransmit` runs before
-    /// the frame's latch. A point-of-view recording only: on SourceTV the frame's `FixupMovmentParents` relinks every
-    /// child first (<see cref="Relinked"/>).
+    /// A child as the per-frame latch sees it, or null where it hangs from nothing: dormant, or no packet read since an
+    /// ancestor last left the PVS (<paramref name="left"/>). Each `SHOULDTRANSMIT_END`'s `UnlinkFromHierarchy` unlinked
+    /// every move child below the entity, recursively (<c>c_baseentity.cpp:2116-2122</c>, <c>:2473-2486</c>), and the
+    /// next packet relinks every child still in the PVS: an updated one in its `PostDataUpdate` (<c>:2604</c>), every
+    /// other one as the packet is read, `CL_ReadPreserveEnt` (engine.dll <c>0x1800a4b90</c>) calling
+    /// `CL_PreserveExistingEntity` (<c>0x180089510</c>) and so `OnDataUnchangedInPVS` (vtable slot 13,
+    /// <c>c_baseentity.cpp:2662-2668</c>), which calls `HierarchySetParent`, with no dormancy test on the parent. A
+    /// leave at the tick counts: `NotifyShouldTransmit` runs before the frame's latch. A point-of-view recording only:
+    /// on SourceTV the frame's `FixupMovmentParents` relinks every child first (<see cref="Relinked"/>).
     /// </summary>
-    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(
-        ScenePropTrack hanging, ScenePropTrack parent, int tick) =>
+    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(ScenePropTrack hanging, int? left, int tick) =>
         hanging.StatedAt(tick) is { } stated
         && !Dormant(stated)
-        && (parent.LastLeaveAtOrBefore(tick) is not { } left || hanging.NewestUpdateAtOrBefore(tick) > left)
+        && (left is not { } since || LocalVisionHistory.NextReadAfter(hanging.Grid, since) <= tick)
             ? (stated, hanging.FactsAt(tick))
             : null;
 
     /// <summary>
     /// `ShouldInterpolate()`'s move-child clause (<c>c_baseentity.cpp:3040-3050</c>): whether any child hanging from
     /// <paramref name="root"/> at <paramref name="at"/>, as <paramref name="seenAs"/> sees it (the child's track, its
-    /// slot, its parent's track and the tick), interpolates.
+    /// slot, the last leave of any ancestor through <paramref name="leavesBy"/> and the tick), interpolates.
     /// </summary>
+    /// <remarks>
+    /// **The newest leave over the whole chain**, not the parent's (B891 round 11, Sonnet): `UnlinkFromHierarchy`
+    /// recurses into every move child (<c>c_baseentity.cpp:2473-2486</c>), so a root's leave unlinks a grandchild that
+    /// its own update relinks, whatever the child between them did.
+    /// </remarks>
     private static bool AMoveChildInterpolates(
         TrackSlots slots,
         ScenePropTrack root,
         int at,
-        Func<ScenePropTrack, int, ScenePropTrack, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
+        int leavesBy,
+        Func<ScenePropTrack, int, int?, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
     {
         Dictionary<int, List<int>> moveChildren = slots.Children;
 
@@ -9950,16 +9961,17 @@ public sealed class DemoTimeline
 
         // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
         // entities and none of the props.
-        Queue<(int Child, ScenePropTrack Parent)> pending = new();
+        Queue<(int Child, ScenePropTrack Parent, int? Left)> pending = new();
+        int? rootLeft = root.LastLeaveAtOrBefore(leavesBy);
 
         foreach (int child in children)
         {
-            pending.Enqueue((child, root));
+            pending.Enqueue((child, root, rootLeft));
         }
 
         HashSet<int> walked = [root.EntityIndex];
 
-        while (pending.TryDequeue(out (int Child, ScenePropTrack Parent) next))
+        while (pending.TryDequeue(out (int Child, ScenePropTrack Parent, int? Left) next))
         {
             int child = next.Child;
 
@@ -9971,7 +9983,7 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            if (seenAs(hanging, child, next.Parent, at) is not { } state
+            if (seenAs(hanging, child, next.Left, at) is not { } state
                 || state.Facts.AttachedTo != next.Parent.EntityIndex
                 || !walked.Add(child))
             {
@@ -9989,9 +10001,11 @@ public sealed class DemoTimeline
             // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
             if (HoldsAModel(hanging, state.Facts) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
+                int? left = hanging.LastLeaveAtOrBefore(leavesBy) is { } own && !(next.Left >= own) ? own : next.Left;
+
                 foreach (int grandchild in theirs)
                 {
-                    pending.Enqueue((grandchild, hanging));
+                    pending.Enqueue((grandchild, hanging, left));
                 }
             }
         }

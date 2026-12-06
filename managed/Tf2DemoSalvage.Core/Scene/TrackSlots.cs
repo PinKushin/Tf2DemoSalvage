@@ -111,7 +111,50 @@ internal sealed class TrackSlots
             since = Math.Max(since, occupant.OwnStateSetAt(tick));
         }
 
+        // A relink is a state change no keyframe records (B891 round 11, Sonnet, Fable).
+        if (RelinkAfterTheLastLeave(entityIndex, tick) is { } relink && relink <= tick)
+        {
+            since = Math.Max(since, relink);
+        }
+
         return since;
+    }
+
+    /// <summary>
+    /// On a point-of-view recording, the first packet after the newest leave by a tick of a slot or anything below it,
+    /// which relinks every child still in the PVS that leave unlinked (`DemoTimeline.Linked`,
+    /// <c>c_baseentity.cpp:2473-2486</c>, <c>:2662-2668</c>); null for none.
+    /// </summary>
+    /// <remarks>
+    /// One leave for the whole hierarchy, not each chain's own: an older leave's packet is at or before the newest
+    /// leave, whose own keyframe is a change already, or it is the same packet, so the answers stay bounds.
+    /// </remarks>
+    private int? RelinkAfterTheLastLeave(int entityIndex, int tick)
+    {
+        if (SourceTv)
+        {
+            return null;
+        }
+
+        int? left = null;
+        LocalVisionHistory? grid = null;
+
+        IEnumerable<ScenePropTrack>[] hierarchy =
+            [BySlot.GetValueOrDefault(entityIndex) ?? [], Descendants(entityIndex)];
+
+        foreach (IEnumerable<ScenePropTrack> tracks in hierarchy)
+        {
+            foreach (ScenePropTrack occupant in tracks)
+            {
+                if (occupant.LastLeaveAtOrBefore(tick) is { } leave && !(left >= leave))
+                {
+                    left = leave;
+                    grid = occupant.Grid;
+                }
+            }
+        }
+
+        return left is { } newest ? LocalVisionHistory.NextReadAfter(grid, newest) : null;
     }
 
     /// <summary>The first tick after a tick any occupant below a slot in the move hierarchy changes state at.</summary>
@@ -128,6 +171,12 @@ internal sealed class TrackSlots
             {
                 next = change;
             }
+        }
+
+        if (RelinkAfterTheLastLeave(entityIndex, tick) is { } relink && relink > tick
+            && (next is not { } then || relink < then))
+        {
+            next = relink;
         }
 
         return next;

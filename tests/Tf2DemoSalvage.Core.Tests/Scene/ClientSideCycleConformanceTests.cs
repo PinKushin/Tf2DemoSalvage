@@ -560,24 +560,24 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **A dormant parent lists through a child that updated after its leave** (round 9): `SHOULDTRANSMIT_END` unlinked
-    /// every child below it (`c_baseentity.cpp:2116-2122`, `:2473-2486`), and a child relinks in its own
-    /// `PostDataUpdate` (`:2604`) with no dormancy test, so `ShouldInterpolate()` walks it (`:3040-3050`). The
-    /// parent, `kRenderNone`, client-side from 20, leaves the PVS at 44; its child turns visible at 30. Updated again
-    /// at 45, the child relinks: the latches ending 45 to 58 list 46 to 59. Updated at 44 instead, the leave's END
-    /// comes after its `PostDataUpdate` and unlinks it; not updated, it stays unlinked: the last listed frame is 44,
-    /// from the latch ending 43. **On SourceTV** each frame's `FixupMovmentParents` relinks it before the latch
-    /// (round 10, `hltvcamera.cpp:494-517`, <see cref="TrackSlots.SourceTv"/>): 59 whether it updates or not.
+    /// **A dormant parent lists through a child the next packet relinks** (round 9; round 11, Fable):
+    /// `SHOULDTRANSMIT_END` unlinked every child below it (`c_baseentity.cpp:2116-2122`, `:2473-2486`), and the next
+    /// packet relinks every child still in the PVS — an updated one in its `PostDataUpdate` (`:2604`), every other one
+    /// as it is read, `CL_ReadPreserveEnt` (engine.dll `0x1800a4b90`) → `OnDataUnchangedInPVS` (`:2662-2668`) — with
+    /// no dormancy test on the parent, so `ShouldInterpolate()` walks it (`:3040-3050`). The parent, `kRenderNone`,
+    /// client-side from 20, leaves the PVS at 44; its child turns visible at 30 and is not updated again. With a packet
+    /// at 45 the child relinks: the latches ending 45 to 58 list 46 to 59. With none after 44 it stays unlinked: the
+    /// last listed frame is 44, from the latch ending 43. **On SourceTV** each frame's `FixupMovmentParents` relinks it
+    /// before the latch (round 10, `hltvcamera.cpp:494-517`, <see cref="TrackSlots.SourceTv"/>): 59 either way.
     /// </summary>
-    /// <param name="childUpdate">The tick the child updates again, or null.</param>
+    /// <param name="readsAfter">Whether a packet is read after the leave.</param>
     /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
-    [TestCase(45, false, 59)]
-    [TestCase(44, false, 44)]
-    [TestCase(null, false, 44)]
-    [TestCase(null, true, 59)]
-    public void LastEntityListedFrameBefore_ADormantParentsChildUpdatedAfterTheLeave_ListsTheParent(
-        int? childUpdate, bool sourceTv, int expected)
+    [TestCase(true, false, 59)]
+    [TestCase(false, false, 44)]
+    [TestCase(false, true, 59)]
+    public void LastEntityListedFrameBefore_ADormantParentsChildAPacketAfterTheLeave_ListsTheParent(
+        bool readsAfter, bool sourceTv, int expected)
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
         ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
@@ -589,74 +589,34 @@ public sealed class ClientSideCycleConformanceTests
         Stated(child, 0, false, 0f, 0, RenderModes.None);
         Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
 
-        if (childUpdate is { } tick)
-        {
-            Stated(child, tick, false, 0f, 0, RenderModes.Normal, y: 2f);
-        }
-
         DemoTimeline.ForTracks([parent, child], sourceTv: sourceTv);
+        ReadThrough(readsAfter ? 60 : 44, parent, child);
 
         parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
     }
 
     /// <summary>
-    /// **A parent back in the PVS holds only the children updated since it left** (round 10, Gemini): its
-    /// `SHOULDTRANSMIT_END` at 40 unlinked the child (`c_baseentity.cpp:2116-2122`, `:2473-2486`), the re-entry at 44
-    /// relinks only the parent, and the child relinks in its own `PostDataUpdate` (`:2604`). The parent, `kRenderNone`,
-    /// client-side from 20; its child visible from 30. The latch ending 39 lists 40, the one ending 40 sees the parent
-    /// dormant and its child not updated since, and nothing relinks the child: 40. The control's child updates at 46,
-    /// and the latches ending 46 to 58 list 47 to 59. On SourceTV the frame's fixup relinks it: 59 either way.
-    /// </summary>
-    /// <param name="childUpdates">Whether the child updates at 46, after the parent's re-entry.</param>
-    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
-    /// <param name="expected">The parent's last listed frame before 60.</param>
-    [TestCase(true, false, 59)]
-    [TestCase(false, false, 40)]
-    [TestCase(false, true, 59)]
-    public void LastEntityListedFrameBefore_AReEnteredParentsChildNotUpdatedSinceTheLeave_IsNotWalked(
-        bool childUpdates, bool sourceTv, int expected)
-    {
-        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
-        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
-
-        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
-        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
-        parent.Add(40, new ScenePose { Cycle = 0.20f, RenderMode = RenderModes.None, OutOfPvs = true });
-        parent.Stamp(40);
-        Stated(parent, 44, true, 0.20f, 20, RenderModes.None);
-        Stated(child, 0, false, 0f, 0, RenderModes.None);
-        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
-
-        if (childUpdates)
-        {
-            Stated(child, 46, false, 0f, 0, RenderModes.Normal, y: 2f);
-        }
-
-        DemoTimeline.ForTracks([parent, child], sourceTv: sourceTv);
-
-        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
-    }
-
-    /// <summary>
-    /// **A grandchild under a child that left hangs from it only once updated since** (round 10, Gemini): the
-    /// child's `SHOULDTRANSMIT_END` at 40 unlinked the grandchild (`c_baseentity.cpp:2473-2486`), and the child's
-    /// re-entry at 44 does not relink it (`:2604`). The parent and the child, `kRenderNone`, the parent client-side
-    /// from 20; the grandchild visible from 30. The latch ending 39 lists 40; from 40 the child is dormant, and from 44
-    /// its grandchild is not updated since its leave: 40. The control's grandchild updates at 46: 59. **On SourceTV**
-    /// the frame's fixup relinks the dormant child and the grandchild (<see cref="TrackSlots.SourceTv"/>): the child,
-    /// out of the leaf system (`:1422`), is not visible, but its visible grandchild is walked (`:3042-3049`), so the
-    /// parent stays listed: 59 with the child back at 44 or dormant through 60.
+    /// **A grandchild under a child that left is walked once the child is back** (round 10, Gemini; round 11, Fable):
+    /// the child's `SHOULDTRANSMIT_END` at 40 unlinked the grandchild (`c_baseentity.cpp:2473-2486`), and the next
+    /// packet relinks the grandchild, still in the PVS, under its dormant network parent (`OnDataUnchangedInPVS`,
+    /// `:2662-2668`, as it is read). The parent and the child, `kRenderNone`, the parent client-side from 20; the
+    /// grandchild visible from 30. The latch ending 39 lists 40; from 40 the child is dormant, so a point-of-view walk
+    /// stops at it: 40 while it stays out. Back at 44 it relinks in its `PostDataUpdate` (`:2604`) with the grandchild
+    /// below it, updated or not: 59. **On SourceTV** the frame's fixup relinks the dormant child and the grandchild
+    /// (<see cref="TrackSlots.SourceTv"/>): the child, out of the leaf system (`:1422`), is not visible, but its
+    /// visible grandchild is walked (`:3042-3049`), so the parent stays listed: 59 with the child back at 44 or dormant
+    /// through 60.
     /// </summary>
     /// <param name="grandchildUpdates">Whether the grandchild updates at 46, after the child's re-entry.</param>
     /// <param name="childReturns">Whether the child re-enters at 44.</param>
     /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
     [TestCase(true, true, false, 59)]
-    [TestCase(false, true, false, 40)]
+    [TestCase(false, true, false, 59)]
     [TestCase(false, false, false, 40)]
     [TestCase(false, true, true, 59)]
     [TestCase(false, false, true, 59)]
-    public void LastEntityListedFrameBefore_AGrandchildUnderAChildThatLeft_IsWalkedOnlyOnceUpdated(
+    public void LastEntityListedFrameBefore_AGrandchildUnderAChildThatLeft_IsWalkedOnceTheChildIsBack(
         bool grandchildUpdates, bool childReturns, bool sourceTv, int expected)
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
@@ -688,29 +648,133 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **An arrival's latch walks a descendant END unlinked only on SourceTV** (round 10, Sonnet, Fable): the latch in
-    /// the parent's `PostDataUpdate` (`c_baseentity.cpp:2579-2587`) walks its move children (`:3040-3050`). A
-    /// `kRenderNone` parent at 3, a `kRenderNone` child at 4 hanging from it, a visible grandchild at 5 hanging from
-    /// the child; one of the first two leaves the PVS at 40 and the parent arrives at 44. On a point-of-view recording
-    /// the leave's `UnlinkFromHierarchy` (`:2116-2122`, `:2473-2486`) stands, nothing having updated since: not
-    /// listed. On SourceTV the frames between ran `FixupMovmentParents` (<see cref="TrackSlots.SourceTv"/>), which
-    /// relinked everything: the grandchild is reached, through a dormant child if need be, and lists the parent. The
-    /// control has nothing leave: listed either way.
+    /// **A root's leave unlinks its grandchild until a packet is read** (round 11, Sonnet, Fable):
+    /// `UnlinkFromHierarchy` recurses into every move child (`c_baseentity.cpp:2473-2486`). The parent, `kRenderNone`,
+    /// client-side from 20, leaves the PVS at 40, the child `kRenderNone`, the grandchild visible from 30. The latch
+    /// ending 40 follows the leave and finds the subtree unlinked; with no packet after 40 nothing relinks it: 40. With
+    /// packets after 40 the first relinks it (`:2662-2668`): 59. On SourceTV the frame's fixup relinks everything: 59.
     /// </summary>
-    /// <param name="leaver">The entity that leaves the PVS at 40, or null.</param>
+    /// <param name="readsAfter">Whether packets are read after the leave.</param>
     /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
-    /// <param name="expected">Whether the parent's latch at 44 lists it.</param>
-    [TestCase(3, false, false)]
-    [TestCase(4, false, false)]
-    [TestCase(null, false, true)]
-    [TestCase(3, true, true)]
-    [TestCase(4, true, true)]
-    public void ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnlyOnSourceTv(
-        int? leaver, bool sourceTv, bool expected)
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(false, false, 40)]
+    [TestCase(true, false, 59)]
+    [TestCase(false, true, 59)]
+    public void LastEntityListedFrameBefore_AGrandchildUnderARootThatLeft_IsWalkedOnlyAfterAPacket(
+        bool readsAfter, bool sourceTv, int expected)
+    {
+        (ScenePropTrack parent, ScenePropTrack child, ScenePropTrack grandchild) = RootLeavesAt40();
+
+        DemoTimeline.ForTracks([parent, child, grandchild], sourceTv: sourceTv);
+        ReadThrough(readsAfter ? 60 : 40, parent, child, grandchild);
+
+        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The packet that relinks is a change the listing walks jump to** (round 11, Sonnet, Fable): it adds no
+    /// keyframe, so the cache keys (`TrackSlots`) must name it. The root leaves at 40 over a child and a visible
+    /// grandchild that last changed at 30; the next packet is read at 46. The first change after 44 is 46, and the
+    /// last by 50 is 46. With no packet after 40 none comes: the grandchild's 30 is the last change, the tracks' open
+    /// end the next.
+    /// </summary>
+    /// <param name="readAt46">Whether a packet is read at 46.</param>
+    /// <param name="changesAfter44">The first tick after 44 the hierarchy's listing can change at.</param>
+    /// <param name="setBy50">The last tick by 50 it can have changed at.</param>
+    [TestCase(true, 46, 46)]
+    [TestCase(false, int.MaxValue, 30)]
+    public void DescendantsState_ThePacketAfterARootsLeave_IsAChange(bool readAt46, int? changesAfter44, int setBy50)
+    {
+        (ScenePropTrack parent, ScenePropTrack child, ScenePropTrack grandchild) = RootLeavesAt40();
+        TrackSlots slots = new([parent, child, grandchild]);
+        ReadThrough(40, parent, child, grandchild);
+
+        if (readAt46)
+        {
+            parent.Grid!.NoteRead(46);
+        }
+
+        (slots.DescendantsStateChangesAfter(3, 44), slots.DescendantsStateSetAt(3, 50))
+            .ShouldBe((changesAfter44, setBy50));
+    }
+
+    /// <summary>
+    /// A `kRenderNone` root at 3, client-side from 20, leaving the PVS at 40, over a `kRenderNone` child at 4 and a
+    /// grandchild at 5 visible from 30.
+    /// </summary>
+    private static (ScenePropTrack Parent, ScenePropTrack Child, ScenePropTrack Grandchild) RootLeavesAt40()
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
         ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
         ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 4 };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        parent.Add(40, new ScenePose { Cycle = 0.20f, RenderMode = RenderModes.None, OutOfPvs = true });
+        parent.Stamp(40);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        return (parent, child, grandchild);
+    }
+
+    /// <summary>Gives tracks one recording's packet grid: a read at each tick from 0 through <paramref name="last"/>.
+    /// </summary>
+    private static void ReadThrough(int last, params ScenePropTrack[] tracks)
+    {
+        LocalVisionHistory grid = new();
+
+        for (int tick = 0; tick <= last; tick++)
+        {
+            grid.NoteRead(tick);
+        }
+
+        foreach (ScenePropTrack track in tracks)
+        {
+            track.Grid = grid;
+        }
+    }
+
+    /// <summary>
+    /// **An arrival's latch walks a descendant the leave unlinked once a packet relinked it** (round 10, Sonnet, Fable;
+    /// round 11, Fable): the latch in the parent's `PostDataUpdate` (`c_baseentity.cpp:2579-2587`) walks its move
+    /// children (`:3040-3050`). A `kRenderNone` parent at 3, a `kRenderNone` child at 4 hanging from it, a visible
+    /// grandchild at 5 hanging from the child; one of the first two leaves the PVS at 40 and the parent arrives at 44.
+    /// The leave's `UnlinkFromHierarchy` (`:2116-2122`, `:2473-2486`) unlinks the subtree, and on a point-of-view
+    /// recording a packet relinks every child still in the PVS: the packets between, or this one as it is read
+    /// (`OnDataUnchangedInPVS`, `:2662-2668`), so the parent is listed — unless this packet is the first since and
+    /// updates the grandchild, whose `PostDataUpdate` (`:2604`) comes after the parent's, its index being higher: not
+    /// listed. At index 2 instead, below the parent's, its `PostDataUpdate` comes first: listed. A child that left is
+    /// dormant and stops the walk: not listed. On SourceTV the frames between ran
+    /// `FixupMovmentParents` (<see cref="TrackSlots.SourceTv"/>), which relinked everything, through a dormant child if
+    /// need be: listed. The control has nothing leave: listed.
+    /// </summary>
+    /// <param name="leaver">The entity that leaves the PVS at 40, or null.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
+    /// <param name="expected">Whether the parent's latch at 44 lists it.</param>
+    /// <param name="noReadBetween">Whether no packet is read between the leave and the arrival.</param>
+    /// <param name="grandchildUpdates">Whether the arrival's packet updates the grandchild.</param>
+    /// <param name="grandchildIndex">The grandchild's entity index.</param>
+    [TestCase(3, false, true)]
+    [TestCase(4, false, false)]
+    [TestCase(null, false, true)]
+    [TestCase(3, true, true)]
+    [TestCase(4, true, true)]
+    [TestCase(3, false, true, true)]
+    [TestCase(3, false, false, true, true)]
+    [TestCase(3, false, true, true, true, 2)]
+    [TestCase(3, false, true, false, true)]
+    public void ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnceAPacketRelinksIt(
+        int? leaver, bool sourceTv, bool expected, bool noReadBetween = false, bool grandchildUpdates = false,
+        int grandchildIndex = 5)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        ScenePropTrack grandchild = new(grandchildIndex, "models/props_gameplay/door_slide_door.mdl")
+        {
+            AttachedTo = 4,
+        };
 
         Stated(parent, 0, false, 0f, 0, RenderModes.None);
         Stated(child, 0, false, 0f, 0, RenderModes.None);
@@ -724,8 +788,19 @@ public sealed class ClientSideCycleConformanceTests
             leaving.Stamp(40);
         }
 
+        if (grandchildUpdates)
+        {
+            Stated(grandchild, 44, false, 0f, 0, RenderModes.Normal, y: 2f);
+        }
+
         Stated(parent, 44, false, 0f, 0, RenderModes.None, x: 1f);
         DemoTimeline.ForTracks([parent, child, grandchild], sourceTv: sourceTv);
+        ReadThrough(noReadBetween ? 40 : 44, parent, child, grandchild);
+
+        if (noReadBetween)
+        {
+            parent.Grid!.NoteRead(44);
+        }
 
         parent.ShouldInterpolateAt!(44, null).ShouldBe(expected);
     }

@@ -133,3 +133,27 @@ draw list beside the world Botkiller (364). Two things that look settled turned 
 move parent is not its owner** — `DisguiseVisibility` looked the owner up through the move parent first and found the
 viewmodel, so a ghost's viewmodel wearable escaped the ghost rule until a test asked — and **the disguise branch skips
 it** (`!IsViewModelWearable()`, `tf_item_wearable.cpp:344`), leaving it to the weapon branch.
+
+## A move child's link, and the relink nobody reads (B891, rounds 9-11)
+
+`ShouldInterpolate()` walks an entity's move children (`c_baseentity.cpp:3040-3050`), so whether a child still HANGS
+from its parent decides whether a `kRenderNone` parent stays on the interpolation list. Three readings came before the
+right one, and each was confidently wrong in the same way: it read one relink path at a time.
+
+- *Round 9 (read)*: a leaving entity's `NotifyShouldTransmit( SHOULDTRANSMIT_END )` calls `UnlinkFromHierarchy`
+  (`:2116-2122`), and a child relinks in its own `PostDataUpdate` (`:2604`). So a child not updated since the leave
+  was taken to hang from nothing.
+- *Round 10 (read)*: on SourceTV, `FixupMovmentParents` (`hltvcamera.cpp:494-517`, from `OnRenderStart` before the
+  per-frame latch) relinks every entity to its network move parent each frame. Right, and SourceTV-only.
+- *Round 11 (read, then disassembly)*: `HierarchySetParent` has a third caller, `OnDataUnchangedInPVS`
+  (`:2662-2668`), which no SDK code calls. The engine does: `CL_ReadPreserveEnt` (engine.dll x64 `0x1800a4b90`, PE
+  stamp `0x6AC41507`) calls `CL_PreserveExistingEntity` (`0x180089510`), which calls vtable slot 13 (`+0x68`) of the
+  entity's `IClientNetworkable`, the fourteenth virtual of `iclientnetworkable.h`: `OnDataUnchangedInPVS`. It runs for
+  every entity in the PVS that a delta packet leaves unchanged, while the packet is read, before any `PostDataUpdate`.
+  So the next packet after a leave relinks every child still in the PVS, updated or not, under a dormant parent too,
+  and `UnlinkFromHierarchy`'s recursion (`:2473-2486`) matters only until then.
+
+**What killed the earlier readings** was not a measurement but a list: every caller of `HierarchySetParent`
+(`PostDataUpdate`, `HierarchyUpdateMoveParent`, `OnDataUnchangedInPVS`) and of `UnlinkFromHierarchy`
+(`NotifyShouldTransmit`, `Release`, `UpdateOnRemove`). A function with no SDK caller that is a virtual of a networking
+interface is an engine entry point, and the engine's packet loop is where to look for it.

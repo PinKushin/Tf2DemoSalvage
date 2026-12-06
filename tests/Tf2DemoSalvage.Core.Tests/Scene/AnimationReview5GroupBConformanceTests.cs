@@ -266,21 +266,24 @@ public sealed class AnimationReview5GroupBConformanceTests
     /// whose latch walks its move children (<c>:3040-3050</c>). On a point-of-view recording the crate stays unlinked:
     /// not listed. On SourceTV the frames between ran `FixupMovmentParents` (<c>hltvcamera.cpp:494-517</c>), which
     /// relinked the crate, dormant: not visible itself, but walked to the visible box — listed. The control keeps the
-    /// crate.
+    /// crate. **A leave in the first packet of 40 instead** (round 11, Sonnet) has no frame between to relink it, so
+    /// even on SourceTV the mover's latch finds the crate unlinked: not listed.
     /// </summary>
     [TestCase(true, false, false)]
     [TestCase(true, true, true)]
     [TestCase(false, false, true)]
+    [TestCase(true, true, false, true)]
     public void ShouldInterpolateAt_ALaterPacketOverAChildALeaveUnlinked_WalksItOnlyOnSourceTv(
-        bool crateLeaves, bool sourceTv, bool listed)
+        bool crateLeaves, bool sourceTv, bool listed, bool inTheFirstPacket = false)
     {
+        bool leavesAt30 = crateLeaves && !inTheFirstPacket;
         byte[] demo = Family(
             sourceTv,
             grandchild: true,
             [
                 (10, 0f, 2f, 0, false),
-                (30, null, crateLeaves ? null : 2f, 0, crateLeaves),
-                (40, null, null, 0, false),
+                (30, null, leavesAt30 ? null : 2f, 0, leavesAt30),
+                (40, null, null, 0, inTheFirstPacket),
                 (40, 10f, null, 0, false),
                 (60, null, null, 0, false),
             ]);

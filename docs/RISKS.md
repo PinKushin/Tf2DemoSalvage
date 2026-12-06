@@ -48283,7 +48283,8 @@ deletes its copies and uses these. Done as follows:
     is shared with the arrival's question (`AMoveChildInterpolates`).
   - **Round 9, a dormant parent (Sonnet, Fable).** A dormant entity is out of the leaf system (`:1422`), and its END
     unlinked every child below it; a child relinks in its own `PostDataUpdate` (`:2604`) with no dormancy test. So a
-    dormant parent walks the children updated after its leave (round 8 had it answer false outright). *Measured* with
+    dormant parent walks the children updated after its leave (round 8 had it answer false outright; round 11 found
+    the second relink, the next packet's read, which this reading missed). *Measured* with
     the `orphan-children` probe (every update of a child in the PVS naming a prop parent, and that parent's occupant
     then): POV `20130518_0313_cp_granary_blu_blu` 82,331 linked, 0 with the parent out of the PVS, beside 19,532
     leave updates of parented entities; SourceTV `auto-20101109-2141-cp_badlands`, `20111228-2032-cp_quay_a3` and
@@ -48297,7 +48298,9 @@ deletes its copies and uses these. Done as follows:
     `m_hNetworkMoveParent` differs from its `m_pMoveParent` is relinked, and `UnlinkFromHierarchy` never clears the
     former. It runs before the per-frame latch (`:2189`). So on SourceTV no END unlink stands at a frame's latch, nor at
     a later packet's arrival; only within one tick's packets, where no frame runs between, does an earlier packet's
-    leave still stand (`SeenAtRead`). On a point-of-view recording the unlink stands until the child's own update, so
+    leave still stand (`SeenAtRead`); this assumes a frame between packets of different ticks, where
+    `m_bEntityPacketReceived` is consumed once a frame (Fable, round 11). On a point-of-view recording the unlink
+    stands until the child's own update (superseded in round 11: until the next packet), so
     each parent-to-child edge asks whether the child updated after the parent's last leave
     (`ScenePropTrack.LastLeaveAtOrBefore`, `DemoTimeline.Linked`; the arrival asks it of the leaves before its tick, a
     lower index's update in the tick counting). A dormant child is never `IsVisible()` but still walks its own
@@ -48310,6 +48313,32 @@ deletes its copies and uses these. Done as follows:
     point-of-view recording, a parent's leave in an earlier packet of the arrival's tick is filed by tick, so a later
     packet's walk in that tick does not see it. `C_ReplayCamera` runs the same fixup (`replaycamera.cpp:647-660`,
     `:705-709`), but only under `IsPlayingReplayDemo()` (`view.cpp:665-667`), which `playdemo` is not (`VisionStep`).
+  - **Round 11: the next packet relinks, not the child's own update (Fable), and the cutoff is the chain's (Sonnet).**
+    Rounds 9 and 10 read `PostDataUpdate` (`:2604`) as the only relink on a point-of-view recording. *Read* the
+    callers of every link primitive before redesigning (D269: the cause of eleven rounds was reading one relink path
+    at a time). `HierarchySetParent` has three: `PostDataUpdate`, SourceTV's `HierarchyUpdateMoveParent` (`:2373-2379`)
+    and `OnDataUnchangedInPVS` (`:2662-2668`), which the engine calls for every entity in the PVS that a delta packet
+    leaves unchanged, as it is read: `CL_ReadPreserveEnt` (engine.dll `0x1800a4b90`, warning "PreserveEnt on full
+    update") → `CL_PreserveExistingEntity` (`0x180089510`) → vtable slot 13 (`+0x68`, `iclientnetworkable.h:103`, the
+    fourteenth virtual). `UnlinkFromHierarchy` has three callers too: `NotifyShouldTransmit`'s END, `Release` and
+    `UpdateOnRemove`. So after a leave the next packet relinks every child still in the PVS: one it does not update as
+    it is read, before any `PostDataUpdate`, and one it updates in that `PostDataUpdate`, in index order. The per-frame
+    latch asks whether a packet was read after the newest leave of any ancestor (`DemoTimeline.Linked`,
+    `LocalVisionHistory.NextReadAfter`; a track built without a recording's commands reads one every tick); an
+    arrival's latch asks whether one was read before its packet, and otherwise finds unlinked only a child that packet
+    updates whose index is above the parent's. `UnlinkFromHierarchy` recurses (`:2473-2486`), so the newest leave is
+    the chain's, not the parent's (`AMoveChildInterpolates`); it decides the arrival case. The packet that relinks adds
+    no keyframe, so on a point-of-view recording `TrackSlots.DescendantsStateSetAt` and `…ChangesAfter` name it: the
+    first packet after the hierarchy's newest leave, which bounds every chain's. Held, each by its inverse edit:
+    the update-based rule put back reddens `…ADormantParentsChildAPacketAfterTheLeave…`,
+    `…AGrandchildUnderAChildThatLeft_IsWalkedOnceTheChildIsBack` and `…AGrandchildUnderARootThatLeft…` (59 cases); the
+    cache keys removed redden `DescendantsState_ThePacketAfterARootsLeave_IsAChange`; a parent-only cutoff, the
+    preserve read dropped and the index order dropped each redden their own case of
+    `ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnceAPacketRelinksIt`. The SourceTV case of a
+    leave in the first packet of the mover's tick (`…ALaterPacketOverAChildALeaveUnlinked…`) is not listed: the crate
+    that left is dormant, and a preserve read relinks only what is in the PVS. **Ceiling:** a leave and a relinking
+    packet inside one tick are filed by tick, not by read; the per-track arrival clamp on `_leaves` can order a leave
+    against another track's update differently from the file when stamps regress (Fable).
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
