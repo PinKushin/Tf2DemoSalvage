@@ -341,7 +341,7 @@ public sealed class ClientSideCycleConformanceTests
     /// origin holds 10; the control stays visible, frame 41 is listed, re-arms and draws the oldest kept entry, 4.
     /// Asking the state before the update lists 41 in both and draws 4. **Leaving the PVS at 40 refuses too**:
     /// `SHOULDTRANSMIT_END` comes after every `PostDataUpdate` and before the latch, and a dormant entity is out of the
-    /// leaf system (`c_baseentity.cpp:1422`, `:2116-2121`).
+    /// leaf system (`c_baseentity.cpp:1422`, `:2116-2122`).
     /// </summary>
     /// <param name="renderMode">The render mode the update at 40 sets.</param>
     /// <param name="outOfPvs">Whether the entity leaves the PVS at 40.</param>
@@ -449,14 +449,14 @@ public sealed class ClientSideCycleConformanceTests
 
     /// <summary>
     /// **A move child's visibility lists an invisible parent per frame** (round 7, the move-child ceiling):
-    /// `ShouldInterpolate()` returns true for an entity not `IsVisible()` when a move child's `ShouldInterpolate()` does
-    /// (`c_baseentity.cpp:3029-3053`), and the per-frame latch asks it (`:2832-2835`). The parent, `kRenderNone`, is
-    /// client-side with sequence 0 from 20 and has no update after 40. Its child turns visible at 45 and invisible at 50;
-    /// the latch ending a frame runs after that frame's updates (`cdll_client_int.cpp:2156`, `:2189`), so the latches
-    /// ending frames 45 to 49 pass, and they list frames 46 to 50. Asked at 60 the last listed frame is 50; the
-    /// parent's own state alone says nothing changed after 40. `OnTheListAt` asks the backward walk alone; the last
-    /// listed frame takes the later of it and the variables' forward walk. The control's child never turns visible:
-    /// nothing lists the parent.
+    /// `ShouldInterpolate()` returns true for an entity not `IsVisible()` when a move child's `ShouldInterpolate()`
+    /// does (`c_baseentity.cpp:3029-3053`), and the per-frame latch asks it (`:2832-2835`). The parent, `kRenderNone`,
+    /// is client-side with sequence 0 from 20 and has no update after 40. Its child turns visible at 45 and invisible
+    /// at 50; the latch ending a frame runs after that frame's updates (`cdll_client_int.cpp:2156`, `:2189`), so the
+    /// latches ending frames 45 to 49 pass, and they list frames 46 to 50. Asked at 60 the last listed frame is 50;
+    /// the parent's own state alone says nothing changed after 40. `OnTheListAt` asks the backward walk alone; the
+    /// last listed frame takes the later of it and the variables' forward walk. The control's child never turns
+    /// visible: nothing lists the parent.
     /// </summary>
     /// <param name="childShows">Whether the child is visible from 45 to 50.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
@@ -524,40 +524,71 @@ public sealed class ClientSideCycleConformanceTests
 
     /// <summary>
     /// **A dormant move child lists nothing** (round 8): `SHOULDTRANSMIT_END` unlinks it from its parent
-    /// (`c_baseentity.cpp:2116-2118`, `:2460-2466`), and it relinks only in its own `PostDataUpdate` (`:2604`). The
-    /// back-step fixture above, the child stating render mode normal at 45 while leaving the PVS: no latch lists the
-    /// parent and the origin holds 10. The control's child stays in the PVS: frame 46 is listed and draws 8.
+    /// (`c_baseentity.cpp:2116-2122`, `:2460-2466`), and it relinks only in its own `PostDataUpdate` (`:2604`). The
+    /// parent, `kRenderNone`, client-side with sequence 0 from 20; its child turns visible at 45 and leaves the PVS at
+    /// 47 (a leave carries no data: the pose it left stays). The latches ending frames 45 and 46 list 46 and 47; the
+    /// one ending 47 sees the child dormant, so the last listed frame before 60 is 47. The control's child stays: 59.
     /// </summary>
-    /// <param name="childLeaves">Whether the child leaves the PVS at 45.</param>
-    /// <param name="expected">The parent's X drawn at 46.</param>
-    [TestCase(true, 10f)]
-    [TestCase(false, 8f)]
-    public void At_ABackStepWhileAVisibleMoveChildIsDormant_HoldsTheInvisibleParent(bool childLeaves, float expected)
+    /// <param name="childLeaves">Whether the child leaves the PVS at 47.</param>
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(true, 47)]
+    [TestCase(false, 59)]
+    public void LastEntityListedFrameBefore_AVisibleMoveChildLeavingThePvs_StopsListingTheParent(
+        bool childLeaves, int expected)
     {
-        ClientClock clock = new();
-        clock.Note(0, 0);
-        clock.Note(42, 12);
-        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl")
-        {
-            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
-            Clock = clock,
-        };
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
         ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
 
-        for (int tick = 0; tick <= 10; tick++)
-        {
-            Stated(parent, tick, false, tick / 100f, tick, RenderModes.None, x: tick, simulationTime: tick);
-        }
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 45, false, 0f, 0, RenderModes.Normal, y: 1f);
 
-        Stated(parent, 20, true, 0.20f, 20, RenderModes.None, x: 10, simulationTime: 10);
-        Stated(child, 0, false, 0f, 0, RenderModes.Normal);
-        Stated(child, 20, false, 0f, 0, RenderModes.None, y: 1f);
-        child.Add(45, new ScenePose { Y = 2f, RenderMode = RenderModes.Normal, OutOfPvs = childLeaves });
-        child.Stamp(45);
+        if (childLeaves)
+        {
+            child.Add(47, new ScenePose { Y = 1f, RenderMode = RenderModes.Normal, OutOfPvs = true });
+            child.Stamp(47);
+        }
 
         DemoTimeline.ForTracks([parent, child]);
 
-        parent.At(46, ScheduleAt(parent, 46), null)!.Value.X.ShouldBe(expected);
+        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A dormant parent lists through a child that updated after its leave** (round 9): `SHOULDTRANSMIT_END` unlinked
+    /// every child below it (`c_baseentity.cpp:2116-2122`, `:2473-2486`), and a child relinks in its own
+    /// `PostDataUpdate` (`:2604`) with no dormancy test, so `ShouldInterpolate()` walks it (`:3040-3050`). A SourceTV
+    /// relay can send that child without its parent (server `baseentity.cpp:4116-4128`). The parent, `kRenderNone`,
+    /// client-side from 20, leaves the PVS at 44; its child turns visible at 30. Updated again at 45, the child
+    /// relinks: the latches ending 45 to 58 list 46 to 59. The control's child does not update after the leave and
+    /// stays unlinked: the last listed frame is 44, from the latch ending 43.
+    /// </summary>
+    /// <param name="childUpdates">Whether the child updates at 45, after the parent's leave.</param>
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(true, 59)]
+    [TestCase(false, 44)]
+    public void LastEntityListedFrameBefore_ADormantParentsChildUpdatedAfterTheLeave_ListsTheParent(
+        bool childUpdates, int expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        parent.Add(44, new ScenePose { Cycle = 0.20f, RenderMode = RenderModes.None, OutOfPvs = true });
+        parent.Stamp(44);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        if (childUpdates)
+        {
+            Stated(child, 45, false, 0f, 0, RenderModes.Normal, y: 2f);
+        }
+
+        DemoTimeline.ForTracks([parent, child]);
+
+        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>

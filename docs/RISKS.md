@@ -48279,15 +48279,25 @@ deletes its copies and uses these. Done as follows:
     `UpdateClientSideAnimations` runs after every `PostDataUpdate` and `NotifyShouldTransmit` of the frame
     (`cdll_client_int.cpp:2156`, `:2189`). Now `DemoTimeline.InterpolatesAfterTheFrame`, bound as
     `ShouldInterpolateAfterFrameAt`: the stated pose and facts at the tick, a dormant child unlinked
-    (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2118`, `:2460-2486`), and a dormant entity
-    false outright: its END unlinked every child below it, and a child relinks only in its own `PostDataUpdate`
-    (`:2604`), so only while transmitted, which forces its parent's transmit (server `baseentity.cpp:4133-4138`). The
-    same forcing is why an ancestor's END cannot unlink a transmitted entity from below. The move-child walk is shared
-    with the arrival's question (`AMoveChildInterpolates`). Both dormant branches are held by a test each
-    (`…TurnedInvisibleByAnUpdate…` with the entity leaving the PVS, and
-    `At_ABackStepWhileAVisibleMoveChildIsDormant_HoldsTheInvisibleParent`; 4 for 10 and 8 for 10 with the check
-    removed). The
-    walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
+    (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2122`, `:2460-2486`). The move-child walk
+    is shared with the arrival's question (`AMoveChildInterpolates`).
+  - **Round 9, a dormant parent (Sonnet, Fable).** A dormant entity is out of the leaf system (`:1422`), and its END
+    unlinked every child below it; a child relinks in its own `PostDataUpdate` (`:2604`) with no dormancy test. A live
+    server forces a transmitted child's parent to transmit (server `baseentity.cpp:4133-4138`), but SourceTV marks the
+    child, not the parent, as always sent and a relay culls the parent (`:4116-4128`; `:2602`'s assert names "a child
+    was sent without its parent"). So a dormant parent walks only the children updated after its leave (round 8 had it
+    answer false outright). *Measured* with the `orphan-children` probe (every update of a child in the PVS naming a
+    parent, and the parent's occupant then): POV `20130518_0313_cp_granary_blu_blu` 82,331 linked, 0 with the parent
+    out of the PVS, though parented entities left the PVS 19,532 times; SourceTV `auto-20101109-2141-cp_badlands`,
+    `20111228-2032-cp_quay_a3` and `20120324-2006-cp_quay_a9` 53,884, 41,993 and 55,795 linked, 0 orphaned, and 0, 1
+    and 1 parented leaves. No relay-side recording was measured; the rule is the engine's whichever holds the case.
+    Held by `LastEntityListedFrameBefore_ADormantParentsChildUpdatedAfterTheLeave_ListsTheParent` (44 for 59 with
+    the round-8 rule), `LastEntityListedFrameBefore_AVisibleMoveChildLeavingThePvs_StopsListingTheParent` (59 for 47
+    with the child's dormancy unread) and the own-dormant case of `…TurnedInvisibleByAnUpdate…`.
+    **Ceiling:** an entity back in the PVS walks a child by its `AttachedTo` without asking whether it updated since
+    the entity's last leave, which only a child sent through the parent's absence (the relay case) can fail; the
+    arrival's question (`SeenAtTheLatch`) has the same one.
+  - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
     timeline's binding); round 7's two move-child fixtures now read frames 46 to 50 listed, not 47 to 51 (the latch

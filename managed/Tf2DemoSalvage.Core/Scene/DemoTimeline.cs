@@ -9821,11 +9821,14 @@ public sealed class DemoTimeline
             return false;
         }
 
-        return Visible(asked, own.Pose, own.Facts) || AMoveChildInterpolatesAtTheLatch(slots, asked, at, latch);
+        return Visible(asked, own.Pose, own.Facts)
+            || (slots.Children.ContainsKey(asked.EntityIndex)
+                && AMoveChildInterpolatesAtTheLatch(slots, asked, at, latch));
     }
 
     /// <summary>
-    /// The move-child clause of <see cref="Interpolates"/>, apart so only a walk allocates its closure.
+    /// The move-child clause of <see cref="Interpolates"/>, apart so only an entity with move children allocates its
+    /// closure.
     /// </summary>
     private static bool AMoveChildInterpolatesAtTheLatch(
         TrackSlots slots, ScenePropTrack asked, int at, ScenePropTrack.ListingLatch? latch)
@@ -9866,20 +9869,34 @@ public sealed class DemoTimeline
     /// </returns>
     private static bool InterpolatesAfterTheFrame(TrackSlots slots, ScenePropTrack asked, int at)
     {
-        // **A dormant entity answers false.** It is out of the leaf system (`c_baseentity.cpp:1422`), and
-        // `SHOULDTRANSMIT_END`'s `UnlinkFromHierarchy` unlinked every move child below it (`:2116-2118`, `:2473-2486`).
-        // A child relinks only in its own `PostDataUpdate` (`:2604`), so only while transmitted, and a transmitted
-        // entity forces its move parent's transmit (server `baseentity.cpp:4133-4138`): none hangs from it.
-        if (asked.StatedAt(at) is not { } pose || Dormant(pose) || !HoldsAModel(asked, asked.FactsAt(at)))
+        if (asked.StatedAt(at) is not { } pose || !HoldsAModel(asked, asked.FactsAt(at)))
         {
             return false;
         }
 
-        return Visible(asked, pose, asked.FactsAt(at))
-            || AMoveChildInterpolates(slots, asked.EntityIndex, at, static (hanging, _, tick) =>
-                // A dormant child is unlinked (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `:2116-2122`).
-                hanging.StatedAt(tick) is { } stated && !Dormant(stated) ? (stated, hanging.FactsAt(tick)) : null);
+        if (!Dormant(pose))
+        {
+            return Visible(asked, pose, asked.FactsAt(at))
+                || AMoveChildInterpolates(
+                    slots, asked.EntityIndex, at, static (hanging, _, tick) => Linked(hanging, tick));
+        }
+
+        // **A dormant entity is out of the leaf system** (`c_baseentity.cpp:1422`), and its `SHOULDTRANSMIT_END`'s
+        // `UnlinkFromHierarchy` unlinked every move child below it (`:2116-2122`, `:2473-2486`). A child relinks in its
+        // own `PostDataUpdate` (`:2604`, no dormancy test), so only one updated after the leave hangs from it. A live
+        // server forces a transmitted child's parent to transmit (server `baseentity.cpp:4133-4138`); a SourceTV relay
+        // culls the parent of an always-sent child (`:4116-4128`), which is where a recording can hold the case.
+        int left = asked.NewestUpdateAtOrBefore(at) ?? at;
+
+        return AMoveChildInterpolates(slots, asked.EntityIndex, at, (hanging, _, tick) =>
+            hanging.NewestUpdateAtOrBefore(tick) > left ? Linked(hanging, tick) : null);
     }
+
+    /// <summary>
+    /// A child as the per-frame latch sees it, or null while dormant: `SHOULDTRANSMIT_END` unlinked it.
+    /// </summary>
+    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(ScenePropTrack hanging, int tick) =>
+        hanging.StatedAt(tick) is { } stated && !Dormant(stated) ? (stated, hanging.FactsAt(tick)) : null;
 
     /// <summary>
     /// `ShouldInterpolate()`'s move-child clause (<c>c_baseentity.cpp:3040-3050</c>): whether any child hanging from

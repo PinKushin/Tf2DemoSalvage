@@ -5210,7 +5210,9 @@ public sealed class ScenePropTrack
             next = Math.Min(next, _endTick);
         }
 
-        return double.IsPositiveInfinity(next) ? null : (int)next;
+        // Rounded up: a change between ticks is first held by the tick after it, and a truncated answer at or before
+        // the asked tick would hand the forward walk the frame it is on.
+        return double.IsPositiveInfinity(next) ? null : (int)Math.Ceiling(next);
     }
 
     /// <summary>The first frame after a tick and through another a latch listed the entity for, or null.</summary>
@@ -7093,10 +7095,11 @@ public sealed class ScenePropTrack
     internal Func<int, bool>? ShouldInterpolateAfterFrameAt { get; set; }
 
     /// <summary>
-    /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3, item 5);
-    /// null — a track sampled on its own — takes it as true. **Per latch where one tick has several updates** (B876 review
-    /// 5, A5): each `PostDataUpdate` asks under the state the update before it left, so the second argument names the
-    /// latch's states (<see cref="ListingLatch"/>); null asks of the tick's newest update, as one update a tick is.
+    /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3,
+    /// item 5); null — a track sampled on its own — takes it as true. **Per latch where one tick has several updates**
+    /// (B876 review 5, A5): each `PostDataUpdate` asks under the state the update before it left, so the second
+    /// argument names the latch's states (<see cref="ListingLatch"/>); null asks of the tick's newest update, as one
+    /// update a tick is.
     /// </summary>
     internal Func<int, ListingLatch?, bool>? ShouldInterpolateAt
     {
@@ -7920,7 +7923,7 @@ public sealed class ScenePropTrack
     internal bool UpdatedAt(int at) => NewestUpdateAtOrBefore(at) == at;
 
     /// <summary>The arrival of the newest update by a tick, or null before any.</summary>
-    private int? NewestUpdateAtOrBefore(int tick) =>
+    internal int? NewestUpdateAtOrBefore(int tick) =>
         NewestRunAtOrBefore(tick) is int run && run >= 0 ? _updates[run].NewestAtOrBefore(tick) : null;
 
     /// <summary>A pair's fraction on its own changetimes, zero across an empty span (`interpolatedvar.h:842-847`).</summary>
