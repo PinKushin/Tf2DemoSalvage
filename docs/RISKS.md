@@ -49573,7 +49573,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED 2026-12-05 (the sound path is the engine's; the first crit frames' JIT is warmed at load; the start lands at 177)
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED 2026-12-05 for the first-use JIT (the sound path is the engine's; the first crit frames' JIT is warmed at load; 4 of 6 later runs start at 177, two late ones of unseparated cause)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first

@@ -37,8 +37,8 @@ public sealed class CritBoostWarmUpTests
     /// The glow takes 3 steps across its offers: a replay step on the first, since the scratch scene has shown no
     /// earlier tick, then played ones; no creation frame, unlike the particle warm-up's systems. The count pins the
     /// loop's bound (B909 retro review 2), not which kind of step ran. It is a literal 3, the loop the viewer
-    /// measurements ran, not <see cref="ParticleEffects.WarmUpTicks"/>, which the loop reads: a change to that
-    /// constant would move this loop too, and only a literal reddens (lead review).
+    /// measurements ran, pinning the loop's own <c>CritWarmUpTicks</c>: only a literal reddens when that constant
+    /// changes (lead review).
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
