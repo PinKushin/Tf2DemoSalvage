@@ -110,12 +110,13 @@ public sealed class AnchoredRiseConformanceTests
     }
 
     /// <summary>
-    /// **A clock set back reads the kept reset's list as a delay rise does** (the B891 merge forward; B897, B880 review 11):
-    /// the next test's fixture with the delay a constant 8 and, in place of its rise at 50, the packet at 50 setting the
-    /// client clock 26 ticks back (server 24, past the drift limit of 10, a slam). Frame 49 aimed at 41; frame 55 aims at
-    /// 55 − 8 − 26 = 21, the rise's target, below what frame 49 reached — so the reach is open on the engine's clock, the
-    /// target less the lag, and the cycle's held target is read off the engine's list: 0.20, the latch at 31 that re-armed
-    /// against the reset's seed and settled at frame 39. Reading the stored history instead holds the seed, 0.50.
+    /// **A clock set back reads the kept reset's list as a delay rise does** (the B891 merge forward; B897, B880
+    /// review 11): the next test's fixture with the delay a constant 8 and, in place of its rise at 50, the packet at
+    /// 50 setting the client clock 26 ticks back (server 24, past the drift limit of 10, a slam). Frame 49 aimed at
+    /// 41; frame 55 aims at 55 − 8 − 26 = 21, the rise's target, below what frame 49 reached — so the reach is open on
+    /// the engine's clock, the target less the lag, and the cycle's held target is read off the engine's list: 0.20,
+    /// the latch at 31 that re-armed against the reset's seed and settled at frame 39. Reading the stored history
+    /// instead holds the seed, 0.50.
     /// The ramp is t/200 so that no entry before the reset reads 0.20 but the one at 25 the latch repeats; the repeat
     /// is the case: the latch at 31 returns to a value the stored history held before the reset (review of the merge
     /// forward, item 9).

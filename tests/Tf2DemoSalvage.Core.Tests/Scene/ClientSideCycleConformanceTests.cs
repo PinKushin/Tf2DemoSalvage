@@ -43,11 +43,22 @@ public sealed class ClientSideCycleConformanceTests
 
     /// <summary>One update: the flag as given, stamped; only a changed time latches its history.</summary>
     private static void Update(
-        ScenePropTrack track, int tick, float cycle, int animationTime, bool clientSide, int simulationTime = 0, float x = 0)
+        ScenePropTrack track,
+        int tick,
+        float cycle,
+        int animationTime,
+        bool clientSide,
+        int simulationTime = 0,
+        float x = 0,
+        int sequence = 0)
     {
         // The flag before `Add`, as `DemoTimeline` sets it: `Add` reads the flip (B876 item 12's one owner).
         track.ClientSideAnimated = clientSide;
-        track.Add(tick, new ScenePose { X = x, Cycle = cycle }, appliedAt: simulationTime, animationAppliedAt: animationTime);
+        track.Add(
+            tick,
+            new ScenePose { X = x, Cycle = cycle, Sequence = sequence },
+            appliedAt: simulationTime,
+            animationAppliedAt: animationTime);
         track.Stamp(tick);
     }
 
@@ -83,18 +94,19 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **A flip back whose latch does not list holds the networked cycle** (Fable, review 14): the entity off the list since
-    /// frame 28 (every variable settled); client-side at 31, server-side again at 33 with the animation time unchanged.
-    /// The update at 33 latches all the same under B876's `LatchedEachFrameBefore`: with a model, the client-side
-    /// frames 31-32 ran `FrameAdvance`, which restamps `m_flAnimTime = curtime` (`c_baseanimating.cpp:5525`), so the
-    /// networked 20 differs. (This track holds no model, where `FrameAdvance` returns before the restamp,
-    /// `:5466-5468`; the rule asks no model, recorded under B876.) Here `ShouldInterpolate()` refuses that latch, so
-    /// `OnLatchInterpolatedVariables` adds nothing to the list (`c_baseentity.cpp:2832-2836`). (Corrected at the B891
-    /// merge forward: the first fixture had no latch at 33, which the rule rules out.) The flip arms the cycle; the
-    /// armed cycle waits for a listing (`ProcessInterpolatedList`
-    /// interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so at 33 it shows the networked 0.50 and the
-    /// entity stays off the list; a latch at 34 that lists (animation time 21, the cycle unchanged) puts it back, and frame
-    /// 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
+    /// **A flip back whose latch does not list holds the networked cycle** (Fable, review 14): the entity off the list
+    /// since frame 28 (every variable settled); client-side at 31, server-side again at 33 with the animation time
+    /// unchanged. The update at 33 latches all the same under B876's `LatchedEachFrameBefore`: with a model, the
+    /// client-side frames 31-32 ran `FrameAdvance`, which restamps `m_flAnimTime = curtime`
+    /// (`c_baseanimating.cpp:5525`), so the networked 20 differs. (This track holds no model, where `FrameAdvance`
+    /// returns before the restamp, `:5466-5468`; the rule asks no model, recorded under B876.) Here
+    /// `ShouldInterpolate()` refuses that latch, so `OnLatchInterpolatedVariables` adds nothing to the list
+    /// (`c_baseentity.cpp:2832-2836`). (Corrected at the B891 merge forward: the first fixture had no latch at 33,
+    /// which the rule rules out.) The flip arms the cycle; the armed cycle waits for a listing
+    /// (`ProcessInterpolatedList` interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so at 33 it shows
+    /// the networked 0.50 and the
+    /// entity stays off the list; a latch at 34 that lists (animation time 21, the cycle unchanged) puts it back, and
+    /// frame 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
     /// </summary>
     [Test]
     public void At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle()
@@ -197,7 +209,12 @@ public sealed class ClientSideCycleConformanceTests
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
         };
 
-        foreach (ScenePropTrack track in (ScenePropTrack[])[advanced, control])
+        ScenePropTrack flippedBack = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        foreach (ScenePropTrack track in (ScenePropTrack[])[advanced, control, flippedBack])
         {
             for (int tick = 0; tick <= 30; tick++)
             {
@@ -205,34 +222,54 @@ public sealed class ClientSideCycleConformanceTests
             }
         }
 
+        // Server-side again at 61, after the frame asked: the flag at 52 decides, not the track's current one.
+        Update(flippedBack, 61, 0.30f, 61, clientSide: false, 61, x: 30);
         InterpolationSchedule schedule = ScheduleAt(advanced, 52);
 
         advanced.Settles(advanced.Animation, 52, schedule, ScenePropTrack.CycleVariable).ShouldBeTrue();
+        flippedBack.Settles(flippedBack.Animation, 52, schedule, ScenePropTrack.CycleVariable)
+            .ShouldBeTrue("flipped back");
         control.Settles(control.Animation, 52, schedule, ScenePropTrack.CycleVariable).ShouldBeFalse("control");
-        control.Settles(control.Simulation, 52, schedule, ScenePropTrack.OriginVariable).ShouldBeFalse("origin control");
+        control.Settles(control.Simulation, 52, schedule, ScenePropTrack.OriginVariable)
+            .ShouldBeFalse("origin control");
         advanced.Settles(advanced.Simulation, 52, schedule, ScenePropTrack.OriginVariable).ShouldBeFalse("the origin");
     }
 
     /// <summary>
-    /// **A client-side cycle's latch does not decide when the entity left the list** (the merge forward's review round
-    /// 3, item 1): one walk of <c>Settles</c> with a drawn consequence is `LastEntityListedFrameBefore`, which
-    /// `ReArmFrameAfter` compares a clock back-step against. The origin moves 0-10 server-side and stops at 10;
-    /// updates at 20, 40 and 60 are client-side and latch only the cycle. The clock steps back at 60 (lag 0, then
-    /// 60 - server). At server 41 the frame's curtime, 41, is not below the last listed frame, 40, so nothing re-arms
-    /// and the origin holds 10; at server 40 it equals it, and `currentTime &lt; m_lastInterpolationTime`
-    /// (`c_baseentity.cpp:864`) does not re-arm on equal either. Had the client-side cycle counted, it would keep the
-    /// entity listed until 48, 41 would re-arm the origin, and frame 60 would aim at 7 and draw 7 (measured with the
-    /// guard removed). At server 35 the curtime is below 40 either way: the control re-arms, aims at 35 - 34 = 1, below
-    /// every kept entry, and draws the oldest kept, 4. That 4 is arithmetic from the engine: the origin's last
-    /// interpolation, at frame 18, pruned below 18 - 8 - 3.33 = 6.67 keeping three older entries, 6, 5 and 4
-    /// (`interpolatedvar.h:41`, `:782-795`, `:1057`), and a target below them all draws the oldest (`:877-882`).
+    /// **A clock back-step re-arms against the entity's last listed frame** (the merge forward's review rounds 3 and
+    /// 5): `ReArmFrameAfter` compares the back-step's curtime with `LastEntityListedFrameBefore`'s. The origin moves
+    /// 0-10 server-side and stops at 10; updates at 20, 40 and 60 are client-side. The clock steps back at 60 (lag 0,
+    /// then 60 - server).
+    ///
+    /// **With a sequence the entity is listed every frame** (round 5, the HIGH): `UpdateClientSideAnimations` runs
+    /// after `InterpolateServerEntities` each frame (`cdll_client_int.cpp:2156`, `:2189`) and, for an entity with
+    /// `GetSequence() != -1`, latches the animation variables (`c_baseanimating.cpp:5137-5143`), whose
+    /// `OnLatchInterpolatedVariables` adds the entity to the list whatever `NoteChanged` answered
+    /// (`c_baseentity.cpp:2832-2834`). So every frame from 21 runs `Interp_Interpolate` and stores its curtime
+    /// (`:873`); frame 59's is 59, and a back-step to 41 or 40 re-arms the origin (`:864`): frame 60 aims at
+    /// 60 - 34 - 19 = 7, or 6, and draws it.
+    ///
+    /// **With sequence -1 nothing latches per frame** (`:5140`): the last listed frame is the update's own latch at 40.
+    /// Curtime 41 is not below it and the origin holds 10; 40 equals it, and `currentTime &lt; m_lastInterpolationTime`
+    /// does not re-arm on equal either; 39 is below it and draws 60 - 34 - 21 = 5. The client-side cycle itself never
+    /// keeps the entity listed (`Settles`, round 3: had it, the entity would be listed to 48 and 41 would draw 7). At
+    /// 35 the target is 1, below every kept entry, and the oldest kept, 4, is drawn. That 4 is arithmetic from the
+    /// engine: the origin's last interpolation is at frame 18, whose target, 10, reaches the head, so it settles and no
+    /// later frame prunes it (`c_baseentity.cpp:879-887`); it pruned below 18 - 8 - 3.33 = 6.67, keeping three older
+    /// entries, 6, 5 and 4 (`interpolatedvar.h:41`, `:782-795`, `:1057`), and a target below them all draws the oldest
+    /// (`:877-882`).
     /// </summary>
+    /// <param name="sequence">The client-side updates' sequence.</param>
     /// <param name="server">The server tick the clock notes at demo tick 60.</param>
     /// <param name="expected">The origin's X drawn at 60.</param>
-    [TestCase(41, 10f)]
-    [TestCase(40, 10f)]
-    [TestCase(35, 4f)]
-    public void At_AClockBackStepAfterAClientSideLatch_DrawsByTheLastServerSideListing(int server, float expected)
+    [TestCase(0, 41, 7f)]
+    [TestCase(0, 40, 6f)]
+    [TestCase(-1, 41, 10f)]
+    [TestCase(-1, 40, 10f)]
+    [TestCase(-1, 39, 5f)]
+    [TestCase(-1, 35, 4f)]
+    public void At_AClockBackStepAfterClientSideUpdates_DrawsByTheLastListedFrame(
+        int sequence, int server, float expected)
     {
         ClientClock clock = new();
         clock.Note(0, 0);
@@ -248,9 +285,9 @@ public sealed class ClientSideCycleConformanceTests
             Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
         }
 
-        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
-        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10);
-        Update(track, 60, 0.60f, 60, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10, sequence);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10, sequence);
+        Update(track, 60, 0.60f, 60, clientSide: true, simulationTime: 10, x: 10, sequence);
 
         track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(expected);
     }
@@ -258,11 +295,12 @@ public sealed class ClientSideCycleConformanceTests
     /// <summary>
     /// **A flip's arm is resolved once, carried across a trim** (the B891 merge forward's review, item 3): the cycle
     /// last changed at 500; updates 580-584 client-side, then 585 server-side, each restating 0.60 at its own time.
-    /// The flip back at 585 lists the entity and arms the cycle, interpolated until frame 593's target reaches the head
-    /// at 585; the update at 600 restates it and lists the entity again. Trimmed at 600, the listing at 585 is gone and
+    /// The flip back at 585 lists the entity and arms the cycle, interpolated through frame 592, which settles: its
+    /// target, 584, pairs the head at 585 with an older entry of the same value (<c>interpolatedvar.h:865-871</c>). The
+    /// update at 600 restates it and lists the entity again. Trimmed at 600, the listing at 585 is gone and
     /// the arm's answer is carried (`TrimBefore`, `EffectiveArm`'s carry); resolving that answer a second time without
     /// the carry found no listing at 585 and took the next kept one, 600: a frame 600 that "starts" there, listed. The
-    /// untrimmed track is the control: listed at 592, settled at 593, not listed at 600.
+    /// untrimmed track is the control: listed at 592, settled there, not listed at 600.
     /// </summary>
     [Test]
     public void Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed()
@@ -271,9 +309,82 @@ public sealed class ClientSideCycleConformanceTests
         ScenePropTrack trimmed = FlippedBackThenRestated();
         trimmed.TrimBefore(600);
 
-        whole.Listed(whole.Animation, 592, ScheduleAt(whole, 592), ScenePropTrack.CycleVariable).ShouldBeTrue("the arm at 585");
-        whole.Listed(whole.Animation, 600, ScheduleAt(whole, 600), ScenePropTrack.CycleVariable).ShouldBeFalse("control");
+        whole.Listed(whole.Animation, 592, ScheduleAt(whole, 592), ScenePropTrack.CycleVariable)
+            .ShouldBeTrue("the arm at 585");
+        whole.Listed(whole.Animation, 600, ScheduleAt(whole, 600), ScenePropTrack.CycleVariable)
+            .ShouldBeFalse("control");
         trimmed.Listed(trimmed.Animation, 600, ScheduleAt(trimmed, 600), ScenePropTrack.CycleVariable).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// **The last listed frame counts a flip's arm as `Listed` does** (the merge forward's review round 5, item 3): in
+    /// the flip fixture the cycle's value has not changed since 500, but the flip back at 585 re-adds it with
+    /// `m_bNeedsToInterpolate` (<c>c_baseentity.cpp:6380-6404</c>), and it is interpolated until frame 592, whose
+    /// target, 584, brackets the head at 585 with an older entry of the same value, so `pNoMoreChanges`
+    /// (<c>interpolatedvar.h:865-871</c>); that frame ran `Interp_Interpolate` too (<c>c_baseentity.cpp:873</c>). So
+    /// the last frame before 600 the entity was listed is 592, not the arrival at 585 its last value change would give.
+    /// </summary>
+    [Test]
+    public void LastEntityListedFrameBefore_AFlipArmStillInterpolating_IsItsSettleFrame()
+    {
+        ScenePropTrack whole = FlippedBackThenRestated();
+
+        whole.Settles(whole.Animation, 592, ScheduleAt(whole, 592), ScenePropTrack.CycleVariable)
+            .ShouldBeTrue("the control");
+        whole.LastEntityListedFrameBefore(600, ScheduleAt(whole, 600)).ShouldBe(592);
+    }
+
+    /// <summary>
+    /// **The bone controllers are in the var map** (the merge forward's review round 5, item 4):
+    /// `AddBaseAnimatingInterpolatedVars` adds `m_iv_flEncodedController` with the pose parameters and the cycle
+    /// (<c>c_baseanimating.cpp:887-897</c>), not excluded, so a controller still interpolating keeps the entity listed
+    /// (`bNoMoreChanges = 0`, <c>c_baseentity.cpp:889</c>). Updates every tick 0-10 restating everything, then one at
+    /// 30 that changes only the controller: it is interpolated until frame 38's target reaches it. The control is the
+    /// same update with no change: listed at its own latch, 30.
+    /// </summary>
+    /// <param name="controller">The controller's value at 30.</param>
+    /// <param name="expected">The last frame before 40 the entity was listed.</param>
+    [TestCase(0.5f, 38)]
+    [TestCase(0f, 30)]
+    public void LastEntityListedFrameBefore_AControllerStillInterpolating_IsItsSettleFrame(
+        float controller, int expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            track.Add(tick, new ScenePose { BoneControllers = [0f] });
+        }
+
+        track.Add(30, new ScenePose { BoneControllers = [controller] });
+
+        track.LastEntityListedFrameBefore(40, ScheduleAt(track, 40)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A latch `ShouldInterpolate` refuses arms without listing** (round 5, item 3): the controller's change at 30
+    /// sets `m_bNeedsToInterpolate`, but `OnLatchInterpolatedVariables` adds the entity to the list only under
+    /// `ShouldInterpolate()` (<c>c_baseentity.cpp:2832-2835</c>), and nothing lists it again by 40. So the last listed
+    /// frame is 17, where the latches of 0-10 settle: its target first passes the head at 10, the one place a
+    /// target below a head equal to its neighbour sets `pNoMoreChanges` (<c>interpolatedvar.h:835-839</c>). Read as
+    /// listed, the refused arrival would answer 30; read from its change, 38, the frame its target reaches 30.
+    /// </summary>
+    [Test]
+    public void LastEntityListedFrameBefore_ARefusedLatchsChange_IsTheEarlierSettleFrame()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            ShouldInterpolateAt = (arrival, _) => arrival != 30,
+        };
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            track.Add(tick, new ScenePose { BoneControllers = [0f] });
+        }
+
+        track.Add(30, new ScenePose { BoneControllers = [0.5f] });
+
+        track.LastEntityListedFrameBefore(40, ScheduleAt(track, 40)).ShouldBe(17);
     }
 
     /// <summary>The fixture of <see cref="Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed"/>.</summary>
@@ -327,7 +438,8 @@ public sealed class ClientSideCycleConformanceTests
         ScenePropTrack.FrameTargets targets = track.TargetsAt(51, schedule, null);
 
         (targets.Animation, targets.AnimationFloor, targets.AnimationHeld).ShouldBe((17d, (int?)null, false));
-        (targets.Origin, targets.OriginFloor, targets.OriginHeld).ShouldBe((0d, (int?)null, true), "the control: in reach");
+        (targets.Origin, targets.OriginFloor, targets.OriginHeld)
+            .ShouldBe((0d, (int?)null, true), "the control: in reach");
     }
 
     /// <summary>

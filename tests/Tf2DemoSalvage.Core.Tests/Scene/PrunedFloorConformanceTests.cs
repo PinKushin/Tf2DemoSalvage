@@ -291,15 +291,16 @@ public sealed class PrunedFloorConformanceTests
     }
 
     /// <summary>
-    /// **The controllers' floor decides as the cycle's does** (the B891 merge forward): the clamped fixture with the value on
-    /// the bone controller (`m_iv_flEncodedController`, one engine variable, <c>c_baseanimating.cpp:887-897</c>) and the
-    /// entity client-side-animated, so the cycle is never asked. By frame 75 the controller's list holds 35 and newer; the
-    /// latch at 77 stamped 36 with 0.55 differs from the head and flushes 36 and newer: the list is 36, 35. **The
-    /// per-frame client-side latch adds nothing here**: `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` only
-    /// while `GetSequence() != -1` (`c_baseanimating.cpp:5140-5143`, the controller included, `:889`), which this
-    /// fixture's sequence 0 passes, at `m_flAnimTime` (`c_baseentity.cpp:2808`). With no model `FrameAdvance` returns
-    /// before restamping it (`c_baseanimating.cpp:5466-5468`, before `:5525`), so each frame's latch re-adds the
-    /// update's own changetime with the same value, flushing the entry it replaces (`interpolatedvar.h:707-718`). With
+    /// **The controllers' floor decides as the cycle's does** (the B891 merge forward): the clamped fixture with the
+    /// value on the bone controller (`m_iv_flEncodedController`, one engine variable,
+    /// <c>c_baseanimating.cpp:887-897</c>) and the entity client-side-animated, so the cycle is never asked. By frame
+    /// 75 the controller's list holds 35 and newer; the latch at 77 stamped 36 with 0.55 differs from the head and
+    /// flushes 36 and newer: the list is 36, 35. **The per-frame client-side latch adds nothing here**:
+    /// `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` only while `GetSequence() != -1`
+    /// (`c_baseanimating.cpp:5140-5143`, the controller included, `:889`), which this fixture's sequence 0 passes, at
+    /// `m_flAnimTime` (`c_baseentity.cpp:2808`). With no model `FrameAdvance` returns before restamping it
+    /// (`c_baseanimating.cpp:5466-5468`, before `:5525`), so each frame's latch re-adds the update's own changetime
+    /// with the same value, flushing the entry it replaces and adding itself (`interpolatedvar.h:704-721`). With
     /// sequence -1 nothing latches at all; the per-frame latch of an entity with a model is not modelled (B876's
     /// record). The target 16 lies below both, so `GetInterpolationInfo` answers the oldest with no `pNoMoreChanges`
     /// (<c>interpolatedvar.h:877-882</c>): listed, changing, where the clamped pair alone (35 and 36, both 0.55)

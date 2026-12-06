@@ -48204,12 +48204,31 @@ deletes its copies and uses these. Done as follows:
     excluded cycle frame settles, since `Interp_Interpolate` ANDs `bNoMoreChanges` only over the entries below
     `m_nInterpolatedEntries` (`c_baseentity.cpp:861-893`, `:6405-6413`) and the cycle never holds the entity listed
     (`Settles_AClientSideFrameInARisesReach_IsTrue`, red first; its server-side control does not settle, and its
-    origin asserts catch the guard losing `IsCycle`). One route with a drawn consequence is held at the output
-    (round 3, item 1): `At_AClockBackStepAfterAClientSideLatch_DrawsByTheLastServerSideListing` draws 10 at a clock
-    back-step to curtime 41 or 40 after client-side latches at 20, 40 and 60 (equal does not re-arm,
-    `c_baseentity.cpp:864`); with the guard removed the cycle keeps the entity listed to 48, the back-step re-arms the
-    origin, and it draws 7 (*measured*). Its control, curtime 35, re-arms either way and draws the oldest kept entry, 4
-    (*arithmetic* from `interpolatedvar.h:782-795`, `:877-882`). `SettlesFrom`'s route has no output-level test.
+    origin asserts catch the guard losing `IsCycle`, its flip-back track a guard reading the current flag). One route
+    with a drawn consequence is held at the output: `At_AClockBackStepAfterClientSideUpdates_DrawsByTheLastListedFrame`.
+    *Corrected in round 5 (Fable, confirmed by the lead in the engine)*: round 3 said this fixture draws 10 at curtime
+    41 and 40 as the engine does. It does only with sequence -1. **A client-side animated entity with a sequence is
+    on the interpolation list every frame**: `UpdateClientSideAnimations` runs after `InterpolateServerEntities`
+    (`cdll_client_int.cpp:2156`, `:2189`) and latches the animation variables when `GetSequence() != -1`
+    (`c_baseanimating.cpp:5137-5143`); `OnLatchInterpolatedVariables` adds the entity to the list whatever
+    `NoteChanged` answered (`c_baseentity.cpp:2832-2834`), so the next frame's `Interp_Interpolate` stores its curtime
+    (`:873`). With sequence 0, frame 59 is the last listed frame and a back-step to curtime 41 or 40 re-arms the origin:
+    it draws 7 or 6. Fixed in `LastEntityListedFrameBefore` and `NextEntityListedFrame` (`ListedByClientSideLatch`;
+    red first, 10 for 7 and 6). With sequence -1 the last listed frame is the update's latch at 40: curtime 41 and 40
+    hold 10 (equal does not re-arm, `:864`), 39 draws 5, and 35 draws the oldest kept entry, 4 (*arithmetic* from
+    `interpolatedvar.h:41`, `:782-795`, `:877-882`, `:1057`). Without the `Settles` guard the cycle would keep the
+    entity listed to 48 and 41 would draw 7 (*measured* in round 3). `SettlesFrom`'s route has no output-level test.
+    *Ceiling*: `ShouldInterpolate()` is not asked for the per-frame latch, and its per-frame prune of the animation
+    variables (`interpolatedvar.h:667`) is B876's unmodelled per-frame latch above.
+  - Round 5, items 3 and 4: `LastEntityListedFrameBefore` takes each variable's arm from `ArmedAt(listing: true)`,
+    `Listed`'s owner, so a flip's arm counts through its settle frame
+    (`LastEntityListedFrameBefore_AFlipArmStillInterpolating_IsItsSettleFrame`, red first: 585 for 592). The var map
+    holds the bone controllers, which `AddBaseAnimatingInterpolatedVars` adds with the pose parameters
+    (`c_baseanimating.cpp:887-897`) (`LastEntityListedFrameBefore_AControllerStillInterpolating_IsItsSettleFrame`, red
+    first: 30 for 38). A latch `ShouldInterpolate()` refuses lists nothing (`c_baseentity.cpp:2832-2835`), so the last
+    listing is the last one that counted, not the last arrival, and the refused latch's arm counts from the next
+    listing (`LastEntityListedFrameBefore_ARefusedLatchsChange_IsTheEarlierSettleFrame`: 17; red first 30, and 38 with
+    `listing: false`).
   - `Listed` resolves an arm once: `ArmedAt(listing: true)` gives a latch its `EffectiveArm` and a flip its own, carried
     across a trim. Resolving the flip's carried answer a second time without the carry found its listing trimmed away
     and started at the next kept one (`Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed`, red first: listed at
@@ -54085,7 +54104,7 @@ reverted rounds, re-applied without them; numbers in `measurements/2026-12-02-b8
   (`:5481-5484`), so `m_flAnimTime = curtime` (`:5525`) needs a frame whose curtime passed the last stamp. The rule also
   takes two updates in one tick as having a client-side frame between them, where none ran. So a model-less entity, one
   with no sequence, or a second update in the same tick latches here where the engine adds the same changetime and value
-  (`interpolatedvar.h:707-718`) or nothing. The B891 tests that reach this
+  (the flush and the add, `interpolatedvar.h:704-721`) or nothing. The B891 tests that reach this
   (`At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle`,
   `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly`) hold no model and say so in their comments; their expected
   values are the rule's, which is the engine's for a door with its model.

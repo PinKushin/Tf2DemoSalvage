@@ -3094,8 +3094,8 @@ public sealed class ScenePropTrack
         double delayed = DelayedTarget(tick, schedule);
         bool clientSideCycle = CycleExcludedAt(tick);
 
-        // The controllers are an engine variable like the pose parameters (`m_iv_flEncodedController`), so a held one is
-        // settled and a floor below its target is theirs too (B891's rules, given them at the merge forward).
+        // The controllers are an engine variable like the pose parameters (`m_iv_flEncodedController`), so a held one
+        // is settled and a floor below its target is theirs too (B891's rules, given them at the merge forward).
         bool controllers = _declaredControllers is not 0;
         int? controllerFloor = targets.ControllersFloor;
         bool controllersHeld = targets.ControllersHeld;
@@ -4975,12 +4975,17 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>Every engine variable of the track's var map, with the history holding it; built once.</summary>
+    /// <remarks>
+    /// The controllers too (round 5, item 4): `AddBaseAnimatingInterpolatedVars` adds `m_iv_flEncodedController` with
+    /// the pose parameters and the cycle (<c>c_baseanimating.cpp:887-897</c>), whatever the model declares.
+    /// </remarks>
     private (InterpolatedHistory History, HistoryVariable Variable)[] VarMap => _varMap ??=
     [
         (_simulation, OriginVariable),
         (_simulation, AnglesVariable),
         (_animation, CycleVariable),
         (_poseParameters, WholeVariable),
+        (_controllers, WholeVariable),
     ];
 
     private (InterpolatedHistory History, HistoryVariable Variable)[]? _varMap;
@@ -5066,9 +5071,31 @@ public sealed class ScenePropTrack
         BoneControllers = interpolated.BoneControllers,
     };
 
+    /// <summary>
+    /// Whether the previous frame's client-side animation latch put the entity on the interpolation list for this one
+    /// (B891 merge forward, review round 5).
+    /// </summary>
+    /// <remarks>
+    /// `UpdateClientSideAnimations` runs after `InterpolateServerEntities` each frame (<c>cdll_client_int.cpp:2156</c>,
+    /// <c>:2189</c>) and, for an entity with `m_bClientSideAnimation` and `GetSequence() != -1`, latches the
+    /// animation variables (<c>c_baseanimating.cpp:5137-5143</c>); `OnLatchInterpolatedVariables` then adds the entity
+    /// to the list whatever `NoteChanged` answered (<c>c_baseentity.cpp:2832-2834</c>), and the next frame's
+    /// `Interp_Interpolate` stores its curtime (<c>:873</c>).
+    /// </remarks>
+    // ponytail: `ShouldInterpolate()` is not asked here (it is answered per arrival); a client-side entity it refuses
+    // would be counted listed on every frame.
+    private bool ListedByClientSideLatch(int frame) =>
+        CycleExcludedAt(frame - 1) && Held(frame - 1) is { Sequence: not -1 };
+
     /// <summary>The first frame from a tick on the entity is on the interpolation list: a latch, or a variable still listed.</summary>
     private int? NextEntityListedFrame(int from, InterpolationSchedule schedule)
     {
+        // A client-side stretch starts at an update, an arrival, so only the frame asked needs the per-frame latch.
+        if (ListedByClientSideLatch(from))
+        {
+            return from;
+        }
+
         int? next = null;
 
         foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
@@ -5096,24 +5123,24 @@ public sealed class ScenePropTrack
     /// itself could be judged against the old one, and there every history was just reset (`ResetLatched`) with its
     /// change at that frame, after any rise, so `TargetFor`'s held branch, the only reader of a re-arm, is not taken.
     /// </remarks>
-    private int? LastEntityListedFrameBefore(int frame, InterpolationSchedule schedule)
+    internal int? LastEntityListedFrameBefore(int frame, InterpolationSchedule schedule)
     {
-        int? last = null;
+        // A latch lists only under `ShouldInterpolate()` (round 5, item 3; <c>c_baseentity.cpp:2832-2835</c>).
+        int? last = ListedByClientSideLatch(frame - 1) ? frame - 1 : LastListingAtOrBefore(frame - 1);
 
         foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
         {
-            int? listed = history.LatestArrival(frame - 1);
-
-            if (history.LatestChange(frame - 1, variable.First, variable.Count) is { } changed)
+            // From the arm `Listed` names (round 5, item 3): a flip's re-add arms the cycle whatever its value did,
+            // and a refused latch's arm counts from the next listing.
+            if (ArmedAt(history, frame - 1, variable, schedule, listing: true) is { } from && from != Unlisted)
             {
                 // Listed from its latch through the frame that settled it, which ran `Interp_Interpolate` too.
-                int through = SettleFrame(history, changed, frame - 1, schedule, variable) ?? frame - 1;
-                listed = listed is { } arrived ? Math.Max(arrived, through) : through;
-            }
+                int through = SettleFrame(history, from, frame - 1, schedule, variable) ?? frame - 1;
 
-            if (listed is { } at && (last is not { } so || at > so))
-            {
-                last = at;
+                if (last is not { } so || through > so)
+                {
+                    last = through;
+                }
             }
         }
 
@@ -7152,6 +7179,22 @@ public sealed class ScenePropTrack
         index = index < 0 ? ~index - 1 : index;
 
         return index >= 0 && (ListedAt(_listings[index]) || StillListed(_listings[index], schedule));
+    }
+
+    /// <summary>The last listing at or before a tick, or null.</summary>
+    private int? LastListingAtOrBefore(int tick)
+    {
+        int index = _listings.BinarySearch(tick);
+
+        for (index = index < 0 ? ~index - 1 : index; index >= 0; index--)
+        {
+            if (ListingCounts(_listings[index]))
+            {
+                return _listings[index];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The first arrival that listed the entity, or null.</summary>
