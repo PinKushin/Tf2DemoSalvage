@@ -146,7 +146,8 @@ reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): t
 drawn through `OneWeaponPosed`, so the scratch scene builds it, and the particle warm-up's forked lane) had been run in
 the viewer only in B905's first pair (`viewer-20261205-154910-26876.log` at `5797142ac`, equal in content to
 `8129505f9`, and `viewer-20261205-154938-34224.log` on B905's branch), both 177 at 177, and in one unrecorded launch
-(`viewer-20261205-170207-32832.log`, 177 at 178), all for B905's question, not recorded here. These runs are of it for B909's, with B905 merged too, so 6,054 systems are warmed rather than 12.
+(`viewer-20261205-170207-32832.log`, 177 at 178), all for B905's question, not recorded here. These runs are of it for
+B909's, with B905 merged too, so 6,054 systems are warmed rather than 12.
 
 **Environment.** Debug viewer at main `9d0547170`, a detached checkout, `Tf2DemoSalvage.Viewer3D` built clean in the
 same command (0 warnings, 0 errors). The stock 50 ms listing threshold. Machine load not recorded.
@@ -216,8 +217,9 @@ through the same `Step`. The code at this branch's head therefore runs the loop 
 
 **Verdict, from a census of the log folder** (every `viewer-20261205-*.log` on `b903_local` that warmed the drawn glow,
 `(1 glows, 1 built`; logs from before 15:27:57, the oldest surviving (`viewer-20261205-152757-3640.log`), had
-rotated out of the folder's fifty, so the second step's runs above cannot be recounted). Six runs reached the start: on its own tick, 177, in 4 (`154910`, `154938`, `174549`, `174704`);
-one tick late in `viewer-20261205-170207-32832.log` (6,054 systems warmed, so B905's code; its build and command are
+rotated out of the folder's fifty, so the second step's runs above cannot be recounted). Six runs reached the start:
+on its own tick, 177, in 4 (`154910`, `154938`, `174549`, `174704`); one tick late
+in `viewer-20261205-170207-32832.log` (6,054 systems warmed, so B905's code; its build and command are
 not recorded, and it ran about two minutes, so not this file's `--measure 5`), started at 178; and `175230`, at
 `8129505f9` with the slower device waits, stamped 181 and started at 182. At `8129505f9`'s content it is 1 of 2; with
 B905, 3 of 4. Adding the second step's first version (2 on time, 2 crashed on B919 before tick 177, since fixed):
