@@ -48204,10 +48204,12 @@ deletes its copies and uses these. Done as follows:
     excluded cycle frame settles, since `Interp_Interpolate` ANDs `bNoMoreChanges` only over the entries below
     `m_nInterpolatedEntries` (`c_baseentity.cpp:861-893`, `:6405-6413`) and the cycle never holds the entity listed
     (`Settles_AClientSideFrameInARisesReach_IsTrue`, red first; its server-side control does not settle, and its
-    origin asserts catch the guard losing `IsCycle`). The route with a drawn consequence is held at the output
-    (round 3, item 1): `At_AClockBackStepAfterAClientSideLatch_HoldsTheSettledOrigin` draws 10 at a clock back-step
-    to curtime 41 after client-side latches at 20, 40 and 60; with the guard removed the cycle keeps the entity listed
-    to 48, the back-step re-arms the origin, and it draws 7 (*measured*). Its control, curtime 35, re-arms either way.
+    origin asserts catch the guard losing `IsCycle`). One route with a drawn consequence is held at the output
+    (round 3, item 1): `At_AClockBackStepAfterAClientSideLatch_DrawsByTheLastServerSideListing` draws 10 at a clock
+    back-step to curtime 41 or 40 after client-side latches at 20, 40 and 60 (equal does not re-arm,
+    `c_baseentity.cpp:864`); with the guard removed the cycle keeps the entity listed to 48, the back-step re-arms the
+    origin, and it draws 7 (*measured*). Its control, curtime 35, re-arms either way and draws the oldest kept entry, 4
+    (*arithmetic* from `interpolatedvar.h:782-795`, `:877-882`). `SettlesFrom`'s route has no output-level test.
   - `Listed` resolves an arm once: `ArmedAt(listing: true)` gives a latch its `EffectiveArm` and a flip its own, carried
     across a trim. Resolving the flip's carried answer a second time without the carry found its listing trimmed away
     and started at the next kept one (`Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed`, red first: listed at

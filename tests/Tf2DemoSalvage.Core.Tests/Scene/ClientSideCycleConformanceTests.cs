@@ -179,8 +179,9 @@ public sealed class ClientSideCycleConformanceTests
     /// only (`c_baseentity.cpp:861-893`); an `EXCLUDE_AUTO_INTERPOLATE` cycle sits past that bound (`:6405-6413`), so
     /// it is never interpolated and never holds the entity listed. Every walk that asks whether the cycle settled on a
     /// frame (`LastEntityListedFrameBefore`, a trim's carry, `SettlesFrom`) asks that. Updates 0-30, client-side from
-    /// 30, nothing after: frame 52 aims at 18, inside the cycle's entries (16 to 30), in the rise's reach. Client-side,
-    /// it settles; the control, the same updates server-side throughout, brackets 18-19 with later entries and does not.
+    /// 30, nothing after: frame 52 aims at 18, inside the cycle's entries (16 to 30), in the rise's reach.
+    /// Client-side, it settles; the control, the same updates server-side throughout, brackets 18-19 with later
+    /// entries and does not.
     /// The origin, moving with the cycle and simulated at each tick, is not the cycle: it brackets 18-19 on both and
     /// does not settle, client-side or not.
     /// </summary>
@@ -214,19 +215,24 @@ public sealed class ClientSideCycleConformanceTests
 
     /// <summary>
     /// **A client-side cycle's latch does not decide when the entity left the list** (the merge forward's review round
-    /// 3, item 1): the one walk of <c>Settles</c> with a drawn consequence is `LastEntityListedFrameBefore`, which
-    /// `ReArmFrameAfter` compares a clock back-step against. The origin moves 0-10 server-side and stops at 10; updates
-    /// at 20, 40 and 60 are client-side and latch only the cycle. The clock steps back at 60 (lag 0, then 60 - server).
-    /// At server 41 the frame's curtime, 41, is not below the last listed frame, 40, so nothing re-arms and the origin
-    /// holds 10. Had the client-side cycle counted, it would keep the entity listed until 48, 41 would re-arm the origin,
-    /// and frame 60 would aim at 7 and draw 7 (measured with the guard removed). At server 35 the curtime is below 40
-    /// either way: the control, re-armed and drawing the floor the earlier frames' prunes left, 4.
+    /// 3, item 1): one walk of <c>Settles</c> with a drawn consequence is `LastEntityListedFrameBefore`, which
+    /// `ReArmFrameAfter` compares a clock back-step against. The origin moves 0-10 server-side and stops at 10;
+    /// updates at 20, 40 and 60 are client-side and latch only the cycle. The clock steps back at 60 (lag 0, then
+    /// 60 - server). At server 41 the frame's curtime, 41, is not below the last listed frame, 40, so nothing re-arms
+    /// and the origin holds 10; at server 40 it equals it, and `currentTime &lt; m_lastInterpolationTime`
+    /// (`c_baseentity.cpp:864`) does not re-arm on equal either. Had the client-side cycle counted, it would keep the
+    /// entity listed until 48, 41 would re-arm the origin, and frame 60 would aim at 7 and draw 7 (measured with the
+    /// guard removed). At server 35 the curtime is below 40 either way: the control re-arms, aims at 35 - 34 = 1, below
+    /// every kept entry, and draws the oldest kept, 4. That 4 is arithmetic from the engine: the origin's last
+    /// interpolation, at frame 18, pruned below 18 - 8 - 3.33 = 6.67 keeping three older entries, 6, 5 and 4
+    /// (`interpolatedvar.h:41`, `:782-795`, `:1057`), and a target below them all draws the oldest (`:877-882`).
     /// </summary>
     /// <param name="server">The server tick the clock notes at demo tick 60.</param>
     /// <param name="expected">The origin's X drawn at 60.</param>
     [TestCase(41, 10f)]
+    [TestCase(40, 10f)]
     [TestCase(35, 4f)]
-    public void At_AClockBackStepAfterAClientSideLatch_HoldsTheSettledOrigin(int server, float expected)
+    public void At_AClockBackStepAfterAClientSideLatch_DrawsByTheLastServerSideListing(int server, float expected)
     {
         ClientClock clock = new();
         clock.Note(0, 0);
@@ -237,21 +243,14 @@ public sealed class ClientSideCycleConformanceTests
             Clock = clock,
         };
 
-        void Moved(int tick, float x, int simulated, float cycle, bool clientSide)
-        {
-            track.ClientSideAnimated = clientSide;
-            track.Add(tick, new ScenePose { X = x, Cycle = cycle }, appliedAt: simulated, animationAppliedAt: tick);
-            track.Stamp(tick);
-        }
-
         for (int tick = 0; tick <= 10; tick++)
         {
-            Moved(tick, tick, tick, tick / 100f, clientSide: false);
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
         }
 
-        Moved(20, 10, 10, 0.20f, clientSide: true);
-        Moved(40, 10, 10, 0.40f, clientSide: true);
-        Moved(60, 10, 10, 0.60f, clientSide: true);
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 60, 0.60f, 60, clientSide: true, simulationTime: 10, x: 10);
 
         track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(expected);
     }
