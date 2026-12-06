@@ -48444,6 +48444,25 @@ deletes its copies and uses these. Done as follows:
     `packet-tick-order` measured on 2026-11-26 does, so the remaining corners are this ceiling. If a recording
     with a regressed packet tick turns up, `packet-tick-order` finds it, and the fix is one key throughout: every
     tick the timeline files per packet is the grid's.
+  - **The lead's whole-branch review, checked by four seats (round 20).** Nine findings, each verified rather than
+    taken. (1) The anchored copy seeded its reset at the arrival, not the anchor's stamp, so under a lagging client
+    clock (B880) its three reset entries sat off the stamp axis every later entry is on: confirmed by all four,
+    fixed (`copy.Reset(…, anchor.Stamp)`), held by
+    `AnchoredCopyTests.AnchoredCopy_AnAnchorStampedOffItsArrival_StampsTheResetEntries` (33, red at 35 first; control
+    35). (2) Ancestors' facts changes and re-entries as change points: refuted by Sonnet, Fable and GLM — an ancestor
+    changes only in a read with entities, which is the relink of every earlier leave and already a change point;
+    the engine's walk goes down, never up (`c_baseentity.cpp:3042-3049`). Gemini confirmed without a case. (3) Memos
+    filled under the trim's partial binding surviving the rebind: the mechanism is `main`'s; they answer only ticks
+    at or before the cut, which the partial tracks hold whole. No stale answer was shown; not proved for every memo
+    either (Fable). (4) **Player tracks are never bound**, so the per-frame latch lists a dormant or `EF_NODRAW`
+    player every frame where `C_BasePlayer::ShouldInterpolate` (`c_baseplayer.cpp:1426-1437`) does not: confirmed by
+    Sonnet, Fable and Gemini (GLM's refutation said players are never sampled; `PlayerPoseAt` samples them). Open,
+    to be fixed on this branch before it merges. (5) `Ancestry` rescanned every ancestor's facts per walk step: each
+    slot's parents are now built once beside the move children. (6) and (7) are bounded costs, (7) deliberate
+    (review 14's torn seed); left. (8) The widening-reset walk throws for a narrow span just after the reset: now
+    asserted in `LatestChange_AcrossAWidthChange_PassesTheReset`; every resizable history's caller asks whole
+    entries. (9) `RelinkAfter` with reads but no entity reads answers null: a leave is itself an entity read, so only
+    a fixture that never notes one reaches it; left.
   - **Signon reads and the playback grid (round 17, Fable, low; corrected round 18, Fable).** The grid's running
     maximum also spans signon reads, while `DemoPlayer.FirstPacketPast` spans `dem_packet` commands only. A signon
     read does not take its own stamp: `EntityStateTable.ReadAt` gives `int.MinValue` before any packet and the last

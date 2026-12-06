@@ -940,7 +940,7 @@ public sealed class InterpolatedHistory
             _sourceFlagBy = anchor.FirstLatched ? anchor.Time : anchor.Time - 1,
         };
         _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
-        copy.Reset(anchor.Time, anchor.Values.Span);
+        copy.Reset(anchor.Time, anchor.Values.Span, anchor.Stamp);
 
         int generation = _generationStarts[anchor.Seed];
         int index = anchor.Seed + 1;

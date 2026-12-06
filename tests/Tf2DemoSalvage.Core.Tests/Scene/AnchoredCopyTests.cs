@@ -40,6 +40,24 @@ public sealed class AnchoredCopyTests
     }
 
     /// <summary>
+    /// **The copy's reset is stamped where the engine's was** (B891 lead review): `Reset()` stamps its three entries
+    /// with `curtime` (`interpolatedvar.h:746-748`), which under a lagging client clock is not the arrival (B880), and
+    /// the anchor carries it as its stamp. Stamped 33, arriving 35: the copy's reset entries change at 33. Control, an
+    /// anchor with no stamp: 35.
+    /// </summary>
+    /// <param name="stamp">The anchor's stamp, or null.</param>
+    /// <param name="expected">The changetime of the copy's first reset entry.</param>
+    [TestCase(33, 33.0)]
+    [TestCase(null, 35.0)]
+    public void AnchoredCopy_AnAnchorStampedOffItsArrival_StampsTheResetEntries(int? stamp, double expected)
+    {
+        InterpolatedHistory history = ResetAt35();
+        HistoryAnchor anchor = history.AnchorAt(35, new float[] { 0.36f, 0f }, stamp).ShouldNotBeNull();
+
+        history.AnchoredCopy(anchor, arrivedBy: 40).ShouldNotBeNull().ChangeTimeAt(0).ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **An entry stored after the reset at its own tick is not in the engine's list** (review 3, the cavecrew reviewer):
     /// the anchor's seed is then that entry, not the reset's third, so the copy replays from it.
     /// </summary>

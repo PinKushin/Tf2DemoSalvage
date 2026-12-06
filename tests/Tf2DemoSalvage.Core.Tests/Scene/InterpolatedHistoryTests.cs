@@ -133,6 +133,11 @@ public sealed class InterpolatedHistoryTests
         // Asked inside the one-wide generation for a span it cannot hold: a caller asking the wrong history, which fails
         // loudly rather than reading as a change on every entry (merge review 2).
         Should.Throw<System.ArgumentOutOfRangeException>(() => history.LatestChange(5, 3, 3));
+
+        // And asked for that span just after the reset (B891 lead review): with no change in the six-wide generation
+        // yet, the walk passes the reset into the one-wide entries and throws the same way, where before review 13 the
+        // reset itself answered (10). Every resizable history's caller asks whole entries.
+        Should.Throw<System.ArgumentOutOfRangeException>(() => history.LatestChange(11, 3, 3));
     }
 
     /// <summary>

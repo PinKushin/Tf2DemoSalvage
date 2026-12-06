@@ -18,6 +18,8 @@ internal sealed class TrackSlots
 
     private readonly Lazy<Dictionary<int, List<int>>> _moveChildren;
 
+    private readonly Lazy<Dictionary<int, List<int>>> _parents;
+
     /// <summary>Indexes the tracks, props before players: the order <see cref="TrackFor"/> searches.</summary>
     /// <param name="tracks">Every track, props first.</param>
     public TrackSlots(IEnumerable<ScenePropTrack> tracks)
@@ -39,6 +41,7 @@ internal sealed class TrackSlots
         // Lazily, because it reads every track's facts and only the move-child clause needs it; `Lazy` publishes it once
         // for concurrent samplers, where the timeline's `??=` field could build it twice.
         _moveChildren = new Lazy<Dictionary<int, List<int>>>(MoveChildren);
+        _parents = new Lazy<Dictionary<int, List<int>>>(Parents);
     }
 
     /// <summary>
@@ -191,16 +194,48 @@ internal sealed class TrackSlots
             foreach (ScenePropTrack occupant in BySlot.GetValueOrDefault(slot) ?? [])
             {
                 yield return occupant;
+            }
 
-                foreach ((int _, ScenePropFacts facts) in occupant.FactsHistory)
+            foreach (int parent in _parents.Value.GetValueOrDefault(slot) ?? [])
+            {
+                if (walked.Add(parent))
                 {
-                    if (facts.AttachedTo is { } parent && walked.Add(parent))
-                    {
-                        pending.Enqueue(parent);
-                    }
+                    pending.Enqueue(parent);
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Every parent each slot's occupants ever stated, built once (B891 lead review): the listing walks ask
+    /// <see cref="Ancestry"/> at every step, and a scan of every ancestor's facts per step cost a whole history each.
+    /// </summary>
+    private Dictionary<int, List<int>> Parents()
+    {
+        Dictionary<int, List<int>> parents = [];
+
+        foreach (ScenePropTrack track in _tracks)
+        {
+            foreach ((int _, ScenePropFacts facts) in track.FactsHistory)
+            {
+                if (facts.AttachedTo is not { } parent)
+                {
+                    continue;
+                }
+
+                if (!parents.TryGetValue(track.EntityIndex, out List<int>? ever))
+                {
+                    parents[track.EntityIndex] = ever = [];
+                }
+
+                if (!ever.Contains(parent))
+                {
+                    ever.Add(parent);
+                }
+            }
+        }
+
+        return parents;
     }
 
     /// <summary>The first tick after a tick any occupant below a slot in the move hierarchy changes state at.</summary>
