@@ -49092,8 +49092,8 @@ a hand list, as the crit glows have. None other is known; none was searched for.
 
 *Measured* on `b903_local`: the table holds 6,054 entries; the old list held 12 systems in all, most of them from the
 hand lists and the demo's dispatches; the old list never read the table. The load reads 1.3 to 3.5 s more textures
-across two before/after pairs (how much is not settled: the same build's times moved by 2.6 to 4.8 s between pairs) and holds about 680 MB more managed heap,
-nearly all on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`).
+across two before/after pairs (how much is not settled: the same build's times moved by 2.6 to 4.8 s between pairs)
+and holds about 680 MB more managed heap, nearly all on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`).
 That heap growth is a memory cost this change brings, not a parity question. Its cause is unmeasured: decoded texture
 bytes kept on the CPU after upload is a guess. It wants its own investigation. *Read, not measured*: the engine's
 precache caches the materials too ("Cache/uncache materials used by particle systems", `particles.h:405-406`); that
