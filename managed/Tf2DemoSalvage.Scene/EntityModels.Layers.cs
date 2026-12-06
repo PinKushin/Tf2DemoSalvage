@@ -653,7 +653,7 @@ public sealed partial class EntityModelSet
             return false;
         }
 
-        if (prop.ClassName is not ("CDynamicProp" or "CBasePropDoor" or "CPropVehicleChoreoGeneric"))
+        if (!ScenePropTrack.HasDynamicPropFlags(prop.ClassName))
         {
             return true;
         }

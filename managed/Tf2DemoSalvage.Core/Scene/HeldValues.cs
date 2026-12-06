@@ -124,6 +124,11 @@ internal sealed class HeldValues<T>
         }
     }
 
+    /// <summary>The tick the value held at a tick was set at, or null before the first.</summary>
+    /// <param name="tick">The moment.</param>
+    /// <returns>The tick.</returns>
+    public int? SetAt(double tick) => IndexAt(tick) is int index and >= 0 ? _ticks[index] : null;
+
     /// <summary>The next tick after this one at which the value changes, or infinity.</summary>
     /// <param name="tick">The moment.</param>
     /// <returns>The tick.</returns>

@@ -106,7 +106,9 @@ public sealed class ClientSideCycleConformanceTests
     /// (`ProcessInterpolatedList` interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so at 33 it shows
     /// the networked 0.50 and the
     /// entity stays off the list; a latch at 34 that lists (animation time 21, the cycle unchanged) puts it back, and
-    /// frame 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
+    /// frame 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32. **The client-side update states sequence -1** (round 6):
+    /// with a sequence, the latches at the end of frames 31 and 32 list the entity (`c_baseanimating.cpp:5137-5143`), so
+    /// frame 33 interpolates the flip's arm, 0.29, as the listed case above.
     /// </summary>
     [Test]
     public void At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle()
@@ -119,7 +121,7 @@ public sealed class ClientSideCycleConformanceTests
 
         Update(track, 0, 0.20f, 10, clientSide: false);
         Update(track, 20, 0.50f, 20, clientSide: false);
-        Update(track, 31, 0.50f, 20, clientSide: true);
+        Update(track, 31, 0.50f, 20, clientSide: true, sequence: -1);
         Update(track, 33, 0.50f, 20, clientSide: false);
 
         InterpolationSchedule schedule = ScheduleAt(track, 33);
@@ -258,27 +260,33 @@ public sealed class ClientSideCycleConformanceTests
     /// later frame prunes it (`c_baseentity.cpp:879-887`); it pruned below 18 - 8 - 3.33 = 6.67, keeping three older
     /// entries, 6, 5 and 4 (`interpolatedvar.h:41`, `:782-795`, `:1057`), and a target below them all draws the oldest
     /// (`:877-882`).
+    ///
+    /// **The class and the cycle rate decide the latch too** (round 6, the HIGH): `UpdateClientSideAnimations` skips
+    /// an entry whose list flags lack `FCLIENTANIM_SEQUENCE_CYCLE` (`c_baseanimating.cpp:6376-6377`).
+    /// `C_BaseAnimating` always returns it (`:5129-5132`), but `C_DynamicProp`, and `C_BasePropDoor` after it, returns 0
+    /// when `GetSequenceCycleRate` is 0 (`c_props.cpp:104-117`, `:121`). So a `CDynamicProp` whose sequence has rate 0
+    /// latches nothing per frame and draws as sequence -1 does, 10 and 10; with rate 1, 7 and 6. A class without the
+    /// override latches whatever the rate.
     /// </summary>
+    /// <param name="className">The networked class.</param>
+    /// <param name="rate">The model's cycle rate for every sequence.</param>
     /// <param name="sequence">The client-side updates' sequence.</param>
     /// <param name="server">The server tick the clock notes at demo tick 60.</param>
     /// <param name="expected">The origin's X drawn at 60.</param>
-    [TestCase(0, 41, 7f)]
-    [TestCase(0, 40, 6f)]
-    [TestCase(-1, 41, 10f)]
-    [TestCase(-1, 40, 10f)]
-    [TestCase(-1, 39, 5f)]
-    [TestCase(-1, 35, 4f)]
+    [TestCase("CDynamicProp", 1f, 0, 41, 7f)]
+    [TestCase("CDynamicProp", 1f, 0, 40, 6f)]
+    [TestCase("CDynamicProp", 0f, 0, 41, 10f)]
+    [TestCase("CDynamicProp", 0f, 0, 40, 10f)]
+    [TestCase("CBasePropDoor", 0f, 0, 41, 10f)]
+    [TestCase("CBaseAnimating", 0f, 0, 41, 7f)]
+    [TestCase("CDynamicProp", 1f, -1, 41, 10f)]
+    [TestCase("CDynamicProp", 1f, -1, 40, 10f)]
+    [TestCase("CDynamicProp", 1f, -1, 39, 5f)]
+    [TestCase("CDynamicProp", 1f, -1, 35, 4f)]
     public void At_AClockBackStepAfterClientSideUpdates_DrawsByTheLastListedFrame(
-        int sequence, int server, float expected)
+        string className, float rate, int sequence, int server, float expected)
     {
-        ClientClock clock = new();
-        clock.Note(0, 0);
-        clock.Note(60, server);
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
-        {
-            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
-            Clock = clock,
-        };
+        ScenePropTrack track = BackStepTrack(className, rate, server, refusedFrom: null);
 
         for (int tick = 0; tick <= 10; tick++)
         {
@@ -290,6 +298,135 @@ public sealed class ClientSideCycleConformanceTests
         Update(track, 60, 0.60f, 60, clientSide: true, simulationTime: 10, x: 10, sequence);
 
         track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The per-frame latch asks `ShouldInterpolate()` too** (round 6, item 2): `UpdateClientSideAnimation`'s
+    /// `OnLatchInterpolatedVariables` adds the entity only when it answers true (`c_baseentity.cpp:2832-2835`), false
+    /// for an entity not `IsVisible()` with no visible move child (`:3029-3053`). The back-step fixture with sequence 0
+    /// and rate 1, refused from the update at 40 on, which is how a recording can refuse: visibility is the entity's
+    /// own state, changed by an update. The latch at the end of frame 39 still lists it for frame 40, which stores
+    /// curtime 40 (`:873`); the arrival's latch and every later frame's are refused. So the last listed frame is 40, and
+    /// a back-step to curtime 40 is not below it and holds 10. The control is the same track asked of nothing, listed
+    /// through 59: 40 is below 59 and re-arms, 6. Asking the frame before the latch's (`frame - 2`) lists 41 and
+    /// draws 6 too.
+    /// </summary>
+    /// <param name="refused">Whether frames from 40 on are refused.</param>
+    /// <param name="expected">The origin's X drawn at 60.</param>
+    [TestCase(true, 10f)]
+    [TestCase(false, 6f)]
+    public void At_AClientSideEntityShouldInterpolateRefuses_IsNotListedPerFrame(bool refused, float expected)
+    {
+        ScenePropTrack track = BackStepTrack("CDynamicProp", 1f, 40, refusedFrom: refused ? 40 : null);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10, sequence: 0);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10, sequence: 0);
+        Update(track, 60, 0.60f, 60, clientSide: true, simulationTime: 10, x: 10, sequence: 0);
+
+        track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(expected);
+    }
+
+    /// <summary>The back-step fixture's track: a model of one cycle rate, refused from a tick on.</summary>
+    private static ScenePropTrack BackStepTrack(string className, float rate, int server, int? refusedFrom)
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(60, server);
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+            Clock = clock,
+            ClassName = className,
+            ShouldInterpolateAt = refusedFrom is { } from ? (tick, _) => tick < from : null,
+        };
+        track.OnNewModel(new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => rate }, 0);
+
+        return track;
+    }
+
+    /// <summary>
+    /// **An arm a refused arrival makes is listed by the frame before's latch** (round 6, item 3): a client-side
+    /// entity with a sequence is latched, and listed, at the end of every frame (`c_baseanimating.cpp:5137-5143`,
+    /// `c_baseentity.cpp:2832-2835`), so on frame 40 it is on the list when the update at 40 moves its origin from 10
+    /// to 20; `ShouldInterpolate()` refuses that arrival's latch, which arms the origin without adding it
+    /// (`:2828-2835`), and frame 40 interpolates it all the same (`ProcessInterpolatedList`, `:3129-3134`). So
+    /// frame 41 blends, on the list, as the control whose arrival is not refused does. Read from the arrivals alone the
+    /// entity was off the list at 40, and the armed origin waited for a listing that never came: the stated 20.
+    /// </summary>
+    [Test]
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void OnTheListAtAndAt_ARefusedArmOnAClientSideEntity_BlendsAsTheControl(int sequence)
+    {
+        ScenePropTrack refused = Moved((tick, _) => tick != 40, sequence);
+        ScenePropTrack control = Moved(null, sequence);
+        InterpolationSchedule schedule = ScheduleAt(control, 41);
+
+        float blended = control.At(41, schedule, null)!.Value.X;
+        (blended > 10f && blended < 20f).ShouldBeTrue($"the control blends: {blended}");
+        refused.OnTheListAt(41, schedule).ShouldBeTrue();
+        refused.At(41, schedule, null)!.Value.X.ShouldBe(blended);
+
+        // Frame 40 itself interpolates the arm: the arm counts from its own frame, not the next latch's.
+        InterpolationSchedule arrival = ScheduleAt(control, 40);
+        float atArrival = control.At(40, arrival, null)!.Value.X;
+        atArrival.ShouldNotBe(20f, "the control interpolates at its arrival");
+        refused.At(40, arrival, null)!.Value.X.ShouldBe(atArrival);
+
+        static ScenePropTrack Moved(System.Func<int, ScenePropTrack.ListingLatch?, bool>? asked, int sequence)
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+            {
+                Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+                ShouldInterpolateAt = asked,
+            };
+
+            for (int tick = 0; tick <= 10; tick++)
+            {
+                Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+            }
+
+            Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+            Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 40, x: 20, sequence: sequence);
+
+            return track;
+        }
+    }
+
+    /// <summary>
+    /// **The last listed frame walks back to the last per-frame latch** (round 6, item 4): client-side with sequence 0
+    /// from 20, and `ShouldInterpolate()` refuses from the update at 60 on, which changes only the sequence, a value
+    /// not interpolated (a refusal follows the entity's own state, so the fixture changes some). The latch at the end
+    /// of frame 59 lists the entity for frame 60, which runs `Interp_Interpolate`
+    /// (`c_baseentity.cpp:873`); every latch from 60 on is refused (`:2832-2835`). So asked at 70 the last listed frame
+    /// is 60, not the arrival at 40 the listings alone give. (The review named 59, the frame of the last latch; the
+    /// frame it lists is the one after.) Not a flip back or a sequence change: each arms a variable at 60 that the
+    /// latch lists, so the variable's own settle frame answers and the walk is not what is measured (a flip settles
+    /// at 68).
+    /// </summary>
+    [Test]
+    public void LastEntityListedFrameBefore_AClientSideStretchEndedByARefusal_IsItsLastLatchedFrame()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            ShouldInterpolateAt = (tick, _) => tick < 60,
+        };
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 60, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10, sequence: 1);
+
+        track.LastEntityListedFrameBefore(70, ScheduleAt(track, 70)).ShouldBe(60);
     }
 
     /// <summary>
@@ -372,8 +509,8 @@ public sealed class ClientSideCycleConformanceTests
     /// **A latch `ShouldInterpolate` refuses arms without listing** (round 5, item 3): the controller's change at 30
     /// sets `m_bNeedsToInterpolate`, but `OnLatchInterpolatedVariables` adds the entity to the list only under
     /// `ShouldInterpolate()` (<c>c_baseentity.cpp:2832-2835</c>), and nothing lists it again by 40. So the last listed
-    /// frame is 17, where the latches of 0-10 settle: its target first passes the head at 10, the one place a
-    /// target below a head equal to its neighbour sets `pNoMoreChanges` (<c>interpolatedvar.h:835-839</c>). Read as
+    /// frame is 17, where the latches of 0-10 settle: its target, 9, lies below the head at 10 and brackets it with
+    /// an equal neighbour, the newer at the head (<c>interpolatedvar.h:865-871</c>). Read as
     /// listed, the refused arrival would answer 30; read from its change, 38, the frame its target reaches 30.
     /// </summary>
     [Test]

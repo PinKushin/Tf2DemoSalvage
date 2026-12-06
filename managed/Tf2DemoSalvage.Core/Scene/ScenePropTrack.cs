@@ -4921,7 +4921,7 @@ public sealed class ScenePropTrack
     {
         for (int? change = Clock.NextChangeAfter(settled); change is { } at && at <= now;)
         {
-            if (NextEntityListedFrame(at, schedule) is not { } frame || frame > now)
+            if (NextEntityListedFrame(at, now, schedule) is not { } frame || frame > now)
             {
                 return null;
             }
@@ -5079,18 +5079,149 @@ public sealed class ScenePropTrack
     /// `UpdateClientSideAnimations` runs after `InterpolateServerEntities` each frame (<c>cdll_client_int.cpp:2156</c>,
     /// <c>:2189</c>) and, for an entity with `m_bClientSideAnimation` and `GetSequence() != -1`, latches the
     /// animation variables (<c>c_baseanimating.cpp:5137-5143</c>); `OnLatchInterpolatedVariables` then adds the entity
-    /// to the list whatever `NoteChanged` answered (<c>c_baseentity.cpp:2832-2834</c>), and the next frame's
-    /// `Interp_Interpolate` stores its curtime (<c>:873</c>).
+    /// to the list under `ShouldInterpolate()` (<c>c_baseentity.cpp:2832-2835</c>, round 6, item 2), whatever
+    /// `NoteChanged` answered, and the next frame's `Interp_Interpolate` stores its curtime (<c>:873</c>).
+    /// `UpdateClientSideAnimations` skips an entry whose list flags lack `FCLIENTANIM_SEQUENCE_CYCLE`
+    /// (<c>c_baseanimating.cpp:6376-6377</c>): a `C_DynamicProp` with no cycle rate (round 6, the HIGH;
+    /// <see cref="HasDynamicPropFlags"/>).
     /// </remarks>
-    // ponytail: `ShouldInterpolate()` is not asked here (it is answered per arrival); a client-side entity it refuses
-    // would be counted listed on every frame.
     private bool ListedByClientSideLatch(int frame) =>
-        CycleExcludedAt(frame - 1) && Held(frame - 1) is { Sequence: not -1 };
+        CycleExcludedAt(frame - 1) && StatedAt(frame - 1) is { Sequence: not -1 } stated && AnimatesPerFrame(stated) &&
+        (ShouldInterpolateAt?.Invoke(frame - 1, null) ?? true);
+
+    /// <summary>
+    /// Whether the classes' `ComputeClientSideAnimationFlags` is `C_DynamicProp`'s (<c>c_props.cpp:104-117</c>):
+    /// `C_BasePropDoor` inherits it (<c>:121</c>), and so does the choreo vehicle.
+    /// </summary>
+    /// <param name="className">The networked class.</param>
+    /// <returns>True for those classes; every other `C_BaseAnimating` always has the flag (<c>c_baseanimating.cpp:5129-5132</c>).</returns>
+    public static bool HasDynamicPropFlags(string className) =>
+        className is "CDynamicProp" or "CBasePropDoor" or "CPropVehicleChoreoGeneric";
+
+    /// <summary>Whether the list flags hold `FCLIENTANIM_SEQUENCE_CYCLE` for a pose; true when the model cannot say.</summary>
+    // ponytail: on the stated sequence and pose parameters; the engine reads the live ones as of the last
+    // `ClientSideAnimationChanged` (`EntityModelSet.LatchesEveryFrame` does), which differs only where the client's
+    // own pose differs from the wire's.
+    private bool AnimatesPerFrame(ScenePose stated) =>
+        !HasDynamicPropFlags(ClassName) || _cycleRate is not { } rate ||
+        DiffersFrom(rate(stated.Sequence, stated.PoseParameters), 0f);
+
+    /// <summary>
+    /// Whether a latch put the entity on the interpolation list for the frame at a tick (round 6, item 3): an arrival
+    /// that listed, or the frame before's client-side latch. The one owner every "listed" reader composes.
+    /// </summary>
+    private bool ListingAt(int frame) => ListedAt(frame) || ListedByClientSideLatch(frame);
+
+    /// <summary>The last frame at or before a tick a latch listed the entity for, or null.</summary>
+    private int? LastListingFrameAtOrBefore(int frame)
+    {
+        int? arrival = LastListingAtOrBefore(frame);
+        int floor = arrival ?? int.MinValue;
+        int at = frame;
+
+        // Jumps over a stretch whose own state holds: client-side, by the last change of the stated pose, facts or life.
+        while (at > floor)
+        {
+            if (CycleExcludedAt(at - 1))
+            {
+                if (ListedByClientSideLatch(at))
+                {
+                    return at;
+                }
+
+                at = Math.Min(at - 1, OwnStateSetAt(at - 1));
+            }
+            else if (_facts.SetAt(at - 1) is { } since && since > floor)
+            {
+                at = since;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return arrival;
+    }
+
+    /// <summary>
+    /// The tick the entity's own stated pose, facts and life at a tick were all set at: a per-frame latch asked at any
+    /// tick from it through this one answers the same.
+    /// </summary>
+    // ponytail: `ShouldInterpolate()`'s move-child clause reads the children's state, which can change between the
+    // entity's own updates; a child that turns visible inside a stretch the entity itself is invisible in is missed.
+    // Walk the children's updates too if that case is ever measured.
+    private int OwnStateSetAt(int tick)
+    {
+        int since = _facts.SetAt(tick) ?? int.MinValue;
+
+        if (_keyframes.Count > _keyframes.Dropped && _keyframes.TickAt(KeyframeAtOrBefore(tick)) is int keyframe &&
+            keyframe <= tick)
+        {
+            since = Math.Max(since, keyframe);
+        }
+
+        return tick >= _endTick ? Math.Max(since, _endTick) : since;
+    }
+
+    /// <summary>The first tick after this one the entity's own stated pose, facts or life change at, or null.</summary>
+    private int? OwnStateChangesAfter(int tick)
+    {
+        double next = _facts.ChangesAfter(tick);
+
+        if (_keyframes.Count > _keyframes.Dropped)
+        {
+            int index = KeyframeAtOrBefore(tick);
+            index = _keyframes.TickAt(index) <= tick ? index + 1 : index;
+
+            if (index < _keyframes.Count)
+            {
+                next = Math.Min(next, _keyframes.TickAt(index));
+            }
+        }
+
+        if (_endTick > tick)
+        {
+            next = Math.Min(next, _endTick);
+        }
+
+        return double.IsPositiveInfinity(next) ? null : (int)next;
+    }
+
+    /// <summary>The first frame after a tick and through another a latch listed the entity for, or null.</summary>
+    private int? NextListingFrameAfter(int tick, int through)
+    {
+        int last = NextListingAfter(tick) is { } arrival && arrival <= through ? arrival : through + 1;
+
+        int at = tick + 1;
+
+        while (at < last)
+        {
+            if (CycleExcludedAt(at - 1))
+            {
+                if (ListedByClientSideLatch(at))
+                {
+                    return at;
+                }
+
+                at = OwnStateChangesAfter(at - 1) is { } change && change < last - 1 ? change + 1 : last;
+            }
+            else if (_facts.ChangesAfter(at - 1) is double changes && changes < last)
+            {
+                at = (int)changes + 1;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return last <= through ? last : null;
+    }
 
     /// <summary>The first frame from a tick on the entity is on the interpolation list: a latch, or a variable still listed.</summary>
-    private int? NextEntityListedFrame(int from, InterpolationSchedule schedule)
+    private int? NextEntityListedFrame(int from, int through, InterpolationSchedule schedule)
     {
-        // A client-side stretch starts at an update, an arrival, so only the frame asked needs the per-frame latch.
         if (ListedByClientSideLatch(from))
         {
             return from;
@@ -5111,8 +5242,12 @@ public sealed class ScenePropTrack
             }
         }
 
-        // Nothing listed at `from` stays off the list until a latch adds it (`OnLatchInterpolatedVariables`).
-        return next;
+        // Nothing listed at `from` stays off the list until a latch adds it (`OnLatchInterpolatedVariables`): an
+        // arrival's, or a client-side one, which a flip-on update without a new animation time starts with no arrival
+        // (round 6, item 5).
+        return NextListingFrameAfter(from, Math.Min(next ?? through, through)) is { } latched && latched < (next ?? int.MaxValue)
+            ? latched
+            : next;
     }
 
     /// <summary>The last frame before a tick the entity was on the list: its last latch or a variable's settle frame.</summary>
@@ -5125,8 +5260,15 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal int? LastEntityListedFrameBefore(int frame, InterpolationSchedule schedule)
     {
-        // A latch lists only under `ShouldInterpolate()` (round 5, item 3; <c>c_baseentity.cpp:2832-2835</c>).
-        int? last = ListedByClientSideLatch(frame - 1) ? frame - 1 : LastListingAtOrBefore(frame - 1);
+        // A latch lists only under `ShouldInterpolate()` (round 5, item 3; <c>c_baseentity.cpp:2832-2835</c>); the last
+        // per-frame latch counts however far back its client-side stretch ended (round 6, item 4).
+        int? last = LastListingFrameAtOrBefore(frame - 1);
+
+        // Nothing settles after the frame before (round 6, item 7).
+        if (last == frame - 1)
+        {
+            return last;
+        }
 
         foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
         {
@@ -6898,12 +7040,12 @@ public sealed class ScenePropTrack
                 return before;
             }
         }
-        else if (ListedAt(armed) || StillListed(armed, schedule))
+        else if (ListingAt(armed) || StillListed(armed, schedule))
         {
             return armed;
         }
 
-        return NextListingAfter(armed) is { } next && next <= now ? next : null;
+        return NextListingFrameAfter(armed, now);
     }
 
     /// <summary>
@@ -6913,7 +7055,7 @@ public sealed class ScenePropTrack
     /// </summary>
     private bool StillListed(int armed, InterpolationSchedule schedule) =>
         schedule.InterpolateAll
-            ? FirstListing() is { } first && first < armed
+            ? LastListingFrameAtOrBefore(armed - 1) is not null
             : InterpolatingThrough(armed - 1, schedule);
 
     /// <summary>
@@ -7175,10 +7317,14 @@ public sealed class ScenePropTrack
     /// </summary>
     internal bool OnTheListAt(double tick, InterpolationSchedule schedule)
     {
-        int index = _listings.BinarySearch((int)Math.Floor(tick));
+        int frame = (int)Math.Floor(tick);
+        int index = _listings.BinarySearch(frame);
         index = index < 0 ? ~index - 1 : index;
+        int newest = index >= 0 ? _listings[index] : int.MinValue;
 
-        return index >= 0 && (ListedAt(_listings[index]) || StillListed(_listings[index], schedule));
+        // A latch at or after the newest arrival listed it, a client-side one included (round 6, item 3); else it was
+        // still on the list when a refused arrival came.
+        return LastListingFrameAtOrBefore(frame) is { } listed && (listed >= newest || StillListed(newest, schedule));
     }
 
     /// <summary>The last listing at or before a tick, or null.</summary>
@@ -7196,9 +7342,6 @@ public sealed class ScenePropTrack
 
         return null;
     }
-
-    /// <summary>The first arrival that listed the entity, or null.</summary>
-    private int? FirstListing() => NextListingAfter(int.MinValue);
 
     /// <summary>The first listing after a tick, or null.</summary>
     private int? NextListingAfter(int tick)
@@ -7279,7 +7422,7 @@ public sealed class ScenePropTrack
 
     private bool InterpolatingThroughOnce(int frame, InterpolationSchedule schedule)
     {
-        if (FirstListing() is not { } first || first > frame)
+        if (LastListingFrameAtOrBefore(frame) is null)
         {
             return false;
         }

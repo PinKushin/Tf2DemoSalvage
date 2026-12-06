@@ -48218,7 +48218,7 @@ deletes its copies and uses these. Done as follows:
     hold 10 (equal does not re-arm, `:864`), 39 draws 5, and 35 draws the oldest kept entry, 4 (*arithmetic* from
     `interpolatedvar.h:41`, `:782-795`, `:877-882`, `:1057`). Without the `Settles` guard the cycle would keep the
     entity listed to 48 and 41 would draw 7 (*measured* in round 3). `SettlesFrom`'s route has no output-level test.
-    *Ceiling*: `ShouldInterpolate()` is not asked for the per-frame latch, and its per-frame prune of the animation
+    The per-frame latch asks `ShouldInterpolate()` since round 6 (below); its per-frame prune of the animation
     variables (`interpolatedvar.h:667`) is B876's unmodelled per-frame latch above.
   - Round 5, items 3 and 4: `LastEntityListedFrameBefore` takes each variable's arm from `ArmedAt(listing: true)`,
     `Listed`'s owner, so a flip's arm counts through its settle frame
@@ -48242,6 +48242,29 @@ deletes its copies and uses these. Done as follows:
     again (0.30, settled and held), and the lag test's ramp is t/200 so only the latch the answer names reads 0.20.
   - Suites (*measured*, Debug): Core 5,391 of 5,431 passed, 40 skipped; Scene 5,837 of 5,837; Presentation 2,643 of
     2,643; Animation 5,472 of 5,473, 1 skipped; 0 failed in each. *Not verified by looking.*
+  - Round 6 (Sonnet, Gemini, GLM, Fable), *read* from the engine and red first. **The per-frame latch has three more
+    conditions.** `UpdateClientSideAnimations` skips an entry whose list flags lack `FCLIENTANIM_SEQUENCE_CYCLE`
+    (`c_baseanimating.cpp:6376-6377`): `C_DynamicProp`, and `C_BasePropDoor` after it, returns 0 for sequence -1 or
+    a zero `GetSequenceCycleRate` (`c_props.cpp:104-117`, `:121`). So a zero-rate door holds 10 where the model drew
+    7 and 6 (`At_AClockBackStepAfterClientSideUpdates_DrawsByTheLastListedFrame`, red first: 7 and 6 for 10). The
+    rate is asked of the stated pose; the engine asks the live one as of the last `ClientSideAnimationChanged`
+    (`ScenePropTrack.AnimatesPerFrame`). `OnLatchInterpolatedVariables` lists only under `ShouldInterpolate()`
+    (`c_baseentity.cpp:2832-2835`), so an entity refused from its update at 40 is last listed at 40 and a back-step
+    to 40 holds 10 (`At_AClientSideEntityShouldInterpolateRefuses_IsNotListedPerFrame`, red first: 6 for 10).
+  - **One owner of "listed by a latch".** `ListedAt` and the per-frame latch compose in `ScenePropTrack.ListingAt`,
+    and `LastListingFrameAtOrBefore` and `NextListingFrameAfter` walk both, so `OnTheListAt`, `EffectiveArm`,
+    `StillListed`, `NextEntityListedFrame` and `LastEntityListedFrameBefore` agree. An arm a refused arrival makes on
+    a client-side entity is listed by the frame before's latch and blends as its control does
+    (`OnTheListAtAndAt_ARefusedArmOnAClientSideEntity_BlendsAsTheControl`, red first: not listed at 41). The last
+    listed frame walks back to the last latch, not the last arrival
+    (`LastEntityListedFrameBefore_AClientSideStretchEndedByARefusal_IsItsLastLatchedFrame`, red first: 40 for 60).
+  - The walks jump over a stretch whose own stated pose, facts and life hold, since the latch answers the same
+    through it. A frame-at-a-time walk took the filtered Core run from 30 s to 8 minutes (*measured*). *Ceiling*:
+    `ShouldInterpolate()`'s move-child clause reads the children's state, which can change inside such a stretch.
+  - Sabotage survivors: asking the latch's `ShouldInterpolate()` one frame early survives, because the walk's jump
+    assumes the same frame and masks it; `ListingAt`'s latch term in `EffectiveArm` survives the filtered suites, since
+    `At` reads the origin through `OnTheListAt` and every case found is also listed by the next frame's latch;
+    `NextEntityListedFrame`'s scan for a latch with no arrival after it (round 6, item 5) has no test that reaches it.
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
