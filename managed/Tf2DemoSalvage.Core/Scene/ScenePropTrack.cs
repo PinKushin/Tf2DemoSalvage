@@ -2042,6 +2042,33 @@ public sealed class ScenePropTrack
     /// </summary>
     private readonly List<int> _clientSideFlips = [];
 
+    /// <summary>
+    /// The arrivals of the updates that took the entity out of the PVS, ascending, or null while it never left (B891
+    /// merge forward, round 10): each is a `SHOULDTRANSMIT_END`, whose `UnlinkFromHierarchy` unlinked every move child
+    /// (<c>c_baseentity.cpp:2116-2122</c>, <c>:2460-2486</c>) until the child's own `PostDataUpdate` relinks it
+    /// (<c>:2604</c>). Filled in the build's `Add`, once per leave.
+    /// </summary>
+    private List<int>? _leaves;
+
+    /// <summary>Whether the newest update added left the entity out of the PVS.</summary>
+    private bool _outOfPvs;
+
+    /// <summary>The arrival of the newest leave from the PVS at or before a tick, or null.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>Its arrival.</returns>
+    internal int? LastLeaveAtOrBefore(int tick)
+    {
+        if (_leaves is null)
+        {
+            return null;
+        }
+
+        int at = _leaves.BinarySearch(tick);
+        int index = at >= 0 ? at : ~at - 1;
+
+        return index >= 0 ? _leaves[index] : null;
+    }
+
     /// <summary>The flips as recorded, for a test that a regressing arrival is clamped (B891 review 14).</summary>
     internal IReadOnlyList<int> ClientSideFlips => _clientSideFlips;
 
@@ -3683,6 +3710,13 @@ public sealed class ScenePropTrack
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
         int arrived = Math.Max(tick, _updateArrival);
         bool firstAtItsTick = previous is not { } earlier || arrived > earlier.Last;
+
+        if (pose.OutOfPvs && !_outOfPvs)
+        {
+            (_leaves ??= []).Add(arrived);
+        }
+
+        _outOfPvs = pose.OutOfPvs;
 
         // Every update's flag, a restatement's included, which `At` reads rather than the keyframe's (B880 review 5).
         NoInterpolationUpdate(arrived, pose.NoInterpolationFrame);

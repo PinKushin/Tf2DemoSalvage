@@ -48282,21 +48282,34 @@ deletes its copies and uses these. Done as follows:
     (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2122`, `:2460-2486`). The move-child walk
     is shared with the arrival's question (`AMoveChildInterpolates`).
   - **Round 9, a dormant parent (Sonnet, Fable).** A dormant entity is out of the leaf system (`:1422`), and its END
-    unlinked every child below it; a child relinks in its own `PostDataUpdate` (`:2604`) with no dormancy test. A live
-    server forces a transmitted child's parent to transmit (server `baseentity.cpp:4133-4138`), but SourceTV marks the
-    child, not the parent, as always sent and a relay culls the parent (`:4116-4128`; `:2602`'s assert names "a child
-    was sent without its parent"). So a dormant parent walks only the children updated after its leave (round 8 had it
-    answer false outright). *Measured* with the `orphan-children` probe (every update of a child in the PVS naming a
-    parent, and the parent's occupant then): POV `20130518_0313_cp_granary_blu_blu` 82,331 linked, 0 with the parent
-    out of the PVS, though parented entities left the PVS 19,532 times; SourceTV `auto-20101109-2141-cp_badlands`,
-    `20111228-2032-cp_quay_a3` and `20120324-2006-cp_quay_a9` 53,884, 41,993 and 55,795 linked, 0 orphaned, and 0, 1
-    and 1 parented leaves. No relay-side recording was measured; the rule is the engine's whichever holds the case.
-    Held by `LastEntityListedFrameBefore_ADormantParentsChildUpdatedAfterTheLeave_ListsTheParent` (44 for 59 with
-    the round-8 rule), `LastEntityListedFrameBefore_AVisibleMoveChildLeavingThePvs_StopsListingTheParent` (59 for 47
-    with the child's dormancy unread) and the own-dormant case of `…TurnedInvisibleByAnUpdate…`.
-    **Ceiling:** an entity back in the PVS walks a child by its `AttachedTo` without asking whether it updated since
-    the entity's last leave, which only a child sent through the parent's absence (the relay case) can fail; the
-    arrival's question (`SeenAtTheLatch`) has the same one.
+    unlinked every child below it; a child relinks in its own `PostDataUpdate` (`:2604`) with no dormancy test. So a
+    dormant parent walks the children updated after its leave (round 8 had it answer false outright). *Measured* with
+    the `orphan-children` probe (every update of a child in the PVS naming a prop parent, and that parent's occupant
+    then): POV `20130518_0313_cp_granary_blu_blu` 82,331 linked, 0 with the parent out of the PVS, beside 19,532
+    leave updates of parented entities; SourceTV `auto-20101109-2141-cp_badlands`, `20111228-2032-cp_quay_a3` and
+    `20120324-2006-cp_quay_a9` 53,884, 41,993 and 55,795 linked, 0 orphaned, and 0, 1 and 1 parented leaves. The
+    probe's orphan count has no positive control (it never fired), and a player parent counts as absent, unreported.
+  - **Round 10: SourceTV relinks every frame (Sonnet, Fable), and every edge asks since-the-leave (Gemini).** Round 9's
+    reading was half wrong. *Read*: on SourceTV, `OnRenderStart` (`cdll_client_int.cpp:2184`) → `SetUpViews`
+    (`view.cpp:503`) → `engine->IsHLTV()` → `C_HLTVCamera::CalcView` (`:660-662`) runs `FixupMovmentParents` once
+    per frame after a packet (`hltvcamera.cpp:494-517`, flagged at `cdll_client_int.cpp:2333`), which calls
+    `HierarchyUpdateMoveParent` on every entity, dormant or not (`c_baseentity.cpp:2373-2379`): any entity whose
+    `m_hNetworkMoveParent` differs from its `m_pMoveParent` is relinked, and `UnlinkFromHierarchy` never clears the
+    former. It runs before the per-frame latch (`:2189`). So on SourceTV no END unlink stands at a frame's latch, nor at
+    a later packet's arrival; only within one tick's packets, where no frame runs between, does an earlier packet's
+    leave still stand (`SeenAtRead`). On a point-of-view recording the unlink stands until the child's own update, so
+    each parent-to-child edge asks whether the child updated after the parent's last leave
+    (`ScenePropTrack.LastLeaveAtOrBefore`, `DemoTimeline.Linked`; the arrival asks it of the leaves before its tick, a
+    lower index's update in the tick counting). A dormant child is never `IsVisible()` but still walks its own
+    children (`:3042-3049`), which only SourceTV can reach. `TrackSlots.SourceTv` carries `IsHLTV()`. Held by the
+    `sourceTv` cases of `…ADormantParentsChildUpdatedAfterTheLeave…`, `…AReEnteredParentsChildNotUpdatedSinceTheLeave…`,
+    `…AGrandchildUnderAChildThatLeft…` and `…AVisibleMoveChildLeavingThePvs…`, by
+    `ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnlyOnSourceTv` (one packet) and
+    `ShouldInterpolateAt_ALaterPacketOverAChildALeaveUnlinked_WalksItOnlyOnSourceTv` (two packets at a tick, built
+    with a SourceTV `svc_ServerInfo`); each of the six changes reddened under its own inverse edit. **Ceiling:** on a
+    point-of-view recording, a parent's leave in an earlier packet of the arrival's tick is filed by tick, so a later
+    packet's walk in that tick does not see it. `C_ReplayCamera` runs the same fixup (`replaycamera.cpp:647-660`,
+    `:705-709`), but only under `IsPlayingReplayDemo()` (`view.cpp:665-667`), which `playdemo` is not (`VisionStep`).
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the

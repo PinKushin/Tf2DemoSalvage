@@ -528,13 +528,17 @@ public sealed class ClientSideCycleConformanceTests
     /// parent, `kRenderNone`, client-side with sequence 0 from 20; its child turns visible at 45 and leaves the PVS at
     /// 47 (a leave carries no data: the pose it left stays). The latches ending frames 45 and 46 list 46 and 47; the
     /// one ending 47 sees the child dormant, so the last listed frame before 60 is 47. The control's child stays: 59.
+    /// On SourceTV the frame's fixup relinks the dormant child (round 10, <see cref="TrackSlots.SourceTv"/>), but out
+    /// of the leaf system (`:1422`) it is not visible: 47 too.
     /// </summary>
     /// <param name="childLeaves">Whether the child leaves the PVS at 47.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
-    [TestCase(true, 47)]
-    [TestCase(false, 59)]
+    [TestCase(true, false, 47)]
+    [TestCase(false, false, 59)]
+    [TestCase(true, true, 47)]
     public void LastEntityListedFrameBefore_AVisibleMoveChildLeavingThePvs_StopsListingTheParent(
-        bool childLeaves, int expected)
+        bool childLeaves, bool sourceTv, int expected)
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
         ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
@@ -550,7 +554,7 @@ public sealed class ClientSideCycleConformanceTests
             child.Stamp(47);
         }
 
-        DemoTimeline.ForTracks([parent, child]);
+        DemoTimeline.ForTracks([parent, child], sourceTv: sourceTv);
 
         parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
     }
@@ -558,18 +562,22 @@ public sealed class ClientSideCycleConformanceTests
     /// <summary>
     /// **A dormant parent lists through a child that updated after its leave** (round 9): `SHOULDTRANSMIT_END` unlinked
     /// every child below it (`c_baseentity.cpp:2116-2122`, `:2473-2486`), and a child relinks in its own
-    /// `PostDataUpdate` (`:2604`) with no dormancy test, so `ShouldInterpolate()` walks it (`:3040-3050`). A SourceTV
-    /// relay can send that child without its parent (server `baseentity.cpp:4116-4128`). The parent, `kRenderNone`,
-    /// client-side from 20, leaves the PVS at 44; its child turns visible at 30. Updated again at 45, the child
-    /// relinks: the latches ending 45 to 58 list 46 to 59. The control's child does not update after the leave and
-    /// stays unlinked: the last listed frame is 44, from the latch ending 43.
+    /// `PostDataUpdate` (`:2604`) with no dormancy test, so `ShouldInterpolate()` walks it (`:3040-3050`). The
+    /// parent, `kRenderNone`, client-side from 20, leaves the PVS at 44; its child turns visible at 30. Updated again
+    /// at 45, the child relinks: the latches ending 45 to 58 list 46 to 59. Updated at 44 instead, the leave's END
+    /// comes after its `PostDataUpdate` and unlinks it; not updated, it stays unlinked: the last listed frame is 44,
+    /// from the latch ending 43. **On SourceTV** each frame's `FixupMovmentParents` relinks it before the latch
+    /// (round 10, `hltvcamera.cpp:494-517`, <see cref="TrackSlots.SourceTv"/>): 59 whether it updates or not.
     /// </summary>
-    /// <param name="childUpdates">Whether the child updates at 45, after the parent's leave.</param>
+    /// <param name="childUpdate">The tick the child updates again, or null.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
-    [TestCase(true, 59)]
-    [TestCase(false, 44)]
+    [TestCase(45, false, 59)]
+    [TestCase(44, false, 44)]
+    [TestCase(null, false, 44)]
+    [TestCase(null, true, 59)]
     public void LastEntityListedFrameBefore_ADormantParentsChildUpdatedAfterTheLeave_ListsTheParent(
-        bool childUpdates, int expected)
+        int? childUpdate, bool sourceTv, int expected)
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
         ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
@@ -581,14 +589,145 @@ public sealed class ClientSideCycleConformanceTests
         Stated(child, 0, false, 0f, 0, RenderModes.None);
         Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
 
-        if (childUpdates)
+        if (childUpdate is { } tick)
         {
-            Stated(child, 45, false, 0f, 0, RenderModes.Normal, y: 2f);
+            Stated(child, tick, false, 0f, 0, RenderModes.Normal, y: 2f);
         }
 
-        DemoTimeline.ForTracks([parent, child]);
+        DemoTimeline.ForTracks([parent, child], sourceTv: sourceTv);
 
         parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A parent back in the PVS holds only the children updated since it left** (round 10, Gemini): its
+    /// `SHOULDTRANSMIT_END` at 40 unlinked the child (`c_baseentity.cpp:2116-2122`, `:2473-2486`), the re-entry at 44
+    /// relinks only the parent, and the child relinks in its own `PostDataUpdate` (`:2604`). The parent, `kRenderNone`,
+    /// client-side from 20; its child visible from 30. The latch ending 39 lists 40, the one ending 40 sees the parent
+    /// dormant and its child not updated since, and nothing relinks the child: 40. The control's child updates at 46,
+    /// and the latches ending 46 to 58 list 47 to 59. On SourceTV the frame's fixup relinks it: 59 either way.
+    /// </summary>
+    /// <param name="childUpdates">Whether the child updates at 46, after the parent's re-entry.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(true, false, 59)]
+    [TestCase(false, false, 40)]
+    [TestCase(false, true, 59)]
+    public void LastEntityListedFrameBefore_AReEnteredParentsChildNotUpdatedSinceTheLeave_IsNotWalked(
+        bool childUpdates, bool sourceTv, int expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        parent.Add(40, new ScenePose { Cycle = 0.20f, RenderMode = RenderModes.None, OutOfPvs = true });
+        parent.Stamp(40);
+        Stated(parent, 44, true, 0.20f, 20, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        if (childUpdates)
+        {
+            Stated(child, 46, false, 0f, 0, RenderModes.Normal, y: 2f);
+        }
+
+        DemoTimeline.ForTracks([parent, child], sourceTv: sourceTv);
+
+        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A grandchild under a child that left hangs from it only once updated since** (round 10, Gemini): the
+    /// child's `SHOULDTRANSMIT_END` at 40 unlinked the grandchild (`c_baseentity.cpp:2473-2486`), and the child's
+    /// re-entry at 44 does not relink it (`:2604`). The parent and the child, `kRenderNone`, the parent client-side
+    /// from 20; the grandchild visible from 30. The latch ending 39 lists 40; from 40 the child is dormant, and from 44
+    /// its grandchild is not updated since its leave: 40. The control's grandchild updates at 46: 59. **On SourceTV**
+    /// the frame's fixup relinks the dormant child and the grandchild (<see cref="TrackSlots.SourceTv"/>): the child,
+    /// out of the leaf system (`:1422`), is not visible, but its visible grandchild is walked (`:3042-3049`), so the
+    /// parent stays listed: 59 with the child back at 44 or dormant through 60.
+    /// </summary>
+    /// <param name="grandchildUpdates">Whether the grandchild updates at 46, after the child's re-entry.</param>
+    /// <param name="childReturns">Whether the child re-enters at 44.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(true, true, false, 59)]
+    [TestCase(false, true, false, 40)]
+    [TestCase(false, false, false, 40)]
+    [TestCase(false, true, true, 59)]
+    [TestCase(false, false, true, 59)]
+    public void LastEntityListedFrameBefore_AGrandchildUnderAChildThatLeft_IsWalkedOnlyOnceUpdated(
+        bool grandchildUpdates, bool childReturns, bool sourceTv, int expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 4 };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        child.Add(40, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+        child.Stamp(40);
+
+        if (childReturns)
+        {
+            Stated(child, 44, false, 0f, 0, RenderModes.None);
+        }
+
+        Stated(grandchild, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        if (grandchildUpdates)
+        {
+            Stated(grandchild, 46, false, 0f, 0, RenderModes.Normal, y: 2f);
+        }
+
+        DemoTimeline.ForTracks([parent, child, grandchild], sourceTv: sourceTv);
+
+        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **An arrival's latch walks a descendant END unlinked only on SourceTV** (round 10, Sonnet, Fable): the latch in
+    /// the parent's `PostDataUpdate` (`c_baseentity.cpp:2579-2587`) walks its move children (`:3040-3050`). A
+    /// `kRenderNone` parent at 3, a `kRenderNone` child at 4 hanging from it, a visible grandchild at 5 hanging from
+    /// the child; one of the first two leaves the PVS at 40 and the parent arrives at 44. On a point-of-view recording
+    /// the leave's `UnlinkFromHierarchy` (`:2116-2122`, `:2473-2486`) stands, nothing having updated since: not
+    /// listed. On SourceTV the frames between ran `FixupMovmentParents` (<see cref="TrackSlots.SourceTv"/>), which
+    /// relinked everything: the grandchild is reached, through a dormant child if need be, and lists the parent. The
+    /// control has nothing leave: listed either way.
+    /// </summary>
+    /// <param name="leaver">The entity that leaves the PVS at 40, or null.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
+    /// <param name="expected">Whether the parent's latch at 44 lists it.</param>
+    [TestCase(3, false, false)]
+    [TestCase(4, false, false)]
+    [TestCase(null, false, true)]
+    [TestCase(3, true, true)]
+    [TestCase(4, true, true)]
+    public void ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnlyOnSourceTv(
+        int? leaver, bool sourceTv, bool expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 4 };
+
+        Stated(parent, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        if (leaver is { } left)
+        {
+            ScenePropTrack leaving = left == 3 ? parent : child;
+            leaving.Add(40, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+            leaving.Stamp(40);
+        }
+
+        Stated(parent, 44, false, 0f, 0, RenderModes.None, x: 1f);
+        DemoTimeline.ForTracks([parent, child, grandchild], sourceTv: sourceTv);
+
+        parent.ShouldInterpolateAt!(44, null).ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>

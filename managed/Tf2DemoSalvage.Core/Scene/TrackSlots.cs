@@ -41,6 +41,15 @@ internal sealed class TrackSlots
         _moveChildren = new Lazy<Dictionary<int, List<int>>>(MoveChildren);
     }
 
+    /// <summary>
+    /// `engine->IsHLTV()` (B891 round 10): each frame after a packet, `C_HLTVCamera::CalcView` runs
+    /// `FixupMovmentParents` (<c>hltvcamera.cpp:494-517</c>, from `OnRenderStart`, <c>view.cpp:503</c>,
+    /// <c>:660-662</c>, <c>cdll_client_int.cpp:2184</c>, before the latch at <c>:2189</c>), which relinks every entity
+    /// to its network move parent (<c>c_baseentity.cpp:2373-2379</c>), dormant or not. Set before any question is
+    /// asked.
+    /// </summary>
+    public bool SourceTv { get; set; }
+
     /// <summary>Every track that has ever occupied each slot, in the order they were recorded.</summary>
     public Dictionary<int, List<ScenePropTrack>> BySlot { get; } = [];
 

@@ -13,10 +13,12 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// `PostDataUpdate` relinks a child to its network move parent (<c>c_baseentity.cpp:2604</c>), and `:2602` notes the
 /// case "a child was sent without its parent". A live server forces a transmitted entity's move parent to transmit
 /// (server <c>baseentity.cpp:4133-4138</c>); SourceTV marks the child, not the parent, as always sent
-/// (<c>:4116-4124</c>), so whether a recording can hold the case is a question about real bytes.
+/// (<c>:4116-4124</c>), so whether a recording can hold the case is a question about real bytes. On SourceTV it does
+/// not decide the link: each frame's `FixupMovmentParents` relinks every child (<c>hltvcamera.cpp:494-517</c>).
 ///
 /// Counted at every update of every prop track in the PVS that names a parent: the parent's occupant at that tick
-/// in the PVS (the control: an instrument that finds no linked child at all is broken), out of it, or absent.
+/// in the PVS (the control: an instrument that finds no linked child at all is broken), out of it, or absent — a
+/// player parent is not a prop track, so it counts as absent. The orphan count has no positive control.
 /// </remarks>
 public sealed class OrphanChildrenProbe : IProbe
 {
@@ -24,7 +26,8 @@ public sealed class OrphanChildrenProbe : IProbe
     public string Name => "orphan-children";
 
     /// <inheritdoc/>
-    public string Summary => "updates of a move child in the PVS whose parent is out of it (B891): orphan-children <demo>";
+    public string Summary =>
+        "updates of a move child in the PVS whose parent is out of it (B891): orphan-children <demo>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -59,7 +62,9 @@ public sealed class OrphanChildrenProbe : IProbe
         {
             for (int tick = first; tick <= last; tick++)
             {
-                if (child.UpdatedAt(tick) && child.StatedAt(tick) is { OutOfPvs: true } && child.FactsAt(tick).AttachedTo is not null)
+                if (child.UpdatedAt(tick)
+                    && child.StatedAt(tick) is { OutOfPvs: true }
+                    && child.FactsAt(tick).AttachedTo is not null)
                 {
                     parentsOut++;
                 }

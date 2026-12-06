@@ -2926,7 +2926,7 @@ public sealed class DemoTimeline
     public uint? MapCrc { get; private init; }
 
     /// <summary>`engine->IsHLTV()`: the demo's `svc_ServerInfo` `is_hltv`, as written — false with no ServerInfo.</summary>
-    public bool IsSourceTv { get; private init; }
+    public bool IsSourceTv { get => _slots.SourceTv; private init => _slots.SourceTv = value; }
 
     /// <summary>
     /// How many times the build ran `AddProvider` — an econ entity's provision registered with a player (B873 review 6,
@@ -3129,13 +3129,21 @@ public sealed class DemoTimeline
     /// </param>
     /// <param name="recorder">The point-of-view recorder's entity, for tests of what the local player predicts (B860).</param>
     /// <param name="conVarChanges">The server's settings by the tick each holds from (B860); none when omitted.</param>
+    /// <param name="sourceTv">Whether the timeline is a SourceTV recording's (B891 round 10).</param>
     internal static DemoTimeline ForTracks(
         List<ScenePropTrack> tracks,
         List<TimelineFrame>? frames = null,
         IReadOnlyList<SceneRagdoll>? corpses = null,
         int? recorder = null,
-        IReadOnlyList<(int Tick, ServerConVars ConVars)>? conVarChanges = null) =>
-        new(frames ?? [], tracks) { Corpses = corpses ?? [], RecorderEntityIndex = recorder, ConVarChanges = conVarChanges ?? [] };
+        IReadOnlyList<(int Tick, ServerConVars ConVars)>? conVarChanges = null,
+        bool sourceTv = false) =>
+        new(frames ?? [], tracks)
+        {
+            Corpses = corpses ?? [],
+            RecorderEntityIndex = recorder,
+            ConVarChanges = conVarChanges ?? [],
+            IsSourceTv = sourceTv,
+        };
 
     /// <summary>A point-of-view timeline with the recorder's input, for tests that drive prediction (B501).</summary>
     /// <param name="frames">The recorder's networked state; entity 1 is the recorder.</param>
@@ -6232,7 +6240,7 @@ public sealed class DemoTimeline
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
             // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
-            BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)));
+            BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)) { SourceTv = isSourceTv });
 
             // **Every track's oldest kept listing answered before any track is trimmed** (B876 review 5, A4): its question
             // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
@@ -9845,11 +9853,24 @@ public sealed class DemoTimeline
             read = latch?.Read ?? asked.UpdatesAt(at, first).Select(update => update.Read).LastOrDefault(first);
         }
 
-        return AMoveChildInterpolates(slots, self, at, (hanging, child, tick) =>
+        bool sourceTv = slots.SourceTv;
+
+        return AMoveChildInterpolates(slots, asked, at, (hanging, child, parent, tick) =>
         {
+            // **Unlinked by its parent's last leave until its own update** (<see cref="Linked"/>): a leave before
+            // the tick stands, and of the tick's updates only a lower index has post-updated — unless SourceTV's
+            // fixup relinked it at the frame before. A leave in an earlier packet of the same tick is filed by tick,
+            // not by read, so it is not seen here.
+            if (!sourceTv
+                && parent.LastLeaveAtOrBefore(tick - 1) is { } left
+                && !(hanging.NewestUpdateAtOrBefore(child < self ? tick : tick - 1) > left))
+            {
+                return null;
+            }
+
             (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
-                ? SeenAtRead(hanging, tick, packet, first, child < self)
-                : SeenAtTheLatch(hanging, tick, child < self);
+                ? SeenAtRead(hanging, tick, packet, first, child < self, sourceTv)
+                : SeenAtTheLatch(hanging, tick, child < self, sourceTv);
 
             return seen is { } state ? (state.Pose, state.Facts) : null;
         });
@@ -9874,60 +9895,71 @@ public sealed class DemoTimeline
             return false;
         }
 
-        if (!Dormant(pose))
-        {
-            return Visible(asked, pose, asked.FactsAt(at))
-                || AMoveChildInterpolates(
-                    slots, asked.EntityIndex, at, static (hanging, _, tick) => Linked(hanging, tick));
-        }
-
-        // **A dormant entity is out of the leaf system** (`c_baseentity.cpp:1422`), and its `SHOULDTRANSMIT_END`'s
-        // `UnlinkFromHierarchy` unlinked every move child below it (`:2116-2122`, `:2473-2486`). A child relinks in its
-        // own `PostDataUpdate` (`:2604`, no dormancy test), so only one updated after the leave hangs from it. A live
-        // server forces a transmitted child's parent to transmit (server `baseentity.cpp:4133-4138`); a SourceTV relay
-        // culls the parent of an always-sent child (`:4116-4128`), which is where a recording can hold the case.
-        int left = asked.NewestUpdateAtOrBefore(at) ?? at;
-
-        return AMoveChildInterpolates(slots, asked.EntityIndex, at, (hanging, _, tick) =>
-            hanging.NewestUpdateAtOrBefore(tick) > left ? Linked(hanging, tick) : null);
+        // **A dormant entity is out of the leaf system** (`c_baseentity.cpp:1422`); its move children are still asked.
+        return (!Dormant(pose) && Visible(asked, pose, asked.FactsAt(at)))
+            || AMoveChildInterpolates(
+                slots,
+                asked,
+                at,
+                slots.SourceTv
+                    ? static (hanging, _, _, tick) => Relinked(hanging, tick)
+                    : static (hanging, _, parent, tick) => Linked(hanging, parent, tick));
     }
 
     /// <summary>
-    /// A child as the per-frame latch sees it, or null while dormant: `SHOULDTRANSMIT_END` unlinked it.
+    /// A child as the per-frame latch of a SourceTV recording sees it: hanging from its network move parent, dormant or
+    /// not, whatever left the PVS — the frame's `FixupMovmentParents` relinked it (<see cref="TrackSlots.SourceTv"/>).
     /// </summary>
-    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(ScenePropTrack hanging, int tick) =>
-        hanging.StatedAt(tick) is { } stated && !Dormant(stated) ? (stated, hanging.FactsAt(tick)) : null;
+    private static (ScenePose Pose, ScenePropFacts Facts)? Relinked(ScenePropTrack hanging, int tick) =>
+        hanging.StatedAt(tick) is { } stated ? (stated, hanging.FactsAt(tick)) : null;
+
+    /// <summary>
+    /// A child as the per-frame latch sees it, or null where it hangs from nothing: dormant, or not updated since its
+    /// parent last left the PVS. Each `SHOULDTRANSMIT_END`'s `UnlinkFromHierarchy` unlinked every move child below
+    /// the entity (<c>c_baseentity.cpp:2116-2122</c>, <c>:2473-2486</c>), and a child relinks only in its own
+    /// `PostDataUpdate` (<c>:2604</c>, no dormancy test) — so a parent back in the PVS, and a grandchild under a child
+    /// that left, hold only the children updated since. A leave at the tick counts: `NotifyShouldTransmit` runs before
+    /// the frame's latch. A point-of-view recording only: on SourceTV the frame's `FixupMovmentParents` relinks every
+    /// child first (<see cref="Relinked"/>).
+    /// </summary>
+    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(
+        ScenePropTrack hanging, ScenePropTrack parent, int tick) =>
+        hanging.StatedAt(tick) is { } stated
+        && !Dormant(stated)
+        && (parent.LastLeaveAtOrBefore(tick) is not { } left || hanging.NewestUpdateAtOrBefore(tick) > left)
+            ? (stated, hanging.FactsAt(tick))
+            : null;
 
     /// <summary>
     /// `ShouldInterpolate()`'s move-child clause (<c>c_baseentity.cpp:3040-3050</c>): whether any child hanging from
-    /// <paramref name="parent"/> at <paramref name="at"/>, as <paramref name="seenAs"/> sees it (the child's track, its
-    /// slot and the tick), interpolates.
+    /// <paramref name="root"/> at <paramref name="at"/>, as <paramref name="seenAs"/> sees it (the child's track, its
+    /// slot, its parent's track and the tick), interpolates.
     /// </summary>
     private static bool AMoveChildInterpolates(
         TrackSlots slots,
-        int parent,
+        ScenePropTrack root,
         int at,
-        Func<ScenePropTrack, int, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
+        Func<ScenePropTrack, int, ScenePropTrack, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
     {
         Dictionary<int, List<int>> moveChildren = slots.Children;
 
-        if (!moveChildren.TryGetValue(parent, out List<int>? children))
+        if (!moveChildren.TryGetValue(root.EntityIndex, out List<int>? children))
         {
             return false;
         }
 
         // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
         // entities and none of the props.
-        Queue<(int Child, int Parent)> pending = new();
+        Queue<(int Child, ScenePropTrack Parent)> pending = new();
 
         foreach (int child in children)
         {
-            pending.Enqueue((child, parent));
+            pending.Enqueue((child, root));
         }
 
-        HashSet<int> walked = [parent];
+        HashSet<int> walked = [root.EntityIndex];
 
-        while (pending.TryDequeue(out (int Child, int Parent) next))
+        while (pending.TryDequeue(out (int Child, ScenePropTrack Parent) next))
         {
             int child = next.Child;
 
@@ -9939,16 +9971,17 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            if (seenAs(hanging, child, at) is not { } state
-                || state.Facts.AttachedTo != next.Parent
+            if (seenAs(hanging, child, next.Parent, at) is not { } state
+                || state.Facts.AttachedTo != next.Parent.EntityIndex
                 || !walked.Add(child))
             {
                 continue;
             }
 
             // The child's own pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's render mode
-            // decides, not the parent's.
-            if (Visible(hanging, state.Pose, state.Facts))
+            // decides, not the parent's. A dormant child is out of the leaf system (`c_baseentity.cpp:1422`), so not
+            // visible, but still walks its own children (`:3042-3049`) where SourceTV relinked it.
+            if (!Dormant(state.Pose) && Visible(hanging, state.Pose, state.Facts))
             {
                 return true;
             }
@@ -9958,7 +9991,7 @@ public sealed class DemoTimeline
             {
                 foreach (int grandchild in theirs)
                 {
-                    pending.Enqueue((grandchild, child));
+                    pending.Enqueue((grandchild, hanging));
                 }
             }
         }
@@ -9969,7 +10002,8 @@ public sealed class DemoTimeline
     /// <summary>
     /// A child as its parent's latch sees it in a tick of one packet, or null where it is not linked (B548, B5, R4).
     /// </summary>
-    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtTheLatch(ScenePropTrack hanging, int at, bool lower)
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtTheLatch(
+        ScenePropTrack hanging, int at, bool lower, bool sourceTv)
     {
         // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
         // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
@@ -9984,7 +10018,8 @@ public sealed class DemoTimeline
         bool dormant = before is { } stood && Dormant(stood.Pose);
         bool relinked = lower && hanging.UpdatedAt(at);
 
-        if (dormant && !relinked)
+        // SourceTV relinked it at the frame before (<see cref="TrackSlots.SourceTv"/>): linked, still not visible.
+        if (dormant && !relinked && !sourceTv)
         {
             return null;
         }
@@ -10014,6 +10049,8 @@ public sealed class DemoTimeline
     /// <param name="read">The parent's packet's read.</param>
     /// <param name="first">The tick's first read (<see cref="ScenePropTrack.UpdatesAt"/>).</param>
     /// <param name="lower">Whether the child's index is below the parent's.</param>
+    /// <param name="sourceTv">Whether the frame before relinked every child (<see cref="TrackSlots.SourceTv"/>).
+    /// </param>
     /// <remarks>
     /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) finishes a packet — every `PostDataUpdate`, then every
     /// `NotifyShouldTransmit` — before the next is read, so an earlier packet's update, leave or re-entry stands whole by
@@ -10022,11 +10059,15 @@ public sealed class DemoTimeline
     /// linked. A later packet has not been read.
     /// </remarks>
     private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtRead(
-        ScenePropTrack hanging, int at, int read, int first, bool lower)
+        ScenePropTrack hanging, int at, int read, int first, bool lower, bool sourceTv)
     {
         (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen =
             hanging.StatedAt(at - 1d) is { } before ? (before, at - 1d, hanging.FactsAt(at - 1d)) : null;
         bool dormant = seen is { } was && Dormant(was.Pose);
+
+        // **SourceTV relinked it at the frame before the tick** (<see cref="TrackSlots.SourceTv"/>); a leave in an
+        // earlier packet of the tick still stands, no frame having run between.
+        bool unlinked = dormant && !sourceTv;
 
         foreach ((int Read, ScenePropTrack.ListingLatch? Latch) update in hanging.UpdatesAt(at, first))
         {
@@ -10043,11 +10084,13 @@ public sealed class DemoTimeline
             {
                 seen = (stated, at, facts);
                 dormant = Dormant(stated);
+                unlinked = dormant;
             }
             else if (lower)
             {
                 seen = (stated with { Hidden = stated.Hidden || dormant }, at, facts);
                 dormant = false;
+                unlinked = false;
             }
             else if (!dormant)
             {
@@ -10055,7 +10098,7 @@ public sealed class DemoTimeline
             }
         }
 
-        return dormant ? null : seen;
+        return unlinked ? null : seen;
     }
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
