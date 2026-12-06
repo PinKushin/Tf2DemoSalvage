@@ -49101,7 +49101,9 @@ the engine also uploads every texture then is interpolated from that comment. *T
 `LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, which feeds both tables through the demo's
 own `svc_CreateStringTable` and uses a name held only by `EffectDispatch` as its control; red before the change. And
 `ParticleSystemsUsed_ANameOnlyTheBlocksParticleTableHolds_IsLoaded`, the same through the `dem_stringtables` block, the
-route `b903_local`'s 6,054 came by; red with the block's messages dropped in `DemoTimeline`. Not
+route the probe reads `b903_local`'s 6,054 by; red with the block's messages dropped in `DemoTimeline`. That the
+viewer's names came only by that route, with no `svc_CreateStringTable` for the table in the signon, is *interpolated*,
+not measured. Not
 verified by looking: no capture of a `healthgained_*` effect drawn.
 
 ## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — FIXED

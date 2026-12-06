@@ -145,7 +145,7 @@ public sealed class ParticleWarmUpTests
 
         log.Lines.ShouldContain(line =>
             line.Level == LogLevel.Information
-            && line.Message == "warmed 1 of 2 loaded particle systems among 4 precached names");
+            && line.Message == "warmed 1 of 2 loaded particle systems among 4 listed names");
     }
 
     /// <remarks>

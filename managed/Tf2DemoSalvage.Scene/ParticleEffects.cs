@@ -285,7 +285,7 @@ public sealed class ParticleEffects
             "{Message}",
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"warmed {warmed} of {found} loaded particle systems among {names.Count} precached names"));
+                $"warmed {warmed} of {found} loaded particle systems among {names.Count} listed names"));
 
         return warmed;
     }

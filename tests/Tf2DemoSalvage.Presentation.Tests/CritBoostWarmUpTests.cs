@@ -34,9 +34,11 @@ public sealed class CritBoostWarmUpTests
     /// One glow offered, drawn, so the scratch scene builds its effect once — an undrawn offer is never built, which is how
     /// the first version warmed none of the drawn glow's particle path (B909 review 2). A dealt sound means the loop's
     /// `EntitySounds.Emit` returned it. The control: with no scripts, the glow is still built and nothing is dealt.
-    /// The glow takes <see cref="ParticleEffects.WarmUpTicks"/> steps across its offers: a replay step on the
-    /// first, since the scratch scene has shown no earlier tick, then played ones; no creation frame, unlike the
-    /// particle warm-up's systems. The count pins the loop's bound (B909 retro review 2), not which kind of step ran.
+    /// The glow takes 3 steps across its offers: a replay step on the first, since the scratch scene has shown no
+    /// earlier tick, then played ones; no creation frame, unlike the particle warm-up's systems. The count pins the
+    /// loop's bound (B909 retro review 2), not which kind of step ran. It is a literal 3, the loop the viewer
+    /// measurements ran, not <see cref="ParticleEffects.WarmUpTicks"/>, which the loop reads: a change to that
+    /// constant would move this loop too, and only a literal reddens (lead review).
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
@@ -47,7 +49,7 @@ public sealed class CritBoostWarmUpTests
 
         warmed.ShouldNotBeNull();
         (warmed.Value.Glows, warmed.Value.Built, warmed.Value.Steps, warmed.Value.Sounds)
-            .ShouldBe((1, 1, ParticleEffects.WarmUpTicks, dealt));
+            .ShouldBe((1, 1, 3, dealt));
     }
 
     /// <remarks>
@@ -70,7 +72,8 @@ public sealed class CritBoostWarmUpTests
     /// (<c>ParticleWarmUpTests.WarmUp_ABirth_IsNotCountedInBirthsBySystem</c>). The boosted player is on team 2, so
     /// the red glow is the one offered. Each glow is filed under its effect name but carries a name of this test's own,
     /// which is what the tally keys on, and the test runs alone since the tally is process-wide. The control is on the
-    /// same path: the warm-up's own glow holds particles, so it gave birth, and the tally still lacks it.
+    /// same path: the warm-up's own glow holds particles, so it gave birth, and the tally still lacks it. The blue glow
+    /// emits nothing, so a glow holding particles can only be the red one: the absence is checked on the glow offered.
     /// </remarks>
     [Test]
     [NonParallelizable]
@@ -80,7 +83,7 @@ public sealed class CritBoostWarmUpTests
         Dictionary<string, ParticleSystem> systems = new(StringComparer.OrdinalIgnoreCase)
         {
             [CritBoostEffects.EffectName(2)] = Glow(Red),
-            [CritBoostEffects.EffectName(3)] = Glow("test_crit_warm_uncounted_blue"),
+            [CritBoostEffects.EffectName(3)] = Glow("test_crit_warm_uncounted_blue") with { Emitters = [] },
         };
 
         (int Glows, int Built, int Steps, int Particles, int Sounds)? warmed =

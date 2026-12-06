@@ -14,11 +14,13 @@ before it listed only the indices a dispatch or `TFParticleEffect` named. The en
 in the first block, including `healthgained_*` (636, 637, 832, 833, 856, 857) and `critgun_weaponmodel_*` (1989-1992).
 
 **The 6,054 is reached by two routes, and they agree by measurement.** The probe above reads the table's first
-`dem_stringtables` block; the viewer's `warmed 6054 of 6054` counts the names `LoadedMap.ParticleSystemsUsed` handed the
-warm-up, which come through the timeline's routing of that block (`DemoTimeline`, `DemoStringTables.MessagesOf`).
-Neither is computed from the other; the two numbers are equal on this demo, which is all that is claimed. Every run
-here printed the old line, `warmed N of M precached particle systems`; this branch's head prints `warmed X of Y loaded
-particle systems among N precached names` instead, and that line has not been run in the viewer.
+`dem_stringtables` block. The viewer's `warmed 6054 of 6054` is the distinct names of `LoadedMap.ParticleSystemsUsed`:
+the table, as the timeline routes it (`DemoTimeline`, `DemoStringTables.MessagesOf`), joined with the hand lists (the
+crit glows, blood, sentry muzzle flashes, bullet water, heal beams, muzzle flashes). Neither number is computed from
+the other. Their equality on this demo says the table holds every hand-listed system, so the union adds nothing; it is
+not a separate count of the table. Every run here printed the old line, `warmed N of M precached particle systems`;
+this branch's head prints `warmed X of Y loaded particle systems among N listed names` instead, where N counts the list
+with its repeats, and that line has not been run in the viewer.
 
 **Table, as re-measured 2026-12-05 in B909's retro review** (the first runs had no raw memory lines). Before:
 `8129505f9`, detached, one run. After: main `9d0547170` (B905 merged, and B909 as merged), two runs. Same command with
