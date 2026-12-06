@@ -147,31 +147,86 @@ public sealed class LocalVisionHistory
         return low;
     }
 
+    /// <summary>The ordinal of every read that held an `svc_PacketEntities`, ascending (B891 round 12).</summary>
+    private readonly List<int> _entityReads = [];
+
+    /// <summary>The read being noted holds an `svc_PacketEntities`, an empty one included.</summary>
+    internal void NoteEntities()
+    {
+        if (_entityReads.Count == 0 || _entityReads[^1] != Reads)
+        {
+            _entityReads.Add(Reads);
+        }
+    }
+
     /// <summary>
-    /// The tick of the first command read after a tick, or null after the last (B891 round 11); a null or empty grid, a
-    /// track built without a recording's commands, reads one every tick.
+    /// The first read after read <paramref name="read"/> of tick <paramref name="tick"/> that holds an
+    /// `svc_PacketEntities`, with its tick, or null after the last (B891 rounds 11-12): only such a read runs
+    /// `CL_ReadPreserveEnt` and `PostDataUpdate`, which relink a move child. A point-of-view recording holds packets
+    /// without one (13 on `tf2-2007-build3258-spec-pov-cp_granary`, `packets-without-entities`). A null or empty grid,
+    /// a track built without a recording's commands, reads one every tick, each with entities.
     /// </summary>
-    internal static int? NextReadAfter(LocalVisionHistory? grid, int tick)
+    /// <param name="grid">The recording's grid.</param>
+    /// <param name="tick">The leave's arrival.</param>
+    /// <param name="read">The leave's read; 0 for one noted before its track had a grid.</param>
+    /// <returns>The relinking read's tick and ordinal.</returns>
+    internal static (int Tick, int Read)? RelinkAfter(LocalVisionHistory? grid, int tick, int read)
     {
         if (grid is null || grid.Ticks.Count == 0)
         {
-            return tick + 1;
+            return (tick + 1, 0);
         }
 
-        int read = grid.ReadsThrough(tick);
+        // A leave noted before the track had a grid: its tick's last read.
+        if (read == 0)
+        {
+            read = grid.ReadsThrough(tick);
+        }
 
-        return read < grid.Ticks.Count ? grid.Ticks[read] : null;
+        IReadOnlyList<int> entityReads = grid.EntityReads;
+        int low = 0;
+        int high = entityReads.Count;
+
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+
+            if (entityReads[middle] <= read)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low < entityReads.Count ? (grid.Ticks[entityReads[low] - 1], entityReads[low]) : null;
     }
 
     /// <summary>Every read noted, in order: what a walk hands its windows (B876 "Window vs whole").</summary>
     internal IReadOnlyList<int> ReadTicks => _readTicks;
 
+    /// <summary>Every read holding entities, in order, handed to windows with <see cref="ReadTicks"/>.</summary>
+    internal IReadOnlyList<int> EntityReadOrdinals => _entityReads;
+
     /// <summary>The whole recording's reads, for a window decoded short of the file's end; null for a whole build.</summary>
     private IReadOnlyList<int>? _recordingReads;
 
+    /// <summary>The whole recording's reads holding entities, beside <see cref="_recordingReads"/>.</summary>
+    private IReadOnlyList<int>? _recordingEntityReads;
+
     /// <summary>Hands a window the whole recording's reads, of which its own are the first (B876 "Window vs whole").</summary>
     /// <param name="reads">The walk's <see cref="ReadTicks"/>, final.</param>
-    internal void KnowRecording(IReadOnlyList<int> reads) => _recordingReads = reads;
+    /// <param name="entityReads">The walk's <see cref="EntityReadOrdinals"/>, final.</param>
+    internal void KnowRecording(IReadOnlyList<int> reads, IReadOnlyList<int> entityReads)
+    {
+        _recordingReads = reads;
+        _recordingEntityReads = entityReads;
+    }
+
+    /// <summary>The reads holding entities: the whole recording's in a window, this history's own otherwise.</summary>
+    private IReadOnlyList<int> EntityReads => _recordingEntityReads ?? _entityReads;
 
     /// <summary>
     /// The grid's reads: the whole recording's in a window, so a loop its decode stops inside ends, and is counted, where the

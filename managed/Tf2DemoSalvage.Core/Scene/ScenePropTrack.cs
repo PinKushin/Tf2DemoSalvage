@@ -2046,27 +2046,53 @@ public sealed class ScenePropTrack
     /// The arrivals of the updates that took the entity out of the PVS, ascending, or null while it never left (B891
     /// merge forward, round 10): each is a `SHOULDTRANSMIT_END`, whose `UnlinkFromHierarchy` unlinked every move child
     /// (<c>c_baseentity.cpp:2116-2122</c>, <c>:2460-2486</c>) until the child's own `PostDataUpdate` relinks it
-    /// (<c>:2604</c>). Filled in the build's `Add`, once per leave.
+    /// (<c>:2604</c>). Filled in the build's `Add`, once per leave, each with its packet's read (<see cref="Grid"/>'s
+    /// <see cref="LocalVisionHistory.Reads"/>, 0 with no grid), since a tick can hold several packets (B891 round 12).
     /// </summary>
-    private List<int>? _leaves;
+    private List<(int Tick, int Read)>? _leaves;
 
     /// <summary>Whether the newest update added left the entity out of the PVS.</summary>
     private bool _outOfPvs;
 
-    /// <summary>The arrival of the newest leave from the PVS at or before a tick, or null.</summary>
+    /// <summary>
+    /// The newest leave from the PVS before read <paramref name="read"/> of tick <paramref name="tick"/>, or null:
+    /// <c>int.MaxValue</c> for every packet of the tick.
+    /// </summary>
     /// <param name="tick">The tick.</param>
-    /// <returns>Its arrival.</returns>
-    internal int? LastLeaveAtOrBefore(int tick)
+    /// <param name="read">The read, exclusive.</param>
+    /// <returns>Its arrival and read.</returns>
+    internal (int Tick, int Read)? LastLeaveBefore(int tick, int read)
     {
         if (_leaves is null)
         {
             return null;
         }
 
-        int at = _leaves.BinarySearch(tick);
-        int index = at >= 0 ? at : ~at - 1;
+        for (int index = _leaves.Count - 1; index >= 0; index--)
+        {
+            if (_leaves[index].CompareTo((tick, read)) < 0)
+            {
+                return _leaves[index];
+            }
+        }
 
-        return index >= 0 ? _leaves[index] : null;
+        return null;
+    }
+
+    /// <summary>The arrival of the first leave from the PVS after a tick, or null.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>Its arrival.</returns>
+    internal int? FirstLeaveAfter(int tick)
+    {
+        foreach ((int leave, int _) in _leaves ?? [])
+        {
+            if (leave > tick)
+            {
+                return leave;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The flips as recorded, for a test that a regressing arrival is clamped (B891 review 14).</summary>
@@ -3713,7 +3739,7 @@ public sealed class ScenePropTrack
 
         if (pose.OutOfPvs && !_outOfPvs)
         {
-            (_leaves ??= []).Add(arrived);
+            (_leaves ??= []).Add((arrived, Grid?.Reads ?? 0));
         }
 
         _outOfPvs = pose.OutOfPvs;

@@ -653,20 +653,32 @@ public sealed class ClientSideCycleConformanceTests
     /// client-side from 20, leaves the PVS at 40, the child `kRenderNone`, the grandchild visible from 30. The latch
     /// ending 40 follows the leave and finds the subtree unlinked; with no packet after 40 nothing relinks it: 40. With
     /// packets after 40 the first relinks it (`:2662-2668`): 59. On SourceTV the frame's fixup relinks everything: 59.
+    /// **The root back at 44** (round 12, Sonnet, Fable; the case round 10's removed test asserted wrongly), with
+    /// packets only through 44 and the grandchild never updated: the re-entry's packet relinks it as it is read, 59.
     /// </summary>
     /// <param name="readsAfter">Whether packets are read after the leave.</param>
     /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
+    /// <param name="rootReturns">Whether the root re-enters the PVS at 44.</param>
     [TestCase(false, false, 40)]
     [TestCase(true, false, 59)]
     [TestCase(false, true, 59)]
+    [TestCase(false, false, 59, true)]
     public void LastEntityListedFrameBefore_AGrandchildUnderARootThatLeft_IsWalkedOnlyAfterAPacket(
-        bool readsAfter, bool sourceTv, int expected)
+        bool readsAfter, bool sourceTv, int expected, bool rootReturns = false)
     {
         (ScenePropTrack parent, ScenePropTrack child, ScenePropTrack grandchild) = RootLeavesAt40();
 
+        int last = readsAfter ? 60 : 40;
+
+        if (rootReturns)
+        {
+            Stated(parent, 44, true, 0.20f, 20, RenderModes.None);
+            last = 44;
+        }
+
         DemoTimeline.ForTracks([parent, child, grandchild], sourceTv: sourceTv);
-        ReadThrough(readsAfter ? 60 : 40, parent, child, grandchild);
+        ReadThrough(last, parent, child, grandchild);
 
         parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
     }
@@ -676,14 +688,20 @@ public sealed class ClientSideCycleConformanceTests
     /// keyframe, so the cache keys (`TrackSlots`) must name it. The root leaves at 40 over a child and a visible
     /// grandchild that last changed at 30; the next packet is read at 46. The first change after 44 is 46, and the
     /// last by 50 is 46. With no packet after 40 none comes: the grandchild's 30 is the last change, the tracks' open
-    /// end the next.
+    /// end the next. **Asked of the child** (round 12, Sonnet, Fable), the root is its ancestor, whose leave unlinks
+    /// the grandchild too (`c_baseentity.cpp:2473-2486`) and is a change of the child's hierarchy no keyframe below it
+    /// records: 46 and 46 again, and 40 with no packet after it.
     /// </summary>
     /// <param name="readAt46">Whether a packet is read at 46.</param>
+    /// <param name="asked">The slot asked: the root, 3, or the child, 4.</param>
     /// <param name="changesAfter44">The first tick after 44 the hierarchy's listing can change at.</param>
     /// <param name="setBy50">The last tick by 50 it can have changed at.</param>
-    [TestCase(true, 46, 46)]
-    [TestCase(false, int.MaxValue, 30)]
-    public void DescendantsState_ThePacketAfterARootsLeave_IsAChange(bool readAt46, int? changesAfter44, int setBy50)
+    [TestCase(true, 3, 46, 46)]
+    [TestCase(false, 3, int.MaxValue, 30)]
+    [TestCase(true, 4, 46, 46)]
+    [TestCase(false, 4, int.MaxValue, 40)]
+    public void DescendantsState_ThePacketAfterARootsLeave_IsAChange(
+        bool readAt46, int asked, int? changesAfter44, int setBy50)
     {
         (ScenePropTrack parent, ScenePropTrack child, ScenePropTrack grandchild) = RootLeavesAt40();
         TrackSlots slots = new([parent, child, grandchild]);
@@ -691,10 +709,10 @@ public sealed class ClientSideCycleConformanceTests
 
         if (readAt46)
         {
-            parent.Grid!.NoteRead(46);
+            Packet(parent.Grid!, 46);
         }
 
-        (slots.DescendantsStateChangesAfter(3, 44), slots.DescendantsStateSetAt(3, 50))
+        (slots.DescendantsStateChangesAfter(asked, 44), slots.DescendantsStateSetAt(asked, 50))
             .ShouldBe((changesAfter44, setBy50));
     }
 
@@ -719,7 +737,9 @@ public sealed class ClientSideCycleConformanceTests
         return (parent, child, grandchild);
     }
 
-    /// <summary>Gives tracks one recording's packet grid: a read at each tick from 0 through <paramref name="last"/>.
+    /// <summary>
+    /// Gives tracks one recording's packet grid: a packet with entities at each tick from 0 through
+    /// <paramref name="last"/>.
     /// </summary>
     private static void ReadThrough(int last, params ScenePropTrack[] tracks)
     {
@@ -727,12 +747,134 @@ public sealed class ClientSideCycleConformanceTests
 
         for (int tick = 0; tick <= last; tick++)
         {
-            grid.NoteRead(tick);
+            Packet(grid, tick);
         }
 
         foreach (ScenePropTrack track in tracks)
         {
             track.Grid = grid;
+        }
+    }
+
+    /// <summary>
+    /// **A leave in the first of two packets of a tick is relinked by the second** (round 12, Sonnet, Fable): the
+    /// dormant parent of
+    /// <see cref="LastEntityListedFrameBefore_ADormantParentsChildAPacketAfterTheLeave_ListsTheParent"/> leaves in the
+    /// first packet of 44, and no packet follows the tick. The second packet's read relinks the child before the
+    /// frame's latch (`c_baseentity.cpp:2662-2668`, `cdll_client_int.cpp:2189`): 59 — but only if it holds an
+    /// `svc_PacketEntities`, since only then does `CL_ReadPreserveEnt` run (engine.dll `0x1800a4b90`; a point-of-view
+    /// recording holds such packets, `packets-without-entities`). Without one nothing relinks the child: 44.
+    /// </summary>
+    /// <param name="secondHasEntities">Whether the tick's second packet holds an `svc_PacketEntities`.</param>
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(true, 59)]
+    [TestCase(false, 44)]
+    public void LastEntityListedFrameBefore_ALeaveInTheFirstOfTwoPackets_IsRelinkedByTheSecond(
+        bool secondHasEntities, int expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        LocalVisionHistory grid = new();
+        parent.Grid = grid;
+        child.Grid = grid;
+
+        for (int tick = 0; tick <= 43; tick++)
+        {
+            Packet(grid, tick);
+        }
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+        Packet(grid, 44);
+        parent.Add(44, new ScenePose { Cycle = 0.20f, RenderMode = RenderModes.None, OutOfPvs = true });
+        parent.Stamp(44);
+        Packet(grid, 44, secondHasEntities);
+        DemoTimeline.ForTracks([parent, child]);
+
+        parent.LastEntityListedFrameBefore(60, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **An arrival in a tick of several packets sees the child as of its own packet** (round 12, Fable, Gemini,
+    /// Sonnet): the root at 3 leaves at 40 over a `kRenderNone` child at 4 and a grandchild at 5 visible from 30; no
+    /// packet comes until two at 44, A and B. Only the first packet with entities since the leave can find the
+    /// grandchild unlinked, and only if it updates it, its `PostDataUpdate` coming after the root's
+    /// (`c_baseentity.cpp:2604`): root and grandchild both in A, not listed. The grandchild updated in A and the root
+    /// in B: A relinked it, listed. Both in B: A's read preserved it (`:2662-2668`), listed. The root in A and the
+    /// grandchild in B only: A preserved it, listed. **A holding no `svc_PacketEntities`** relinks nothing, so B is the
+    /// first: both in B, not listed.
+    /// </summary>
+    /// <param name="rootPacket">The packet of 44 the root arrives in, 0 for A.</param>
+    /// <param name="grandchildPacket">The packet of 44 that updates the grandchild, 0 for A.</param>
+    /// <param name="expected">Whether the root's latch lists it.</param>
+    /// <param name="firstHasEntities">Whether A holds an `svc_PacketEntities`.</param>
+    [TestCase(0, 0, false)]
+    [TestCase(1, 0, true)]
+    [TestCase(1, 1, true)]
+    [TestCase(0, 1, true)]
+    [TestCase(1, 1, false, false)]
+    public void ShouldInterpolateAt_AnArrivalInATickOfSeveralPackets_SeesTheChildAsOfItsPacket(
+        int rootPacket, int grandchildPacket, bool expected, bool firstHasEntities = true)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 4 };
+        LocalVisionHistory grid = new();
+
+        foreach (ScenePropTrack track in (ScenePropTrack[])[parent, child, grandchild])
+        {
+            track.Grid = grid;
+        }
+
+        for (int tick = 0; tick <= 40; tick++)
+        {
+            Packet(grid, tick);
+
+            if (tick == 0)
+            {
+                Stated(parent, 0, false, 0f, 0, RenderModes.None);
+                Stated(child, 0, false, 0f, 0, RenderModes.None);
+                Stated(grandchild, 0, false, 0f, 0, RenderModes.None);
+            }
+            else if (tick == 30)
+            {
+                Stated(grandchild, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+            }
+        }
+
+        parent.Add(40, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+        parent.Stamp(40);
+
+        for (int packet = 0; packet < 2; packet++)
+        {
+            Packet(grid, 44, packet == 1 || firstHasEntities);
+
+            if (packet == rootPacket)
+            {
+                Stated(parent, 44, false, 0f, 0, RenderModes.None, x: 1f);
+            }
+
+            if (packet == grandchildPacket)
+            {
+                Stated(grandchild, 44, false, 0f, 0, RenderModes.Normal, y: 2f);
+            }
+        }
+
+        DemoTimeline.ForTracks([parent, child, grandchild]);
+
+        parent.ShouldInterpolateAt!(44, null).ShouldBe(expected);
+    }
+
+    /// <summary>Notes a read on a grid, with an `svc_PacketEntities` if <paramref name="entities"/>.</summary>
+    private static void Packet(LocalVisionHistory grid, int tick, bool entities = true)
+    {
+        grid.NoteRead(tick);
+
+        if (entities)
+        {
+            grid.NoteEntities();
         }
     }
 
@@ -748,14 +890,18 @@ public sealed class ClientSideCycleConformanceTests
     /// listed. At index 2 instead, below the parent's, its `PostDataUpdate` comes first: listed. A child that left is
     /// dormant and stops the walk: not listed. On SourceTV the frames between ran
     /// `FixupMovmentParents` (<see cref="TrackSlots.SourceTv"/>), which relinked everything, through a dormant child if
-    /// need be: listed. The control has nothing leave: listed.
+    /// need be: listed. The control has nothing leave: listed. **Asked of the child** arriving at 44 (round 12, Sonnet,
+    /// Fable), the parent at 3 is above it: its leave at 40 unlinked the grandchild as well, so the child's latch in
+    /// the first packet since, which updates the grandchild after it, finds it unlinked: not listed; nothing leaving,
+    /// listed.
     /// </summary>
     /// <param name="leaver">The entity that leaves the PVS at 40, or null.</param>
     /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
-    /// <param name="expected">Whether the parent's latch at 44 lists it.</param>
+    /// <param name="expected">Whether the asked entity's latch at 44 lists it.</param>
     /// <param name="noReadBetween">Whether no packet is read between the leave and the arrival.</param>
     /// <param name="grandchildUpdates">Whether the arrival's packet updates the grandchild.</param>
     /// <param name="grandchildIndex">The grandchild's entity index.</param>
+    /// <param name="askChild">Whether the child, updated at 44, is asked rather than the parent.</param>
     [TestCase(3, false, true)]
     [TestCase(4, false, false)]
     [TestCase(null, false, true)]
@@ -765,9 +911,11 @@ public sealed class ClientSideCycleConformanceTests
     [TestCase(3, false, false, true, true)]
     [TestCase(3, false, true, true, true, 2)]
     [TestCase(3, false, true, false, true)]
+    [TestCase(3, false, false, true, true, 5, true)]
+    [TestCase(null, false, true, true, true, 5, true)]
     public void ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnceAPacketRelinksIt(
         int? leaver, bool sourceTv, bool expected, bool noReadBetween = false, bool grandchildUpdates = false,
-        int grandchildIndex = 5)
+        int grandchildIndex = 5, bool askChild = false)
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
         ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
@@ -793,16 +941,24 @@ public sealed class ClientSideCycleConformanceTests
             Stated(grandchild, 44, false, 0f, 0, RenderModes.Normal, y: 2f);
         }
 
-        Stated(parent, 44, false, 0f, 0, RenderModes.None, x: 1f);
+        if (askChild)
+        {
+            Stated(child, 44, false, 0f, 0, RenderModes.None, x: 1f);
+        }
+        else
+        {
+            Stated(parent, 44, false, 0f, 0, RenderModes.None, x: 1f);
+        }
+
         DemoTimeline.ForTracks([parent, child, grandchild], sourceTv: sourceTv);
         ReadThrough(noReadBetween ? 40 : 44, parent, child, grandchild);
 
         if (noReadBetween)
         {
-            parent.Grid!.NoteRead(44);
+            Packet(parent.Grid!, 44);
         }
 
-        parent.ShouldInterpolateAt!(44, null).ShouldBe(expected);
+        (askChild ? child : parent).ShouldInterpolateAt!(44, null).ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>

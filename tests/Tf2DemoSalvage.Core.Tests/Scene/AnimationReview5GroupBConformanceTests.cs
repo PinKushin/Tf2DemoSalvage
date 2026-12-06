@@ -331,6 +331,28 @@ public sealed class AnimationReview5GroupBConformanceTests
     private static byte[] MoverAndCrate(params (int Tick, float? MoverX, float CrateX, int CrateEffects)[] frames) =>
         Family(grandchild: false, [.. frames.Select(frame => (frame.Tick, frame.MoverX, (float?)frame.CrateX, frame.CrateEffects, false))]);
 
+    /// <summary>
+    /// **A packet without `svc_PacketEntities` relinks nothing** (B891 round 12, Fable): only a read holding one runs
+    /// `CL_ReadPreserveEnt` (engine.dll <c>0x1800a4b90</c>) and the `PostDataUpdate`s, and a point-of-view recording
+    /// holds such packets (13 on `tf2-2007-build3258-spec-pov-cp_granary`, probe `packets-without-entities`). The
+    /// crate leaves at 30; a packet at 35 holds only a `net_Tick`, and the mover's packet comes at 40. The build's
+    /// grid names 40 as the read that relinks what the leave unlinked. The control adds a packet at 35 holding an
+    /// empty delta: 35.
+    /// </summary>
+    [TestCase(false, 40)]
+    [TestCase(true, 35)]
+    public void Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink(bool entities, int relinks)
+    {
+        byte[] demo = Family(
+            sourceTv: false,
+            grandchild: false,
+            [(10, 0f, 2f, 0, false), (30, null, null, 0, true), (40, 10f, null, 0, false), (60, null, null, 0, false)],
+            (35, entities));
+        LocalVisionHistory grid = DemoTimeline.Build(demo).LocalVision;
+
+        LocalVisionHistory.RelinkAfter(grid, 30, grid.ReadsThrough(30))?.Tick.ShouldBe(relinks);
+    }
+
     private const int GrandchildSlot = 5;
 
     /// <summary>
@@ -341,11 +363,15 @@ public sealed class AnimationReview5GroupBConformanceTests
         bool grandchild, params (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames) =>
         Family(sourceTv: false, grandchild, frames);
 
-    /// <summary>The family above, recorded through SourceTV or not (`svc_ServerInfo`'s `is_hltv`).</summary>
+    /// <summary>
+    /// The family above, recorded through SourceTV or not (`svc_ServerInfo`'s `is_hltv`), with, at
+    /// <paramref name="extra"/>, a packet holding a `net_Tick` and, if it says so, an empty entity delta.
+    /// </summary>
     private static byte[] Family(
         bool sourceTv,
         bool grandchild,
-        (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames)
+        (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames,
+        (int Tick, bool Entities)? extra = null)
     {
         DemoSchema schema = new(
             [
@@ -387,6 +413,17 @@ public sealed class AnimationReview5GroupBConformanceTests
         for (int index = 0; index < frames.Length; index++)
         {
             int frame = index;
+
+            if (extra is { } bare && index > 0 && frames[index - 1].Tick < bare.Tick && bare.Tick < frames[index].Tick)
+            {
+                commands.Add(Send(bare.Tick, new NetTickMessage(bare.Tick, 0, 0)));
+
+                if (bare.Entities)
+                {
+                    commands.Add(Send(bare.Tick, new PacketEntitiesMessage(
+                        64, true, frames[index - 1].Tick, false, 0, 0, false, System.ReadOnlyMemory<byte>.Empty)));
+                }
+            }
 
             DecodedEntity Prop(int slot, float x, int parent, int renderMode, int effects) => new(
                 slot,

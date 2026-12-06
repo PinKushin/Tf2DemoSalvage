@@ -48337,8 +48337,36 @@ deletes its copies and uses these. Done as follows:
     `ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnceAPacketRelinksIt`. The SourceTV case of a
     leave in the first packet of the mover's tick (`…ALaterPacketOverAChildALeaveUnlinked…`) is not listed: the crate
     that left is dormant, and a preserve read relinks only what is in the PVS. **Ceiling:** a leave and a relinking
-    packet inside one tick are filed by tick, not by read; the per-track arrival clamp on `_leaves` can order a leave
-    against another track's update differently from the file when stamps regress (Fable).
+    packet inside one tick are filed by tick, not by read (closed in round 12); the per-track arrival clamp on
+    `_leaves` can order a leave against another track's update differently from the file when stamps regress (Fable).
+  - **Round 12: by read, not by tick; only a packet with entities relinks; ancestors above the asked entity count.**
+    Four seats. (1) A tick can hold several packets (Sonnet, Fable, Gemini): a leave in its first is relinked by a
+    later one before the frame's latch, and an arrival in a later one finds the child relinked by an earlier one, or
+    preserved by its own read where the child's update comes in a later packet. Each leave now keeps its packet's read
+    (`ScenePropTrack.LastLeaveBefore`), the arrival compares reads, and the child counts as updated only in the
+    parent's own packet. (2) Only a read holding `svc_PacketEntities` runs `CL_ReadPreserveEnt` or a `PostDataUpdate`
+    (Fable). Measured with the new probe `packets-without-entities` (control: the packets that hold one, same walk):
+    13 such packets after the first snapshot on `tf2-2007-build3258-spec-pov-cp_granary` and 1 on
+    `tf2-live-build11138802-spec-pov-cp_granary`; none on `z1800`, the live SourceTV specimen,
+    `20130518_0313_cp_granary_blu_blu`, `20140607_2311_cp_badlands_wwred_blu` or
+    `20150119_2240_cp_process_final_(ovo)_blu`. The grid now notes which reads hold one (`NoteEntities`, an empty
+    snapshot included), and `LocalVisionHistory.RelinkAfter` (which replaces `NextReadAfter`) names the first of those
+    after a leave; a window gets the recording's list beside its reads. (3) `UnlinkFromHierarchy` recurses from the
+    entity that left, so the leave of anything the asked entity hangs from unlinks its children too (Sonnet, Fable):
+    `AMoveChildInterpolates` seeds the chain with the ancestors' newest leave, and the cache keys count every
+    ancestor's leave and the relink after it (`TrackSlots.HierarchyLeaves`, over every parent ever: a superset only
+    adds change points). (4) Any track's grid, not the leaver's (GLM). Answers in tests:
+    `ShouldInterpolateAt_AnArrivalInATickOfSeveralPackets_SeesTheChildAsOfItsPacket` (five orders, one with a first
+    packet holding no entities), `LastEntityListedFrameBefore_ALeaveInTheFirstOfTwoPackets_IsRelinkedByTheSecond`,
+    `Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink` (through `DemoTimeline.Build`), the child-asked cases of
+    `…AnArrivalOverADescendantALeaveUnlinked…` and `DescendantsState_ThePacketAfterARootsLeave_IsAChange`, and the
+    root's re-entry relinking a child it never updated (`…AGrandchildUnderARootThatLeft…`, 59: the case round 10's
+    removed test asserted wrongly). Each change reddened under its own inverse edit. `C_BaseEntity::SetParent`
+    (`:2414-2454`) links and unlinks directly too (GLM, Fable); its callers (Fable's list, not re-read here:
+    `FollowEntity`, `CTFItem::PickUp`, the bat and a dropped weapon) are client code, and on a networked entity it
+    leaves `m_hNetworkMoveParent` alone (`:2439-2442`, `!IsServerEntity()`), so the next read restores the network
+    parent: bounded by the same rule and not modelled. **Ceiling:** the ancestor chain at an arrival is the one the
+    asked moment states, not the one at the leave.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the

@@ -4570,6 +4570,12 @@ public sealed class DemoTimeline
 
             foreach (INetMessage message in messages)
             {
+                // Which reads can relink a move child (B891 round 12), an empty snapshot included.
+                if (!block && message is PacketEntitiesMessage)
+                {
+                    weaponModels.Vision.NoteEntities();
+                }
+
                 // **A create — and the dem_stringtables block, read as one — is a fresh table**
                 // (`NameTable.Replace`, B452): every create replaces, every update merges.
                 if (BaselineBuilder.Route(message, state, decoder))
@@ -6324,9 +6330,10 @@ public sealed class DemoTimeline
         /// <param name="WidestBounds">The server ConVars that delayed interpolation the most at any tick (B849).</param>
         /// <param name="ReadTicks">The skip grid's every read, to the file's end (B876 "Window vs whole").</param>
         /// <param name="Clock">The client clock over the whole file, whose skip frames a window's last loops end on.</param>
+        /// <param name="EntityReads">Which of those reads held an `svc_PacketEntities` (B891 round 12).</param>
         internal sealed record EndFacts(
             ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds,
-            IReadOnlyList<int> ReadTicks, ClientClock Clock);
+            IReadOnlyList<int> ReadTicks, ClientClock Clock, IReadOnlyList<int> EntityReads);
 
         /// <summary>This pass's end facts, once its last command has run: its final frame is observed here, being final.</summary>
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
@@ -6340,7 +6347,9 @@ public sealed class DemoTimeline
                 firstStated.Observe(frames[^1]);
             }
 
-            return new EndFacts(serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock);
+            return new EndFacts(
+                serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock,
+                weaponModels.Vision.EntityReadOrdinals);
         }
 
         /// <summary>The first frame's tick, kept when a trim drops that frame: the demo's start, for a walk's windows.</summary>
@@ -6463,7 +6472,7 @@ public sealed class DemoTimeline
         // vs whole"): a client-side creation's first frame is the end of the loop that reads it, which may lie past the window.
         if (whole is not null)
         {
-            weaponModels.Vision.KnowRecording(whole.ReadTicks);
+            weaponModels.Vision.KnowRecording(whole.ReadTicks, whole.EntityReads);
         }
 
         // **The signon's sounds are the ambience already playing, and its clock is not the
@@ -9855,18 +9864,24 @@ public sealed class DemoTimeline
 
         bool sourceTv = slots.SourceTv;
 
-        return AMoveChildInterpolates(slots, asked, at, at - 1, (hanging, child, left, tick) =>
+        // The parent's packet: its read where the tick holds several, the tick's only one otherwise; 0 with no grid.
+        int parentRead = read ?? (asked.Grid is { Reads: > 0 } only ? ScenePropTrack.FirstReadAt(only, at) : 0);
+
+        return AMoveChildInterpolates(slots, asked, at, (at, parentRead), (hanging, child, left, tick) =>
         {
-            // **Unlinked by an ancestor's last leave until the next packet** (<see cref="Linked"/>): a packet read
-            // between relinked it, and this one relinks it as it is read unless it updates the child, whose
-            // `PostDataUpdate` then relinks it only if its index is lower — unless SourceTV's fixup relinked it at the
-            // frame before. A leave in an earlier packet of the same tick is filed by tick, not by read, so it is not
-            // seen here.
+            // **Unlinked by an ancestor's last leave until the next packet with entities** (<see cref="Linked"/>): one
+            // read before the parent's relinked it; the parent's own relinks it as it is read unless it updates the
+            // child, whose `PostDataUpdate` then relinks it only if its index is lower — unless SourceTV's fixup
+            // relinked it at the frame before. Leaves before the parent's packet only: `NotifyShouldTransmit` runs
+            // after it.
             if (!sourceTv
                 && left is { } since
-                && !(LocalVisionHistory.NextReadAfter(hanging.Grid, since) < tick)
+                && LocalVisionHistory.RelinkAfter(hanging.Grid, since.Tick, since.Read) is { } relink
+                && (parentRead > 0 ? relink.Read == parentRead : relink.Tick == tick)
                 && child > self
-                && hanging.NewestUpdateAtOrBefore(tick) == tick)
+                && (read is { } burst
+                    ? hanging.UpdatesAt(tick, first).Any(update => update.Read == burst)
+                    : hanging.NewestUpdateAtOrBefore(tick) == tick))
             {
                 return null;
             }
@@ -9904,7 +9919,7 @@ public sealed class DemoTimeline
                 slots,
                 asked,
                 at,
-                at,
+                (at, int.MaxValue),
                 slots.SourceTv
                     ? static (hanging, _, _, tick) => Relinked(hanging, tick)
                     : static (hanging, _, left, tick) => Linked(hanging, left, tick));
@@ -9921,36 +9936,41 @@ public sealed class DemoTimeline
     /// A child as the per-frame latch sees it, or null where it hangs from nothing: dormant, or no packet read since an
     /// ancestor last left the PVS (<paramref name="left"/>). Each `SHOULDTRANSMIT_END`'s `UnlinkFromHierarchy` unlinked
     /// every move child below the entity, recursively (<c>c_baseentity.cpp:2116-2122</c>, <c>:2473-2486</c>), and the
-    /// next packet relinks every child still in the PVS: an updated one in its `PostDataUpdate` (<c>:2604</c>), every
+    /// next packet holding `svc_PacketEntities` (<see cref="LocalVisionHistory.RelinkAfter"/>), the leave's own tick's
+    /// included, relinks every child still in the PVS: an updated one in its `PostDataUpdate` (<c>:2604</c>), every
     /// other one as the packet is read, `CL_ReadPreserveEnt` (engine.dll <c>0x1800a4b90</c>) calling
     /// `CL_PreserveExistingEntity` (<c>0x180089510</c>) and so `OnDataUnchangedInPVS` (vtable slot 13,
     /// <c>c_baseentity.cpp:2662-2668</c>), which calls `HierarchySetParent`, with no dormancy test on the parent. A
     /// leave at the tick counts: `NotifyShouldTransmit` runs before the frame's latch. A point-of-view recording only:
     /// on SourceTV the frame's `FixupMovmentParents` relinks every child first (<see cref="Relinked"/>).
     /// </summary>
-    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(ScenePropTrack hanging, int? left, int tick) =>
+    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(
+        ScenePropTrack hanging, (int Tick, int Read)? left, int tick) =>
         hanging.StatedAt(tick) is { } stated
         && !Dormant(stated)
-        && (left is not { } since || LocalVisionHistory.NextReadAfter(hanging.Grid, since) <= tick)
+        && (left is not { } since
+            || (LocalVisionHistory.RelinkAfter(hanging.Grid, since.Tick, since.Read) is { } relink
+                && relink.Tick <= tick))
             ? (stated, hanging.FactsAt(tick))
             : null;
 
     /// <summary>
     /// `ShouldInterpolate()`'s move-child clause (<c>c_baseentity.cpp:3040-3050</c>): whether any child hanging from
     /// <paramref name="root"/> at <paramref name="at"/>, as <paramref name="seenAs"/> sees it (the child's track, its
-    /// slot, the last leave of any ancestor through <paramref name="leavesBy"/> and the tick), interpolates.
+    /// slot, the last leave of any ancestor before <paramref name="leavesBefore"/> and the tick), interpolates.
     /// </summary>
     /// <remarks>
     /// **The newest leave over the whole chain**, not the parent's (B891 round 11, Sonnet): `UnlinkFromHierarchy`
     /// recurses into every move child (<c>c_baseentity.cpp:2473-2486</c>), so a root's leave unlinks a grandchild that
-    /// its own update relinks, whatever the child between them did.
+    /// its own update relinks, whatever the child between them did — and so does the leave of anything the root hangs
+    /// from (round 12, Sonnet, Fable).
     /// </remarks>
     private static bool AMoveChildInterpolates(
         TrackSlots slots,
         ScenePropTrack root,
         int at,
-        int leavesBy,
-        Func<ScenePropTrack, int, int?, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
+        (int Tick, int Read) leavesBefore,
+        Func<ScenePropTrack, int, (int Tick, int Read)?, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
     {
         Dictionary<int, List<int>> moveChildren = slots.Children;
 
@@ -9961,8 +9981,18 @@ public sealed class DemoTimeline
 
         // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
         // entities and none of the props.
-        Queue<(int Child, ScenePropTrack Parent, int? Left)> pending = new();
-        int? rootLeft = root.LastLeaveAtOrBefore(leavesBy);
+        Queue<(int Child, ScenePropTrack Parent, (int Tick, int Read)? Left)> pending = new();
+        (int Tick, int Read)? rootLeft = root.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read);
+        HashSet<int> above = [root.EntityIndex];
+
+        for (ScenePropTrack from = root;
+            from.FactsAt(at).AttachedTo is { } parent
+            && above.Add(parent)
+            && slots.TrackFor(parent, at) is { } ancestor;
+            from = ancestor)
+        {
+            rootLeft = Newer(rootLeft, ancestor.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read));
+        }
 
         foreach (int child in children)
         {
@@ -9971,7 +10001,7 @@ public sealed class DemoTimeline
 
         HashSet<int> walked = [root.EntityIndex];
 
-        while (pending.TryDequeue(out (int Child, ScenePropTrack Parent, int? Left) next))
+        while (pending.TryDequeue(out (int Child, ScenePropTrack Parent, (int Tick, int Read)? Left) next))
         {
             int child = next.Child;
 
@@ -10001,7 +10031,8 @@ public sealed class DemoTimeline
             // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
             if (HoldsAModel(hanging, state.Facts) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
-                int? left = hanging.LastLeaveAtOrBefore(leavesBy) is { } own && !(next.Left >= own) ? own : next.Left;
+                (int Tick, int Read)? left =
+                    Newer(next.Left, hanging.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read));
 
                 foreach (int grandchild in theirs)
                 {
@@ -10011,6 +10042,17 @@ public sealed class DemoTimeline
         }
 
         return false;
+    }
+
+    /// <summary>The later of two leaves, by tick and then read; null for neither.</summary>
+    private static (int Tick, int Read)? Newer((int Tick, int Read)? one, (int Tick, int Read)? other)
+    {
+        if (one is not { } a)
+        {
+            return other;
+        }
+
+        return other is not { } b || a.CompareTo(b) >= 0 ? a : b;
     }
 
     /// <summary>

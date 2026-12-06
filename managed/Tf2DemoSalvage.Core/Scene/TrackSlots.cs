@@ -111,50 +111,105 @@ internal sealed class TrackSlots
             since = Math.Max(since, occupant.OwnStateSetAt(tick));
         }
 
-        // A relink is a state change no keyframe records (B891 round 11, Sonnet, Fable).
-        if (RelinkAfterTheLastLeave(entityIndex, tick) is { } relink && relink <= tick)
+        // A relink is a state change no keyframe records (B891 round 11, Sonnet, Fable), and so is an ancestor's leave
+        // (round 12, Fable).
+        (int? left, int? relink, _) = HierarchyLeaves(entityIndex, tick);
+
+        if (left is { } leave)
         {
-            since = Math.Max(since, relink);
+            since = Math.Max(since, leave);
+        }
+
+        if (relink is { } relinked && relinked <= tick)
+        {
+            since = Math.Max(since, relinked);
         }
 
         return since;
     }
 
     /// <summary>
-    /// On a point-of-view recording, the first packet after the newest leave by a tick of a slot or anything below it,
-    /// which relinks every child still in the PVS that leave unlinked (`DemoTimeline.Linked`,
-    /// <c>c_baseentity.cpp:2473-2486</c>, <c>:2662-2668</c>); null for none.
+    /// On a point-of-view recording: the newest leave by a tick of anything a slot ever hung from, and its first after
+    /// the tick; and the tick of the first packet with entities after the newest leave over the slot, anything below
+    /// it and anything above it, which relinks every child still in the PVS that leave unlinked
+    /// (`DemoTimeline.Linked`, <c>c_baseentity.cpp:2473-2486</c>, <c>:2662-2668</c>). Nulls on SourceTV, whose frame
+    /// relinks every child.
     /// </summary>
     /// <remarks>
-    /// One leave for the whole hierarchy, not each chain's own: an older leave's packet is at or before the newest
-    /// leave, whose own keyframe is a change already, or it is the same packet, so the answers stay bounds.
+    /// One leave for the whole hierarchy, not each chain's own: an older leave's relink is at or before the newest
+    /// leave, a change itself, or it is the same packet, so the answers stay bounds. Every parent ever, as
+    /// <see cref="Children"/> holds them: a superset only adds change points, which a bound allows.
     /// </remarks>
-    private int? RelinkAfterTheLastLeave(int entityIndex, int tick)
+    private (int? Left, int? Relink, int? NextLeave) HierarchyLeaves(int entityIndex, int tick)
     {
         if (SourceTv)
         {
-            return null;
+            return default;
         }
 
-        int? left = null;
+        (int Tick, int Read)? left = null;
+        int? aboveLeft = null;
+        int? nextLeave = null;
         LocalVisionHistory? grid = null;
 
-        IEnumerable<ScenePropTrack>[] hierarchy =
-            [BySlot.GetValueOrDefault(entityIndex) ?? [], Descendants(entityIndex)];
+        IEnumerable<ScenePropTrack>[] hierarchy = [Ancestry(entityIndex), Descendants(entityIndex)];
 
         foreach (IEnumerable<ScenePropTrack> tracks in hierarchy)
         {
             foreach (ScenePropTrack occupant in tracks)
             {
-                if (occupant.LastLeaveAtOrBefore(tick) is { } leave && !(left >= leave))
+                // Any track's grid: every track of a recording shares one (GLM, round 12).
+                grid ??= occupant.Grid;
+
+                if (occupant.LastLeaveBefore(tick, int.MaxValue) is { } leave
+                    && (left is not { } newest || leave.CompareTo(newest) > 0))
                 {
                     left = leave;
-                    grid = occupant.Grid;
+                }
+
+                // A leave's own keyframe is a change of its slot, counted already for the slot and what is below it.
+                if (tracks == hierarchy[1] || occupant.EntityIndex == entityIndex)
+                {
+                    continue;
+                }
+
+                if (occupant.LastLeaveBefore(tick, int.MaxValue) is { } above && !(aboveLeft >= above.Tick))
+                {
+                    aboveLeft = above.Tick;
+                }
+
+                if (occupant.FirstLeaveAfter(tick) is { } later && !(nextLeave <= later))
+                {
+                    nextLeave = later;
                 }
             }
         }
 
-        return left is { } newest ? LocalVisionHistory.NextReadAfter(grid, newest) : null;
+        return (aboveLeft, left is { } last ? LocalVisionHistory.RelinkAfter(grid, last.Tick, last.Read)?.Tick : null,
+            nextLeave);
+    }
+
+    /// <summary>Every occupant of a slot and of every slot it ever hung from, each slot once.</summary>
+    private IEnumerable<ScenePropTrack> Ancestry(int entityIndex)
+    {
+        HashSet<int> walked = [entityIndex];
+        Queue<int> pending = new([entityIndex]);
+
+        while (pending.TryDequeue(out int slot))
+        {
+            foreach (ScenePropTrack occupant in BySlot.GetValueOrDefault(slot) ?? [])
+            {
+                yield return occupant;
+
+                foreach ((int _, ScenePropFacts facts) in occupant.FactsHistory)
+                {
+                    if (facts.AttachedTo is { } parent && walked.Add(parent))
+                    {
+                        pending.Enqueue(parent);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>The first tick after a tick any occupant below a slot in the move hierarchy changes state at.</summary>
@@ -173,10 +228,14 @@ internal sealed class TrackSlots
             }
         }
 
-        if (RelinkAfterTheLastLeave(entityIndex, tick) is { } relink && relink > tick
-            && (next is not { } then || relink < then))
+        (_, int? relink, int? nextLeave) = HierarchyLeaves(entityIndex, tick);
+
+        foreach (int? change in (ReadOnlySpan<int?>)[relink > tick ? relink : null, nextLeave])
         {
-            next = relink;
+            if (change is { } then && (next is not { } so || then < so))
+            {
+                next = then;
+            }
         }
 
         return next;

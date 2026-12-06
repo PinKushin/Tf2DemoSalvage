@@ -134,7 +134,7 @@ move parent is not its owner** — `DisguiseVisibility` looked the owner up thro
 viewmodel, so a ghost's viewmodel wearable escaped the ghost rule until a test asked — and **the disguise branch skips
 it** (`!IsViewModelWearable()`, `tf_item_wearable.cpp:344`), leaving it to the weapon branch.
 
-## A move child's link, and the relink nobody reads (B891, rounds 9-11)
+## A move child's link, and the relink nobody reads (B891, rounds 9-12)
 
 `ShouldInterpolate()` walks an entity's move children (`c_baseentity.cpp:3040-3050`), so whether a child still HANGS
 from its parent decides whether a `kRenderNone` parent stays on the interpolation list. Three readings came before the
@@ -157,3 +157,16 @@ right one, and each was confidently wrong in the same way: it read one relink pa
 (`PostDataUpdate`, `HierarchyUpdateMoveParent`, `OnDataUnchangedInPVS`) and of `UnlinkFromHierarchy`
 (`NotifyShouldTransmit`, `Release`, `UpdateOnRemove`). A function with no SDK caller that is a virtual of a networking
 interface is an engine entry point, and the engine's packet loop is where to look for it.
+
+The list was still one row short, and round 12 found it by going one level lower: `LinkChild` and `UnlinkChild`
+themselves. `C_BaseEntity::SetParent` (`:2414-2454`) calls them directly, bypassing both primitives. Its callers are
+client code (`FollowEntity`, `CTFItem::PickUp` and `Drop`, the bat, a dropped weapon; a reviewer's list, not re-read),
+and on a networked entity it leaves `m_hNetworkMoveParent` alone (`:2439-2442`, `!IsServerEntity()`), so the next
+read puts the network parent back: it changes nothing a demo can show for longer than a packet.
+
+*Round 12 (measured)*: "the next packet" was still too loose, in two ways. The preserve read and the
+`PostDataUpdate`s run only inside an `svc_PacketEntities`, and a point-of-view recording holds packets without one —
+13 after the first snapshot on the 2007 point-of-view specimen, 1 on the live one, none on SourceTV or on three real
+matches (probe `packets-without-entities`, controlled by the packets that hold one). And a tick can hold several
+packets, so a leave in the first is relinked by the second before the frame is drawn. The relink is the first read
+holding entities after the leave's own read, not the first packet after its tick.
