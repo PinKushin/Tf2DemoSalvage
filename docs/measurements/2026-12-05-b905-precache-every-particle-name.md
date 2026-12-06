@@ -116,8 +116,8 @@ all three after runs (two raw lines, the third from the first table), and the af
 lines that print it. Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same
 build's times moved by 2.6 to 4.8 s between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so
 the size of that cost is not settled by these runs. Time from `Main entered` to the first frame rose 0.7 s in the
-first pair (20.1 to 20.8 s) and fell 1.6 to 2.4 s in the re-runs. That basis leaves out the startup before `Main`; from process start the first
-pair rose 1.6 s (20.28 to 21.84 s) and the re-runs fell 1.5 to 3.3 s (25.67 against 24.16 and 22.42 s). The re-runs'
-before run had the slower device waits, so neither pair supports a claim about load time either way. That the engine
-precaches the same materials is *read* from `particles.h:405-406`, not measured. The heap growth's cause is not
-investigated here; decoded texture bytes kept on the CPU after upload is a guess.
+first pair (20.1 to 20.8 s) and fell 1.6 to 2.4 s in the re-runs. That basis leaves out the startup before `Main`;
+from process start the first pair rose 1.6 s (20.28 to 21.84 s) and the re-runs fell 1.5 to 3.3 s (25.67 against
+24.16 and 22.42 s). The re-runs' before run had the slower device waits, so neither pair supports a claim about load
+time either way. That the engine precaches the same materials is *read* from `particles.h:405-406`, not measured. The
+heap growth's cause is not investigated here; decoded texture bytes kept on the CPU after upload is a guess.
