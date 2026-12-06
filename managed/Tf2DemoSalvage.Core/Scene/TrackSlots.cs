@@ -89,6 +89,71 @@ internal sealed class TrackSlots
         return next;
     }
 
+    /// <summary>The last tick at or before a tick any occupant below a slot in the move hierarchy changed state at.</summary>
+    /// <param name="entityIndex">The parent slot.</param>
+    /// <param name="tick">The moment.</param>
+    /// <returns>That tick, or <see cref="int.MinValue"/>.</returns>
+    public int DescendantsStateSetAt(int entityIndex, int tick)
+    {
+        int since = int.MinValue;
+
+        foreach (ScenePropTrack occupant in Descendants(entityIndex))
+        {
+            since = Math.Max(since, occupant.OwnStateSetAt(tick));
+        }
+
+        return since;
+    }
+
+    /// <summary>The first tick after a tick any occupant below a slot in the move hierarchy changes state at.</summary>
+    /// <param name="entityIndex">The parent slot.</param>
+    /// <param name="tick">The moment.</param>
+    /// <returns>That tick, or null.</returns>
+    public int? DescendantsStateChangesAfter(int entityIndex, int tick)
+    {
+        int? next = null;
+
+        foreach (ScenePropTrack occupant in Descendants(entityIndex))
+        {
+            if (occupant.OwnStateChangesAfter(tick) is { } change && (next is not { } so || change < so))
+            {
+                next = change;
+            }
+        }
+
+        return next;
+    }
+
+    /// <summary>Every occupant of every slot that ever hung below a slot, each slot once (a demo may state a cycle).</summary>
+    private IEnumerable<ScenePropTrack> Descendants(int entityIndex)
+    {
+        HashSet<int> walked = [entityIndex];
+        Queue<int> pending = new([entityIndex]);
+
+        while (pending.TryDequeue(out int parent))
+        {
+            if (!Children.TryGetValue(parent, out List<int>? hanging))
+            {
+                continue;
+            }
+
+            foreach (int child in hanging)
+            {
+                if (!walked.Add(child))
+                {
+                    continue;
+                }
+
+                pending.Enqueue(child);
+
+                foreach (ScenePropTrack occupant in BySlot.GetValueOrDefault(child) ?? [])
+                {
+                    yield return occupant;
+                }
+            }
+        }
+    }
+
     /// <summary>Movement children by parent.</summary>
     /// <returns>Every entity that hangs off another, indexed by what it hangs off.</returns>
     /// <remarks>

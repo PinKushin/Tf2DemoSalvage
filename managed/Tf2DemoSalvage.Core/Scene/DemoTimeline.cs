@@ -10035,6 +10035,8 @@ public sealed class DemoTimeline
         foreach (ScenePropTrack track in props)
         {
             track.ShouldInterpolateAt = (at, latch) => Interpolates(slots, track, at, latch);
+            track.MoveChildrenStateSetAt = at => slots.DescendantsStateSetAt(track.EntityIndex, at);
+            track.MoveChildrenStateChangesAfter = at => slots.DescendantsStateChangesAfter(track.EntityIndex, at);
         }
     }
 

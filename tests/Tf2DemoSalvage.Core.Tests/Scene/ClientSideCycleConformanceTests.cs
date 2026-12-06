@@ -331,22 +331,200 @@ public sealed class ClientSideCycleConformanceTests
         track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(expected);
     }
 
-    /// <summary>The back-step fixture's track: a model of one cycle rate, refused from a tick on.</summary>
-    private static ScenePropTrack BackStepTrack(string className, float rate, int server, int? refusedFrom)
+    /// <summary>The back-step fixture's track: a model of one cycle rate, refused from a tick on, the clock stepping at 60.</summary>
+    private static ScenePropTrack BackStepTrack(string className, float rate, int server, int? refusedFrom) =>
+        BackStepTrack(className, rate, 60, server, refusedFrom is { } from ? (tick, _) => tick < from : null);
+
+    /// <summary>The back-step fixture's track, the clock noting a server tick at a demo tick, asked by a predicate.</summary>
+    private static ScenePropTrack BackStepTrack(
+        string className, float rate, int stepAt, int server, System.Func<int, ScenePropTrack.ListingLatch?, bool>? asked)
     {
         ClientClock clock = new();
         clock.Note(0, 0);
-        clock.Note(60, server);
+        clock.Note(stepAt, server);
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
         {
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
             Clock = clock,
             ClassName = className,
-            ShouldInterpolateAt = refusedFrom is { } from ? (tick, _) => tick < from : null,
+            ShouldInterpolateAt = asked,
         };
         track.OnNewModel(new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => rate }, 0);
 
         return track;
+    }
+
+    /// <summary>
+    /// **The per-frame latch asks `ShouldInterpolate()` of the frame it ends** (round 7, survivor 1): the latch at the end
+    /// of frame f − 1 lists the entity for f under the state f − 1 left (`c_baseanimating.cpp:5137-5143`,
+    /// `c_baseentity.cpp:2832-2835`). The origin rests at 10 from 18, its history pruned to 4 and up; client-side with
+    /// sequence 0 from 20; the update at 40 turns it invisible (sequence 1 here, the state that changes) and every latch
+    /// from then on is refused. The clock steps back at 41 to curtime 10. Frame 41 is not listed, so nothing interpolates
+    /// it and the origin holds 10. The control is never refused: frame 41 is listed, its curtime 10 is below frame 40's,
+    /// every variable re-arms (`:864`) and the target 10 − 8 = 2, below every kept entry, draws the oldest, 4
+    /// (`interpolatedvar.h:877-882`). Asking the state of frame 39 instead lists 41 and draws 4 too.
+    /// </summary>
+    /// <param name="refused">Whether latches from 40 on are refused.</param>
+    /// <param name="expected">The origin's X drawn at 41.</param>
+    [TestCase(true, 10f)]
+    [TestCase(false, 4f)]
+    public void At_AClockBackStepOnTheFrameAfterARefusal_HoldsTheOrigin(bool refused, float expected)
+    {
+        ScenePropTrack track = BackStepTrack("CDynamicProp", 1f, 41, 10, refused ? (tick, _) => tick < 40 : null);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10, sequence: 1);
+
+        track.At(41, ScheduleAt(track, 41), null)!.Value.X.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A flip-on without an arrival is listed by its own latch** (round 7, survivor 3; round 6, item 5): the origin
+    /// rests at 10 from 18. The clock steps back at 30 to curtime 10. The update at 31 turns client-side animation on
+    /// with no new animation or simulation time, so `PostDataUpdate` latches nothing; the per-frame latch at the end of
+    /// frame 31 lists the entity for 32 (`c_baseanimating.cpp:5137-5143`). Frame 32's curtime, 12, is below frame 18's,
+    /// so every variable re-arms (`c_baseentity.cpp:864`) and the target 12 − 8 = 4 draws the oldest kept entry, 4.
+    /// Frame 31, not listed, holds 10.
+    /// </summary>
+    [Test]
+    public void At_AClockBackStepBeforeAFlipOnWithoutAnArrival_ReArmsAtTheLatchedFrame()
+    {
+        ScenePropTrack track = BackStepTrack("CDynamicProp", 1f, 30, 10, null);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 31, 0.10f, 10, clientSide: true, simulationTime: 10, x: 10);
+
+        (track.At(31, ScheduleAt(track, 31), null)!.Value.X, track.At(32, ScheduleAt(track, 32), null)!.Value.X)
+            .ShouldBe((10f, 4f));
+    }
+
+    /// <summary>
+    /// **A move child's visibility lists an invisible parent per frame** (round 7, the move-child ceiling):
+    /// `ShouldInterpolate()` returns true for an entity not `IsVisible()` when a move child's `ShouldInterpolate()` does
+    /// (`c_baseentity.cpp:3029-3053`), and the per-frame latch asks it (`:2832-2835`). The parent, `kRenderNone`, is
+    /// client-side with sequence 0 from 20 and has no update after 40. Its child turns visible at 45 and invisible at 50;
+    /// a latch inside the update at a tick sees the render mode before it (`DemoTimeline.AtTheLatch`), so the latches
+    /// asking ticks 46 to 50 pass, and they list frames 47 to 51. Asked at 60 the last listed frame is 51; the parent's
+    /// own state alone says nothing changed after 40. `OnTheListAt` asks the backward walk alone; the last listed frame
+    /// takes the later of it and the variables' forward walk. The control's child never turns visible: nothing lists
+    /// the parent.
+    /// </summary>
+    /// <param name="childShows">Whether the child is visible from 45 to 50.</param>
+    /// <param name="expected">The parent's last listed frame before 60.</param>
+    [TestCase(true, 51)]
+    [TestCase(false, null)]
+    public void LastEntityListedFrameBefore_AnInvisibleParentWhoseChildShowsAWhile_IsListedThroughIt(
+        bool childShows, int? expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(parent, 40, true, 0.40f, 40, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 45, false, 0f, 0, childShows ? RenderModes.Normal : RenderModes.None, y: 1f);
+        Stated(child, 50, false, 0f, 0, RenderModes.None, y: 2f);
+
+        DemoTimeline.ForTracks([parent, child]);
+        InterpolationSchedule schedule = ScheduleAt(parent, 60);
+
+        (parent.LastEntityListedFrameBefore(60, schedule), parent.OnTheListAt(55, schedule))
+            .ShouldBe((expected, expected is not null));
+    }
+
+    /// <summary>
+    /// **The forward walk stops at a move child's change too** (round 7, the move-child ceiling): the parent,
+    /// `kRenderNone`, moves 0 to 10 server-side while its child is visible, so it is listed and settles at 18 with its
+    /// history pruned to 4 and up; it turns client-side at 20, when the child turns invisible. The clock steps back at
+    /// 42 to curtime 12. Nothing lists the parent until the child turns visible at 45: the latch asking tick 46 lists
+    /// frame 47 (a latch inside the update at 45 sees the render mode before it). Frame 47's curtime, 17, is below the
+    /// last listed frame's, so every variable re-arms (`c_baseentity.cpp:864`) and the target 17 − 8 = 9 draws 9. The
+    /// control's child stays invisible: nothing re-arms and the origin holds 10.
+    /// </summary>
+    /// <param name="childShows">Whether the child is visible again from 45.</param>
+    /// <param name="expected">The parent's X drawn at 47.</param>
+    [TestCase(true, 9f)]
+    [TestCase(false, 10f)]
+    public void At_ABackStepBeforeAMoveChildShows_ReArmsTheInvisibleParent(bool childShows, float expected)
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(42, 12);
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+            Clock = clock,
+        };
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Stated(parent, tick, false, tick / 100f, tick, RenderModes.None, x: tick, simulationTime: tick);
+        }
+
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None, x: 10, simulationTime: 10);
+        Stated(child, 0, false, 0f, 0, RenderModes.Normal);
+        Stated(child, 20, false, 0f, 0, RenderModes.None, y: 1f);
+        Stated(child, 45, false, 0f, 0, childShows ? RenderModes.Normal : RenderModes.None, y: 2f);
+
+        DemoTimeline.ForTracks([parent, child]);
+
+        parent.At(47, ScheduleAt(parent, 47), null)!.Value.X.ShouldBe(expected);
+    }
+
+    /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>
+    private static void Stated(
+        ScenePropTrack track, int tick, bool clientSide, float cycle, int animationTime, int mode, float x = 0f,
+        float y = 0f, int simulationTime = 0)
+    {
+        track.ClientSideAnimated = clientSide;
+        track.Add(
+            tick,
+            new ScenePose { X = x, Y = y, Cycle = cycle, RenderMode = mode },
+            appliedAt: simulationTime,
+            animationAppliedAt: animationTime);
+        track.Stamp(tick);
+    }
+
+    /// <summary>
+    /// **A refused arm on the frame a latch lists counts from that frame** (round 7, survivor 2): client-side with
+    /// sequence 0 from 20; the update at 40 moves the origin from 10 to 20 at simulation time 40 and sets sequence -1,
+    /// and `ShouldInterpolate()` refuses its latch. The latch at the end of frame 39 listed the entity for 40, so the
+    /// arm interpolates from 40 (`c_baseentity.cpp:3129-3134`) and the entity stays listed until frame 48, whose target
+    /// 48 − 8 = 40 reaches the head. The clock steps back at 55 to curtime 43 (12 ticks: a slam, more than 10 off), and
+    /// the update at 55, a new animation time only, lists the entity (`LATCH_ANIMATION_VAR`, the client-side cycle
+    /// excluded): 43 is below 48, every variable re-arms (`:864`), and under the delay of 34 from 50 the target 9 draws
+    /// the entry at 9, which frame 48's prune below 48 − 8 − 3.33 kept with 8 and 10 (`interpolatedvar.h:782-795`).
+    /// Counted from the next listing instead, the arm never interpolates, the last listed frame is 40, nothing re-arms
+    /// and the origin holds 20. The control's arrival at 40 is not refused and draws the same.
+    /// </summary>
+    /// <param name="refused">Whether `ShouldInterpolate()` refuses the arrival at 40.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void At_ABackStepAfterARefusedArmOnALatchedFrame_ReArmsByItsSettleFrame(bool refused)
+    {
+        ScenePropTrack track = BackStepTrack("CDynamicProp", 1f, 55, 43, refused ? (tick, _) => tick != 40 : null);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 40, x: 20, sequence: -1);
+        Update(track, 55, 0.40f, 55, clientSide: true, simulationTime: 40, x: 20, sequence: -1);
+
+        track.At(55, ScheduleAt(track, 55), null)!.Value.X.ShouldBe(9f);
     }
 
     /// <summary>

@@ -48259,12 +48259,26 @@ deletes its copies and uses these. Done as follows:
     listed frame walks back to the last latch, not the last arrival
     (`LastEntityListedFrameBefore_AClientSideStretchEndedByARefusal_IsItsLastLatchedFrame`, red first: 40 for 60).
   - The walks jump over a stretch whose own stated pose, facts and life hold, since the latch answers the same
-    through it. A frame-at-a-time walk took the filtered Core run from 30 s to 8 minutes (*measured*). *Ceiling*:
-    `ShouldInterpolate()`'s move-child clause reads the children's state, which can change inside such a stretch.
-  - Sabotage survivors: asking the latch's `ShouldInterpolate()` one frame early survives, because the walk's jump
-    assumes the same frame and masks it; `ListingAt`'s latch term in `EffectiveArm` survives the filtered suites, since
-    `At` reads the origin through `OnTheListAt` and every case found is also listed by the next frame's latch;
-    `NextEntityListedFrame`'s scan for a latch with no arrival after it (round 6, item 5) has no test that reaches it.
+    through it. A frame-at-a-time walk took the filtered Core run from 30 s to 8 minutes (*measured*).
+  - Round 7 closed round 6's ceiling and its three sabotage survivors, each now red under its sabotage.
+    **The jump stops where any move child's state changes** too, since `ShouldInterpolate()` walks the move children
+    (`c_baseentity.cpp:3029-3053`): `TrackSlots.DescendantsStateSetAt` and `DescendantsStateChangesAfter`, every
+    occupant of every slot that ever hung below. A change's own tick is asked by itself, since a latch inside an
+    update reads the state before it (`DemoTimeline.AtTheLatch`). Held by
+    `LastEntityListedFrameBefore_AnInvisibleParentWhoseChildShowsAWhile_IsListedThroughIt` (red first: null for 51;
+    50 with the change tick not asked alone) and `At_ABackStepBeforeAMoveChildShows_ReArmsTheInvisibleParent` (10 for
+    9 with the forward bound removed).
+  - The survivors: the latch asked a frame early is caught by a visibility change at an update and a back-step on the
+    next frame (`At_AClockBackStepOnTheFrameAfterARefusal_HoldsTheOrigin`: 4 for 10). `ListingAt`'s latch term in
+    `EffectiveArm` decides the settle frame a later back-step compares with
+    (`At_ABackStepAfterARefusedArmOnALatchedFrame_ReArmsByItsSettleFrame`: 20 for 9). `NextEntityListedFrame`'s scan
+    finds a flip-on with no arrival (`At_AClockBackStepBeforeAFlipOnWithoutAnArrival_ReArmsAtTheLatchedFrame`: 10 for
+    4). A back-step of 10 ticks or less is not a slam (B880), so the fixtures step by 12 or more.
+  - **Found, not fixed: the per-frame latch asks `ShouldInterpolate()` as an arrival's latch does.**
+    `ShouldInterpolateAt(frame - 1, null)` reads the model, parent and render mode the update at that tick replaced
+    (`AtTheLatch`), but `UpdateClientSideAnimations` runs after every `PostDataUpdate` of the frame
+    (`cdll_client_int.cpp:2156`, `:2189`), so the engine's per-frame latch sees the update's own. It differs only on a
+    frame whose update changes visibility, by one frame (*read*; no test).
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 

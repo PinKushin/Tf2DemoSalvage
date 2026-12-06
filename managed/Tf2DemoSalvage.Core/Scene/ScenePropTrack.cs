@@ -5116,7 +5116,7 @@ public sealed class ScenePropTrack
     private int? LastListingFrameAtOrBefore(int frame)
     {
         int? arrival = LastListingAtOrBefore(frame);
-        int floor = arrival ?? int.MinValue;
+        int floor = arrival ?? int.MinValue + 1;
         int at = frame;
 
         // Jumps over a stretch whose own state holds: client-side, by the last change of the stated pose, facts or life.
@@ -5129,7 +5129,10 @@ public sealed class ScenePropTrack
                     return at;
                 }
 
-                at = Math.Min(at - 1, OwnStateSetAt(at - 1));
+                // Ticks after a change answer alike; the change's own tick may not (a latch inside an update reads the
+                // state before it, `DemoTimeline.AtTheLatch`), so it is asked by itself.
+                int since = ListingStateSetAt(at - 1);
+                at = since >= at - 2 ? at - 1 : Math.Max(since, floor - 1) + 1;
             }
             else if (_facts.SetAt(at - 1) is { } since && since > floor)
             {
@@ -5145,13 +5148,33 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>
-    /// The tick the entity's own stated pose, facts and life at a tick were all set at: a per-frame latch asked at any
-    /// tick from it through this one answers the same.
+    /// The last tick at or before this one the per-frame latch's answer can have changed at: the entity's own state, or
+    /// a move child's, which `ShouldInterpolate()` walks (<c>c_baseentity.cpp:3029-3053</c>; round 7).
     /// </summary>
-    // ponytail: `ShouldInterpolate()`'s move-child clause reads the children's state, which can change between the
-    // entity's own updates; a child that turns visible inside a stretch the entity itself is invisible in is missed.
-    // Walk the children's updates too if that case is ever measured.
-    private int OwnStateSetAt(int tick)
+    private int ListingStateSetAt(int tick) =>
+        Math.Max(OwnStateSetAt(tick), MoveChildrenStateSetAt?.Invoke(tick) ?? int.MinValue);
+
+    /// <summary>The first tick after this one the per-frame latch's answer can change at, or null.</summary>
+    private int? ListingStateChangesAfter(int tick) =>
+        (OwnStateChangesAfter(tick), MoveChildrenStateChangesAfter?.Invoke(tick)) switch
+        {
+            ({ } own, { } children) => Math.Min(own, children),
+            (int own, null) => own,
+            (null, int children) => children,
+            _ => null,
+        };
+
+    /// <summary>The last tick at or before a tick any move child's state was set at; bound by the timeline.</summary>
+    internal Func<int, int>? MoveChildrenStateSetAt { get; set; }
+
+    /// <summary>The first tick after a tick any move child's state changes at, or null; bound by the timeline.</summary>
+    internal Func<int, int?>? MoveChildrenStateChangesAfter { get; set; }
+
+    /// <summary>
+    /// The tick the entity's own stated pose, facts and life at a tick were all set at: a per-frame latch asked at any
+    /// later tick through this one answers the same, its move children aside.
+    /// </summary>
+    internal int OwnStateSetAt(int tick)
     {
         int since = _facts.SetAt(tick) ?? int.MinValue;
 
@@ -5165,7 +5188,7 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>The first tick after this one the entity's own stated pose, facts or life change at, or null.</summary>
-    private int? OwnStateChangesAfter(int tick)
+    internal int? OwnStateChangesAfter(int tick)
     {
         double next = _facts.ChangesAfter(tick);
 
@@ -5204,7 +5227,8 @@ public sealed class ScenePropTrack
                     return at;
                 }
 
-                at = OwnStateChangesAfter(at - 1) is { } change && change < last - 1 ? change + 1 : last;
+                int? change = ListingStateSetAt(at - 1) == at - 1 ? at : ListingStateChangesAfter(at - 1);
+                at = change is { } next && next < last - 1 ? next + 1 : last;
             }
             else if (_facts.ChangesAfter(at - 1) is double changes && changes < last)
             {
