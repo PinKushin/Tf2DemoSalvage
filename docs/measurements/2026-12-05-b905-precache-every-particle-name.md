@@ -105,12 +105,13 @@ After (`viewer-20261205-154938-34224.log`; its memory line was not kept; the fir
 ```
 
 **Verdict:** the load holds about 680 MB more managed heap, almost all of it on the large object heap (1,420 to
-2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH), the same in the four runs with a GC heap figure. Texture reading grew
-by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same build's times moved by 2.6 to 4.8 s between
-pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so the size of that cost is not settled by these
-runs. Time from `Main entered` to the first frame rose 0.7 s in the first pair (20.1 to 20.8 s), a basis that leaves
-out the startup before `Main` (161 against 1,022 ms; from process start it is 20.28 to 21.84 s, 1.6 s), and fell 1.6
-to 2.4 s in the re-runs, whose before run had the slower device waits, so neither pair supports a claim about load time
-either way. That the
-engine precaches the same materials is *read* from `particles.h:405-406`, not measured. The heap growth's cause is not
+2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH). The before figures are one run each; the after GC heap figure is the
+same in all three after runs that have one (2,100 to 2,102 MB), and the after LOH figure in the two that print it.
+Texture reading grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the same build's times moved by
+2.6 to 4.8 s between pairs (before 6.29 and 3.71 s, after 9.77 against 4.96 and 6.34 s), so the size of that cost is
+not settled by these runs. Time from `Main entered` to the first frame rose 0.7 s in the first pair (20.1 to 20.8 s)
+and fell 1.6 to 2.4 s in the re-runs. That basis leaves out the startup before `Main`; from process start the first
+pair rose 1.6 s (20.28 to 21.84 s) and the re-runs fell 1.5 to 3.3 s (25.67 against 24.16 and 22.42 s). The re-runs'
+before run had the slower device waits, so neither pair supports a claim about load time either way. That the engine
+precaches the same materials is *read* from `particles.h:405-406`, not measured. The heap growth's cause is not
 investigated here; decoded texture bytes kept on the CPU after upload is a guess.

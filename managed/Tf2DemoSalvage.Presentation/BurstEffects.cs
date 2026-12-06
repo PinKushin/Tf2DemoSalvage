@@ -1599,9 +1599,10 @@ public sealed class BurstEffects
             int sounds = 0;
 
             // Three steps, not the particle warm-up's creation frame plus three played steps: the scratch
-            // scene has shown no earlier tick (`_burstShown` is NaN), so the first offer replays the run
-            // for one step rather than taking a creation frame, then two played steps follow. The count is
-            // what the measured runs ran.
+            // scene has shown no earlier tick (`_burstShown` is NaN), and the run starts at tick 0 (the
+            // default `firstTick`), one before `From`, so the first offer replays the run for one step
+            // rather than taking a creation frame, then two played steps follow. The count is what the
+            // measured runs ran.
             for (int tick = From; tick < From + ParticleEffects.WarmUpTicks; tick++)
             {
                 // Each tick's offer alone, as `StepOver` clears it.
