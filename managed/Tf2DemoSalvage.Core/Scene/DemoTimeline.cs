@@ -9826,24 +9826,6 @@ public sealed class DemoTimeline
             return true;
         }
 
-        Dictionary<int, List<int>> moveChildren = slots.Children;
-
-        if (!moveChildren.TryGetValue(asked.EntityIndex, out List<int>? children))
-        {
-            return false;
-        }
-
-        // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
-        // entities and none of the props.
-        Queue<(int Child, int Parent)> pending = new();
-
-        foreach (int child in children)
-        {
-            pending.Enqueue((child, asked.EntityIndex));
-        }
-
-        HashSet<int> walked = [asked.EntityIndex];
-
         // **At a tick of several packets, each child as of the parent's packet** (B876 review 6, R9): the packets before it
         // whole, and in it a lower index post-updated, a higher one decoded only.
         int? read = null;
@@ -9854,6 +9836,65 @@ public sealed class DemoTimeline
             first = ScenePropTrack.FirstReadAt(grid, at);
             read = latch?.Read ?? asked.UpdatesAt(at, first).Select(update => update.Read).LastOrDefault(first);
         }
+
+        return AMoveChildInterpolates(slots, asked.EntityIndex, at, (hanging, child) =>
+        {
+            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
+                ? SeenAtRead(hanging, at, packet, first, child < asked.EntityIndex)
+                : SeenAtTheLatch(hanging, at, child < asked.EntityIndex);
+
+            return seen is { } state ? (state.Pose, state.Facts) : null;
+        });
+    }
+
+    /// <summary>
+    /// `ShouldInterpolate()` at the per-frame latch that ends the frame at <paramref name="at"/> (B891 merge forward):
+    /// `UpdateClientSideAnimations` runs after every `PostDataUpdate` and `NotifyShouldTransmit` of the frame
+    /// (<c>cdll_client_int.cpp:2156</c>, <c>:2189</c>), so the model, the parent links and the render state are the ones
+    /// the frame's updates left, not those <see cref="AtTheLatch"/> gives an arrival's latch.
+    /// </summary>
+    /// <param name="slots">Every track by slot and every move child.</param>
+    /// <param name="asked">The entity.</param>
+    /// <param name="at">The frame's tick.</param>
+    /// <returns>Whether the latch adds it to the interpolation list (<c>c_baseentity.cpp:2832-2835</c>, <c>:3029-3053</c>).</returns>
+    private static bool InterpolatesAfterTheFrame(TrackSlots slots, ScenePropTrack asked, int at)
+    {
+        // A dormant entity is out of the leaf system (`c_baseentity.cpp:1421`) but keeps its own move children.
+        if (asked.StatedAt(at) is not { } pose || !HoldsAModel(asked, asked.FactsAt(at)))
+        {
+            return false;
+        }
+
+        return Visible(asked, pose with { Hidden = pose.Hidden || Dormant(pose) }, asked.FactsAt(at))
+            || AMoveChildInterpolates(slots, asked.EntityIndex, at, (hanging, _) =>
+                // A dormant child is unlinked (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `:2116-2122`).
+                hanging.StatedAt(at) is { } stated && !Dormant(stated) ? (stated, hanging.FactsAt(at)) : null);
+    }
+
+    /// <summary>
+    /// `ShouldInterpolate()`'s move-child clause (<c>c_baseentity.cpp:3040-3050</c>): whether any child hanging from
+    /// <paramref name="parent"/> at <paramref name="at"/>, as <paramref name="seenAs"/> sees it, interpolates.
+    /// </summary>
+    private static bool AMoveChildInterpolates(
+        TrackSlots slots, int parent, int at, Func<ScenePropTrack, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
+    {
+        Dictionary<int, List<int>> moveChildren = slots.Children;
+
+        if (!moveChildren.TryGetValue(parent, out List<int>? children))
+        {
+            return false;
+        }
+
+        // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
+        // entities and none of the props.
+        Queue<(int Child, int Parent)> pending = new();
+
+        foreach (int child in children)
+        {
+            pending.Enqueue((child, parent));
+        }
+
+        HashSet<int> walked = [parent];
 
         while (pending.TryDequeue(out (int Child, int Parent) next))
         {
@@ -9867,11 +9908,7 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
-                ? SeenAtRead(hanging, at, packet, first, child < asked.EntityIndex)
-                : SeenAtTheLatch(hanging, at, child < asked.EntityIndex);
-
-            if (seen is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
+            if (seenAs(hanging, child) is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
             {
                 continue;
             }
@@ -10035,6 +10072,7 @@ public sealed class DemoTimeline
         foreach (ScenePropTrack track in props)
         {
             track.ShouldInterpolateAt = (at, latch) => Interpolates(slots, track, at, latch);
+            track.ShouldInterpolateAfterFrameAt = at => InterpolatesAfterTheFrame(slots, track, at);
             track.MoveChildrenStateSetAt = at => slots.DescendantsStateSetAt(track.EntityIndex, at);
             track.MoveChildrenStateChangesAfter = at => slots.DescendantsStateChangesAfter(track.EntityIndex, at);
         }

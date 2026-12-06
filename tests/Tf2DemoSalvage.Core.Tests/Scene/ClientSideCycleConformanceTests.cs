@@ -331,6 +331,42 @@ public sealed class ClientSideCycleConformanceTests
         track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **The per-frame latch sees the state the frame's updates left** (round 7, the divergence left open): the latch
+    /// at the end of frame 40 runs in `UpdateClientSideAnimations`, after every `PostDataUpdate` of the frame
+    /// (`cdll_client_int.cpp:2156`, `:2189`), so its `ShouldInterpolate()` reads the render mode the update at 40 set
+    /// and the closing `UpdateVisibility` applied (`c_baseentity.cpp:2647-2656`). The arrival's own latch at 40 asks
+    /// before that, under the render mode before it, and lists frame 40. The back-step fixture at 41 (curtime 10),
+    /// asked through the timeline's own `ShouldInterpolate`: turned `kRenderNone` at 40, frame 41 is not listed and the
+    /// origin holds 10; the control stays visible, frame 41 is listed, re-arms and draws the oldest kept entry, 4.
+    /// Asking the state before the update lists 41 in both and draws 4.
+    /// </summary>
+    /// <param name="renderMode">The render mode the update at 40 sets.</param>
+    /// <param name="expected">The origin's X drawn at 41.</param>
+    [TestCase(RenderModes.None, 10f)]
+    [TestCase(RenderModes.Normal, 4f)]
+    public void At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch(
+        int renderMode, float expected)
+    {
+        ScenePropTrack track = BackStepTrack("CDynamicProp", 1f, 41, 10, asked: null);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
+        track.Add(
+            40,
+            new ScenePose { X = 10f, Cycle = 0.40f, RenderMode = renderMode },
+            appliedAt: 10,
+            animationAppliedAt: 40);
+        track.Stamp(40);
+        _ = DemoTimeline.ForTracks([track]);
+
+        track.At(41, ScheduleAt(track, 41), null)!.Value.X.ShouldBe(expected);
+    }
+
     /// <summary>The back-step fixture's track: a model of one cycle rate, refused from a tick on, the clock stepping at 60.</summary>
     private static ScenePropTrack BackStepTrack(string className, float rate, int server, int? refusedFrom) =>
         BackStepTrack(className, rate, 60, server, refusedFrom is { } from ? (tick, _) => tick < from : null);
@@ -412,15 +448,15 @@ public sealed class ClientSideCycleConformanceTests
     /// `ShouldInterpolate()` returns true for an entity not `IsVisible()` when a move child's `ShouldInterpolate()` does
     /// (`c_baseentity.cpp:3029-3053`), and the per-frame latch asks it (`:2832-2835`). The parent, `kRenderNone`, is
     /// client-side with sequence 0 from 20 and has no update after 40. Its child turns visible at 45 and invisible at 50;
-    /// a latch inside the update at a tick sees the render mode before it (`DemoTimeline.AtTheLatch`), so the latches
-    /// asking ticks 46 to 50 pass, and they list frames 47 to 51. Asked at 60 the last listed frame is 51; the parent's
+    /// the latch ending a frame runs after that frame's updates (`cdll_client_int.cpp:2156`, `:2189`), so the latches
+    /// ending frames 45 to 49 pass, and they list frames 46 to 50. Asked at 60 the last listed frame is 50; the parent's
     /// own state alone says nothing changed after 40. `OnTheListAt` asks the backward walk alone; the last listed frame
     /// takes the later of it and the variables' forward walk. The control's child never turns visible: nothing lists
     /// the parent.
     /// </summary>
     /// <param name="childShows">Whether the child is visible from 45 to 50.</param>
     /// <param name="expected">The parent's last listed frame before 60.</param>
-    [TestCase(true, 51)]
+    [TestCase(true, 50)]
     [TestCase(false, null)]
     public void LastEntityListedFrameBefore_AnInvisibleParentWhoseChildShowsAWhile_IsListedThroughIt(
         bool childShows, int? expected)
@@ -446,14 +482,14 @@ public sealed class ClientSideCycleConformanceTests
     /// **The forward walk stops at a move child's change too** (round 7, the move-child ceiling): the parent,
     /// `kRenderNone`, moves 0 to 10 server-side while its child is visible, so it is listed and settles at 18 with its
     /// history pruned to 4 and up; it turns client-side at 20, when the child turns invisible. The clock steps back at
-    /// 42 to curtime 12. Nothing lists the parent until the child turns visible at 45: the latch asking tick 46 lists
-    /// frame 47 (a latch inside the update at 45 sees the render mode before it). Frame 47's curtime, 17, is below the
-    /// last listed frame's, so every variable re-arms (`c_baseentity.cpp:864`) and the target 17 − 8 = 9 draws 9. The
+    /// 42 to curtime 12. Nothing lists the parent until the child turns visible at 45: the latch ending frame 45 runs
+    /// after that update (`cdll_client_int.cpp:2156`, `:2189`) and lists frame 46. Frame 46's curtime, 16, is below the
+    /// last listed frame's, so every variable re-arms (`c_baseentity.cpp:864`) and the target 16 − 8 = 8 draws 8. The
     /// control's child stays invisible: nothing re-arms and the origin holds 10.
     /// </summary>
     /// <param name="childShows">Whether the child is visible again from 45.</param>
-    /// <param name="expected">The parent's X drawn at 47.</param>
-    [TestCase(true, 9f)]
+    /// <param name="expected">The parent's X drawn at 46.</param>
+    [TestCase(true, 8f)]
     [TestCase(false, 10f)]
     public void At_ABackStepBeforeAMoveChildShows_ReArmsTheInvisibleParent(bool childShows, float expected)
     {
@@ -479,7 +515,7 @@ public sealed class ClientSideCycleConformanceTests
 
         DemoTimeline.ForTracks([parent, child]);
 
-        parent.At(47, ScheduleAt(parent, 47), null)!.Value.X.ShouldBe(expected);
+        parent.At(46, ScheduleAt(parent, 46), null)!.Value.X.ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>

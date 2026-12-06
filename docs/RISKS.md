@@ -48263,8 +48263,8 @@ deletes its copies and uses these. Done as follows:
   - Round 7 closed round 6's ceiling and its three sabotage survivors, each now red under its sabotage.
     **The jump stops where any move child's state changes** too, since `ShouldInterpolate()` walks the move children
     (`c_baseentity.cpp:3029-3053`): `TrackSlots.DescendantsStateSetAt` and `DescendantsStateChangesAfter`, every
-    occupant of every slot that ever hung below. A change's own tick is asked by itself, since a latch inside an
-    update reads the state before it (`DemoTimeline.AtTheLatch`). Held by
+    occupant of every slot that ever hung below. A change's own tick was asked by itself, since the latch then read
+    the state before the update (`DemoTimeline.AtTheLatch`; wrong, corrected in round 8 below). Held by
     `LastEntityListedFrameBefore_AnInvisibleParentWhoseChildShowsAWhile_IsListedThroughIt` (red first: null for 51;
     50 with the change tick not asked alone) and `At_ABackStepBeforeAMoveChildShows_ReArmsTheInvisibleParent` (10 for
     9 with the forward bound removed).
@@ -48274,11 +48274,18 @@ deletes its copies and uses these. Done as follows:
     (`At_ABackStepAfterARefusedArmOnALatchedFrame_ReArmsByItsSettleFrame`: 20 for 9). `NextEntityListedFrame`'s scan
     finds a flip-on with no arrival (`At_AClockBackStepBeforeAFlipOnWithoutAnArrival_ReArmsAtTheLatchedFrame`: 10 for
     4). A back-step of 10 ticks or less is not a slam (B880), so the fixtures step by 12 or more.
-  - **Found, not fixed: the per-frame latch asks `ShouldInterpolate()` as an arrival's latch does.**
-    `ShouldInterpolateAt(frame - 1, null)` reads the model, parent and render mode the update at that tick replaced
-    (`AtTheLatch`), but `UpdateClientSideAnimations` runs after every `PostDataUpdate` of the frame
-    (`cdll_client_int.cpp:2156`, `:2189`), so the engine's per-frame latch sees the update's own. It differs only on a
-    frame whose update changes visibility, by one frame (*read*; no test).
+  - **Round 8: the per-frame latch asks `ShouldInterpolate()` under the state the frame left.** It asked as an
+    arrival's latch does (`AtTheLatch`: the model, parent and render mode the update at that tick replaced), but
+    `UpdateClientSideAnimations` runs after every `PostDataUpdate` and `NotifyShouldTransmit` of the frame
+    (`cdll_client_int.cpp:2156`, `:2189`). Now `DemoTimeline.InterpolatesAfterTheFrame`, bound as
+    `ShouldInterpolateAfterFrameAt`: the stated pose and facts at the tick, a dormant entity out of the leaf system, a
+    dormant child unlinked; the move-child walk is shared with the arrival's question (`AMoveChildInterpolates`). The
+    walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
+    frame next and the forward walk the frame after the next change. Tested by
+    `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
+    timeline's binding); round 7's two move-child fixtures now read frames 46 to 50 listed, not 47 to 51 (the latch
+    ending frame 45 sees the child the update at 45 showed). Sabotage: forward jump one frame late reddens the back-step
+    fixture; backward jump one frame early reddens four.
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 

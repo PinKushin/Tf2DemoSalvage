@@ -5087,7 +5087,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     private bool ListedByClientSideLatch(int frame) =>
         CycleExcludedAt(frame - 1) && StatedAt(frame - 1) is { Sequence: not -1 } stated && AnimatesPerFrame(stated) &&
-        (ShouldInterpolateAt?.Invoke(frame - 1, null) ?? true);
+        (ShouldInterpolateAfterFrameAt is { } settled
+            ? settled(frame - 1)
+            : ShouldInterpolateAt?.Invoke(frame - 1, null) ?? true);
 
     /// <summary>
     /// Whether the classes' `ComputeClientSideAnimationFlags` is `C_DynamicProp`'s (<c>c_props.cpp:104-117</c>):
@@ -5129,10 +5131,9 @@ public sealed class ScenePropTrack
                     return at;
                 }
 
-                // Ticks after a change answer alike; the change's own tick may not (a latch inside an update reads the
-                // state before it, `DemoTimeline.AtTheLatch`), so it is asked by itself.
-                int since = ListingStateSetAt(at - 1);
-                at = since >= at - 2 ? at - 1 : Math.Max(since, floor - 1) + 1;
+                // The latch ending a frame reads the state that frame's updates left, so every frame after a change
+                // answers alike as this one: the frame of the change, reading the state before it, is the next asked.
+                at = Math.Max(ListingStateSetAt(at - 1), floor);
             }
             else if (_facts.SetAt(at - 1) is { } since && since > floor)
             {
@@ -5227,8 +5228,9 @@ public sealed class ScenePropTrack
                     return at;
                 }
 
-                int? change = ListingStateSetAt(at - 1) == at - 1 ? at : ListingStateChangesAfter(at - 1);
-                at = change is { } next && next < last - 1 ? next + 1 : last;
+                // The latch ending a frame reads the state that frame's updates left: the frame after the next change
+                // is the first that can answer otherwise.
+                at = ListingStateChangesAfter(at - 1) is { } next && next < last - 1 ? next + 1 : last;
             }
             else if (_facts.ChangesAfter(at - 1) is double changes && changes < last)
             {
@@ -7088,6 +7090,12 @@ public sealed class ScenePropTrack
     /// 5, A5): each `PostDataUpdate` asks under the state the update before it left, so the second argument names the
     /// latch's states (<see cref="ListingLatch"/>); null asks of the tick's newest update, as one update a tick is.
     /// </summary>
+    /// <summary>
+    /// `ShouldInterpolate()` at the per-frame client-side latch that ends a frame, under the state the frame's updates
+    /// left (B891 merge forward; bound by the timeline). Null asks <see cref="ShouldInterpolateAt"/> of the tick.
+    /// </summary>
+    internal Func<int, bool>? ShouldInterpolateAfterFrameAt { get; set; }
+
     internal Func<int, ListingLatch?, bool>? ShouldInterpolateAt
     {
         get => Volatile.Read(ref _listingAnswers)?.Asked;
