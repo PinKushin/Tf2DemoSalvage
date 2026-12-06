@@ -41,4 +41,11 @@ Seats today: Sonnet, Fable (`delegate_task`), Gemini 4 Hydrogen (D263's three), 
 reviewer" was never a rule. The three under-reviewed merges got all four seats after the fact (2026-12-05); their fixes
 are `fix/b909-retro-review`.
 
+**Hooks since 2026-12-05.** Cause found: `warn-unreviewed-merge.ps1`'s refusal still said "plus one
+`caveman:cavecrew-reviewer`", the pre-D263 rule; it now names the four seats. `block-expensive-subagents.ps1` refuses
+`caveman:cavecrew-reviewer` outright. Owner, asked: *"yes kinda, but i want caveman and ponytail to be used on every
+reviews"* — every seat's prompt starts with the MODE line (`require-subagent-terse-mode.ps1`). The lead's own
+`/code-review high` still runs on every merge (owner: *"your suppose to be using the code review tool for your own
+independent reviews too, but with so many other reviews its less a problem"*); the MODE line is not forced on it.
+
 Related: [[review-before-gate]], [[review-for-recall]], [[grok-reviews-and-docs]], [[never-use-fable]], [[read-the-diff-before-merging-agent-work]].

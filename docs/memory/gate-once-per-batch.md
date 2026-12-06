@@ -13,7 +13,8 @@ Owner, 2026-10-18: *"im just really tired of gate 1 stepping on everything lol"*
 **Why:** every phase 1 holds the lock and every UI run waits behind it ($SharedBesideExclusive = 0 since Rendering.Tests peaked at 18 GB). Agents re-running phase 1 per review round, plus one gate per merge, kept the desktop queued for hours.
 
 **How to apply:**
-- Agents run only the touched test projects between rounds, and full phase 1 + phase 2 once, at the end of a batch, before reporting merge-ready.
+- Agents run only filtered tests between rounds (whole touched projects were allowed here until 2026-12-05; now after the
+  reviews, [[review-before-gate]]), and full phase 1 + phase 2 once, at the end of a batch, before reporting merge-ready.
 - The lead batches finished branches into one merge gate (docs-only branches ride along with the next code merge).
 - While UI cannot run beside phase 1, a second agent buys nothing: fix that first (Rendering.Tests under ~3 GB, then $SharedBesideExclusive = 1), and run one implementer until then.
 Related: [[gate-once-per-merge-not-per-commit]], [[parallel-agents-lock-the-gate-too]], [[one-subagent-and-prefer-cheap-models]].
