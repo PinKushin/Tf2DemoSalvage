@@ -2066,7 +2066,8 @@ public sealed class ScenePropTrack
     /// <param name="tick">The tick.</param>
     /// <param name="read">The read, exclusive.</param>
     /// <returns>Its arrival and read.</returns>
-    internal (int Tick, int Read)? LastLeaveBefore(int tick, int read) => LastBefore(_leaves, (tick, read));
+    internal (int Tick, int Read)? LastLeaveBefore(int tick, int read) =>
+        LastBefore(_leaves, (tick, read), inclusive: false);
 
     /// <summary>The arrival of the first leave from the PVS after a tick, or null.</summary>
     /// <param name="tick">The tick.</param>
@@ -2084,30 +2085,49 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>
-    /// Whether the entity was out of the PVS, so unlinked from its move parent, before read <paramref name="read"/> of
-    /// tick <paramref name="tick"/> (B891 round 13, Fable): `UnlinkFromHierarchy` recurses through linked move
-    /// children only (<c>c_baseentity.cpp:2474-2486</c>), so an ancestor's leave does not reach below an entity out of
-    /// the PVS. A re-entry in the same packet as the asked read does not count: it relinks in its `PostDataUpdate`
-    /// (<c>:2604</c>), after every leave of the packet was read.
+    /// Whether the entity was out of the PVS, so unlinked from its move parent, when another entity left in read
+    /// <paramref name="read"/> of tick <paramref name="tick"/> (B891 round 13, Fable): `UnlinkFromHierarchy` recurses
+    /// through linked move children only (<c>c_baseentity.cpp:2474-2486</c>), so a leave does not reach below an entity
+    /// out of the PVS. `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) runs every `PostDataUpdate` of a
+    /// packet before any `SHOULDTRANSMIT_END` (round 14, Gemini), so a re-entry in that packet has relinked it
+    /// (<c>:2604</c>), and a leave in that packet has not yet unlinked it.
     /// </summary>
-    /// <param name="tick">The tick.</param>
-    /// <param name="read">The read, exclusive.</param>
-    /// <returns>True when the newest leave before it has no re-entry after it.</returns>
-    internal bool OutOfPvsBefore(int tick, int read) =>
-        LastLeaveBefore(tick, read) is { } leave
-        && (LastBefore(_entries, (tick, read)) is not { } entry || entry.CompareTo(leave) < 0);
+    /// <param name="tick">The other leave's tick.</param>
+    /// <param name="read">The other leave's read.</param>
+    /// <returns>True when its newest leave before that packet has no re-entry after it up to that packet.</returns>
+    internal bool OutOfPvsAtALeave(int tick, int read) =>
+        LastBefore(_leaves, (tick, read), inclusive: false) is { } leave
+        && (LastBefore(_entries, (tick, read), inclusive: true) is not { } entry || entry.CompareTo(leave) < 0);
 
-    /// <summary>The newest of an ascending list's entries before <paramref name="key"/>, or null.</summary>
-    private static (int Tick, int Read)? LastBefore(List<(int Tick, int Read)>? list, (int Tick, int Read) key)
+    /// <summary>The newest of an ascending list's entries before <paramref name="key"/> (or at it), or null.</summary>
+    private static (int Tick, int Read)? LastBefore(
+        List<(int Tick, int Read)>? list, (int Tick, int Read) key, bool inclusive)
     {
         if (list is null)
         {
             return null;
         }
 
-        int found = list.BinarySearch(key);
-        int before = found >= 0 ? found : ~found;
-        return before > 0 ? list[before - 1] : null;
+        // A hand-rolled bound rather than `BinarySearch`, which lands on any one of several equal entries (Gemini):
+        // a gridless test files its reads as 0.
+        int low = 0;
+
+        for (int high = list.Count; low < high;)
+        {
+            int middle = (low + high) >>> 1;
+            int order = list[middle].CompareTo(key);
+
+            if (order < 0 || (inclusive && order == 0))
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low > 0 ? list[low - 1] : null;
     }
 
     /// <summary>The flips as recorded, for a test that a regressing arrival is clamped (B891 review 14).</summary>

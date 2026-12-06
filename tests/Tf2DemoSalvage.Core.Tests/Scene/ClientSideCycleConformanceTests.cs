@@ -688,8 +688,10 @@ public sealed class ClientSideCycleConformanceTests
     /// recurses through linked move children only (`c_baseentity.cpp:2474-2486`). A root at 3 (`kRenderNone`,
     /// client-side from 20) hangs from 2, which hangs from 1; a child at 4 is visible from 30. Entity 1 leaves at 40,
     /// packets through 40. With 2 in the PVS the leave reaches the child and nothing relinks it: 40. With 2 out since
-    /// 30 it does not, and 2's own leave was relinked at 31: 59. Back at 35, 2 is linked again at 40: 40. Control, 1
-    /// never leaving: 59.
+    /// 30 it does not, and 2's own leave was relinked at 31: 59. Back at 35, 2 is linked again at 40: 40. Back in the
+    /// leave's own packet at 40 (round 14, Gemini), it is linked too: every `PostDataUpdate` of a packet runs before
+    /// its `SHOULDTRANSMIT_END`s (`CL_ProcessPacketEntities`, engine.dll x64 <c>0x180089550</c>): 40. Control, 1 never
+    /// leaving: 59.
     /// </summary>
     /// <param name="grandparentLeaves">Whether entity 1 leaves the PVS at 40.</param>
     /// <param name="middleLeftAt">When entity 2 left the PVS, or null.</param>
@@ -698,6 +700,7 @@ public sealed class ClientSideCycleConformanceTests
     [TestCase(true, null, null, 40)]
     [TestCase(true, 30, null, 59)]
     [TestCase(true, 30, 35, 40)]
+    [TestCase(true, 30, 40, 40)]
     [TestCase(false, null, null, 59)]
     public void LastEntityListedFrameBefore_AnAncestorsLeaveBelowAnEntityOutOfThePvs_DoesNotReachTheChild(
         bool grandparentLeaves, int? middleLeftAt, int? middleReturnsAt, int expected)
@@ -1014,6 +1017,52 @@ public sealed class ClientSideCycleConformanceTests
         }
 
         (askChild ? child : parent).ShouldInterpolateAt!(44, null).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A root's leave stops at a child out of the PVS, and an arrival latch can see it** (round 14, Gemini). The root
+    /// at 3 leaves at 40; its child at 2 (`kRenderNone`) left at 30; a grandchild at 5 hangs from the child, visible
+    /// from 30. The first packet since, at 44, brings the root and the child back and updates the grandchild.
+    /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) runs the `PostDataUpdate`s in index order: the
+    /// child's relinks it to the root (`c_baseentity.cpp:2604`) before the root latches. The root's leave never
+    /// reached the grandchild (`UnlinkFromHierarchy` walks linked children only, `:2474-2486`), and the child's own
+    /// leave was relinked at 31, so the root's latch walks a linked, visible grandchild: listed. Control, the child in
+    /// the PVS throughout: the root's leave unlinked the grandchild, whose `PostDataUpdate` comes after the root's:
+    /// not listed.
+    /// </summary>
+    /// <param name="childOut">Whether the child left the PVS at 30, coming back at 44.</param>
+    /// <param name="expected">Whether the root's latch at 44 lists it.</param>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void ShouldInterpolateAt_AnArrivalOverAChildOutOfThePvsAtTheRootsLeave_WalksTheGrandchild(
+        bool childOut, bool expected)
+    {
+        ScenePropTrack root = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 2, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        ScenePropTrack grandchild = new(entityIndex: 5, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 2 };
+
+        Stated(root, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 0, false, 0f, 0, RenderModes.None);
+        Stated(grandchild, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        if (childOut)
+        {
+            child.Add(30, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+            child.Stamp(30);
+            Stated(child, 44, false, 0f, 0, RenderModes.None);
+        }
+
+        root.Add(40, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+        root.Stamp(40);
+        Stated(grandchild, 44, false, 0f, 0, RenderModes.Normal, y: 2f);
+        Stated(root, 44, false, 0f, 0, RenderModes.None, x: 1f);
+
+        DemoTimeline.ForTracks([root, child, grandchild], sourceTv: false);
+        ReadThrough(40, root, child, grandchild);
+        Packet(root.Grid!, 44);
+
+        root.ShouldInterpolateAt!(44, null).ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>

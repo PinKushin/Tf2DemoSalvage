@@ -9988,7 +9988,8 @@ public sealed class DemoTimeline
 
         // An ancestor's leave counts only when every entity below it down to the root was linked, in the PVS, at that
         // leave (round 13, Fable): the recursion walks linked move children only (`c_baseentity.cpp:2474-2486`). Its
-        // newest leave is enough — when it is unreachable, the entity below that was out left later than any older one.
+        // newest leave is enough — when it is unreachable, the entity below that was out left later than any older
+        // one.
         for (ScenePropTrack from = root;
             from.FactsAt(at).AttachedTo is { } parent
             && above.Add(parent)
@@ -9996,7 +9997,7 @@ public sealed class DemoTimeline
             from = ancestor)
         {
             if (ancestor.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read) is { } leave
-                && !below.Exists(track => track.OutOfPvsBefore(leave.Tick, leave.Read)))
+                && !below.Exists(track => track.OutOfPvsAtALeave(leave.Tick, leave.Read)))
             {
                 rootLeft = Newer(rootLeft, leave);
             }
@@ -10041,8 +10042,13 @@ public sealed class DemoTimeline
             // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
             if (HoldsAModel(hanging, state.Facts) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
+                // A leave from above reaches the grandchildren only through a child linked at it (round 13, Fable).
+                // Seen only by an arrival latch (round 14, Gemini): the child's return relinks it before the parent
+                // latches.
+                (int Tick, int Read)? reaching =
+                    next.Left is { } from && !hanging.OutOfPvsAtALeave(from.Tick, from.Read) ? from : null;
                 (int Tick, int Read)? left =
-                    Newer(next.Left, hanging.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read));
+                    Newer(reaching, hanging.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read));
 
                 foreach (int grandchild in theirs)
                 {

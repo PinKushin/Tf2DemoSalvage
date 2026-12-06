@@ -177,3 +177,10 @@ linked, and an entity out of the PVS unlinked itself from its parent when it lef
 a parent that is already out of the PVS: its subtree was unlinked by the parent's own, earlier leave and relinked by
 the next read with entities. A leave from above reaches only through a chain that was entirely in the PVS at that
 moment.
+
+*Round 14 (disassembly, read earlier for B876)*: round 13 got two things wrong. It said a re-entry in the leave's own
+packet relinks after the leave, but `CL_ProcessPacketEntities` runs every `PostDataUpdate` of a packet before any
+`SHOULDTRANSMIT_END`, so the returning entity is linked again when the leave arrives. And it called the same rule
+going downward unobservable, from a frame-latch case that came back null. That was the wrong instrument for the
+claim: at an arrival latch, a child with a lower index comes back and relinks before its parent latches. Its subtree,
+never reached by the parent's leave, is then walked at once.

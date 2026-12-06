@@ -48371,15 +48371,14 @@ deletes its copies and uses these. Done as follows:
   - **Round 13: an ancestor's leave stops at an entity out of the PVS (Fable).** `UnlinkFromHierarchy` recurses
     through linked move children only (`c_baseentity.cpp:2474-2486`), and an entity out of the PVS is already
     unlinked from its parent. So an ancestor's leave counts for the asked entity's children only when every entity
-    from the root up to it was in the PVS at that leave (`ScenePropTrack.OutOfPvsBefore`, which keeps re-entries
-    beside leaves; a re-entry in the leave's own packet does not count, since it relinks in its `PostDataUpdate`,
-    after the packet's leaves were read). The ancestor's newest leave is enough: when it is unreachable, the entity
-    below that was out left later than any older reachable leave. The same filter downward (a grandchild under a
-    child out of the PVS at the root's leave) is not modelled because it cannot be observed: a child out of the PVS
-    is never relinked, so it is not walked, and its return comes in a packet with entities that relinks the
-    grandchild too. Held by `…AnAncestorsLeaveBelowAnEntityOutOfThePvs_DoesNotReachTheChild` (an intermediate in the
-    PVS, out since 30, back at 35, and a control with no leave); each of the filter and the re-entry record reddened
-    its own case under an inverse edit. The window's hand-off of the recording's entity reads is now tested:
+    from the root up to it was in the PVS at that leave (`ScenePropTrack.OutOfPvsAtALeave`, which keeps re-entries
+    beside leaves). The ancestor's newest leave is enough: when it is unreachable, the entity below that was out left
+    later than any older reachable leave. Held by `…AnAncestorsLeaveBelowAnEntityOutOfThePvs_DoesNotReachTheChild`
+    (an intermediate in the PVS, out since 30, back at 35, and a control with no leave); each of the filter and the
+    re-entry record reddened its own case under an inverse edit. Round 13 also claimed the same filter downward (a
+    grandchild under a child out of the PVS at the root's leave) could not be observed, and that a re-entry in the
+    leave's own packet relinks after the leave; round 14 (Gemini) killed both, below. The window's hand-off of the
+    recording's entity reads is now tested:
     `Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink` opens a window at a checkpoint, with the leave inside it
     and the relink past it, and reddens when the window keeps only its own reads. Two notes: a grid that counts reads
     but notes no entity read never relinks (production marks every packet that holds `svc_PacketEntities`, and a test
@@ -48387,6 +48386,20 @@ deletes its copies and uses these. Done as follows:
     which is reasoned and not disassembled: the engine deletes and recreates every entity there, and each new one
     links in its `PostDataUpdate`. Leave and re-entry lookups are binary searches now. Not done: `TrackSlots.Ancestry`
     still walks every occupant's history per call, a cost not measured.
+  - **Round 14: a packet's `PostDataUpdate`s come before its leaves, and the downward filter shows (Gemini).**
+    `CL_ProcessPacketEntities` (engine.dll x64 `0x180089550`) runs every `PostDataUpdate` of a packet before any
+    `SHOULDTRANSMIT_END` (disassembled for B876, R4 and R9). Round 13 had the order backwards for a re-entry. An
+    intermediate that comes back in the ancestor's leave's own packet has relinked by the time the leave unlinks,
+    so the leave reaches through it (`OutOfPvsAtALeave`: leaves strictly before the packet, re-entries up to and
+    including it). The downward filter IS observable, at an arrival latch: a child at a lower index than the root
+    returns in the root's re-entry packet and relinks before the root latches, and the grandchild below it was never
+    unlinked by the root's leave, because the child was out. So a leave from above is passed to the grandchildren
+    only through a child in the PVS at it (`AMoveChildInterpolates`). Held by
+    `ShouldInterpolateAt_AnArrivalOverAChildOutOfThePvsAtTheRootsLeave_WalksTheGrandchild` (listed; control with the
+    child in the PVS, not listed) and the back-in-the-leave's-packet case of
+    `…AnAncestorsLeaveBelowAnEntityOutOfThePvs…` (40). Each reddened under its own inverse edit. The bounds search
+    is hand-rolled, because `BinarySearch` lands on
+    any one of several equal entries and a gridless test files its reads as 0.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
