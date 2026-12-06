@@ -9867,13 +9867,7 @@ public sealed class DemoTimeline
         // The parent's packet: its read where the tick holds several, the tick's only one otherwise; 0 with no grid.
         int parentRead = read ?? (asked.Grid is { Reads: > 0 } only ? ScenePropTrack.FirstReadAt(only, at) : 0);
 
-        // Leaves are filed at the grid's tick of their read (round 16), so the cutoff is keyed the same way (round 17,
-        // Sonnet): where packet ticks regressed, the parent's own arrival tick sits below an earlier read's leave.
-        (int Tick, int Read) cutoff = parentRead > 0 && asked.Grid is { } parentGrid
-            ? ((int)parentGrid.TickOfRead(parentRead), parentRead)
-            : (at, parentRead);
-
-        return AMoveChildInterpolates(slots, asked, at, cutoff, (hanging, child, left, tick) =>
+        return AMoveChildInterpolates(slots, asked, at, (at, parentRead), (hanging, child, left, tick) =>
         {
             // **Unlinked by an ancestor's last leave until the next packet with entities** (<see cref="Linked"/>): one
             // read before the parent's relinked it; the parent's own relinks it as it is read unless it updates the
