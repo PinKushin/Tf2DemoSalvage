@@ -49105,9 +49105,11 @@ that lacks them.
 a hand list, as the crit glows have. None other is known; none was searched for.
 
 *Measured* on `b903_local`: the table holds 6,054 entries; the old list held 12 systems in all, most of them from the
-hand lists, not from the table. The load reads 3.5 s more textures and holds about 680 MB more managed heap, nearly all
-on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`). That heap
-growth is a memory cost this change brings, not a parity question. *Measured* owner (heap-owners on a full dump, same
+hand lists and the demo's dispatches; the old list never read the table. The load reads 1.3 to 3.5 s more textures
+across two before/after pairs (how much is not settled: across those two pairs the same build's times moved by 2.6 to
+4.8 s) and holds about 680 MB more managed heap, nearly all on the large object heap (numbers in
+`docs/measurements/2026-12-05-b905-precache-every-particle-name.md`). That heap growth is a memory cost this change
+brings, not a parity question. *Measured* owner (heap-owners on a full dump, same
 demo): `MapAssets.ParticleMaterials` retains 681.8 MB, consistent in size with the growth (the old load was not
 dumped). *Read*: those are the sheets' decoded texel bytes, held because `Device3D.AddDrawable` uploads a sheet on its
 first draw, keyed by its whole `MapTexture`. They are not duplicates: materials are shared by name, decodes by
@@ -49120,7 +49122,11 @@ the sheet was uploaded under (*read*). *Read, not measured*: the engine's precac
 the materials too ("Cache/uncache materials used by particle systems", `particles.h:405-406`); that the engine also
 uploads every texture then is interpolated from that comment. *Tested*:
 `LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, which feeds both tables through the demo's
-own `svc_CreateStringTable` and uses a name held only by `EffectDispatch` as its control; red before the change. Not
+own `svc_CreateStringTable` and uses a name held only by `EffectDispatch` as its control; red before the change. And
+`ParticleSystemsUsed_ANameOnlyTheBlocksParticleTableHolds_IsLoaded`, the same through the `dem_stringtables` block, the
+route the probe reads `b903_local`'s 6,054 by; red with the block's messages dropped in `DemoTimeline`. That the
+viewer's names came only by that route, with no `svc_CreateStringTable` for the table in the signon, is *interpolated*,
+not measured. Not
 verified by looking: no capture of a `healthgained_*` effect drawn.
 
 ## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — FIXED
@@ -49180,12 +49186,16 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 
 ## B919 — `WeaponModels`' paint-kit caches are written from two threads at once; the viewer crashes (2026-12-05) — FIXED 2026-12-05
 
-Seen while measuring B909: in 3 of about 20 viewer runs on the f12 demo the viewer stopped with "Operations that change
-non-concurrent collections must have exclusive access" (*observed*, from the crash log). The stack ran
-`FrameSequence.Simulate` → `FinishSkip` → `MomentScene.Pose` → `WeaponModels.WeaponSkinFor`. The other writer is
-*inferred*, not caught on a stack: the background checkpoint pass poses through the same `WeaponModels`.
-`MaterialOverrideFor` and `WeaponSkinFor` each cache their answer per item wire in a plain `Dictionary`, checked and
-written with no lock, while `_recipes` beside them was already under `lock`.
+Seen while measuring B909: in viewer runs on `b903_local.dem` (map `itemtest`, the demo every B909 run used; not f12)
+the viewer stopped with "Operations that change non-concurrent collections must have exclusive access" (*observed*,
+from the crash log). Five crash logs are named in `docs/measurements/2026-12-05-b909-crit-glow-first-use-jit.md`, three
+from before B909's branch and two during B909's second step. The fix's commit said "3 of about 20 runs"; the run
+count was not recorded, and the logs have since rotated out of the viewer's log folder, so it cannot be recounted
+(corrected 2026-12-05 in B909's retro review; this entry first said "3 of about 20 viewer runs on the f12 demo").
+The stack ran `FrameSequence.Simulate` → `FinishSkip` → `MomentScene.Pose` → `WeaponModels.WeaponSkinFor`.
+The other writer is *inferred*, not caught on a stack: the background checkpoint pass poses through the same
+`WeaponModels`. `MaterialOverrideFor` and `WeaponSkinFor` each cache their answer per item wire in a plain
+`Dictionary`, checked and written with no lock, while `_recipes` beside them was already under `lock`.
 
 Not parity: the engine resolves these on its one client thread, so it has no such race.
 
@@ -49585,7 +49595,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED 2026-12-05 (the sound path is the engine's; the first crit frames' JIT is warmed at load; the start lands at 177)
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED 2026-12-05 for the first-use JIT (the sound path is the engine's; the first crit frames' JIT is warmed at load; 4 of 6 later runs start at 177, two late ones of unseparated cause)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49772,12 +49782,19 @@ left, both now done:
    scopes: the paint inside the sound scope was not followed to the ready check), and a frame's length decides when a
    waiting channel is taken. That is the same order as `ViewerSession.Frame`'s `PlaySounds` after the camera.
 
-**FIXED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
-holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*, the last step
-*interpolated*). The late start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove it: the first
-`crit_power` start now lands at tick 177, its stamp, in every run that reached it — n = 2 of 4 launches; the other 2
-crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed and fixed on its own
-branch `fix/b919-weapon-skins-race`, merging to main). (A first draft closed this with one tick left
+**FIXED 2026-12-05, for the first-use JIT; two later late starts are of unseparated cause (below).** The sound path is
+the engine's: it loads asynchronously at first use (*measured* in TF2's own log), holds the channel and starts it whole
+(*read*), and checks readiness once a host frame after render (*read*, the last step *interpolated*). The measured late
+start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove that cause: the first
+`crit_power` start landed at tick 177, its stamp, in both runs of the first version that reached it — n = 2 of 4
+launches; the other 2 crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed
+and fixed on its own branch `fix/b919-weapon-skins-race`). **The merged code was measured afterwards** (B909's retro
+review, from a census of the surviving logs): six runs reached the start, 4 on tick 177. With B905, 3 of 4: one run
+of unrecorded commit and command (B905's code by its 6,054-system warm-up; `viewer-20261205-170207-32832.log`)
+started at 178. At `8129505f9`'s content (the same crit warm-up, before B905), 1 of 2: the other drew the glow from
+tick 177, stamped the sound 181 and started it at 182, after 37-41 ms `SLOW CAMERA` frames spent waiting on the
+device. Neither late run's cause was separated
+(measurements/2026-12-05-b909-crit-glow-first-use-jit.md, third step). (A first draft closed this with one tick left
 and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
 *Not verified by listening.*
 

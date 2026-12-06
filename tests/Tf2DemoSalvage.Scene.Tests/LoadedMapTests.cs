@@ -55,4 +55,27 @@ public sealed class LoadedMapTests
 
         (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
     }
+
+    /// <summary>
+    /// **The same, when the table arrives in the <c>dem_stringtables</c> block** (B905 retro review): a recording
+    /// started mid-match finds its precache there (B452), and the probe reads <c>b903_local</c>'s 6,054 names from
+    /// that block (that no create also carries them is interpolated, RISKS B905). The timeline routes the block's
+    /// tables as creates. The control is again <c>EffectDispatch</c>.
+    /// </summary>
+    [Test]
+    public void ParticleSystemsUsed_ANameOnlyTheBlocksParticleTableHolds_IsLoaded()
+    {
+        GameContent game = GameContent.Open(folder: null, NullLoggerFactory.Instance);
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            SyntheticDemo.StringTables(
+                0,
+                ("ParticleEffectNames", [("healthgained_red", null)]),
+                ("EffectDispatch", [("ParticleEffect", null), ("healthgained_blu", null)]))));
+
+        List<string> used = LoadedMap.ParticleSystemsUsed(game, timeline, []);
+
+        (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
+    }
 }

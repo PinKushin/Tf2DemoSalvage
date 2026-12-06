@@ -1538,7 +1538,10 @@ public sealed class BurstEffects
     /// <summary>`IsCritBoosted`'s active-weapon branches (B903), or null before the install is read.</summary>
     private Func<ScenePlayer, bool>? _weaponCrits;
 
-    /// <summary>The ticks <see cref="WarmUpCritBoosts"/> runs the crit path for, from the boost's first.</summary>
+    /// <summary>
+    /// The ticks <see cref="WarmUpCritBoosts"/> runs the crit path for, from the boost's first: a replay step, then two
+    /// played ones. Not <see cref="ParticleEffects.WarmUpTicks"/>, whose steps follow a creation frame.
+    /// </summary>
     private const int CritWarmUpTicks = 3;
 
     /// <summary>
@@ -1549,8 +1552,9 @@ public sealed class BurstEffects
     /// <param name="scripts">The level's sound scripts, or null without an install, which deals nothing.</param>
     /// <param name="log">Where a throw is named.</param>
     /// <returns>
-    /// How many glows were offered, how many effects the scratch scene built for them and how many sounds the scratch deck
-    /// dealt; null when it threw.
+    /// How many glows were offered, how many effects the scratch scene built for them, the steps the last glow took
+    /// (a replay step, then played ones) and the particles it holds, and how many sounds the scratch deck dealt; null
+    /// when it threw.
     /// </returns>
     /// <remarks>
     /// **Parity of readiness, as <see cref="ParticleEffects.WarmUp"/>.** After that warm-up the glow's first frame on
@@ -1561,13 +1565,15 @@ public sealed class BurstEffects
     /// so the offer takes its model and history, and the scratch scene builds and steps the effect. The loop's start runs
     /// `EntitySounds.Emit` inside <see cref="StepCritPower"/>, and its deal here is <see cref="ScriptWaveDeck.Deal"/>.
     ///
-    /// **Nothing shared with playback is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
+    /// **No playback state is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
     /// and a posed set of its own, a new <see cref="ScriptWaveDeck"/>, a null log, and the particle births left out of the
-    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). The sounds are made and dealt, not played. A throw is
-    /// logged and passed over, since this runs inside the map load.
+    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). Process-wide caches are shared: the glow's
+    /// material name is filled into <see cref="ParticleEffects.MaterialOf"/>'s table here, the same value playback
+    /// would compute. The sounds are made and dealt, not played. A throw is logged and passed over, since this runs
+    /// inside the map load.
     /// </remarks>
 #pragma warning disable CA1031 // The warm-up is not needed for playback; any failure in it must not fail the map load (above).
-    internal static (int Glows, int Built, int Sounds)? WarmUpCritBoosts(
+    internal static (int Glows, int Built, int Steps, int Particles, int Sounds)? WarmUpCritBoosts(
         IReadOnlyDictionary<string, ParticleSystem> systems,
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
         ILogger log)
@@ -1598,6 +1604,11 @@ public sealed class BurstEffects
             int glows = 0;
             int sounds = 0;
 
+            // Three steps, not the particle warm-up's creation frame plus three played steps: the scratch
+            // scene has shown no earlier tick (`_burstShown` is NaN), and the run starts at tick 0 (the
+            // default `firstTick`), one before `From`, so the first offer replays the run for one step
+            // rather than taking a creation frame, then two played steps follow. The count is what the
+            // measured runs ran.
             for (int tick = From; tick < From + CritWarmUpTicks; tick++)
             {
                 // Each tick's offer alone, as `StepOver` clears it.
@@ -1619,7 +1630,12 @@ public sealed class BurstEffects
             _ = models.PosedHitboxes(Weapon);
             _ = models.AbsOrigin(Weapon);
 
-            return (glows, particles.BurstBuilds, sounds);
+            // The last offer's glow: how many steps it took (replay and played alike) and how many particles it holds.
+            long glowKey = bursts.Bursts.Count > 0 ? bursts.Bursts[0].Key : -1L;
+
+            int born = particles.BurstParticles(glowKey)?.Count ?? 0;
+
+            return (glows, particles.BurstBuilds, particles.BurstSteps(glowKey), born, sounds);
         }
         catch (Exception failure)
         {
