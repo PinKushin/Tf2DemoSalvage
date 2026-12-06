@@ -145,9 +145,9 @@ reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): t
 **Why.** Every run above was of the first version of the second step. The code that merged (review 2: the glow offered
 drawn through `OneWeaponPosed`, so the scratch scene builds it, and the particle warm-up's forked lane) had been run in
 the viewer only in B905's first pair (`viewer-20261205-154910-26876.log` at `5797142ac`, equal in content to
-`8129505f9`, and `viewer-20261205-154938-34224.log` on B905's branch), both 177 at 177, and in one unrecorded launch
-(`viewer-20261205-170207-32832.log`, 177 at 178), all for B905's question, not recorded here. These runs are of it for
-B909's, with B905 merged too, so 6,054 systems are warmed rather than 12.
+`8129505f9`, and `viewer-20261205-154938-34224.log` on B905's branch), both 177 at 177, both for B905's question and not
+recorded here; and in one launch of unrecorded purpose (`viewer-20261205-170207-32832.log`, 177 at 178).
+These runs are of it for B909's, with B905 merged too, so 6,054 systems are warmed rather than 12.
 
 **Environment.** Debug viewer at main `9d0547170`, a detached checkout, `Tf2DemoSalvage.Viewer3D` built clean in the
 same command (0 warnings, 0 errors). The stock 50 ms listing threshold. Machine load not recorded.
