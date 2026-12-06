@@ -48407,11 +48407,18 @@ deletes its copies and uses these. Done as follows:
     of the leave's tick is still out at the leave (Fable): invisible at the frame latch, where that re-entry is itself
     a relinking read, but seen at an arrival latch in the later packet
     (`ShouldInterpolateAt_AnArrivalAfterAReEntryInALaterPacketOfTheLeavesTick_SeesTheChildLinked`, listed; back in
-    the leave's own packet, not listed; looking the re-entry up by tick instead of by read reddens it). **Ceiling,
-    pre-existing (Fable, not verified):** each track files its leaves and re-entries at its own running maximum of
-    packet ticks, so where packet ticks regress two tracks of one packet can file different ticks, and the
-    cross-track `(tick, read)` comparison in `OutOfPvsAtALeave` can misorder them; comparing by read alone where both
-    reads are known would not.
+    the leave's own packet, not listed; looking the re-entry up by tick instead of by read reddens it). Round 15 also
+    filed, as unverified, that each track filed its leaves and re-entries at its own running maximum of packet ticks;
+    round 16 confirmed and fixed it, below.
+  - **Round 16: a leave is filed at the tick its packet is read (Fable).** Each track filed a leave at its own
+    running maximum of packet ticks, so where packet ticks regress, a leave in a packet stamped 45 that playback
+    reads once tick 50 is reached (`DemoPlayer.FirstPacketPast`) sat at 45: the child was drawn unlinked before the
+    packet that unlinks it had been read, and two tracks of one packet could file different ticks for one read. Leaves
+    and re-entries now take the grid's tick for their read (`LocalVisionHistory.NoteRead`, the running maximum over
+    every packet), which every track shares. Held by
+    `LastEntityListedFrameBefore_ALeaveInAPacketWhoseTickRegresses_IsOrderedByTheFile`: 50, and 45 under the old
+    filing. Its other case (the middle entity out too, 59) is context, not a discriminator: filed per track the
+    grandparent's leave sorts before the middle's and is dominated by it, which gives 59 as well.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the

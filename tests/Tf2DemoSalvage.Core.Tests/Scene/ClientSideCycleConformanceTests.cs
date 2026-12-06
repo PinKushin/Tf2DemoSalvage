@@ -1075,8 +1075,8 @@ public sealed class ClientSideCycleConformanceTests
 
     /// <summary>
     /// **A re-entry in a later packet of the leave's tick is still out at the leave** (round 15, Fable). Entity 1
-    /// leaves in packet A of 40; the root at 3 hangs from 2, which hangs from 1 and left at 30; a grandchild-level
-    /// child at 4, visible from 30, hangs from the root. Packet B of 40 brings 2 back (index 2, below the root, so its
+    /// leaves in packet A of 40; the root at 3 hangs from 2, which hangs from 1 and left at 30; a child at 4,
+    /// visible from 30, hangs from the root. Packet B of 40 brings 2 back (index 2, below the root, so its
     /// `PostDataUpdate` runs first), the root's update and the child's. At A's `SHOULDTRANSMIT_END` 2 was still out,
     /// so 1's leave never reached the child, relinked since 31: the root's latch in B lists it. Back in A instead, 2
     /// was linked at the leave (`CL_ProcessPacketEntities`, engine.dll x64 <c>0x180089550</c>: every `PostDataUpdate`
@@ -1101,15 +1101,17 @@ public sealed class ClientSideCycleConformanceTests
             track.Grid = grid;
         }
 
-        for (int tick = 0; tick <= 30; tick++)
-        {
-            Packet(grid, tick);
-        }
-
+        Packet(grid, 0);
         Stated(grandparent, 0, false, 0f, 0, RenderModes.None);
         Stated(middle, 0, false, 0f, 0, RenderModes.None);
         Stated(root, 0, false, 0f, 0, RenderModes.None);
         Stated(child, 0, false, 0f, 0, RenderModes.None);
+
+        for (int tick = 1; tick <= 30; tick++)
+        {
+            Packet(grid, tick);
+        }
+
         Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
         middle.Add(30, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
         middle.Stamp(30);
@@ -1140,6 +1142,75 @@ public sealed class ClientSideCycleConformanceTests
         DemoTimeline.ForTracks([grandparent, middle, root, child]);
 
         root.ShouldInterpolateAt!(40, null).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A leave is filed at the tick its packet is read, not at each track's own tick** (round 16, Fable). The root at
+    /// 3 hangs from 2, which hangs from 1; a child at 4 is visible from 30. A packet stamped 50 is followed by one
+    /// stamped 45, a regression, in which 1 leaves. Playback reads that packet once tick 50 is reached
+    /// (`DemoPlayer.FirstPacketPast`; the grid's `NoteRead`), so 1's leave reaches the child at 50 and nothing after
+    /// relinks it: 50. Filed at 1's own running maximum it sat at 45, the child unlinked before the packet that unlinks
+    /// it was read: 45. With 2 also leaving in the packet stamped 50, 2 was out at 1's leave, which never reached the
+    /// child (`c_baseentity.cpp:2474-2486`), relinked by the next read since 2's own leave: 59. That case is context,
+    /// not a discriminator: filed per track, 1's leave sorts before 2's and is dominated by it, which gives 59 too.
+    /// </summary>
+    /// <param name="middleLeaves">Whether 2 leaves in the packet stamped 50.</param>
+    /// <param name="expected">The root's last listed frame before 60.</param>
+    [TestCase(true, 59)]
+    [TestCase(false, 50)]
+    public void LastEntityListedFrameBefore_ALeaveInAPacketWhoseTickRegresses_IsOrderedByTheFile(
+        bool middleLeaves, int expected)
+    {
+        ScenePropTrack grandparent = new(entityIndex: 1, "models/props_gameplay/door.mdl");
+        ScenePropTrack middle = new(entityIndex: 2, "models/props_gameplay/door.mdl") { AttachedTo = 1 };
+        ScenePropTrack root = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        LocalVisionHistory grid = new();
+
+        foreach (ScenePropTrack track in new[] { grandparent, middle, root, child })
+        {
+            track.Grid = grid;
+        }
+
+        Packet(grid, 0);
+        Stated(grandparent, 0, false, 0f, 0, RenderModes.None);
+        Stated(middle, 0, false, 0f, 0, RenderModes.None);
+        Stated(root, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+
+        for (int tick = 1; tick <= 20; tick++)
+        {
+            Packet(grid, tick);
+        }
+
+        Stated(root, 20, true, 0.20f, 20, RenderModes.None);
+
+        for (int tick = 21; tick <= 30; tick++)
+        {
+            Packet(grid, tick);
+        }
+
+        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        for (int tick = 31; tick <= 49; tick++)
+        {
+            Packet(grid, tick);
+        }
+
+        Packet(grid, 50);
+
+        if (middleLeaves)
+        {
+            middle.Add(50, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+            middle.Stamp(50);
+        }
+
+        Packet(grid, 45);
+        grandparent.Add(45, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+        grandparent.Stamp(45);
+        DemoTimeline.ForTracks([grandparent, middle, root, child], sourceTv: false);
+
+        root.LastEntityListedFrameBefore(60, ScheduleAt(root, 60)).ShouldBe(expected);
     }
 
     /// <summary>States a pose with a render mode at a tick, as `DemoTimeline` does.</summary>

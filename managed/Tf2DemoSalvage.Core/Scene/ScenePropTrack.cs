@@ -3772,13 +3772,21 @@ public sealed class ScenePropTrack
         int arrived = Math.Max(tick, _updateArrival);
         bool firstAtItsTick = previous is not { } earlier || arrived > earlier.Last;
 
+        // **Filed at the grid's tick of the read, not the track's own running maximum** (B891 round 16, Fable): leaves
+        // and re-entries are compared across tracks, and two tracks of one packet can hold different maxima where
+        // packet ticks regress; the grid's tick is every track's for a read, the tick playback reads it at
+        // (`LocalVisionHistory.NoteRead`).
+        (int Tick, int Read) packet = Grid is { Reads: > 0 } grid
+            ? ((int)grid.TickOfRead(grid.Reads), grid.Reads)
+            : (arrived, 0);
+
         if (pose.OutOfPvs && !_outOfPvs)
         {
-            (_leaves ??= []).Add((arrived, Grid?.Reads ?? 0));
+            (_leaves ??= []).Add(packet);
         }
         else if (!pose.OutOfPvs && _outOfPvs)
         {
-            (_entries ??= []).Add((arrived, Grid?.Reads ?? 0));
+            (_entries ??= []).Add(packet);
         }
 
         _outOfPvs = pose.OutOfPvs;
