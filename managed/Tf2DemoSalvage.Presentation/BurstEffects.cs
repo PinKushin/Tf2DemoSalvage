@@ -1539,6 +1539,12 @@ public sealed class BurstEffects
     private Func<ScenePlayer, bool>? _weaponCrits;
 
     /// <summary>
+    /// The ticks <see cref="WarmUpCritBoosts"/> runs the crit path for, from the boost's first: a replay step, then two
+    /// played ones. Not <see cref="ParticleEffects.WarmUpTicks"/>, whose steps follow a creation frame.
+    /// </summary>
+    private const int CritWarmUpTicks = 3;
+
+    /// <summary>
     /// Runs the crit glow's own path once at level load on scratch state, so the first crit-boosted frame compiles none of
     /// it (B909): its glow offer, its `Weapon_General.CritPower` loop and that loop's deal.
     /// </summary>
@@ -1603,7 +1609,7 @@ public sealed class BurstEffects
             // default `firstTick`), one before `From`, so the first offer replays the run for one step
             // rather than taking a creation frame, then two played steps follow. The count is what the
             // measured runs ran.
-            for (int tick = From; tick < From + ParticleEffects.WarmUpTicks; tick++)
+            for (int tick = From; tick < From + CritWarmUpTicks; tick++)
             {
                 // Each tick's offer alone, as `StepOver` clears it.
                 bursts._burstsNow.Clear();

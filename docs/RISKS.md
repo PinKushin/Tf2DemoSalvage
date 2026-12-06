@@ -49760,9 +49760,10 @@ left, both now done:
    scopes: the paint inside the sound scope was not followed to the ready check), and a frame's length decides when a
    waiting channel is taken. That is the same order as `ViewerSession.Frame`'s `PlaySounds` after the camera.
 
-**FIXED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
-holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*, the last step
-*interpolated*). The late start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove it: the first
+**FIXED 2026-12-05, for the first-use JIT; two later late starts are of unseparated cause (below).** The sound path is
+the engine's: it loads asynchronously at first use (*measured* in TF2's own log), holds the channel and starts it whole
+(*read*), and checks readiness once a host frame after render (*read*, the last step *interpolated*). The measured late
+start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove that cause: the first
 `crit_power` start landed at tick 177, its stamp, in both runs of the first version that reached it — n = 2 of 4
 launches; the other 2 crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed
 and fixed on its own branch `fix/b919-weapon-skins-race`). **The merged code was measured afterwards** (B909's retro
