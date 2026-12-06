@@ -684,6 +684,61 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
+    /// **An ancestor's leave stops at an entity already out of the PVS** (round 13, Fable): `UnlinkFromHierarchy`
+    /// recurses through linked move children only (`c_baseentity.cpp:2474-2486`). A root at 3 (`kRenderNone`,
+    /// client-side from 20) hangs from 2, which hangs from 1; a child at 4 is visible from 30. Entity 1 leaves at 40,
+    /// packets through 40. With 2 in the PVS the leave reaches the child and nothing relinks it: 40. With 2 out since
+    /// 30 it does not, and 2's own leave was relinked at 31: 59. Back at 35, 2 is linked again at 40: 40. Control, 1
+    /// never leaving: 59.
+    /// </summary>
+    /// <param name="grandparentLeaves">Whether entity 1 leaves the PVS at 40.</param>
+    /// <param name="middleLeftAt">When entity 2 left the PVS, or null.</param>
+    /// <param name="middleReturnsAt">When entity 2 came back, or null.</param>
+    /// <param name="expected">The root's last listed frame before 60.</param>
+    [TestCase(true, null, null, 40)]
+    [TestCase(true, 30, null, 59)]
+    [TestCase(true, 30, 35, 40)]
+    [TestCase(false, null, null, 59)]
+    public void LastEntityListedFrameBefore_AnAncestorsLeaveBelowAnEntityOutOfThePvs_DoesNotReachTheChild(
+        bool grandparentLeaves, int? middleLeftAt, int? middleReturnsAt, int expected)
+    {
+        ScenePropTrack grandparent = new(entityIndex: 1, "models/props_gameplay/door.mdl");
+        ScenePropTrack middle = new(entityIndex: 2, "models/props_gameplay/door.mdl") { AttachedTo = 1 };
+        ScenePropTrack root = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+
+        Stated(grandparent, 0, false, 0f, 0, RenderModes.None);
+        Stated(middle, 0, false, 0f, 0, RenderModes.None);
+
+        if (middleLeftAt is { } left)
+        {
+            middle.Add(left, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+            middle.Stamp(left);
+        }
+
+        if (middleReturnsAt is { } back)
+        {
+            Stated(middle, back, false, 0f, 0, RenderModes.None);
+        }
+
+        if (grandparentLeaves)
+        {
+            grandparent.Add(40, new ScenePose { RenderMode = RenderModes.None, OutOfPvs = true });
+            grandparent.Stamp(40);
+        }
+
+        Stated(root, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(root, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.None);
+        Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+
+        DemoTimeline.ForTracks([grandparent, middle, root, child], sourceTv: false);
+        ReadThrough(40, grandparent, middle, root, child);
+
+        root.LastEntityListedFrameBefore(60, ScheduleAt(root, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **The packet that relinks is a change the listing walks jump to** (round 11, Sonnet, Fable): it adds no
     /// keyframe, so the cache keys (`TrackSlots`) must name it. The root leaves at 40 over a child and a visible
     /// grandchild that last changed at 30; the next packet is read at 46. The first change after 44 is 46, and the

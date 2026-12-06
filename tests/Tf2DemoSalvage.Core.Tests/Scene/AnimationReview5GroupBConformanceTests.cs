@@ -337,20 +337,25 @@ public sealed class AnimationReview5GroupBConformanceTests
     /// holds such packets (13 on `tf2-2007-build3258-spec-pov-cp_granary`, probe `packets-without-entities`). The
     /// crate leaves at 30; a packet at 35 holds only a `net_Tick`, and the mover's packet comes at 40. The build's
     /// grid names 40 as the read that relinks what the leave unlinked. The control adds a packet at 35 holding an
-    /// empty delta: 35.
+    /// empty delta: 35. **A window opened at a checkpoint** (round 13, Sonnet), ending at 32 with the leave inside it
+    /// and the relink past it, names the same read: it is handed the recording's list (`EndFacts.EntityReads`).
     /// </summary>
-    [TestCase(false, 40)]
-    [TestCase(true, 35)]
-    public void Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink(bool entities, int relinks)
+    [TestCase(false, 40, false)]
+    [TestCase(true, 35, false)]
+    [TestCase(false, 40, true)]
+    [TestCase(true, 35, true)]
+    public void Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink(bool entities, int relinks, bool windowed)
     {
         byte[] demo = Family(
             sourceTv: false,
             grandchild: false,
             [(10, 0f, 2f, 0, false), (30, null, null, 0, true), (40, 10f, null, 0, false), (60, null, null, 0, false)],
             (35, entities));
-        LocalVisionHistory grid = DemoTimeline.Build(demo).LocalVision;
+        LocalVisionHistory grid = windowed
+            ? DemoTimeline.Checkpoints.Walk(demo, 2, 16).ShouldNotBeNull().Window(31, 32).LocalVision
+            : DemoTimeline.Build(demo).LocalVision;
 
-        LocalVisionHistory.RelinkAfter(grid, 30, grid.ReadsThrough(30))?.Tick.ShouldBe(relinks);
+        LocalVisionHistory.RelinkAfter(grid, 30, grid.ReadsThrough(30)).ShouldNotBeNull().Tick.ShouldBe(relinks);
     }
 
     private const int GrandchildSlot = 5;

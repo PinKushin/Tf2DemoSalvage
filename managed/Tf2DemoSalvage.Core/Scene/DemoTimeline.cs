@@ -9984,14 +9984,24 @@ public sealed class DemoTimeline
         Queue<(int Child, ScenePropTrack Parent, (int Tick, int Read)? Left)> pending = new();
         (int Tick, int Read)? rootLeft = root.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read);
         HashSet<int> above = [root.EntityIndex];
+        List<ScenePropTrack> below = [root];
 
+        // An ancestor's leave counts only when every entity below it down to the root was linked, in the PVS, at that
+        // leave (round 13, Fable): the recursion walks linked move children only (`c_baseentity.cpp:2474-2486`). Its
+        // newest leave is enough — when it is unreachable, the entity below that was out left later than any older one.
         for (ScenePropTrack from = root;
             from.FactsAt(at).AttachedTo is { } parent
             && above.Add(parent)
             && slots.TrackFor(parent, at) is { } ancestor;
             from = ancestor)
         {
-            rootLeft = Newer(rootLeft, ancestor.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read));
+            if (ancestor.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read) is { } leave
+                && !below.Exists(track => track.OutOfPvsBefore(leave.Tick, leave.Read)))
+            {
+                rootLeft = Newer(rootLeft, leave);
+            }
+
+            below.Add(ancestor);
         }
 
         foreach (int child in children)

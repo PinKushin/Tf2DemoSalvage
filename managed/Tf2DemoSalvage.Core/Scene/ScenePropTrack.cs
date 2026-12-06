@@ -2051,6 +2051,11 @@ public sealed class ScenePropTrack
     /// </summary>
     private List<(int Tick, int Read)>? _leaves;
 
+    /// <summary>
+    /// The arrivals and reads of the updates that brought the entity back into the PVS, ascending (B891 round 13).
+    /// </summary>
+    private List<(int Tick, int Read)>? _entries;
+
     /// <summary>Whether the newest update added left the entity out of the PVS.</summary>
     private bool _outOfPvs;
 
@@ -2061,38 +2066,48 @@ public sealed class ScenePropTrack
     /// <param name="tick">The tick.</param>
     /// <param name="read">The read, exclusive.</param>
     /// <returns>Its arrival and read.</returns>
-    internal (int Tick, int Read)? LastLeaveBefore(int tick, int read)
-    {
-        if (_leaves is null)
-        {
-            return null;
-        }
-
-        for (int index = _leaves.Count - 1; index >= 0; index--)
-        {
-            if (_leaves[index].CompareTo((tick, read)) < 0)
-            {
-                return _leaves[index];
-            }
-        }
-
-        return null;
-    }
+    internal (int Tick, int Read)? LastLeaveBefore(int tick, int read) => LastBefore(_leaves, (tick, read));
 
     /// <summary>The arrival of the first leave from the PVS after a tick, or null.</summary>
     /// <param name="tick">The tick.</param>
     /// <returns>Its arrival.</returns>
     internal int? FirstLeaveAfter(int tick)
     {
-        foreach ((int leave, int _) in _leaves ?? [])
+        if (_leaves is null)
         {
-            if (leave > tick)
-            {
-                return leave;
-            }
+            return null;
         }
 
-        return null;
+        int found = _leaves.BinarySearch((tick, int.MaxValue));
+        int after = found >= 0 ? found + 1 : ~found;
+        return after < _leaves.Count ? _leaves[after].Tick : null;
+    }
+
+    /// <summary>
+    /// Whether the entity was out of the PVS, so unlinked from its move parent, before read <paramref name="read"/> of
+    /// tick <paramref name="tick"/> (B891 round 13, Fable): `UnlinkFromHierarchy` recurses through linked move
+    /// children only (<c>c_baseentity.cpp:2474-2486</c>), so an ancestor's leave does not reach below an entity out of
+    /// the PVS. A re-entry in the same packet as the asked read does not count: it relinks in its `PostDataUpdate`
+    /// (<c>:2604</c>), after every leave of the packet was read.
+    /// </summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="read">The read, exclusive.</param>
+    /// <returns>True when the newest leave before it has no re-entry after it.</returns>
+    internal bool OutOfPvsBefore(int tick, int read) =>
+        LastLeaveBefore(tick, read) is { } leave
+        && (LastBefore(_entries, (tick, read)) is not { } entry || entry.CompareTo(leave) < 0);
+
+    /// <summary>The newest of an ascending list's entries before <paramref name="key"/>, or null.</summary>
+    private static (int Tick, int Read)? LastBefore(List<(int Tick, int Read)>? list, (int Tick, int Read) key)
+    {
+        if (list is null)
+        {
+            return null;
+        }
+
+        int found = list.BinarySearch(key);
+        int before = found >= 0 ? found : ~found;
+        return before > 0 ? list[before - 1] : null;
     }
 
     /// <summary>The flips as recorded, for a test that a regressing arrival is clamped (B891 review 14).</summary>
@@ -3740,6 +3755,10 @@ public sealed class ScenePropTrack
         if (pose.OutOfPvs && !_outOfPvs)
         {
             (_leaves ??= []).Add((arrived, Grid?.Reads ?? 0));
+        }
+        else if (!pose.OutOfPvs && _outOfPvs)
+        {
+            (_entries ??= []).Add((arrived, Grid?.Reads ?? 0));
         }
 
         _outOfPvs = pose.OutOfPvs;

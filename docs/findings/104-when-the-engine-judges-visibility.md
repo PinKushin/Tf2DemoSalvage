@@ -134,7 +134,7 @@ move parent is not its owner** — `DisguiseVisibility` looked the owner up thro
 viewmodel, so a ghost's viewmodel wearable escaped the ghost rule until a test asked — and **the disguise branch skips
 it** (`!IsViewModelWearable()`, `tf_item_wearable.cpp:344`), leaving it to the weapon branch.
 
-## A move child's link, and the relink nobody reads (B891, rounds 9-12)
+## A move child's link, and the relink nobody reads (B891, rounds 9-13)
 
 `ShouldInterpolate()` walks an entity's move children (`c_baseentity.cpp:3040-3050`), so whether a child still HANGS
 from its parent decides whether a `kRenderNone` parent stays on the interpolation list. Three readings came before the
@@ -170,3 +170,10 @@ read puts the network parent back: it changes nothing a demo can show for longer
 matches (probe `packets-without-entities`, controlled by the packets that hold one). And a tick can hold several
 packets, so a leave in the first is relinked by the second before the frame is drawn. The relink is the first read
 holding entities after the leave's own read, not the first packet after its tick.
+
+*Round 13 (read from published source)*: round 12 had widened the leave to every ancestor's, and that was too wide.
+The recursion in `UnlinkFromHierarchy` (`:2474-2486`) walks `FirstMoveChild()`, which holds only children that are
+linked, and an entity out of the PVS unlinked itself from its parent when it left. So a grandparent's leave stops at
+a parent that is already out of the PVS: its subtree was unlinked by the parent's own, earlier leave and relinked by
+the next read with entities. A leave from above reaches only through a chain that was entirely in the PVS at that
+moment.

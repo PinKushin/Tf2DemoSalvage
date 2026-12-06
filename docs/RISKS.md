@@ -48302,7 +48302,8 @@ deletes its copies and uses these. Done as follows:
     `m_bEntityPacketReceived` is consumed once a frame (Fable, round 11). On a point-of-view recording the unlink
     stands until the child's own update (superseded in round 11: until the next packet), so
     each parent-to-child edge asks whether the child updated after the parent's last leave
-    (`ScenePropTrack.LastLeaveAtOrBefore`, `DemoTimeline.Linked`; the arrival asks it of the leaves before its tick, a
+    (`ScenePropTrack.LastLeaveAtOrBefore`, now `LastLeaveBefore`,
+    `DemoTimeline.Linked`; the arrival asks it of the leaves before its tick, a
     lower index's update in the tick counting). A dormant child is never `IsVisible()` but still walks its own
     children (`:3042-3049`), which only SourceTV can reach. `TrackSlots.SourceTv` carries `IsHLTV()`. Held by the
     `sourceTv` cases of `…ADormantParentsChildUpdatedAfterTheLeave…`, `…AReEnteredParentsChildNotUpdatedSinceTheLeave…`,
@@ -48367,6 +48368,25 @@ deletes its copies and uses these. Done as follows:
     leaves `m_hNetworkMoveParent` alone (`:2439-2442`, `!IsServerEntity()`), so the next read restores the network
     parent: bounded by the same rule and not modelled. **Ceiling:** the ancestor chain at an arrival is the one the
     asked moment states, not the one at the leave.
+  - **Round 13: an ancestor's leave stops at an entity out of the PVS (Fable).** `UnlinkFromHierarchy` recurses
+    through linked move children only (`c_baseentity.cpp:2474-2486`), and an entity out of the PVS is already
+    unlinked from its parent. So an ancestor's leave counts for the asked entity's children only when every entity
+    from the root up to it was in the PVS at that leave (`ScenePropTrack.OutOfPvsBefore`, which keeps re-entries
+    beside leaves; a re-entry in the leave's own packet does not count, since it relinks in its `PostDataUpdate`,
+    after the packet's leaves were read). The ancestor's newest leave is enough: when it is unreachable, the entity
+    below that was out left later than any older reachable leave. The same filter downward (a grandchild under a
+    child out of the PVS at the root's leave) is not modelled because it cannot be observed: a child out of the PVS
+    is never relinked, so it is not walked, and its return comes in a packet with entities that relinks the
+    grandchild too. Held by `…AnAncestorsLeaveBelowAnEntityOutOfThePvs_DoesNotReachTheChild` (an intermediate in the
+    PVS, out since 30, back at 35, and a control with no leave); each of the filter and the re-entry record reddened
+    its own case under an inverse edit. The window's hand-off of the recording's entity reads is now tested:
+    `Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink` opens a window at a checkpoint, with the leave inside it
+    and the relink past it, and reddens when the window keeps only its own reads. Two notes: a grid that counts reads
+    but notes no entity read never relinks (production marks every packet that holds `svc_PacketEntities`, and a test
+    grid built without a recording reads `ReadsThrough`); and a full (non-delta) packet counts as a relinking read,
+    which is reasoned and not disassembled: the engine deletes and recreates every entity there, and each new one
+    links in its `PostDataUpdate`. Leave and re-entry lookups are binary searches now. Not done: `TrackSlots.Ancestry`
+    still walks every occupant's history per call, a cost not measured.
   - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
     frame next and the forward walk the frame after the next change. Tested by
     `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
