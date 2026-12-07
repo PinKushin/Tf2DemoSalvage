@@ -376,19 +376,55 @@ public sealed class ClientSideCycleConformanceTests
     /// item 4): the local player always (`c_baseplayer.cpp:1426-1430`), anyone else the base answer
     /// (`c_baseentity.cpp:3029-3053`), which a dormant player fails — out of the leaf system (`:1422`) and with no move
     /// child here. `C_TFPlayer` does not override it. A player track holds no model path (his model is the class's,
-    /// `DemoTimeline.RecordProp`), yet `C_TFPlayer::ValidateModelIndex` always gives him one, so the model clause passes.
-    /// The back-step fixture of the test above, as player 3 leaving the PVS at 40: not the recorder, frame 41 is not
-    /// listed and the origin holds 10; the control stays in the PVS, is listed, re-arms and draws 4; the recorder
-    /// (entity 3) leaving the PVS is listed all the same and draws 4.
+    /// `DemoTimeline.RecordProp`), yet `C_TFPlayer::ValidateModelIndex` gives him one once he has a class, so the
+    /// model clause passes. The back-step fixture of the test above, as entity 3 leaving the PVS or turning
+    /// `EF_NODRAW` at 40. A player not the recorder: frame 41 is not listed and the origin holds 10; the control
+    /// stays in the PVS, is listed, re-arms and draws 4; the recorder (entity 3) leaving the PVS is listed all the
+    /// same and draws 4. **Class controls** (B891 round 21): a model-less `CTFRagdoll` in the list holds no model
+    /// (`:3034`), so it holds 10 in the PVS and as the recorder's slot alike, the local clause being a player's; a
+    /// model-less `CSpotlightEnd` is always listed (`c_spotlight_end.cpp:87-90`) and draws 4 even out of the PVS.
     /// </summary>
-    /// <param name="outOfPvs">Whether the player leaves the PVS at 40.</param>
+    /// <param name="className">The track's network class.</param>
+    /// <param name="outOfPvs">Whether it leaves the PVS at 40.</param>
+    /// <param name="hidden">Whether the update at 40 states `EF_NODRAW`.</param>
     /// <param name="recorder">The point-of-view recorder's entity.</param>
     /// <param name="expected">The origin's X drawn at 41.</param>
-    [TestCase(true, 1, 10f)]
-    [TestCase(false, 1, 4f)]
-    [TestCase(true, 3, 4f)]
-    public void At_AClientSidePlayerLeavingThePvs_IsListedPerFrameOnlyAsTheLocalPlayer(
-        bool outOfPvs, int recorder, float expected)
+    [TestCase("CTFPlayer", true, false, 1, 10f)]
+    [TestCase("CTFPlayer", false, false, 1, 4f)]
+    [TestCase("CTFPlayer", true, false, 3, 4f)]
+    [TestCase("CTFPlayer", false, true, 1, 10f)]
+    [TestCase("CTFPlayer", false, true, 3, 4f)]
+    [TestCase("CTFRagdoll", false, false, 1, 10f)]
+    [TestCase("CTFRagdoll", false, false, 3, 10f)]
+    [TestCase("CSpotlightEnd", true, false, 1, 4f)]
+    public void At_AModelLessTrackAfterAnUpdate_IsListedPerFrameAsItsClassAnswers(
+        string className, bool outOfPvs, bool hidden, int recorder, float expected)
+    {
+        ScenePropTrack track = ModelLessTrack(className, outOfPvs, hidden);
+        _ = DemoTimeline.ForPlayerTracks([track], [], recorder);
+
+        track.At(41, ScheduleAt(track, 41), null)!.Value.X.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The arrival's own latch asks the same overrides** (B891 round 21, Sonnet, Fable, GLM): the update at 40
+    /// states `EF_NODRAW`, which the arrival's `ShouldInterpolate` sees (`DemoTimeline.AtTheLatch`), so a player not
+    /// the recorder is refused at 40 and the recorder is not (`c_baseplayer.cpp:1426-1430`).
+    /// </summary>
+    /// <param name="recorder">The point-of-view recorder's entity.</param>
+    /// <param name="expected">The arrival's answer at 40.</param>
+    [TestCase(1, false)]
+    [TestCase(3, true)]
+    public void ShouldInterpolateAt_AHiddenPlayersArrival_IsTrueOnlyForTheLocalPlayer(int recorder, bool expected)
+    {
+        ScenePropTrack track = ModelLessTrack("CTFPlayer", outOfPvs: false, hidden: true);
+        _ = DemoTimeline.ForPlayerTracks([track], [], recorder);
+
+        track.ShouldInterpolateAt.ShouldNotBeNull()(40, null).ShouldBe(expected);
+    }
+
+    /// <summary>The back-step fixture as entity 3 with no model path, its update at 40 as asked.</summary>
+    private static ScenePropTrack ModelLessTrack(string className, bool outOfPvs, bool hidden)
     {
         ClientClock clock = new();
         clock.Note(0, 0);
@@ -397,9 +433,10 @@ public sealed class ClientSideCycleConformanceTests
         {
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
             Clock = clock,
-            ClassName = "CTFPlayer",
+            ClassName = className,
         };
-        track.OnNewModel(new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => 1f }, 0);
+        track.OnNewModel(
+            new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => 1f }, 0);
 
         for (int tick = 0; tick <= 10; tick++)
         {
@@ -409,13 +446,15 @@ public sealed class ClientSideCycleConformanceTests
         Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10);
         track.Add(
             40,
-            new ScenePose { X = 10f, Cycle = 0.40f, RenderMode = RenderModes.Normal, OutOfPvs = outOfPvs },
+            new ScenePose
+            {
+                X = 10f, Cycle = 0.40f, RenderMode = RenderModes.Normal, OutOfPvs = outOfPvs, Hidden = hidden,
+            },
             appliedAt: 10,
             animationAppliedAt: 40);
         track.Stamp(40);
-        _ = DemoTimeline.ForPlayerTracks([track], [], recorder);
 
-        track.At(41, ScheduleAt(track, 41), null)!.Value.X.ShouldBe(expected);
+        return track;
     }
 
     /// <summary>The back-step fixture's track: a model of one cycle rate, refused from a tick on, the clock stepping at 60.</summary>
@@ -527,6 +566,40 @@ public sealed class ClientSideCycleConformanceTests
 
         (parent.LastEntityListedFrameBefore(60, schedule), parent.OnTheListAt(55, schedule))
             .ShouldBe((expected, expected is not null));
+    }
+
+    /// <summary>
+    /// **A player hanging from an invisible parent answers as a player** (B891 round 21, Fable): the move-child clause
+    /// calls the CHILD's `ShouldInterpolate` (`c_baseentity.cpp:3045`), which for a player is `C_BasePlayer`'s
+    /// (`c_baseplayer.cpp:1426-1437`). The parent, `kRenderNone`, is client-side from 20 with no update after 40; its
+    /// child is a model-less `CTFPlayer` track. Visible, the child holds his class's model and lists the parent; under
+    /// `EF_NODRAW` he does not, unless he is the local player, whose override answers first.
+    /// </summary>
+    /// <param name="childHidden">Whether the child player is `EF_NODRAW`.</param>
+    /// <param name="recorder">The point-of-view recorder's entity.</param>
+    /// <param name="expected">Whether the parent is on the list at 55.</param>
+    [TestCase(false, 1, true)]
+    [TestCase(true, 1, false)]
+    [TestCase(true, 4, true)]
+    public void OnTheListAt_AnInvisibleParentWithAPlayerHangingFromIt_AsksThePlayersOverride(
+        bool childHidden, int recorder, bool expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, string.Empty) { AttachedTo = 3, ClassName = "CTFPlayer" };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(parent, 40, true, 0.40f, 40, RenderModes.None);
+        child.Add(
+            0,
+            new ScenePose { RenderMode = RenderModes.Normal, Hidden = childHidden },
+            appliedAt: 0,
+            animationAppliedAt: 0);
+        child.Stamp(0);
+
+        _ = DemoTimeline.ForPlayerTracks([parent, child], [], recorder);
+
+        parent.OnTheListAt(55, ScheduleAt(parent, 60)).ShouldBe(expected);
     }
 
     /// <summary>

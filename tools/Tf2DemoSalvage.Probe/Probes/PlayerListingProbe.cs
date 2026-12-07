@@ -2,20 +2,23 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// What binding player tracks' `ShouldInterpolate()` changes on screen (B891 merge forward, lead review item 4): every
-/// player drawn over a window, once as built and once with each `CTFPlayer` track unbound — the predicate answering true,
-/// as before the binding — with the per-frame refusals the bound one made counted as the control.
+/// What binding player tracks' `ShouldInterpolate()` changes on screen (B891 merge forward, lead review item 4):
+/// every player drawn over a window three times — as built, with every player-list track unbound (all four delegates
+/// null, the state before the binding), and with every `CTFPlayer` refused outright as the positive control.
 /// </summary>
 /// <remarks>
-/// Two timelines, so no cache of one reading reaches the other. The drawn values compared are the player output's own:
-/// origin, eyes, speed and the move parameters. A refusal count of zero would mean the instrument never asked about a
-/// player the binding refuses, and an unchanged output would then say nothing.
+/// Three timelines, so no cache of one reading reaches another. The drawn values compared are the player output's own:
+/// origin, eyes, speed and the move parameters; a player drawn by one side only counts as differing. The control must
+/// differ: if refusing every player changes nothing drawn, the comparison cannot see the binding and its zero says
+/// nothing. Also printed: which classes the player list holds (it keeps every track with no model and no item at its
+/// creation, not only players), and whether the local slot holds a track.
 /// </remarks>
 public sealed class PlayerListingProbe : IProbe
 {
@@ -24,7 +27,8 @@ public sealed class PlayerListingProbe : IProbe
 
     /// <inheritdoc/>
     public string Summary =>
-        "players drawn with player tracks' ShouldInterpolate bound vs unbound, and the bound refusals: player-listing <demo> <fromTick> <toTick> [framesPerTick]";
+        "players drawn with player tracks' ShouldInterpolate bound, unbound and refused (control): "
+        + "player-listing <demo> <fromTick> <toTick> [framesPerTick]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -45,11 +49,27 @@ public sealed class PlayerListingProbe : IProbe
 
         DemoTimeline bound = ProbeInstall.Timeline(bytes, output);
         DemoTimeline unbound = ProbeInstall.Timeline(bytes, output);
-        int refusals = 0;
+        DemoTimeline refused = ProbeInstall.Timeline(bytes, output);
+
+        foreach (IGrouping<string, ScenePropTrack> group in bound.PlayerTracks
+            .GroupBy(track => track.ClassName ?? "(none)")
+            .OrderByDescending(group => group.Count()))
+        {
+            output.WriteLine(
+                string.Create(CultureInfo.InvariantCulture, $"player list class {group.Key}: {group.Count()}"));
+        }
+
+        int? local = bound.RecorderEntityIndex;
+        string localTracks = string.Join(
+            ", ",
+            bound.PlayerTracks.Where(track => track.EntityIndex == local).Select(track => track.ClassName ?? "(none)"));
+        string held = localTracks.Length > 0 ? localTracks : "none";
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"local slot {local}, SourceTV {bound.IsSourceTv}, its player-list tracks: {held}"));
+
         int asked = 0;
-        int dormantPoses = 0;
-        int hiddenPoses = 0;
-        int dormantPlayers = 0;
+        int refusals = 0;
 
         foreach (ScenePropTrack track in bound.PlayerTracks)
         {
@@ -58,39 +78,53 @@ public sealed class PlayerListingProbe : IProbe
                 continue;
             }
 
+            // Per TICK, not per frame, and the predicate itself: production asks it only behind its own gate
+            // (`CycleExcludedAt`, a sequence, `AnimatesPerFrame`), so this counts answers, not production's asks.
             for (int tick = Math.Max(from, track.FirstTick); tick <= Math.Min(to, track.EndTick); tick++)
             {
                 asked++;
                 refusals += settled(tick) ? 0 : 1;
-                dormantPoses += track.StatedAt(tick) is { OutOfPvs: true } ? 1 : 0;
-                hiddenPoses += track.StatedAt(tick) is { Hidden: true } ? 1 : 0;
             }
-
-            output.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"entity {track.EntityIndex} ticks {track.FirstTick}-{track.EndTick} hidden at {from}: {track.StatedAt(from)?.Hidden} listed at {from}: {settled(from)}"));
         }
 
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"recorder {bound.RecorderEntityIndex}, SourceTV {bound.IsSourceTv}"));
+        int dormantRows = 0;
 
         for (int tick = from; tick <= to; tick++)
         {
-            dormantPlayers += bound.DormantPlayersAt(tick).Count;
+            dormantRows += bound.DormantPlayersAt(tick).Count;
         }
 
         foreach (ScenePropTrack track in unbound.PlayerTracks)
         {
-            if (track.ClassName == "CTFPlayer")
-            {
-                track.ShouldInterpolateAt = null;
-                track.ShouldInterpolateAfterFrameAt = null;
-            }
+            track.ShouldInterpolateAt = null;
+            track.ShouldInterpolateAfterFrameAt = null;
+            track.MoveChildrenStateSetAt = null;
+            track.MoveChildrenStateChangesAfter = null;
         }
 
+        foreach (ScenePropTrack track in refused.PlayerTracks.Where(track => track.ClassName == "CTFPlayer"))
+        {
+            track.ShouldInterpolateAt = static (_, _) => false;
+            track.ShouldInterpolateAfterFrameAt = static _ => false;
+        }
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"per-tick predicate answers {asked}, refusals {refusals}, DormantPlayersAt rows {dormantRows}"));
+        output.WriteLine("bound vs unbound: " + Compare(bound, unbound, from, to, perTick));
+        output.WriteLine("bound vs refused (control, must differ): " + Compare(bound, refused, from, to, perTick));
+    }
+
+    /// <summary>
+    /// Every player drawn by two timelines over a window, compared; one drawn by one side only differs.
+    /// </summary>
+    private static string Compare(DemoTimeline left, DemoTimeline right, int from, int to, int perTick)
+    {
         List<ScenePlayer> one = [];
         List<ScenePlayer> other = [];
         int compared = 0;
         int differing = 0;
+        int oneSided = 0;
         float largest = 0f;
         string? first = null;
 
@@ -99,8 +133,8 @@ public sealed class PlayerListingProbe : IProbe
             double tick = frame / (double)perTick;
             one.Clear();
             other.Clear();
-            bound.PlayersAt(tick, one);
-            unbound.PlayersAt(tick, other);
+            left.PlayersAt(tick, one);
+            right.PlayersAt(tick, other);
 
             foreach (ScenePlayer a in one)
             {
@@ -108,28 +142,47 @@ public sealed class PlayerListingProbe : IProbe
 
                 if (found < 0)
                 {
+                    oneSided++;
+                    first ??= string.Create(CultureInfo.InvariantCulture, $"{tick} entity {a.EntityIndex} left only");
                     continue;
                 }
 
-                ScenePlayer b = other[found];
                 compared++;
-                float delta = Math.Max(
-                    Math.Max(Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)), Math.Abs(a.Z - b.Z)),
-                    Math.Max(
-                        Math.Max(Math.Abs((a.EyePitch ?? 0f) - (b.EyePitch ?? 0f)), Math.Abs((a.EyeYaw ?? 0f) - (b.EyeYaw ?? 0f))),
-                        Math.Max(Math.Abs(a.Speed - b.Speed), Math.Max(Math.Abs(a.MoveX - b.MoveX), Math.Abs(a.MoveY - b.MoveY)))));
+                float delta = Delta(a, other[found]);
 
                 if (delta > 0f)
                 {
                     differing++;
                     largest = Math.Max(largest, delta);
-                    first ??= string.Create(CultureInfo.InvariantCulture, $"{tick} entity {a.EntityIndex} delta {delta}");
+                    first ??= string.Create(
+                        CultureInfo.InvariantCulture, $"{tick} entity {a.EntityIndex} delta {delta}");
                 }
+            }
+
+            foreach (ScenePlayer b in other.Where(
+                b => !one.Exists(candidate => candidate.EntityIndex == b.EntityIndex)))
+            {
+                oneSided++;
+                first ??= string.Create(CultureInfo.InvariantCulture, $"{tick} entity {b.EntityIndex} right only");
             }
         }
 
-        output.WriteLine(string.Create(
+        return string.Create(
             CultureInfo.InvariantCulture,
-            $"per-frame asks {asked}, bound refusals {refusals}, dormant poses {dormantPoses}, hidden poses {hiddenPoses}, DormantPlayersAt rows {dormantPlayers}; players compared {compared}, differing {differing}, largest {largest}, first {first ?? "-"}"));
+            $"compared {compared}, differing {differing}, one-sided {oneSided}, largest {largest}, "
+            + $"first {first ?? "-"}");
+    }
+
+    /// <summary>The largest difference between two drawings of one player.</summary>
+    private static float Delta(ScenePlayer a, ScenePlayer b)
+    {
+        float place = Math.Max(Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)), Math.Abs(a.Z - b.Z));
+        float eyes = Math.Max(
+            Math.Abs((a.EyePitch ?? 0f) - (b.EyePitch ?? 0f)),
+            Math.Abs((a.EyeYaw ?? 0f) - (b.EyeYaw ?? 0f)));
+        float motion = Math.Max(
+            Math.Abs(a.Speed - b.Speed),
+            Math.Max(Math.Abs(a.MoveX - b.MoveX), Math.Abs(a.MoveY - b.MoveY)));
+        return Math.Max(place, Math.Max(eyes, motion));
     }
 }

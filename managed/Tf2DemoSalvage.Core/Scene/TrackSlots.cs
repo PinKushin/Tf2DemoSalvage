@@ -53,6 +53,16 @@ internal sealed class TrackSlots
     /// </summary>
     public bool SourceTv { get; set; }
 
+    /// <summary>
+    /// Whether an entity is the local player, the slot `engine->GetLocalPlayer()` names
+    /// (<c>c_baseplayer.cpp:823-831</c>): the recorder, or on SourceTV its own client's slot. Read when asked, because
+    /// the timeline learns the recorder after it builds its slots. <c>C_BasePlayer::ShouldInterpolate</c> answers true
+    /// for him first (<c>c_baseplayer.cpp:1426-1437</c>), as a root and as a move child (B891 round 21). On SourceTV
+    /// the slot holds SourceTV's own `CTFPlayer` (measured on f12: entity 1), listed every frame as the engine lists
+    /// it.
+    /// </summary>
+    public Func<int, bool> IsLocalPlayer { get; init; } = static _ => false;
+
     /// <summary>Every track that has ever occupied each slot, in the order they were recorded.</summary>
     public Dictionary<int, List<ScenePropTrack>> BySlot { get; } = [];
 

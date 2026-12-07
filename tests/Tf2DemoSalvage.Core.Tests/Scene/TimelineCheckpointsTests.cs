@@ -57,6 +57,49 @@ public sealed class TimelineCheckpointsTests
         drawn.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A player's listings through a window** (B891 round 21, Sonnet, Fable): `Builder.Trim` binds player tracks to
+    /// `C_BasePlayer::ShouldInterpolate` too, the local player read from the recorder's slot. The player moves 0 to
+    /// 100 at 40 under `EF_NODRAW`, shown again at 43. The whole timeline lists a hidden player not the recorder at no
+    /// frame from 43 to 45, and the visible control and the hidden recorder at 42 to 44; the window, resuming with one
+    /// tick of track history, must answer the same. *Sabotaged*: the trim's local clause asked of another slot reddens
+    /// the recorder case. Unbinding the players in the trim stays green: a carried answer differs only where the trim
+    /// drops a render mode, model or parent change at the cut, which this fixture does not have (RISKS, B891 round 21).
+    /// </summary>
+    /// <param name="hidden">Whether the update at 40 states `EF_NODRAW`.</param>
+    /// <param name="recorder">Whether the player is the recorder.</param>
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void Window_APlayerLatchedWhileHidden_ListsAsTheWholeTimeline(bool hidden, bool recorder)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfEffectsOverTicks(
+            0.015f,
+            recorder,
+            (10, 0f, 0),
+            (40, 100f, hidden ? 0x020 : 0),
+            (43, 100f, 0),
+            (60, 100f, 0),
+            (90, 100f, 0));
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints =
+            DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!;
+        ScenePropTrack wholeTrack = whole.PlayerTracks.ShouldHaveSingleItem();
+        ScenePropTrack windowTrack = checkpoints.Window(45, 46).PlayerTracks.ShouldHaveSingleItem();
+
+        int?[] expected = hidden && !recorder ? [null, null, null] : [42, 43, 44];
+
+        foreach ((int tick, int? listed) in new[] { 43, 44, 45 }.Zip(expected))
+        {
+            wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
+                .ShouldBe(listed, $"whole at {tick}");
+            windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
+        }
+    }
+
+    private static InterpolationSchedule ScheduleAt(ScenePropTrack track, int tick) =>
+        track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+
     private static byte[] PoseLatchedWhile(bool hidden) => SyntheticAnimatingProp.EffectsDemo(
         ["", "models/buildables/sentry1.mdl"],
         [0, hidden ? 0x020 : 0, 0, 0, 0],

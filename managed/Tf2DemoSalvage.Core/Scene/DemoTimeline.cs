@@ -1338,6 +1338,10 @@ public sealed class DemoTimeline
     /// <summary>The class every player entity has, spectators and the SourceTV camera included.</summary>
     private const string PlayerClass = "CTFPlayer";
 
+    /// <summary>The network class of `C_SpotlightEnd`, whose `ShouldInterpolate` is always true (B891 round 21).
+    /// </summary>
+    private const string SpotlightEndClass = "CSpotlightEnd";
+
     /// <summary>The corpse entity, which is a separate entity from the player who died.</summary>
     /// <remarks>
     /// **A death is not an animation on the player** — the player goes `EF_NODRAW` and a
@@ -2104,12 +2108,14 @@ public sealed class DemoTimeline
         _playerTracks = playerTracks ?? [];
 
         // **`ShouldInterpolate()` at each `AddToInterpolationList` call** (B876 review 3, item 5): the latch and
-        // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its answer —
-        // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`), with `C_BasePlayer`'s local-player clause first for a
-        // player track (B891 merge forward) — is `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
-        // The view entity is null: `GetViewEntity()` names a player or a camera, never one of these props.
-        _slots = new TrackSlots(_props.Concat(_playerTracks));
-        BindShouldInterpolate(_props.Concat(_playerTracks), _slots, index => index == RecorderEntityIndex);
+        // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its
+        // answer — the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`), behind the overrides
+        // `AlwaysInterpolates` reads (B891 merge forward) — is `Interpolates`, asked of the update's own stated pose.
+        // Lazily, because its move-child clause reads every track. The base's view-entity clause (`:3031`) is not
+        // modelled apart: the view entity starts as the local player's slot, which `AlwaysInterpolates` answers for a
+        // player track; an `svc_SetView` moving it elsewhere is not followed (RISKS, B891).
+        _slots = new TrackSlots(_props.Concat(_playerTracks)) { IsLocalPlayer = index => index == RecorderEntityIndex };
+        BindShouldInterpolate(_props.Concat(_playerTracks), _slots);
 
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
@@ -6246,10 +6252,14 @@ public sealed class DemoTimeline
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
             // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
+            int? local = recorderSlot + 1;
             BindShouldInterpolate(
                 props.Concat(playerTracks),
-                new TrackSlots(props.Concat(playerTracks)) { SourceTv = isSourceTv },
-                index => index == recorderSlot + 1);
+                new TrackSlots(props.Concat(playerTracks))
+                {
+                    SourceTv = isSourceTv,
+                    IsLocalPlayer = index => index == local,
+                });
 
             // **Every track's oldest kept listing answered before any track is trimmed** (B876 review 5, A4): its question
             // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
@@ -10036,8 +10046,10 @@ public sealed class DemoTimeline
 
             // The child's own pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's render mode
             // decides, not the parent's. A dormant child is out of the leaf system (`c_baseentity.cpp:1422`), so not
-            // visible, but still walks its own children (`:3042-3049`) where SourceTV relinked it.
-            if (!Dormant(state.Pose) && Visible(hanging, state.Pose, state.Facts))
+            // visible, but still walks its own children (`:3042-3049`) where SourceTV relinked it. An override
+            // answering true first answers so here too (B891 round 21).
+            if (AlwaysInterpolates(slots, hanging)
+                || (!Dormant(state.Pose) && Visible(hanging, state.Pose, state.Facts)))
             {
                 return true;
             }
@@ -10178,16 +10190,38 @@ public sealed class DemoTimeline
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
     /// <remarks>
-    /// **A player always holds one** (B891 merge forward, lead review item 4): his track carries no model path, the model
-    /// not being on the wire (`RecordProp`), but `C_TFPlayer::ValidateModelIndex` sets `m_nModelIndex` from
-    /// his class at every update, so `GetModel()` is his class's — after his creating update, which <see cref="AtTheLatch"/>
-    /// already answers null.
+    /// **A player holds one once he has a class** (B891 merge forward, lead review item 4): his track carries no
+    /// model path, the model not being on the wire (`RecordProp`), but `C_TFPlayer::ValidateModelIndex` sets
+    /// `m_nModelIndex` from his class at every update (`c_tf_player.cpp:9017-9021`), so `GetModel()` is his class's —
+    /// after his creating update, which <see cref="AtTheLatch"/> already answers null. With no class
+    /// (`TF_CLASS_UNDEFINED`) the name is empty; such a player is `EF_NODRAW` until he spawns, so not visible either
+    /// way, and is counted as holding one (RISKS).
+    ///
+    /// **Every other track with no model path holds none**: `_playerTracks` keeps every track that had no model and
+    /// no item at its creation and is not a TF weapon, so it is not only players (B891 round 21, Fable). Each of those
+    /// is a `C_BaseEntity` with a null model, refused at `:3034` — `C_SpotlightEnd` excepted
+    /// (<see cref="AlwaysInterpolates"/>).
     /// </remarks>
     private static bool HoldsAModel(ScenePropTrack track, in ScenePropFacts facts) =>
         track.EntityIndex != 0 && (facts.ModelPath.Length > 0 || IsPlayerTrack(track));
 
     /// <summary>Whether a track is a `CTFPlayer`, whose model is his class's rather than the wire's.</summary>
-    private static bool IsPlayerTrack(ScenePropTrack track) => PlayerClass.Equals(track.ClassName, StringComparison.Ordinal);
+    private static bool IsPlayerTrack(ScenePropTrack track) =>
+        PlayerClass.Equals(track.ClassName, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The `ShouldInterpolate` overrides that answer true before the base's clauses (B891 round 21): the local
+    /// player's (`C_BasePlayer`, <c>c_baseplayer.cpp:1426-1437</c>; nothing between it and `C_TFPlayer` overrides it)
+    /// and `C_SpotlightEnd`'s, which is always true for an entity with no model (<c>c_spotlight_end.cpp:81-90</c>).
+    /// Those are the only overrides in the client; both hold as a root and as a move child
+    /// (<c>c_baseentity.cpp:3045</c>).
+    /// </summary>
+    /// <remarks>
+    /// The camera-man clause of `C_BasePlayer` is not modelled: nothing here reads `hltv_cameraman` (RISKS, B891).
+    /// </remarks>
+    private static bool AlwaysInterpolates(TrackSlots slots, ScenePropTrack track) =>
+        SpotlightEndClass.Equals(track.ClassName, StringComparison.Ordinal)
+        || (IsPlayerTrack(track) && slots.IsLocalPlayer(track.EntityIndex));
 
     /// <summary><c>IsVisible()</c> — whether an entity holds a client render handle.</summary>
     /// <param name="track">The entity, for its model and its index.</param>
@@ -10226,20 +10260,14 @@ public sealed class DemoTimeline
     /// `UpdateVisibility` for a changed parent or `ShouldDraw` (`:2647-2656`). So the model, the parent links and the
     /// render mode are the previous update's (<see cref="AtTheLatch"/>); only `EF_NODRAW` is this one's.
     /// </remarks>
-    /// <param name="isLocal">
-    /// Whether an entity is the local player — the recorder, or SourceTV's own client — read when asked, since the
-    /// timeline learns it after it binds. **`C_BasePlayer::ShouldInterpolate` answers true for him first**
-    /// (`c_baseplayer.cpp:1426-1437`; no `C_TFPlayer` override), whatever the base would say (B891 merge forward, lead
-    /// review item 4). Its HLTV camera-man clause is not modelled: nothing here reads `hltv_cameraman`.
-    /// </param>
-    private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots, Func<int, bool> isLocal)
+    private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots)
     {
         foreach (ScenePropTrack track in props)
         {
             track.ShouldInterpolateAt = (at, latch) =>
-                (IsPlayerTrack(track) && isLocal(track.EntityIndex)) || Interpolates(slots, track, at, latch);
+                AlwaysInterpolates(slots, track) || Interpolates(slots, track, at, latch);
             track.ShouldInterpolateAfterFrameAt = at =>
-                (IsPlayerTrack(track) && isLocal(track.EntityIndex)) || InterpolatesAfterTheFrame(slots, track, at);
+                AlwaysInterpolates(slots, track) || InterpolatesAfterTheFrame(slots, track, at);
             track.MoveChildrenStateSetAt = at => slots.DescendantsStateSetAt(track.EntityIndex, at);
             track.MoveChildrenStateChangesAfter = at => slots.DescendantsStateChangesAfter(track.EntityIndex, at);
         }
