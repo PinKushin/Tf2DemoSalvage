@@ -1079,6 +1079,64 @@ public sealed class ClientSideCycleConformanceTests
         parent.ShouldInterpolateAt!(44, null).ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **An arrival in a packet whose tick runs backwards is the read playback makes it at** (B891, the lead's review
+    /// of round 25): a `kRenderNone` parent at 3 with a child at 4 visible from 30; the child leaves the PVS in a
+    /// packet at 100, and the next packet, stamped 98, updates the parent and brings the child back. Playback reads
+    /// that packet at 100, the running maximum of the packet ticks (`DemoPlayer.FirstPacketPast`), so the parent's
+    /// `PostDataUpdate` latch (`c_baseentity.cpp:2579-2591`) walks a child the leave left dormant and unlinked
+    /// (`:2116-2122`) and whose own update comes after it: not listed. Keyed at the parent's own newest tick, 98, the
+    /// latch looked before the leave and listed it through the visible child. The control's child does not leave:
+    /// listed. *Sabotaged*: the arrival without the grid's tick lists the parent.
+    /// </summary>
+    /// <param name="childLeaves">Whether the child leaves the PVS in the packet at 100.</param>
+    /// <param name="listed">Whether the parent is ever listed.</param>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void LastEntityListedFrameBefore_AnArrivalInAPacketStampedBehindTheLast_IsReadAtTheLast(
+        bool childLeaves, bool listed)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+        LocalVisionHistory grid = new();
+        parent.Grid = grid;
+        child.Grid = grid;
+
+        for (int tick = 0; tick <= 40; tick++)
+        {
+            Packet(grid, tick);
+
+            if (tick == 0)
+            {
+                Stated(parent, 0, false, 0f, 0, RenderModes.None);
+                Stated(child, 0, false, 0f, 0, RenderModes.None);
+            }
+            else if (tick == 30)
+            {
+                Stated(child, 30, false, 0f, 0, RenderModes.Normal, y: 1f);
+            }
+        }
+
+        Packet(grid, 100);
+
+        if (childLeaves)
+        {
+            child.Add(100, new ScenePose { RenderMode = RenderModes.Normal, Y = 1f, OutOfPvs = true });
+            child.Stamp(100);
+        }
+        else
+        {
+            Stated(child, 100, false, 0f, 0, RenderModes.Normal, y: 2f);
+        }
+
+        Packet(grid, 98);
+        Stated(parent, 98, false, 0f, 0, RenderModes.None, x: 1f);
+        Stated(child, 98, false, 0f, 0, RenderModes.Normal, y: 3f);
+        DemoTimeline.ForTracks([parent, child]);
+
+        (parent.LastEntityListedFrameBefore(130, ScheduleAt(parent, 130)) is not null).ShouldBe(listed);
+    }
+
     /// <summary>Notes a read on a grid, with an `svc_PacketEntities` if <paramref name="entities"/>.</summary>
     private static void Packet(LocalVisionHistory grid, int tick, bool entities = true)
     {

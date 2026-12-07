@@ -1988,9 +1988,27 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal void NoInterpolationUpdate(int tick, bool noInterpolationFrame)
     {
-        _updateArrival = Math.Max(_updateArrival, tick);
+        _updateArrival = ArrivalOf(tick);
         _everNoInterpolationFrame |= noInterpolationFrame;
         _noInterpolationFrames.Set(_updateArrival, noInterpolationFrame);
+    }
+
+    /// <summary>
+    /// When an update stamped <paramref name="tick"/> arrives: the tick playback reads its packet at, the running
+    /// maximum of every packet's tick (<see cref="LocalVisionHistory.NoteRead"/>, `DemoPlayer.FirstPacketPast`), never
+    /// below this track's own newest arrival.
+    /// </summary>
+    /// <remarks>
+    /// **The grid's tick, not only this track's maximum** (B891, the lead's review of round 25): where packet ticks
+    /// regress, a track not updated in the higher packet held a lower maximum than the tick its next packet is read at,
+    /// so its arrival and the grid's read disagreed and a parent's latch looked its children up in the wrong packet.
+    /// Without a grid the track's own maximum is all there is.
+    /// </remarks>
+    private int ArrivalOf(int tick)
+    {
+        int read = Grid is { Reads: > 0 } grid ? (int)grid.TickOfRead(grid.Reads) : int.MinValue;
+
+        return Math.Max(Math.Max(tick, _updateArrival), read);
     }
 
     /// <summary>How many flag changes the track holds — for the trim's test (B880 review 6).</summary>
@@ -3757,7 +3775,7 @@ public sealed class ScenePropTrack
     {
         // A kept frame's targets read the histories this extends (B891 review 13, Sonnet F3).
         _frameTargets = null;
-        _packetCurtimes.Set(Math.Max(tick, _updateArrival), curtime - Math.Max(tick, _updateArrival));
+        _packetCurtimes.Set(ArrivalOf(tick), curtime - ArrivalOf(tick));
 
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
@@ -3771,7 +3789,7 @@ public sealed class ScenePropTrack
         // track, a pose-less one included, which adds no run — so a pose update stamped behind a pose-less one counts at
         // the pose-less one's arrival in both stores, not behind it in the runs alone.
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
-        int arrived = Math.Max(tick, _updateArrival);
+        int arrived = ArrivalOf(tick);
         bool firstAtItsTick = previous is not { } earlier || arrived > earlier.Last;
 
         // **Filed at the grid's tick of the read, not the track's own running maximum** (B891 round 16, Fable): leaves
