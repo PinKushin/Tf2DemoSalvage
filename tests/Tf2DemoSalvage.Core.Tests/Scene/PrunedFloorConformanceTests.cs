@@ -222,9 +222,12 @@ public sealed class PrunedFloorConformanceTests
     {
         InterpolatedHistory history = TwoLatchesOnOneTick();
 
-        history.PrunedFloor((new object(), 0, -1), 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
+        static double OnTen(int frame) => frame == 10 ? 8d : -100d;
+        static double FromTen(int frame) => frame >= 10 ? 8d : -100d;
+
+        history.PrunedFloor((new object(), 0, -1), 8d, 10, 10, 10, new(OnTen, OnTen, _ => true), carried: null)
             .ShouldBe(4, "the latches on the furthest-aiming frame");
-        history.PrunedFloor((new object(), 0, -1), 8d, 11, 11, 11, frame => frame >= 10 ? 8d : -100d, _ => true)
+        history.PrunedFloor((new object(), 0, -1), 8d, 11, 11, 11, new(FromTen, FromTen, _ => true), carried: null)
             .ShouldBe(4, "the latches on a frame before it");
     }
 
@@ -312,9 +315,10 @@ public sealed class PrunedFloorConformanceTests
         ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true, controller: true);
 
         track.Motion(77, blend: true, ScheduleAt(track, 77), null).Changing.ShouldBeTrue();
-        // The instrument for `BelowEveryEntry`'s argument names the controllers, listed (the review, item 5).
+        // The instrument for `BelowEveryEntry`'s argument names the controllers, listed (the review, item 5). The pose
+        // parameters carry a floor above their target too since the B920 port's floors, but no latch re-armed them, so `Interp_Interpolate` skips them (`c_baseentity.cpp:879-880`) and they keep nothing listed.
         track.BelowEveryEntryListing(77, ScheduleAt(track, 77), null)
-            .ShouldHaveSingleItem().ShouldBe(("controllers", true));
+            .ShouldBe([("pose", false, true), ("controllers", true, false)]);
     }
 
     /// <summary>

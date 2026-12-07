@@ -80,6 +80,34 @@ public sealed class AnimationReview5RestConformanceTests
     }
 
     /// <summary>
+    /// **On a frame the server's pause holds, too** (B920 round 16, item 1, all four seats): `IsPaused` clears
+    /// `s_bInterpolate` (<c>c_baseentity.cpp:3226</c>), so frame 30, inside the pause read at 20, draws frame 19's eyes
+    /// as frame 65 does after it, and the seek scan's read (<see cref="DemoTimeline.PlayerAt(double, int)"/>) draws the
+    /// same as the frame's. Red with the paused branch off (the stated 85.49 on the frame), and with the pause asked
+    /// by the caller as before round 16 (54.02 on the scan's read, interpolated through the pause).
+    /// </summary>
+    [Test]
+    public void PlayersAt_OnAServerPausedFrame_KeepsTheEyesTheLastInterpolatedFrameLeft()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPauseWithEyes(
+            0.015f,
+            [
+                .. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (float)tick, tick * 4.5f, (bool?)null)),
+                (20, 1020, float.NaN, 19 * 4.5f, true),
+                (60, 1021, float.NaN, 19 * 4.5f, false),
+                .. Enumerable.Range(61, 10).Select(tick => (tick, 961 + tick, 19f, 19 * 4.5f, (bool?)null)),
+            ]));
+        ScenePlayer paused = Drawn(timeline, 30);
+        float lastInterpolated = Drawn(timeline, 19).EyeYaw.ShouldNotBeNull();
+
+        timeline.ServerPausedAt(30).ShouldBeTrue("the instrument: frame 30 is paused");
+        lastInterpolated.ShouldBeLessThan(85f, "the control: frame 19 interpolates behind the stated eyes");
+        paused.EyeYaw.ShouldNotBeNull().ShouldBe(lastInterpolated, 1e-3f);
+        timeline.PlayerAt(30, paused.EntityIndex).ShouldNotBeNull().EyeYaw.ShouldNotBeNull()
+            .ShouldBe(lastInterpolated, 1e-3f);
+    }
+
+    /// <summary>
     /// **A refused latch's change prunes only on the frame that reads it** (B1's prune walk): `Interpolate` prunes a listed
     /// variable (<c>interpolatedvar.h:1057</c>), and a latch `ShouldInterpolate` refuses lists nothing
     /// (<c>c_baseentity.cpp:2829</c>), so until a later latch lists the crate only `NoteChanged` at the latch prunes it

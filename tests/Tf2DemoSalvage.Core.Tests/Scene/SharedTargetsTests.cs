@@ -167,13 +167,16 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
-    /// **The deleted `Listed` gate in `BelowEveryEntry` never mattered** (B891 review 13, measured where reviews 11-12
-    /// argued it): on 200 random tracks, at every half tick under no view and the view's unseen reset, no variable whose
-    /// delayed target lies below its floor is one the frame does not list — so `Motion` with the gate and without it agree.
+    /// **An unlisted variable below every entry has a floor from outside a rise's reach** (B891 review 13's claim, narrowed
+    /// by the B920 port): on 200 random tracks, at every half tick under no view and the view's unseen reset, a floor a
+    /// rise's reach gives a variable `TargetFor` did not hold always belongs to one the frame lists, as review 13 measured.
+    /// B920's floors — a latch cut on the packet's clock, an entry stamped below an earlier cut, a held variable's — can
+    /// belong to one it does not (a latch prunes a variable it did not re-arm, `interpolatedvar.h:667`), which is why
+    /// `Motion` asks `Listed` again.
     /// </summary>
     /// <param name="seed">The track's seed.</param>
     [Test]
-    public void BelowEveryEntry_WithAndWithoutTheListedGate_Agree([Range(0, 199)] int seed)
+    public void BelowEveryEntry_AnUnlistedVariable_HasAFloorOutsideTheRisesReach([Range(0, 199)] int seed)
     {
         ScenePropTrack track = Build(seed, out int? resetAt, out int parity);
         BoneSetup?[] views = resetAt is { } reset ? [null, new BoneSetup(reset, parity, reset)] : [null];
@@ -183,15 +186,16 @@ public sealed class SharedTargetsTests
         {
             for (double tick = 1d; tick <= Ticks; tick += 0.5d)
             {
-                foreach ((string name, bool listed) in track.BelowEveryEntryListing(tick, ScheduleAt(track, tick), view))
+                foreach ((string name, bool listed, bool outside) in
+                    track.BelowEveryEntryListing(tick, ScheduleAt(track, tick), view))
                 {
-                    listed.ShouldBeTrue($"seed {seed}, tick {tick}, view {view}, {name}");
+                    (listed || outside).ShouldBeTrue($"seed {seed}, tick {tick}, view {view}, {name}");
                 }
             }
         }
     }
 
-    /// <summary>The control for <see cref="BelowEveryEntry_WithAndWithoutTheListedGate_Agree"/>: its seeds met the case.</summary>
+    /// <summary>The control for <see cref="BelowEveryEntry_AnUnlistedVariable_HasAFloorOutsideTheRisesReach"/>: its seeds met the case.</summary>
     [Test]
     public void BelowEveryEntry_AcrossTheSeeds_IsReached()
     {

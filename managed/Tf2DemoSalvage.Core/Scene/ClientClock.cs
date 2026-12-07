@@ -129,6 +129,47 @@ public sealed class ClientClock
         return (index < 0 ? 0 : _lags[index]) + PausedThrough(whole);
     }
 
+    /// <summary>
+    /// At least the greatest lag of any frame through a tick: how far behind its delay a frame's target can fall,
+    /// which a window's track history must keep (B920 round 9, the sweep).
+    /// </summary>
+    /// <param name="tick">The last frame counted.</param>
+    /// <returns>The lag in ticks, never negative: a clock ahead moves no target back.</returns>
+    // ponytail: the greatest slam plus every paused frame through the tick, an over-approximation where a slam undid a
+    // pause's lag; exact per segment if a pause-heavy demo's windows ever cost too much.
+    public int MostLagThrough(int tick)
+    {
+        int most = 0;
+
+        for (int index = 0; index < _ticks.Count && _ticks[index] <= tick; index++)
+        {
+            most = Math.Max(most, _lags[index]);
+        }
+
+        return most + PausedThrough(tick);
+    }
+
+    /// <summary>
+    /// At most how far a packet's `net_Tick`, carried onto the demo's clock, can lead the frame that reads it,
+    /// <c>f − lag(f)</c>: a packet further off slams the clock to it (<see cref="Note"/>), so the drift limit bounds it.
+    /// </summary>
+    internal int MostLead => MaxDriftTicks;
+
+    /// <summary>At most the least lag of any frame through a tick: a clock ahead is a negative lag; a pause adds.</summary>
+    /// <param name="tick">The last frame counted.</param>
+    /// <returns>The lag in ticks, never positive.</returns>
+    internal int LeastLagThrough(int tick)
+    {
+        int least = 0;
+
+        for (int index = 0; index < _ticks.Count && _ticks[index] <= tick; index++)
+        {
+            least = Math.Min(least, _lags[index]);
+        }
+
+        return least;
+    }
+
     /// <summary>A <c>svc_SetPause</c> read: the client tick stops from the next frame, or runs again from the next.</summary>
     /// <param name="demoTick">The demo tick it was read at; <see cref="int.MinValue"/> for a signon read before every packet.</param>
     /// <param name="paused">The message's <c>m_bPaused</c>.</param>

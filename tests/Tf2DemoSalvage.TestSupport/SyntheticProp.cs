@@ -545,6 +545,34 @@ internal static class SyntheticProp
         params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
         Motion(null, frames, clientSide: clientSide, animTimes: animTimes);
 
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> with a <c>net_SetConVar</c> after the packets at given ticks (B920 round 5): the
+    /// server's interpolation bounds changing mid-recording.
+    /// </summary>
+    /// <param name="conVars">Each message's demo tick (one of the frames') and the message.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotionAndConVars(
+        (int Tick, SetConVarMessage Message)[] conVars,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, conVars: conVars);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> for a server-animated prop networking <c>m_flCycle</c> and <c>m_flAnimTime</c> at
+    /// given frames (B920 round 5): a cycle sent without a new time is a write that latches nothing.
+    /// </summary>
+    /// <param name="conVars">As <see cref="DemoWithMotionAndConVars"/>.</param>
+    /// <param name="cycles">The frame ticks that network a cycle, to that cycle.</param>
+    /// <param name="animTimes">The frame ticks that network an animation time, to that time as a server tick.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithCycles(
+        (int Tick, SetConVarMessage Message)[] conVars,
+        IReadOnlyDictionary<int, float> cycles,
+        IReadOnlyDictionary<int, int> animTimes,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, animTimes: animTimes, conVars: conVars, cycles: cycles);
+
     private static byte[] Motion(
         DemoCommand[]? signons,
         (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames,
@@ -553,7 +581,9 @@ internal static class SyntheticProp
         int firstFull = 0,
         bool asRecorded = false,
         Func<int, bool>? clientSide = null,
-        IReadOnlyDictionary<int, int>? animTimes = null)
+        IReadOnlyDictionary<int, int>? animTimes = null,
+        (int Tick, SetConVarMessage Message)[]? conVars = null,
+        IReadOnlyDictionary<int, float>? cycles = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -626,6 +656,11 @@ internal static class SyntheticProp
                     PropertyValue.FromInt(animatedAt >= tickbase ? (animatedAt - tickbase) & 0xff : 0)));
             }
 
+            if (cycles is not null && cycles.TryGetValue(tick, out float cycle))
+            {
+                properties.Add(Property(flat, "m_flCycle", PropertyValue.FromFloat(cycle)));
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
             EntityUpdateType update = enters ? EntityUpdateType.Enter : EntityUpdateType.Delta;
@@ -653,6 +688,11 @@ internal static class SyntheticProp
             foreach ((int _, bool paused) in (pauses ?? []).Where(pause => pause.Tick == tick))
             {
                 commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new SetPauseMessage(paused)));
+            }
+
+            foreach ((int _, SetConVarMessage message) in (conVars ?? []).Where(set => set.Tick == tick))
+            {
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, message));
             }
         }
 

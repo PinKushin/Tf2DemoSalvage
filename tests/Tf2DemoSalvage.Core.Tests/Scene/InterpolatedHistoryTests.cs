@@ -662,7 +662,9 @@ public sealed class InterpolatedHistoryTests
     /// **A trim gives back the capacity** (D217 step 4): a copy copies a list's whole backing array, so a history grown to
     /// 1,000 and cut to its last 2 must copy four int lists of 2 and two float lists of 2 (the values, and the changetimes —
     /// floats since B876 session 5g), not of 1,024 — and the empty list of reset starts (B891 review 13), a fifth int array
-    /// of no elements.
+    /// of no elements. Plus what the trim carries for the dropped entries (B920): one int per component, the latest
+    /// change dropped, and the values of the entry before the oldest kept, one float; and one float per component, the
+    /// changetime that change is held at (B920 round 4): six int arrays of 9, four float arrays of 6.
     /// </remarks>
     [Test]
     public void DropReceivedBefore_AfterAThousand_CopiesOnlyWhatIsKept()
@@ -678,6 +680,26 @@ public sealed class InterpolatedHistoryTests
         System.Collections.Generic.Dictionary<System.Type, (long Objects, long Elements)> created = [];
         StateCopy.Of(history, new System.Collections.Generic.HashSet<object>(), prior: null, out _, created);
 
-        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (5L, 8L), (2L, 4L)));
+        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (6L, 9L), (4L, 6L)));
+    }
+
+    /// <summary>
+    /// **A settle scan starts at the first frame that can answer yes** (B920 round 1, item 2): asked from 43, no frame
+    /// before it is asked. The key stays the change, 10: asked again from 20 with a later last frame, the cursor
+    /// answers 45 and asks nothing.
+    /// </summary>
+    [Test]
+    public void SettleFrame_AskedFromLaterThanTheChange_AsksNoEarlierFrame()
+    {
+        InterpolatedHistory history = Twenty();
+        System.Collections.Generic.List<int> asked = [];
+        System.Func<int, System.Collections.Generic.List<int>, bool> settles =
+            static (frame, into) => { into.Add(frame); return frame == 45; };
+
+        int? settled = history.SettleFrame("schedule", 0, -1, 10, 50, asked, settles, 43);
+        (settled, asked[0], asked.Count).ShouldBe((45, 43, 3));
+
+        history.SettleFrame("schedule", 0, -1, 10, 60, asked, settles, 20).ShouldBe(45);
+        asked.Count.ShouldBe(3, "the cursor of key 10 answered");
     }
 }

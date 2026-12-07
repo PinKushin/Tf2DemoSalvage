@@ -347,7 +347,75 @@ internal static class SyntheticAnimatingProp
             models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates: null, frames, timeOnlyServerSide: true,
             emptyPacketsBefore: emptyPacketsBefore, serverTick: serverTick);
 
+    /// <summary>
+    /// A server-animated prop with one overlay element whose weight each update states, its clock and con vars given
+    /// (B920 round 7): the simulation and animation times are the server tick, encoded against that tick's base.
+    /// </summary>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="conVars">Con vars each sent after the frame at their tick.</param>
+    /// <param name="weights">One per frame: the overlay's weight, or null to send no overlay field.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SteppedOverlayDemo(
+        Func<int, int> serverTick,
+        (int Tick, SetConVarMessage Message)[] conVars,
+        IReadOnlyList<float?> weights,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(
+            ["", "models/buildables/teleporter.mdl"],
+            animationLag: 0,
+            kinds: null,
+            fullPackets: null,
+            [.. frames.Select(_ => (bool?)false)],
+            rates: null,
+            frames,
+            animationTicks: [.. frames.Select(frame => (int?)serverTick(frame.Tick))],
+            overlayWeights: weights,
+            serverTick: serverTick,
+            conVars: conVars);
+
+    /// <summary>
+    /// A generated prop for the checkpoint window sweep (B920 round 9): every frame names its server tick, its
+    /// simulation and animation time, the origin's X, the cycle, the overlay's weight or length, the bone controller,
+    /// and whether the packet lists the prop at all (one that does not carries `net_Tick` alone).
+    /// </summary>
+    /// <param name="conVars">Con vars each sent after the frame at their tick.</param>
+    /// <param name="frames">The frames; the first must list the prop, which it creates.</param>
+    /// <param name="after">Other messages each sent after the frame at their tick: `svc_SetPause` (round 10).</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SweptDemo(
+        (int Tick, SetConVarMessage Message)[] conVars, IReadOnlyList<SweptFrame> frames,
+        (int Tick, INetMessage Message)[]? after = null)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        Dictionary<int, int> serverTicks = frames.ToDictionary(frame => frame.Tick, frame => frame.ServerTick);
+
+        return Build(
+            ["", SweptModel],
+            animationLag: 0,
+            kinds: [.. frames.Select((frame, index) => index == 0 ? EntityUpdateType.Enter : frame.Kind)],
+            fullPackets: null,
+            [.. frames.Select(_ => (bool?)false)],
+            rates: null,
+            [.. frames.Select(frame => (frame.Tick, 1, Array.Empty<float>(), frame.Cycle, (int?)null))],
+            animationTicks: [.. frames.Select(frame => (int?)frame.Simulated)],
+            overlayWeights: [.. frames.Select(frame => frame.Weight)],
+            serverTick: tick => serverTicks.TryGetValue(tick, out int server) ? server : tick,
+            conVars: conVars,
+            origins: [.. frames.Select(frame => frame.X)],
+            controllers: [.. frames.Select(frame => frame.Controller)],
+            overlayLengths: [.. frames.Select(frame => frame.OverlayLength)],
+            unlisted: [.. frames.Select(frame => !frame.Listed)],
+            after: after);
+    }
+
+    /// <summary>The model <see cref="SweptDemo"/> sets, whose facts a sweep hands the build.</summary>
+    public const string SweptModel = "models/buildables/teleporter.mdl";
+
     private const string OverlayTable = "DT_Animationlayer";
+
+    private const string ControllerTable = "m_flEncodedController";
 
     private static byte[] Build(
         IReadOnlyList<string> models,
@@ -365,7 +433,13 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<float?>? overlayWeights = null,
         IReadOnlyList<int?>? sequences = null,
         int emptyPacketsBefore = 0,
-        Func<int, int>? serverTick = null)
+        Func<int, int>? serverTick = null,
+        (int Tick, SetConVarMessage Message)[]? conVars = null,
+        IReadOnlyList<float?>? origins = null,
+        IReadOnlyList<float?>? controllers = null,
+        IReadOnlyList<int?>? overlayLengths = null,
+        IReadOnlyList<bool>? unlisted = null,
+        (int Tick, INetMessage Message)[]? after = null)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -444,9 +518,20 @@ internal static class SyntheticAnimatingProp
             List<DecodedProperty> properties =
             [
                 Property(flat, "m_nModelIndex", PropertyValue.FromInt(modelIndex)),
-                Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(64f, 0f)),
+                Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(origins?[index] ?? 64f, 0f)),
                 Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
             ];
+
+            if (controllers?[index] is { } controller)
+            {
+                properties.Add(Property(flat, "000", PropertyValue.FromFloat(controller), ControllerTable));
+            }
+
+            // A weight states the length 1 itself, below.
+            if (overlayLengths?[index] is { } overlayLength && overlayWeights?[index] is null)
+            {
+                properties.Add(Property(flat, "lengthprop15", PropertyValue.FromInt(overlayLength)));
+            }
 
             for (int parameter = 0; parameter < pose.Length; parameter++)
             {
@@ -457,7 +542,10 @@ internal static class SyntheticAnimatingProp
             {
                 // Beside a simulation time on the packet tick, as a real entity sends both: the decode carries the
                 // animation time onto the demo's axis through the simulation time's base.
-                int networkBase = EntityState.NetworkBase(tick, EntityIndex);
+                // Against the server tick `net_Tick` carries when the demo states con vars (B920 round 7), whose
+                // fixture steps that clock back; the earlier demos keep the base they were written against.
+                int based = conVars is null ? tick : serverTick?.Invoke(tick) ?? tick;
+                int networkBase = EntityState.NetworkBase(based, EntityIndex);
                 int animated = animationTicks?[index] ?? tick - lag;
                 properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((animated - networkBase) & 0xff)));
                 properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt(((animationTicks?[index] ?? tick) - networkBase) & 0xff)));
@@ -679,7 +767,7 @@ internal static class SyntheticAnimatingProp
                 prop = prop with { UpdateType = EntityUpdateType.Enter, SerialNumber = 3 };
             }
 
-            if (index >= (weapon?.WeaponFromFrame ?? 0))
+            if (index >= (weapon?.WeaponFromFrame ?? 0) && unlisted?[index] != true)
             {
                 updated.Add(prop);
             }
@@ -721,6 +809,17 @@ internal static class SyntheticAnimatingProp
             commands.Add(serverInfo is not null
                 ? SyntheticDemo.PacketAfter(serverInfo, tick, [.. messages])
                 : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, [.. messages]));
+
+            IEnumerable<INetMessage> sentAfter = (conVars ?? []).Where(set => set.Tick == tick)
+                .Select(set => (INetMessage)set.Message)
+                .Concat((after ?? []).Where(sent => sent.Tick == tick).Select(sent => sent.Message));
+
+            foreach (INetMessage message in sentAfter)
+            {
+                commands.Add(serverInfo is not null
+                    ? SyntheticDemo.PacketAfter(serverInfo, tick, message)
+                    : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, message));
+            }
 
             if (weapon?.EmptyPacketAfter?.Contains(index) == true)
             {
@@ -1018,6 +1117,13 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "overlay_vars", 1, "DT_OverlayVars", 0f, 0f, 0, 0),
+
+                // Last, so no earlier property's index moves (B920 round 9's sweep).
+                new SendProperty(SendPropType.DataTable, ControllerTable, 1, ControllerTable, 0f, 0f, 0, 0),
+            ]),
+            new SendTable(ControllerTable, NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Float, "000", 1, string.Empty, 0f, 1f, 32, 0),
             ]),
             // One element of the item's own attribute list, in the real nested shape (`SendPropUtlVectorDataTable`, B234).
             new SendTable("DT_ScriptCreatedAttribute", NeedsDecoder: false,
@@ -1429,3 +1535,20 @@ internal sealed record ExtraItemFrame(
     int Serial = 1,
     bool WeaponOwner = false,
     int? Definition = null);
+
+/// <summary>One frame of <see cref="SyntheticAnimatingProp.SweptDemo"/> (B920 round 9).</summary>
+/// <param name="Tick">The demo tick.</param>
+/// <param name="ServerTick">The server tick `net_Tick` carries.</param>
+/// <param name="Simulated">The simulation and animation time, as a server tick.</param>
+/// <param name="X">The origin's X.</param>
+/// <param name="Cycle">The cycle, or null for none sent.</param>
+/// <param name="Weight">Overlay element 0's weight (the length 1), or null for no overlay field.</param>
+/// <param name="OverlayLength">
+/// The overlay's length when no weight is sent, or null for none: 0 ends the element's life.
+/// </param>
+/// <param name="Controller">Bone controller 0, or null for none sent.</param>
+/// <param name="Listed">Whether the packet lists the prop.</param>
+/// <param name="Kind">How a listing lists it: a delta, or leaving and entering the PVS (round 10).</param>
+internal sealed record SweptFrame(
+    int Tick, int ServerTick, int Simulated, float X, float? Cycle, float? Weight, int? OverlayLength,
+    float? Controller, bool Listed, EntityUpdateType Kind = EntityUpdateType.Delta);
