@@ -5323,6 +5323,11 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
             if (PacketCurtime(received) - schedule.AsOf(received - 1).TicksAt(received) - extra > target)
             {
+                if (InterpolatedHistory.CountingCosts)
+                {
+                    System.Threading.Interlocked.Increment(ref s_latchCutsAbove);
+                }
+
                 return true;
             }
         }
@@ -5551,6 +5556,14 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     internal static long SettleFloorChecks => System.Threading.Interlocked.Read(ref s_settleFloorChecks);
 
     private static long s_settleFloorChecks;
+
+    /// <summary>
+    /// How many times <see cref="LatchCutAbove"/> found a latch cut above a frame's target, across every track: carried
+    /// from the code that answered, the control of the B920 measurement (a run that counts none never took the path).
+    /// </summary>
+    internal static long LatchCutsAbove => System.Threading.Interlocked.Read(ref s_latchCutsAbove);
+
+    private static long s_latchCutsAbove;
 
     /// <summary>The target of the frame at a whole tick, which started knowing the schedule through the tick before.</summary>
     /// <remarks>On the engine's clock: the frame's <see cref="ClientClock"/> lag is the packets it read (B880 review 10).</remarks>
