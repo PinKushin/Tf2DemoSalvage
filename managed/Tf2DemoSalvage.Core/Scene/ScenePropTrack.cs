@@ -5410,8 +5410,8 @@ public sealed class ScenePropTrack
             // to record (round 27, Gemini, GLM, Sonnet: the step guard below alone would hide it).
             System.Diagnostics.Debug.Assert(end >= at, $"a stretch from {at} ends at {end}");
 
-            // Past the assert, a stretch is at least its first frame: no inverted run is stored, no run shrinks, and the
-            // walk never steps backward (round 27, Fable).
+            // Past the assert, a stretch is at least its first frame: no inverted run is stored, no run shrinks, and
+            // the walk never steps backward (round 27, Fable).
             end = Math.Max(end, at);
 
             // Adjacent listed stretches are one run, so the searches stay over as few as the latch's answer changes.

@@ -37,7 +37,8 @@ public sealed class ListingWalkTests
             _ = track.LastEntityListedFrameBefore(frame, ScheduleAt(track, frame));
         }
 
-        // One a stretch: the fixture is deterministic, so a second classification of any stretch shows (round 27, Fable).
+        // One a stretch: the fixture is deterministic, so a second classification of a stretch shows (round 27,
+        // Fable).
         steps.ShouldBe(370);
     }
 
