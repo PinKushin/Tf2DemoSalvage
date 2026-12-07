@@ -341,7 +341,8 @@ public sealed class LevelSystems
             long warmingAt = System.Diagnostics.Stopwatch.GetTimestamp();
 
             // A throw was logged as a warning there, and nothing was warmed, so no "warmed" line.
-            if (BurstEffects.WarmUpCritBoosts(assets.ParticleSystemsByName, _sound.Scripts?.Entries, assetLog) is (int glows, int built, int sounds))
+            if (BurstEffects.WarmUpCritBoosts(assets.ParticleSystemsByName, _sound.Scripts?.Entries, assetLog) is
+                (int glows, int built, _, _, int sounds))
             {
                 assetLog.LogInformation(
                     "{Message}",

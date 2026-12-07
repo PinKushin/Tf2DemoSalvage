@@ -83,3 +83,8 @@ contender that began mid-run is not excluded.
 The `entity model vertices` counter read 0 in every run, both at start and at end (`entity model vertices on the CPU 0`).
 **It is a dead counter**, since GPU skinning holds no CPU vertices, and it cannot name a model first use. No counter
 exists for texture/material first use.
+
+**Runs this file's measurement gate attached, recorded elsewhere.** The B909 crit-glow runs of 2026-12-05, including the
+retro review's runs of the merged code at `9d0547170` and `8129505f9`, answer B909's question and not B595's; their raw
+output, environment and verdict are in `2026-12-05-b909-crit-glow-first-use-jit.md` and
+`2026-12-05-b905-precache-every-particle-name.md`.

@@ -1519,8 +1519,9 @@ public sealed class MapAssets
     /// </param>
     /// <param name="maximumTextureSize">Largest texture edge to decode; zero for full size.</param>
     /// <param name="particleSystemsUsed">
-    /// The particle systems whose MATERIALS to upload (B415). Definitions for every system the manifest names are
-    /// read regardless; this is the far smaller set the demo actually reaches. Null means the rocket trail alone.
+    /// The particle systems whose MATERIALS to upload (B415): the demo's precached systems, as
+    /// <c>LoadedMap.ParticleSystemsUsed</c> lists them (B905). Definitions for every system the manifest names are read
+    /// regardless. Null means the rocket trail alone.
     /// </param>
     /// <param name="brushModels">
     /// The map's own brush entities, keyed <c>*N</c>, already built from its models lump. Passed
@@ -2778,10 +2779,12 @@ public sealed class MapAssets
             ? declared.Replace('\\', '/').Replace(".vmt", string.Empty, StringComparison.OrdinalIgnoreCase)
             : string.Empty;
 
-        // **The materials of the systems this demo REACHES, and not of all 9,050.** Every definition is read
-        // above, so any effect can be resolved by name; a texture, though, is a `.vtf` decode and a GPU upload,
-        // and the manifest's systems name 910 distinct ones — measured with `particles manifest`. Loading them
-        // all would put that on every map load to draw a handful.
+        // **The materials of the systems this demo PRECACHES, not of every definition.** Every definition is read
+        // above, so any effect can be resolved by name; a texture, though, is a `.vtf` decode and a GPU upload. The
+        // set is the demo's `ParticleEffectNames` table, whose every name the client precaches (B905). That the
+        // client also reads and uploads each one's textures then is interpolated from "Cache/uncache materials used
+        // by particle systems" (`particles.h:405-406`), as RISKS B905 says. What it costs on `b903_local` is in
+        // `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`.
         //
         // **Each wanted system pulls its CHILDREN with it**, because a child is named rather than embedded:
         // `rockettrail` declares `rockettrail_burst` and `rockettrail_fire`, each with its own material, and a

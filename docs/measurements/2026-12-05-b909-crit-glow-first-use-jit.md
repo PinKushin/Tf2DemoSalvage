@@ -102,7 +102,8 @@ listing threshold `PauseLedger.SlowMilliseconds` was NOT lowered: the stock 50 m
 were on the machine before and between these runs (the lock serialised the desktop, not the CPU); load not recorded.
 Same command as above.
 
-**Result, two runs** (`viewer-20261205-140200-36040.log`, `viewer-20261205-140319-35364.log`):
+**Result, two runs of the first version** (the merged code is measured in the third step below;
+`viewer-20261205-140200-36040.log`, `viewer-20261205-140319-35364.log`):
 
 ```
 14:02:07.419      [assets] warmed 12 of 12 precached particle systems
@@ -133,8 +134,93 @@ is the comparison.
 have exclusive access`. The same crash is in three logs from before this branch (`viewer-20261205-124647-35124.log`,
 `-125016-11516.log`, `-125406-31924.log`), whose stack is `WeaponModels.WeaponSkinFor`'s dictionary write
 (`WeaponModels.PaintKits.cs:114`) under `FramePresenter.FinishSkip`. Not this change's: filed as B919 (the paint-kit
-caches written from two threads) and fixed on its own branch, `fix/b919-weapon-skins-race`, merging to main.
+caches written from two threads) and fixed on its own branch, `fix/b919-weapon-skins-race`.
 
 **Verdict.** With the crit path warmed at load, the first `crit_power` start lands on its own tick, 177, in both runs that
 reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): the off-frame load is taken in 1.2 to
 1.9 ms, inside the start's frame.
+
+## Third step: the merged code, measured (2026-12-05, B909's retro review)
+
+**Why.** Every run above was of the first version of the second step. The code that merged (review 2: the glow offered
+drawn through `OneWeaponPosed`, so the scratch scene builds it, and the particle warm-up's forked lane) had been run in
+the viewer only in B905's first pair (`viewer-20261205-154910-26876.log` at `5797142ac`, equal in content to
+`8129505f9`, and `viewer-20261205-154938-34224.log` on B905's branch), both 177 at 177, both for B905's question and not
+recorded here; and in one launch of unrecorded purpose (`viewer-20261205-170207-32832.log`, 177 at 178).
+These runs are of it for B909's, with B905 merged too, so 6,054 systems are warmed rather than 12.
+
+**Environment.** Debug viewer at main `9d0547170`, a detached checkout, `Tf2DemoSalvage.Viewer3D` built clean in the
+same command (0 warnings, 0 errors). The stock 50 ms listing threshold. Machine load not recorded.
+
+```
+TF2VIEW_AUTOPLAY=1 TF2VIEW_WINDOW_POS=-3000,100 pwsh C:/Users/pinku/source/repos/PinKushin/run-exclusive.ps1 managed/Tf2DemoSalvage.Viewer3D/bin/Debug/net10.0-windows/tf2demoview.exe F:/Tf2DemoSalvage-lcor/b903_local.dem --tick 150 --measure 5 +fps_max 0
+```
+
+**Result, two runs at main, both reached tick 177, neither crashed** (`viewer-20261205-174549-19516.log`,
+`viewer-20261205-174704-34180.log`):
+
+```
+17:45:59.716      [assets] warmed 6054 of 6054 precached particle systems
+17:45:59.716      [assets] warming the particle systems took 0.94s
+17:45:59.815      [assets] warmed the crit glow's path (1 glows, 1 built, 1 sounds dealt) in 59.1 ms
+17:46:12.835      [render] crit glow from tick 177 on player 1, weapon 4096: loaded, player drawn, 46 boxes posed at <-59.875, -515.875, -123.875>, ...
+17:46:12.838      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+17:46:12.842      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 2.2 ms, read 0.8 ms, decode 0.4 ms, taken in 1.2 ms after; 363864 frames)
+17:46:12.850      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+  main thread jit: 275 methods, 42.6 ms compiling
+  memory: private 3208 MB, working set 2433 MB; GC heap 2101 MB, committed 2116 MB, fragmented 0 MB, slack 16 MB; generations 0, 0, 317, LOH 1783, POH 0 MB; entity model vertices on the CPU 0 in 0 MB
+
+17:47:16.156      [assets] warmed 6054 of 6054 precached particle systems
+17:47:16.156      [assets] warming the particle systems took 0.77s
+17:47:16.248      [assets] warmed the crit glow's path (1 glows, 1 built, 1 sounds dealt) in 66.0 ms
+17:47:27.751      [render] crit glow from tick 177 on player 1, weapon 4096: loaded, player drawn, 46 boxes posed at <-59.875, -515.875, -123.875>, ...
+17:47:27.754      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+17:47:27.760      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 1.0 ms, read 1.0 ms, decode 1.0 ms, taken in 3.6 ms after; 363864 frames)
+17:47:27.768      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+  main thread jit: 422 methods, 59.1 ms compiling
+  memory: private 3235 MB, working set 2459 MB; GC heap 2102 MB, committed 2117 MB, fragmented 0 MB, slack 14 MB; generations 0, 0, 319, LOH 1783, POH 0 MB; entity model vertices on the CPU 0 in 0 MB
+```
+
+No `SLOW FRAME` between `crit glow from tick 177` and the late start in either run. The whole-run main-thread JIT is not
+comparable with the second step's 314 methods: 6,054 systems are warmed here, and the playback window differs (`--tick
+150 --measure 5` here, `--tick 120 --measure 4` there).
+
+**A third run of the merged B909 code** — `8129505f9`, main just before B905, so the same crit warm-up with 12
+particle systems warmed rather than 6,054 — run for B905's before row, **drew the glow from tick 177, stamped the
+sound 181 and started it at 182** (`viewer-20261205-175230-25980.log`; raw lines in
+`docs/measurements/2026-12-05-b905-precache-every-particle-name.md`):
+
+```
+17:52:39.137      [assets] warmed the crit glow's path (1 glows, 1 built, 1 sounds dealt) in 56.3 ms
+17:52:55.571 WARN [render] SLOW CAMERA 37 ms: fly 0, view 0, device 35.9, particles 0.6
+17:52:55.632 WARN [render] SLOW CAMERA 37 ms: fly 0, view 0, device 36.4, particles 0.8
+17:52:55.734 WARN [render] SLOW CAMERA 41 ms: fly 0, view 0, device 40.8, particles 0.7
+17:52:55.810      [render] crit glow from tick 177 on player 1, weapon 4096: loaded, player drawn, ...
+17:52:55.813      [audio] waiting for 'weapons/crit_power.wav' (tick 181)
+17:52:55.836      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 1.8 ms, read 0.9 ms, decode 0.6 ms, taken in 20.7 ms after; 363864 frames)
+17:52:55.845      [audio] late start 'weapons/crit_power.wav' (tick 181) at tick 182
+  main thread jit: 348 methods, 53.5 ms compiling
+```
+
+Its frames before the glow were 37-41 ms `SLOW CAMERA` frames, nearly all of it waiting on the device; between the first
+frame and the start neither run above has a `SLOW CAMERA` frame (run 2 has one `SLOW FRAME 384 ms`, `gc 1/0/0 paused
+380 ms`, at 17:47:27.546, 222 ms before its start, and started on time), and the take-in took 20.7 ms. Whether the
+slower device waits, something the 12-system warm-up leaves cold, or something else moved the stamp is not separated
+by one run; not investigated.
+
+**Every run here is of a 3-tick crit loop.** The retro review's first round changed it to 4 ticks (`<=` for `<`); that
+version was never run in the viewer. Its second round put it back to 3, now bounded by `ParticleEffects.WarmUpTicks`:
+3 steps, which `CritBoostWarmUpTests` now pins, *read* from the code rather than run: a replay step on the first
+tick, since the scratch scene has shown no earlier tick, then 2 played steps. That matches the particle warm-up's
+count, not its mechanism, which is a frame before the burst fires, a creation frame and then 3 played steps; both go
+through the same `Step`. The code at this branch's head therefore runs the loop the measured runs ran.
+
+**Verdict, from a census of the log folder** (every `viewer-20261205-*.log` on `b903_local` that warmed the drawn glow,
+`(1 glows, 1 built`; logs from before 15:27:57, the oldest surviving (`viewer-20261205-152757-3640.log`), had
+rotated out of the folder's fifty, so the second step's runs above cannot be recounted). Six runs reached the start:
+on its own tick, 177, in 4 (`154910`, `154938`, `174549`, `174704`); one tick late
+in `viewer-20261205-170207-32832.log` (6,054 systems warmed, so B905's code; its build and command are
+not recorded, and it ran about two minutes, so not this file's `--measure 5`), started at 178; and `175230`, at
+`8129505f9` with the slower device waits, stamped 181 and started at 182. At `8129505f9`'s content it is 1 of 2; with
+B905, 3 of 4. Adding the second step's first version (2 on time, 2 crashed on B919 before tick 177, since fixed):
+6 on time, 2 late, 2 crashed. The late runs are not investigated.

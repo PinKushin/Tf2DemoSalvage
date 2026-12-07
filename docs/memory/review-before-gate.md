@@ -13,6 +13,16 @@ review's fixes: *"wait to run the gate until after you get the review, jesus chr
 always wasted (the review finds something, the code changes, the gate must run again), it costs ~15 minutes of desktop lock,
 and editing source while it runs invalidates it anyway (twice this session).
 
-**How to apply:** after the targeted tests pass, launch the reviewer (foreground) and wait for it. Fix its findings, rerun the
-targeted tests, and only then start gate phase 1 and phase 2. No source edits while the gate runs. Related:
+**How to apply:** while writing, only filtered tests (a new test red, then green) and a build. Then the four review seats
+and the lead's `/code-review high`; fix and re-review until clean; `echo review-done <sha>`; only then whole test projects
+and gate phases 1 and 2. No source edits while the gate runs.
+
+**Tightened 2026-12-05.** Owner: *"btw running the test suite comes after the reviews"*, after the lead ran Presentation
+and Rendering between review rounds and asked implementers for suite counts before review. Whole projects between rounds
+(once allowed by [[gate-once-per-batch]]) are now out too. Held by `~/.claude/hooks/tests-after-review.ps1`: refuses
+`dotnet test` without `--filter`, and `build/gate.sh`, on a Tf2DemoSalvage branch whose head is not marked reviewed.
+Owner, confirming it the same day: *"you were correct about the testing, good job. I wanted you to stop doing it so
+much, there is no point in running the tests 20 times, then testing them right before the merge"*. So the rule is
+about how often, not whether: the suites still run once, before the merge.
+Related:
 [[gate-once-per-merge-not-per-commit]], [[gate-once-per-batch]].

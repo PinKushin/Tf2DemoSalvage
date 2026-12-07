@@ -28,4 +28,54 @@ public sealed class LoadedMapTests
         (used.Contains("critgun_weaponmodel_red"), used.Contains("critgun_weaponmodel_blu")).ShouldBe((true, true));
         LoadedMap.ParticleSystemsUsed(game, null, []).ShouldBeEmpty();
     }
+
+    /// <summary>
+    /// **Every name in the demo's <c>ParticleEffectNames</c> table is loaded, whether or not a message names it** (B905):
+    /// the client precaches each entry as it arrives (<c>OnParticleSystemStringTableChanged</c>,
+    /// cdll_client_int.cpp:1854-1858, installed on that table at :1921-1926), and the server's <c>CTFPlayer::Precache</c>
+    /// puts every player's systems there (tf_player.cpp:3003-3065), so <c>healthgained_red</c> is ready before any effect asks
+    /// for it. Both tables arrive as the demo's own <c>svc_CreateStringTable</c>s, so the routing into the timeline is under
+    /// test too. The control is a name held only by the <c>EffectDispatch</c> table, a list of effect names and not of
+    /// particle systems, which must not be loaded.
+    /// </summary>
+    [Test]
+    public void ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded()
+    {
+        GameContent game = GameContent.Open(folder: null, NullLoggerFactory.Instance);
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                0,
+                SyntheticDemo.StringTable("ParticleEffectNames", [("healthgained_red", [])]),
+                SyntheticDemo.StringTable("EffectDispatch", [("ParticleEffect", []), ("healthgained_blu", [])]))));
+
+        List<string> used = LoadedMap.ParticleSystemsUsed(game, timeline, []);
+
+        (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
+    }
+
+    /// <summary>
+    /// **The same, when the table arrives in the <c>dem_stringtables</c> block** (B905 retro review): a recording
+    /// started mid-match finds its precache there (B452), and the probe reads <c>b903_local</c>'s 6,054 names from
+    /// that block (that no create also carries them is interpolated, RISKS B905). The timeline routes the block's
+    /// tables as creates. The control is again <c>EffectDispatch</c>.
+    /// </summary>
+    [Test]
+    public void ParticleSystemsUsed_ANameOnlyTheBlocksParticleTableHolds_IsLoaded()
+    {
+        GameContent game = GameContent.Open(folder: null, NullLoggerFactory.Instance);
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            SyntheticDemo.StringTables(
+                0,
+                ("ParticleEffectNames", [("healthgained_red", null)]),
+                ("EffectDispatch", [("ParticleEffect", null), ("healthgained_blu", null)]))));
+
+        List<string> used = LoadedMap.ParticleSystemsUsed(game, timeline, []);
+
+        (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
+    }
 }

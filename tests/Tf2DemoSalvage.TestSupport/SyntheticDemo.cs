@@ -147,6 +147,62 @@ internal static class SyntheticDemo
         Core.Schema.DemoSchema schema, ushort protocol = DefaultProtocol, int tick = 0) =>
         new(DemoCommandType.DataTables, tick, SyntheticSchema.Write(schema, protocol));
 
+    /// <summary>
+    /// A <c>dem_stringtables</c> command: the tables as they stood when recording began (B452), at the layout
+    /// <c>DemoStringTables.Read</c> documents, each table with no client-side entries.
+    /// </summary>
+    /// <param name="tick">The tick the command is stamped with.</param>
+    /// <param name="tables">Each table's name and its entries' text and user data, null for none.</param>
+    /// <returns>The command.</returns>
+    public static DemoCommand StringTables(
+        int tick, params (string Name, (string Text, byte[]? Data)[] Entries)[] tables) =>
+        new(DemoCommandType.StringTables, tick, StringTablesBlock(tables));
+
+    /// <summary>The payload of <see cref="StringTables"/>.</summary>
+    /// <param name="tables">Each table's name and its entries' text and user data, null for none.</param>
+    /// <returns>The block's bytes.</returns>
+    public static byte[] StringTablesBlock(params (string Name, (string Text, byte[]? Data)[] Entries)[] tables)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+
+        BitWriter writer = new();
+        writer.Write((uint)tables.Length, 8);
+
+        foreach ((string name, (string Text, byte[]? Data)[] entries) in tables)
+        {
+            writer.WriteString(name);
+            StringTablesEntries(writer, entries);
+            writer.WriteBit(false);
+        }
+
+        return writer.Build();
+    }
+
+    /// <summary>
+    /// One table's entries in a <c>dem_stringtables</c> block: a count, then each text and its optional user data.
+    /// </summary>
+    /// <param name="writer">Where they are written.</param>
+    /// <param name="entries">The entries.</param>
+    public static void StringTablesEntries(BitWriter writer, (string Text, byte[]? Data)[] entries)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        writer.Write((uint)entries.Length, 16);
+
+        foreach ((string text, byte[]? data) in entries)
+        {
+            writer.WriteString(text);
+            writer.WriteBit(data is not null);
+
+            if (data is not null)
+            {
+                writer.Write((uint)data.Length, 16);
+                writer.WriteBytes(data);
+            }
+        }
+    }
+
     /// <summary>A <c>svc_CreateStringTable</c> carrying the given strings, in order.</summary>
     /// <param name="name">Table name, e.g. <c>modelprecache</c>.</param>
     /// <param name="strings">The entries, whose positions become their indices.</param>
