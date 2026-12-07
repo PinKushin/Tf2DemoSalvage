@@ -48496,19 +48496,23 @@ deletes its copies and uses these. Done as follows:
     `CTFPlayer`. Tested by `ClientSideCycleConformanceTests`:
     `At_AModelLessTrackAfterAnUpdate_IsListedPerFrameAsItsClassAnswers` (8 cases: `EF_NODRAW`, a model-less
     `CTFRagdoll` as control for both player clauses, `CSpotlightEnd`),
-    `ShouldInterpolateAt_AHiddenPlayersArrival_IsTrueOnlyForTheLocalPlayer` (the arrival's local clause) and
-    `OnTheListAt_AnInvisibleParentWithAPlayerHangingFromIt_AsksThePlayersOverride`; and by
+    `ShouldInterpolateAt_AHiddenArrival_IsTrueOnlyWhereAnOverrideAnswers` (the arrival's local clause) and
+    `OnTheListAt_AnInvisibleParentWithAModelLessChild_AsksTheChildsOverride` (both renamed in round 23); and by
     `TimelineCheckpointsTests.Window_APlayerLatchedWhileHidden_ListsAsTheWholeTimeline` (the trim). Sabotage: the
     spotlight clause, the class model clause, the move-child override and the arrival's local clause each redden
     their cases; the trim's local clause reddens the window's recorder case. **Limit:** unbinding players in the
     trim stays green there, since a carried answer differs only where the trim drops a model or parent change at the
     cut; that mechanism is the props' (`Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`). Round 23
     (Sonnet, Fable) added a window cut at 41, so its newest listing at the cut is the hidden arrival at 40 and the
-    trim carries that answer; leaving players out of `CarryListingAt` still reddens nothing. The reason, which also
-    answers Fable's after-trim trace: a player's answer reads the arrival's own pose (effects, render mode) and his
-    class's model, and the trim keeps the arrival's pose (`StatedAt`), so nothing it drops changes the answer. Only a
-    parent change at the cut could, and no player track here is parented. The carry stays over players, one loop with
-    the props'; it is pinned, not proved necessary.
+    trim carries that answer; leaving players out of `CarryListingAt` reddens nothing there. **Round 24 found where
+    the carry is necessary** (Sonnet, Fable, GLM): a hidden player's answer walks his move children
+    (`c_baseentity.cpp:3042-3049`), and the trim drops a child's state as it drops any track's.
+    `Window_AHiddenPlayerListedThroughAChildTheTrimDrops_ListsAsTheWholeTimeline` (new two-entity fixture
+    `SyntheticPlayerWithChild`): a hidden player whose prop child is visible at his arrival at 40, then hidden and sent
+    every tick to 45, is listed 44 to 47 by the whole timeline; with players out of the carry the window answers null
+    for 44 at 45. The control child hidden at 40 lists nothing. For his own state, a player's answer reads the pose
+    before the arrival (render mode and dormancy, `AtTheLatch`), which the trim keeps one of; Gemini's re-entry case
+    is pinned by `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline` and passes without the carry.
     The camera-man clause stays unmodelled, now measured: 0 `hltv_cameraman` events in 56 SourceTV recordings (every
     SourceTV specimen in gcor and lcor, `demostf-*`, ETF2L, serveme, PCGS 2008), against `player_death` in 55 of them
     (up to 338 a recording), counted by decompiling each with the CLI (`-t -e`) and counting
@@ -48526,9 +48530,11 @@ deletes its copies and uses these. Done as follows:
     refused, and the local slot (entity 1) holds a `CTFPlayer` track: SourceTV's own client, which
     `C_BasePlayer::PostDataUpdate` makes `s_pLocalPlayer` when its index is `GetLocalPlayer()`'s
     (`c_baseplayer.cpp:823-831`). Its team and class, team 1 and class 0, were measured on two SourceTV demos earlier
-    (`docs/memory/sourcetv-has-a-local-player.md`); the probe now prints them too, not yet run on f12. `RecorderTeamAt`'s remark said `pLocalPlayer` is null on
-    SourceTV; finding 58 had already shown the code resolves the local slot and answers team 1 there, so only the
-    prose was wrong, and it is corrected (round 23, Sonnet). A player with no class, SourceTV's own among them, holds
+    (`docs/memory/sourcetv-has-a-local-player.md`); the probe now prints them too, not yet run on f12. The f12 run's
+    control was blind as well: refusing every player drew all 7,813 answers the same, so the f12 zero says nothing
+    either. `RecorderTeamAt`'s remark said `pLocalPlayer` is null on SourceTV; finding 58 had already shown the code
+    resolves the local slot and answers team 1 there, so only the prose was wrong, and it is corrected (round 23,
+    Sonnet). A player with no class, SourceTV's own among them, holds
     a model: the undefined class's data names `models/player/scout.mdl` (`tf_classdata.cpp:238`), so listing him by
     his effects is the engine's answer.
   - **Round 22 on the player binding (Sonnet, Fable, Gemini, GLM; fixed in round 23).** `CSpotlightEnd` was tested

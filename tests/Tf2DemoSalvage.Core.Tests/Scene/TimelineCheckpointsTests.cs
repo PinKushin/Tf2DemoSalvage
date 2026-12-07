@@ -64,9 +64,9 @@ public sealed class TimelineCheckpointsTests
     /// frame from 43 to 45, and the visible control and the hidden recorder at 42 to 44; the window, resuming with one
     /// tick of track history, must answer the same. *Sabotaged*: the trim's local clause asked of another slot reddens
     /// the recorder case. A second window, from the checkpoint at 42, cuts at 41, so its newest listing at the cut is
-    /// 40's hidden arrival and the trim carries that answer (round 23). Unbinding the players in the trim, or leaving
-    /// them out of the carry, stays green in both: the trim keeps the arrival's own pose, which is what a player's
-    /// answer reads, so the carry differs only where the trim drops a model or parent change at the cut (RISKS, B891).
+    /// 40's hidden arrival and the trim carries that answer (round 23). Leaving players out of the carry stays green
+    /// in both: the trim keeps the pose before the arrival, which is what his own state reads. Where the carry is
+    /// needed is his move children's state (`Window_AHiddenPlayerListedThroughAChildTheTrimDrops_…`, RISKS B891).
     /// </summary>
     /// <param name="hidden">Whether the update at 40 states `EF_NODRAW`.</param>
     /// <param name="recorder">Whether the player is the recorder.</param>
@@ -105,6 +105,83 @@ public sealed class TimelineCheckpointsTests
             cutTrack.LastEntityListedFrameBefore(tick, ScheduleAt(cutTrack, tick)).ShouldBe(
                 wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick)),
                 $"cut at {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **A player re-entering the PVS at the cut** (B891 round 23, Gemini): he leaves at 40 and re-enters at 41, so
+    /// 41's arrival latches while still dormant (`DemoTimeline.AtTheLatch` reads the pose before it) and a player not
+    /// the recorder is not listed. The window from the checkpoint at 42 cuts at 41; it must answer as the whole
+    /// timeline, and the whole is pinned: no frame for him, 41 to 43 for the control and the recorder. Leaving players out of
+    /// `CarryListingAt` still passes: the trim keeps the pose before the cut, so the window asks the same question.
+    /// </summary>
+    /// <param name="dormant">Whether he leaves the PVS at 40.</param>
+    /// <param name="slot">The recorder's slot: 0 makes him the recorder.</param>
+    [TestCase(true, (byte)5)]
+    [TestCase(false, (byte)5)]
+    [TestCase(true, (byte)0)]
+    public void Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline(bool dormant, byte slot)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfGestures(
+            0.015f,
+            SceneTeams.Red,
+            SyntheticPlayer.ScoutClass,
+            rules: null,
+            alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(10, 0f, PlayerActivityState.OnGround) { RecorderSlot = slot, X = 0f },
+            new SyntheticPlayer.GestureSnapshot(20, 0f, PlayerActivityState.OnGround) { X = 0f },
+            new SyntheticPlayer.GestureSnapshot(40, 0f, PlayerActivityState.OnGround) { X = 100f, Dormant = dormant },
+            new SyntheticPlayer.GestureSnapshot(41, 0f, PlayerActivityState.OnGround) { X = 110f },
+            new SyntheticPlayer.GestureSnapshot(60, 0f, PlayerActivityState.OnGround) { X = 110f },
+            new SyntheticPlayer.GestureSnapshot(90, 0f, PlayerActivityState.OnGround) { X = 110f });
+        ScenePropTrack wholeTrack = DemoTimeline.Build(demo).PlayerTracks.ShouldHaveSingleItem();
+        ScenePropTrack windowTrack = DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!
+            .Window(42, 43).PlayerTracks.ShouldHaveSingleItem();
+
+        int?[] expected = dormant && slot != 0 ? [null, null, null] : [41, 42, 43];
+
+        foreach ((int tick, int? listed) in new[] { 42, 43, 44 }.Zip(expected))
+        {
+            wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
+                .ShouldBe(listed, $"whole at {tick}");
+            windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **A hidden player listed through his move child, whose state the trim drops** (B891 round 23, Sonnet, Fable,
+    /// GLM): a hidden player's `ShouldInterpolate` walks his move children (`c_baseentity.cpp:3042-3049`), so his
+    /// arrival at 40 is listed when the prop hanging from him (a weapon or wearable in a match) is visible at 40. The
+    /// child is then hidden and sent every tick from 41 to 45, so the window from the checkpoint at 46, cutting at 45,
+    /// keeps the child from 42 and has lost its state at 40. The whole timeline lists 44 to 47 for the player, recorder
+    /// or not; the control child, hidden at 40, lists nothing. *Sabotaged*: leaving players out of `CarryListingAt`
+    /// makes the window answer null for 44 at 45.
+    /// </summary>
+    /// <param name="slot">The recorder's slot: 0 makes the player the recorder.</param>
+    /// <param name="childHidden">Whether the child is hidden at 40 too.</param>
+    [TestCase((byte)4, false)]
+    [TestCase((byte)4, true)]
+    [TestCase((byte)0, false)]
+    public void Window_AHiddenPlayerListedThroughAChildTheTrimDrops_ListsAsTheWholeTimeline(byte slot, bool childHidden)
+    {
+        byte[] demo = SyntheticPlayerWithChild.Demo(
+            slot,
+            [(10, 0f, true), (40, 100f, true), (60, 110f, true), (90, 110f, true)],
+            [(10, 0f, childHidden), (40, 100f, childHidden), (41, 101f, true), (42, 102f, true), (43, 103f, true),
+                (44, 104f, true), (45, 105f, true), (60, 110f, false), (90, 110f, false)]);
+        ScenePropTrack wholeTrack = DemoTimeline.Build(demo).PlayerTracks.ShouldHaveSingleItem();
+        DemoTimeline window =
+            DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!.Window(47, 48);
+        ScenePropTrack windowTrack = window.PlayerTracks.ShouldHaveSingleItem();
+        window.Props.ShouldHaveSingleItem().Keyframes[0].Tick.ShouldBe(42, "the instrument: the trim dropped 40");
+
+        int?[] expected = childHidden ? [null, null, null, null] : [44, 45, 46, 47];
+
+        foreach ((int tick, int? listed) in new[] { 45, 46, 47, 48 }.Zip(expected))
+        {
+            wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
+                .ShouldBe(listed, $"whole at {tick}");
+            windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
         }
     }
 

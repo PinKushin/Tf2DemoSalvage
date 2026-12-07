@@ -72,8 +72,10 @@ public sealed class PlayerListingProbe : IProbe
         List<ScenePlayer> atFrom = [];
         bound.PlayersAt(from, atFrom);
         string localPlayer = atFrom.Find(player => player.EntityIndex == local) is { } drawn
-            ? string.Create(CultureInfo.InvariantCulture, $"team {drawn.Team}, class {drawn.PlayerClass}")
-            : "not drawn";
+            ? string.Create(CultureInfo.InvariantCulture, $"team {drawn.Team}, drawn class {drawn.PlayerClass}")
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"not drawn (dormant, hidden or no origin); recorder team {bound.RecorderTeamAt(from)}");
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"local player at {from}: {localPlayer}"));
 
         int asked = 0;
@@ -165,7 +167,7 @@ public sealed class PlayerListingProbe : IProbe
                 compared++;
                 float delta = Delta(a, other[found]);
 
-                if (delta > 0f)
+                if (delta > 0f || float.IsNaN(delta))
                 {
                     differing++;
                     largest = Math.Max(largest, delta);

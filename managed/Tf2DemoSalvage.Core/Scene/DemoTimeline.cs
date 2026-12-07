@@ -9236,9 +9236,10 @@ public sealed class DemoTimeline
 
         // **The recorder's team AT THIS TICK**, because a player can switch sides mid-recording and
         // "is this my own team's spawn wall" then changes answer. On SourceTV it is the SourceTV
-        // client's own player's, team 1 (finding 58). Null only when no entity sits at the local slot,
-        // where the engine's `pLocalPlayer &&` guard DRAWS, so an entity of no known relation must
-        // come out false rather than true.
+        // client's own player's, team 1 (finding 58). Null when no entity sits at the local slot, where
+        // the engine's `pLocalPlayer &&` guard DRAWS, so an entity of no known relation must come out
+        // false rather than true; also before the first frame, or when neither the entity nor the
+        // resource states a team, where the engine would read team 0.
         int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
 
         // **Sampling is proportional to what changed, not to what exists** (B259 fix 3, stage C).
@@ -10977,8 +10978,10 @@ public sealed class DemoTimeline
     /// <returns><see cref="TimelineFrame.RecorderTeam"/> for the frame at or before it.</returns>
     /// <remarks>
     /// **Null means no entity at the local slot**, where the engine's own `pLocalPlayer` is null and every guard on it
-    /// falls through. A SourceTV recording is not that case: its local player is the SourceTV client's own `CTFPlayer`,
-    /// team 1, and the guards pass (finding 58; `docs/memory/sourcetv-has-a-local-player.md`).
+    /// falls through; it also comes before the first frame, and when neither the entity nor the resource states a
+    /// team (the engine's `pLocalPlayer` is then non-null with team 0). A SourceTV recording is not that case: its
+    /// local player is the SourceTV client's own `CTFPlayer`, team 1, and the guards pass
+    /// (finding 58; `docs/memory/sourcetv-has-a-local-player.md`).
     /// </remarks>
     public int? RecorderTeamAt(int tick) => FrameAt(tick)?.RecorderTeam;
 
