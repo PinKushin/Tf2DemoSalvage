@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -277,8 +278,19 @@ internal sealed class TrackSlots
         return next;
     }
 
+    /// <summary>
+    /// Every occupant of every slot that ever hung below a slot, walked once per slot (B891 merge blocker, 2026-12-06):
+    /// the per-frame latch's stretches ask it at every state change, and a fresh walk allocated its set and queue each
+    /// time. Fixed, as <see cref="Children"/> and <see cref="BySlot"/> are; `GetOrAdd` may walk twice under a race, alike.
+    /// </summary>
+    private ScenePropTrack[] Descendants(int entityIndex) => _descendants.GetOrAdd(entityIndex, WalkDescendants);
+
+    private readonly ConcurrentDictionary<int, ScenePropTrack[]> _descendants = new();
+
     /// <summary>Every occupant of every slot that ever hung below a slot, each slot once (a demo may state a cycle).</summary>
-    private IEnumerable<ScenePropTrack> Descendants(int entityIndex)
+    private ScenePropTrack[] WalkDescendants(int entityIndex) => [.. DescendantsOf(entityIndex)];
+
+    private IEnumerable<ScenePropTrack> DescendantsOf(int entityIndex)
     {
         HashSet<int> walked = [entityIndex];
         Queue<int> pending = new([entityIndex]);
