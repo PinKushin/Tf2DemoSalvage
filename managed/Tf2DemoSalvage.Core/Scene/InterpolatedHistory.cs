@@ -2464,11 +2464,12 @@ public sealed class InterpolatedHistory
     /// schedule step, variable, generation and trim cut (B920 port, part 6).
     /// </summary>
     /// <remarks>
-    /// **The origin is the first asker's: its seed, else the generation's first frame or a trim's cut; an ask for a frame before
-    /// it replaces the memo with one from that ask's own origin.** A seed's frame bounds
-    /// every earlier cut, so the list before it is a prefix of the live entries removed (<see cref="StartBefore"/>, B860
-    /// review 10); without one a cold key replays the whole generation, which on `rgl-pug-2026-08-10-pov` cost a 600 ms
-    /// sample. A frame before the memo's origin replaces the memo with one from its own seed.
+    /// **An ask's origin** is the later of the generation's first frame and a trim's cut, or its seed's frame when that is
+    /// later still and no later than the frame after the asked one. **A cold ask, or one before the stored memo's origin,
+    /// builds a memo from its own origin, which replaces the stored one only if that origin is earlier**; so the origin moves
+    /// only down. A seed's frame bounds every earlier cut, so the list before it is a prefix of the live entries removed
+    /// (<see cref="StartBefore"/>, B860 review 10); without one a cold key replays the whole generation, which on
+    /// `rgl-pug-2026-08-10-pov` cost a 600 ms sample.
     /// </remarks>
     private int LinearStart(
         (object Schedule, int First, int Count) variable, int generation, int lastFrame, PruneRule rule, TrimCarry? carried,
