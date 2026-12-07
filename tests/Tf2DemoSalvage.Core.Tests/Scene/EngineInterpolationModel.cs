@@ -186,14 +186,58 @@ internal sealed class EngineInterpolationModel
     /// held at each frame after the frame's latches pruned and before its interpolation did: the floor a target below
     /// every entry answers (`interpolatedvar.h:877-882`). Every frame, interpolating or not (round 16, item 15).
     /// </param>
+    /// <param name="steps">
+    /// Frames per tick (B920 port, part 3): 1 draws the whole ticks alone; more adds frames at <c>n + k / steps</c>,
+    /// each a frame as the engine runs one between packets. No packet is read there, so no latch, update or overlay
+    /// change; `Interp_Interpolate` runs at its own target and its `Interpolate` prunes after computing the value
+    /// (`interpolatedvar.h:1057`), as a whole tick's does. Every array of the result is indexed
+    /// <c>n · steps + k</c>.
+    /// </param>
     /// <returns>What it found.</returns>
+    /// <param name="betweenTicksKept">
+    /// True, the engine: a frame between ticks keeps what it did (its prune, settle, write). False is an instrument,
+    /// not the engine: each such frame is drawn from the state the whole tick left and then forgotten, the reading a
+    /// timeline that is a function of the tick alone can match.
+    /// </param>
     public static Result Run(
         ScenePropTrack track, IReadOnlyDictionary<int, int> packets, int last, List<string>? trace = null,
-        Dictionary<string, double?[]>? oldest = null)
+        Dictionary<string, double?[]>? oldest = null, int steps = 1, bool betweenTicksKept = true)
     {
-        EngineInterpolationModel model = new(track, packets) { _trace = trace, _oldest = oldest };
+        EngineInterpolationModel model = new(track, packets)
+        {
+            _trace = trace, _oldest = oldest, _betweenTicksKept = betweenTicksKept,
+        };
 
-        return model.Play(last);
+        return model.Play(last, steps);
+    }
+
+    private bool _betweenTicksKept;
+
+    /// <summary>Everything a frame can change, and how to put it back.</summary>
+    private Action Keep()
+    {
+        bool listed = _listed;
+        double lastInterpolationTime = _lastInterpolationTime;
+        bool offSincePause = _offSincePause;
+        bool lastListedByLayer = _lastListedByLayer;
+        Dictionary<string, int> events = new(_events, StringComparer.Ordinal);
+        List<Action> watchers = [.. _watchers.Select(watcher => watcher.Keep())];
+
+        return () =>
+        {
+            _listed = listed;
+            _lastInterpolationTime = lastInterpolationTime;
+            _offSincePause = offSincePause;
+            _lastListedByLayer = lastListedByLayer;
+            _events.Clear();
+
+            foreach ((string name, int count) in events)
+            {
+                _events[name] = count;
+            }
+
+            watchers.ForEach(restore => restore());
+        };
     }
 
     private List<string>? _trace;
@@ -211,14 +255,15 @@ internal sealed class EngineInterpolationModel
 
     private void Count(string name) => _events[name] = _events.GetValueOrDefault(name) + 1;
 
-    private Result Play(int last)
+    private Result Play(int last, int steps)
     {
-        Dictionary<string, float[]?[]> drawn = Compared.ToDictionary(name => name, _ => new float[]?[last + 1]);
+        int length = (last + 1) * steps;
+        Dictionary<string, float[]?[]> drawn = Compared.ToDictionary(name => name, _ => new float[]?[length]);
         Dictionary<string, bool[]> arms = Compared.Append(OffSincePause).Append(Refused).Append(Paused)
             .Concat(Compared.Select(QuietKey)).Concat(Compared.Select(ExtrapolatedKey)).Concat(Compared.Select(BelowKey))
-            .Concat(Compared.Select(LayerReArmKey)).ToDictionary(name => name, _ => new bool[last + 1]);
+            .Concat(Compared.Select(LayerReArmKey)).ToDictionary(name => name, _ => new bool[length]);
         Dictionary<string, float[]?[]> excused = Compared.Select(ExtrapolatedKey).Concat(Compared.Select(LayerReArmKey))
-            .ToDictionary(name => name, _ => new float[]?[last + 1]);
+            .ToDictionary(name => name, _ => new float[]?[length]);
 
         // Each history's appends by arrival, the animation group's first (`c_baseentity.cpp:2583-2591`).
         foreach (Watcher watcher in _watchers)
@@ -250,7 +295,22 @@ internal sealed class EngineInterpolationModel
                 Latch(watcher, frame);
             }
 
+            // A server pause holds until a packet lifts it, so a frame between packets is paused as its tick is.
             bool paused = _track.Clock.LastUnpausedAtOrBefore(frame) != frame;
+
+            for (int step = 0; step < steps; step++)
+            {
+                Action? restore = step > 0 && !_betweenTicksKept ? Keep() : null;
+                Frame(frame + ((double)step / steps), frame * steps + step, paused, length);
+                restore?.Invoke();
+            }
+        }
+
+        return new Result(drawn, arms, _events, excused);
+
+        // One drawn frame after its packet's latches, if any: the oldest entries, the interpolation, the record.
+        void Frame(double time, int index, bool paused, int length)
+        {
             bool listed = _listed;
 
             if (_oldest is { } oldest)
@@ -259,16 +319,16 @@ internal sealed class EngineInterpolationModel
                 {
                     if (!oldest.TryGetValue(watcher.Name, out double?[]? read))
                     {
-                        oldest[watcher.Name] = read = new double?[last + 1];
+                        oldest[watcher.Name] = read = new double?[length];
                     }
 
-                    read[frame] = watcher.Entries[^1].Ct;
+                    read[index] = watcher.Entries[^1].Ct;
                 }
             }
 
             if (_listed)
             {
-                Interpolate(frame, paused);
+                Interpolate(time, paused);
             }
 
             if (paused)
@@ -281,10 +341,10 @@ internal sealed class EngineInterpolationModel
                 Count(OffSincePause);
             }
 
-            int curtime = frame - _track.Clock.LagAt(frame);
+            double curtime = time - _track.Clock.LagAt(time);
             _trace?.Add(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{frame}: listed {listed} paused {paused} curtime {curtime} target {FrameTarget(frame)} | ") +
+                $"{time}: listed {listed} paused {paused} curtime {curtime} target {FrameTarget(time)} | ") +
                 string.Join(
                     " | ",
                     _watchers.Select(watcher =>
@@ -294,22 +354,20 @@ internal sealed class EngineInterpolationModel
 
             foreach (Watcher watcher in _watchers.Where(watcher => Compared.Contains(watcher.Name)))
             {
-                drawn[watcher.Name][frame] = watcher.Drawn is { } value ? [.. value] : null;
-                arms[watcher.Name][frame] = watcher.Armed;
-                arms[QuietKey(watcher.Name)][frame] = watcher.QuietLatch;
-                arms[ExtrapolatedKey(watcher.Name)][frame] = watcher.Extrapolated;
-                arms[BelowKey(watcher.Name)][frame] = watcher.Below;
-                arms[LayerReArmKey(watcher.Name)][frame] = watcher.LayerReArm;
-                excused[ExtrapolatedKey(watcher.Name)][frame] = watcher.Extrapolated ? watcher.Head : null;
-                excused[LayerReArmKey(watcher.Name)][frame] = watcher.LayerReArm ? watcher.SettledOn : null;
+                drawn[watcher.Name][index] = watcher.Drawn is { } value ? [.. value] : null;
+                arms[watcher.Name][index] = watcher.Armed;
+                arms[QuietKey(watcher.Name)][index] = watcher.QuietLatch;
+                arms[ExtrapolatedKey(watcher.Name)][index] = watcher.Extrapolated;
+                arms[BelowKey(watcher.Name)][index] = watcher.Below;
+                arms[LayerReArmKey(watcher.Name)][index] = watcher.LayerReArm;
+                excused[ExtrapolatedKey(watcher.Name)][index] = watcher.Extrapolated ? watcher.Head : null;
+                excused[LayerReArmKey(watcher.Name)][index] = watcher.LayerReArm ? watcher.SettledOn : null;
             }
 
-            arms[OffSincePause][frame] = _offSincePause;
-            arms[Refused][frame] = _refused;
-            arms[Paused][frame] = paused;
+            arms[OffSincePause][index] = _offSincePause;
+            arms[Refused][index] = _refused;
+            arms[Paused][index] = paused;
         }
-
-        return new Result(drawn, arms, _events, excused);
     }
 
     /// <summary>A value as the trace prints it.</summary>
@@ -456,7 +514,7 @@ internal sealed class EngineInterpolationModel
             ? stamp
             : throw new InvalidOperationException($"a latch at {frame} with no packet");
 
-    private void Interpolate(int frame, bool paused)
+    private void Interpolate(double frame, bool paused)
     {
         if (paused)
         {
@@ -548,7 +606,7 @@ internal sealed class EngineInterpolationModel
     /// `GetInterpolationInfo` (`interpolatedvar.h:798-888`) and `Interpolate`'s write (`:976-1050`): the value,
     /// `bNoMoreChanges`, and whether the value is an extrapolation.
     /// </summary>
-    private (float[] Value, bool NoMoreChanges, bool Extrapolated) Info(Watcher watcher, double target, int frame)
+    private (float[] Value, bool NoMoreChanges, bool Extrapolated) Info(Watcher watcher, double target, double frame)
     {
         List<Entry> history = watcher.Entries;
         int newer = -1;
@@ -614,7 +672,7 @@ internal sealed class EngineInterpolationModel
     /// `_Extrapolate` (`interpolatedvar.h:1344-1368`) where `Interpolate` calls it (`:1003-1026`), or null where it
     /// does not or where it writes the head's value.
     /// </summary>
-    private float[]? Extrapolate(Watcher watcher, int head, double target, int frame)
+    private float[]? Extrapolate(Watcher watcher, int head, double target, double frame)
     {
         List<Entry> history = watcher.Entries;
 
@@ -705,9 +763,14 @@ internal sealed class EngineInterpolationModel
     }
 
     /// <summary>The amount a frame's `FRAME_START` set, in ticks.</summary>
-    private int Delay(int frame) => _track.Interpolation.AsOf(frame - 1).TicksAt(frame);
+    /// <remarks>
+    /// A frame between ticks started after the packets of its whole tick were read, so it knows the schedule through
+    /// that tick; a frame at a whole tick, through the tick before.
+    /// </remarks>
+    private int Delay(double frame) =>
+        _track.Interpolation.AsOf((int)Math.Ceiling(frame) - 1).TicksAt(frame);
 
-    private double FrameTarget(int frame) => frame - Delay(frame) - _track.Clock.LagAt(frame);
+    private double FrameTarget(double frame) => frame - Delay(frame) - _track.Clock.LagAt(frame);
 
     private static bool Same(Entry left, Entry right, ScenePropTrack.HistoryVariable variable) =>
         Slice(left, variable).SequenceEqual(Slice(right, variable));
@@ -786,6 +849,22 @@ internal sealed class EngineInterpolationModel
 
         /// <summary>Whether <see cref="Drawn"/> was written by an extrapolation (B866).</summary>
         public bool Extrapolated { get; private set; }
+
+        /// <summary>Its state now, and how to put it back.</summary>
+        public Action Keep()
+        {
+            List<Entry> entries = [.. Entries];
+            (bool armed, bool quiet, bool layer, float[]? settledOn, float[]? head, bool below, float[]? drawn,
+                bool extrapolated) = (Armed, QuietLatch, LayerReArm, SettledOn, Head, Below, Drawn, Extrapolated);
+
+            return () =>
+            {
+                Entries.Clear();
+                Entries.AddRange(entries);
+                (Armed, QuietLatch, LayerReArm, SettledOn, Head, Below, Drawn, Extrapolated) =
+                    (armed, quiet, layer, settledOn, head, below, drawn, extrapolated);
+            };
+        }
 
         public void Write(float[] value, bool extrapolated)
         {

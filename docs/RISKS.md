@@ -50178,6 +50178,37 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B928 — a frame between ticks changes what later frames draw, and the timeline cannot see it (2026-12-07) — OPEN
+
+Found by the B920 port's part 3, asked whether a sample at a fraction of a tick may skip its prune. **It may not.**
+In the engine every rendered frame is a frame: `Interp_Interpolate` runs at that frame's own target, and each armed
+variable's `Interpolate` computes the value and then prunes at `currentTime − interpolation_amount −
+EXTRA_INTERPOLATION_HISTORY_STORED` (`interpolatedvar.h:1057`, after the value; *read from published source*). It also
+settles (`bNoMoreChanges`) and writes the member, which a later paused frame shows.
+
+**Arithmetic, the monotone case.** A frame at `n + f` cuts at `c = T(n+f) − extra`. The next frame reads the first
+entry at or below its own target and the one before it. If `T(n+1) ≥ c`, every entry below `c` is also below `T(n+1)`,
+so those two entries are within the three `Truncate( i + 3 )` keeps below `c`; nothing frame `n + 1` reads is gone.
+**Where it fails**: a clock set back or a delay that rises puts `T(n+1)` below `c`, and a target below every entry
+then reads the oldest one, which the `n + f` cut may have raised by an entry; and a server pause draws what the last
+frame before it interpolated, which is the half tick's (*arithmetic*).
+
+**Measured by a model run** (*synthetic*, the oracle's 500 generated tracks):
+`EngineInterpolationOracleConformanceTests.Run_AFrameBetweenTicksThatKeepsItsPrune_MovesLaterWholeFrames` runs
+`EngineInterpolationModel` at one frame a tick and at two, and 613 compared values on whole ticks differ, the first
+at seed 7, frame 162, the cycle on a paused frame. Its control, the half-tick frames run and then forgotten, moves
+none. So what the engine draws depends on the frame rate.
+
+**What the timeline does**: it is a function of the tick. `FloorQueryAt` replays whole frames through `⌈t⌉ − 1` and
+never a frame between ticks, so it draws the one-frame-a-tick answer. Asked at `n + f`, it draws what the engine draws
+from the list the whole tick left: `PropsAt_GeneratedTracksBetweenTicks_DrawWhatTheEngineModelDrawsFromTheTicksList`
+compares every half tick and finds only the filed classes (B864, B866, B924, B925). Against the model that keeps
+each frame's work, `PropsAt_GeneratedTracksBetweenTicks_DrawWhatTheEngineModelDraws` is red, marked `[Explicit]`.
+
+**Open, and it needs a decision.** Parity needs the timeline to know which frames were drawn. For the playthrough,
+that means carrying the last drawn frame of each tick into the floor's replay and the paused frame's member. A seek
+has no frames, so it needs a chosen frame rate. This changes what the owner sees, so it is the owner's decision.
+
 ## B919 — `WeaponModels`' paint-kit caches are written from two threads at once; the viewer crashes (2026-12-05) — FIXED 2026-12-05
 
 Seen while measuring B909: in viewer runs on `b903_local.dem` (map `itemtest`, the demo every B909 run used; not f12)

@@ -48,6 +48,9 @@ public sealed class EngineInterpolationOracleConformanceTests
     /// <summary>The control on the model's input: each latch's packet clock as the timeline carried it.</summary>
     private const string PacketClock = "packet clock";
 
+    /// <summary>A frame drawn between two ticks, no packet read: compared, and named in a mismatch's key.</summary>
+    private const string BetweenTicks = "between ticks";
+
     /// <summary>
     /// Every generated track draws every compared variable at every frame as the engine model does, but for the
     /// filed classes (<see cref="B864"/>, <see cref="B866"/>, <see cref="B924"/>), which are counted, not compared.
@@ -137,18 +140,109 @@ public sealed class EngineInterpolationOracleConformanceTests
     public void PropsAt_SettledOriginAfterALatchThatChangedNothing_DrawsWhatItSettledOn() =>
         Sweep().Filed(B864).ShouldBe(0);
 
-    private static Tally Sweep()
+    /// <summary>
+    /// **A frame between ticks, drawn from the state its tick left** (B920 port, part 3): the sweep at two frames a
+    /// tick, each half-tick frame against the model's value from the list the whole tick left, its own prune, settle
+    /// and write then forgotten (the instrument's <c>betweenTicksKept: false</c>). Every mismatch there is a filed class,
+    /// pinned from the model's tally. The engine keeps them, which the timeline cannot (B928,
+    /// <see cref="Run_AFrameBetweenTicksThatKeepsItsPrune_MovesLaterWholeFrames"/>).
+    /// </summary>
+    [Test]
+    public void PropsAt_GeneratedTracksBetweenTicks_DrawWhatTheEngineModelDrawsFromTheTicksList()
+    {
+        Tally tally = Sweep(2, betweenTicksKept: false);
+
+        tally.Compared.GetValueOrDefault(BetweenTicks).ShouldBeGreaterThan(0, "compared: frames between ticks");
+        TestContext.Out.WriteLine(Describe(tally.Mismatches));
+        tally.Mismatches.Where(pair => pair.Key.Contains(BetweenTicks, StringComparison.Ordinal))
+            .Select(pair => $"{pair.Key}: {pair.Value.Count}").Order(StringComparer.Ordinal).ShouldBe(
+            [
+                "controller, between ticks, B924: 6",
+                "controller, engine not interpolating, between ticks, B866: 101",
+                "controller, engine not interpolating, between ticks, B925: 3",
+                "controller, engine not interpolating, between ticks, paused, B866: 6",
+                "cycle, between ticks, B924: 1",
+                "cycle, engine not interpolating, between ticks, B866: 87",
+                "cycle, engine not interpolating, between ticks, B925: 10",
+                "origin, between ticks, B924: 8",
+                "origin, engine not interpolating, between ticks, B866: 79",
+                "origin, engine not interpolating, between ticks, B925: 18",
+                "origin, engine not interpolating, between ticks, origin after a latch that changed nothing, B925: 243",
+                "origin, engine not interpolating, between ticks, origin after a latch that changed nothing: 907",
+                "origin, engine not interpolating, between ticks, paused, B866: 6",
+            ]);
+        tally.Unfiled.ShouldBeEmpty(Describe(tally.Unfiled));
+    }
+
+    /// <summary>
+    /// **The engine's frames between ticks change what later frames draw** (B928, OPEN): the model at two frames a
+    /// tick, each keeping what it did as the engine's does (`Interpolate` prunes after computing the value,
+    /// `interpolatedvar.h:1057`; it settles and writes the member, which a paused frame later shows), against the model
+    /// at one, on the whole ticks. A cut at <c>n + f</c> sits <c>f</c> ticks above frame <c>n</c>'s, so a later
+    /// frame whose target falls below it (a clock set back, a rise) reads the oldest entry one sooner; a paused frame
+    /// draws what the last frame before it interpolated, the half tick's. So what the engine draws depends on the frame
+    /// rate, and the timeline, a function of the tick alone, draws the one-frame-a-tick answer. Pinned from the model.
+    /// </summary>
+    [Test]
+    public void Run_AFrameBetweenTicksThatKeepsItsPrune_MovesLaterWholeFrames()
+    {
+        int moved = 0;
+        string first = "";
+
+        foreach (int seed in Enumerable.Range(0, Seeds).Concat(Enumerable.Range(SecondDeepSeeds, Seeds / 4)))
+        {
+            byte[] demo = CheckpointWindowSweepConformanceTests.Generate(
+                new Random(seed), seed % 2 == 1, out int last, out Dictionary<int, int> packets, seed >= SecondDeepSeeds);
+            ScenePropTrack track = CheckpointWindowSweepConformanceTests.Prop(
+                DemoTimeline.Build(demo, models: CheckpointWindowSweepConformanceTests.Facts));
+            EngineInterpolationModel.Result one = EngineInterpolationModel.Run(track, packets, last);
+            EngineInterpolationModel.Result two = EngineInterpolationModel.Run(track, packets, last, steps: 2);
+            EngineInterpolationModel.Result forgotten = EngineInterpolationModel.Run(
+                track, packets, last, steps: 2, betweenTicksKept: false);
+
+            for (int frame = 0; frame <= last; frame++)
+            {
+                foreach (string name in EngineInterpolationModel.Compared)
+                {
+                    // The control: frames between ticks that keep nothing leave every whole frame as it was.
+                    Same(one.Drawn[name][frame], forgotten.Drawn[name][frame * 2])
+                        .ShouldBe(one.Drawn[name][frame] is not null, $"seed {seed} frame {frame} {name}: the control");
+
+                    if (one.Drawn[name][frame] is not null && !Same(one.Drawn[name][frame], two.Drawn[name][frame * 2]))
+                    {
+                        moved++;
+                        first = first.Length > 0 ? first : $"seed {seed} frame {frame} {name}";
+                    }
+                }
+            }
+        }
+
+        TestContext.Out.WriteLine($"moved {moved}, first {first}");
+        (moved, first).ShouldBe((613, "seed 7 frame 162 cycle"));
+    }
+
+    /// <summary>B928 (OPEN): the timeline at two frames a tick against the engine model that keeps each frame's work.</summary>
+    [Test]
+    [Explicit("red: B928 is open, a frame between ticks changes what later frames draw and the timeline cannot see it")]
+    public void PropsAt_GeneratedTracksBetweenTicks_DrawWhatTheEngineModelDraws()
+    {
+        Tally tally = Sweep(2);
+
+        tally.Unfiled.ShouldBeEmpty(Describe(tally.Unfiled));
+    }
+
+    private static Tally Sweep(int steps = 1, bool betweenTicksKept = true)
     {
         Tally tally = new();
 
         for (int seed = 0; seed < Seeds; seed++)
         {
-            Compare(seed, tally);
+            Compare(seed, tally, steps, betweenTicksKept);
         }
 
         for (int seed = SecondDeepSeeds; seed < SecondDeepSeeds + Seeds / 4; seed++)
         {
-            Compare(seed, tally);
+            Compare(seed, tally, steps, betweenTicksKept);
         }
 
         return tally;
@@ -523,11 +617,11 @@ public sealed class EngineInterpolationOracleConformanceTests
     /// Seeds from <see cref="SecondDeepSeeds"/> on add the generator's second deep re-stamp (B920 round 14, item 20),
     /// which the window sweep leaves off while B922 is open; the whole timeline against the model has no such gap.
     /// </remarks>
-    private static void Compare(int seed, Tally tally)
+    private static void Compare(int seed, Tally tally, int steps = 1, bool betweenTicksKept = true)
     {
         byte[] demo = CheckpointWindowSweepConformanceTests.Generate(
             new Random(seed), seed % 2 == 1, out int last, out Dictionary<int, int> packets, seed >= SecondDeepSeeds);
-        Compare($"seed {seed}", demo, packets, last, tally);
+        Compare($"seed {seed}", demo, packets, last, tally, steps, betweenTicksKept);
     }
 
     /// <summary>
@@ -535,11 +629,13 @@ public sealed class EngineInterpolationOracleConformanceTests
     /// variable's drawn value against the engine model's.
     /// </summary>
     private static void Compare(
-        string label, byte[] demo, Dictionary<int, int> packets, int last, Tally tally)
+        string label, byte[] demo, Dictionary<int, int> packets, int last, Tally tally, int steps = 1,
+        bool betweenTicksKept = true)
     {
         DemoTimeline timeline = DemoTimeline.Build(demo, models: CheckpointWindowSweepConformanceTests.Facts);
         ScenePropTrack track = CheckpointWindowSweepConformanceTests.Prop(timeline);
-        EngineInterpolationModel.Result engine = EngineInterpolationModel.Run(track, packets, last);
+        EngineInterpolationModel.Result engine = EngineInterpolationModel.Run(
+            track, packets, last, steps: steps, betweenTicksKept: betweenTicksKept);
         Dictionary<string, bool[]> arms = engine.Arms;
 
         foreach ((string happened, int count) in engine.Events)
@@ -547,26 +643,34 @@ public sealed class EngineInterpolationOracleConformanceTests
             tally.Events[happened] = tally.Events.GetValueOrDefault(happened) + count;
         }
 
-        for (int frame = 0; frame <= last; frame++)
+        for (int index = 0; index < (last + 1) * steps; index++)
         {
+            int whole = index / steps;
+            double frame = whole + ((double)(index % steps) / steps);
             Dictionary<string, float[]>? drawn = Drawn(timeline, frame);
+
+            if (index % steps != 0)
+            {
+                tally.Count(BetweenTicks);
+            }
 
             // A control on the model's input: a latch's packet `curtime` as the timeline carried it is the
             // `net_Tick` the model prunes at, so the two stand on one axis. Counted, so a run that met no latch
             // cannot pass it (round 16, item 13).
-            if (track.Simulation.LatestArrival(frame) == frame && packets.TryGetValue(frame, out int stamp))
+            if (index % steps == 0 && track.Simulation.LatestArrival(whole) == whole &&
+                packets.TryGetValue(whole, out int stamp))
             {
                 tally.Count(PacketClock);
 
-                if (stamp != track.PacketCurtime(frame))
+                if (stamp != track.PacketCurtime(whole))
                 {
-                    tally.Note(PacketClock, label, frame, $"{track.PacketCurtime(frame)} for {stamp}");
+                    tally.Note(PacketClock, label, frame, $"{track.PacketCurtime(whole)} for {stamp}");
                 }
             }
 
             foreach (string name in EngineInterpolationModel.Compared)
             {
-                if (engine.Drawn[name][frame] is not { } expected)
+                if (engine.Drawn[name][index] is not { } expected)
                 {
                     continue;
                 }
@@ -574,14 +678,14 @@ public sealed class EngineInterpolationOracleConformanceTests
                 // A frame after a latch `ShouldInterpolate` refused is compared like any other (round 16, item 11): the
                 // refusals generated are a creation's and a PVS entry's, and both entities are drawn
                 // (`EngineInterpolationModel.Refused`). Counted, so the sweep shows it met them.
-                if (arms[EngineInterpolationModel.Refused][frame])
+                if (arms[EngineInterpolationModel.Refused][index])
                 {
                     tally.Count(EngineInterpolationModel.Refused);
                 }
 
                 // Nor of a dormant one, out of the PVS (`SetDormant`, `c_baseentity.cpp:4015-4024`), which the
                 // stated pose carries; nor a controller the wire never stated, which draws nothing.
-                ScenePose? stated = track.StatedAt(frame);
+                ScenePose? stated = track.StatedAt(whole);
 
                 if (drawn is null && stated is { OutOfPvs: true })
                 {
@@ -597,7 +701,7 @@ public sealed class EngineInterpolationOracleConformanceTests
 
                 tally.Count(name);
 
-                if (arms[EngineInterpolationModel.Paused][frame])
+                if (arms[EngineInterpolationModel.Paused][index])
                 {
                     tally.Count(EngineInterpolationModel.Paused);
                 }
@@ -609,16 +713,17 @@ public sealed class EngineInterpolationOracleConformanceTests
                     continue;
                 }
 
-                string key = $"{name}{(arms[name][frame] ? "" : ", engine not interpolating")}" +
-                    (arms[EngineInterpolationModel.Paused][frame] ? ", paused" : "") +
-                    (arms[EngineInterpolationModel.OffSincePause][frame] ? ", off the list since a pause" : "") +
-                    (arms[EngineInterpolationModel.QuietKey(name)][frame]
+                string key = $"{name}{(arms[name][index] ? "" : ", engine not interpolating")}" +
+                    (index % steps != 0 ? ", " + BetweenTicks : "") +
+                    (arms[EngineInterpolationModel.Paused][index] ? ", paused" : "") +
+                    (arms[EngineInterpolationModel.OffSincePause][index] ? ", off the list since a pause" : "") +
+                    (arms[EngineInterpolationModel.QuietKey(name)][index]
                         ? ", " + EngineInterpolationModel.QuietKey(name)
                         : "") +
-                    (arms[EngineInterpolationModel.BelowKey(name)][frame] ? ", below every entry" : "") +
-                    Excuse(engine, EngineInterpolationModel.ExtrapolatedKey(name), frame, actual, B866) +
-                    Excuse(engine, EngineInterpolationModel.LayerReArmKey(name), frame, actual, B924) +
-                    (!arms[name][frame] && OneUlpApart(expected, actual) ? ", " + B925 : "");
+                    (arms[EngineInterpolationModel.BelowKey(name)][index] ? ", below every entry" : "") +
+                    Excuse(engine, EngineInterpolationModel.ExtrapolatedKey(name), index, actual, B866) +
+                    Excuse(engine, EngineInterpolationModel.LayerReArmKey(name), index, actual, B924) +
+                    (!arms[name][index] && OneUlpApart(expected, actual) ? ", " + B925 : "");
                 tally.Note(
                     key,
                     label,
@@ -630,7 +735,7 @@ public sealed class EngineInterpolationOracleConformanceTests
     }
 
     /// <summary>What the timeline drew of each compared variable at a frame, or null when the prop is not drawn.</summary>
-    private static Dictionary<string, float[]>? Drawn(DemoTimeline timeline, int frame)
+    private static Dictionary<string, float[]>? Drawn(DemoTimeline timeline, double frame)
     {
         List<SceneProp> props = [];
         timeline.PropsAt(frame, props);
@@ -697,7 +802,8 @@ public sealed class EngineInterpolationOracleConformanceTests
 
         /// <summary>The mismatches outside the filed classes.</summary>
         public Dictionary<string, (int Count, string First)> Unfiled =>
-            Mismatches.Where(pair => pair.Key != B864 && !pair.Key.Contains(B866, StringComparison.Ordinal) &&
+            Mismatches.Where(pair => pair.Key.Replace(", " + BetweenTicks, "", StringComparison.Ordinal) != B864 &&
+                    !pair.Key.Contains(B866, StringComparison.Ordinal) &&
                     !pair.Key.Contains(B924, StringComparison.Ordinal) && !pair.Key.Contains(B925, StringComparison.Ordinal))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
 
@@ -708,7 +814,7 @@ public sealed class EngineInterpolationOracleConformanceTests
 
         public void Count(string name) => Compared[name] = Compared.GetValueOrDefault(name) + 1;
 
-        public void Note(string key, string label, int frame, string what)
+        public void Note(string key, string label, double frame, string what)
         {
             (int count, string first) = Mismatches.GetValueOrDefault(key, (0, ""));
             Mismatches[key] = (count + 1, count > 0 ? first : $"{label}, frame {frame}: {what}");
