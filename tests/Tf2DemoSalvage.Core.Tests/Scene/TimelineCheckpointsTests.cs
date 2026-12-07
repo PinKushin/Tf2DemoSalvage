@@ -63,8 +63,10 @@ public sealed class TimelineCheckpointsTests
     /// 100 at 40 under `EF_NODRAW`, shown again at 43. The whole timeline lists a hidden player not the recorder at no
     /// frame from 43 to 45, and the visible control and the hidden recorder at 42 to 44; the window, resuming with one
     /// tick of track history, must answer the same. *Sabotaged*: the trim's local clause asked of another slot reddens
-    /// the recorder case. Unbinding the players in the trim stays green: a carried answer differs only where the trim
-    /// drops a render mode, model or parent change at the cut, which this fixture does not have (RISKS, B891 round 21).
+    /// the recorder case. A second window, from the checkpoint at 42, cuts at 41, so its newest listing at the cut is
+    /// 40's hidden arrival and the trim carries that answer (round 23). Unbinding the players in the trim, or leaving
+    /// them out of the carry, stays green in both: the trim keeps the arrival's own pose, which is what a player's
+    /// answer reads, so the carry differs only where the trim drops a model or parent change at the cut (RISKS, B891).
     /// </summary>
     /// <param name="hidden">Whether the update at 40 states `EF_NODRAW`.</param>
     /// <param name="recorder">Whether the player is the recorder.</param>
@@ -94,6 +96,15 @@ public sealed class TimelineCheckpointsTests
             wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
                 .ShouldBe(listed, $"whole at {tick}");
             windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
+        }
+
+        ScenePropTrack cutTrack = checkpoints.Window(42, 43).PlayerTracks.ShouldHaveSingleItem();
+
+        foreach (int tick in new[] { 42, 43 })
+        {
+            cutTrack.LastEntityListedFrameBefore(tick, ScheduleAt(cutTrack, tick)).ShouldBe(
+                wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick)),
+                $"cut at {tick}");
         }
     }
 

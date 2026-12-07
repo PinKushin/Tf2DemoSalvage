@@ -409,15 +409,19 @@ public sealed class ClientSideCycleConformanceTests
     /// <summary>
     /// **The arrival's own latch asks the same overrides** (B891 round 21, Sonnet, Fable, GLM): the update at 40
     /// states `EF_NODRAW`, which the arrival's `ShouldInterpolate` sees (`DemoTimeline.AtTheLatch`), so a player not
-    /// the recorder is refused at 40 and the recorder is not (`c_baseplayer.cpp:1426-1430`).
+    /// the recorder is refused at 40 and the recorder is not (`c_baseplayer.cpp:1426-1430`). A hidden `CSpotlightEnd`
+    /// is listed whoever records (`c_spotlight_end.cpp:81-90`, round 23, Fable).
     /// </summary>
+    /// <param name="className">The track's network class.</param>
     /// <param name="recorder">The point-of-view recorder's entity.</param>
     /// <param name="expected">The arrival's answer at 40.</param>
-    [TestCase(1, false)]
-    [TestCase(3, true)]
-    public void ShouldInterpolateAt_AHiddenPlayersArrival_IsTrueOnlyForTheLocalPlayer(int recorder, bool expected)
+    [TestCase("CTFPlayer", 1, false)]
+    [TestCase("CTFPlayer", 3, true)]
+    [TestCase("CSpotlightEnd", 1, true)]
+    public void ShouldInterpolateAt_AHiddenArrival_IsTrueOnlyWhereAnOverrideAnswers(
+        string className, int recorder, bool expected)
     {
-        ScenePropTrack track = ModelLessTrack("CTFPlayer", outOfPvs: false, hidden: true);
+        ScenePropTrack track = ModelLessTrack(className, outOfPvs: false, hidden: true);
         _ = DemoTimeline.ForPlayerTracks([track], [], recorder);
 
         track.ShouldInterpolateAt.ShouldNotBeNull()(40, null).ShouldBe(expected);
@@ -573,19 +577,22 @@ public sealed class ClientSideCycleConformanceTests
     /// calls the CHILD's `ShouldInterpolate` (`c_baseentity.cpp:3045`), which for a player is `C_BasePlayer`'s
     /// (`c_baseplayer.cpp:1426-1437`). The parent, `kRenderNone`, is client-side from 20 with no update after 40; its
     /// child is a model-less `CTFPlayer` track. Visible, the child holds his class's model and lists the parent; under
-    /// `EF_NODRAW` he does not, unless he is the local player, whose override answers first.
+    /// `EF_NODRAW` he does not, unless he is the local player, whose override answers first. A hidden
+    /// `CSpotlightEnd` child lists the parent too, its override being always true (round 23, Fable).
     /// </summary>
-    /// <param name="childHidden">Whether the child player is `EF_NODRAW`.</param>
+    /// <param name="childClass">The child's network class.</param>
+    /// <param name="childHidden">Whether the child is `EF_NODRAW`.</param>
     /// <param name="recorder">The point-of-view recorder's entity.</param>
     /// <param name="expected">Whether the parent is on the list at 55.</param>
-    [TestCase(false, 1, true)]
-    [TestCase(true, 1, false)]
-    [TestCase(true, 4, true)]
-    public void OnTheListAt_AnInvisibleParentWithAPlayerHangingFromIt_AsksThePlayersOverride(
-        bool childHidden, int recorder, bool expected)
+    [TestCase("CTFPlayer", false, 1, true)]
+    [TestCase("CTFPlayer", true, 1, false)]
+    [TestCase("CTFPlayer", true, 4, true)]
+    [TestCase("CSpotlightEnd", true, 1, true)]
+    public void OnTheListAt_AnInvisibleParentWithAModelLessChild_AsksTheChildsOverride(
+        string childClass, bool childHidden, int recorder, bool expected)
     {
         ScenePropTrack parent = new(entityIndex: 3, "models/props_gameplay/door.mdl");
-        ScenePropTrack child = new(entityIndex: 4, string.Empty) { AttachedTo = 3, ClassName = "CTFPlayer" };
+        ScenePropTrack child = new(entityIndex: 4, string.Empty) { AttachedTo = 3, ClassName = childClass };
 
         Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
         Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
@@ -598,6 +605,31 @@ public sealed class ClientSideCycleConformanceTests
         child.Stamp(0);
 
         _ = DemoTimeline.ForPlayerTracks([parent, child], [], recorder);
+
+        parent.OnTheListAt(55, ScheduleAt(parent, 60)).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A model-less parent is refused before its children are asked** (B891 round 22, Gemini): the base returns at
+    /// <c>index == 0 || !GetModel()</c> (`c_baseentity.cpp:3034`) before the move-child walk (`:3042-3049`). A
+    /// model-less `CTFRagdoll` in the player list with a visible prop hanging from it is not listed; the control
+    /// parent holds a model and is listed through the child.
+    /// </summary>
+    /// <param name="parentModel">The parent's model path; empty for none.</param>
+    /// <param name="expected">Whether the parent is on the list at 55.</param>
+    [TestCase("", false)]
+    [TestCase("models/props_gameplay/door.mdl", true)]
+    public void OnTheListAt_AModelLessParentWithAVisibleChild_IsNotListed(string parentModel, bool expected)
+    {
+        ScenePropTrack parent = new(entityIndex: 3, parentModel) { ClassName = "CTFRagdoll" };
+        ScenePropTrack child = new(entityIndex: 4, "models/props_gameplay/door_slide_door.mdl") { AttachedTo = 3 };
+
+        Stated(parent, 0, false, 0.00f, 0, RenderModes.None);
+        Stated(parent, 20, true, 0.20f, 20, RenderModes.None);
+        Stated(parent, 40, true, 0.40f, 40, RenderModes.None);
+        Stated(child, 0, false, 0f, 0, RenderModes.Normal);
+
+        _ = DemoTimeline.ForPlayerTracks([parent, child], [], 1);
 
         parent.OnTheListAt(55, ScheduleAt(parent, 60)).ShouldBe(expected);
     }

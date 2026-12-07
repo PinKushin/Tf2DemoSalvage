@@ -17,8 +17,9 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// Three timelines, so no cache of one reading reaches another. The drawn values compared are the player output's own:
 /// origin, eyes, speed and the move parameters; a player drawn by one side only counts as differing. The control must
 /// differ: if refusing every player changes nothing drawn, the comparison cannot see the binding and its zero says
-/// nothing. Also printed: which classes the player list holds (it keeps every track with no model and no item at its
-/// creation, not only players), and whether the local slot holds a track.
+/// nothing, and the probe prints CONTROL FAILED. The control overrides only the two listing delegates; the unbound
+/// timeline nulls all four. Also printed: which classes the player list holds (it keeps every track with no model and
+/// no item at its creation, not only players), whether the local slot holds a track, and that player's team and class.
 /// </remarks>
 public sealed class PlayerListingProbe : IProbe
 {
@@ -68,6 +69,13 @@ public sealed class PlayerListingProbe : IProbe
             CultureInfo.InvariantCulture,
             $"local slot {local}, SourceTV {bound.IsSourceTv}, its player-list tracks: {held}"));
 
+        List<ScenePlayer> atFrom = [];
+        bound.PlayersAt(from, atFrom);
+        string localPlayer = atFrom.Find(player => player.EntityIndex == local) is { } drawn
+            ? string.Create(CultureInfo.InvariantCulture, $"team {drawn.Team}, class {drawn.PlayerClass}")
+            : "not drawn";
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"local player at {from}: {localPlayer}"));
+
         int asked = 0;
         int refusals = 0;
 
@@ -111,14 +119,21 @@ public sealed class PlayerListingProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"per-tick predicate answers {asked}, refusals {refusals}, DormantPlayersAt rows {dormantRows}"));
-        output.WriteLine("bound vs unbound: " + Compare(bound, unbound, from, to, perTick));
-        output.WriteLine("bound vs refused (control, must differ): " + Compare(bound, refused, from, to, perTick));
+        output.WriteLine("bound vs unbound: " + Compare(bound, unbound, from, to, perTick, out _));
+        output.WriteLine(
+            "bound vs refused (control, must differ): " + Compare(bound, refused, from, to, perTick, out bool seen));
+
+        if (!seen)
+        {
+            output.WriteLine("CONTROL FAILED: comparison blind, the zero above says nothing");
+        }
     }
 
     /// <summary>
     /// Every player drawn by two timelines over a window, compared; one drawn by one side only differs.
     /// </summary>
-    private static string Compare(DemoTimeline left, DemoTimeline right, int from, int to, int perTick)
+    private static string Compare(
+        DemoTimeline left, DemoTimeline right, int from, int to, int perTick, out bool differs)
     {
         List<ScenePlayer> one = [];
         List<ScenePlayer> other = [];
@@ -167,6 +182,7 @@ public sealed class PlayerListingProbe : IProbe
             }
         }
 
+        differs = differing + oneSided > 0;
         return string.Create(
             CultureInfo.InvariantCulture,
             $"compared {compared}, differing {differing}, one-sided {oneSided}, largest {largest}, "

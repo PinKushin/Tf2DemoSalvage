@@ -48470,18 +48470,18 @@ deletes its copies and uses these. Done as follows:
     `RecorderEntityIndex` (the recorder, or SourceTV's own client) read when asked, since the timeline sets it after
     the constructor binds; the trim binds the same and carries players' oldest listings too. `HoldsAModel` answers
     true for a `CTFPlayer` track, whose model path is empty because his model is his class's, not the wire's, while
-    `C_TFPlayer::ValidateModelIndex` gives him one once he has a class; `Visible` now reads `HoldsAModel`, so a
-    dormant or
-    `EF_NODRAW` player is refused and a visible one is not unlisted wholesale (Fable's warning). Tested by
+    `C_TFPlayer::ValidateModelIndex` gives him his class's, and an undefined class's is `scout.mdl`
+    (`tf_classdata.cpp:238`, round 23); `Visible` now reads `HoldsAModel`, so a dormant or `EF_NODRAW` player is
+    refused and a visible one is not unlisted wholesale (Fable's warning). Tested by
     `ClientSideCycleConformanceTests.At_AClientSidePlayerLeavingThePvs_IsListedPerFrameOnlyAsTheLocalPlayer`: a
     non-recorder leaving the PVS holds 10 (red first: 4 for 10, unbound); the control in the PVS and the recorder
     leaving both draw 4. Sabotage: the local clause asked of the negated index reddens the recorder case; the player
     model clause negated reddens the in-PVS control. Measured with the `player-listing` probe (both timelines, one
     with every `CTFPlayer` unbound) on `20171113_2240_cp_badlands_red_blu`, ticks 5000-8000 at two frames a tick:
     12,916 of 36,012 per-tick predicate answers refused (not production's asks, which sit behind
-    `CycleExcludedAt`; round 21, Fable), and of 47,316 drawn player frames none differs in
-    origin, eyes, speed or move parameters — a dormant player is not drawn, and the cycle and layers are the anim
-    state's. On `demostf-cp_process_f12` (SourceTV) nothing is refused: no player is ever dormant there. **Not
+    `CycleExcludedAt`; round 21, Fable), and of 47,316 drawn player frames none differs in origin, eyes, speed or
+    move parameters (withdrawn, round 21: the control shows this comparison is blind; see below). On
+    `demostf-cp_process_f12` (SourceTV) nothing is refused: no player is ever dormant there. **Not
     modelled:** the camera-man clause, since nothing here reads `hltv_cameraman` (`hltvcamera.cpp:736-743`, honoured
     only under `spec_autodirector` or a locked PVS); and `C_BasePlayer::ShouldDraw`'s `ShouldDrawThisPlayer`, which
     takes the in-eye target out of the leaf system and depends on the watcher's camera.
@@ -48494,30 +48494,51 @@ deletes its copies and uses these. Done as follows:
     is not a TF weapon, not only players; each such non-player is a null-model `C_BaseEntity`, refused at `:3034`.
     Measured with `player-listing` on `20171113_2240_cp_badlands_red_blu`: the list holds 12 tracks, all
     `CTFPlayer`. Tested by `ClientSideCycleConformanceTests`:
-    `At_AModelLessTrackAfterAnUpdate_IsListedPerFrameAsItsClassAnswers` (8 cases: `EF_NODRAW`, a model-less `CTFRagdoll` as control for both player clauses, `CSpotlightEnd`),
+    `At_AModelLessTrackAfterAnUpdate_IsListedPerFrameAsItsClassAnswers` (8 cases: `EF_NODRAW`, a model-less
+    `CTFRagdoll` as control for both player clauses, `CSpotlightEnd`),
     `ShouldInterpolateAt_AHiddenPlayersArrival_IsTrueOnlyForTheLocalPlayer` (the arrival's local clause) and
     `OnTheListAt_AnInvisibleParentWithAPlayerHangingFromIt_AsksThePlayersOverride`; and by
     `TimelineCheckpointsTests.Window_APlayerLatchedWhileHidden_ListsAsTheWholeTimeline` (the trim). Sabotage: the
     spotlight clause, the class model clause, the move-child override and the arrival's local clause each redden
     their cases; the trim's local clause reddens the window's recorder case. **Limit:** unbinding players in the
-    trim stays green there, since a carried answer differs only where the trim drops a render mode, model or parent
-    change at the cut; that mechanism is the props' (`Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`).
+    trim stays green there, since a carried answer differs only where the trim drops a model or parent change at the
+    cut; that mechanism is the props' (`Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`). Round 23
+    (Sonnet, Fable) added a window cut at 41, so its newest listing at the cut is the hidden arrival at 40 and the
+    trim carries that answer; leaving players out of `CarryListingAt` still reddens nothing. The reason, which also
+    answers Fable's after-trim trace: a player's answer reads the arrival's own pose (effects, render mode) and his
+    class's model, and the trim keeps the arrival's pose (`StatedAt`), so nothing it drops changes the answer. Only a
+    parent change at the cut could, and no player track here is parented. The carry stays over players, one loop with
+    the props'; it is pinned, not proved necessary.
     The camera-man clause stays unmodelled, now measured: 0 `hltv_cameraman` events in 56 SourceTV recordings (every
     SourceTV specimen in gcor and lcor, `demostf-*`, ETF2L, serveme, PCGS 2008), against `player_death` in 55 of them
-    (up to 338 a recording). `svc_SetView` moving the view entity off the local slot is not followed either. A
-    player with no class (`TF_CLASS_UNDEFINED`) is counted as holding a model; he is `EF_NODRAW` until he spawns.
+    (up to 338 a recording), counted by decompiling each with the CLI (`-t -e`) and counting
+    `svc_GameEvent hltv_cameraman` against `svc_GameEvent player_death` lines. `svc_SetView` moving the view entity
+    off the local slot is not followed either, and the base's view-entity clause (`c_baseentity.cpp:3031`) answers
+    nothing here until it is.
     The probe now unbinds all four delegates of every player-list track, counts players drawn by one side only, adds
     a refused-every-player timeline as its positive control, and says per-tick predicate answers. **The control
     killed the round-20 measurement**: on the same demo, ticks 5000-5600 a frame a tick, refusing every player also
     draws all 6,673 player frames the same (539 of 7,212 answers refused). So the drawn comparison cannot see a
     listing there, and its "none differs" above says nothing: a listing reaches a player's drawn origin only through
-    a clock back step's re-arm or a pause, which the unit tests above pin and no real window here contained. On
+    a clock back step's re-arm or a pause (read from code, not measured), which the unit tests above pin and no real
+    window here contained. On
     `demostf-cp_process_f12-2026-08-08-2207` (SourceTV, ticks 5000-5600) the list holds 13 `CTFPlayer` tracks, none
     refused, and the local slot (entity 1) holds a `CTFPlayer` track: SourceTV's own client, which
     `C_BasePlayer::PostDataUpdate` makes `s_pLocalPlayer` when its index is `GetLocalPlayer()`'s
-    (`c_baseplayer.cpp:823-831`). **Open, not this branch:** `DemoTimeline.RecorderTeamAt` says `pLocalPlayer` is
-    null on SourceTV, which this measurement makes doubtful; whether the engine holds that entity as the local player
-    in HLTV playback, and what the guards reading it then do, is unread (Fable's reconcile item).
+    (`c_baseplayer.cpp:823-831`). Its team and class, team 1 and class 0, were measured on two SourceTV demos earlier
+    (`docs/memory/sourcetv-has-a-local-player.md`); the probe now prints them too, not yet run on f12. `RecorderTeamAt`'s remark said `pLocalPlayer` is null on
+    SourceTV; finding 58 had already shown the code resolves the local slot and answers team 1 there, so only the
+    prose was wrong, and it is corrected (round 23, Sonnet). A player with no class, SourceTV's own among them, holds
+    a model: the undefined class's data names `models/player/scout.mdl` (`tf_classdata.cpp:238`), so listing him by
+    his effects is the engine's answer.
+  - **Round 22 on the player binding (Sonnet, Fable, Gemini, GLM; fixed in round 23).** `CSpotlightEnd` was tested
+    only at the per-frame latch as a root (Fable, M): it now has a case at the arrival
+    (`ShouldInterpolateAt_AHiddenArrival_IsTrueOnlyWhereAnOverrideAnswers`) and as a move child
+    (`OnTheListAt_AnInvisibleParentWithAModelLessChild_AsksTheChildsOverride`). A model-less parent with a visible child
+    is refused before its children are asked (Gemini): `OnTheListAt_AModelLessParentWithAVisibleChild_IsNotListed`,
+    red with a model-less `CTFRagdoll` counted as holding a model. The probe prints `CONTROL FAILED` when the control
+    differs nowhere, and the local player's team and class. `AlwaysInterpolates` answers true for the local slot's
+    index whether or not a track holds it (Fable, note): it is only asked of a track, so no answer follows from it.
   - **Signon reads and the playback grid (round 17, Fable, low; corrected round 18, Fable).** The grid's running
     maximum also spans signon reads, while `DemoPlayer.FirstPacketPast` spans `dem_packet` commands only. A signon
     read does not take its own stamp: `EntityStateTable.ReadAt` gives `int.MinValue` before any packet and the last

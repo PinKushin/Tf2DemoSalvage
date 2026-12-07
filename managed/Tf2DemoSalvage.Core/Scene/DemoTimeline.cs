@@ -9235,9 +9235,10 @@ public sealed class DemoTimeline
         List<SceneProp>? fast = into as List<SceneProp>;
 
         // **The recorder's team AT THIS TICK**, because a player can switch sides mid-recording and
-        // "is this my own team's spawn wall" then changes answer. Null for a SourceTV recording,
-        // which has no local player at all — and the engine's `pLocalPlayer &&` guard means that
-        // case DRAWS, so an entity of no known relation must come out false rather than true.
+        // "is this my own team's spawn wall" then changes answer. On SourceTV it is the SourceTV
+        // client's own player's, team 1 (finding 58). Null only when no entity sits at the local slot,
+        // where the engine's `pLocalPlayer &&` guard DRAWS, so an entity of no known relation must
+        // come out false rather than true.
         int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
 
         // **Sampling is proportional to what changed, not to what exists** (B259 fix 3, stage C).
@@ -10190,12 +10191,12 @@ public sealed class DemoTimeline
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
     /// <remarks>
-    /// **A player holds one once he has a class** (B891 merge forward, lead review item 4): his track carries no
-    /// model path, the model not being on the wire (`RecordProp`), but `C_TFPlayer::ValidateModelIndex` sets
-    /// `m_nModelIndex` from his class at every update (`c_tf_player.cpp:9017-9021`), so `GetModel()` is his class's —
-    /// after his creating update, which <see cref="AtTheLatch"/> already answers null. With no class
-    /// (`TF_CLASS_UNDEFINED`) the name is empty; such a player is `EF_NODRAW` until he spawns, so not visible either
-    /// way, and is counted as holding one (RISKS).
+    /// **A player always holds one** (B891 merge forward, lead review item 4): his track carries no model path, the
+    /// model not being on the wire (`RecordProp`), but `C_TFPlayer::ValidateModelIndex` sets `m_nModelIndex` from his
+    /// class at every update (`c_tf_player.cpp:9017-9021`), so `GetModel()` is his class's — after his creating
+    /// update, which <see cref="AtTheLatch"/> already answers null. With no class (`TF_CLASS_UNDEFINED`, SourceTV's own
+    /// player among them) it is still a model: the undefined class's data names `models/player/scout.mdl`, *"Undefined
+    /// players still need a model"* (`tf_classdata.cpp:238`).
     ///
     /// **Every other track with no model path holds none**: `_playerTracks` keeps every track that had no model and
     /// no item at its creation and is not a TF weapon, so it is not only players (B891 round 21, Fable). Each of those
@@ -10975,8 +10976,9 @@ public sealed class DemoTimeline
     /// <param name="tick">The moment being asked about.</param>
     /// <returns><see cref="TimelineFrame.RecorderTeam"/> for the frame at or before it.</returns>
     /// <remarks>
-    /// **Null means a SourceTV recording**, where the engine's own `pLocalPlayer` is null and every guard on it falls
-    /// through — which is how a client-emitted sound such as an explosion's decides whether to ask an item.
+    /// **Null means no entity at the local slot**, where the engine's own `pLocalPlayer` is null and every guard on it
+    /// falls through. A SourceTV recording is not that case: its local player is the SourceTV client's own `CTFPlayer`,
+    /// team 1, and the guards pass (finding 58; `docs/memory/sourcetv-has-a-local-player.md`).
     /// </remarks>
     public int? RecorderTeamAt(int tick) => FrameAt(tick)?.RecorderTeam;
 
