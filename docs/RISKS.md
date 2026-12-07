@@ -48567,6 +48567,19 @@ deletes its copies and uses these. Done as follows:
     timeline's binding); round 7's two move-child fixtures now read frames 46 to 50 listed, not 47 to 51 (the latch
     ending frame 45 sees the child the update at 45 showed). Sabotage: forward jump one frame late reddens the back-step
     fixture; backward jump one frame early reddens four.
+  - **A packet stamped behind the last is read at the last** (lead's `/code-review high` after round 25). A track's
+    arrival was its own running maximum of update ticks, but playback reads a packet when the clock passes the
+    running maximum over all packets (`DemoPlayer.FirstPacketPast`; `CDemoPlayer::ReadPacket`, engine.dll
+    `0x1800741e0`). `ScenePropTrack.ArrivalOf` now takes the grid's tick of its last read too. Tested by
+    `LastEntityListedFrameBefore_AnArrivalInAPacketStampedBehindTheLast_IsReadAtTheLast`; removing the grid term
+    reddens the parent-and-leaving-child case.
+  - **The listing walk cost seconds a frame, and blocked the merge** (2026-12-06). Each
+    `LastListingFrameAtOrBefore` stepped back a stretch at a time to the last accepted arrival, and every frame asked
+    it of many earlier frames: both branches measured 4.4 to 8.6 s a frame in `advance` on f12 against main's 8-12 ms
+    (measurements/2026-12-06-b891-advance-regression.md). A finished timeline now seals its tracks, which classify
+    the per-frame latch's listings forward once (`ListingWalkTests`, equivalence and cost, each sabotage red), and
+    each slot's descendants are walked once. After: `advance` median 14.65 ms against main's 13.0, `sample` still
+    14.3 ms against 10.4, open (measurements/2026-12-06-b891-residual-advance.md).
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 

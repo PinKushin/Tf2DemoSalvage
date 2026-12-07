@@ -281,7 +281,8 @@ internal sealed class TrackSlots
     /// <summary>
     /// Every occupant of every slot that ever hung below a slot, walked once per slot (B891 merge blocker, 2026-12-06):
     /// the per-frame latch's stretches ask it at every state change, and a fresh walk allocated its set and queue each
-    /// time. Fixed, as <see cref="Children"/> and <see cref="BySlot"/> are; `GetOrAdd` may walk twice under a race, alike.
+    /// time. Fixed, as <see cref="Children"/> and <see cref="BySlot"/> are; `GetOrAdd` may walk twice under a race,
+    /// alike.
     /// </summary>
     private ScenePropTrack[] Descendants(int entityIndex) => _descendants.GetOrAdd(entityIndex, WalkDescendants);
 
