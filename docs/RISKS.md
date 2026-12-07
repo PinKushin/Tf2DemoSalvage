@@ -48503,7 +48503,8 @@ deletes its copies and uses these. Done as follows:
     their cases; the trim's local clause reddens the window's recorder case. **Limit:** unbinding players in the
     trim stays green there, since a carried answer differs only where the trim drops a model or parent change at the
     cut; that mechanism is the props' (`Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`). Round 23
-    (Sonnet, Fable) added a second window meant to cut at 41; **round 25 (Fable) found it never reached the trim**:
+    (Sonnet, Fable) added a second window meant to cut at 41; **Fable's round-24 review found it never reached the
+    trim**:
     checkpoints sit on packet ticks (`DemoTimeline.cs:3603-3617`), so with packets at 10, 40 and 43 it resumed from
     the checkpoint at 40, before the arrival, and it was removed. The first window (checkpoint 43, cut 42) already
     has the hidden arrival at 40 as its newest listing at the cut, and leaving players out of `CarryListingAt`
@@ -48517,7 +48518,7 @@ deletes its copies and uses these. Done as follows:
     and reddened). The control child hidden at 40 lists nothing. For his own state, a player's answer reads the pose
     before the arrival (render mode and dormancy, `AtTheLatch`), which the trim keeps one of; Gemini's re-entry case
     is a regression pin, `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline`. As first written (round 24) it
-    resumed from the checkpoint at 40 and never reached the trim (Fable, round 25); a packet at 42 now puts a
+    resumed from the checkpoint at 40 and never reached the trim (Fable's round-24 review); a packet at 42 puts a
     checkpoint there that cuts at 41, its instrument shows 10 and 20 dropped, and it passes without the carry.
     The camera-man clause stays unmodelled, now measured: 0 `hltv_cameraman` events in 56 SourceTV recordings (every
     SourceTV specimen in gcor and lcor, `demostf-*`, ETF2L, serveme, PCGS 2008), against `player_death` in 55 of them

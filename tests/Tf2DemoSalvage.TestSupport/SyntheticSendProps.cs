@@ -11,7 +11,9 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// </summary>
 internal static class SyntheticSendProps
 {
-    /// <summary>An unsigned integer, `SPROP_UNSIGNED` (`dt_common.h:42`), as a real demo sends a handle or a flag set.</summary>
+    /// <summary>
+    /// An unsigned integer, `SPROP_UNSIGNED` (`dt_common.h:42`), as a real demo sends a handle or a flag set.
+    /// </summary>
     /// <param name="name">The property's name.</param>
     /// <param name="bits">Its width.</param>
     /// <returns>The property.</returns>

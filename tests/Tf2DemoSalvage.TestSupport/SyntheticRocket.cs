@@ -204,5 +204,4 @@ internal static class SyntheticRocket
 
     private static SendProperty Int(string name, int bits) =>
         new(SendPropType.Int, name, 0, string.Empty, 0f, 0f, bits, 0);
-
 }

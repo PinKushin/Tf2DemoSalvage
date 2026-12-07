@@ -13,9 +13,10 @@ namespace Tf2DemoSalvage.Core.Tests;
 
 /// <summary>
 /// A <c>CTFPlayer</c> (entity 1) and a prop hanging from him by <c>moveparent</c> (entity 2), each sent only
-/// on the ticks a test names (B891 round 23): the player's move child, a weapon or wearable in a real match. A real
-/// player sends <c>m_nModelIndex</c>; this one does not, so it holds a model only by its class
-/// (<c>tf_classdata.cpp:238</c>), which is all a listing question asks of it.
+/// on the ticks a test names (B891 round 24): the player's move child, a weapon or wearable in a real match. A real
+/// player sends <c>m_nModelIndex</c>; this one does not, so it holds a model only through its class data
+/// (<c>CTFPlayerClassShared::GetModelName</c>, <c>tf_playerclass_shared.cpp:136-154</c>; even a classless player has
+/// one, <c>tf_classdata.cpp:238</c>), which is all a listing question asks of it.
 /// </summary>
 internal static class SyntheticPlayerWithChild
 {
