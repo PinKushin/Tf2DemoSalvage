@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -318,8 +320,7 @@ public sealed class TrimmedLatestChangeConformanceTests
     /// newest pruning frame's cut is the highest; the trim keeps <c>HistoryTail</c> (8) arrivals before the cut, at
     /// least 8 ticks, so the frames that decide the floor are still answerable. The track's own 100 ms schedule reaches
     /// 6.6 + 3.33 ticks back, past the tail, which is why its carry exists. With every floor carry off, the predicted
-    /// target held in every case. **The own schedule is not asserted here**: at (45, 1, *) its trimmed target at 49 is
-    /// 37 where the untrimmed one is 35, carry on or off (B927).
+    /// target held in every case. The own schedule is the next test's (B927).
     /// </remarks>
     /// <param name="cut">The trim's cut.</param>
     /// <param name="every">Ticks between updates.</param>
@@ -334,8 +335,8 @@ public sealed class TrimmedLatestChangeConformanceTests
     public void TargetFor_ATrimmedTrackUnderThePredictedSchedule_AnswersAsUntrimmed(int cut, int every, int lead)
     {
         InterpolationSchedule predicted = InterpolationSchedule.Predicted(ScenePropTrack.Tf2TickInterval);
-        ScenePropTrack whole = Moving(every, lead);
-        ScenePropTrack trimmed = Moving(every, lead);
+        ScenePropTrack whole = Slammed(every, lead, out _);
+        ScenePropTrack trimmed = Slammed(every, lead, out _);
         trimmed.TrimBefore(cut);
 
         for (int tick = cut; tick <= cut + 80; tick++)
@@ -344,22 +345,77 @@ public sealed class TrimmedLatestChangeConformanceTests
                 .ShouldBe(whole.TargetFor(whole.Simulation, tick, predicted, ScenePropTrack.OriginVariable),
                     $"the origin's target at {tick}");
         }
+    }
 
-        static ScenePropTrack Moving(int every, int lead)
+    /// <summary>
+    /// **A trimmed track under its own schedule after a clock slam** (B927, closed by the B920 port's part 2): the frames
+    /// from the trim's cut to the slam prune the entries the trim dropped without reaching the oldest kept one, and the
+    /// slam then aims below everything, so the target is the oldest entry the engine still holds. At (45, 1, 0) the trim
+    /// carried a floor of 31, frame 48's cut (36.67) held 34, 35 and 36, all dropped, and the engine model holds 34 at 49:
+    /// the trimmed track answered the carried 31 (`UnlessTrimmedBelow` judged the dropped entries against the threshold
+    /// alone). The untrimmed 35 B927 first recorded was the fixture's: it set the clock after the appends, so each
+    /// packet's `curtime` was its demo tick and frame 49's latch cut at 37.67 rather than the server's 29 less the delay.
+    /// </summary>
+    /// <param name="cut">The trim's cut.</param>
+    /// <param name="every">Ticks between updates.</param>
+    /// <param name="lead">Ticks the packets' server time leads the demo tick.</param>
+    [TestCase(45, 1, 0)]
+    [TestCase(45, 3, 0)]
+    [TestCase(38, 1, 0)]
+    [TestCase(38, 2, 0)]
+    [TestCase(30, 1, 0)]
+    [TestCase(45, 1, 9)]
+    [TestCase(38, 2, 9)]
+    public void TargetFor_ATrimmedTrackAfterAClockSlam_FloorsWhereTheEngineModelDoes(int cut, int every, int lead)
+    {
+        ScenePropTrack whole = Slammed(every, lead, out Dictionary<int, int> packets);
+        ScenePropTrack trimmed = Slammed(every, lead, out _);
+        trimmed.TrimBefore(cut);
+        Dictionary<string, double?[]> oldest = [];
+        string origin = EngineInterpolationModel.Compared[0];
+        bool[] below = EngineInterpolationModel.Run(whole, packets, cut + 80, oldest: oldest)
+            .Arms[EngineInterpolationModel.BelowKey(origin)];
+        int aimedBelow = 0;
+
+        for (int tick = cut; tick <= cut + 80; tick++)
         {
-            ScenePropTrack track = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl");
-            ClientClock clock = new();
-
-            for (int tick = 0; tick <= 120; tick += every)
+            // The control: where the engine model aims below every entry, the untrimmed target is its oldest one.
+            if (below[tick])
             {
-                track.Add(tick, new ScenePose { X = tick });
-                clock.Note(tick, (tick < 49 ? tick : tick - 20) + lead);
+                aimedBelow++;
+                ((double?)whole.TargetFor(whole.Simulation, tick, whole.Interpolation, ScenePropTrack.OriginVariable))
+                    .ShouldBe(oldest[origin][tick], $"the engine model's oldest entry at {tick}");
             }
 
-            track.Clock = clock;
-
-            return track;
+            trimmed.TargetFor(trimmed.Simulation, tick, trimmed.Interpolation, ScenePropTrack.OriginVariable)
+                .ShouldBe(whole.TargetFor(whole.Simulation, tick, whole.Interpolation, ScenePropTrack.OriginVariable),
+                    $"the origin's target at {tick}");
         }
+
+        aimedBelow.ShouldBeGreaterThan(0, "frames the engine model aimed below every entry");
+    }
+
+    /// <summary>
+    /// A barrel moving one unit a tick, updated every <paramref name="every"/> ticks with the packets
+    /// <paramref name="lead"/> ticks ahead, on a clock that slams twenty ticks back at 49. Each packet's <c>curtime</c> is
+    /// its server tick, as production records it, and the clock is set before the appends.
+    /// </summary>
+    private static ScenePropTrack Slammed(int every, int lead, out Dictionary<int, int> packets)
+    {
+        ScenePropTrack track = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl");
+        ClientClock clock = new();
+        track.Clock = clock;
+        packets = [];
+
+        for (int tick = 0; tick <= 120; tick += every)
+        {
+            int server = (tick < 49 ? tick : tick - 20) + lead;
+            clock.Note(tick, server);
+            packets[tick] = server;
+            track.Add(tick, new ScenePose { X = tick }, tick, tick, tick, tick, curtime: server);
+        }
+
+        return track;
     }
 
     /// <summary>Every frame for 80 after the cut draws, wakes and lists as the untrimmed track does.</summary>

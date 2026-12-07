@@ -4229,7 +4229,7 @@ public sealed class ScenePropTrack
 
         // The pruned floor at the cut, from the untrimmed track (B920 round 12): every frame before the cut that
         // pruned, as `TargetFor` asks it of each variable.
-        Dictionary<((int Slot, int From) History, HistoryVariable Variable), (int Cut, double Floor)> floors = [];
+        Dictionary<((int Slot, int From) History, HistoryVariable Variable), InterpolatedHistory.TrimCarry> floors = [];
 
         foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
         {
@@ -4462,9 +4462,18 @@ public sealed class ScenePropTrack
             }
         }
 
-        void CarryFloor(InterpolatedHistory history, HistoryVariable variable) =>
+        // The engine's list at the cut, from the untrimmed history: its oldest entry, and every entry it holds that the
+        // drop removes, the last trim's carried ones it still holds first (the B920 port's part 2).
+        void CarryFloor(InterpolatedHistory history, HistoryVariable variable)
+        {
+            FloorQuery query = FloorQueryAt(history, Interpolation, variable, cut);
+            double floor = history.PrunedFloor(
+                query.Variable, query.Threshold, query.CutAt, query.LastFrame, query.Now, query.Rule, query.Carried) ??
+                double.NegativeInfinity;
+            float[] stillHeld = history.CarriedHeldAt(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried);
             floors[(HistorySlot(history), variable)] =
-                (cut, PrunedFloor(history, Interpolation, variable, cut) ?? double.NegativeInfinity);
+                new InterpolatedHistory.TrimCarry(cut, floor, [.. stillHeld, .. history.DroppedHeldAt(cut, HistoryTail, floor)]);
+        }
 
         int? CarryHeld(InterpolatedHistory history, HistoryVariable variable)
         {
@@ -4502,11 +4511,12 @@ public sealed class ScenePropTrack
     private Dictionary<((int Slot, int From) History, HistoryVariable Variable, int Settled), int>? _heldCarries;
 
     /// <summary>
-    /// Per history and variable, the last trim's cut and the oldest entry the engine still held then (B920 round 12):
-    /// the frames before the cut deleted what they deleted, and the trim drops the entries and listings that answer
-    /// it. Replaced at each trim; one entry per interpolated variable.
+    /// Per history and variable, the last trim's cut, the oldest entry the engine still held then, and every entry it
+    /// held then that the trim dropped (B920 round 12; the dropped entries since the port's part 2): the frames before
+    /// the cut deleted what they deleted, and the trim drops the entries and listings that answer it. Replaced at each
+    /// trim; one entry per interpolated variable.
     /// </summary>
-    private Dictionary<((int Slot, int From) History, HistoryVariable Variable), (int Cut, double Floor)>?
+    private Dictionary<((int Slot, int From) History, HistoryVariable Variable), InterpolatedHistory.TrimCarry>?
         _floorCarries;
 
     /// <summary>
@@ -4991,10 +5001,25 @@ public sealed class ScenePropTrack
     private int? PrunedFloor(
         InterpolatedHistory history, InterpolationSchedule schedule, HistoryVariable variable, double tick)
     {
+        FloorQuery query = FloorQueryAt(history, schedule, variable, tick);
+
+        return history.PrunedFloor(
+            query.Variable, query.Threshold, query.CutAt, query.LastFrame, query.Now, query.Rule, query.Carried);
+    }
+
+    /// <summary>What <see cref="InterpolatedHistory.PrunedFloor"/> is asked with, and a trim's carry asks too.</summary>
+    private readonly record struct FloorQuery(
+        (object Schedule, int First, int Count) Variable, double Threshold, int CutAt, int LastFrame, int Now,
+        InterpolatedHistory.PruneRule Rule, InterpolatedHistory.TrimCarry? Carried);
+
+    /// <summary>The arguments of <see cref="PrunedFloor"/>'s question at <paramref name="tick"/>.</summary>
+    private FloorQuery FloorQueryAt(
+        InterpolatedHistory history, InterpolationSchedule schedule, HistoryVariable variable, double tick)
+    {
         int now = (int)Math.Floor(tick);
         int lastFrame = (int)Math.Ceiling(tick) - 1;
-        (int Cut, double Floor)? carried = IsOwn(schedule) && _floorCarries is { } carries &&
-            carries.TryGetValue((HistorySlot(history), variable), out (int Cut, double Floor) kept)
+        InterpolatedHistory.TrimCarry? carried = IsOwn(schedule) && _floorCarries is { } carries &&
+            carries.TryGetValue((HistorySlot(history), variable), out InterpolatedHistory.TrimCarry kept)
             ? kept
             : null;
 
@@ -5015,7 +5040,7 @@ public sealed class ScenePropTrack
 
         threshold = Math.Max(threshold, HighestLatchCutBefore(history, now, cutAt, schedule, extra));
 
-        return history.PrunedFloor(
+        return new FloorQuery(
             (schedule, variable.First, variable.Count),
             threshold,
             cutAt,
