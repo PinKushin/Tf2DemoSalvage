@@ -104,6 +104,7 @@ public sealed class LatchLeadProbe : IProbe
             long cuts = ScenePropTrack.LatchCutsAbove;
             long asked = InterpolatedHistory.FloorsAsked;
             long replayed = InterpolatedHistory.FloorsReplayed;
+            long frames = 0;
 
             for (int tick = from; tick <= to; tick++)
             {
@@ -111,7 +112,16 @@ public sealed class LatchLeadProbe : IProbe
                 long started = Stopwatch.GetTimestamp();
                 fresh.PropsAt(tick, props);
                 samples.Add((Stopwatch.GetTimestamp() - started) * 1e6d / Stopwatch.Frequency);
+
+                if (tick == from)
+                {
+                    frames = InterpolatedHistory.FramesReplayed;
+                }
             }
+
+            // The frames the floor replays walked after the catch-up (B920 port, part 6).
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  after catch-up: frames replayed {InterpolatedHistory.FramesReplayed - frames}"));
 
             // The first sample catches a fresh timeline up from the recording's start (a seek), so it is reported apart.
             double catchUp = samples[0];

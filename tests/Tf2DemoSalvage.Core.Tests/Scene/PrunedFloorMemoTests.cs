@@ -78,6 +78,49 @@ public sealed class PrunedFloorMemoTests
     }
 
     /// <summary>
+    /// **A seeded memo answers as the whole generation's replay** (B920 port, part 6): a cold key starts at the seed's
+    /// frame, from the list its backward walk finds, instead of the generation's first frame. The seed is the last frame
+    /// up to a random one whose cut is the highest so far, as <c>ScenePropTrack.FloorQueryAt</c> picks it; every tick
+    /// from it on, in playback order and then forty at random on the same memo, equals an unseeded replay under a fresh
+    /// key. The delay steps up, so earlier frames cut higher than later ones and the seed's bound is tested. 200 histories.
+    /// </summary>
+    /// <param name="seed">The history's seed.</param>
+    [Test]
+    public void PrunedFloor_SeededAtTheFurthestFrame_EqualsTheWholeReplay([Range(0, 199)] int seed)
+    {
+        Scenario scenario = Build(seed);
+        InterpolatedHistory history = scenario.History;
+        int asked = scenario.Random.Next(10, Ticks - 20);
+        int cutAt = 0;
+
+        for (int frame = 0; frame <= asked; frame++)
+        {
+            if (scenario.CutOf(frame) >= scenario.CutOf(cutAt))
+            {
+                cutAt = frame;
+            }
+        }
+
+        InterpolatedHistory.FloorSeed floorSeed = new(scenario.CutOf(cutAt), cutAt);
+        (object, int, int) key = (new object(), 0, 1);
+
+        void Compare(int tick) =>
+            history.PrunedFloor(key, tick - 1, tick, scenario.Rule, carried: null, floorSeed).ShouldBe(
+                history.PrunedFloor((new object(), 0, 1), tick - 1, tick, scenario.Rule, carried: null),
+                $"seed {seed}, seeded at {cutAt}, tick {tick}");
+
+        for (int tick = cutAt; tick <= Ticks; tick++)
+        {
+            Compare(tick);
+        }
+
+        for (int ask = 0; ask < 40; ask++)
+        {
+            Compare(scenario.Random.Next(1, Ticks + 1));
+        }
+    }
+
+    /// <summary>
     /// **Incremental, scrubbed back and fresh all equal the unmemoized replay**: for each history, a furthest frame chosen
     /// at random, every tick from it to the end asked in playback order, then forty ticks asked in random order on the same
     /// memo — each compared with the public overload, which replays from scratch.
@@ -89,14 +132,13 @@ public sealed class PrunedFloorMemoTests
         Scenario scenario = Build(seed);
         InterpolatedHistory history = scenario.History;
         int cutAt = scenario.Random.Next(10, Ticks - 20);
-        double threshold = scenario.CutOf(cutAt);
         (object, int, int) key = (new object(), 0, 1);
         int compared = 0;
 
         void Compare(int tick)
         {
-            int? fresh = history.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.Rule, carried: null);
-            int? memoized = history.PrunedFloor(key, threshold, cutAt, tick - 1, tick, scenario.Rule, carried: null);
+            int? fresh = history.PrunedFloor((new object(), 0, 1), tick - 1, tick, scenario.Rule, carried: null);
+            int? memoized = history.PrunedFloor(key, tick - 1, tick, scenario.Rule, carried: null);
 
             memoized.ShouldBe(fresh, $"seed {seed}, cut at {cutAt}, tick {tick}");
             compared++;
@@ -128,25 +170,24 @@ public sealed class PrunedFloorMemoTests
         Scenario scenario = Build(seed, resets: seed % 2 == 0);
         InterpolatedHistory history = scenario.History;
         int cutAt = scenario.Random.Next(40, Ticks - 20);
-        double threshold = scenario.CutOf(cutAt);
         (object, int, int) key = (new object(), 0, 1);
         int middle = (cutAt + Ticks) / 2;
 
         history.BeforeMemoMerge = () =>
         {
             history.BeforeMemoMerge = null;
-            history.PrunedFloor(key, threshold, cutAt, middle - 1, middle, scenario.Rule, carried: null);
+            history.PrunedFloor(key, middle - 1, middle, scenario.Rule, carried: null);
         };
 
-        int? interrupted = history.PrunedFloor(key, threshold, cutAt, Ticks - 1, Ticks, scenario.Rule, carried: null);
+        int? interrupted = history.PrunedFloor(key, Ticks - 1, Ticks, scenario.Rule, carried: null);
 
         interrupted.ShouldBe(history.PrunedFloor(
-            (new object(), 0, 1), threshold, cutAt, Ticks - 1, Ticks, scenario.Rule, carried: null));
+            (new object(), 0, 1), Ticks - 1, Ticks, scenario.Rule, carried: null));
 
         for (int tick = cutAt; tick <= Ticks; tick++)
         {
-            history.PrunedFloor(key, threshold, cutAt, tick - 1, tick, scenario.Rule, carried: null).ShouldBe(
-                history.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.Rule, carried: null),
+            history.PrunedFloor(key, tick - 1, tick, scenario.Rule, carried: null).ShouldBe(
+                history.PrunedFloor((new object(), 0, 1), tick - 1, tick, scenario.Rule, carried: null),
                 $"seed {seed}, tick {tick}");
         }
     }
@@ -230,14 +271,13 @@ public sealed class PrunedFloorMemoTests
         Scenario scenario = Build(7);
         InterpolatedHistory history = scenario.History;
         (object, int, int) key = (new object(), 0, 1);
-        double threshold = scenario.CutOf(60);
         InterpolatedHistory.CountingCosts = true;
         long asked = InterpolatedHistory.FloorsAsked;
         long replayed = InterpolatedHistory.FloorsReplayed;
 
-        history.PrunedFloor(key, threshold, 60, 70, 71, scenario.Rule, carried: null);
-        history.PrunedFloor(key, threshold, 60, 70, 71, scenario.Rule, carried: null);
-        history.PrunedFloor(key, threshold, 60, 71, 72, scenario.Rule, carried: null);
+        history.PrunedFloor(key,70, 71, scenario.Rule, carried: null);
+        history.PrunedFloor(key,70, 71, scenario.Rule, carried: null);
+        history.PrunedFloor(key,71, 72, scenario.Rule, carried: null);
 
         (InterpolatedHistory.FloorsAsked - asked, InterpolatedHistory.FloorsReplayed - replayed).ShouldBe((3L, 2L));
     }
@@ -272,8 +312,8 @@ public sealed class PrunedFloorMemoTests
         (object, int, int) key = (new object(), 0, 1);
         static double Cut(int frame) => frame == 10 ? 8d : -100d;
         InterpolatedHistory.PruneRule rule = FixedCuts.Rule(Cut, Cut, _ => true);
-        history.PrunedFloor(key, 8d, 10, 10, 10, rule, carried: null).ShouldBe(floor, "fresh");
-        history.PrunedFloor(key, 8d, 10, 10, 10, rule, carried: null).ShouldBe(floor, "memoized: the same key again, a hit");
+        history.PrunedFloor(key,10, 10, rule, carried: null).ShouldBe(floor, "fresh");
+        history.PrunedFloor(key,10, 10, rule, carried: null).ShouldBe(floor, "memoized: the same key again, a hit");
     }
 
     /// <summary>
@@ -324,10 +364,8 @@ public sealed class PrunedFloorMemoTests
             cached.LatestChange(tick, 0, 1).ShouldBe(built.LatestChange(tick, 0, 1) ?? history.LatestChange(time, 0, 1), at);
             cached.GenerationArrival(tick).ShouldBe(built.GenerationArrival(tick), at);
 
-            int cutAt = Math.Max(time, tick - 10);
-            double threshold = scenario.CutOf(cutAt);
-            cached.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.Rule, carried: null)
-                .ShouldBe(built.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.Rule, carried: null), at);
+                cached.PrunedFloor((new object(), 0, 1), tick - 1, tick, scenario.Rule, carried: null)
+                .ShouldBe(built.PrunedFloor((new object(), 0, 1), tick - 1, tick, scenario.Rule, carried: null), at);
             compared++;
         }
 

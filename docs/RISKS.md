@@ -50178,6 +50178,23 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B929 — a pruned floor first asked far from its furthest-aiming frame replays every frame between (2026-12-07) — OPEN
+
+**Measured** (`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`, `latch-lead` on `rgl-pug-2026-08-10-pov`,
+ticks 55000-56000): after B920 port part 6 the branch samples a range in 368-399 ms against main's 210-281 ms, a median
+of 85-90 us against 63-71 us, and a slowest sample of 28-31 ms against 15-23 ms. The slowest sample made 41 memo keys
+cold and replayed 223,163 frames forward from their seeds.
+
+**Why**: B920 makes a latch prune on the packet's clock, so where the server leads, `LatchCutAbove` asks a pruned floor
+on frames where main asked none (17,587 floors on this range against main's 0). A key first asked starts at its
+furthest-aiming frame, which can lie about 23,000 frames back, and replays each frame since. The engine pays the same
+prunes one frame at a time as it plays; the timeline pays them on the first ask.
+
+**Not a parity question**: the seeded floor equals a whole-generation replay on all 17,587 floors asked
+(the instrumented run in that record). What is open is the cost. Candidates, unmeasured: skip a stretch of frames with no
+append when its highest listed cut prunes nothing (a prune at a higher cut subsumes a lower one on the same list), or
+keep floors warm as playback advances so a first ask finds a recent start.
+
 ## B927 — a trimmed track's floor after a clock slam differs from the untrimmed one (2026-12-07) — FIXED 2026-12-07
 
 Found by B920 round 16 while building B926's shape (*measured*, synthetic). A barrel moving one unit a tick, packets

@@ -4467,8 +4467,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         void CarryFloor(InterpolatedHistory history, HistoryVariable variable)
         {
             FloorQuery query = FloorQueryAt(history, Interpolation, variable, cut);
-            double floor = history.PrunedFloor(
-                query.Variable, query.Threshold, query.CutAt, query.LastFrame, query.Now, query.Rule, query.Carried) ??
+            double floor = history.PrunedFloor(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried, query.Seed) ??
                 double.NegativeInfinity;
             float[] stillHeld = history.CarriedHeldAt(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried);
             floors[(HistorySlot(history), variable)] =
@@ -5003,13 +5002,12 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     {
         FloorQuery query = FloorQueryAt(history, schedule, variable, tick);
 
-        return history.PrunedFloor(
-            query.Variable, query.Threshold, query.CutAt, query.LastFrame, query.Now, query.Rule, query.Carried);
+        return history.PrunedFloor(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried, query.Seed);
     }
 
     /// <summary>What <see cref="InterpolatedHistory.PrunedFloor"/> is asked with, and a trim's carry asks too.</summary>
     private readonly record struct FloorQuery(
-        (object Schedule, int First, int Count) Variable, double Threshold, int CutAt, int LastFrame, int Now,
+        (object Schedule, int First, int Count) Variable, InterpolatedHistory.FloorSeed Seed, int LastFrame, int Now,
         InterpolatedHistory.PruneRule Rule, InterpolatedHistory.TrimCarry? Carried);
 
     /// <summary>The arguments of <see cref="PrunedFloor"/>'s question at <paramref name="tick"/>.</summary>
@@ -5027,8 +5025,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         double interval = schedule.IntervalPerTick > 0d ? schedule.IntervalPerTick : Tf2TickInterval;
         double extra = 0.05d / interval;
 
-        // The replay starts at the furthest-aiming pruning frame; with none before the drawn one, at the drawn frame, whose
-        // latches alone prune. The threshold bounds every earlier cut, a latch's on the packet clock too (B920).
+        // A cold memo's seed (B920 port, part 6): the furthest-aiming pruning frame; with none before the drawn one, the
+        // drawn frame, whose latches alone prune. The threshold bounds every earlier cut, a latch's on the packet clock too.
         int cutAt = lastFrame + 1;
         double threshold = double.NegativeInfinity;
 
@@ -5042,8 +5040,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
         return new FloorQuery(
             (schedule, variable.First, variable.Count),
-            threshold,
-            cutAt,
+            new InterpolatedHistory.FloorSeed(threshold, cutAt),
             lastFrame,
             now,
             new InterpolatedHistory.PruneRule(this, history, schedule, variable, extra),
@@ -5176,7 +5173,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// on the frame that reads it, so its cut is that frame's target, which a listed frame no older already covers — except
     /// a latch that did not re-arm, which prunes on a frame the variable is not listed in. Those are counted too. A latch's
     /// own cut is on the packet's clock (B920 round 14), which can lie above every frame target: <see cref="PrunedFloor"/>
-    /// raises its threshold to it (<see cref="HighestLatchCutBefore"/>).
+    /// replays each latch at it.
     /// </remarks>
     /// <remarks>
     /// **Every step, not only the last rise's** (B860 review 9, Fable): two rises inside one window leave the furthest cut

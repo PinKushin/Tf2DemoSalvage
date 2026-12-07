@@ -226,10 +226,10 @@ public sealed class PrunedFloorConformanceTests
         static double FromTen(int frame) => frame >= 10 ? 8d : -100d;
 
         history.PrunedFloor(
-                (new object(), 0, -1), 8d, 10, 10, 10, FixedCuts.Rule(OnTen, OnTen, _ => true), carried: null)
+                (new object(), 0, -1), 10, 10, FixedCuts.Rule(OnTen, OnTen, _ => true), carried: null)
             .ShouldBe(4, "the latches on the furthest-aiming frame");
         history.PrunedFloor(
-                (new object(), 0, -1), 8d, 11, 11, 11, FixedCuts.Rule(FromTen, FromTen, _ => true), carried: null)
+                (new object(), 0, -1), 11, 11, FixedCuts.Rule(FromTen, FromTen, _ => true), carried: null)
             .ShouldBe(4, "the latches on a frame before it");
     }
 

@@ -1882,9 +1882,9 @@ public sealed class InterpolatedHistory
         /// </summary>
         public Dictionary<(int First, int Count, int Changed), (int Through, int? Settled)> Primed { get; } = [];
 
-        /// <summary>The pruned floor's replay, the start after each frame from the furthest-aiming one (B891 review 12).</summary>
-        /// <remarks>One per schedule step, variable, furthest-aiming frame and generation, freed only by a trim.</remarks>
-        public Dictionary<(object Schedule, int First, int Count, int CutAt, double Threshold, int Generation), List<int>> Floors { get; } = [];
+        /// <summary>The pruned floor's replay, the start after each frame from the generation's first or a trim's cut (B891 review 12).</summary>
+        /// <remarks>One per schedule step, variable, generation and trim cut, freed only by a trim (B920 port, part 6).</remarks>
+        public Dictionary<(object Schedule, int First, int Count, int Generation, int Carried), FloorStarts> Floors { get; } = [];
 
         /// <summary>
         /// A trim's carried entries still held after each frame from its cut, per schedule step, variable and cut
@@ -2231,7 +2231,9 @@ public sealed class InterpolatedHistory
             }
         }
 
-        return !latchesOnly && rule.Listed(frame) && Truncated(start, last, frame, rule.ListedCut(frame)) is { } listed
+        // Whether the frame interpolated is asked only when its prune would remove something (B920 port, part 6): it is the
+        // costly question, and most frames' cut leaves the list as it was.
+        return !latchesOnly && Truncated(start, last, frame, rule.ListedCut(frame)) is { } listed && rule.Listed(frame)
             ? listed
             : start;
     }
@@ -2366,13 +2368,17 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
+    /// Where a cold floor memo may start instead of the generation's first frame (B920 port, part 6): a frame that pruned,
+    /// whose cut is no lower than any earlier frame's in this generation (the furthest-aiming), and that cut.
+    /// </summary>
+    /// <param name="Threshold">The cut of <paramref name="CutAt"/>.</param>
+    /// <param name="CutAt">The frame.</param>
+    internal readonly record struct FloorSeed(double Threshold, int CutAt);
+
+    /// <summary>
     /// The changetime of the oldest entry a client holds now, after every frame that pruned the history (B860 review 9,
     /// B891).
     /// </summary>
-    /// <param name="threshold">The cut of <paramref name="cutAt"/>.</param>
-    /// <param name="cutAt">
-    /// A frame that pruned, whose cut is no lower than any earlier frame's in this generation: the furthest-aiming.
-    /// </param>
     /// <param name="lastFrame">The last frame whose prune counts: the frame before the one being drawn.</param>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>That changetime, or null when nothing is live.</returns>
@@ -2386,11 +2392,9 @@ public sealed class InterpolatedHistory
     /// kept floor (a later arrival stamped below that is held, since `AddToHead` flushes only newer entries, <c>:707-718</c>).
     /// </remarks>
     /// <remarks>
-    /// **Two halves, each exact.** The list before <paramref name="cutAt"/> ran: what earlier frames' prunes left, a prefix
-    /// of the live entries removed (`StartBefore`, `CutBefore`, B860 review 10), none above the threshold since no earlier
-    /// frame of the generation cut higher. Then every frame from <paramref name="cutAt"/> itself to
-    /// <paramref name="lastFrame"/>, in order, each latch of a frame pruning in turn after its own flush, and a frame with
-    /// no latch pruning once if listed (`Replay`, B891 review 11): the list only ever loses its oldest entries to a prune
+    /// **Every frame in order, as the engine prunes its one list in place** (B920 port, part 6): from the generation's
+    /// first frame, or a trim's cut, to <paramref name="lastFrame"/>, each latch of a frame pruning in turn after its own
+    /// flush, and a frame with no latch pruning once if listed (`Replay`, B891 review 11): the list only ever loses its oldest entries to a prune
     /// and its newest to a flush, so "every entry from here on that is live" is the whole state. Entries that arrive by
     /// <paramref name="arrivedBy"/> after the last frame are pruned only by that frame's own latches (the remark below);
     /// its listing prunes after it interpolates. **Frames a tick apart** (B869): the frame before the drawn one is the
@@ -2403,17 +2407,24 @@ public sealed class InterpolatedHistory
     /// separate unmemoized overload, read only by tests, D180).
     /// </param>
     /// <remarks>
-    /// **Memoized: each frame's replayed start is remembered**, so a later sample replays only the frames it adds (B891
-    /// review 12).
-    /// **Exact because every frame's replay is a function of the history and the frame alone**: `StartBefore` reads only
-    /// entries received before <paramref name="cutAt"/> and the generation, and `Replay` of a frame reads the appends
-    /// received by it and flush ticks, which a later append moves only to a tick after that frame — so the start after
-    /// frame F is the same whichever later tick asks, and consecutive samples differ by the frames between them. The
-    /// tick asked enters only through the generation (a key part) and the final live-entry walk, which runs every call.
-    /// Valid once the history is built, as the settle cursors are; a trim clears it. Proved equal to a fresh key's replay
-    /// by <c>PrunedFloorMemoTests</c>.
+    /// **Memoized: each frame's replayed start is remembered**, per schedule step, variable, generation and trim cut, so
+    /// a later sample replays only the frames it adds (B891 review 12; B920 port, part 6).
+    /// **Exact because every frame's replay is a function of the history and the frame alone**: `Replay` of a frame reads
+    /// the appends received by it and flush ticks, which a later append moves only to a tick after that frame — so the
+    /// start after frame F is the same whichever later tick asks, and consecutive samples differ by the frames between
+    /// them. The tick asked enters only through the generation (a key part) and the final live-entry walk, which runs
+    /// every call. Valid once the history is built, as the settle cursors are; a trim clears it. Proved equal to a fresh
+    /// key's replay by <c>PrunedFloorMemoTests</c>.
+    /// **Until part 6 the memo was keyed on the furthest-aiming frame and its cut** and rebuilt the list before it by a
+    /// backward walk; B920's packet-clock latch cut moved that key on most ticks, so most samples walked back afresh
+    /// (`docs/measurements/2026-12-07-b920-port-latch-cut-cost.md`, a 110 ms sample). The walk now seeds a cold key only
+    /// (<see cref="FloorSeed"/>), and the key no longer holds it (`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`).
     /// </remarks>
     /// <param name="rule">The frames' two cuts and whether each interpolated the variable.</param>
+    /// <param name="seed">
+    /// Where a cold memo may start (<see cref="FloorSeed"/>); none replays from the generation's first frame, which is
+    /// exact and how the tests compare.
+    /// </param>
     /// <param name="carried">
     /// What a trim answered for the frames before its cut (B920 round 12; main keeps no floor across a trim): the cut,
     /// the floor then (negative infinity for none), and the dropped entries still held then. An entry received before the
@@ -2426,8 +2437,8 @@ public sealed class InterpolatedHistory
     /// cut, unmemoized, and its listed prune, which comes after the interpolation, is not.
     /// </remarks>
     internal int? PrunedFloor(
-        (object Schedule, int First, int Count) variable, double threshold, int cutAt, int lastFrame, int arrivedBy,
-        PruneRule rule, TrimCarry? carried)
+        (object Schedule, int First, int Count) variable, int lastFrame, int arrivedBy, PruneRule rule, TrimCarry? carried,
+        FloorSeed? seed = null)
     {
         ArgumentNullException.ThrowIfNull(rule.Cuts);
 
@@ -2443,99 +2454,194 @@ public sealed class InterpolatedHistory
             Interlocked.Increment(ref s_floorsAsked);
         }
 
-        int generation = _generationStarts[last];
-        (object, int, int, int, double, int) key = (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
+        return WithHeldCarry(
+            DrawnFloor(LinearStart(variable, _generationStarts[last], lastFrame, rule, carried, seed), lastFrame, last, arrivedBy, rule),
+            variable, lastFrame, arrivedBy, rule, carried);
+    }
 
-        // starts[k] is the list's start after frames cutAt .. cutAt + k − 1. Wanted: k = lastFrame − cutAt + 1.
-        int wanted = Math.Max(0, lastFrame - cutAt + 1);
-        int known;
-        int from;
-        Memos read;
+    /// <summary>
+    /// The engine list's start after <paramref name="lastFrame"/>, replayed frame by frame from an origin and memoized per
+    /// schedule step, variable, generation and trim cut (B920 port, part 6).
+    /// </summary>
+    /// <remarks>
+    /// **The origin is the first asker's seed, else the generation's first frame or a trim's cut.** A seed's frame bounds
+    /// every earlier cut, so the list before it is a prefix of the live entries removed (<see cref="StartBefore"/>, B860
+    /// review 10); without one a cold key replays the whole generation, which on `rgl-pug-2026-08-10-pov` cost a 600 ms
+    /// sample. A frame before the memo's origin is answered from its own seed and not kept.
+    /// </remarks>
+    private int LinearStart(
+        (object Schedule, int First, int Count) variable, int generation, int lastFrame, PruneRule rule, TrimCarry? carried,
+        FloorSeed? seed)
+    {
+        // A trim's carry answers its cut onward; a frame before the cut replays the kept entries alone.
+        if (carried is { } trim && lastFrame < trim.Cut - 1)
+        {
+            carried = null;
+        }
+
+        (object, int, int, int, int) key =
+            (variable.Schedule, variable.First, variable.Count, generation, carried?.Cut ?? int.MinValue);
+        FloorStarts? memo;
+        int through;
+        int start;
 
         lock (_memoLock)
         {
-            read = _memos ??= new Memos();
+            Memos read = _memos ??= new Memos();
 
-            if (read.Floors.TryGetValue(key, out List<int>? starts) && wanted < starts.Count)
+            if (read.Floors.TryGetValue(key, out memo) && lastFrame >= memo.Changes[0].Frame && lastFrame <= memo.Through)
             {
-                return WithHeldCarry(
-                    DrawnFloor(starts[wanted], lastFrame, last, arrivedBy, rule), variable, lastFrame, arrivedBy, rule, carried);
+                return memo.StartAfter(lastFrame);
             }
-
-            known = starts?.Count ?? 0;
-            from = known > 0 ? starts![^1] : -1;
         }
 
-        // A miss: this call replays frames (B891 review 13, Haiku — counted before the lookup, a hit read as a replay).
+        if (memo is null || lastFrame < memo.Changes[0].Frame)
+        {
+            int origin = Math.Max(_received[generation], carried?.Cut ?? int.MinValue);
+
+            // A seed bounds the frames before its own; a frame asked before it replays from the origin.
+            if (seed is { } seeded && seeded.CutAt > origin && seeded.CutAt <= lastFrame + 1)
+            {
+                origin = seeded.CutAt;
+            }
+
+            int first = OriginStart(origin, generation, rule, carried, origin == seed?.CutAt ? seed : null);
+
+            if (memo is null)
+            {
+                lock (_memoLock)
+                {
+                    if (!_memos.Floors.TryGetValue(key, out memo))
+                    {
+                        memo = new FloorStarts(origin - 1, first);
+                        _memos.Floors[key] = memo;
+                    }
+
+                    if (lastFrame >= memo.Changes[0].Frame && lastFrame <= memo.Through)
+                    {
+                        return memo.StartAfter(lastFrame);
+                    }
+                }
+            }
+
+            if (lastFrame < memo.Changes[0].Frame)
+            {
+                // Before the memo's origin: answered, not kept.
+                for (int frame = origin; frame <= lastFrame; frame++)
+                {
+                    first = Replay(first, frame, rule);
+                }
+
+                return first;
+            }
+        }
+
+        lock (_memoLock)
+        {
+            through = memo.Through;
+            start = memo.Changes[^1].Start;
+        }
+
+        // A miss: this call replays frames (B891 review 13, Haiku — counted after the lookup, so a hit is not a replay).
         if (CountingCosts)
         {
             Interlocked.Increment(ref s_floorsReplayed);
         }
 
-        // **The replay runs outside the lock** (B891 review 12, the profile): its callbacks take the same lock for the
-        // settle cursors, and a nested acquire went through `Monitor`'s slow path on every frame. What it computes is a
-        // function of the key and the frames alone, so a thread that extended the list meanwhile computed the same values.
-        List<int> added = [];
+        List<(int Frame, int Start)>? changes = null;
 
-        if (known == 0)
+        for (int frame = through + 1; frame <= lastFrame; frame++)
         {
-            from = ReplayStart(threshold, cutAt, generation, rule, carried);
-            added.Add(from);
-        }
-
-        for (int frame = cutAt + Math.Max(known, 1) - 1; frame <= lastFrame; frame++)
-        {
-            from = Replay(from, frame, rule);
-            added.Add(from);
+            int next = Replay(start, frame, rule);
 
             if (CountingCosts)
             {
                 Interlocked.Increment(ref s_framesReplayed);
             }
+
+            if (next != start)
+            {
+                (changes ??= []).Add((frame, next));
+                start = next;
+            }
         }
 
         BeforeMemoMerge?.Invoke();
 
-        // **No trim lands between the two locks** (B891 review 14, which deleted review 13's retry for one, D180): a trim
-        // never overlaps a read. `TrimBefore`'s one production caller is the checkpoint pass's `Builder.Trim`
-        // (`DemoTimeline.cs`, the checkpoint loop), on that pass's own builder, read by no other thread; windows resume from
-        // copies and never trim; and a handed-out timeline refuses a trim (`OutputLease.Refuse`, held by
-        // `Trim_AfterTheOutputIsHandedOut_IsRefused`). Readers of one timeline do overlap each other, hence the lock.
+        // **The replay runs outside the lock** (B891 review 12, the profile): its callbacks take the same lock for the
+        // settle cursors. **No trim lands between the two locks** (B891 review 14): `TrimBefore`'s one production caller is
+        // the checkpoint pass's own builder, read by no other thread, and a handed-out timeline refuses a trim.
         lock (_memoLock)
         {
-            if (!read.Floors.TryGetValue(key, out List<int>? starts))
+            // Append only what is past what the memo holds now: equal values, whoever computed them first.
+            for (int index = 0; changes is not null && index < changes.Count; index++)
             {
-                starts = [];
-                read.Floors[key] = starts;
+                if (changes[index].Frame > memo.Through)
+                {
+                    memo.Changes.Add(changes[index]);
+                }
             }
 
-            // Append only what is past what the list holds now: equal values, whoever computed them first.
-            for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
-            {
-                starts.Add(added[index]);
-            }
+            memo.Through = Math.Max(memo.Through, lastFrame);
         }
 
-        return WithHeldCarry(DrawnFloor(from, lastFrame, last, arrivedBy, rule), variable, lastFrame, arrivedBy, rule, carried);
+        return start;
     }
 
-    /// <summary>The start of a floor's replay on a memo miss.</summary>
+    /// <summary>
+    /// The list's start before <paramref name="origin"/> ran: past what a trim's carry cut, and past what the frames before
+    /// a seed's frame cut (<see cref="CutBefore"/>, B860 review 10).
+    /// </summary>
     /// <remarks>
-    /// **Apart from <see cref="PrunedFloor"/> because its lambda captures parameters** (B920 port, part 3): the closure is
-    /// made on entry to the method that declares it, so in `PrunedFloor` every hit allocated one.
-    /// A trim's carry answers the frames before its cut (B920 round 12): an entry it dropped below the floor then is gone,
-    /// and only the kept frames are asked of the rest.
+    /// Apart from <see cref="LinearStart"/> because its lambda captures (B920 port, part 3): the closure is made on entry
+    /// to the method that declares it, and this one runs only when a key is first seen. An entry at or above the seed's
+    /// cut was cut by no earlier frame; an entry below a carry's floor may have been, so the threshold is the higher.
     /// </remarks>
-    private int ReplayStart(double threshold, int cutAt, int generation, PruneRule rule, TrimCarry? carried)
+    private int OriginStart(int origin, int generation, PruneRule rule, TrimCarry? carried, FloorSeed? seed)
     {
         int lowest = carried?.Cut ?? int.MinValue;
+        double threshold = seed is { } seeded
+            ? Math.Max(seeded.Threshold, carried?.Floor ?? double.NegativeInfinity)
+            : double.PositiveInfinity;
 
         return StartBefore(
             threshold,
-            cutAt,
+            origin,
             generation,
             index => (carried is { } trim && _received[index] < trim.Cut && _changeTimes[index] < trim.Floor) ||
-                CutBefore(index, cutAt, rule, lowest));
+                (seed is not null && CutBefore(index, origin, rule, lowest)));
+    }
+
+    /// <summary>The start after each frame through <see cref="Through"/>, as the frames where it changed (B920 port, part 6).</summary>
+    private sealed class FloorStarts(int through, int start)
+    {
+        public int Through { get; set; } = through;
+
+        /// <summary>Ascending by frame; the first is the start before the origin, at the origin's frame less one.</summary>
+        public List<(int Frame, int Start)> Changes { get; } = [(through, start)];
+
+        /// <summary>The start after <paramref name="frame"/>, no later than <see cref="Through"/>.</summary>
+        public int StartAfter(int frame)
+        {
+            int low = 0;
+            int high = Changes.Count - 1;
+
+            while (low < high)
+            {
+                int middle = (low + high + 1) / 2;
+
+                if (Changes[middle].Frame <= frame)
+                {
+                    low = middle;
+                }
+                else
+                {
+                    high = middle - 1;
+                }
+            }
+
+            return Changes[low].Start;
+        }
     }
 
     /// <summary>
