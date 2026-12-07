@@ -10,8 +10,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class TrackSlotsTests
 {
     /// <summary>
-    /// Slot 2 hangs from slot 1 from tick 10; slot 1 restates at 50 (hung from 9 from then). Slot 2 has no children,
-    /// so before the fix nothing below it reported anything: <see cref="int.MinValue"/> and null.
+    /// Slot 2 hangs from slot 1 from tick 10 and slot 3 from slot 2; slot 1 restates at 50 (hung from 9 from then).
+    /// Nothing below slot 2 changes after 10, so before the fix only 10 was reported, and nothing after 20.
     /// </summary>
     [Test]
     public void DescendantsStateSetAt_AnAncestorChangedAtFifty_ReportsFifty()
@@ -43,6 +43,23 @@ public sealed class TrackSlotsTests
         root.Add(10, new ScenePose { X = 3f }, appliedAt: 10);
         root.Stamp(10);
 
-        return new TrackSlots([ancestor, root]);
+        ScenePropTrack child = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+        child.Add(10, new ScenePose { X = 4f }, appliedAt: 10);
+        child.Stamp(10);
+
+        return new TrackSlots([ancestor, root, child]);
+    }
+
+    /// <summary>
+    /// A slot nothing ever hung from reports nothing, its ancestors' changes included: the move-child clause answers
+    /// false for it without reading them (round 27, Sonnet).
+    /// </summary>
+    [Test]
+    public void DescendantsStateSetAt_ASlotWithNoChildren_ReportsNothing()
+    {
+        TrackSlots slots = Hierarchy();
+
+        slots.DescendantsStateSetAt(3, 60).ShouldBe(int.MinValue);
+        slots.DescendantsStateChangesAfter(3, 20).ShouldBeNull();
     }
 }

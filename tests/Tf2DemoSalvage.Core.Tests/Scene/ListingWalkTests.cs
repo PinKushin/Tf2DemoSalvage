@@ -19,7 +19,8 @@ public sealed class ListingWalkTests
 
     /// <summary>
     /// A client-side-animated entity whose arrivals `ShouldInterpolate()` accepts only at every 250th tick, listed by
-    /// the per-frame latch on the first 60 frames of every 400: a keyframe every third tick, so the unsealed walk steps
+    /// the per-frame latch on the first 60 frames of every 400 (inverted on every fifth of the move child's changes;
+    /// <see cref="Refused"/>): a keyframe every third tick, so the unsealed walk steps
     /// back one stretch at a time, and each frame asks it of many earlier frames (51,368,547 steps over 1,500 frames,
     /// measured unsealed on an earlier fixture with a keyframe a tick). A sealed track classifies each stretch once.
     /// Steps count the move-children questions, the one call each stretch makes whichever way it is walked.
@@ -36,8 +37,8 @@ public sealed class ListingWalkTests
             _ = track.LastEntityListedFrameBefore(frame, ScheduleAt(track, frame));
         }
 
-        // 370 measured, about one a stretch.
-        steps.ShouldBeLessThan(Ticks / 2);
+        // One a stretch: the fixture is deterministic, so a second classification of any stretch shows (round 27, Fable).
+        steps.ShouldBe(370);
     }
 
     /// <summary>The sealed track's answers are the unsealed one's, whatever order the frames are asked in.</summary>
@@ -89,6 +90,22 @@ public sealed class ListingWalkTests
                     .ShouldBe(plain.NextListingFrameAfter(tick, tick + ahead), $"after {tick} through {tick + ahead}");
             }
         }
+    }
+
+    /// <summary>
+    /// Asked through the last frame there is, a sealed track answers once its runs reach the end, and again (round 27,
+    /// Sonnet): the classification stops at `int.MaxValue`, its "classified to the end".
+    /// </summary>
+    [Test]
+    public void OnTheListAt_ASealedTrackAskedAtTheLastFrame_AnswersAsAnUnsealedOne()
+    {
+        ScenePropTrack plain = Refused(() => { });
+        ScenePropTrack remembered = Refused(() => { });
+        remembered.SealListingWalk();
+        bool expected = plain.OnTheListAt(int.MaxValue, ScheduleAt(plain, int.MaxValue));
+
+        remembered.OnTheListAt(int.MaxValue, ScheduleAt(remembered, int.MaxValue)).ShouldBe(expected);
+        remembered.OnTheListAt(int.MaxValue, ScheduleAt(remembered, int.MaxValue)).ShouldBe(expected);
     }
 
     /// <summary>The order the frames are asked in.</summary>

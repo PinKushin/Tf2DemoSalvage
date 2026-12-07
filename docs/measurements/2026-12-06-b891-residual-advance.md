@@ -104,4 +104,4 @@ move-child questions) is interpolated, not measured, and it is recorded open aga
 **Corrections to the Observation** (B891 round 26 review; it may not be edited after the run): the earlier record's
 lines put the branch's `advance` at 9.9-262.1 ms (interval means; 8 of 17 intervals at 11-16), not "10-28 ms", and its
 262 and 221 ms figures are interval means over 3 and 4 frames (`advance` and `camera`), not single frames. The Method
-names base `9f23effb4`; the run was `7cb34b239`, which adds a comment-only commit to it.
+names base `9f23effb4`; the run was `7cb34b239`, which adds a docs-only commit (this record) to it.

@@ -5394,7 +5394,8 @@ public sealed class ScenePropTrack
         int at = runs.Next;
 
         // `int.MaxValue` is "classified to the end": a stretch never ends, so nothing past it is asked again (round 26,
-        // Fable: asked through `int.MaxValue`, the loop re-entered and appended the last run twice).
+        // Fable: asked through `int.MaxValue`, the loop re-entered and appended the last run twice; without this check
+        // it would now never leave).
         while (at <= through && at != int.MaxValue)
         {
             bool clientSide = CycleExcludedAt(at - 1);
@@ -5404,6 +5405,14 @@ public sealed class ScenePropTrack
 
             // The frame numbered as the change's tick still reads the tick before it, so it ends the stretch.
             int end = clientSide ? ListingStateChangesAfter(at - 1) ?? int.MaxValue : factsEnd;
+
+            // Both answer a change after `at - 1`, so never before `at`; a failure here is a defect in them, not a run
+            // to record (round 27, Gemini, GLM, Sonnet: the step guard below alone would hide it).
+            System.Diagnostics.Debug.Assert(end >= at, $"a stretch from {at} ends at {end}");
+
+            // Past the assert, a stretch is at least its first frame: no inverted run is stored, no run shrinks, and the
+            // walk never steps backward (round 27, Fable).
+            end = Math.Max(end, at);
 
             // Adjacent listed stretches are one run, so the searches stay over as few as the latch's answer changes.
             if (listed && runs.Listed.Count > 0 && runs.Listed[^1].Through == at - 1)
@@ -5415,8 +5424,7 @@ public sealed class ScenePropTrack
                 runs.Listed.Add((at, end));
             }
 
-            // A change at or before the stretch's first frame cannot be its end; never step backward.
-            at = end == int.MaxValue ? int.MaxValue : Math.Max(end, at) + 1;
+            at = end == int.MaxValue ? int.MaxValue : end + 1;
         }
 
         runs.Next = at;

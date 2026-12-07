@@ -285,12 +285,21 @@ internal sealed class TrackSlots
     /// per slot (B891 merge blocker, 2026-12-06): the per-frame latch's stretches ask it at every state change, and a
     /// fresh walk allocated its sets and queues each time. Fixed, as <see cref="Children"/> and <see cref="BySlot"/>
     /// are, so a <see cref="TrackSlots"/> is never added to after it is built; `GetOrAdd` may walk twice under a race,
-    /// alike.
+    /// alike. Empty for a slot nothing ever hung from: `DemoTimeline.AMoveChildInterpolates` answers false for it
+    /// without reading anything, so nothing it could read changes the answer (round 27, Sonnet).
     /// </summary>
-    private ScenePropTrack[] Hierarchy(int entityIndex) =>
-        _hierarchy.TryGetValue(entityIndex, out ScenePropTrack[]? known)
-            ? known
-            : _hierarchy.GetOrAdd(entityIndex, [.. Ancestry(entityIndex), .. DescendantsOf(entityIndex)]);
+    private ScenePropTrack[] Hierarchy(int entityIndex)
+    {
+        if (_hierarchy.TryGetValue(entityIndex, out ScenePropTrack[]? known))
+        {
+            return known;
+        }
+
+        ScenePropTrack[] walked =
+            Children.ContainsKey(entityIndex) ? [.. Ancestry(entityIndex), .. DescendantsOf(entityIndex)] : [];
+
+        return _hierarchy.GetOrAdd(entityIndex, walked);
+    }
 
     private readonly ConcurrentDictionary<int, ScenePropTrack[]> _hierarchy = new();
 

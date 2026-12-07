@@ -48578,15 +48578,19 @@ deletes its copies and uses these. Done as follows:
     it of many earlier frames: both branches measured 4.4 to 8.6 s a frame in `advance` on f12 against main's 7.2 and 8.9 ms
     (measurements/2026-12-06-b891-advance-regression.md). A finished timeline now seals its tracks, which classify
     the per-frame latch's listings forward once (`ListingWalkTests`, equivalence and cost, each sabotage red), and
-    each slot's descendants are walked once. After: `advance` median 14.65 ms against main's 13.0, `sample` still
-    14.3 ms against 10.4, open (measurements/2026-12-06-b891-residual-advance.md).
+    each slot's descendants are walked once. After, measured on `7cb34b239` before rounds 26 and 27 changed the
+    change points: `advance` median 14.65 ms against main's 13.0, `sample` still 14.3 ms against 10.4, open
+    (measurements/2026-12-06-b891-residual-advance.md); not re-measured since.
   - **The move-child clause's stretches missed the ancestors' own changes** (round 26, Gemini, Sonnet, Fable).
     `DemoTimeline.AMoveChildInterpolates` reads each ancestor's parent and occupant at the tick, but
     `TrackSlots.DescendantsStateSetAt` and `DescendantsStateChangesAfter` walked only the descendants, so a stretch
     could run across an ancestor's re-parenting. Both now walk the slot's whole hierarchy, ancestors included, cached
-    per slot. Tested by `TrackSlotsTests` (an ancestor changing at 50 reported as 50; both red before).
+    per slot. Tested by `TrackSlotsTests` (an ancestor changing at 50 reported as 50; both red before). A slot nothing
+    ever hung from reports no change points at all, since the clause answers false for it unread (round 27, Sonnet,
+    Fable; `DescendantsStateSetAt_ASlotWithNoChildren_ReportsNothing`, red with the check removed).
   - **The arrival and the keyframes still disagree where packet ticks regress** (round 26, Fable): `ArrivalOf` is the
-    grid's tick, the facts and keyframes keep the raw stamp. That is B881, open; the corpus shows neither case.
+    grid's tick, the facts and keyframes keep the raw stamp. That is B881, open; the corpus has neither a signon entity
+    snapshot nor a packet below the running maximum (B881, measured).
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 

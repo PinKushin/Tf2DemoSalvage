@@ -131,11 +131,12 @@ moment-cost line of the earlier, filtered run of the fix (12.1 to 27.1 ms) agree
 frame to 9.9-262.1 ms (interval means), frames per interval from 1 to 3-41, allocation from 222 MB to 3.58 MB a frame.
 
 **A residual remains against main and is open**: `advance` 9.9-262.1 ms (8 of 17 intervals at 11-16) against main's
-8.4-12.5 ms; `sample` 10-20 ms against 7.2-9.4 ms; frames per interval 3-41 against 24-56. The branch's first three
-intervals also show `advance` means of 262.1 ms (3 frames) and `camera` 221.2 ms (4 frames), which main does not: the
-forward classification runs on first use, so a first ask pays for a track's whole history once. The residual's site is
-not measured yet; a second trace is next.
+8.4-12.5 ms; `sample` 2, 20.3, 12.8, 10.2 and 14.8 ms against 7.2-9.4 ms; frames per interval 3-41 against 24-56. The
+branch's first three intervals also show `advance` means of 262.1 ms (3 frames) and `camera` 221.2 ms (4 frames), which
+main does not. That the forward classification's first use pays for a track's whole history there is interpolated, not
+traced. The residual's site is not measured yet; a second trace is next.
 
 **Corrections to the sections above** (B891 round 26 review, which may not be edited after the run): main's shown
 lines measure 48 and 51 frames an interval and `advance` 7.2 and 8.9 ms, not the table's "48-62" and "7.0-9.0", which
-no shown line supports.
+no shown line supports. The Result's "stays under 6,000 sealed" was the first fixture's bound; on the round-26
+fixture (facts-only stretches, an end, a changing move child) the sealed walk asks 370 steps, asserted exactly.
