@@ -112,8 +112,9 @@ public sealed class TimelineCheckpointsTests
     /// **A player re-entering the PVS at the cut** (B891 round 23, Gemini): he leaves at 40 and re-enters at 41, so
     /// 41's arrival latches while still dormant (`DemoTimeline.AtTheLatch` reads the pose before it) and a player not
     /// the recorder is not listed. The window from the checkpoint at 42 cuts at 41; it must answer as the whole
-    /// timeline, and the whole is pinned: no frame for him, 41 to 43 for the control and the recorder. Leaving players out of
-    /// `CarryListingAt` still passes: the trim keeps the pose before the cut, so the window asks the same question.
+    /// timeline, and the whole is pinned: no frame for him, 41 to 43 for the control and the recorder. Leaving players
+    /// out of `CarryListingAt` still passes: the trim keeps the pose before the cut, so the window asks the same
+    /// question.
     /// </summary>
     /// <param name="dormant">Whether he leaves the PVS at 40.</param>
     /// <param name="slot">The recorder's slot: 0 makes him the recorder.</param>
