@@ -113,9 +113,10 @@ internal sealed class TrackSlots
     }
 
     /// <summary>
-    /// The last tick at or before a tick any occupant above or below a slot in the move hierarchy changed state at: the
+    /// The last tick at or before a tick any occupant above or below a slot with move children changed state at: the
     /// move-child clause walks the root's ancestors as well as its children (`DemoTimeline.AMoveChildInterpolates` reads
-    /// each ancestor's parent and occupant at the tick; B891 round 26, Gemini, Sonnet, Fable).
+    /// each ancestor's parent and occupant at the tick; B891 round 26, Gemini, Sonnet, Fable). A slot nothing ever hung
+    /// from answers <see cref="int.MinValue"/>: the clause reads nothing for it (round 27).
     /// </summary>
     /// <param name="entityIndex">The parent slot.</param>
     /// <param name="tick">The moment.</param>
@@ -249,8 +250,8 @@ internal sealed class TrackSlots
     }
 
     /// <summary>
-    /// The first tick after a tick any occupant above or below a slot in the move hierarchy changes state at, as
-    /// <see cref="DescendantsStateSetAt"/> walks it.
+    /// The first tick after a tick any occupant above or below a slot with move children changes state at, as
+    /// <see cref="DescendantsStateSetAt"/> walks it; null for a slot nothing ever hung from.
     /// </summary>
     /// <param name="entityIndex">The parent slot.</param>
     /// <param name="tick">The moment.</param>

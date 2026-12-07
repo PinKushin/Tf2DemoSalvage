@@ -23,10 +23,11 @@ public sealed class ListingWalkTests
     /// <see cref="Refused"/>): a keyframe every third tick, so the unsealed walk steps
     /// back one stretch at a time, and each frame asks it of many earlier frames (51,368,547 steps over 1,500 frames,
     /// measured unsealed on an earlier fixture with a keyframe a tick). A sealed track classifies each stretch once.
-    /// Steps count the move-children questions, the one call each stretch makes whichever way it is walked.
+    /// Steps count the move-children questions, the one call each client-side stretch makes whichever way it is walked;
+    /// a facts-only stretch asks none, so a second classification of one would not show here (round 28, Sonnet).
     /// </summary>
     [Test]
-    public void LastEntityListedFrameBefore_ASealedTrackPlayedForward_StepsAboutOnceAFrame()
+    public void LastEntityListedFrameBefore_ASealedTrackPlayedForward_AsksOnceAClientSideStretch()
     {
         int steps = 0;
         ScenePropTrack track = Refused(() => steps++);
@@ -37,7 +38,7 @@ public sealed class ListingWalkTests
             _ = track.LastEntityListedFrameBefore(frame, ScheduleAt(track, frame));
         }
 
-        // One a stretch: the fixture is deterministic, so a second classification of a stretch shows (round 27,
+        // One a client-side stretch: the fixture is deterministic, so a second classification of one shows (round 27,
         // Fable).
         steps.ShouldBe(370);
     }
@@ -94,8 +95,10 @@ public sealed class ListingWalkTests
     }
 
     /// <summary>
-    /// Asked through the last frame there is, a sealed track answers once its runs reach the end, and again (round 27,
-    /// Sonnet): the classification stops at `int.MaxValue`, its "classified to the end".
+    /// Asked through the last frame there is, a sealed track answers (round 27, Sonnet): the classification stops at
+    /// `int.MaxValue`, its "classified to the end", where without that check it never returns. A run appended twice
+    /// would leave both searches' answers alike, so this test proves the loop ends, not the runs' count (round 28,
+    /// Fable).
     /// </summary>
     [Test]
     public void OnTheListAt_ASealedTrackAskedAtTheLastFrame_AnswersAsAnUnsealedOne()

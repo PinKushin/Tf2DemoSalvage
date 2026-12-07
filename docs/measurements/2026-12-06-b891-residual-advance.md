@@ -31,7 +31,7 @@ frames under 100 ms.
 
 ## Result
 
-Branch `7cb34b239` (`9f23effb4` plus a comment-only commit) plus the cache, then main, back to back; the viewer's own
+Branch `7cb34b239` (`9f23effb4` plus a docs-only commit) plus the cache, then main, back to back; the viewer's own
 lines, the `; parts:` tail cut and the moment-cost lines cut after their sample term:
 
 ```
