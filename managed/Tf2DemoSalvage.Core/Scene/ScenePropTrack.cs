@@ -5241,10 +5241,47 @@ public sealed class ScenePropTrack
     /// </summary>
     private bool ListingAt(int frame) => ListedAt(frame) || ListedByClientSideLatch(frame);
 
+    /// <summary>
+    /// Marks the track finished (<see cref="DemoTimeline"/>, once built and bound): from now on
+    /// <see cref="LastListingFrameAtOrBefore"/> reads the per-frame latch's listings from <see cref="ListingRuns"/>,
+    /// classified once, rather than walking back to the last arrival listing at every call.
+    /// </summary>
+    internal void SealListingWalk() => _listingRuns = new ListingRuns();
+
+    /// <summary>The per-frame latch's listings of a sealed track, made as far as asked; null until sealed.</summary>
+    private ListingRuns? _listingRuns;
+
+    /// <summary>
+    /// The frames the per-frame client-side latch listed the entity for, as runs of frames that answer alike, classified
+    /// forward through <see cref="Next"/> (B891 merge blocker, 2026-12-06). Locked on itself: samplers share a track.
+    /// </summary>
+    private sealed class ListingRuns
+    {
+        /// <summary>Each run of listed frames, first to last, in order.</summary>
+        public List<(int From, int Through)> Listed { get; } = [];
+
+        /// <summary>The first frame not yet classified.</summary>
+        public int Next { get; set; } = int.MinValue + 1;
+    }
+
     /// <summary>The last frame at or before a tick a latch listed the entity for, or null.</summary>
+    /// <remarks>
+    /// **Sealed, the per-frame latch's listings come from <see cref="ListingRuns"/>** (B891 merge blocker, 2026-12-06):
+    /// unsealed, the walk below steps back to the last arrival listing a stretch at a time, and on f12 every frame asked it
+    /// of thousands of earlier frames, 4 to 8 s a frame (<c>docs/measurements/2026-12-06-b891-advance-regression.md</c>).
+    /// Both read the same stretches: the latest of the last arrival listing and the last latch listing.
+    /// </remarks>
     private int? LastListingFrameAtOrBefore(int frame)
     {
         int? arrival = LastListingAtOrBefore(frame);
+
+        if (_listingRuns is { } runs)
+        {
+            return LatchListingAtOrBefore(runs, frame) is { } latched && (arrival is not { } listed || latched > listed)
+                ? latched
+                : arrival;
+        }
+
         int floor = arrival ?? int.MinValue + 1;
         int at = frame;
 
@@ -5274,6 +5311,103 @@ public sealed class ScenePropTrack
         }
 
         return arrival;
+    }
+
+    /// <summary>The last frame at or before this one the per-frame latch listed a sealed track for, or null.</summary>
+    private int? LatchListingAtOrBefore(ListingRuns runs, int frame)
+    {
+        lock (runs)
+        {
+            ClassifyListingsThrough(runs, frame);
+            List<(int From, int Through)> listed = runs.Listed;
+            int low = 0;
+            int high = listed.Count - 1;
+            int? found = null;
+
+            while (low <= high)
+            {
+                int middle = (low + high) >>> 1;
+
+                if (listed[middle].From <= frame)
+                {
+                    found = Math.Min(listed[middle].Through, frame);
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle - 1;
+                }
+            }
+
+            return found;
+        }
+    }
+
+    /// <summary>The first frame after a tick and before <paramref name="last"/> the per-frame latch listed a sealed track for, else <paramref name="last"/>.</summary>
+    private int LatchListingAfter(ListingRuns runs, int tick, int last)
+    {
+        lock (runs)
+        {
+            ClassifyListingsThrough(runs, last - 1);
+            List<(int From, int Through)> listed = runs.Listed;
+            int low = 0;
+            int high = listed.Count - 1;
+            int found = last;
+
+            while (low <= high)
+            {
+                int middle = (low + high) >>> 1;
+
+                if (listed[middle].Through > tick)
+                {
+                    found = Math.Min(Math.Max(listed[middle].From, tick + 1), last);
+                    high = middle - 1;
+                }
+                else
+                {
+                    low = middle + 1;
+                }
+            }
+
+            return found;
+        }
+    }
+
+    /// <summary>
+    /// Classifies frames forward through <paramref name="through"/>, a stretch at a time: the same stretches the unsealed
+    /// walk steps back over, so every frame in one answers as its first. Client-side, a stretch runs to the next change
+    /// of the state the latch reads (<see cref="ListingStateChangesAfter"/>); otherwise, to the next change of the facts,
+    /// and nothing in it is listed (<see cref="ListedByClientSideLatch"/> needs `m_bClientSideAnimation`).
+    /// </summary>
+    private void ClassifyListingsThrough(ListingRuns runs, int through)
+    {
+        int at = runs.Next;
+
+        while (at <= through)
+        {
+            bool clientSide = CycleExcludedAt(at - 1);
+            bool listed = clientSide && ListedByClientSideLatch(at);
+            double changes = _facts.ChangesAfter(at - 1);
+            int factsEnd = double.IsPositiveInfinity(changes) ? int.MaxValue : (int)Math.Ceiling(changes);
+
+            // The frame numbered as the change's tick still reads the tick before it, so it ends the stretch.
+            int end = clientSide ? ListingStateChangesAfter(at - 1) ?? int.MaxValue : factsEnd;
+
+            if (listed)
+            {
+                runs.Listed.Add((at, end));
+            }
+
+            if (end == int.MaxValue)
+            {
+                at = int.MaxValue;
+                break;
+            }
+
+            at = end + 1;
+        }
+
+        runs.Next = at;
     }
 
     /// <summary>
@@ -5343,9 +5477,17 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>The first frame after a tick and through another a latch listed the entity for, or null.</summary>
-    private int? NextListingFrameAfter(int tick, int through)
+    internal int? NextListingFrameAfter(int tick, int through)
     {
         int last = NextListingAfter(tick) is { } arrival && arrival <= through ? arrival : through + 1;
+
+        // Sealed, from the classified runs (B891 merge blocker): the first listed frame after the tick, before `last`.
+        if (_listingRuns is { } runs)
+        {
+            int first = LatchListingAfter(runs, tick, last);
+
+            return first <= through ? first : null;
+        }
 
         int at = tick + 1;
 

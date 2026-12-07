@@ -2117,6 +2117,12 @@ public sealed class DemoTimeline
         _slots = new TrackSlots(_props.Concat(_playerTracks)) { IsLocalPlayer = index => index == RecorderEntityIndex };
         BindShouldInterpolate(_props.Concat(_playerTracks), _slots);
 
+        // Finished and bound: nothing adds to these tracks again (the builder's lease, D217), so each may keep its listings.
+        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        {
+            track.SealListingWalk();
+        }
+
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
         for (int ordinal = 0; ordinal < _props.Count; ordinal++)
