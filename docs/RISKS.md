@@ -48503,17 +48503,22 @@ deletes its copies and uses these. Done as follows:
     their cases; the trim's local clause reddens the window's recorder case. **Limit:** unbinding players in the
     trim stays green there, since a carried answer differs only where the trim drops a model or parent change at the
     cut; that mechanism is the props' (`Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`). Round 23
-    (Sonnet, Fable) added a window cut at 41, so its newest listing at the cut is the hidden arrival at 40 and the
-    trim carries that answer; leaving players out of `CarryListingAt` reddens nothing there. **Round 24 found where
+    (Sonnet, Fable) added a second window meant to cut at 41; **round 25 (Fable) found it never reached the trim**:
+    checkpoints sit on packet ticks (`DemoTimeline.cs:3603-3617`), so with packets at 10, 40 and 43 it resumed from
+    the checkpoint at 40, before the arrival, and it was removed. The first window (checkpoint 43, cut 42) already
+    has the hidden arrival at 40 as its newest listing at the cut, and leaving players out of `CarryListingAt`
+    reddens nothing there. **Round 24 found where
     the carry is necessary** (Sonnet, Fable, GLM): a hidden player's answer walks his move children
     (`c_baseentity.cpp:3042-3049`), and the trim drops a child's state as it drops any track's.
     `Window_AHiddenPlayerListedThroughAChildTheTrimDrops_ListsAsTheWholeTimeline` (new two-entity fixture
     `SyntheticPlayerWithChild`): a hidden player whose prop child is visible at his arrival at 40, then hidden and sent
-    every tick to 45, is listed 44 to 47 by the whole timeline; with players out of the carry the window answers null
-    for 44 at 45 (that sabotage was run and reddened). The control child hidden at 40 lists nothing. For his own
-    state, a player's answer reads the pose before the arrival (render mode and dormancy, `AtTheLatch`), which the
-    trim keeps one of; Gemini's re-entry case is a regression pin,
-    `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline`, and passes without the carry.
+    every tick to 45, is listed 44 to 47 by the whole timeline; the window resumes from the checkpoint at 44, cut 43,
+    with the child's 40 dropped. With players out of the carry it answers null for 44 at 45 (that sabotage was run
+    and reddened). The control child hidden at 40 lists nothing. For his own state, a player's answer reads the pose
+    before the arrival (render mode and dormancy, `AtTheLatch`), which the trim keeps one of; Gemini's re-entry case
+    is a regression pin, `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline`. As first written (round 24) it
+    resumed from the checkpoint at 40 and never reached the trim (Fable, round 25); a packet at 42 now puts a
+    checkpoint there that cuts at 41, its instrument shows 10 and 20 dropped, and it passes without the carry.
     The camera-man clause stays unmodelled, now measured: 0 `hltv_cameraman` events in 56 SourceTV recordings (every
     SourceTV specimen in gcor and lcor, `demostf-*`, ETF2L, serveme, PCGS 2008), against `player_death` in 55 of them
     (up to 338 a recording), counted by decompiling each with the CLI (`-t -e`) and counting

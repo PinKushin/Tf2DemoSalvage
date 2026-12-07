@@ -7,11 +7,15 @@ using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
+using static Tf2DemoSalvage.Core.Tests.SyntheticSendProps;
+
 namespace Tf2DemoSalvage.Core.Tests;
 
 /// <summary>
-/// A model-less <c>CTFPlayer</c> (entity 1) and a prop hanging from him by <c>moveparent</c> (entity 2), each sent only
-/// on the ticks a test names (B891 round 23): the player's move child, a weapon or wearable in a real match.
+/// A <c>CTFPlayer</c> (entity 1) and a prop hanging from him by <c>moveparent</c> (entity 2), each sent only
+/// on the ticks a test names (B891 round 23): the player's move child, a weapon or wearable in a real match. A real
+/// player sends <c>m_nModelIndex</c>; this one does not, so it holds a model only by its class
+/// (<c>tf_classdata.cpp:238</c>), which is all a listing question asks of it.
 /// </summary>
 internal static class SyntheticPlayerWithChild
 {
@@ -141,23 +145,7 @@ internal static class SyntheticPlayerWithChild
 
         foreach ((string name, PropertyValue value) in values)
         {
-            int index = -1;
-
-            for (int at = 0; at < flat.Count; at++)
-            {
-                if (string.Equals(flat[at].Property.Name, name, StringComparison.Ordinal))
-                {
-                    index = at;
-                    break;
-                }
-            }
-
-            if (index < 0)
-            {
-                throw new InvalidOperationException($"no flattened property named '{name}'");
-            }
-
-            properties.Add(new DecodedProperty(index, flat[index], value));
+            properties.Add(Property(flat, name, value));
         }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -183,13 +171,4 @@ internal static class SyntheticPlayerWithChild
         Skybox: "sky_tf2_04",
         ServerName: "synthetic",
         IsReplay: false);
-
-    private static SendProperty UnsignedInt(string name, int bits) =>
-        new(SendPropType.Int, name, 1 << 3, string.Empty, 0f, 0f, bits, 0);
-
-    private static SendProperty Table(string name, string referenced) =>
-        new(SendPropType.DataTable, name, 0, referenced, 0f, 0f, 0, 0);
-
-    private static SendProperty Vector(string name) =>
-        new(SendPropType.Vector, name, 0, string.Empty, -16384f, 16384f, 32, 0);
 }

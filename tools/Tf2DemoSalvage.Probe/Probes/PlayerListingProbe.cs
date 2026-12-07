@@ -170,7 +170,8 @@ public sealed class PlayerListingProbe : IProbe
                 if (delta > 0f || float.IsNaN(delta))
                 {
                     differing++;
-                    largest = Math.Max(largest, delta);
+                    // A NaN is counted but kept out of the largest, which Math.Max would otherwise make NaN for good.
+                    largest = float.IsNaN(delta) ? largest : Math.Max(largest, delta);
                     first ??= string.Create(
                         CultureInfo.InvariantCulture, $"{tick} entity {a.EntityIndex} delta {delta}");
                 }

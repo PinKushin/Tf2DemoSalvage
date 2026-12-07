@@ -6,6 +6,8 @@ using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
+using static Tf2DemoSalvage.Core.Tests.SyntheticSendProps;
+
 namespace Tf2DemoSalvage.Core.Tests;
 
 /// <summary>
@@ -182,20 +184,6 @@ internal static class SyntheticRocket
             entityIndex, classId, SerialNumber: entityIndex, EntityUpdateType.Enter, properties);
     }
 
-    private static DecodedProperty Property(
-        IReadOnlyList<FlatProperty> flat, string name, PropertyValue value)
-    {
-        for (int index = 0; index < flat.Count; index++)
-        {
-            if (string.Equals(flat[index].Property.Name, name, StringComparison.Ordinal))
-            {
-                return new DecodedProperty(index, flat[index], value);
-            }
-        }
-
-        throw new InvalidOperationException($"no flattened property named '{name}'");
-    }
-
     private static ServerInfoMessage ServerInfo(float intervalPerTick = 1f / 66.67f) => new(
         NetworkProtocol: SyntheticDemo.DefaultProtocol,
         ServerCount: 1,
@@ -217,12 +205,4 @@ internal static class SyntheticRocket
     private static SendProperty Int(string name, int bits) =>
         new(SendPropType.Int, name, 0, string.Empty, 0f, 0f, bits, 0);
 
-    private static SendProperty UnsignedInt(string name, int bits) =>
-        new(SendPropType.Int, name, 1 << 3, string.Empty, 0f, 0f, bits, 0);
-
-    private static SendProperty Vector(string name, int bits) =>
-        new(SendPropType.Vector, name, 0, string.Empty, -16384f, 16384f, bits, 0);
-
-    private static SendProperty Table(string name, string referenced) =>
-        new(SendPropType.DataTable, name, 0, referenced, 0f, 0f, 0, 0);
 }
