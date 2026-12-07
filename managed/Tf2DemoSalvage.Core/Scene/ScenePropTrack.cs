@@ -1136,7 +1136,7 @@ public readonly record struct ScenePropFacts(
 /// opened at tick 900 was shut at 899, and inventing a position halfway would be this project
 /// making up data it was not given.
 /// </remarks>
-public sealed class ScenePropTrack
+public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 {
     /// <summary>
     /// The STATE each update stated, by arrival — everything that is not interpolated (B382).
@@ -5046,13 +5046,24 @@ public sealed class ScenePropTrack
             cutAt,
             lastFrame,
             now,
-            new InterpolatedHistory.PruneRule(
-                frame => PacketCurtime(frame) - schedule.AsOf(frame - 1).TicksAt(frame) - extra,
-                frame => FrameTarget(frame, schedule) - extra,
-                frame => Clock.LastUnpausedAtOrBefore(frame) == frame && !OffTheListAfterAPause(frame) &&
-                    Listed(history, frame, schedule, variable)),
+            new InterpolatedHistory.PruneRule(this, history, schedule, variable, extra),
             carried);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>On the packet's clock (B920 round 14).</remarks>
+    double InterpolatedHistory.IPruneCuts.LatchCut(in InterpolatedHistory.PruneRule rule, int frame) =>
+        PacketCurtime(frame) - rule.Schedule!.AsOf(frame - 1).TicksAt(frame) - rule.Extra;
+
+    /// <inheritdoc/>
+    double InterpolatedHistory.IPruneCuts.ListedCut(in InterpolatedHistory.PruneRule rule, int frame) =>
+        FrameTarget(frame, rule.Schedule!) - rule.Extra;
+
+    /// <inheritdoc/>
+    /// <remarks>Unpaused, on the list, and listing the variable.</remarks>
+    bool InterpolatedHistory.IPruneCuts.Listed(in InterpolatedHistory.PruneRule rule, int frame) =>
+        Clock.LastUnpausedAtOrBefore(frame) == frame && !OffTheListAfterAPause(frame) &&
+        Listed(rule.History!, frame, rule.Schedule!, rule.Variable);
 
     /// <summary>
     /// The highest cut any latch of the current generation received before <paramref name="cutAt"/> pruned at, on the

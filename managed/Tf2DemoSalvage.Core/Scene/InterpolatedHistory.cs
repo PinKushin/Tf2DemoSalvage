@@ -2240,11 +2240,41 @@ public sealed class InterpolatedHistory
     /// What fixes a variable's prunes as functions of the frame alone (B920 on B891): the cut a latch read on a frame prunes
     /// at, the cut its `Interpolate` prunes at, and whether it interpolated the variable.
     /// </summary>
-    /// <param name="LatchCut">`NoteChanged`'s cut: the packet's `curtime` less the delay and the extra kept.</param>
-    /// <param name="ListedCut">`Interpolate`'s cut: the frame's target less the extra kept.</param>
-    /// <param name="Listed">Whether the frame interpolated the variable.</param>
+    /// <remarks>
+    /// The questions go to <see cref="Cuts"/> with the rule as their context, not through closures (B920 port, part 3):
+    /// three capturing delegates per floor query were four allocations per variable per sample.
+    /// </remarks>
+    /// <param name="Cuts">What answers: the track, or a test's fixed cuts.</param>
+    /// <param name="History">The variable's history.</param>
+    /// <param name="Schedule">The delay schedule the frame interpolates under.</param>
+    /// <param name="Variable">Which engine variable of the history.</param>
+    /// <param name="Extra">`EXTRA_INTERPOLATION_HISTORY_STORED` in ticks.</param>
     internal readonly record struct PruneRule(
-        Func<int, double> LatchCut, Func<int, double> ListedCut, Func<int, bool> Listed);
+        IPruneCuts Cuts, InterpolatedHistory? History = null, InterpolationSchedule? Schedule = null,
+        ScenePropTrack.HistoryVariable Variable = default, double Extra = 0d)
+    {
+        /// <summary>`NoteChanged`'s cut: the packet's `curtime` less the delay and the extra kept.</summary>
+        public double LatchCut(int frame) => Cuts.LatchCut(this, frame);
+
+        /// <summary>`Interpolate`'s cut: the frame's target less the extra kept.</summary>
+        public double ListedCut(int frame) => Cuts.ListedCut(this, frame);
+
+        /// <summary>Whether the frame interpolated the variable.</summary>
+        public bool Listed(int frame) => Cuts.Listed(this, frame);
+    }
+
+    /// <summary>What answers a <see cref="PruneRule"/>'s three questions, given the rule.</summary>
+    internal interface IPruneCuts
+    {
+        /// <summary>`NoteChanged`'s cut at a frame.</summary>
+        public double LatchCut(in PruneRule rule, int frame);
+
+        /// <summary>`Interpolate`'s cut at a frame.</summary>
+        public double ListedCut(in PruneRule rule, int frame);
+
+        /// <summary>Whether the frame interpolated the variable.</summary>
+        public bool Listed(in PruneRule rule, int frame);
+    }
 
     /// <summary>
     /// Whether a frame before <paramref name="cutAt"/> had already cut an entry out of the engine's history (B860 review
@@ -2399,9 +2429,7 @@ public sealed class InterpolatedHistory
         (object Schedule, int First, int Count) variable, double threshold, int cutAt, int lastFrame, int arrivedBy,
         PruneRule rule, TrimCarry? carried)
     {
-        ArgumentNullException.ThrowIfNull(rule.LatchCut);
-        ArgumentNullException.ThrowIfNull(rule.ListedCut);
-        ArgumentNullException.ThrowIfNull(rule.Listed);
+        ArgumentNullException.ThrowIfNull(rule.Cuts);
 
         int last = LastReceivedAtOrBefore(arrivedBy);
 
@@ -2451,15 +2479,7 @@ public sealed class InterpolatedHistory
 
         if (known == 0)
         {
-            // A trim's carry answers the frames before its cut (B920 round 12): an entry it dropped below the floor then
-            // is gone, and only the kept frames are asked of the rest.
-            int lowest = carried?.Cut ?? int.MinValue;
-            from = StartBefore(
-                threshold,
-                cutAt,
-                generation,
-                index => (carried is { } trim && _received[index] < trim.Cut && _changeTimes[index] < trim.Floor) ||
-                    CutBefore(index, cutAt, rule, lowest));
+            from = ReplayStart(threshold, cutAt, generation, rule, carried);
             added.Add(from);
         }
 
@@ -2497,6 +2517,25 @@ public sealed class InterpolatedHistory
         }
 
         return WithHeldCarry(DrawnFloor(from, lastFrame, last, arrivedBy, rule), variable, lastFrame, arrivedBy, rule, carried);
+    }
+
+    /// <summary>The start of a floor's replay on a memo miss.</summary>
+    /// <remarks>
+    /// **Apart from <see cref="PrunedFloor"/> because its lambda captures parameters** (B920 port, part 3): the closure is
+    /// made on entry to the method that declares it, so in `PrunedFloor` every hit allocated one.
+    /// A trim's carry answers the frames before its cut (B920 round 12): an entry it dropped below the floor then is gone,
+    /// and only the kept frames are asked of the rest.
+    /// </remarks>
+    private int ReplayStart(double threshold, int cutAt, int generation, PruneRule rule, TrimCarry? carried)
+    {
+        int lowest = carried?.Cut ?? int.MinValue;
+
+        return StartBefore(
+            threshold,
+            cutAt,
+            generation,
+            index => (carried is { } trim && _received[index] < trim.Cut && _changeTimes[index] < trim.Floor) ||
+                CutBefore(index, cutAt, rule, lowest));
     }
 
     /// <summary>

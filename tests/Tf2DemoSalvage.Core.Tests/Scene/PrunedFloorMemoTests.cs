@@ -29,7 +29,7 @@ public sealed class PrunedFloorMemoTests
         public bool PrunesAt(int frame) => Prunes[Math.Clamp(frame, 0, Ticks)];
 
         /// <summary>Every latch and listed frame cutting at the frame's cut, as before the latch cut moved to the packet clock.</summary>
-        public InterpolatedHistory.PruneRule Rule => new(CutOf, CutOf, PrunesAt);
+        public InterpolatedHistory.PruneRule Rule => FixedCuts.Rule(CutOf, CutOf, PrunesAt);
     }
 
     private static Scenario Build(int seed, bool resets = true)
@@ -271,7 +271,7 @@ public sealed class PrunedFloorMemoTests
 
         (object, int, int) key = (new object(), 0, 1);
         static double Cut(int frame) => frame == 10 ? 8d : -100d;
-        InterpolatedHistory.PruneRule rule = new(Cut, Cut, _ => true);
+        InterpolatedHistory.PruneRule rule = FixedCuts.Rule(Cut, Cut, _ => true);
         history.PrunedFloor(key, 8d, 10, 10, 10, rule, carried: null).ShouldBe(floor, "fresh");
         history.PrunedFloor(key, 8d, 10, 10, 10, rule, carried: null).ShouldBe(floor, "memoized: the same key again, a hit");
     }
