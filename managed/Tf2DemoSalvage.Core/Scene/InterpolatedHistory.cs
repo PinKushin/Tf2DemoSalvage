@@ -2464,7 +2464,8 @@ public sealed class InterpolatedHistory
     /// schedule step, variable, generation and trim cut (B920 port, part 6).
     /// </summary>
     /// <remarks>
-    /// **The origin is the earliest any asker brought: its seed, else the generation's first frame or a trim's cut.** A seed's frame bounds
+    /// **The origin is the first asker's: its seed, else the generation's first frame or a trim's cut; an ask for a frame before
+    /// it replaces the memo with one from that ask's own origin.** A seed's frame bounds
     /// every earlier cut, so the list before it is a prefix of the live entries removed (<see cref="StartBefore"/>, B860
     /// review 10); without one a cold key replays the whole generation, which on `rgl-pug-2026-08-10-pov` cost a 600 ms
     /// sample. A frame before the memo's origin replaces the memo with one from its own seed.

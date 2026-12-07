@@ -91,16 +91,7 @@ public sealed class PrunedFloorMemoTests
         Scenario scenario = Build(seed);
         InterpolatedHistory history = scenario.History;
         int asked = scenario.Random.Next(10, Ticks - 20);
-        int cutAt = 0;
-
-        for (int frame = 0; frame <= asked; frame++)
-        {
-            if (scenario.CutOf(frame) >= scenario.CutOf(cutAt))
-            {
-                cutAt = frame;
-            }
-        }
-
+        int cutAt = Furthest(scenario, asked);
         InterpolatedHistory.FloorSeed floorSeed = new(scenario.CutOf(cutAt), cutAt);
         (object, int, int) key = (new object(), 0, 1);
 
@@ -122,9 +113,10 @@ public sealed class PrunedFloorMemoTests
 
     /// <summary>
     /// **A memo carried past the asked frame between the two looks answers the asked frame** (B920 port, part 6 review,
-    /// Fable): a cold ask walks its seed outside the lock, another reader carries the memo to the end meanwhile, and the
-    /// ask must not replay from that end. Single-threaded: the other reader runs inside this one's seed walk, which is
-    /// the window. Red with the second look's check removed: the ask answered the last tick's floor.
+    /// Fable): a cold ask walks its seed outside the lock, another reader carries the memo past the asked frame meanwhile,
+    /// and the ask must not replay from the memo's end. Single-threaded: the other reader runs inside this one's seed
+    /// walk, which is the window. Red with the second look's check removed (558f74d4c): the ask answered the other
+    /// reader's frame.
     /// </summary>
     [Test]
     public void PrunedFloor_AMemoCarriedPastTheFrameBetweenTheLooks_AnswersTheAskedFrame()
@@ -133,7 +125,9 @@ public sealed class PrunedFloorMemoTests
 
         for (int seed = 0; seed < 50; seed++)
         {
-            Scenario scenario = Build(seed);
+            // One generation, so the other reader's ask is under this one's key (Fable, fix round 2): a reset moves the
+            // drawn floor, and `later` would often stop on one.
+            Scenario scenario = Build(seed, resets: false);
             int asked = scenario.Random.Next(10, Ticks - 20);
             int cutAt = Furthest(scenario, asked);
             InterpolatedHistory.FloorSeed floorSeed = new(scenario.CutOf(cutAt), cutAt);
@@ -142,7 +136,7 @@ public sealed class PrunedFloorMemoTests
 
             // The other reader carries the memo through the first later frame whose drawn floor differs, so a start
             // from the memo's end is likely, not certain, to answer wrong (Sonnet, the fix round's review): the
-            // sabotage in the commit is the proof the window is reached; a history whose floor never moves is skipped.
+            // sabotage in 558f74d4c is the proof the window is reached; a history whose floor never moves is skipped.
             int later = asked;
 
             while (later < Ticks &&
@@ -366,22 +360,12 @@ public sealed class PrunedFloorMemoTests
     public void PrunedFloor_AskedBeforeTheMemosOrigin_ReplaysOnceThenHits()
     {
         InterpolatedHistory.CountingCosts = true;
-        Scenario? found = null;
-        int late = 0;
 
-        for (int seed = 0; seed < 50 && found is null; seed++)
-        {
-            // One generation from the start, so an unseeded ask's origin is before the rewound frame.
-            Scenario scenario = Build(seed, resets: false);
-            late = Furthest(scenario, Ticks - 10);
-
-            if (late > 20)
-            {
-                found = scenario;
-            }
-        }
-
-        Scenario chosen = found.ShouldNotBeNull("a history whose furthest-aiming frame is late");
+        // One generation, so every ask is under one key: a reset between the rewound frame and the first ask would make the
+        // rewind a cold key, (1, 0) with no replacement tested (Fable, fix round 2).
+        Scenario chosen = Build(0, resets: false);
+        int late = Furthest(chosen, Ticks - 10);
+        late.ShouldBeGreaterThan(20, "the instrument: the first ask's seed is late enough to rewind before");
         InterpolatedHistory history = chosen.History;
         (object, int, int) key = (new object(), 0, 1);
         int rewound = late / 2;
