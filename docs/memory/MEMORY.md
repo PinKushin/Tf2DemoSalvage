@@ -83,3 +83,4 @@
 - [[a-removed-worktree-folder-is-deleted-after]]; [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[an-owner-check-tf2-can-answer-is-mine]]; [[start-steam-yourself]]; [[sticking-friction-is-out-of-scope]] (D175).
 - [[preparemethod-skips-a-virtual-without-its-entry-point]] (B876 fix 22) — `DOTNET_TC_CallCountingDelayMs=0`.
 - [[a-float-tick-time-misses-a-double-read]] (B876)
+- [[a-latch-prunes-on-the-packet-clock]] (B920 r14) — curtime in a packet read is its net_Tick; controllers zeroed on create.

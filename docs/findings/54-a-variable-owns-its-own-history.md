@@ -241,6 +241,49 @@ keyframe at the delayed target; the engine's `m_nSequence` is simply the latest 
 state delay is the question underneath, and it is filed as B383 with the reset rather than guessed at
 here.
 
+## A latch prunes on the packet's clock, not the frame's (B920 round 14, 2026-12-07)
+
+`NoteChanged` prunes at `gpGlobals->curtime − interpolation_amount − EXTRA_INTERPOLATION_HISTORY_STORED`
+(`interpolatedvar.h:667`), and the SDK does not say what `curtime` is while a packet's entities are being read. It
+was believed to be the frame's own client clock, so a latch pruned at the frame's target. *Read from the binary*
+(engine.dll x64, PE stamp `0x6AC41507`): `CClientState::ProcessTick` (`0x1801fb8c0`) sets the server tick, stores
+`tick * interval` as the last server tick time, and writes `gpGlobals->tickcount = tick` and `gpGlobals->curtime =
+tick * interval` before the packet's entities are unpacked. So a latch cuts on the packet's `net_Tick`, on a slam
+frame too, and only the listed frame's own prune after interpolating (`:1057`) uses the client clock.
+
+The difference is visible whenever the server runs ahead of the client without a slam (up to ten ticks): the latch's
+cut then sits above the frame's target, so it can delete the third sample a spline reads, or every entry the target
+still brackets. *Measured* on B920's generated tracks: 43 frames drew an entry the engine had already deleted, and a
+spline bent through a deleted third sample. Two of the engine's own prunes in one frame (the latch's, then the listed
+frame's) truncate the same newest-first list, so the frame's effect is the higher cut.
+
+The same round found the other half of a creation the history had wrong: `OnNewModel` writes each controller's
+encoded zero after the creation's unpack (`SetBoneController( i, 0.0 )`, `c_baseanimating.cpp:1148`, encoded over the
+controller's range by `bone_setup.cpp:5030-5032`, reached from `ValidateModelIndex` in `PostDataUpdate`,
+`c_baseentity.cpp:2609`), and `ResetLatched` (`:2617`) then seeds the history with that value. The pose parameters
+are spared by a comment Valve left (`:1131-1133`); the controllers are not, so a client draws the encoded zero until a
+later update changes them, whatever the creation stated. (Round 16 corrected this paragraph, which said "zero": the
+code had always written the encoded value.)
+
+## A refused latch is drawn, and a pause is its own clock (B920 round 16, 2026-12-07)
+
+Round 14's oracle skipped the frames whose latch `ShouldInterpolate` refused, calling them "not drawn". They are
+drawn: `PostDataUpdate` latches before `ValidateModelIndex` (`c_baseentity.cpp:2538-2620`), so a creation's latch runs
+with no model and refuses, and a PVS entry's latch runs before `UpdateVisibility` and refuses too; both entities are
+then drawn with their members, which `PreDataUpdate` restored and the unpack overwrote (`:2164-2167`). Compared, those
+frames found two bugs: an entity created or updated inside a server pause drew a blend where the engine drew the
+update's members, and a second pause with no latch between treated the entity as back on the list.
+
+The pause half, *read from source*: `IsPaused` clears `s_bInterpolate` (`:3226`), and `BaseInterpolatePart1` then
+calls `MoveToLastReceivedPosition` and answers `INTERPOLATE_STOP` (`:2845`), so the entity leaves the list and only a
+latch `ShouldInterpolate` lets through puts it back. The timeline now counts a pause's end as a listing only when such
+a latch follows it, draws a server-paused frame's members, and keeps a player's eyes where the last interpolated frame
+left them. *Measured* on the oracle's generated tracks: the excused classes are now pinned per variable, and none of
+the pause frames is unfiled.
+
+A latch read inside a server pause is the unpack's write, not a new class: the engine model counts it
+(`latch in a pause`) and the drawn value is the same members either way, so round 15's item 6 was rejected.
+
 ## What is still not established
 
 - Whether any real recording contains the undershoot shape above. It needs a restatement long after a
@@ -254,4 +297,5 @@ here.
   (`m_iv_flPoseParameter.SetLooping( Pose.loop != 0.0f, i )`, `:1130`;
   `m_iv_flCycle.SetLooping( IsSequenceLooping( GetSequence() ) )`, `:4472`); ours is set once, to agree
   with the blend that follows rather than to contradict it.
-- The encoded controllers and the overlay layers have registrations and no history here yet.
+- The encoded controllers and the overlay layers have registrations and no history here yet. *Superseded*: both
+  have histories since B876; what the timeline still lacks is their part in keeping an entity listed (B924).

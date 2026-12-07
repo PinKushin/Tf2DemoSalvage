@@ -50178,6 +50178,733 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B927 — a trimmed track's floor after a clock slam differs from the untrimmed one (2026-12-07) — FIXED 2026-12-07
+
+Found by B920 round 16 while building B926's shape (*measured*, synthetic). A barrel moving one unit a tick, packets
+every tick on a clock that slams twenty ticks back at 49, trimmed at 45: under the track's own 100 ms schedule
+`TargetFor` at 49 is 37 trimmed and 35 untrimmed, and 37 against 36 at 50, then they agree. It holds with the floor
+carry on or off, and with round 16's `LatchCutAbove` reach put back, so it predates round 16. Which side is the
+engine's was not settled: the untrimmed 35 needs a cut near 37.7 before frame 49, which no frame's cut read by hand
+gives.
+
+- **Who could see it:** a window trimmed a few ticks before a clock slam, for the frames until the floor catches up.
+- **To close:** run the engine model over the same shape, then fix the side that disagrees; the repro is
+  `TargetFor_ATrimmedTrackUnderThePredictedSchedule_AnswersAsUntrimmed` with the own schedule asserted.
+
+**Fixed in the B920 port, part 2 (`9683e4c58`)**, and both sides were wrong. The engine model holds 34 at frame 49
+of the slammed barrel trimmed at 45. The trimmed track answered 31: its floor carry was a cut and a floor, and
+judged the dropped entries only against the highest cut before the first replayed frame, so a later cut that deleted
+some of them short of the oldest kept one was missed. The carry is now `InterpolatedHistory.TrimCarry`: the cut, the
+floor, and the changetimes of every entry the engine's list held at the cut that the trim drops, replayed frame by
+frame as the kept entries are (appends flush at or after their changetime, `interpolatedvar.h:707-718`; a latch
+prunes at its cut, `:667`; a listed frame at its own, `:1057`). The untrimmed 35 was the fixture's: it set the clock
+after the appends, so each packet's `curtime` was its demo tick and frame 49's latch cut sat at 37.67, not at the
+server's 29 less the delay. With the clock set first and the server tick passed as `curtime`, the untrimmed track
+equals the model on every frame it aims below every entry. *Tested*:
+`TargetFor_ATrimmedTrackAfterAClockSlam_FloorsWhereTheEngineModelDoes`, seven shapes, the engine model's oldest entry
+as its control, red before the fix at (45, 1, 0), 31 for 34.
+
+## B926 — a trimmed window under a foreign schedule ignores the floor carry (2026-12-07) — CLOSED, unreachable
+
+Raised by B920's round-13 review (Sonnet, low), item 11; *read*, not measured. `HeldFloorTime` used a trim's
+`_floorCarries` only when the schedule was the track's own (`IsOwn`); under another schedule the frames before the
+trim's cut were not asked, so an entry the engine had pruned there counted as held. (Both are gone since the B920
+port onto B891: the floor is `InterpolatedHistory.PrunedFloor`'s replay, and a trim's carry is its `TrimCarry`.)
+
+**Closed by B920 round 16** (*arithmetic* and a test). The only schedule a window samples that is not the track's own
+family is `DemoTimeline.ScheduleFor`'s predicted one; every D268 path samples through it, so all reach it. Under it a
+frame prunes at most 1 + 3.33 ticks behind its clock, the newest pruning frame's cut is the highest, and a trim keeps
+`HistoryTail` (8) arrivals before its cut, at least 8 ticks, so the frames that decide the floor are still answerable
+without a carry. `TargetFor_ATrimmedTrackUnderThePredictedSchedule_AnswersAsUntrimmed` holds in seven shapes (updates
+every 1-3 ticks, packets 0 or 9 ticks ahead, a twenty-tick slam after the cut) with every floor carry off.
+
+## B925 — a settled variable can sit one ulp from the engine's (2026-12-07) — OPEN
+
+Found by B920 round 14's oracle (*measured*, 54 frames over 500 seeds: origin 26, first seed 0, frame 44,
+0.1875 for the engine's 0.18750001; cycle 21; controller 7, where the timeline is the ulp-off side). Another 340
+origin frames one ulp off are B864's re-blend, which lands one ulp away there, and are counted under this key. The engine's
+settle frame writes its interpolation's output and the field keeps it until the next update restores the networked
+value (`interpolatedvar.h:1420-1458`, `c_baseentity.cpp:2164-2167`): a spline or lerp of equal values that need not
+be exact. The timeline draws the entry, or a value computed by another float route.
+
+- **Who could see it:** nobody by eye (*arithmetic*: one ulp). Bit-exact comparison against the engine fails.
+- **The oracle keys it by size**: a mismatch of one ulp in every component on a frame the engine is not
+  interpolating. A different mechanism one ulp apart there would be counted with it.
+- **To close:** hold, from the settle frame, the value that frame's interpolation computed, by the engine's float
+  operations; B921's seek-against-playthrough ulp may share the cause.
+
+## B924 — the timeline rebuilds the interpolation list from four variables, not the engine's list (2026-12-07) — OPEN
+
+Found by B920 round 14's oracle (*measured*, seed 295; 14 frames over 500 seeds, origin 8 and controller 6). `ScenePropTrack.VarMap` decides
+whether the entity was listed from the origin, angles, cycle and pose parameters. The engine lists an entity while
+ANY watcher is armed and unsettled (`Interp_Interpolate`, `c_baseentity.cpp:861-893`), the controllers and every
+overlay element included. In seed 295 a layer appears at 56 (`ResizeAnimationLayerCallback` `AddVar`s it armed) and
+keeps the entity listed through 59 while nothing else is armed; at 60 the clock steps back, and the back-step re-arms
+every watcher (`:861-873`) against the curtime of 59. The timeline saw no listing after 44, so no back-step, and
+held the origin where the engine interpolated it (0.9375 for 1.1021322).
+
+- **Same cause, read and not reproduced** (B920 round 13, items 7 and 8): a settle scan started at a re-arm counts
+  the frames between the change and the re-arm only if they latched, and `Listed` does not walk `ReArmFrameAfter`.
+  B920 round 16 built the shape (`PropsAt_AVariableReArmedAfterItSettled_DrawsWhatTheEngineModelDraws`: the model
+  meets a settled watcher re-armed by the clock alone) and the timeline agrees, with or without the scan counting
+  those frames. *Arithmetic*: with only the `VarMap` variables listing the entity, the re-armed watcher that had
+  settled holds the oldest newest entry, so it settles again before the others and never keeps the entity listed
+  alone. Only a watcher outside `VarMap` can, so these close with this entry's own fix.
+- **The oracle keys it** by the model's flag: a watcher re-armed by a back-step after a frame the overlay alone
+  listed, until it settles or a latch changes it.
+- **To close:** keep the entity's list membership as one fact derived from every watcher, the controllers and the
+  layers included, and answer `NextEntityListedFrame`, `LastEntityListedFrameBefore`, `OffTheListAfterAPause` and the
+  settle scans' listed frames from it.
+
+## B923 — on a lagging or paused demo each checkpoint copies more the longer the demo (2026-12-07) — OPEN
+
+Found measuring B920 round 12's cost (*measured*, `timeline-windows <demo> 2 60 cost` on demos written by
+`CheckpointWindowSweepConformanceTests.SweptDemo_ALaggingAndPausedTrack_WritesTheDemo`). One dense prop, the clock 30
+ticks behind for 150 of every 300, the server paused 40 ticks in every 1000: a resume copies 1.2, 2.0 and 3.7 MB on
+average at 10,000, 20,000 and 40,000 ticks, and the retained heap is 15.1, 37.6 and 112.5 MB. The same track on time
+and never paused copies 0.3 and 0.4 MB at 20,000 and 40,000 (18.1 and 53.3 MB retained). The same at round 10's
+`a0b1c0fbb`, to 0.1 MB, so B920's rounds did not add it.
+
+- **What grows:** per resume, `Int32[]` elements 15,437, 25,803 and 51,163, and one `List<ScenePlayer>` and one
+  `PoseKeyframes+Shared` per two checkpoints. Which owner keeps them is not identified; the clock's slam and pause
+  lists, which a trim does not drop, are the first suspects (*inferred*, not read).
+- **Not parity:** the engine keeps no checkpoints. A real demo lags in bursts, not every 300 ticks, so the size on a
+  match is not known.
+- **To close:** name the owner with the probe's by-owner lines on the 40,000-tick demo, then trim it at a cut as the
+  histories are.
+
+## B922 — a window holds a deep re-stamp's changetime across a back-step re-arm (2026-12-07) — OPEN
+
+Found by B920 round 12's second deep re-stamp (*measured*, seed 399 with `Generate`'s `secondDeep`). The prop rests at
+0.4375; at frame 149 a re-send is stamped 20, below every entry, and flushes them all; at 150 the clock steps back 12
+ticks and the next latch is stamped 86. The engine re-arms on the back-step (`c_baseentity.cpp:861-873`), and frame
+150 interpolates at its target, 52, between 86 and 20, both 0.4375, so it settles there (`interpolatedvar.h:798-888`).
+The whole timeline answers 52, as `EngineInterpolationModel` does; the viewer-reach window from checkpoint 146 answers
+20, for the origin and the cycle on 13 frames. With the floor carry off, every walk differs, so the carry is not the
+cause.
+
+- **Who could see it:** nobody, as measured: every value bracketed is 0.4375, so the drawn pose is the same. The
+  target differs, and what reads it after (`SmoothVelocityAt`) can.
+- **Read so far:** the window's `LatestChange` at 150 is the latch at 110, as the whole timeline's is, and its plain
+  target is 52; it returns 20, the floor, so it answers from a branch the whole timeline does not take. *Corrected in
+  B920 round 14* (Sonnet): 20 is not the floor but the held branch's changetime (`return heldAt`, with
+  `LatestChangeTime(150)` 20), so the window's `HeldThrough` most likely misses the re-arm at 150. Fable read the
+  whole timeline as answering 20 as well; the engine model answers 52 and the oracle, which now also runs the second
+  deep re-stamp, finds the whole timeline drawing what the engine draws, so the window is the side that differs.
+  Unreconciled until the window's branch is traced.
+- **To close:** trace which `TargetFor` branch the window takes at 150 and why; then turn `secondDeep` on in the
+  sweep. `Window_ASecondDeepReStampBeforeASecondStep_AnswersAsTheWholeTimeline` (`[Explicit]`) is red until then.
+
+## B921 — a seek and a playthrough to the same tick can differ by one ulp on a settled origin (2026-12-06) — OPEN
+
+*Measured* in B920's round-9 sweep, seeds 8 and 32: the whole timeline sampled at a tick by seeking there and by
+playing to it gave origins one ulp apart, on a variable that had settled. `DemoTimeline.Sample` samples
+incrementally while playing and a seek resyncs from the history, so the two routes do not run the same float
+operations in the same order. D270 holds that a seek draws the playthrough, so the seek side is the one to match.
+
+- **Who could see it:** nobody by eye (*arithmetic*: one ulp of a world coordinate is far below a pixel), but a
+  test that compares a seek with a playthrough bit for bit cannot be written while it stands.
+- **Not fixed.** The B920 sweep seeks both sides (`Drawn(whole, last)` before the window), so it compares like with
+  like and does not exercise this; no playthrough oracle exists for it yet.
+- **To close:** find which operation the incremental path accumulates differently (a carried sum or a lerp from a
+  different pair), make the seek run the same one, and pin seeds 8 and 32 seek against playthrough, bit for bit.
+- **Pinned red, 2026-12-07** (B920 round 12): `PropsAt_ASeekAndAPlaythroughToEachFrame_DrawAlike` (`[Explicit]`)
+  plays seed 32 frame by frame and compares three seeks: the whole timeline asked the last frame first, a fresh one
+  asked the frame alone, and every viewer-reach window. Only the window differs: from 146 it draws 0.953125 at 147
+  and 163, where the playthrough draws 0.95312506. The value on the 1/64 grid is the window's, so the playthrough may
+  be the side that drifts, which D270 does not settle by itself. Seed 8 no longer differs on any of the three.
+
+## B920 — after a trim, `LatestChange` reads the oldest kept entry as a change (2026-12-05) — FIXED 2026-12-05
+
+Found in the B891 merge forward's review, item 3 (*measured*): a fixture trimmed at 600 answered `LatestChange` with 602
+where the untrimmed track answered 500. Measured again on main for this entry: an origin that moves 0 to 10 over ticks
+0 to 10 and then restates 10 every second tick answers 10 untrimmed, and 26 or 30 after `TrimBefore(45)` or
+`TrimBefore(30)`, which are the first kept arrivals.
+
+**The engine decides a change once, at the latch.** `NoteChanged` `memcmp`s the new value against the head it meets,
+`m_VarHistory[0]`, and returns true only when they differ (`interpolatedvar.h:633-640`); that return arms the variable.
+`RemoveEntriesPreviousTo` truncates old entries and touches nothing else (`:782-795`), so an entry's changedness is
+never re-asked once older entries are gone. The oldest entry a prune keeps is a change only if it differed from its
+head when it arrived (*read*).
+
+**Ours re-asks it.** `IsChange` compares each entry with the entry appended before it, and treats a generation's first
+entry as a change. `RemoveOldest` clamps every kept entry's generation start to 0, so after a trim the oldest kept entry
+"starts a generation" and counts as a change.
+
+**What is drawn wrong: nothing measured.** The phantom change is an entry whose value equals every entry kept after it,
+since the real change is older. The variable therefore draws one value whichever target it samples. Its listing
+reaches other variables only through `LastEntityListedFrameBefore`, and a variable that changed in the kept entries
+settles no earlier than the phantom, so it cannot move that maximum (*reasoned*). Three fixtures compared `At` and
+`Motion` frame by frame for 80 frames after a cut, across the B860 rise, trimmed against untrimmed: no difference
+(*measured*). The wrong answer is internal: a settle scan and every arm resolved from it start at the wrong latch.
+
+**Fix:** before a drop, `RemoveOldest` keeps two things: the values of the entry before the new oldest, and, per
+component, the arrival of its latest change among the dropped entries, carried on from an earlier trim. A trim is no
+longer a generation start, so `IsChange` compares the oldest kept entry with the dropped entry before it.
+`LatestChange` answers a dropped change from the carry, and `LatestChangeTime` answers the changetime the untrimmed
+history held it at, carried too (round 4, below). A new oldest entry that starts its own generation carries nothing.
+The cost per trimmed history is one int and one float per component
+(`DropReceivedBefore_AfterAThousand_CopiesOnlyWhatIsKept`, `TrimBefore_AfterAThousand_CopiesOnlyTheKeptKeyframes`),
+and two array headers per trimmed history per trim; no production caller of `RemoveEntriesPreviousTo` was found, so
+only `DropReceivedBefore` pays it. *Tested* (`TrimmedLatestChangeConformanceTests`, red first: 13 for 10, and 26 and
+30 for 10 on the track; red again with the trim counted as a generation start):
+`LatestChange_AfterTrimsThatDropTheChange_AnswersTheDroppedChange`, which trims twice;
+`LatestChange_AfterATrimOfTwoComponents_AnswersEachItsOwn`; the control
+`LatestChange_AfterATrimThatKeepsTheChange_AnswersIt`; and
+`AtAndMotion_ATrimmedTrackAfterARestatedRest_AnswerAsUntrimmed`, which holds the no-drawn-difference measurement.
+- Review round 1: the callers of the earlier answer (`TargetFor`'s `changed <= rise`, `Listed`, `LastListedTarget`) are
+  run with the cut past the rise (cuts 70, rests to 52 and 90) and with `ShouldInterpolate()` refusing every restating
+  latch (`AtMotionAndList_ATrimmedTrackWithRefusedLatches_AnswerAsUntrimmed`, with a control that the refusal is in
+  force). `At`, `Motion` and `OnTheListAt` match the untrimmed track on every frame for 80 after each cut (*measured*).
+  A variable at rest draws one value whichever answer the held branch takes, which is why the earlier change moves
+  nothing drawn.
+- The settle scan from a dropped change starts at the oldest kept arrival (`ScenePropTrack.SettleFrame`'s `askedFrom`):
+  a frame before it brackets nothing, so `Settles` answers no there, and the scan no longer re-walks every dropped
+  frame of a rest after each trim. Same answers as scanning from the change, at a cost bounded by the kept entries
+  (*reasoned*; `SettleFrame_AskedFromLaterThanTheChange_AsksNoEarlierFrame` holds the history's half, and
+  `SettleFrame_OnATrimmedTrack_AsksNoFrameBeforeTheOldestKeptArrival` the track's, asked under a schedule the trim
+  primed nothing for: 30 trimmed, 10 untrimmed, and 10 with the argument moved back by 1,000).
+- Round 4, item 1: **a variable that settled inside the dropped span keeps its settle frame.** `CarriesAt` already
+  primed the animation variables' settle from their writes; `TrimBefore` now primes the simulation history's too, for
+  the origin and the angles, from the latest change at the cut (and its effective arm, when that differs), with the
+  settle frame the untrimmed history answers. Item 3: with the settle carried, the held branch returned
+  `LatestChangeTime`, which was the oldest kept changetime (30) rather than the dropped change's (10); each trim now
+  carries, per component, the changetime of the first dropped entry from the change on still held when the oldest kept
+  entry arrived. `TargetFor` is that time's consumer (through `Motion` and `At`'s target, and, corrected in round 5,
+  `SmoothVelocityAt`'s, which a player's animation reads). *Tested*:
+  `AtMotionAndList_ATrackSettledInsideTheDroppedSpan_AnswerAsUntrimmed` (a rest restated to 100,
+  the delay rising at 90, trimmed at 45 and asked from a delay after the cut) compares the origin's target tick by
+  tick. Red first: 72 trimmed against 10 untrimmed at tick 90; 30 with the settle primed and the held time not carried.
+  Sabotaged: the prime keyed 1,000 ticks off gave 72 again; ignoring the carried held time gave 30, and reddened
+  `LatestChange_AfterTrimsThatDropTheChange_AnswersTheDroppedChange` (16 for 10). Every drawn value of that fixture is
+  10 either way, so the frame comparisons passed before the fix too (*measured*).
+- Round 4, item 2: `TrimmedTrackCorpusTests` compares every answer a window gives in the second after two checkpoints
+  of z1800 (a real match: players running and resting, props at rest) with the whole timeline's, at every tick and
+  half tick (*measured*). It is a guard: it passed before the carry and with the prime sabotaged, and reddened (the
+  players, at 19182) only when the simulation history kept no tail before the cut. **A regression guard only**
+  (round 5, item 5): the carry matters after a delay rise or a clock step back, which the round-5 review found near
+  neither checkpoint, so it cannot see the carry. `CheckpointSettleCarryConformanceTests` is the test that can.
+- Round 4, item 5, the carry's cost (*measured*, `timeline-windows z1800 2 60 cost`, 424 checkpoints a 133 ticks,
+  the warm walk kept; before is `0146130f2`). **Of primes nobody read** (round 5, item 6): they were keyed on
+  Valve's default schedule, which no window samples under; round 5's figures are below. Priming every track's
+  origin and angles cost the walk 90 MB of retained heap (2041 to 2131 MB), 386,000 new settle dictionaries,
+  3 MB more per resume (81.6 to 84.5 MB) and about 7 s of
+  warm walk (107 and 110 s to 116 and 116 s). Above noise, so the scan and the prime now run only for a change older
+  than the oldest entry the drop keeps (`InterpolatedHistory.OldestKeptBy`); a change still held is scanned from
+  the kept entries as before round 4. Run interleaved with the before build: retained 2055 MB against 2041 (+0.7%),
+  a resume 83.1 MB against 81.6, warm walk 100 and 107 s against 98 and 99 s, inside the run-to-run spread of 7 s.
+  Not drawn: no frame; the probe walks and resumes, it does not render. The skip's sabotage (prime only a kept
+  change) reddens `AtMotionAndList_ATrackSettledInsideTheDroppedSpan_AnswerAsUntrimmed` with 72.
+- Round 4, item 6: `RemoveEntriesPreviousTo`'s remarks say it allocates through the carry (three arrays of the
+  entry's width per drop); it still has no production caller.
+- The rest and refused-latch cases are guards (round 2): reversing `TargetFor`'s `changed <= rise` reddened none of
+  them, since it changes the trimmed and untrimmed tracks alike; among B920's tests it reddened only the track's
+  settle-start test. The comparison itself is held by B860's rise suite: the same reversal reddens 9 of the Scene
+  tests, 8 of them B860's (lead review).
+- Carry paths: a reset at the same value that the trims reach answers the reset's arrival, whether the trim drops it,
+  drops exactly to it, or follows an earlier trim; a width change in the dropped span likewise
+  (`LatestChange_AfterATrimReachingAResetAtTheSameValue_AnswersTheReset`,
+  `LatestChange_AfterATrimPastAWidthChange_AnswersTheReset`). A question before the oldest kept arrival answers null
+  (`LatestChange_BeforeTheOldestKeptArrival_IsNull`); the timeline never asks one.
+- Round 5, item 1: **the round-4 settle prime was never read in production.** It was keyed on the schedule the trim
+  ran under, Valve's default, and each window's `Finish` builds a new schedule after the trim, so no window asked
+  under that key. Now `DemoTimeline.Builder.Trim` gives every track the schedule `Finish` would build from the con
+  vars read so far, the prime is keyed by the scan's first frame, count and change alone, and only a scan under the
+  track's own schedule family reads it (`ScenePropTrack.IsOwn`). *Tested through the production path*:
+  `CheckpointSettleCarryConformanceTests` builds a `SyntheticDemo`, walks it with `Checkpoints.Walk`, and compares
+  every window whose trim dropped the change with the whole timeline, bit-exact, tick by tick. Red first: 72 and 74
+  for 10 from tick 90 (rise at 90); with the schedule not given at the trim, 10 for 2 to 5 at ticks 36 to 39 (an
+  early `sv_client_*_interp_ratio` of 5, rise at 24).
+- Round 5, item 2: **a re-arm inside the dropped span is carried.** A clock step back of 15 ticks at 20 re-arms every
+  variable (`Interp_Interpolate`, `c_baseentity.cpp:861-873`); restated every second tick, the target never passes
+  the newest entry, so it never settles again. The trim now records the re-arm with the settle it follows, and the
+  window's hold chain starts from it. Red first: 5 for 77 at 110 and 5 for 79 after.
+- Round 5, item 3: **the held target feeds `SmoothVelocityAt`** (the engine's `EstimateAbsVelocity` reads the same
+  interpolated origin), which a player's animation reads. The trim carries the velocity at the held target, read
+  when the target precedes the oldest kept change. Red first: (0, 0, 0) for (66.67, 0, 0).
+- Round 5, item 4: **a repeated trim kept the held changetime only when the first trim's held value was a number.**
+  A second trim whose carry was NaN fell back to the kept entries and answered 13 for 5
+  (`LatestChangeTime_AfterASecondTrimDropsTheHeldEntry_AnswersAsUntrimmed`, red first).
+- Round 5 sabotage, each restored by the inverse edit: the prime read inverted reddens the late-rise case with 74
+  for 10; the trim's schedule not assigned reddens the early-rise case with 10 for 2 to 5; the carried re-arm not
+  read reddens the back-step test with 5 for 77; the item-4 fallback removed reddens the third-trim test with (10,
+  13) for (10, 5); the carried velocity not read reddens both rise cases with (0, 0, 0) for (66.67, 0, 0).
+- Round 5, item 1, **an animation variable through the production path** (B876's `CarriesAt` carry):
+  `PropsAt_AWindowWhoseTrimDroppedACycleChange_DrawsTheWholeTimelinesCycle`. The cycle changes at 10 and settles;
+  unchanged latches at 40 to 48 push 10 out of the kept tail; 0.9 written at 50 with no new time draws only on a
+  settled cycle. A variable at rest could not show the carry, since it draws one value whichever target it samples;
+  a write with no latch can. Red by sabotage (the shared settle read with `own` inverted, or the trim's animation
+  prime skipped): 0.6 for 0.9 in every window from 56. Written after the fix, so its red is by sabotage only.
+- Round 5, item 7, filed: **a kept change can leave a dropped change unprimed.** The trim primes a dropped change
+  when the latest change at the cut is itself dropped (older than `OldestKeptBy`). With a kept change K in the
+  eight-entry tail, a frame in
+  [oldest kept entry, K) asked by `LastListedTarget` or the pruned floor scans from the kept entries, not from the
+  dropped change. No case reached it; not measured on a corpus demo.
+- Round 5, item 8, filed: **`HeldFrom` judges the flush at the oldest kept arrival**, where the untrimmed history
+  judges it at the arrival the question is asked at. The case: a dropped entry not yet flushed when the oldest kept
+  entry arrived, and flushed by a later arrival. Asked at that later arrival, the untrimmed history answers the next
+  entry's changetime and the trimmed one still answers the dropped entry's. Exact when nothing older than the kept
+  entries is flushed after the trim. Marked `ponytail:` on `InterpolatedHistory.HeldFrom`; no test reaches it.
+- Round 5, item 5: `TrimmedTrackCorpusTests` says it is a regression guard only (above, round 4, item 2).
+- Round 5, item 6, the cost re-measured (*measured*, `timeline-windows z1800 2 60 cost`, z1800 from the main
+  checkout by path; before is `593a3a746`; run interleaved before, after, before, after): retained heap 2055.0 and
+  2055.3 MB before, 2057.3 and 2057.2 MB after (+2 MB, 0.1%); a resume 83.1 MB before, 82.6 MB after; settle
+  dictionary entries created 214,310 objects before, 207,668 after. Warm walk 146 and 141 s before, 134 and 104 s
+  after; cold 181 and 142 s before, 123 and 140 s after. The time spread run to run (up to 42 s) is larger than any
+  difference, so no time change is claimed. Not drawn: no frame; the probe walks and resumes, it does not render.
+- Round 6, item 1: **the held velocity is carried when the change is the oldest kept entry too.** The spline at a
+  held target reads the entry before the change as its third sample, which the trim drops; the round-5 carry was
+  taken only for a dropped change. It is now taken whenever the change is at or before the oldest kept entry and the
+  history still holds the entry before it, kept while the latest change is the same, and read only while no entry
+  arriving after the cut has a changetime before the carried pair's newer entry (one that would bracket the target
+  instead, which the window then holds itself). The carry also names its change, so a later trim with another change
+  drops it (the low finding on a stale same-target carry), and it tests the change's arrival, not its changetime,
+  which a clock step back leaves out of order (item 4).
+  `SmoothVelocityAt_AWindowKeepingTheChangeAsItsOldestEntry_AnswersAsTheWholeTimeline`: red with the round-5
+  condition, velocity (0, 0, 0) for (66.67, 0, 0) at 100 to 115.
+- Round 6, item 2: **`conVarHistory` is no longer trimmed.** A trim kept only the step in force at its cut, so a
+  later trim's schedule and the window's ran frames before it under TF2's default delay. Not reddened: no fixture
+  found reaches those frames. The animation variables' settles are primed at every trim under the schedule of that
+  trim, and the simulation variables' scans resume from cursors primed through earlier cuts, so no question asks a
+  frame before the oldest kept step afresh. **That last claim was false** (round 7, Fable): `MaxFrameTargetBefore`
+  reads `FrameTarget` at every step start on each call, so a dropped step changes the furthest earlier target a
+  window compares against, and can open `TargetFor`'s rise branch where the whole timeline does not. Two fixtures tried
+  (a kept cycle change and a kept origin change, each scanned on demand across a dropped step) stayed green with the
+  trim restored. Kept whole because it costs a few entries per match and removes the question.
+- Round 6, item 3: **an animation variable's re-arm is carried as the simulation variables' is.** `TargetFor` walks
+  `HeldThrough` for every history, but only the simulation variables' re-arms were carried. `CarriesAt` now walks
+  `HeldChain` for each armed animation variable and primes its re-settle; the carry is keyed by the history's slot in
+  the track (a resumed window copies the histories, so a reference key never matched).
+  `TargetFor_AWindowWhoseTrimDroppedACycleReArm_AnswersAsTheWholeTimeline`: red with the animation carry skipped,
+  5 for 77 at 110 and 5 for 79 after. Keying `_heldCarries` by the history reference reddened round 5's re-arm test
+  the same way. Layers: `CarriesAt` takes the same walk for each layer life, under the generic settle that
+  `TargetFor` asks; no layer fixture was built. **Wrong** (round 7): the layer walk was keyed by the layer settle's
+  own variable, which no `TargetFor` asks; see round 7, item 2.
+- Round 6, item 5: `ResetLatched` clears both carries, which answer for the history it resets. No test. Reversed in
+  round 7, item 4.
+- Round 6, item 6: the cycle test counts only windows whose animation history's oldest arrival is past 10, and the
+  instruments name the windows counted instead of a floor of 2.
+- Round 7, item 1: **the trim carries the third sample, not a velocity, when the change is the oldest kept entry.**
+  The round-6 carry froze the velocity at the trim's bracket and was read while no later arrival re-bracketed the
+  target; a re-bracketing arrival that a second trim dropped was invisible to that test, and after a clock step back
+  the window's own bracket lacked the dropped entry the spline reads (Fable: carry from (9, 10, 20), a same-valued
+  arrival at changetime 15; whole spline (9, 10, 15) = 66.67, window linear (10, 15) = 0). Now every trim that drops
+  entries carries the entry before the oldest kept (`InterpolatedHistory.DropsBefore`), and `SmoothVelocityAt`
+  supplies it as the third sample whenever its bracket's older entry is the oldest kept, so the window's own bracket is
+  read and nothing taken at the cut is held. For a target before every kept entry (the change itself dropped) the
+  velocity is still carried, now with and without its third sample so a pruned floor picks the same one as the whole
+  timeline; it is read only while the window's bracket is still before every entry, the case where the untrimmed
+  bracket is the dropped entries the trim saw. Exact while no dropped entry is flushed after the cut (`ponytail:` on
+  `DropsBefore`). Red by sabotage: the third sample not carried, velocity (0, 0, 0) for (66.67, 0, 0) at 100 to 115;
+  the carried velocity not read, (0, 0, 0) for (66.67, 0, 0) from 90 (late rise) and at 44 (early). Fable's
+  re-bracket case has no fixture: a step back re-arms the origin, which ends the hold until it settles again.
+- Round 7, item 2: **the animation variables are carried as `TargetFor` asks them.** Each history's latest change is
+  settled under the generic settle and walked for re-arms from that settle, as the simulation variables' are, and a
+  layer element by its whole entry. The B876 carry from the writes' effective arm stays for what it serves. Layer
+  fixtures (`SyntheticAnimatingProp.SteppedOverlayDemo`): a weight change at 10 that settles and holds after a rise at
+  90, red with the old key, 72 then 74 for 10 from 90; and the back-step at 20, red with the re-arm not carried, 5 for
+  77 at 110 and 5 for 79 after (the cycle's test reddens with it). A change still kept at the cut is not walked for
+  re-arms, as round 4 left the simulation variables. That was filed as a gap (a back-step after it whose listings the
+  trim drops would be missed) and closed in round 7b as unreachable, on the claim that the re-arm walk does not read
+  the listings the trim drops. **That reason was false** (round 8, item 3; Fable, Gemini): `NextEntityListedFrame`
+  asks `Listed`, which reads `EffectiveArm`, which reads the listings (`ListedAt`, `NextListingAfter`); and the var
+  map spans three histories, each trimmed to its own tail, so a sparse history's kept change is walked across a dense
+  history's dropped arrivals. The 7b measurement (`BackStepped`, rise at 90, reach 60, window from 84: 57 at 90 and
+  59 at 93 to 99, as the whole timeline) holds, but its one history is dense, so it never crossed the case. The gap
+  is reachable and is fixed in round 8, item 3. The reach-1 and reach-8 windows from 100 that differ (51 and 61 for
+  59 at 100) lack the entries the pruned floor names: the fixture's reach is too short to test that case, and the
+  comparison helper's documented limit does not license the difference (round 8, item 7).
+- Round 7, item 3: the re-arm carry keys a layer life by its element and the arrival that made it, which no removal
+  shifts and no later life shares, in place of its index in the list.
+- Round 7, item 4: `ResetLatched` no longer clears the carries. The velocity is read only while the bracket is before
+  every kept entry, which a reset's new run never is; a carried re-arm is the walk's prefix up to the cut.
+- Round 7, item 5, rejected: Fable's con var fixture (ratio 10 from 2 and at 50, checkpoints every 8 ticks, window
+  from 72) stayed green with the con var trim restored. The checkpoints fall at 68 and 76, not 72; the window from 76
+  answers 42 as the whole timeline does. Moving the second step to 58 opened the rise branch at 84 in the window, which
+  still answered the whole timeline's 50. The kept-whole history stays; the claim it rests on is corrected above.
+- Round 7, item 6: the comparison tests count the velocities they compare and fail on none where the case holds, and
+  the control pins the held velocity at 66.67, the back-step's target at 77 on the rise's frame, and the layers'.
+- Round 8, item 1: **a flushed entry kept at the trim boundary.** The trim keeps `HistoryTail` entries by index,
+  flushed or not, and `BracketVariable` skips a flushed entry, so its "found nothing" answer is the run's oldest LIVE
+  entry, not index 0. The literal-0 gates missed it: the trim's velocity carry was overwritten with (0, 0, 0), the
+  carry was not read, and the third sample was not spliced. Now "before every kept entry" is `Older == Newer` without
+  `NoMoreChanges` (only that fallback gives it) in the run that starts the history, and the anchor is spliced when the
+  bracket's older entry is the oldest live one in that run and the anchor's time is below its changetime (Sonnet's
+  guard). Fixtures: `Rested` with a re-send one tick back after each restating frame, which flushes the entry before
+  it. Red first: velocity (0, 0, 0) for (66.67, 0, 0) at 90 to 96 and on (window from 84) with a flushed oldest
+  entry, and (0, 0, 0) for 66.67 with a flushed entry before the change. Sabotage: the literal-0 test restored,
+  `SmoothVelocityAt_AWindowWhoseOldestKeptEntryIsFlushed_AnswersAsTheWholeTimeline` red, (0, 0, 0) for (66.67, 0, 0)
+  at 90; the anchor gated on `Older == 0`, `SmoothVelocityAt_AWindowKeepingAFlushedEntryBeforeTheChange_...` red the
+  same way. The `before.Time < older` guard survives its sabotage (no test reddens): an append whose changetime is
+  below the anchor's also flushes the anchor in the whole timeline, so the window still differs there (no third
+  sample against the whole timeline's older live one). Not fixed: *reasoned*, no fixture.
+- Round 8, item 2: a trim whose dropped entries were all flushed by the cut keeps the previous anchor rather than
+  overwriting it with nothing. Its sabotage (the previous anchor dropped) reddens no test: no fixture trims twice
+  across an all-flushed span. *Reasoned*.
+- Round 8, item 3: **a kept change is walked across other histories' dropped data** (the 7b reason, corrected
+  above). Two reads, two fixes, one fixture (`SparseCycleStepped`: the cycle changes at 60 and settles at 68 with no
+  entry after; the origin is restated every second tick; the clock steps 60 ticks back at 70; the delay rises at 76;
+  reach 1). (a) **The arm's first listing**: `Listed` asks `EffectiveArm` of the latest change, which reads the
+  listings the trim dropped, so the arm moved to the first kept listing and frames after the rise read as unlisted,
+  losing the pruned floor: -8 for 54 at 86 and the plain target after. The trim now carries each var-map variable's
+  latest change's effective arm (`_carriedArms`, read under the track's own schedule), only for an arm before the
+  first listing kept, and only the current arms. Sabotage (carry not read): the
+  same -8 for 54. (b) **The re-arm walk**: a kept change is also carried for re-arms when the clock changed after it
+  by the cut, since `ReArmFrameAfter` reads every var-map history's arrivals around the clock change. Sabotage (only
+  dropped changes carried): 60 for 56 to 59 at 150, the re-arm missed and the cycle held.
+  `TargetFor_AWindowKeepingASparseChangeWhoseReArmReadsDroppedArrivals_AnswersAsTheWholeTimeline`. The carried arms
+  cost one dictionary per trimmed track (`TrimBefore_AfterAThousand_CopiesOnlyTheKeptKeyframes`: 36 int arrays and
+  237 ints, from 35 and 234).
+- Round 8, item 4: the trim skips the dead layer lives (`Until <= cut`) it removes. Cost of the whole branch
+  (*measured*, `timeline-windows z1800 2 60 cost`, Release, under `run-exclusive`, 424 checkpoints; before is the
+  branch base `96ab25411`, three runs; after, two runs). Retained heap: 2085.5 and 2085.9 MB after, against 2035.6
+  in all three before runs (+50 MB, +2.5%). A resume copies 85.0 MB on average after, against 81.6 before. Warm
+  walk: 112.7 and 144.2 s after, against 95.3, 117.0 and 133.6 s before (means 128.5 and 115.3 s, +11%). The runs
+  spread by 38 s, so this measurement cannot resolve a time difference that size (round 9: worded so). The first
+  carry of arms, keyed per trim with no pruning, measured 2169.3 MB and 3.5 million dictionary entries in one run.
+  It now keeps only the current arms before the kept listings. Round 8's own share against round 7 was not measured
+  separately. Not drawn: the probe walks and resumes; it does not
+  render.
+- Round 8, item 5: the `DropsBefore` comment no longer claims a dropped entry can be flushed after the cut by an
+  append that keeps it: an append flushes newest-first (`interpolatedvar.h:709-714`), so it flushes every live entry
+  kept after it too, and its changetime is then at or below the anchor's, which the reader checks (round 10: the
+  reader's check is deleted; that changetime is below the cut, which sets the floor).
+- Round 8, item 6: the early-rise velocity count is asserted only for the late case; the early one compares no
+  velocity at the held target, so its count was vacuous.
+- Round 8, item 7: the reach-1/8 sentence in round 7, item 2 now says the fixture's reach is too short to test the
+  case, not that the helper's limit licenses the difference.
+
+**Review round 9 (D269: the method changed).** Every round had found one more reader of state the trim dropped, one
+reader at a time. Round 9 built the instrument first:
+`CheckpointWindowSweepConformanceTests.Window_GeneratedTracksAtEveryCheckpoint_AnswerAsTheWholeTimeline`. It
+generates 48 seeded synthetic props (`SyntheticAnimatingProp.SweptDemo`: sparse and dense listings, clock back-steps,
+re-sends that flush, delay rises, controllers, overlay layers) and compares every checkpoint window with the whole
+timeline at every frame, bit-exact, under three walks: the viewer's settings, a fixed reach of 60, and a reach of 1.
+It compares the targets of the origin, cycle, controllers and layers, the smoothed velocity, and (viewer walk) the
+drawn pose. About 6 s. Control: round 8 item 1's gate restored to `Older == 0` turns it red (velocity, seeds 8 and
+35), as does the fixture.
+
+What it found on `086faa0dc` (*measured*, the sweep):
+- **F1, the walk hung.** A checkpoint's cut moved backwards when the reach grew (round 10: this said "shrank", and
+  so did the round-9 commit; a cut is the tick less the reach, so it falls when the reach rises), and the walk never
+  finished.
+  The cuts are now monotone (`Math.Max` with the previous cut). Sabotage: the 400-seed sweep hangs past 150 s.
+- **F5, the viewer walk ignored the clock's lag.** The frame target is the frame less the delay less the lag
+  (`ClientClock`), so after a back-step a target names entries older than the delay reaches; the walk kept the delay
+  only. The reach is now the delay plus `ClientClock.MostLagThrough` (the most lag and pause to that tick), for the
+  walk, its re-walk check and `Covers`. `Walk_UnderTheViewersSettingsOverAClockThatStepsBack_KeepsTheLag`. Red
+  first: a reach difference of 0 for 15; in the sweep, seed 43 drew 40 for 44 and velocities differed.
+- **F6, the velocity anchor judged live at the cut.** `DropsBefore` took the last dropped entry not flushed by the
+  cut, but a window asks after every arrival the trim saw, so a re-send between the cut and the checkpoint had flushed
+  it. It now takes the last dropped entry live at the trim. Red: velocity 0 for 133.34 in the fixture below; in the
+  sweep, 0 for -17.36 (seed 1).
+- **F7, a carried held changetime flushed by a kept entry.** A trim carries the changetime of a settled change it
+  drops; a kept re-send stamped at or below it flushes that change in the whole timeline (`interpolatedvar.h:709-714`),
+  which then holds at the re-send's change. `InterpolatedHistory.FlushedByAKeptEntry` refuses the carry then, in
+  `LatestChangeTime` and in the carry across trims.
+  `TargetFor_AWindowKeepingAnEntryThatFlushedTheCarriedChange_AnswersAsTheWholeTimeline` (`Rested` re-sent at 71
+  stamped 9). Red first: 10 for 9 after the rise at 90, and velocity 131.22 for 133.34.
+- **Out of contract, gated in the sweep:** at a reach of 1, plain targets and pruned floors read entries the reach
+  excludes, and a velocity after a back-step larger than the reach needs a third sample older than the one carried
+  anchor.
+- **A seek differs from the playthrough by one ulp** on a settled origin (seeds 8 and 32): `DemoTimeline.Sample`
+  samples incrementally and a seek resyncs. Not B920 (the whole timeline differs from itself); the sweep seeks both
+  sides. Filed as B921 in round 10.
+
+Verdicts on the seats' findings:
+- Fable M1 (arms for controllers and layers) and Fable M2 (the clock re-judged across the cut): implemented, then
+  reverted. Neither the sweep (controllers and layers generated) nor a fixture reddened with or without them.
+  *Unproven*, not fixed.
+- Gemini M (`_carriedArms` for `keptListing <= armed <= cut`) and GLM M (carried arms under a foreign schedule):
+  nothing generated reaches them. *Unproven*.
+- Sonnet M1, the `before.Time < older` guard has no fixture: **true**. Its sabotage reddens nothing, the sweep and 132
+  re-stamp placements included. After F6 the anchor is live at the checkpoint, so only an append inside the window can
+  flush it, and those windows differ anyway (below). The guard stays; a comment at `DropsBefore` says the reader
+  decides.
+- Sonnet M2, the previous anchor kept across an all-flushed trim has no fixture: **true**. Its sabotage reddens
+  nothing over 80 configurations of `Rested` re-sent (reaches 1 to 60, listings every 2 to 8, rises 40 to 120).
+- Gemini and Fable lows, controls not pinned: fixed. The control test pins 66.67 for both round-8 velocity fixtures
+  and the sparse cycle's 54 at 86 and 56 at 150.
+- Sonnet low, the sparse test discards its count: false. The count is of velocities, compared only for the origin;
+  the sparse test compares the cycle, so the count is 0 by construction.
+- Sonnet and Fable lows, "no time difference": fixed in round 8, item 4.
+- Fable low, the fallback citation: the round-8 commit cited `interpolatedvar.h:846-858` for the bracket's fallback;
+  that is the third sample. The fallback is `:877-882`. The test that cites `:846-858` cites the third sample, which
+  is right.
+- GLM low, lines over 120 characters: false, per the brief.
+- Fable low, arms pruned before `CarryHeld`'s walks; Fable low, count only windows whose origin trimmed past 70:
+  not changed. Nothing reddens either way.
+
+Still open (*measured*, 400 seeds, about 30 s): at a reach of 1 the held target differs for the controllers (27
+mismatches, first seed 76, 46 for 1), the cycle (18, first seed 137, 10 for 1) and the origin (12, first seed 100,
+30 for 9). The "for 1" cases are the history's first entry as the change. A window whose append, after its checkpoint,
+is stamped below every kept entry needs entries older than any reach (velocity 0 for 133.34 in `Rested` re-stamped at
+100 to 106 with a reach of 60); the sweep does not generate it. (Round 10: both were the whole timeline reading
+entries the engine had pruned, and both are fixed there; the "needs entries older than any reach" reading was wrong.)
+
+Cost: F7 scans the kept entries only when a carried changetime exists; the walk keeps one more int. F5 widens the
+reach by the lag, which on a demo whose clock steps back keeps more history; not measured on z1800.
+
+**Review round 10.** All four seats: not ready. Each said round 9's open reach-1 mismatches and the `Rested`
+re-stamp case are B920's (D261), and Fable said the "needs entries older than any reach" reading contradicts the
+engine: `RemoveEntriesPreviousTo` keeps three entries from the first one older than the cut
+(`interpolatedvar.h:782-795`, `Truncate( i + 3 )`). That was the right lead. **In both classes the whole timeline
+was wrong, not the window**: it
+keeps every entry for a scrub, and read entries the engine had deleted.
+
+- **R1, a re-arm settled on a pruned entry** (*read* and *measured*; the 57 reach-1 mismatches of round 9, seeds
+  76, 100 and 137 first). After a back-step of 40 or 60 ticks re-arms a variable (`c_baseentity.cpp:861-873`), the
+  whole timeline settled it again at a frame whose target, the frame less the delay less the lag, fell on entries
+  from tick 1 or 9. The engine had pruned those at every latch since (`NoteChanged` prunes at curtime less the
+  amount less 0.05 s, `:667`), and the back-step's re-sends flushed the three each prune kept (`:709-714`), so its
+  history held nothing that old: `GetInterpolationInfo` found no older entry, answered the oldest it held without
+  `bNoMoreChanges` (`:877-882`), and the variable stayed interpolated. The window, whose trim had dropped those
+  entries, answered that. `ScenePropTrack.Settles` now refuses a settle whose target is below the pruned floor
+  (`BelowThePrunedHistory`). It counts only the latching frames' cuts, because a listed frame's cut asks `Listed`,
+  which asks the settle scan this serves; fewer cuts leave the floor no higher than the engine's, so it refuses only
+  what the engine refuses.
+  `CheckpointWindowSweepConformanceTests.TargetFor_AReArmWhoseSettleFrameAimsBelowThePrunedHistory_IsNotHeld` pins
+  both sides at 46, 30 and 10. Sabotage (the check off): 1 for 46, 9 for 30, 1 for 10.
+- **The one reach-1 case left is out of contract** (*measured*, seed 380): a back-step of 15 at 96 re-arms the cycle,
+  and the re-settle at 99 brackets 76, which the engine kept (its prune at 93 kept 76, 73 and 66, *arithmetic* from
+  the history) and a reach of one tick dropped. A fixed reach below the lag cannot hold that bracket; the viewer's
+  walk adds the lag (F5) and matches. The sweep skips a held comparison at a fixed reach when the clock stepped back
+  past that reach after the variable's latest change (`ReArmedPastTheReach`).
+- **R2, a deep re-stamp exposed pruned entries** (*measured*, found by the generator's new shapes below: the viewer's
+  pose 33 times, first seed 1; the viewer's velocity 14, seed 213; the reach-60 velocity 14, seed 353). A re-send
+  stamped 48 to 68 ticks below its server tick flushed the three entries the last prune kept, and the whole timeline's
+  bracket then took entries older than them, the spline's third sample among them: seed 1 drew 0.0948 where the pair
+  50 and 102 both hold 0.2656. The engine holds the re-send alone there. `ScenePropTrack.ExposedBelowACut` finds a
+  live arrival that flushed its head and is stamped below the furthest earlier frame target less 0.05 s, and
+  `TargetFor` then sets the pruned floor as after a rise (`PrunedFloor`), on the plain branch and the held one: the
+  floor removes the third sample (`oldestindex` exists only above it, as `SmoothVelocityAt` reads). Tests:
+  `PropsAt_AfterADeepReStamp_DrawsThePairWithoutAPrunedThirdSample` (0.265625),
+  `SmoothVelocityAt_AfterADeepReStamp_ReadsNoPrunedEntry` (seeds 213 and 353, 0), and
+  `SmoothVelocityAt_AReSendStampedBelowEveryKeptEntry_AnswersAsTheWholeTimeline` (`Rested` re-stamped at 100 to 106,
+  reach 60: round 9's open case). Sabotage (`ExposedBelowACut` false): nine red, among them 0 for 133.34 in each
+  `Rested` case and the sweep's three classes. It also moves the control's `Rested` re-stamped at 70: its velocity at
+  100 is now 0, where round 9 pinned 133.34, the spline through the pruned entry 8.
+- **The generator** (Sonnet, Fable, Gemini): odd seeds now add, each drawn or not, a second clock step (-15, 12 or 30
+  ticks, at 120 to 178), one re-send stamped 40 to 110 ticks back, a server pause with the server frozen (a third of
+  them never lifted), and the prop leaving the PVS and entering again. The round-9 shape of every seed is unchanged
+  (the new draws come from a second source). **Not generated:** a second, parented entity, a foreign schedule, a
+  delete and re-create, a full packet; `SyntheticAnimatingProp.SweptDemo` builds one entity. 400 seeds, 45 to 65 s.
+- **The instrument's controls, in the test now** (GLM, Sonnet, Fable): every walk compares every member at least
+  once (the count per walk and member), at least one viewer window's trim shortened the origin history, and a
+  control counts the reach-1 velocities no carry can answer, which must differ (they do). Each seed runs under a
+  60 s timeout: with the cuts not held monotone, seed 366 hangs (round 9's seed 44 no longer does), which
+  `Window_ASeedWhoseViewerReachGrows_AnswersWithinTheTimeout` pins. A held target is compared when either side
+  holds, not only the whole timeline (Fable), and `Held` takes the plain target `TargetFor` started from, carried
+  out of it (B243), not recomputed.
+
+Verdicts on the rest:
+- GLM M, Sonnet M1 against the open "for 1" cases: those were R1, unrelated to the anchor guard.
+- The `before.Time < older` guard (Sonnet low, Fable M): **deleted** (D180). With it removed, the filtered suite
+  (2514, the extended sweep and its deep re-stamps included) stayed green; an append at or below the anchor is
+  stamped below the cut that kept it, so the floor drops the third sample there. Fable's round-9 M3 shape (an entry
+  stamped 10 at 40) and M4 (dense, a back-step of 40) are among the sweep's generated shapes, not separate fixtures.
+- Fable M1 and M2 (arms for controllers and layers; the clock re-judged across the cut): the round-9 code was
+  reverted, not kept, and was not written again. Without it the extended sweep matches the controller and layer
+  targets in every walk. Still *unproven*; GLM's foreign schedule and Gemini's `keptListing <= armed <= cut` too,
+  since no generated shape reaches them.
+- GLM low, `MostLagThrough` per checkpoint: a slam between checkpoints is answered by the earlier one's window, whose
+  trim did not count it; but the walk's least reach then fails `Covers` against the lag through the last tick, so the
+  demo is walked again at that reach (`Checkpoints.Walk` with settings). *Read*; the sweep's second step lands after
+  checkpoints and matches. Sonnet low: a fixed reach never grows, so its cut never moves back.
+- Fable M, `ClientClock.PausedThrough` and `MostLagThrough` untested: `ClientClockTests` adds a clock set ahead (0,
+  not -20), a slam after a pause (30) and an unended pause (40 through 150).
+- Fable M, the F7 fallback scanning kept entries from 0: *reasoned* correct. A dropped entry after the carried change
+  is stamped above it (one below would have flushed it before the trim), so the kept entry that flushes the change
+  flushes those too, and the first live entry from the change on is a kept one in the whole timeline as in the window.
+- Sonnet low, `FlushedByAKeptEntry` scans flushed kept entries: true and safe; the comment says why.
+- Fable M, F5's and F7's cost: measured on z1800 below; no paused or lagging demo was measured.
+- The one-ulp seek-against-playthrough difference: filed as B921. The sweep still seeks the whole timeline first.
+- Sonnet low, a test discarding its count: the helper's return now says so; Fable low, F5's test now asserts its
+  count above 0 (the helper counts velocities under any reach).
+- Gemini low: the control pins `Rested` re-stamped at 70 (9, and the velocity 0, R2).
+- Cites: the flush loop is `interpolatedvar.h:709-714` and its epsilon `:711`, not `:701` (`MEM_ALLOC_CREDIT_CLASS`).
+- Lines over 120 characters added in rounds 9 and 10 are wrapped.
+- Not changed, same standard as round 9: arms pruned before `CarryHeld`'s walks (nothing reddens either way).
+  Not examined: Fable's `CarryHeld` clock `step <= cut` and GLM's round-9 `HistoryTail` note.
+
+Cost (R1, R2), *measured* once on z1800 (`timeline-windows z1800 2 60 cost`): retained heap 2085.5 MB, against
+2085.5 and 2085.9 MB at round 8's `086faa0dc`; a resume copies 85.0 MB on average, 110.4 MB at most. The walk took
+183.2 s cold and 187.9 s warm, but a filtered test build and run shared the machine for part of it, so that time
+says nothing against round 9's. ~~The new checks run only at settle frames and at a re-send that flushed its head,
+which z1800 rarely has.~~ **Wrong** (round 11, Sonnet and Gemini): `ExposedBelowACut` runs on every `TargetFor`
+whose target does not rise, and `MaxFrameTargetBefore` walks every clock change and step per call; round 12 measures
+a lagging and paused demo below.
+
+**Review round 11, fixed in round 12 (D269 again: an oracle of the engine, not of the whole timeline).** Sonnet
+HIGH, Fable and Gemini M on one point: the settle scan's pruned floor counted the latches' cuts only (R1), so it sat
+below the engine's. The cause under every round: the sweep could only see a window differ from the whole timeline,
+and round 10 showed the whole timeline itself could be wrong with the sweep green. So the method changed again.
+
+- **The oracle.** `EngineInterpolationModel` (tests) replays each history's appends through the engine's own
+  bookkeeping: `NoteChanged`'s `memcmp` against the head (`interpolatedvar.h:636-640`), `AddToHead`'s newest-first
+  flush (`:709-714`), the latch's prune (`:667`), `Interp_Interpolate`'s prune after interpolating (`:1057`),
+  `RemoveEntriesPreviousTo` keeping the first entry below the time and two more (`:782-795`),
+  `GetInterpolationInfo` with its fallback that sets no `bNoMoreChanges` (`:798-888`), the back-step re-arm
+  (`c_baseentity.cpp:861-873`), a paused frame's `INTERPOLATE_STOP` and leaving the list (`:2841-2849`), and
+  `ShouldInterpolate` from the timeline's own answer (`ListedAt`). `cl_interp_all` is not modelled.
+  `EngineInterpolationOracleConformanceTests` compares what it draws with what the whole timeline draws for the
+  origin, the cycle and the bone controllers at every frame of the sweep's 400 seeds. *Corrected in round 14*: the
+  round-12 oracle compared the model with values the test rebuilt from the track's histories, not with what
+  `PropsAt` carried, and it left out the layer, pose and controller watchers' listing, the latch's packet clock and
+  extrapolation; round 14 below replaces it.
+- **What it found, all fixed** (*measured*, one seed per class pinned in
+  `TargetFor_RoundTwelvesSeed_DrawsWhatTheEngineModelDraws`):
+  seed 147, the floor took one frame's three entries where every earlier pruning frame's cut counts
+  (`InterpolatedHistory.HeldFloor` then walked the live entries newest first and stopped at the first one some frame's
+  cut deleted; since the port onto B891, `InterpolatedHistory.PrunedFloor` replays every frame's cuts); seed 183, paused frames and frames off the list after a pause pruned nothing (excluded); seed 301, a
+  change `ShouldInterpolate` refused settled before anything listed it (the held branch now asks `EffectiveArm`);
+  seed 11, a back-step re-armed a settled cycle and the controllers, which `LiveDrawn` drew live through (it now walks
+  `ReArmFrameAfter` from each settle). Then the sweep found what the trim dropped of these: the floor's evidence
+  (`_floorCarries`, the cut and the floor at each trim), and the arms of the controllers and the overlay layers
+  (Fable's round-9 M1, now carried); and `At_AFrameBetweenTicks…` found the floor asked at a tick between frames
+  (`prunedBefore` is the ceiling). A carried arm under a foreign schedule answers only when its latch listed (GLM's
+  round-9 M).
+- **The one class left is B864** (OPEN, filed): a settled origin re-blends after a latch that changed nothing. The
+  oracle test removes that key and `TargetFor_SettledOriginAfterALatchThatChangedNothing_DrawsWhatItSettledOn` holds
+  it red.
+- **Sabotage, each restored by its inverse edit:** listed frames not counted in the drawn floor, seed 147 and the
+  generated test red; the pause exclusion off, seed 183; `EffectiveArm` off in the held branch, seed 301; the
+  `LiveDrawn` re-arm walk off, seed 11; the floor asked at the tick's floor rather than its ceiling, the two
+  between-ticks tests; the floor carry off, the three `AReArmWhoseSettleFrame…` cases, the sweep, and
+  `TrimBefore_AfterAThousand` (its allocation count); the controller and layer arm carry off, the sweep (reach 1,
+  controllers 406, first seed 25; layers 225) and `TargetFor_AWindowWhoseTrimDroppedALayerChange…`; `kept.Listed` off,
+  `SettleFrame_OnATrimmedTrack_AsksNoFrameBeforeTheOldestKeptArrival`.
+- **R1's verdict: the settle scan's own frames cannot move a settle** (*argued*, then *measured*). Fable's shape is
+  `TargetFor_DenseThenRestingWithABackStepAndAnEqualReSend_DrawsWhatTheEngineModelDraws`: changes at every listing to
+  a rest, listings every second tick, a back-step of 14 two ticks after the rest, an equal-valued re-send 4 back. It
+  is red with the drawn floor counting the latches alone (frame 32 drew 0.25 for the engine's 0.265625, on all three
+  members), so it holds the drawn side of R1. The scan side does not redden: `HeldFloorTime` (now the `PruneRule`'s listed cut
+  in `PrunedFloor`'s replay) counts every listed frame the scan has passed, but with those dropped (`frame >= from` false), 16,128 tracks of the shape (rests of 2 to
+  20, back-steps of 10 to 30, re-sends 4 to 40 back from 6 before the step to 8 after, listings every 2, 4 or 8, ratio
+  1 or 10; `TargetFor_EveryDenseThenRestingShape…`, `[Explicit]`, about a minute) and the oracle's 400 seeds answer
+  alike. The argument: a frame the scan passed had not settled, so its target lay below the change it brackets, and
+  so did its cut; the entry a cut keeps is below the cut. The cuts are counted anyway, as the engine makes them.
+- **The sweep's re-arm skip is gone** (round 11, Fable and Sonnet): narrowed first to a back-step deeper than the
+  reach on a listed frame, it then skipped seeds 45, 53, 69, 104, 119, 169, 173, 189, 306, 353, 366 and 390, not 380,
+  and with no skip at all nothing differs (*measured*): round 12's re-arm walk and the held branch's first listing
+  answer round 10's seed 380. A control counts the reach-1 held comparisons after a clock step (above 0). Each seed
+  tallies on its own and is added when it finishes, so a hung seed writes nothing the rest found.
+- **46, 30 and 10 are derived**: `TargetFor_AReArmWhoseSettleFrameAimsBelowThePrunedHistory_IsNotHeld` asserts first
+  that the engine model's oldest entry at that frame, before its prune, is the expected value.
+- **The generator's second deep re-stamp** (Fable's low), 2 to 20 ticks before a second clock step, found B922 at
+  seed 399; it is off in the sweep (`Generate`'s `secondDeep`) while B922 is open.
+- **The `ExposedBelowACut` scan** starts at the newest entry's generation: a `Reset` clears the history, so nothing
+  older was a head. No answer changes (a cost bound; nothing to sabotage). Its remark no longer says the floor is
+  exact by picking frames: it can answer yes where no frame cut that high, and the floor `PrunedFloor` gives then moves
+  nothing the engine's pruning did not.
+
+Verdicts on the rest:
+- Fable's `CarryHeld` clock `step <= cut`: walking a kept change at any later step, not only one by the cut, changes
+  nothing (68 checkpoint tests green); with the clock clause off, reach-1 cycle (9, seed 333) and layer (10, seed
+  147) targets differ and `TargetFor_AWindowKeepingASparseChange…` is red. The bound is held from both sides.
+- GLM's `HistoryTail`: 8 to 3 turns eleven tests red, the sweep in every walk among them. Held.
+- Gemini's `keptListing <= armed <= cut`: carrying those arms too turns the sweep red (reach 1, layer target 25,
+  first seed 301, 84 for 104). The proposal is refuted; the current bound is held.
+- Fable's round-9 M2, the clock re-judged across the cut: no shape the generator or the oracle draws differs.
+  *Unproven*, as before.
+- The deleted `before.Time < older` guard: the oracle compares drawn values, not the velocity it guarded, so it says
+  nothing here; the sweep's velocity comparison (window against whole timeline, the deep re-stamps included) stays
+  green. *Unproven against the engine*; Fable's M3 and M4 are not separate fixtures.
+- B921: `PropsAt_ASeekAndAPlaythroughToEachFrame_DrawAlike` (`[Explicit]`, red) pins seed 32.
+
+Cost, *measured* with the `timeline-windows <demo> 2 60 cost` probe on synthetic demos written by
+`SweptDemo_ALaggingAndPausedTrack_WritesTheDemo` (one dense prop; the clock 30 ticks behind for 150 of every 300; the
+server paused 40 ticks in every 1000), through `run-exclusive.ps1 -Shared`, so not alone on the machine:
+
+| demo | round 12 warm walk | round 10 (`a0b1c0fbb`) warm walk | retained heap, both |
+|---|---|---|---|
+| lagging, 20,000 ticks | 3.3 s | 2.1 s | 37.6 and 37.5 MB |
+| lagging, 40,000 ticks | 8.3, 3.9, 4.1 s | 3.9, 4.0, 4.9 s | 112.5 and 112.4 MB |
+| on time, 20,000 / 40,000 | 0.5 / 1.1 s | not run | 18.1 / 53.3 MB |
+
+Round 12's walk is within the spread of round 10's on the long demo (the first 8.3 s ran beside other load), and the
+retained heap is the same to 0.1 MB. **What the measurement did find is older than this round**: on the lagging demo a
+resume copies 2.0 MB at 20,000 ticks and 3.7 MB at 40,000 (on time: 0.3 and 0.4), so the retained heap grows with
+the square of the length and the walk faster than the length. Filed as B923. Not measured: drawing every frame of a
+lagging demo, where `ExposedBelowACut` runs.
+
+*Corrected in round 14* (all four round-13 reviewers): "within the spread" holds at 40,000 ticks only; at 20,000 it
+was one run each, 3.3 s against 2.1 s, which is a slowdown nothing above measures away. The heap grows as the length
+to the power 1.3 to 1.6 (15.1, 37.6 and 112.5 MB at 10,000, 20,000 and 40,000), not with its square, and the walk
+does not grow faster than the length (3.3 s to about 4 s for twice the ticks). The round-12 commit's Observed section
+left out the 8.3 s run and the 20,000-tick row. Round 14 measures again, three runs a side:
+`docs/measurements/2026-12-07-b920-r14-lagging-walk-cost.md`.
+
+**Round 14 (the four round-13 seats; D269: the oracle now reads what production carried).** Every item has a verdict.
+
+- **Item 1, fixed.** `EngineInterpolationOracleConformanceTests.Compare` plays each seed's whole timeline frame by
+  frame through `PropsAt` and compares the origin, the cycle and controller 0 that the drawn prop carries, bit for
+  bit, against `EngineInterpolationModel`. A control checks the model's latch clock: every simulation arrival's
+  packet `net_Tick` must equal `ScenePropTrack.PacketCurtime` (never differed). Frames of a dormant prop and a
+  controller the wire never stated are counted and skipped; they draw nothing.
+- **Item 2, confirmed and filed as B925.** A settled variable can differ by one ulp from the engine's, in both
+  directions: the engine holds what its settle frame wrote, a spline of equal values that need not be exact.
+- **Item 3, fixed in the model, filed as B924 for production.** The model now carries the controller, pose and
+  overlay watchers (a layer watcher re-made when `LayerHistoryAt` changes, as `ResizeAnimationLayerCallback` does,
+  `c_baseanimatingoverlay.cpp:67-111`). Production's listing (`VarMap`) holds origin, angles, cycle and pose only.
+- **Item 4, answered from the engine and fixed.** During a packet's entity read `curtime` is the packet's server
+  tick: `CClientState::ProcessTick` (engine.dll x64, PE stamp `0x6AC41507`, `0x1801fb8c0`) stores `tick *
+  interval` to `gpGlobals->curtime` before the entities are read, on a slam frame too. So `NoteChanged`'s prune
+  (`interpolatedvar.h:667`) cuts at server tick − amount − 0.05 s. Production pruned latches at the frame's own
+  target. Now a latch frame is cut at `PacketCurtime − delay − extra` (round 14 in `HeldFloorTime`; since the port,
+  the `PruneRule`'s latch cut in `PrunedFloor`'s replay) (the higher of that and the
+  listed cut when the frame was also listed), counts the drawn frame's own latch (it read its packet before it
+  interpolated), and `TargetFor` asks for the floor whenever a latch cut above the frame's target
+  (`LatchCutAbove`), which a server ahead of the client makes possible on any frame. Found as seed 13 (origin below
+  every entry, 43 frames) and seed 93 (a spline through a third sample the latch had deleted).
+- **Item 5, fixed.** The generated test asserts the compared counts, frames not drawn and paused, and that the
+  model met a back-step re-arm, a pause, an off-list frame after one, a deep flush, a spline, an extrapolation and a
+  frame only the overlay kept listed. The dense-then-resting shape asserts its equal re-send.
+- **Item 6, fixed.** Each filed class is asserted found (`Filed(…) > 0`), and the whole tally is printed.
+- **Two classes outside the items, fixed.** Seed 3: the controllers drew the wire's value before the target reached
+  the first entry, where the engine draws the history's seed. `OnNewModel` zeroes them after the creation's unpack
+  (`SetBoneController( i, 0.0 )`, `c_baseanimating.cpp:1148`, from `ValidateModelIndex`, `c_baseentity.cpp:2609`)
+  and `ResetLatched` seeds the history with that zero (`:2617`); `Sample`'s first-pose branch now asks
+  `ControllersAt`. 2,526 frames over 400 seeds. Seed 7: a paused frame drew the whole stated pose (B399's reading);
+  `IsPaused` stops interpolation (`c_baseentity.cpp:3226`) and `BaseInterpolatePart1` moves only the origin and
+  angles (`:2845-2849`), so the cycle, controllers, pose parameters and layers keep the last interpolated frame's.
+  `DeriveSample` now draws a server-paused frame as it draws a frame off the list after the pause
+  (`LastInterpolatedInAPause`). 102 frames. The viewer's own pause is unchanged (D279 freezes it).
+- **Items 7 and 8, filed under B924.** Same cause as item 3: the timeline rebuilds the interpolation list from four
+  variables' settle scans. A scan started at a re-arm counts the frames between the change and the re-arm only if
+  they latched, and `Listed` does not walk `ReArmFrameAfter`; the engine prunes on every listed frame of an armed
+  watcher (`interpolatedvar.h:1057`). No shape was built: the oracle's 500 seeds draw nothing different there.
+- **Item 9, refuted.** Returning the oldest live entry when nothing is gone is the engine's answer: below every
+  entry `GetInterpolationInfo` answers the oldest it holds (`interpolatedvar.h:877-882`), GLM's reading, and no
+  third sample can be older than it.
+- **Item 10, refuted.** A re-arm that settles on `now` writes that frame's value, which with `bNoMoreChanges` is the
+  head's (`:829-835`) or a spline of equal values; the held changetime draws the head. They differ only by B925's ulp.
+- **Item 11, filed as B926.** Under a schedule that is not the track's own, a trimmed window ignores the floor carry.
+  Not reached by any test; the D268 paths (seek replay, skip, rewind) were not traced this round.
+- **Item 12, refuted** (*arithmetic*). `Truncate( i + 3 )` counts positions, so a `Reset`'s equal seeds can be cut
+  where `CutBefore`'s changetime count keeps them; the floor is a changetime, and the seed that survives has the
+  same one and the same value.
+- **Item 13, refuted for the pre-check, cost measured.** A `target >= oldest live ct` skip would drop the floor that
+  gates the spline's third sample, which lies below the target. Cost, three warm walks a side
+  (`docs/measurements/2026-12-07-b920-r14-lagging-walk-cost.md`): medians 1.4 s before and after at 20,000 ticks,
+  4.4 s before and after at 40,000. Round 12's single 3.3 s did not recur.
+- **Item 14, left.** The lambdas capture; `PrunedFloor` already keeps them out of `TargetFor`'s early returns, and the
+  walk above does not move. *Superseded by the port, part 3 (`271b1aeee`)*: a floor asked allocates nothing
+  (`PrunedFloorAllocationTests.TargetFor_AFloorAskedAgain_AllocatesNothing`); the cost on a recording whose packet
+  clock leads is `docs/measurements/2026-12-07-b920-port-latch-cut-cost.md`.
+- **Items 15 and 16, fixed** (this entry, and B922's text).
+- **Item 17, refuted.** The 0.0001 epsilon is seconds in the engine and ticks here; every changetime in the sweep is
+  a whole tick, so a span is 0 or at least 1 on either axis and the tick reading decides nothing differently.
+- **Items 18 and 19, fixed in the model.** An armed watcher with no entries keeps the entity listed
+  (`interpolatedvar.h:971-974`). Extrapolation past the head is modelled (`:1003-1026`, `_Extrapolate` `:1344-1368`)
+  and keyed as B866.
+- **Item 20, fixed for the oracle.** It now also runs 100 seeds with the generator's second deep re-stamp. Five seeds
+  pin the round-14 classes (3, 7, 13, 93 beside round 12's).
+- **Sabotage, each restored by its inverse edit:** the first-pose controllers off, seeds 3, 7, 11, 13, 147, the
+  dense-then-resting shape and the generated test red; the latch cut back on the frame target, seed 13 and the
+  generated test; the paused-frame branch off, seed 7 (cycle and controller, paused); `LatchCutAbove` off, seed 93
+  (origin); the drawn frame's own latch not counted, seed 93.
+
 ## B928 — a frame between ticks changes what later frames draw, and the timeline cannot see it (2026-12-07) — OPEN
 
 Found by the B920 port's part 3, asked whether a sample at a fraction of a tick may skip its prune. **It may not.**
