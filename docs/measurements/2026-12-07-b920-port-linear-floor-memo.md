@@ -140,4 +140,20 @@ Control: 17,567 latch cuts, 17,587 floors asked, 6,400 replayed every round.
 **Falsified, narrowly.** The slowest sample fell from about 110 ms to 28-31 ms, against main's 15-23 ms; the range costs
 368-399 ms against 210-281 ms, and the median 85-90 us against 63-71 us. What remains is the forward replay of cold keys
 from a furthest-aiming frame far back, which main never ran on this range because it asked no floor here. Filed in
-`docs/RISKS.md` under B920 with these numbers.
+`docs/RISKS.md` as B929 with these numbers.
+
+### After the merge review's fixes (2026-12-07)
+
+The four-seat review changed `LinearStart`: an ask before a memo's origin now replaces the memo with one from its own
+seed (it was answered and not kept), and the second look re-checks the memo's end under the lock. Re-run on the same
+command, range and demo, so forward playback is what it measures, not the rewind the change is for:
+
+| round | median / p90 / p99 / max | total | catch-up |
+|---|---|---|---|
+| warm | 113.6 / 365.2 / 12,273 / 30,557 us | 443.5 ms | 633.7 s |
+| 1 | 85.5 / 282.1 / 11,457 / 26,152 us | 369.3 ms | 641.9 s |
+| 2 | 86.1 / 267.0 / 10,635 / 25,739 us | 357.9 ms | 645.2 s |
+| 3 | 85.1 / 263.6 / 10,546 / 25,694 us | 354.6 ms | 636.3 s |
+
+Control unchanged: 17,567 latch cuts, 17,587 floors asked, 6,400 replayed; 975,982 frames replayed in each catch-up.
+Forward cost is the same within the run-to-run spread. The rewind's cost was not measured: the probe plays forward only.

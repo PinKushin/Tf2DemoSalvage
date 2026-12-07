@@ -121,9 +121,90 @@ public sealed class PrunedFloorMemoTests
     }
 
     /// <summary>
-    /// **Incremental, scrubbed back and fresh all equal the unmemoized replay**: for each history, a furthest frame chosen
-    /// at random, every tick from it to the end asked in playback order, then forty ticks asked in random order on the same
-    /// memo — each compared with the public overload, which replays from scratch.
+    /// **A memo carried past the asked frame between the two looks answers the asked frame** (B920 port, part 6 review,
+    /// Fable): a cold ask walks its seed outside the lock, another reader carries the memo to the end meanwhile, and the
+    /// ask must not replay from that end. Single-threaded: the other reader runs inside this one's seed walk, which is
+    /// the window. Red with the second look's check removed: the ask answered the last tick's floor.
+    /// </summary>
+    [Test]
+    public void PrunedFloor_AMemoCarriedPastTheFrameBetweenTheLooks_AnswersTheAskedFrame()
+    {
+        int nestedRuns = 0;
+
+        for (int seed = 0; seed < 50; seed++)
+        {
+            Scenario scenario = Build(seed);
+            int asked = scenario.Random.Next(10, Ticks - 20);
+            int cutAt = 0;
+
+            for (int frame = 0; frame <= asked; frame++)
+            {
+                if (scenario.CutOf(frame) >= scenario.CutOf(cutAt))
+                {
+                    cutAt = frame;
+                }
+            }
+
+            InterpolatedHistory.FloorSeed floorSeed = new(scenario.CutOf(cutAt), cutAt);
+            (object, int, int) key = (new object(), 0, 1);
+            int? expected = scenario.History.PrunedFloor((new object(), 0, 1), asked - 1, asked, scenario.Rule, carried: null);
+
+            // The other reader carries the memo to the first later tick whose floor differs, so an answer from the
+            // memo's end is a wrong answer; a history whose floor never moves again cannot tell, and is skipped.
+            int later = asked + 1;
+
+            while (later <= Ticks &&
+                scenario.History.PrunedFloor((new object(), 0, 1), later - 1, later, scenario.Rule, carried: null) == expected)
+            {
+                later++;
+            }
+
+            // The memo holds replayed frames, not the drawn frame's latches: carried through `later` itself.
+            if (later >= Ticks)
+            {
+                continue;
+            }
+
+            bool nested = false;
+
+            void Nest()
+            {
+                if (!nested)
+                {
+                    nested = true;
+                    nestedRuns++;
+                    scenario.History.PrunedFloor(key, later, later + 1, scenario.Rule, carried: null, floorSeed);
+                }
+            }
+
+            InterpolatedHistory.PruneRule rule = FixedCuts.Rule(
+                frame =>
+                {
+                    Nest();
+                    return scenario.CutOf(frame);
+                },
+                frame =>
+                {
+                    Nest();
+                    return scenario.CutOf(frame);
+                },
+                frame =>
+                {
+                    Nest();
+                    return scenario.PrunesAt(frame);
+                });
+
+            scenario.History.PrunedFloor(key, asked - 1, asked, rule, carried: null, floorSeed).ShouldBe(
+                expected, $"seed {seed}, seeded at {cutAt}, asked {asked}, carried to {later}");
+        }
+
+        nestedRuns.ShouldBeGreaterThan(10, "the control: the other reader ran inside the seed walk");
+    }
+
+    /// <summary>
+    /// **Incremental, scrubbed back and fresh all equal the unmemoized replay**: for each history, a frame chosen at random,
+    /// every tick from it to the end asked in playback order, then forty ticks asked in random order on the same memo,
+    /// each compared with an ask on a fresh key, which replays from scratch.
     /// </summary>
     /// <param name="seed">The history's seed.</param>
     [Test]
@@ -275,9 +356,9 @@ public sealed class PrunedFloorMemoTests
         long asked = InterpolatedHistory.FloorsAsked;
         long replayed = InterpolatedHistory.FloorsReplayed;
 
-        history.PrunedFloor(key,70, 71, scenario.Rule, carried: null);
-        history.PrunedFloor(key,70, 71, scenario.Rule, carried: null);
-        history.PrunedFloor(key,71, 72, scenario.Rule, carried: null);
+        history.PrunedFloor(key, 70, 71, scenario.Rule, carried: null);
+        history.PrunedFloor(key, 70, 71, scenario.Rule, carried: null);
+        history.PrunedFloor(key, 71, 72, scenario.Rule, carried: null);
 
         (InterpolatedHistory.FloorsAsked - asked, InterpolatedHistory.FloorsReplayed - replayed).ShouldBe((3L, 2L));
     }

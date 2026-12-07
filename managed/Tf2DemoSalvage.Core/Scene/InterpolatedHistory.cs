@@ -2467,13 +2467,15 @@ public sealed class InterpolatedHistory
     /// **The origin is the first asker's seed, else the generation's first frame or a trim's cut.** A seed's frame bounds
     /// every earlier cut, so the list before it is a prefix of the live entries removed (<see cref="StartBefore"/>, B860
     /// review 10); without one a cold key replays the whole generation, which on `rgl-pug-2026-08-10-pov` cost a 600 ms
-    /// sample. A frame before the memo's origin is answered from its own seed and not kept.
+    /// sample. A frame before the memo's origin replaces the memo with one from its own seed.
     /// </remarks>
     private int LinearStart(
         (object Schedule, int First, int Count) variable, int generation, int lastFrame, PruneRule rule, TrimCarry? carried,
         FloorSeed? seed)
     {
-        // A trim's carry answers its cut onward; a frame before the cut replays the kept entries alone.
+        // A trim's carry answers the frames from its cut on: the drawn frame at the cut replays through `Cut − 1`, so only
+        // an ask for an earlier drawn frame replays the kept entries alone. A trimmed window is asked from its cut on, so
+        // production never takes that branch (B920 port, part 6 review).
         if (carried is { } trim && lastFrame < trim.Cut - 1)
         {
             carried = null;
@@ -2482,20 +2484,24 @@ public sealed class InterpolatedHistory
         (object, int, int, int, int) key =
             (variable.Schedule, variable.First, variable.Count, generation, carried?.Cut ?? int.MinValue);
         FloorStarts? memo;
+        Memos read;
         int through;
         int start;
 
         lock (_memoLock)
         {
-            Memos read = _memos ??= new Memos();
+            read = _memos ??= new Memos();
 
-            if (read.Floors.TryGetValue(key, out memo) && lastFrame >= memo.Changes[0].Frame && lastFrame <= memo.Through)
+            if (read.Floors.TryGetValue(key, out memo) && lastFrame >= memo.Origin && lastFrame <= memo.Through)
             {
                 return memo.StartAfter(lastFrame);
             }
         }
 
-        if (memo is null || lastFrame < memo.Changes[0].Frame)
+        // A cold key, or an ask before the memo's origin (a rewind): a memo from this ask's origin replaces it, so the
+        // frames from there are replayed once rather than on every ask until playback reaches the old origin (B920 port,
+        // part 6 review). The replaced memo's later frames are replayed again as they are asked: equal values.
+        if (memo is null || lastFrame < memo.Origin)
         {
             int origin = Math.Max(_received[generation], carried?.Cut ?? int.MinValue);
 
@@ -2506,38 +2512,27 @@ public sealed class InterpolatedHistory
             }
 
             int first = OriginStart(origin, generation, rule, carried, origin == seed?.CutAt ? seed : null);
+            FloorStarts fresh = new(origin - 1, first);
 
-            if (memo is null)
+            lock (_memoLock)
             {
-                lock (_memoLock)
+                if (!read.Floors.TryGetValue(key, out memo) || fresh.Origin < memo.Origin)
                 {
-                    if (!_memos.Floors.TryGetValue(key, out memo))
-                    {
-                        memo = new FloorStarts(origin - 1, first);
-                        _memos.Floors[key] = memo;
-                    }
-
-                    if (lastFrame >= memo.Changes[0].Frame && lastFrame <= memo.Through)
-                    {
-                        return memo.StartAfter(lastFrame);
-                    }
+                    memo = fresh;
+                    read.Floors[key] = memo;
                 }
-            }
-
-            if (lastFrame < memo.Changes[0].Frame)
-            {
-                // Before the memo's origin: answered, not kept.
-                for (int frame = origin; frame <= lastFrame; frame++)
-                {
-                    first = Replay(first, frame, rule);
-                }
-
-                return first;
             }
         }
 
+        // **Checked again under the lock that reads where the memo ends** (B920 port, part 6 review, Fable): another reader
+        // may have carried it past this frame since the first look, and replaying from its end would answer a later frame.
         lock (_memoLock)
         {
+            if (lastFrame <= memo.Through)
+            {
+                return memo.StartAfter(lastFrame);
+            }
+
             through = memo.Through;
             start = memo.Changes[^1].Start;
         }
@@ -2615,6 +2610,9 @@ public sealed class InterpolatedHistory
     /// <summary>The start after each frame through <see cref="Through"/>, as the frames where it changed (B920 port, part 6).</summary>
     private sealed class FloorStarts(int through, int start)
     {
+        /// <summary>The frame the memo's first start is after: its origin less one. Fixed, so it is read without the lock.</summary>
+        public int Origin { get; } = through;
+
         public int Through { get; set; } = through;
 
         /// <summary>Ascending by frame; the first is the start before the origin, at the origin's frame less one.</summary>
@@ -2836,9 +2834,15 @@ public sealed class InterpolatedHistory
             }
         }
 
-        if (!latchesOnly && rule.Listed(frame))
+        // As in `Replay`: whether the frame interpolated is asked only when its prune would remove something.
+        if (!latchesOnly)
         {
-            low = HeldPrune(low, high, held, last, frame, rule.ListedCut(frame));
+            int pruned = HeldPrune(low, high, held, last, frame, rule.ListedCut(frame));
+
+            if (pruned != low && rule.Listed(frame))
+            {
+                low = pruned;
+            }
         }
 
         return (low, Math.Max(low, high));

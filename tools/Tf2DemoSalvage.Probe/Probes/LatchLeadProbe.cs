@@ -53,7 +53,8 @@ public sealed class LatchLeadProbe : IProbe
 
         byte[] bytes = File.ReadAllBytes(path);
         DemoTimeline timeline = DemoTimeline.Build(bytes);
-        const double extra = 0.05d / ScenePropTrack.Tf2TickInterval;
+        // The demo's own tick, as production's cut reads it (`FloorQueryAt`), not TF2's default.
+        double extra = 0.05d / (timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : ScenePropTrack.Tf2TickInterval);
         int keyframes = 0;
         HashSet<int> leadingTicks = [];
         int mostLead = int.MinValue;
