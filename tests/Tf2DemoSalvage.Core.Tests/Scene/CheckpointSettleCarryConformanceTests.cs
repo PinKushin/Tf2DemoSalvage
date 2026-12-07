@@ -51,13 +51,13 @@ public sealed class CheckpointSettleCarryConformanceTests
     /// **A flushed entry kept as the oldest, the change dropped** (B920 round 8, item 1): the late-rise fixture listed
     /// every fourth tick from 20, each listing sent again the tick after, a tick earlier, which flushes the first
     /// (`interpolatedvar.h:709-714`). A window whose oldest kept entry is a flushed one (an even arrival past 10) holds
-    /// the target at 10, before every live entry; its bracket is the run's oldest live entry, not index 0.
+    /// the target at 10, before every live entry; its bracket is the run's oldest live entry, not index 0. Since the B920
+    /// lead's review a trim keeps every entry the engine's list still holds, the live entry at 10 among them, so no window
+    /// here keeps a flushed one as its oldest any more: every window is compared.
     /// </summary>
     [Test]
     public void SmoothVelocityAt_AWindowWhoseOldestKeptEntryIsFlushed_AnswersAsTheWholeTimeline() =>
-        WindowsAnswerAsTheWholeTimeline(
-                Rested(false, 90, every: 4, resent: true), 1, "keeping a flushed oldest",
-                oldest => oldest > 10 && oldest % 2 == 0)
+        WindowsAnswerAsTheWholeTimeline(Rested(false, 90, every: 4, resent: true), 1, "compared", _ => true)
             .ShouldBeGreaterThan(0, "the instrument: velocities compared at the held target");
 
     /// <summary>
@@ -372,8 +372,9 @@ public sealed class CheckpointSettleCarryConformanceTests
     /// **An animation variable's settle is carried too** (B920 round 5, item 1; B876's `CarriesAt`): the cycle changes
     /// from 0.2 to 0.6 at 10, with a new animation time, and settles 8 ticks later. Latches restating 0.6 every tick
     /// from 40 to 48 re-list the prop and change nothing; 0.9 written at 50 with no new time latches nothing, so the
-    /// settled cycle draws it live. A window whose trim dropped 10 keeps only the eight entries 41 to 48; a settle
-    /// scanned again from 10 against those settles after 50, the interpolation overwrites the write, and 0.6 draws.
+    /// settled cycle draws it live. A window whose trim dropped 10 kept only the eight entries 41 to 48; a settle
+    /// scanned again from 10 against those settled after 50, the interpolation overwrote the write, and 0.6 drew. Since
+    /// the B920 lead's review a trim keeps every entry the engine's list still holds, which here is 10 in every window.
     /// The prop sends nothing after 50: a later packet would list it again and interpolate the write away in both.
     /// The control: the whole timeline draws 0.9 from 50 on. Red by sabotage (the prime read inverted, or the trim's
     /// animation prime skipped): 0.6 for 0.9 in every window from 56.
@@ -406,12 +407,10 @@ public sealed class CheckpointSettleCarryConformanceTests
         {
             DemoTimeline window = walk.Window(start, start + 15);
 
-            // Only a window whose trim dropped the change at 10 crosses the case (round 6, item 6).
-            if (Prop(window).AnimationHistory.ArrivalAt(0).Received <= 10)
-            {
-                continue;
-            }
-
+            // Every window keeps the change at 10 since the B920 lead's review: the latch at 48 prunes below 36.67 and keeps
+            // 10 and the entry before it (`interpolatedvar.h:782-795`), and nothing latches the cycle after, so the
+            // engine's list still holds it at every cut. Round 6, item 6's window, whose trim dropped it, no longer exists.
+            Prop(window).AnimationHistory.ArrivalAt(0).Received.ShouldBeLessThanOrEqualTo(10, $"window from {start}");
             windows.Add(start);
 
             for (int tick = start; tick <= start + 15; tick++)
@@ -426,7 +425,7 @@ public sealed class CheckpointSettleCarryConformanceTests
             }
         }
 
-        windows.ShouldNotBeEmpty("the instrument: windows whose trim dropped the change at 10");
+        windows.ShouldNotBeEmpty("the instrument: windows compared");
         differ.ShouldBeEmpty($"windows from {string.Join(", ", windows)}");
     }
 

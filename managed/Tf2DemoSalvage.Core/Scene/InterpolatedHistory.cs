@@ -295,7 +295,26 @@ public sealed class InterpolatedHistory
         {
             RemoveOldest(drop);
         }
+
+        _held = null;
     }
+
+    /// <summary>
+    /// Keeps, at the next trim at <paramref name="cut"/>, every entry the engine's list still held there too: from the first
+    /// of its generation, unflushed by the cut, at or above <paramref name="floor"/> (B920 lead's review, the trim property
+    /// test's seed 65). Every question about that trim's drop then answers it (<see cref="DropCount"/>).
+    /// </summary>
+    /// <param name="cut">The trim's cut.</param>
+    /// <param name="floor">The lowest changetime the list held at the cut, its pruned floor over every variable.</param>
+    /// <remarks>
+    /// A later entry stamped below every kept one flushes them (`AddToHead`, <c>interpolatedvar.h:707-718</c>), and the
+    /// spline's third sample is then the entry below it in the engine's list, which no prune had removed: a tail counted
+    /// by arrival alone dropped it.
+    /// </remarks>
+    internal void HoldFrom(int cut, double floor) => _held = (cut, floor);
+
+    /// <summary>The held floor <see cref="HoldFrom"/> set for the next trim, or null.</summary>
+    private (int Cut, double Floor)? _held;
 
     /// <summary>
     /// The arrival of the oldest entry <see cref="DropReceivedBefore"/> would keep, or null for an empty history.
@@ -356,8 +375,22 @@ public sealed class InterpolatedHistory
     }
 
     // Nothing is received before `int.MinValue`, and `cut − 1` would wrap to `int.MaxValue` and drop all but the tail.
-    private int DropCount(int cut, int tail) =>
-        cut == int.MinValue ? 0 : Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
+    private int DropCount(int cut, int tail)
+    {
+        int drop = cut == int.MinValue ? 0 : Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
+        int last = LastReceivedAtOrBefore(cut);
+
+        // Every entry the engine's list still held at the cut is kept too (<see cref="HoldFrom"/>).
+        for (int index = 0; _held is { } held && held.Cut == cut && last >= 0 && index < drop; index++)
+        {
+            if (_generationStarts[index] == _generationStarts[last] && _flushedAt[index] >= cut && _changeTimes[index] >= held.Floor)
+            {
+                return index;
+            }
+        }
+
+        return drop;
+    }
 
     /// <summary>`RemoveEntriesPreviousTo`: deletes what the engine's prune deletes, for a history appended live (B876 session 5g).</summary>
     /// <param name="time">The cut, `curtime − interpolation_amount − EXTRA_INTERPOLATION_HISTORY_STORED`.</param>
@@ -2394,7 +2427,8 @@ public sealed class InterpolatedHistory
     /// <remarks>
     /// **Every frame in order, as the engine prunes its one list in place** (B920 port, part 6): from the generation's
     /// first frame, or a trim's cut, to <paramref name="lastFrame"/>, each latch of a frame pruning in turn after its own
-    /// flush, and a frame with no latch pruning once if listed (`Replay`, B891 review 11): the list only ever loses its oldest entries to a prune
+    /// flush (<c>:667</c>), then the frame's own prune if it interpolated the variable, latch or none (<c>:1057</c>; `Replay`,
+    /// B891 review 11, B920 round 14): the list only ever loses its oldest entries to a prune
     /// and its newest to a flush, so "every entry from here on that is live" is the whole state. Entries that arrive by
     /// <paramref name="arrivedBy"/> after the last frame are pruned only by that frame's own latches (the remark below);
     /// its listing prunes after it interpolates. **Frames a tick apart** (B869): the frame before the drawn one is the

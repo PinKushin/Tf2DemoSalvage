@@ -167,6 +167,41 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
+    /// **A trim just after a view's unseen reset draws what the untrimmed track draws** (B920 lead's review, item 3): under
+    /// the view the cycle is bracketed on the list `Reset()` left, seeded with the networked cycle and sequence of the
+    /// update at the reset, so the trim must keep that update's keyframe while a kept entry arrived by it. Trimmed two
+    /// ticks after the reset, asked from the cut plus the widest delay on, as a window asks, under no view and the view's
+    /// reset. Without the kept keyframe seeds 113 and 184 failed: the whole track drew the post-reset pair linearly
+    /// (`interpolatedvar.h:740-751`) and the trimmed one splined through an entry received before the reset.
+    /// </summary>
+    /// <param name="seed">The track's seed.</param>
+    [Test]
+    public void At_ATrimAfterAViewsUnseenReset_DrawsAsUntrimmed([Range(0, 199)] int seed)
+    {
+        ScenePropTrack whole = Build(seed, out int? resetAt, out int parity);
+
+        if (resetAt is not { } reset)
+        {
+            Assert.Ignore("no restart after 45");
+            return;
+        }
+
+        ScenePropTrack trimmed = Build(seed, out _, out _);
+        int cut = reset + 2;
+        trimmed.TrimBefore(cut);
+
+        foreach (BoneSetup? view in (BoneSetup?[])[null, new BoneSetup(reset, parity, reset)])
+        {
+            for (double tick = cut + 62; tick <= Ticks; tick += 0.5d)
+            {
+                ShouldBeBitwise(
+                    trimmed.At(tick, ScheduleAt(trimmed, tick), view), whole.At(tick, ScheduleAt(whole, tick), view),
+                    $"seed {seed}, tick {tick}, view {view is not null}");
+            }
+        }
+    }
+
+    /// <summary>
     /// **An unlisted variable below every entry has a floor from outside a rise's reach** (B891 review 13's claim, narrowed
     /// by the B920 port): on 200 random tracks, at every half tick under no view and the view's unseen reset, a floor a
     /// rise's reach gives a variable `TargetFor` did not hold always belongs to one the frame lists, as review 13 measured.

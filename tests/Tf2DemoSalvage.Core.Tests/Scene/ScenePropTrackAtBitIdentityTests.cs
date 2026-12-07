@@ -37,9 +37,12 @@ public sealed class ScenePropTrackAtBitIdentityTests
     /// hash returned to 0x79C29EBB5B7DF5C. **Re-recorded for B876 review 3** (2026-11-27): a latch that changed nothing
     /// arms nothing (`interpolatedvar.h:633-639`), so once the cycle has settled such a latch's value — the history's head —
     /// draws live as an unlatched write's does, where the history was sampled. Control: with a latch's marker made never to
-    /// draw live again the hash returned to 0x218063165807FBC5.
+    /// draw live again the hash returned to 0x218063165807FBC5. **Re-recorded for the B920 lead's review** (2026-12-07): a
+    /// trim keeps every entry the engine's list still held at its cut (`InterpolatedHistory.HoldFrom`), and these tracks
+    /// sample moments before the cut, which read those entries. Control: with the held floor made infinite the hash
+    /// returned to 0x2BB5C52B0DDD663F.
     /// </remarks>
-    private const ulong ExpectedWindowsX64 = 0x2BB5C52B0DDD663FUL;
+    private const ulong ExpectedWindowsX64 = 0xC60ACAD152A44106UL;
 
 
     [Test]

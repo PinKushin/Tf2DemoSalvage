@@ -169,7 +169,9 @@ public sealed class TrimmedLatestChangeConformanceTests
     /// <summary>
     /// **A trimmed track's settle scan starts at the oldest entry kept** (B920 round 2, item 1): the rest to 90
     /// trimmed at 45, its origin's target asked frame by frame to 125, asks the simulation history no frame before
-    /// its oldest kept arrival, 30, where the change it scans from is 10. Asked under another schedule than the
+    /// its oldest kept arrival, 28, where the change it scans from is 10. (28, not the tail's 30, since the B920 lead's
+    /// review: the latch at 44 prunes below 44 − 8 − 3.33 = 32.67 and keeps 32 and two more, so the engine's list still
+    /// held 28, and the trim keeps it.) Asked under another schedule than the
     /// track's, whose settle the trim carries (round 4), so the scan runs. The control: the untrimmed track's scans
     /// reach back to 10. A cost test, not engine
     /// conformance; it stays here because it runs this class's rest fixture against the same trim.
@@ -189,8 +191,8 @@ public sealed class TrimmedLatestChangeConformanceTests
         }
 
         (whole.Simulation.LowestSettleAsked, trimmed.Simulation.LowestSettleAsked)
-            .ShouldBe((10, 30));
-        trimmed.Simulation.ArrivalAt(0).Received.ShouldBe(30, "the oldest kept arrival");
+            .ShouldBe((10, 28));
+        trimmed.Simulation.ArrivalAt(0).Received.ShouldBe(28, "the oldest kept arrival");
     }
 
     /// <summary>
@@ -393,6 +395,36 @@ public sealed class TrimmedLatestChangeConformanceTests
         }
 
         aimedBelow.ShouldBeGreaterThan(0, "frames the engine model aimed below every entry");
+    }
+
+    /// <summary>
+    /// **A kept entry's packet clock survives the trim** (B920 lead's review, item 5): the packets lead the demo by 5
+    /// until 49 and by none after, and a trim at 52 keeps the entries from 44 on (<c>HistoryTail</c>), whose latches the
+    /// floor's cut reads on the packet's clock (round 14). Kept only from the value in force at the cut, the arrival at
+    /// 45 read the client clock instead: 45 where its packet said 50. The control is the untrimmed track.
+    /// </summary>
+    [Test]
+    public void PacketCurtime_AKeptArrivalBeforeTheCut_AnswersAsUntrimmed()
+    {
+        ScenePropTrack whole = Led();
+        ScenePropTrack trimmed = Led();
+        trimmed.TrimBefore(52);
+
+        whole.PacketCurtime(45).ShouldBe(50, "the control");
+        trimmed.Simulation.ArrivalAt(0).Received.ShouldBeLessThanOrEqualTo(45, "the arrival is kept");
+        trimmed.PacketCurtime(45).ShouldBe(50);
+
+        static ScenePropTrack Led()
+        {
+            ScenePropTrack track = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl");
+
+            for (int tick = 0; tick <= 60; tick++)
+            {
+                track.Add(tick, new ScenePose { X = tick }, tick, tick, tick, tick, curtime: tick < 49 ? tick + 5 : tick);
+            }
+
+            return track;
+        }
     }
 
     /// <summary>

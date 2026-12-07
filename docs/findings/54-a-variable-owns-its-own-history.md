@@ -284,6 +284,38 @@ the pause frames is unfiled.
 A latch read inside a server pause is the unpack's write, not a new class: the engine model counts it
 (`latch in a pause`) and the drawn value is the same members either way, so round 15's item 6 was rejected.
 
+## A trim keeps what the engine's list held, and what a reset would seed (B920 lead's review, 2026-12-07)
+
+A property test written for the review (`At_ATrimAfterAViewsUnseenReset_DrawsAsUntrimmed`, 200 random tracks trimmed
+two ticks after a reset, each tick compared bitwise with the untrimmed track) found three seeds where the trim drew a
+different cycle. *Measured*, synthetic.
+
+**Seed 65, no view: the trim's tail was counted by arrival, the engine's by its list.** A trim kept every entry from
+the cut and a fixed tail before it. The engine keeps whatever its list still holds: `RemoveEntriesPreviousTo` keeps the
+first entry below the cut and two more (`interpolatedvar.h:782-795`), and a later entry stamped below every kept one
+flushes them (`:707-718`), after which the spline's third sample is the entry below it in the list, which no prune had
+removed. The tail had dropped it. The trim now keeps every entry of the generation that is unflushed at the cut and at
+or above the list's pruned floor (`HoldFrom`, read by every caller through `DropCount`). On the 1,000-keyframe unit
+track that is 16 entries where the tail kept 10.
+
+**Seeds 113 and 184, under a view's unseen reset: the reset's seed was dropped.** The review's own item 3 guessed the
+anchored copy. A diagnostic showed no copy was built and no rise was in reach: both tracks aimed at the same target and
+bracketed the same pair, and still drew 0.005 against −0.0034. The cause was one step earlier. `CycleAnchor` seeds
+`Reset()` with the update's networked cycle and sequence (`interpolatedvar.h:740-751`), read from that update's
+keyframe, and the trim had dropped the keyframe. With no anchor, the trimmed track splined through an entry received
+before the reset, where the engine's cleared list held only the post-reset pair and drew it linearly. The first fix
+kept every keyframe back to the oldest cycle entry kept: correct, but 17 whole poses where 3 had been. What the anchor
+reads is two numbers, so the trim now carries just those for each update it drops from the oldest kept cycle entry on.
+A reset older than every kept entry is never asked for, because `BracketAnchored` returns the plain answer once the
+pair's third sample arrived after the reset.
+
+**A client-side-animated entity is back on the list for the frame after a pause.** *Read from source* while checking
+the review's item 10. `UpdateClientSideAnimations` runs every frame after `InterpolateServerEntities`, paused or not
+(`cdll_client_int.cpp:2156`, `:2189`). Its `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`
+(`c_baseanimating.cpp:5137-5145`) re-adds what the paused frame's `INTERPOLATE_STOP` removed, so the last paused frame
+lists the entity for the next. `OffTheListAfterAPause` had counted only arrival listings. It now reads the per-frame
+latch's listings as well.
+
 ## What is still not established
 
 - Whether any real recording contains the undershoot shape above. It needs a restatement long after a

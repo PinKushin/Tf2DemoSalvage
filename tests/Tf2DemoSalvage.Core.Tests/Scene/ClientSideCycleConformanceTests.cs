@@ -1582,6 +1582,51 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
+    /// **A carried arm with no listing yet is asked again once one arrives** (B920 lead's review, item 1): the origin
+    /// moves 0 to 10 over 0-10 and settles (frame 18), then changes to 20 at 30 while `ShouldInterpolate()` refuses every
+    /// latch from 30 to 64, which arms it without listing (<c>c_baseentity.cpp:2832-2835</c>); the latch at 66 lists
+    /// the entity, so frame 66 interpolates the origin. Trimmed at 50 mid-build, as a walk trims a checkpoint, the
+    /// carry was taken before 66 arrived and answered "no listing", which it kept: the frame answered as never listed.
+    /// The control is the untrimmed track.
+    /// </summary>
+    [Test]
+    public void Listed_ACarriedArmWhoseListingArrivesAfterTheTrim_AnswersAsUntrimmed()
+    {
+        ScenePropTrack whole = Built(trimAt: null);
+        ScenePropTrack trimmed = Built(trimAt: 50);
+
+        whole.Listed(whole.Simulation, 66, ScheduleAt(whole, 66), ScenePropTrack.OriginVariable)
+            .ShouldBeTrue("the control: the latch at 66 lists the arm at 30");
+        trimmed.Listed(trimmed.Simulation, 66, ScheduleAt(trimmed, 66), ScenePropTrack.OriginVariable).ShouldBeTrue();
+
+        static ScenePropTrack Built(int? trimAt)
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+            {
+                ShouldInterpolateAt = (arrival, _) => arrival is < 30 or > 64,
+            };
+
+            for (int tick = 0; tick <= 80; tick += tick < 30 ? 1 : 2)
+            {
+                if (tick is > 10 and < 30)
+                {
+                    continue;
+                }
+
+                if (tick == 56 && trimAt is { } cut)
+                {
+                    track.CarryListingAt(cut);
+                    track.TrimBefore(cut);
+                }
+
+                Update(track, tick, 0f, 0, clientSide: false, simulationTime: tick, x: tick <= 10 ? tick : 20);
+            }
+
+            return track;
+        }
+    }
+
+    /// <summary>
     /// **The last listed frame counts a flip's arm as `Listed` does** (the merge forward's review round 5, item 3): in
     /// the flip fixture the cycle's value has not changed since 500, but the flip back at 585 re-adds it with
     /// `m_bNeedsToInterpolate` (<c>c_baseentity.cpp:6380-6404</c>), and it is interpolated until frame 592, whose
