@@ -20,9 +20,9 @@ public sealed class ListingWalkTests
     /// <summary>
     /// A client-side-animated entity whose arrivals `ShouldInterpolate()` accepts only at every 250th tick, listed by
     /// the per-frame latch on the first 60 frames of every 400: a keyframe every third tick, so the unsealed walk steps
-    /// back one stretch at a time, and each frame asks it of many earlier frames (51,368,547 steps over 1,500 frames
-    /// with a keyframe a tick, measured unsealed). A sealed track classifies each stretch once. Steps count the
-    /// move-children questions, the one call each stretch makes whichever way it is walked.
+    /// back one stretch at a time, and each frame asks it of many earlier frames (51,368,547 steps over 1,500 frames,
+    /// measured unsealed on an earlier fixture with a keyframe a tick). A sealed track classifies each stretch once.
+    /// Steps count the move-children questions, the one call each stretch makes whichever way it is walked.
     /// </summary>
     [Test]
     public void LastEntityListedFrameBefore_ASealedTrackPlayedForward_StepsAboutOnceAFrame()
@@ -36,7 +36,8 @@ public sealed class ListingWalkTests
             _ = track.LastEntityListedFrameBefore(frame, ScheduleAt(track, frame));
         }
 
-        steps.ShouldBeLessThan(4 * Ticks);
+        // 370 measured, about one a stretch.
+        steps.ShouldBeLessThan(Ticks / 2);
     }
 
     /// <summary>The sealed track's answers are the unsealed one's, whatever order the frames are asked in.</summary>
@@ -48,7 +49,8 @@ public sealed class ListingWalkTests
         ScenePropTrack plain = Refused(() => { });
         ScenePropTrack remembered = Refused(() => { });
         remembered.SealListingWalk();
-        List<int> frames = [.. Enumerable.Range(2, Ticks - 1)];
+        // From before the first keyframe through past the end.
+        List<int> frames = [.. Enumerable.Range(-3, Ticks + 4)];
 
         if (order == Order.Backward)
         {
@@ -97,30 +99,37 @@ public sealed class ListingWalkTests
         Shuffled,
     }
 
+    /// <summary>
+    /// The track every test walks (round 26, Sonnet and Fable: the first fixture never left the client-side branch,
+    /// never ended, and its move children never changed). Client-side animation is off for the last third of every 450
+    /// ticks, so the facts-only stretches run; a move child's state changes every 37 ticks and flips the latch's answer
+    /// every fifth one; the track ends at <see cref="EndsAt"/>.
+    /// </summary>
     private static ScenePropTrack Refused(Action step)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl")
         {
             ShouldInterpolateAt = (at, _) => at % 250 == 0,
-            // Of the state the frame's updates left, as `InterpolatesAfterTheFrame` asks: the keyframe in force at the
-            // tick, which both walks take as constant through a stretch.
-            ShouldInterpolateAfterFrameAt = at => (at - ((at - 1) % 3)) % 400 < 60,
-            MoveChildrenStateSetAt = _ =>
+            // Of the state the frame's updates left, as `InterpolatesAfterTheFrame` asks: the keyframe and the move
+            // child's state in force at the tick, which both walks take as constant through a stretch.
+            ShouldInterpolateAfterFrameAt = at => (at - ((at - 1) % 3)) % 400 < 60 != (ChildSetAt(at) / 37 % 5 == 0),
+            MoveChildrenStateSetAt = at =>
             {
                 step();
-                return int.MinValue;
+                return ChildSetAt(at);
             },
-            MoveChildrenStateChangesAfter = _ =>
+            MoveChildrenStateChangesAfter = at =>
             {
                 step();
-                return null;
+                int next = at < 0 ? 0 : ChildSetAt(at) + 37;
+                return next <= LastChildChange ? next : null;
             },
         };
 
-        // A keyframe every third tick: each stretch is three frames long.
+        // A keyframe every third tick: each stretch is at most three frames long.
         for (int tick = 1; tick <= Ticks; tick += 3)
         {
-            track.ClientSideAnimated = true;
+            track.ClientSideAnimated = tick % 450 < 300;
             track.Add(
                 tick,
                 new ScenePose { X = tick, Cycle = tick % 10 / 10f, Sequence = 0 },
@@ -129,8 +138,17 @@ public sealed class ListingWalkTests
             track.Stamp(tick);
         }
 
+        track.End(EndsAt);
         return track;
     }
+
+    private const int EndsAt = 1400;
+
+    /// <summary>The move child's last change: every 37 ticks from zero through 1,480, as a recording ends.</summary>
+    private const int LastChildChange = 37 * 40;
+
+    /// <summary>The move child's last change at or before a tick; none before zero, as a recording begins.</summary>
+    private static int ChildSetAt(int tick) => tick < 0 ? int.MinValue : Math.Min(tick, LastChildChange) / 37 * 37;
 
     private static InterpolationSchedule ScheduleAt(ScenePropTrack track, double tick) =>
         track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));

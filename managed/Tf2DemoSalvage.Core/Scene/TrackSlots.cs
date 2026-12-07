@@ -112,7 +112,11 @@ internal sealed class TrackSlots
         return next;
     }
 
-    /// <summary>The last tick at or before a tick any occupant below a slot in the move hierarchy changed state at.</summary>
+    /// <summary>
+    /// The last tick at or before a tick any occupant above or below a slot in the move hierarchy changed state at: the
+    /// move-child clause walks the root's ancestors as well as its children (`DemoTimeline.AMoveChildInterpolates` reads
+    /// each ancestor's parent and occupant at the tick; B891 round 26, Gemini, Sonnet, Fable).
+    /// </summary>
     /// <param name="entityIndex">The parent slot.</param>
     /// <param name="tick">The moment.</param>
     /// <returns>That tick, or <see cref="int.MinValue"/>.</returns>
@@ -120,7 +124,7 @@ internal sealed class TrackSlots
     {
         int since = int.MinValue;
 
-        foreach (ScenePropTrack occupant in Descendants(entityIndex))
+        foreach (ScenePropTrack occupant in Hierarchy(entityIndex))
         {
             since = Math.Max(since, occupant.OwnStateSetAt(tick));
         }
@@ -165,28 +169,23 @@ internal sealed class TrackSlots
         int? nextLeave = null;
         LocalVisionHistory? grid = null;
 
-        IEnumerable<ScenePropTrack>[] hierarchy = [Ancestry(entityIndex), Descendants(entityIndex)];
-
-        foreach (IEnumerable<ScenePropTrack> tracks in hierarchy)
+        foreach (ScenePropTrack occupant in Hierarchy(entityIndex))
         {
-            foreach (ScenePropTrack occupant in tracks)
+            // Any track's grid: every track of a recording shares one (GLM, round 12).
+            grid ??= occupant.Grid;
+
+            // Every leave of the hierarchy, its own and its descendants' included (round 17, Sonnet): a leave is
+            // filed at the grid's tick of its read and its keyframe at the track's arrival, which differ where
+            // packet ticks regress, so a keyframe does not stand in for it. An extra change point is a bound.
+            if (occupant.LastLeaveBefore(tick, int.MaxValue) is { } leave
+                && (left is not { } newest || leave.CompareTo(newest) > 0))
             {
-                // Any track's grid: every track of a recording shares one (GLM, round 12).
-                grid ??= occupant.Grid;
+                left = leave;
+            }
 
-                // Every leave of the hierarchy, its own and its descendants' included (round 17, Sonnet): a leave is
-                // filed at the grid's tick of its read and its keyframe at the track's arrival, which differ where
-                // packet ticks regress, so a keyframe does not stand in for it. An extra change point is a bound.
-                if (occupant.LastLeaveBefore(tick, int.MaxValue) is { } leave
-                    && (left is not { } newest || leave.CompareTo(newest) > 0))
-                {
-                    left = leave;
-                }
-
-                if (occupant.FirstLeaveAfter(tick) is { } later && !(nextLeave <= later))
-                {
-                    nextLeave = later;
-                }
+            if (occupant.FirstLeaveAfter(tick) is { } later && !(nextLeave <= later))
+            {
+                nextLeave = later;
             }
         }
 
@@ -249,7 +248,10 @@ internal sealed class TrackSlots
         return parents;
     }
 
-    /// <summary>The first tick after a tick any occupant below a slot in the move hierarchy changes state at.</summary>
+    /// <summary>
+    /// The first tick after a tick any occupant above or below a slot in the move hierarchy changes state at, as
+    /// <see cref="DescendantsStateSetAt"/> walks it.
+    /// </summary>
     /// <param name="entityIndex">The parent slot.</param>
     /// <param name="tick">The moment.</param>
     /// <returns>That tick, or null.</returns>
@@ -257,7 +259,7 @@ internal sealed class TrackSlots
     {
         int? next = null;
 
-        foreach (ScenePropTrack occupant in Descendants(entityIndex))
+        foreach (ScenePropTrack occupant in Hierarchy(entityIndex))
         {
             if (occupant.OwnStateChangesAfter(tick) is { } change && (next is not { } so || change < so))
             {
@@ -279,18 +281,20 @@ internal sealed class TrackSlots
     }
 
     /// <summary>
-    /// Every occupant of every slot that ever hung below a slot, walked once per slot (B891 merge blocker, 2026-12-06):
-    /// the per-frame latch's stretches ask it at every state change, and a fresh walk allocated its set and queue each
-    /// time. Fixed, as <see cref="Children"/> and <see cref="BySlot"/> are; `GetOrAdd` may walk twice under a race,
+    /// Every occupant of a slot, of every slot it ever hung from and of every slot that ever hung below it, walked once
+    /// per slot (B891 merge blocker, 2026-12-06): the per-frame latch's stretches ask it at every state change, and a
+    /// fresh walk allocated its sets and queues each time. Fixed, as <see cref="Children"/> and <see cref="BySlot"/>
+    /// are, so a <see cref="TrackSlots"/> is never added to after it is built; `GetOrAdd` may walk twice under a race,
     /// alike.
     /// </summary>
-    private ScenePropTrack[] Descendants(int entityIndex) => _descendants.GetOrAdd(entityIndex, WalkDescendants);
+    private ScenePropTrack[] Hierarchy(int entityIndex) =>
+        _hierarchy.TryGetValue(entityIndex, out ScenePropTrack[]? known)
+            ? known
+            : _hierarchy.GetOrAdd(entityIndex, [.. Ancestry(entityIndex), .. DescendantsOf(entityIndex)]);
 
-    private readonly ConcurrentDictionary<int, ScenePropTrack[]> _descendants = new();
+    private readonly ConcurrentDictionary<int, ScenePropTrack[]> _hierarchy = new();
 
     /// <summary>Every occupant of every slot that ever hung below a slot, each slot once (a demo may state a cycle).</summary>
-    private ScenePropTrack[] WalkDescendants(int entityIndex) => [.. DescendantsOf(entityIndex)];
-
     private IEnumerable<ScenePropTrack> DescendantsOf(int entityIndex)
     {
         HashSet<int> walked = [entityIndex];

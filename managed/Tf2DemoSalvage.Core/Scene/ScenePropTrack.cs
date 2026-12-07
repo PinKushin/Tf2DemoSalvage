@@ -3775,7 +3775,8 @@ public sealed class ScenePropTrack
     {
         // A kept frame's targets read the histories this extends (B891 review 13, Sonnet F3).
         _frameTargets = null;
-        _packetCurtimes.Set(ArrivalOf(tick), curtime - ArrivalOf(tick));
+        int arrived = ArrivalOf(tick);
+        _packetCurtimes.Set(arrived, curtime - arrived);
 
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
@@ -3789,7 +3790,6 @@ public sealed class ScenePropTrack
         // track, a pose-less one included, which adds no run — so a pose update stamped behind a pose-less one counts at
         // the pose-less one's arrival in both stores, not behind it in the runs alone.
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
-        int arrived = ArrivalOf(tick);
         bool firstAtItsTick = previous is not { } earlier || arrived > earlier.Last;
 
         // **Filed at the grid's tick of the read, not the track's own running maximum** (B891 round 16, Fable): leaves
@@ -5248,7 +5248,11 @@ public sealed class ScenePropTrack
     /// </summary>
     internal void SealListingWalk() => _listingRuns = new ListingRuns();
 
-    /// <summary>The per-frame latch's listings of a sealed track, made as far as asked; null until sealed.</summary>
+    /// <summary>
+    /// The per-frame latch's listings of a sealed track, made as far as asked; null until sealed. Set once, before the
+    /// timeline is handed out, so the plain write is published with it; nothing adds to a track after that (the
+    /// builder's lease refuses a snapshot, resume or trim, D217), and a mutation after sealing would leave these stale.
+    /// </summary>
     private ListingRuns? _listingRuns;
 
     /// <summary>
@@ -5389,7 +5393,9 @@ public sealed class ScenePropTrack
     {
         int at = runs.Next;
 
-        while (at <= through)
+        // `int.MaxValue` is "classified to the end": a stretch never ends, so nothing past it is asked again (round 26,
+        // Fable: asked through `int.MaxValue`, the loop re-entered and appended the last run twice).
+        while (at <= through && at != int.MaxValue)
         {
             bool clientSide = CycleExcludedAt(at - 1);
             bool listed = clientSide && ListedByClientSideLatch(at);
@@ -5399,18 +5405,18 @@ public sealed class ScenePropTrack
             // The frame numbered as the change's tick still reads the tick before it, so it ends the stretch.
             int end = clientSide ? ListingStateChangesAfter(at - 1) ?? int.MaxValue : factsEnd;
 
-            if (listed)
+            // Adjacent listed stretches are one run, so the searches stay over as few as the latch's answer changes.
+            if (listed && runs.Listed.Count > 0 && runs.Listed[^1].Through == at - 1)
+            {
+                runs.Listed[^1] = (runs.Listed[^1].From, end);
+            }
+            else if (listed)
             {
                 runs.Listed.Add((at, end));
             }
 
-            if (end == int.MaxValue)
-            {
-                at = int.MaxValue;
-                break;
-            }
-
-            at = end + 1;
+            // A change at or before the stretch's first frame cannot be its end; never step backward.
+            at = end == int.MaxValue ? int.MaxValue : Math.Max(end, at) + 1;
         }
 
         runs.Next = at;
