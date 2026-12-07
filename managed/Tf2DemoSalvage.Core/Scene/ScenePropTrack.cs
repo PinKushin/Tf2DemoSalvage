@@ -5252,8 +5252,9 @@ public sealed class ScenePropTrack
     private ListingRuns? _listingRuns;
 
     /// <summary>
-    /// The frames the per-frame client-side latch listed the entity for, as runs of frames that answer alike, classified
-    /// forward through <see cref="Next"/> (B891 merge blocker, 2026-12-06). Locked on itself: samplers share a track.
+    /// The frames the per-frame client-side latch listed the entity for, as runs of frames that answer alike,
+    /// classified forward through <see cref="Next"/> (B891 merge blocker, 2026-12-06). Locked on itself: samplers
+    /// share a track.
     /// </summary>
     private sealed class ListingRuns
     {
@@ -5267,8 +5268,9 @@ public sealed class ScenePropTrack
     /// <summary>The last frame at or before a tick a latch listed the entity for, or null.</summary>
     /// <remarks>
     /// **Sealed, the per-frame latch's listings come from <see cref="ListingRuns"/>** (B891 merge blocker, 2026-12-06):
-    /// unsealed, the walk below steps back to the last arrival listing a stretch at a time, and on f12 every frame asked it
-    /// of thousands of earlier frames, 4 to 8 s a frame (<c>docs/measurements/2026-12-06-b891-advance-regression.md</c>).
+    /// unsealed, the walk below steps back to the last arrival listing a stretch at a time, and on f12 every frame
+    /// asked it of thousands of earlier frames, 4 to 8 s a frame
+    /// (<c>docs/measurements/2026-12-06-b891-advance-regression.md</c>).
     /// Both read the same stretches: the latest of the last arrival listing and the last latch listing.
     /// </remarks>
     private int? LastListingFrameAtOrBefore(int frame)
@@ -5343,7 +5345,10 @@ public sealed class ScenePropTrack
         }
     }
 
-    /// <summary>The first frame after a tick and before <paramref name="last"/> the per-frame latch listed a sealed track for, else <paramref name="last"/>.</summary>
+    /// <summary>
+    /// The first frame after a tick and before <paramref name="last"/> the per-frame latch listed a sealed track for,
+    /// else <paramref name="last"/>.
+    /// </summary>
     private int LatchListingAfter(ListingRuns runs, int tick, int last)
     {
         lock (runs)
@@ -5374,10 +5379,11 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>
-    /// Classifies frames forward through <paramref name="through"/>, a stretch at a time: the same stretches the unsealed
-    /// walk steps back over, so every frame in one answers as its first. Client-side, a stretch runs to the next change
-    /// of the state the latch reads (<see cref="ListingStateChangesAfter"/>); otherwise, to the next change of the facts,
-    /// and nothing in it is listed (<see cref="ListedByClientSideLatch"/> needs `m_bClientSideAnimation`).
+    /// Classifies frames forward through <paramref name="through"/>, a stretch at a time: the same stretches the
+    /// unsealed walk steps back over, so every frame in one answers as its first. Client-side, a stretch runs to the
+    /// next change of the state the latch reads (<see cref="ListingStateChangesAfter"/>); otherwise, to the next change
+    /// of the facts, and nothing in it is listed (<see cref="ListedByClientSideLatch"/> needs
+    /// `m_bClientSideAnimation`).
     /// </summary>
     private void ClassifyListingsThrough(ListingRuns runs, int through)
     {

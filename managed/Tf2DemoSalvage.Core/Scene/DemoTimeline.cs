@@ -2117,7 +2117,7 @@ public sealed class DemoTimeline
         _slots = new TrackSlots(_props.Concat(_playerTracks)) { IsLocalPlayer = index => index == RecorderEntityIndex };
         BindShouldInterpolate(_props.Concat(_playerTracks), _slots);
 
-        // Finished and bound: nothing adds to these tracks again (the builder's lease, D217), so each may keep its listings.
+        // Finished and bound: nothing adds to these tracks again (the builder's lease, D217); each keeps its listings.
         foreach (ScenePropTrack track in _props.Concat(_playerTracks))
         {
             track.SealListingWalk();

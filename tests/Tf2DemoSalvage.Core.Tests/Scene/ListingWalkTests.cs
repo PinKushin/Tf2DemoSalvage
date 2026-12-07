@@ -7,21 +7,22 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// The walk back to the last frame a latch listed an entity for (B891 merge blocker, 2026-12-06): on f12 it took 4 to 8 s a
-/// frame, each call stepping back over every state change since the last arrival `ShouldInterpolate()` accepted
-/// (<c>docs/measurements/2026-12-06-b891-advance-regression.md</c>). A finished track remembers its answers, as the engine
-/// carries `g_InterpolationList` from frame to frame rather than rebuilding it (<c>c_baseentity.cpp:3123-3137</c>).
+/// The walk back to the last frame a latch listed an entity for (B891 merge blocker, 2026-12-06): on f12 it took 4 to
+/// 8 s a frame, each call stepping back over every state change since the last arrival `ShouldInterpolate()` accepted
+/// (<c>docs/measurements/2026-12-06-b891-advance-regression.md</c>). A finished track remembers its answers, as the
+/// engine carries `g_InterpolationList` from frame to frame rather than rebuilding it
+/// (<c>c_baseentity.cpp:3123-3137</c>).
 /// </summary>
 public sealed class ListingWalkTests
 {
     private const int Ticks = 1500;
 
     /// <summary>
-    /// A client-side-animated entity whose arrivals `ShouldInterpolate()` accepts only at every 250th tick, listed by the
-    /// per-frame latch on the first 60 frames of every 400: a keyframe every third tick, so the unsealed walk steps back
-    /// one stretch at a time, and each frame asks it of many earlier frames (51,368,547 steps over 1,500 frames with a
-    /// keyframe a tick, measured unsealed). A sealed track classifies each stretch once. Steps count the move-children
-    /// questions, the one call each stretch makes whichever way it is walked.
+    /// A client-side-animated entity whose arrivals `ShouldInterpolate()` accepts only at every 250th tick, listed by
+    /// the per-frame latch on the first 60 frames of every 400: a keyframe every third tick, so the unsealed walk steps
+    /// back one stretch at a time, and each frame asks it of many earlier frames (51,368,547 steps over 1,500 frames
+    /// with a keyframe a tick, measured unsealed). A sealed track classifies each stretch once. Steps count the
+    /// move-children questions, the one call each stretch makes whichever way it is walked.
     /// </summary>
     [Test]
     public void LastEntityListedFrameBefore_ASealedTrackPlayedForward_StepsAboutOnceAFrame()
@@ -68,8 +69,8 @@ public sealed class ListingWalkTests
     }
 
     /// <summary>
-    /// Forward too: the first frame after each tick and through a later one a latch listed the entity for, sealed and not.
-    /// The fixture's runs are many frames long, so a run's first frame and a tick inside it answer differently.
+    /// Forward too: the first frame after each tick and through a later one a latch listed the entity for, sealed and
+    /// not. The fixture's runs are many frames long, so a run's first frame and a tick inside it answer differently.
     /// </summary>
     [Test]
     public void NextListingFrameAfter_ASealedTrack_AnswersAsAnUnsealedOne()
@@ -101,8 +102,8 @@ public sealed class ListingWalkTests
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl")
         {
             ShouldInterpolateAt = (at, _) => at % 250 == 0,
-            // Of the state the frame's updates left, as `InterpolatesAfterTheFrame` asks: the keyframe in force at the tick,
-            // which both walks take as constant through a stretch.
+            // Of the state the frame's updates left, as `InterpolatesAfterTheFrame` asks: the keyframe in force at the
+            // tick, which both walks take as constant through a stretch.
             ShouldInterpolateAfterFrameAt = at => (at - ((at - 1) % 3)) % 400 < 60,
             MoveChildrenStateSetAt = _ =>
             {
