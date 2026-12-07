@@ -965,8 +965,11 @@ public sealed class InterpolatedHistory
             read.Copies[(anchor.Time, anchor.Seed)] = new CopyKept(anchor.Values.ToArray(), copy, through);
 
             // Counted where kept (B891 review 14): a copy a second builder lost to the first is dropped, not used.
-            Interlocked.Increment(ref s_copiesBuilt);
-            Interlocked.Add(ref s_copyEntries, copy.Count);
+            if (CountingCosts)
+            {
+                Interlocked.Increment(ref s_copiesBuilt);
+                Interlocked.Add(ref s_copyEntries, copy.Count);
+            }
             CopiesKept++;
 
             return copy;
@@ -2029,7 +2032,11 @@ public sealed class InterpolatedHistory
             return null;
         }
 
-        Interlocked.Increment(ref s_floorsAsked);
+        if (CountingCosts)
+        {
+            Interlocked.Increment(ref s_floorsAsked);
+        }
+
         int generation = _generationStarts[last];
         (object, int, int, int, double, int) key = (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
 
@@ -2053,7 +2060,10 @@ public sealed class InterpolatedHistory
         }
 
         // A miss: this call replays frames (B891 review 13, Haiku — counted before the lookup, a hit read as a replay).
-        Interlocked.Increment(ref s_floorsReplayed);
+        if (CountingCosts)
+        {
+            Interlocked.Increment(ref s_floorsReplayed);
+        }
 
         // **The replay runs outside the lock** (B891 review 12, the profile): its `prunes` callback takes the same lock for
         // the settle cursors, and a nested acquire went through `Monitor`'s slow path on every frame. What it computes is a
@@ -2070,7 +2080,11 @@ public sealed class InterpolatedHistory
         {
             from = Replay(from, frame, frame == cutAt ? threshold : cutOf(frame), prunes);
             added.Add(from);
-            Interlocked.Increment(ref s_framesReplayed);
+
+            if (CountingCosts)
+            {
+                Interlocked.Increment(ref s_framesReplayed);
+            }
         }
 
         BeforeMemoMerge?.Invoke();
@@ -2121,6 +2135,13 @@ public sealed class InterpolatedHistory
     internal static long FloorsReplayed => Interlocked.Read(ref s_floorsReplayed);
 
     private static long s_floorsAsked;
+
+    /// <summary>
+    /// Whether the cost counters count: a probe or test that reads them turns it on (lead's review — a locked add on a
+    /// shared static per replayed frame contended between samplers, for figures only the probes read). Off, nothing is
+    /// counted. Read by <see cref="ScenePropTrack"/>'s settle-check counter too.
+    /// </summary>
+    internal static bool CountingCosts { get; set; }
 
     /// <summary>How many frames a pruned floor's replay walked, across every history: the replay's actual work.</summary>
     internal static long FramesReplayed => Interlocked.Read(ref s_framesReplayed);

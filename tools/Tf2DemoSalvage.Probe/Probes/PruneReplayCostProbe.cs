@@ -47,6 +47,7 @@ public sealed class PruneReplayCostProbe : IProbe
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
+        InterpolatedHistory.CountingCosts = true;
 
         int ticks = arguments.Count > 0 ? int.Parse(arguments[0], CultureInfo.InvariantCulture) : 20000;
         int rise = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : ticks / 2;

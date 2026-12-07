@@ -2938,7 +2938,23 @@ public sealed class DemoTimeline
     public uint? MapCrc { get; private init; }
 
     /// <summary>`engine->IsHLTV()`: the demo's `svc_ServerInfo` `is_hltv`, as written — false with no ServerInfo.</summary>
-    public bool IsSourceTv { get => _slots.SourceTv; private init => _slots.SourceTv = value; }
+    /// <remarks>
+    /// Set after the constructor bound and sealed every track, so it seals them again: nothing classified or remembered
+    /// under the point-of-view rules survives (lead's review; nothing samples between them today).
+    /// </remarks>
+    public bool IsSourceTv
+    {
+        get => _slots.SourceTv;
+        private init
+        {
+            _slots.SourceTv = value;
+
+            foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+            {
+                track.SealListingWalk();
+            }
+        }
+    }
 
     /// <summary>
     /// How many times the build ran `AddProvider` — an econ entity's provision registered with a player (B873 review 6,
@@ -9897,7 +9913,7 @@ public sealed class DemoTimeline
             // after it.
             if (!sourceTv
                 && left is { } since
-                && LocalVisionHistory.RelinkAfter(hanging.Grid, since.Tick, since.Read) is { } relink
+                && LocalVisionHistory.RelinkAfter(asked.Grid ?? hanging.Grid, since.Tick, since.Read) is { } relink
                 && (parentRead > 0 ? relink.Read == parentRead : relink.Tick == tick)
                 && child > self
                 && (read is { } burst

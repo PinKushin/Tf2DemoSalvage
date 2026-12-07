@@ -228,6 +228,7 @@ public sealed class PrunedFloorMemoTests
         InterpolatedHistory history = scenario.History;
         (object, int, int) key = (new object(), 0, 1);
         double threshold = scenario.CutOf(60);
+        InterpolatedHistory.CountingCosts = true;
         long asked = InterpolatedHistory.FloorsAsked;
         long replayed = InterpolatedHistory.FloorsReplayed;
 

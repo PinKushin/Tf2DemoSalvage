@@ -91,6 +91,11 @@ public sealed class ListingWalkTests
                 remembered.NextListingFrameAfter(tick, tick + ahead)
                     .ShouldBe(plain.NextListingFrameAfter(tick, tick + ahead), $"after {tick} through {tick + ahead}");
             }
+
+            // Through the last frame there is: `through + 1` must not wrap to the start of time (lead's review).
+            int? toTheEnd = remembered.NextListingFrameAfter(tick, int.MaxValue);
+            toTheEnd.ShouldBe(plain.NextListingFrameAfter(tick, int.MaxValue), $"after {tick} through the end");
+            (toTheEnd is not { } listed || listed > tick).ShouldBeTrue($"after {tick} through the end");
         }
     }
 

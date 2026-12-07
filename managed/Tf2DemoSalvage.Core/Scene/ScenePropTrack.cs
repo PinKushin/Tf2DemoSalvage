@@ -4948,7 +4948,11 @@ public sealed class ScenePropTrack
             return false;
         }
 
-        System.Threading.Interlocked.Increment(ref s_settleFloorChecks);
+        if (InterpolatedHistory.CountingCosts)
+        {
+            System.Threading.Interlocked.Increment(ref s_settleFloorChecks);
+        }
+
         TargetFor(list, frame, schedule.AsOf(frame - 1), variable, out int? floor, out _, settling: true);
 
         return !BelowEveryEntry(target, floor) && (pair.NoMoreChanges || !Unpruned(list, pair, floor));
@@ -5246,7 +5250,12 @@ public sealed class ScenePropTrack
     /// <see cref="LastListingFrameAtOrBefore"/> reads the per-frame latch's listings from <see cref="ListingRuns"/>,
     /// classified once, rather than walking back to the last arrival listing at every call.
     /// </summary>
-    internal void SealListingWalk() => _listingRuns = new ListingRuns();
+    /// <remarks>Sealing again starts the classification and the listed answers over, for a rule bound late.</remarks>
+    internal void SealListingWalk()
+    {
+        _listingRuns = new ListingRuns();
+        ForgetListedAnswers();
+    }
 
     /// <summary>
     /// The per-frame latch's listings of a sealed track, made as far as asked; null until sealed. Set once, before the
@@ -5499,6 +5508,8 @@ public sealed class ScenePropTrack
     /// <summary>The first frame after a tick and through another a latch listed the entity for, or null.</summary>
     internal int? NextListingFrameAfter(int tick, int through)
     {
+        // `through + 1` below means "none"; no frame is `int.MaxValue`, so it must not wrap (lead's review).
+        through = Math.Min(through, int.MaxValue - 1);
         int last = NextListingAfter(tick) is { } arrival && arrival <= through ? arrival : through + 1;
 
         // Sealed, from the classified runs (B891 merge blocker): the first listed frame after the tick, before `last`.

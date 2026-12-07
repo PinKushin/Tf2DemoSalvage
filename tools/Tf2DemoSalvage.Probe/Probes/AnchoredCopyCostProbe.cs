@@ -38,6 +38,7 @@ public sealed class AnchoredCopyCostProbe : IProbe
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
+        InterpolatedHistory.CountingCosts = true;
 
         if (arguments.Count < 1 || DemoCorpus.Find(arguments[0], output) is not { } path)
         {

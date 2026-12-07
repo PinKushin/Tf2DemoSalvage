@@ -48592,6 +48592,18 @@ deletes its copies and uses these. Done as follows:
   - **The arrival and the keyframes still disagree where packet ticks regress** (round 26, Fable): `ArrivalOf` is the
     grid's tick, the facts and keyframes keep the raw stamp. That is B881, open; its census of 161 demos found neither a
     signon entity snapshot nor a packet below the running maximum (B881, measured; not every lcor location).
+    The lead's `/code-review high` before merge names the case the grid term opened: an entity with no update in the
+    packet at 100 whose next update arrives in a packet stamped 98 is read at 100 (`ArrivalOf`), but its keyframe and
+    facts are filed at 98 (`_keyframes.Add(tick, …)`, `Stamp(tick)`), so `StatedAt`/`CycleExcludedAt` see the new state
+    at frames 99-100 while `ArmedAt` sees no flip until 100. Before the grid term that entity's arrival was 98 too.
+    Filing keyframes and facts at the arrival is B881's fix and moves the interpolation's sample axis, so it stays
+    there; open.
+  - **Every checkpoint copies the whole PVS history** (lead's `/code-review high`): `TrimBefore` keeps all of
+    `_leaves`, `_entries`, `_clientSideFlips` and `_laterUpdateLatchedFirst`, which grow with every PVS exit and entry
+    for the recording. A per-track trim is not enough: `OutOfPvsAtALeave` asks a track about ANOTHER track's newest
+    leave before the tick, which can lie long before the cut, so a floor would have to be taken across every track in
+    `Builder.Trim`. Not measured (each entry is 8 bytes; the count per track is the open number); open, a memory item
+    to measure before fixing, per the order of work.
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
