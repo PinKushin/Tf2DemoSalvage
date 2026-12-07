@@ -57,6 +57,139 @@ public sealed class TimelineCheckpointsTests
         drawn.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A player's listings through a window** (B891 round 21, Sonnet, Fable): `Builder.Trim` binds player tracks to
+    /// `C_BasePlayer::ShouldInterpolate` too, the local player read from the recorder's slot. The player moves 0 to
+    /// 100 at 40 under `EF_NODRAW`, shown again at 43. The whole timeline lists a hidden player not the recorder at no
+    /// frame from 43 to 45, and the visible control and the hidden recorder at 42 to 44; the window, resuming with one
+    /// tick of track history, must answer the same. *Sabotaged*: the trim's local clause asked of another slot reddens
+    /// the recorder case. Checkpoints sit on packet ticks (40, 43, 60, 90), so the window resumes from 43 and cuts at
+    /// 42: its newest listing at the cut is 40's hidden arrival, and the trim carries that answer. Leaving players out
+    /// of the carry stays green: the trim keeps the pose before the arrival, which is what his own state reads. Where
+    /// the carry is needed is his move children's state (`Window_AHiddenPlayerListedThroughAChildTheTrimDrops_…`).
+    /// </summary>
+    /// <param name="hidden">Whether the update at 40 states `EF_NODRAW`.</param>
+    /// <param name="recorder">Whether the player is the recorder.</param>
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void Window_APlayerLatchedWhileHidden_ListsAsTheWholeTimeline(bool hidden, bool recorder)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfEffectsOverTicks(
+            0.015f,
+            recorder,
+            (10, 0f, 0),
+            (40, 100f, hidden ? 0x020 : 0),
+            (43, 100f, 0),
+            (60, 100f, 0),
+            (90, 100f, 0));
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints =
+            DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!;
+        ScenePropTrack wholeTrack = whole.PlayerTracks.ShouldHaveSingleItem();
+        ScenePropTrack windowTrack = checkpoints.Window(45, 46).PlayerTracks.ShouldHaveSingleItem();
+
+        int?[] expected = hidden && !recorder ? [null, null, null] : [42, 43, 44];
+
+        foreach ((int tick, int? listed) in new[] { 43, 44, 45 }.Zip(expected))
+        {
+            wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
+                .ShouldBe(listed, $"whole at {tick}");
+            windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **A player re-entering the PVS at the cut** (B891, Gemini, round 23): he leaves at 40 and re-enters at 41, so
+    /// 41's arrival latches while still dormant (`DemoTimeline.AtTheLatch` reads the pose before it, taking the
+    /// re-entry's `SetDormant( false )`, `c_baseentity.cpp:2082-2087`, to run after the latch; that order is the
+    /// closed engine's) and a player not the recorder is not listed; the recorder is, his override answering first
+    /// (`c_baseplayer.cpp:1426-1430`). When dormant, the leave at 40 is sent bare, without its X.
+    /// Checkpoints sit on packet ticks, so the packet at 42 puts one there: it holds state through 41 and cuts at 41,
+    /// keeping 40's pose and dropping 10 and 20 (the instrument). The window must answer as the whole timeline, which
+    /// is pinned: no frame for him, since 42's update moves nothing and so latches nothing (`PostDataUpdate` latches
+    /// only on a simulation or animation-time change, `c_baseentity.cpp:2570-2591`, and the fixture sends no
+    /// animation time), and 41 to 43 for the control and the recorder.
+    /// A regression pin, not a test of the carry: leaving players out of `CarryListingAt` still passes.
+    /// </summary>
+    /// <param name="dormant">Whether he leaves the PVS at 40.</param>
+    /// <param name="slot">The recorder's slot: 0 makes him the recorder.</param>
+    [TestCase(true, (byte)5)]
+    [TestCase(false, (byte)5)]
+    [TestCase(true, (byte)0)]
+    public void Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline(bool dormant, byte slot)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfGestures(
+            0.015f,
+            SceneTeams.Red,
+            SyntheticPlayer.ScoutClass,
+            rules: null,
+            alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(10, 0f, PlayerActivityState.OnGround) { RecorderSlot = slot, X = 0f },
+            new SyntheticPlayer.GestureSnapshot(20, 0f, PlayerActivityState.OnGround) { X = 0f },
+            new SyntheticPlayer.GestureSnapshot(40, 0f, PlayerActivityState.OnGround) { X = 100f, Dormant = dormant },
+            new SyntheticPlayer.GestureSnapshot(41, 0f, PlayerActivityState.OnGround) { X = 110f },
+            new SyntheticPlayer.GestureSnapshot(42, 0f, PlayerActivityState.OnGround) { X = 110f },
+            new SyntheticPlayer.GestureSnapshot(60, 0f, PlayerActivityState.OnGround) { X = 110f },
+            new SyntheticPlayer.GestureSnapshot(90, 0f, PlayerActivityState.OnGround) { X = 110f });
+        ScenePropTrack wholeTrack = DemoTimeline.Build(demo).PlayerTracks.ShouldHaveSingleItem();
+        ScenePropTrack windowTrack = DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!
+            .Window(42, 43).PlayerTracks.ShouldHaveSingleItem();
+        windowTrack.Keyframes[0].Tick.ShouldBe(40, "the instrument: the cut at 41 keeps 40 and drops 10 and 20");
+
+        int?[] expected = dormant && slot != 0 ? [null, null, null] : [41, 42, 43];
+
+        foreach ((int tick, int? listed) in new[] { 42, 43, 44 }.Zip(expected))
+        {
+            wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
+                .ShouldBe(listed, $"whole at {tick}");
+            windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **A hidden player listed through his move child, whose state the trim drops** (B891 round 24, Sonnet, Fable,
+    /// GLM): a hidden player's `ShouldInterpolate` walks his move children (`c_baseentity.cpp:3042-3049`), asked when
+    /// his update latches (`OnLatchInterpolatedVariables`, `:2832-2835`), so his arrival at 40 is listed when the prop
+    /// hanging from him (a weapon or wearable in a match) is visible at 40. The child is then hidden and sent every
+    /// tick from 41 to 45. Checkpoints sit on packet ticks (40, 42, 44, 60, 90), so the window resumes from 44 and
+    /// cuts at 43, having lost the child's state at 40 (the instrument); it decodes the child's 44 and 45 itself. The
+    /// whole timeline lists 44 to 47 for the player, recorder or not, from 40's listing; the control child is hidden
+    /// at 40 and through 45, so nothing lists him there or at any frame until 60.
+    /// *Sabotaged*: leaving players out of `CarryListingAt` makes the window answer null for 44 at 45.
+    /// </summary>
+    /// <param name="slot">The recorder's slot: 0 makes the player the recorder.</param>
+    /// <param name="childHidden">Whether the child is hidden at 40 too.</param>
+    [TestCase((byte)4, false)]
+    [TestCase((byte)4, true)]
+    [TestCase((byte)0, false)]
+    public void Window_AHiddenPlayerListedThroughAChildTheTrimDrops_ListsAsTheWholeTimeline(byte slot, bool childHidden)
+    {
+        byte[] demo = SyntheticPlayerWithChild.Demo(
+            slot,
+            [(10, 0f, true), (40, 100f, true), (60, 110f, true), (90, 110f, true)],
+            [(10, 0f, childHidden), (40, 100f, childHidden), (41, 101f, true), (42, 102f, true), (43, 103f, true),
+                (44, 104f, true), (45, 105f, true), (60, 110f, false), (90, 110f, false)]);
+        ScenePropTrack wholeTrack = DemoTimeline.Build(demo).PlayerTracks.ShouldHaveSingleItem();
+        DemoTimeline window =
+            DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!.Window(47, 48);
+        ScenePropTrack windowTrack = window.PlayerTracks.ShouldHaveSingleItem();
+        window.Props.ShouldHaveSingleItem().Keyframes[0].Tick
+            .ShouldBeGreaterThan(40, "the instrument: the trim dropped the child's state at 40");
+
+        int?[] expected = childHidden ? [null, null, null, null] : [44, 45, 46, 47];
+
+        foreach ((int tick, int? listed) in new[] { 45, 46, 47, 48 }.Zip(expected))
+        {
+            wholeTrack.LastEntityListedFrameBefore(tick, ScheduleAt(wholeTrack, tick))
+                .ShouldBe(listed, $"whole at {tick}");
+            windowTrack.LastEntityListedFrameBefore(tick, ScheduleAt(windowTrack, tick)).ShouldBe(listed, $"at {tick}");
+        }
+    }
+
+    private static InterpolationSchedule ScheduleAt(ScenePropTrack track, int tick) =>
+        track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+
     private static byte[] PoseLatchedWhile(bool hidden) => SyntheticAnimatingProp.EffectsDemo(
         ["", "models/buildables/sentry1.mdl"],
         [0, hidden ? 0x020 : 0, 0, 0, 0],

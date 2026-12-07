@@ -1338,6 +1338,10 @@ public sealed class DemoTimeline
     /// <summary>The class every player entity has, spectators and the SourceTV camera included.</summary>
     private const string PlayerClass = "CTFPlayer";
 
+    /// <summary>The network class of `C_SpotlightEnd`, whose `ShouldInterpolate` is always true (B891 round 21).
+    /// </summary>
+    private const string SpotlightEndClass = "CSpotlightEnd";
+
     /// <summary>The corpse entity, which is a separate entity from the player who died.</summary>
     /// <remarks>
     /// **A death is not an animation on the player** — the player goes `EF_NODRAW` and a
@@ -2104,12 +2108,20 @@ public sealed class DemoTimeline
         _playerTracks = playerTracks ?? [];
 
         // **`ShouldInterpolate()` at each `AddToInterpolationList` call** (B876 review 3, item 5): the latch and
-        // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its answer —
-        // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`; no class this path serves overrides it) — is
-        // `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
-        // The view entity is null: `GetViewEntity()` names a player or a camera, never one of these props.
-        _slots = new TrackSlots(_props.Concat(_playerTracks));
-        BindShouldInterpolate(_props, _slots);
+        // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its
+        // answer — the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`), behind the overrides
+        // `AlwaysInterpolates` reads (B891 merge forward) — is `Interpolates`, asked of the update's own stated pose.
+        // Lazily, because its move-child clause reads every track. The base's view-entity clause (`:3031`) is not
+        // modelled apart: the view entity starts as the local player's slot, which `AlwaysInterpolates` answers for a
+        // player track; an `svc_SetView` moving it elsewhere is not followed (RISKS, B891).
+        _slots = new TrackSlots(_props.Concat(_playerTracks)) { IsLocalPlayer = index => index == RecorderEntityIndex };
+        BindShouldInterpolate(_props.Concat(_playerTracks), _slots);
+
+        // Finished and bound: nothing adds to these tracks again (the builder's lease, D217); each keeps its listings.
+        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        {
+            track.SealListingWalk();
+        }
 
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
@@ -2926,7 +2938,23 @@ public sealed class DemoTimeline
     public uint? MapCrc { get; private init; }
 
     /// <summary>`engine->IsHLTV()`: the demo's `svc_ServerInfo` `is_hltv`, as written — false with no ServerInfo.</summary>
-    public bool IsSourceTv { get; private init; }
+    /// <remarks>
+    /// Set after the constructor bound and sealed every track, so it seals them again: nothing classified or remembered
+    /// under the point-of-view rules survives (lead's review; nothing samples between them today).
+    /// </remarks>
+    public bool IsSourceTv
+    {
+        get => _slots.SourceTv;
+        private init
+        {
+            _slots.SourceTv = value;
+
+            foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+            {
+                track.SealListingWalk();
+            }
+        }
+    }
 
     /// <summary>
     /// How many times the build ran `AddProvider` — an econ entity's provision registered with a player (B873 review 6,
@@ -3129,13 +3157,21 @@ public sealed class DemoTimeline
     /// </param>
     /// <param name="recorder">The point-of-view recorder's entity, for tests of what the local player predicts (B860).</param>
     /// <param name="conVarChanges">The server's settings by the tick each holds from (B860); none when omitted.</param>
+    /// <param name="sourceTv">Whether the timeline is a SourceTV recording's (B891 round 10).</param>
     internal static DemoTimeline ForTracks(
         List<ScenePropTrack> tracks,
         List<TimelineFrame>? frames = null,
         IReadOnlyList<SceneRagdoll>? corpses = null,
         int? recorder = null,
-        IReadOnlyList<(int Tick, ServerConVars ConVars)>? conVarChanges = null) =>
-        new(frames ?? [], tracks) { Corpses = corpses ?? [], RecorderEntityIndex = recorder, ConVarChanges = conVarChanges ?? [] };
+        IReadOnlyList<(int Tick, ServerConVars ConVars)>? conVarChanges = null,
+        bool sourceTv = false) =>
+        new(frames ?? [], tracks)
+        {
+            Corpses = corpses ?? [],
+            RecorderEntityIndex = recorder,
+            ConVarChanges = conVarChanges ?? [],
+            IsSourceTv = sourceTv,
+        };
 
     /// <summary>A point-of-view timeline with the recorder's input, for tests that drive prediction (B501).</summary>
     /// <param name="frames">The recorder's networked state; entity 1 is the recorder.</param>
@@ -4562,6 +4598,12 @@ public sealed class DemoTimeline
 
             foreach (INetMessage message in messages)
             {
+                // Which reads can relink a move child (B891 round 12), an empty snapshot included.
+                if (!block && message is PacketEntitiesMessage)
+                {
+                    weaponModels.Vision.NoteEntities();
+                }
+
                 // **A create — and the dem_stringtables block, read as one — is a fresh table**
                 // (`NameTable.Replace`, B452): every create replaces, every update merges.
                 if (BaselineBuilder.Route(message, state, decoder))
@@ -6232,11 +6274,18 @@ public sealed class DemoTimeline
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
             // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
-            BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)));
+            int? local = recorderSlot + 1;
+            BindShouldInterpolate(
+                props.Concat(playerTracks),
+                new TrackSlots(props.Concat(playerTracks))
+                {
+                    SourceTv = isSourceTv,
+                    IsLocalPlayer = index => index == local,
+                });
 
             // **Every track's oldest kept listing answered before any track is trimmed** (B876 review 5, A4): its question
             // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
-            foreach (ScenePropTrack track in props)
+            foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
                 track.CarryListingAt(tracksFrom);
             }
@@ -6316,9 +6365,10 @@ public sealed class DemoTimeline
         /// <param name="WidestBounds">The server ConVars that delayed interpolation the most at any tick (B849).</param>
         /// <param name="ReadTicks">The skip grid's every read, to the file's end (B876 "Window vs whole").</param>
         /// <param name="Clock">The client clock over the whole file, whose skip frames a window's last loops end on.</param>
+        /// <param name="EntityReads">Which of those reads held an `svc_PacketEntities` (B891 round 12).</param>
         internal sealed record EndFacts(
             ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds,
-            IReadOnlyList<int> ReadTicks, ClientClock Clock);
+            IReadOnlyList<int> ReadTicks, ClientClock Clock, IReadOnlyList<int> EntityReads);
 
         /// <summary>This pass's end facts, once its last command has run: its final frame is observed here, being final.</summary>
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
@@ -6332,7 +6382,9 @@ public sealed class DemoTimeline
                 firstStated.Observe(frames[^1]);
             }
 
-            return new EndFacts(serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock);
+            return new EndFacts(
+                serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock,
+                weaponModels.Vision.EntityReadOrdinals);
         }
 
         /// <summary>The first frame's tick, kept when a trim drops that frame: the demo's start, for a walk's windows.</summary>
@@ -6455,7 +6507,7 @@ public sealed class DemoTimeline
         // vs whole"): a client-side creation's first frame is the end of the loop that reads it, which may lie past the window.
         if (whole is not null)
         {
-            weaponModels.Vision.KnowRecording(whole.ReadTicks);
+            weaponModels.Vision.KnowRecording(whole.ReadTicks, whole.EntityReads);
         }
 
         // **The signon's sounds are the ambience already playing, and its clock is not the
@@ -9205,9 +9257,11 @@ public sealed class DemoTimeline
         List<SceneProp>? fast = into as List<SceneProp>;
 
         // **The recorder's team AT THIS TICK**, because a player can switch sides mid-recording and
-        // "is this my own team's spawn wall" then changes answer. Null for a SourceTV recording,
-        // which has no local player at all — and the engine's `pLocalPlayer &&` guard means that
-        // case DRAWS, so an entity of no known relation must come out false rather than true.
+        // "is this my own team's spawn wall" then changes answer. On SourceTV it is the SourceTV
+        // client's own player's, team 1 (finding 58). Null when no entity sits at the local slot, where
+        // the engine's `pLocalPlayer &&` guard DRAWS, so an entity of no known relation must come out
+        // false rather than true; also before the first frame, or when neither the entity nor the
+        // resource states a team, where the engine would read team 0 (`GetTeamNumber`, `c_baseentity.cpp:3894`).
         int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
 
         // **Sampling is proportional to what changed, not to what exists** (B259 fix 3, stage C).
@@ -9821,33 +9875,23 @@ public sealed class DemoTimeline
             return false;
         }
 
-        if (Visible(asked, own.Pose, own.Facts))
-        {
-            return true;
-        }
+        return Visible(asked, own.Pose, own.Facts)
+            || (slots.Children.ContainsKey(asked.EntityIndex)
+                && AMoveChildInterpolatesAtTheLatch(slots, asked, at, latch));
+    }
 
-        Dictionary<int, List<int>> moveChildren = slots.Children;
-
-        if (!moveChildren.TryGetValue(asked.EntityIndex, out List<int>? children))
-        {
-            return false;
-        }
-
-        // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
-        // entities and none of the props.
-        Queue<(int Child, int Parent)> pending = new();
-
-        foreach (int child in children)
-        {
-            pending.Enqueue((child, asked.EntityIndex));
-        }
-
-        HashSet<int> walked = [asked.EntityIndex];
-
-        // **At a tick of several packets, each child as of the parent's packet** (B876 review 6, R9): the packets before it
-        // whole, and in it a lower index post-updated, a higher one decoded only.
+    /// <summary>
+    /// The move-child clause of <see cref="Interpolates"/>, apart so only an entity with move children allocates its
+    /// closure.
+    /// </summary>
+    private static bool AMoveChildInterpolatesAtTheLatch(
+        TrackSlots slots, ScenePropTrack asked, int at, ScenePropTrack.ListingLatch? latch)
+    {
+        // **At a tick of several packets, each child as of the parent's packet** (B876 review 6, R9): the packets
+        // before it whole, and in it a lower index post-updated, a higher one decoded only.
         int? read = null;
         int first = 0;
+        int self = asked.EntityIndex;
 
         if (asked.Grid is { } grid && grid.ReadsThrough(at) - grid.ReadsThrough(at - 1) > 1)
         {
@@ -9855,7 +9899,157 @@ public sealed class DemoTimeline
             read = latch?.Read ?? asked.UpdatesAt(at, first).Select(update => update.Read).LastOrDefault(first);
         }
 
-        while (pending.TryDequeue(out (int Child, int Parent) next))
+        bool sourceTv = slots.SourceTv;
+
+        // The parent's packet: its read where the tick holds several, the tick's only one otherwise; 0 with no grid.
+        int parentRead = read ?? (asked.Grid is { Reads: > 0 } only ? ScenePropTrack.FirstReadAt(only, at) : 0);
+
+        return AMoveChildInterpolates(slots, asked, at, (at, parentRead), (hanging, child, left, tick) =>
+        {
+            // **Unlinked by an ancestor's last leave until the next packet with entities** (<see cref="Linked"/>): one
+            // read before the parent's relinked it; the parent's own relinks it as it is read unless it updates the
+            // child, whose `PostDataUpdate` then relinks it only if its index is lower — unless SourceTV's fixup
+            // relinked it at the frame before. Leaves before the parent's packet only: `NotifyShouldTransmit` runs
+            // after it.
+            if (!sourceTv
+                && left is { } since
+                && LocalVisionHistory.RelinkAfter(asked.Grid ?? hanging.Grid, since.Tick, since.Read) is { } relink
+                && (parentRead > 0 ? relink.Read == parentRead : relink.Tick == tick)
+                && child > self
+                && (read is { } burst
+                    ? hanging.UpdatesAt(tick, first).Any(update => update.Read == burst)
+                    : hanging.NewestUpdateAtOrBefore(tick) == tick))
+            {
+                return null;
+            }
+
+            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
+                ? SeenAtRead(hanging, tick, packet, first, child < self, sourceTv)
+                : SeenAtTheLatch(hanging, tick, child < self, sourceTv);
+
+            return seen is { } state ? (state.Pose, state.Facts) : null;
+        });
+    }
+
+    /// <summary>
+    /// `ShouldInterpolate()` at the per-frame latch that ends the frame at <paramref name="at"/> (B891 merge forward):
+    /// `UpdateClientSideAnimations` runs after every `PostDataUpdate` and `NotifyShouldTransmit` of the frame
+    /// (<c>cdll_client_int.cpp:2156</c>, <c>:2189</c>), so the model, the parent links and the render state are the
+    /// ones the frame's updates left, not those <see cref="AtTheLatch"/> gives an arrival's latch.
+    /// </summary>
+    /// <param name="slots">Every track by slot and every move child.</param>
+    /// <param name="asked">The entity.</param>
+    /// <param name="at">The frame's tick.</param>
+    /// <returns>
+    /// Whether the latch adds it to the interpolation list (<c>c_baseentity.cpp:2832-2835</c>, <c>:3029-3053</c>).
+    /// </returns>
+    private static bool InterpolatesAfterTheFrame(TrackSlots slots, ScenePropTrack asked, int at)
+    {
+        if (asked.StatedAt(at) is not { } pose || !HoldsAModel(asked, asked.FactsAt(at)))
+        {
+            return false;
+        }
+
+        // **A dormant entity is out of the leaf system** (`c_baseentity.cpp:1422`); its move children are still asked.
+        return (!Dormant(pose) && Visible(asked, pose, asked.FactsAt(at)))
+            || AMoveChildInterpolates(
+                slots,
+                asked,
+                at,
+                (at, int.MaxValue),
+                slots.SourceTv
+                    ? static (hanging, _, _, tick) => Relinked(hanging, tick)
+                    : static (hanging, _, left, tick) => Linked(hanging, left, tick));
+    }
+
+    /// <summary>
+    /// A child as the per-frame latch of a SourceTV recording sees it: hanging from its network move parent, dormant or
+    /// not, whatever left the PVS — the frame's `FixupMovmentParents` relinked it (<see cref="TrackSlots.SourceTv"/>).
+    /// </summary>
+    private static (ScenePose Pose, ScenePropFacts Facts)? Relinked(ScenePropTrack hanging, int tick) =>
+        hanging.StatedAt(tick) is { } stated ? (stated, hanging.FactsAt(tick)) : null;
+
+    /// <summary>
+    /// A child as the per-frame latch sees it, or null where it hangs from nothing: dormant, or no packet read since an
+    /// ancestor last left the PVS (<paramref name="left"/>). Each `SHOULDTRANSMIT_END`'s `UnlinkFromHierarchy` unlinked
+    /// every move child below the entity, recursively (<c>c_baseentity.cpp:2116-2122</c>, <c>:2473-2486</c>), and the
+    /// next packet holding `svc_PacketEntities` (<see cref="LocalVisionHistory.RelinkAfter"/>), the leave's own tick's
+    /// included, relinks every child still in the PVS: an updated one in its `PostDataUpdate` (<c>:2604</c>), every
+    /// other one as the packet is read, `CL_ReadPreserveEnt` (engine.dll <c>0x1800a4b90</c>) calling
+    /// `CL_PreserveExistingEntity` (<c>0x180089510</c>) and so `OnDataUnchangedInPVS` (vtable slot 13,
+    /// <c>c_baseentity.cpp:2662-2668</c>), which calls `HierarchySetParent`, with no dormancy test on the parent. A
+    /// leave at the tick counts: `NotifyShouldTransmit` runs before the frame's latch. A point-of-view recording only:
+    /// on SourceTV the frame's `FixupMovmentParents` relinks every child first (<see cref="Relinked"/>).
+    /// </summary>
+    private static (ScenePose Pose, ScenePropFacts Facts)? Linked(
+        ScenePropTrack hanging, (int Tick, int Read)? left, int tick) =>
+        hanging.StatedAt(tick) is { } stated
+        && !Dormant(stated)
+        && (left is not { } since
+            || (LocalVisionHistory.RelinkAfter(hanging.Grid, since.Tick, since.Read) is { } relink
+                && relink.Tick <= tick))
+            ? (stated, hanging.FactsAt(tick))
+            : null;
+
+    /// <summary>
+    /// `ShouldInterpolate()`'s move-child clause (<c>c_baseentity.cpp:3040-3050</c>): whether any child hanging from
+    /// <paramref name="root"/> at <paramref name="at"/>, as <paramref name="seenAs"/> sees it (the child's track, its
+    /// slot, the last leave of any ancestor before <paramref name="leavesBefore"/> and the tick), interpolates.
+    /// </summary>
+    /// <remarks>
+    /// **The newest leave over the whole chain**, not the parent's (B891 round 11, Sonnet): `UnlinkFromHierarchy`
+    /// recurses into every move child (<c>c_baseentity.cpp:2473-2486</c>), so a root's leave unlinks a grandchild that
+    /// its own update relinks, whatever the child between them did — and so does the leave of anything the root hangs
+    /// from (round 12, Sonnet, Fable).
+    /// </remarks>
+    private static bool AMoveChildInterpolates(
+        TrackSlots slots,
+        ScenePropTrack root,
+        int at,
+        (int Tick, int Read) leavesBefore,
+        Func<ScenePropTrack, int, (int Tick, int Read)?, int, (ScenePose Pose, ScenePropFacts Facts)?> seenAs)
+    {
+        Dictionary<int, List<int>> moveChildren = slots.Children;
+
+        if (!moveChildren.TryGetValue(root.EntityIndex, out List<int>? children))
+        {
+            return false;
+        }
+
+        // Allocated only for an entity that HAS children, which on `cp_granary` is 66 of 297 brush
+        // entities and none of the props.
+        Queue<(int Child, ScenePropTrack Parent, (int Tick, int Read)? Left)> pending = new();
+        (int Tick, int Read)? rootLeft = root.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read);
+        HashSet<int> above = [root.EntityIndex];
+        List<ScenePropTrack> below = [root];
+
+        // An ancestor's leave counts only when every entity below it down to the root was linked, in the PVS, at that
+        // leave (round 13, Fable): the recursion walks linked move children only (`c_baseentity.cpp:2474-2486`). Its
+        // newest leave is enough — when it is unreachable, the entity below that was out left later than any older
+        // one.
+        for (ScenePropTrack from = root;
+            from.FactsAt(at).AttachedTo is { } parent
+            && above.Add(parent)
+            && slots.TrackFor(parent, at) is { } ancestor;
+            from = ancestor)
+        {
+            if (ancestor.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read) is { } leave
+                && !below.Exists(track => track.OutOfPvsAtALeave(leave.Tick, leave.Read)))
+            {
+                rootLeft = Newer(rootLeft, leave);
+            }
+
+            below.Add(ancestor);
+        }
+
+        foreach (int child in children)
+        {
+            pending.Enqueue((child, root, rootLeft));
+        }
+
+        HashSet<int> walked = [root.EntityIndex];
+
+        while (pending.TryDequeue(out (int Child, ScenePropTrack Parent, (int Tick, int Read)? Left) next))
         {
             int child = next.Child;
 
@@ -9867,18 +10061,19 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
-                ? SeenAtRead(hanging, at, packet, first, child < asked.EntityIndex)
-                : SeenAtTheLatch(hanging, at, child < asked.EntityIndex);
-
-            if (seen is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
+            if (seenAs(hanging, child, next.Left, at) is not { } state
+                || state.Facts.AttachedTo != next.Parent.EntityIndex
+                || !walked.Add(child))
             {
                 continue;
             }
 
             // The child's own pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's render mode
-            // decides, not the parent's.
-            if (Visible(hanging, state.Pose, state.Facts))
+            // decides, not the parent's. A dormant child is out of the leaf system (`c_baseentity.cpp:1422`), so not
+            // visible, but still walks its own children (`:3042-3049`) where SourceTV relinked it. An override
+            // answering true first answers so here too (B891 round 21).
+            if (AlwaysInterpolates(slots, hanging)
+                || (!Dormant(state.Pose) && Visible(hanging, state.Pose, state.Facts)))
             {
                 return true;
             }
@@ -9886,9 +10081,17 @@ public sealed class DemoTimeline
             // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
             if (HoldsAModel(hanging, state.Facts) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
+                // A leave from above reaches the grandchildren only through a child linked at it (round 13, Fable).
+                // Seen only by an arrival latch (round 14, Gemini): the child's return relinks it before the parent
+                // latches.
+                (int Tick, int Read)? reaching =
+                    next.Left is { } from && !hanging.OutOfPvsAtALeave(from.Tick, from.Read) ? from : null;
+                (int Tick, int Read)? left =
+                    Newer(reaching, hanging.LastLeaveBefore(leavesBefore.Tick, leavesBefore.Read));
+
                 foreach (int grandchild in theirs)
                 {
-                    pending.Enqueue((grandchild, child));
+                    pending.Enqueue((grandchild, hanging, left));
                 }
             }
         }
@@ -9896,10 +10099,22 @@ public sealed class DemoTimeline
         return false;
     }
 
+    /// <summary>The later of two leaves, by tick and then read; null for neither.</summary>
+    private static (int Tick, int Read)? Newer((int Tick, int Read)? one, (int Tick, int Read)? other)
+    {
+        if (one is not { } a)
+        {
+            return other;
+        }
+
+        return other is not { } b || a.CompareTo(b) >= 0 ? a : b;
+    }
+
     /// <summary>
     /// A child as its parent's latch sees it in a tick of one packet, or null where it is not linked (B548, B5, R4).
     /// </summary>
-    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtTheLatch(ScenePropTrack hanging, int at, bool lower)
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtTheLatch(
+        ScenePropTrack hanging, int at, bool lower, bool sourceTv)
     {
         // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
         // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
@@ -9914,7 +10129,8 @@ public sealed class DemoTimeline
         bool dormant = before is { } stood && Dormant(stood.Pose);
         bool relinked = lower && hanging.UpdatedAt(at);
 
-        if (dormant && !relinked)
+        // SourceTV relinked it at the frame before (<see cref="TrackSlots.SourceTv"/>): linked, still not visible.
+        if (dormant && !relinked && !sourceTv)
         {
             return null;
         }
@@ -9944,6 +10160,8 @@ public sealed class DemoTimeline
     /// <param name="read">The parent's packet's read.</param>
     /// <param name="first">The tick's first read (<see cref="ScenePropTrack.UpdatesAt"/>).</param>
     /// <param name="lower">Whether the child's index is below the parent's.</param>
+    /// <param name="sourceTv">Whether the frame before relinked every child (<see cref="TrackSlots.SourceTv"/>).
+    /// </param>
     /// <remarks>
     /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) finishes a packet — every `PostDataUpdate`, then every
     /// `NotifyShouldTransmit` — before the next is read, so an earlier packet's update, leave or re-entry stands whole by
@@ -9952,11 +10170,15 @@ public sealed class DemoTimeline
     /// linked. A later packet has not been read.
     /// </remarks>
     private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtRead(
-        ScenePropTrack hanging, int at, int read, int first, bool lower)
+        ScenePropTrack hanging, int at, int read, int first, bool lower, bool sourceTv)
     {
         (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen =
             hanging.StatedAt(at - 1d) is { } before ? (before, at - 1d, hanging.FactsAt(at - 1d)) : null;
         bool dormant = seen is { } was && Dormant(was.Pose);
+
+        // **SourceTV relinked it at the frame before the tick** (<see cref="TrackSlots.SourceTv"/>); a leave in an
+        // earlier packet of the tick still stands, no frame having run between.
+        bool unlinked = dormant && !sourceTv;
 
         foreach ((int Read, ScenePropTrack.ListingLatch? Latch) update in hanging.UpdatesAt(at, first))
         {
@@ -9973,11 +10195,13 @@ public sealed class DemoTimeline
             {
                 seen = (stated, at, facts);
                 dormant = Dormant(stated);
+                unlinked = dormant;
             }
             else if (lower)
             {
                 seen = (stated with { Hidden = stated.Hidden || dormant }, at, facts);
                 dormant = false;
+                unlinked = false;
             }
             else if (!dormant)
             {
@@ -9985,12 +10209,43 @@ public sealed class DemoTimeline
             }
         }
 
-        return dormant ? null : seen;
+        return unlinked ? null : seen;
     }
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
+    /// <remarks>
+    /// **A player always holds one** (B891 merge forward, lead review item 4): his track carries no model path, the
+    /// model not being on the wire (`RecordProp`), but `C_TFPlayer::ValidateModelIndex` sets `m_nModelIndex` from his
+    /// class at every update (`c_tf_player.cpp:9017-9021`), so `GetModel()` is his class's — after his creating
+    /// update, which <see cref="AtTheLatch"/> already answers null. With no class (`TF_CLASS_UNDEFINED`, SourceTV's own
+    /// player among them) it is still a model: the undefined class's data names `models/player/scout.mdl`, *"Undefined
+    /// players still need a model"* (`tf_classdata.cpp:238`).
+    ///
+    /// **Every other track with no model path holds none**: `_playerTracks` keeps every track that had no model and
+    /// no item at its creation and is not a TF weapon, so it is not only players (B891 round 21, Fable). Each of those
+    /// is a `C_BaseEntity` with a null model, refused at `:3034` — `C_SpotlightEnd` excepted
+    /// (<see cref="AlwaysInterpolates"/>).
+    /// </remarks>
     private static bool HoldsAModel(ScenePropTrack track, in ScenePropFacts facts) =>
-        track.EntityIndex != 0 && facts.ModelPath.Length > 0;
+        track.EntityIndex != 0 && (facts.ModelPath.Length > 0 || IsPlayerTrack(track));
+
+    /// <summary>Whether a track is a `CTFPlayer`, whose model is his class's rather than the wire's.</summary>
+    private static bool IsPlayerTrack(ScenePropTrack track) =>
+        PlayerClass.Equals(track.ClassName, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The `ShouldInterpolate` overrides that answer true before the base's clauses (B891 round 21): the local
+    /// player's (`C_BasePlayer`, <c>c_baseplayer.cpp:1426-1437</c>; nothing between it and `C_TFPlayer` overrides it)
+    /// and `C_SpotlightEnd`'s, which is always true for an entity with no model (<c>c_spotlight_end.cpp:81-90</c>).
+    /// Those are the only overrides in the client; both hold as a root and as a move child
+    /// (<c>c_baseentity.cpp:3045</c>).
+    /// </summary>
+    /// <remarks>
+    /// The camera-man clause of `C_BasePlayer` is not modelled: nothing here reads `hltv_cameraman` (RISKS, B891).
+    /// </remarks>
+    private static bool AlwaysInterpolates(TrackSlots slots, ScenePropTrack track) =>
+        SpotlightEndClass.Equals(track.ClassName, StringComparison.Ordinal)
+        || (IsPlayerTrack(track) && slots.IsLocalPlayer(track.EntityIndex));
 
     /// <summary><c>IsVisible()</c> — whether an entity holds a client render handle.</summary>
     /// <param name="track">The entity, for its model and its index.</param>
@@ -10011,11 +10266,10 @@ public sealed class DemoTimeline
     /// </remarks>
     private static bool Visible(ScenePropTrack track, ScenePose? stated, in ScenePropFacts facts) =>
         stated is { Hidden: false, RenderMode: not RenderModes.None }
-        && facts.ModelPath.Length > 0
-        && track.EntityIndex != 0;
+        && HoldsAModel(track, facts);
 
     /// <summary>
-    /// Binds each prop track's `ShouldInterpolate()` at an arrival to <see cref="Interpolates"/> over
+    /// Binds each prop and player track's `ShouldInterpolate()` at an arrival to <see cref="Interpolates"/> over
     /// <paramref name="slots"/> (B876 review 3, item 5; review 4, item 3).
     /// </summary>
     /// <param name="props">The prop tracks.</param>
@@ -10034,7 +10288,12 @@ public sealed class DemoTimeline
     {
         foreach (ScenePropTrack track in props)
         {
-            track.ShouldInterpolateAt = (at, latch) => Interpolates(slots, track, at, latch);
+            track.ShouldInterpolateAt = (at, latch) =>
+                AlwaysInterpolates(slots, track) || Interpolates(slots, track, at, latch);
+            track.ShouldInterpolateAfterFrameAt = at =>
+                AlwaysInterpolates(slots, track) || InterpolatesAfterTheFrame(slots, track, at);
+            track.MoveChildrenStateSetAt = at => slots.DescendantsStateSetAt(track.EntityIndex, at);
+            track.MoveChildrenStateChangesAfter = at => slots.DescendantsStateChangesAfter(track.EntityIndex, at);
         }
     }
 
@@ -10740,8 +10999,11 @@ public sealed class DemoTimeline
     /// <param name="tick">The moment being asked about.</param>
     /// <returns><see cref="TimelineFrame.RecorderTeam"/> for the frame at or before it.</returns>
     /// <remarks>
-    /// **Null means a SourceTV recording**, where the engine's own `pLocalPlayer` is null and every guard on it falls
-    /// through — which is how a client-emitted sound such as an explosion's decides whether to ask an item.
+    /// **Null means no entity at the local slot**, where the engine's own `pLocalPlayer` is null and every guard on it
+    /// falls through; it also comes before the first frame, and when neither the entity nor the resource states a
+    /// team (the engine's `pLocalPlayer` is then non-null, team 0: `c_baseentity.cpp:3894`). A SourceTV recording is
+    /// not that case: its local player is the SourceTV client's own `CTFPlayer`, team 1, and the guards pass
+    /// (finding 58; `docs/memory/sourcetv-has-a-local-player.md`).
     /// </remarks>
     public int? RecorderTeamAt(int tick) => FrameAt(tick)?.RecorderTeam;
 

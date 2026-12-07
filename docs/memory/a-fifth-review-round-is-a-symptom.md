@@ -18,7 +18,14 @@ followed, monitor list), because the case set was grown a round at a time instea
 round 11 then added a wrong engine reading of its own. The enumeration brief (round 11) is what shrank the findings — it
 belonged in round 1.
 
+**And on B891 (rounds 9-11, 2026-12-06)**: three rounds each read one more relink path for a move child
+(`PostDataUpdate`, SourceTV's per-frame fixup, then the packet read's `OnDataUnchangedInPVS`). The list that ended it
+was every caller of the state primitive (`HierarchySetParent`, `UnlinkFromHierarchy`) in the SDK plus the engine; a
+virtual with no SDK caller is an engine entry point (`docs/findings/104-when-the-engine-judges-visibility.md`).
+
 **How to apply:**
+- For a rule about engine STATE (a link, a flag, a list membership), list every caller of every function that sets or
+  clears it, SDK and engine, before the first design.
 - For any "which X does the engine still touch" fix, enumerate every engine path that reaches X BEFORE the first commit,
   and put that table in the round-1 brief, not round 11's.
 - Before writing a round-5 brief, write down why rounds 1-4 did not come back clean and change the method, not just the fix.

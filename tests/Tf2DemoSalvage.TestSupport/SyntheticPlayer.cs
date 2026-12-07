@@ -2897,6 +2897,35 @@ internal static class SyntheticPlayer
             ]);
     }
 
+    /// <summary>
+    /// One player moving along X, each snapshot stating his `m_fEffects` (B891 round 21): `EF_NODRAW` is 0x020.
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="recorder">Whether he is the point-of-view recorder (slot 0); otherwise the local slot is 32.
+    /// </param>
+    /// <param name="snapshots">Each snapshot's tick, X position and effect flags.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    public static byte[] DemoOfEffectsOverTicks(
+        float intervalPerTick, bool recorder, params (int Tick, float X, int Effects)[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        return DemoOfSnapshots(
+            Schema(),
+            intervalPerTick,
+            [
+                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)
+                    new Dictionary<string, PropertyValue>
+                    {
+                        ["m_vecOrigin"] = PropertyValue.FromVectorXY(snapshot.X, 0f),
+                        ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                        ["m_fEffects"] = PropertyValue.FromInt(snapshot.Effects),
+                    })),
+            ],
+            playerSlot: recorder ? (byte)0 : SourceTvSlot);
+    }
+
     /// <summary>A player who enters stating no team and states teams on later ticks (D217's first-stated table).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
     /// <param name="snapshots">Each snapshot's tick and the team it states, or null for none; the first enters.</param>
@@ -3214,7 +3243,8 @@ internal static class SyntheticPlayer
         float intervalPerTick,
         List<(int Tick, IReadOnlyDictionary<string, PropertyValue> Values)> snapshots,
         bool teamOnEnter = true,
-        IReadOnlyList<INetMessage[]>? preludes = null)
+        IReadOnlyList<INetMessage[]>? preludes = null,
+        byte playerSlot = SourceTvSlot)
     {
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -3225,7 +3255,7 @@ internal static class SyntheticPlayer
             // predicts its local player (`C_BasePlayer::ShouldPredict`), so a subject in that slot would be drawn as the
             // engine draws a predicted player. Slot 32 is where the SourceTV client sits on a full server.
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: SourceTvSlot)),
+                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot)),
             SyntheticDemo.DataTables(schema),
         ];
 

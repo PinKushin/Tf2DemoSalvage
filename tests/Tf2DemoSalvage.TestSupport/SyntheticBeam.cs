@@ -6,6 +6,8 @@ using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
+using static Tf2DemoSalvage.Core.Tests.SyntheticSendProps;
+
 namespace Tf2DemoSalvage.Core.Tests;
 
 /// <summary>A demo carrying one <c>CBeam</c> on <c>DT_Beam</c>, the NOBASE table every corpus spotlight arrives on.</summary>
@@ -135,23 +137,7 @@ internal static class SyntheticBeam
 
         foreach ((string name, PropertyValue value) in values)
         {
-            int index = -1;
-
-            for (int at = 0; at < flat.Count; at++)
-            {
-                if (string.Equals(flat[at].Property.Name, name, StringComparison.Ordinal))
-                {
-                    index = at;
-                    break;
-                }
-            }
-
-            if (index < 0)
-            {
-                throw new InvalidOperationException($"no flattened property named '{name}'");
-            }
-
-            properties.Add(new DecodedProperty(index, flat[index], value));
+            properties.Add(Property(flat, name, value));
         }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -178,13 +164,7 @@ internal static class SyntheticBeam
         ServerName: "synthetic",
         IsReplay: false);
 
-    private static SendProperty UnsignedInt(string name, int bits) =>
-        new(SendPropType.Int, name, 1 << 3, string.Empty, 0f, 0f, bits, 0);
-
     /// <summary>An unquantised float — <c>SPROP_NOSCALE</c> — so the test's values survive the wire exactly.</summary>
     private static SendProperty Float(string name) =>
         new(SendPropType.Float, name, 1 << 2, string.Empty, 0f, 0f, 32, 0);
-
-    private static SendProperty Vector(string name) =>
-        new(SendPropType.Vector, name, 0, string.Empty, -16384f, 16384f, 32, 0);
 }

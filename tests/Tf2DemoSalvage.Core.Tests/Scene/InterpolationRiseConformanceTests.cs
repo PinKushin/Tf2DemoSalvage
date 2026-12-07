@@ -1039,4 +1039,67 @@ public sealed class InterpolationRiseConformanceTests
 
         crate.At(50)!.Value.X.ShouldBe(420f, 0.01f);
     }
+
+    /// <summary>
+    /// **A pair whose third sample was pruned settles on the pair alone** (B891 review 14, Fable): delay 8, rising to 34
+    /// at 60; the origin X 1, 0, 7, 8, 9 stamped 10, 30, 38, 39, 45, each received at its changetime. Frames 51-53 cut at
+    /// 39.67-41.67, keeping 39, 38, 30 (`Truncate( i + 3 )`, `interpolatedvar.h:791`), so 10 is gone. A latch received at 61
+    /// stamped 38 with X 0 flushes 38, 39 and 45 (`:707-718`): the list is 38:0, 30:0. Frames 61-63 aim at 27-29, below
+    /// every entry (listed). Frame 64 aims at 30: `older` 30, `newer` 38, the head, equal; `oldestindex` is invalid
+    /// (`IsIdxValid`, `:851`), so no hermite and `pNoMoreChanges` (`:865-870`) — off the list at 64. Reading the stored 10
+    /// (X 1) as the third sample kept it listed to 72, where the target reaches the head.
+    /// </summary>
+    [Test]
+    public void Motion_APairWhoseThirdSampleWasPruned_SettlesOnThePairAlone()
+    {
+        ServerConVars raised = new();
+        raised.Apply(new SetConVarMessage(
+        [
+            new KeyValuePair<string, string>("sv_client_min_interp_ratio", "10"),
+            new KeyValuePair<string, string>("sv_client_max_interp_ratio", "10"),
+        ]));
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(60, raised)], Interval),
+        };
+
+        foreach ((int changed, float x) in ((int, float)[])[(10, 1f), (30, 0f), (38, 7f), (39, 8f), (45, 9f)])
+        {
+            crate.Add(changed, new ScenePose { X = x }, appliedAt: changed, animationAppliedAt: 0);
+        }
+
+        crate.Add(61, new ScenePose { X = 0f }, appliedAt: 38, animationAppliedAt: 0);
+
+        InterpolationSchedule ScheduleAt(int tick) => crate.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+
+        ScheduleAt(64).TicksAt(64).ShouldBe(34, "the fixture's delay");
+
+        for (int tick = 61; tick <= 63; tick++)
+        {
+            crate.Motion(tick, blend: true, ScheduleAt(tick), null).Changing.ShouldBeTrue($"below every entry, tick {tick}");
+        }
+
+        for (int tick = 64; tick <= 72; tick++)
+        {
+            crate.Motion(tick, blend: true, ScheduleAt(tick), null).Changing.ShouldBeFalse($"settled, tick {tick}");
+            crate.At(tick, ScheduleAt(tick), null)!.Value.X.ShouldBe(0f, $"tick {tick}");
+        }
+
+        // The control: without the entry at 39, frames 51-53 keep 38, 30 and 10 at or below their cut, so the third sample
+        // stays (X 1, differing, `dt2` 20): hermite, not settled, listed until the target reaches the head at 72.
+        ScenePropTrack held = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = crate.Interpolation };
+
+        foreach ((int changed, float x) in ((int, float)[])[(10, 1f), (30, 0f), (38, 7f), (45, 9f)])
+        {
+            held.Add(changed, new ScenePose { X = x }, appliedAt: changed, animationAppliedAt: 0);
+        }
+
+        held.Add(61, new ScenePose { X = 0f }, appliedAt: 38, animationAppliedAt: 0);
+        held.Motion(64, blend: true, ScheduleAt(64), null).Changing.ShouldBeTrue("the control: its third sample held");
+        held.Motion(72, blend: true, ScheduleAt(72), null).Changing.ShouldBeFalse("the control: at the head");
+
+        // The frame scan the walks and holds read (`Settles`), on the same entries: listed through 64, off from 65.
+        crate.Listed(crate.Simulation, 64, ScheduleAt(72), ScenePropTrack.OriginVariable).ShouldBeTrue("frame 64 interpolates");
+        crate.Listed(crate.Simulation, 65, ScheduleAt(72), ScenePropTrack.OriginVariable).ShouldBeFalse("frame 64 settled");
+    }
 }

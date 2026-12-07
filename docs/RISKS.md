@@ -47777,7 +47777,849 @@ looking.*
 running maximum of every update this track received — pose or not, since a pose-less update adds no run to `_updates` —
 as `_updates` is (B878's rule), not by the raw stamp. The keyframes still take the stamp; the rest of this entry stands.
 
-## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — OPEN
+## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — FIXED
+
+Found in B879 review 9 (Fable), *read* and computed by hand, not run. `ScenePropTrack.LastListedTarget` keeps the listed
+frame with the FURTHEST target and `PrunedFloor` takes that frame's cut. But the engine prunes cumulatively — every
+listed frame and every latch runs `RemoveEntriesPreviousTo( curtime − amount − EXTRA )` on the list as it stands then
+(`interpolatedvar.h:1057`, `:667`), and a removed entry never returns — so the oldest entry left is the LATEST floor any
+pruning frame produced, not the floor of the furthest-aiming one. They differ when the furthest-aiming frame's cut prunes
+nothing that matters: a reset's own frame (its three entries are stamped at its own tick, above its cut), or a frame
+before entries that arrive late (they were not there to prune). Fixtures (`AnchoredRiseConformanceTests`' second-rise
+shape, ratio 18, the animation time 20 behind): the parity change at 50, where the engine's list is 31..55 at frame 75,
+cut 37.67, keeping 37, 36, 35, so it holds 0.55 from 76 — ours takes frame 50 (target 42), no floor, the oldest live
+entry 31, 0.51, on the skip, the copy and no view alike; with no parity change at all, frame 50 keeps 30, 29, 28, later
+arrivals count as held, 0.48 against 0.55. B860 review 11 called late arrivals held "undrawable"; `PrunedFloor`'s remark
+already says a second rise makes them drawable ("reasoned, not measured") — this is that case, now with numbers. Fix
+shape: the floor is the maximum of each pruning frame's own kept floor over the entries present at that frame (pruning is
+monotone, indices stable), not the floor of the furthest target; keep the walk's early exit only where it is sound, and
+mind a trimmed generation's first kept frame, which is a real cutting frame. Conformance tests from the two fixtures
+first.
+
+**The fix shape above was itself wrong in one word, corrected before the work started** (B879 review 10: Fable, Sonnet,
+the cavecrew reviewer): a *maximum* of each frame's kept floor drops an entry that arrives after the maximum-floor frame
+stamped below that floor, which the engine holds — `AddToHead` flushes only the entries NEWER than the one it adds
+(`interpolatedvar.h:707-718`), and `PrunedFloor`'s old `_received[index] > cutAt` clause existed for exactly that. After
+a rise later frames aim lower, so neither "latest" nor "maximum" is the rule. The rule, *read*: **an entry is gone exactly
+when some pruning frame at or after its arrival held three live entries newer than it below that frame's cut**
+(`Truncate( i + 3 )`, `:791`; pruning frames: listed, `:1057` and `c_baseentity.cpp:879-887`, or reading a latch, `:667`).
+
+Fixture parameters (Fable, by hand; *arithmetic* from the cited lines): `AnchoredRiseConformanceTests.TwoRises(18)`, the
+delay 8 ticks through 50, 34 from 51, 61 from 76 (`DelayTicksFor`); frame F aims at F less the delay its frame start
+knew, so frame 50 aims at 42 and frame 75 at 41, and EXTRA is 3.33 ticks. An update every tick 0-90, cycle tick/100, its
+animation time 20 behind (changetime t − 20). (b) No reset: frame 50 keeps 30, 29, 28; frame 74 keeps 36, 35, 34;
+frame 75 keeps 37, 36, 35; from 76 the target (15-29) is below every entry and the engine answers 35, the tick-55 update,
+0.55, through 90. (a) The parity changes at 50: `Reset()`'s three are stamped 50, above frame 50's cut of 38.67, and the
+latch at 51 (changetime 31) flushes them, so the frames then cut as in (b): 0.55.
+
+**Fixed 2026-11-27** (branch `fix/b891-cumulative-prune-floor`, on B879's branch: it is B879's own scenario for the reset
+fixture, D261). `InterpolatedHistory.PrunedFloor` is two exact halves. The list after the furthest-aiming pruning frame
+(`LastListedTarget`, unchanged): the three it kept from what earlier cuts left (`KeptFloor`, `CutBefore`, B860 review
+10), or, when its cut found nothing below to keep, the generation's unflushed entries — no unflushed entry lies below it
+then (the newest such could not have been pruned: the three newer live entries pruning needs end, through any flushes,
+in a newer unflushed entry below the cut), and none above was pruned, since no earlier frame cut higher. Then every later
+frame to the one before the frame drawn, in order, prunes the list it held (`Truncated`): the live entries are the
+unflushed ones from a start index on, oldest first with rising changetimes, so one forward walk to the cut finds the
+three kept. The frame drawn prunes only after it interpolates; entries arriving by then are held. The walk's early exit
+stays: the replay needs of its start frame only that it pruned and that no earlier frame of the generation cut higher,
+which the furthest-aiming pruning frame is. `_maxLead`, which bounded the old held-entry walk, is gone with it.
+Assumed, as the timeline stores them: one latch per tick per generation, so a latch's own prune and its frame's share a
+cut and one prune over the frame's list is both (two latches in one tick, the second stamped late, would differ) —
+**wrong, and common: review 11**.
+**A trimmed generation** starts at its first kept entry's arrival (`GenerationArrival`, the trim's clamp): the walk's
+bound `frame >= cleared` includes that frame, a real pruning frame, and every prune before it reached only entries the
+trim dropped.
+
+**Found while fixing — `Motion` judged a clamped target's settle** (*read*, `interpolatedvar.h:816-838`, `:865-882`):
+with the floor now reported whenever a pruning frame is in reach, `TargetFor` draws a target below every held entry at
+the oldest, which answers the engine's value, but `Motion` then asked whether that pair was settled. The engine finds no
+entry at or before such a target, reaches neither `pNoMoreChanges` site, and keeps the variable listed. `Motion` now
+reports any variable whose own delayed target lies below its floor as changing
+(`Motion_AResetAfterTheRiseAfterASteppedAnimationTime_StaysUnsettledThroughEveryRoute` reddened on the copy route
+without it). And `At` looks the view's reset up lazily, as `Motion` does (Fable, review 10).
+
+Tested by `PrunedFloorConformanceTests` (6, expected values by hand, stated in each summary): (b) 0.55 at 76-90 and
+`Motion` changing; (a) 0.55 and changing on the skip, the copy and no view; the origin on (b)'s changetimes, X 550; the
+control, the furthest frame binding, 0.48 at 51-62, changing; a late update stamped 20 arriving at 77, below the latest
+cut, held at 0.77 for 77-81; and (b) trimmed at 58, its generation starting at 50 (asserted), 0.55. On 230090e74 four
+failed with the predicted values — (b) 0.48, (a) 0.51, the origin 480, the trim 0.50 — and the control and the late
+update passed. Sabotage, each restored by its exact inverse: the replay loop never run reddened exactly the four;
+`Truncated` counting flushed entries live reddened (a) alone; `Motion`'s below-every-entry clause disabled reddened the
+B879 settle test alone; `At` never looking the reset up reddened four B878 anchored-bracket tests. The replay's last
+frame is pinned on its early side (review 11, below); only the late side — the drawn frame itself — is unobservable,
+since the drawn frame's own prune keeps the bracket it reads. *Not verified by looking.*
+
+**Review 11** (Codex, Sonnet, Fable, the cavecrew reviewer; branch `fix/b891-r2`, since the original branch was checked
+out in another worktree). Fixed, each *read* from `interpolatedvar.h`:
+
+- **Two latches on one tick prune twice, each after its own flush** (the cavecrew reviewer). `NoteChanged` is `AddToHead`
+  then `RemoveEntriesPreviousTo` (`:649`, `:667`), so the "one latch per tick per generation" assumption above was
+  wrong: changetimes 1-6 live, cut 8, a latch stamped 10 (its prune keeps 10, 6, 5, 4) then one stamped 4 on the same
+  tick (flushing 4, 5, 6 and 10) leaves 4; one prune over the frame's end list kept 2. `PrunedFloor` now replays from
+  the furthest-aiming frame ITSELF, each append of a frame pruning in turn on the list after its own flush
+  (`InterpolatedHistory.Replay`, `LiveAfter` finding which of the frame's appends flushed an entry), and a frame with no
+  append pruning once if listed; `CutBefore` asks the same per-append lists for the frames before it (`StartBefore`
+  then takes the prefix those removed). **Measured** (`same-tick-latch` probe, new): consecutive appends on one tick
+  stamped BELOW the first are 460 (simulation) and 1188 (animation) on z1800, 0-31 per granary era demo; rising
+  same-tick pairs 19-749; equal-changetime pairs 626-50787. *Corrected in review 12*: every figure is a count of PAIRS
+  (each late pair on its own tick, as it happens); the equal figure included `Reset()`'s own pairs, which are now split
+  off; and none of z1800's late pairs reaches the per-append replay (below).
+  `PrunedFloor_TwoLatchesOnOneTickTheSecondLate_PrunesAfterEachLatch` (on the furthest frame, and on a frame before it)
+  reddens with each half of the per-append walk collapsed to one prune per frame, each half alone.
+- **`Motion`'s below-every-entry clause asks whether the variable is listed** (Fable): `Interp_Interpolate` skips a
+  settled, un-re-armed variable (`c_baseentity.cpp:879-880`). **Not pinned, and argued unreachable** (*reasoned*): the
+  floor exists only for a variable not held, i.e. re-armed after the last rise or never settled before it; one that
+  settled after the rise keeps, at every later frame of that window, an entry at or below its settle frame's target (a
+  flush leaves the flusher, itself below it; a prune keeps the newest entry below its cut), and the target only rises
+  until another rise, which holds it. Sabotaging the gate (always listed) left all 1833 Scene tests of Core green. It
+  was kept as the engine's structure — **and deleted in review 12** (D180). **What Fable's case did find**: a HELD variable (settled before the rise,
+  `TargetFor`'s hold) was judged by `Settled` at its held changetime, whose newer entry is not the head, so `Motion`
+  called it changing; the engine does not interpolate it at all. `Motion` now counts a held variable settled
+  (`TargetFor`'s new `held`). Pinned by the client-side test below: ignoring the pose parameters' hold reddens it.
+  The origin's, angles' and cycle's holds were not separately pinned (review 12 pins each).
+- **A client-side-animated cycle is outside the clause** (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:887`), as `At`
+  already honours. `Motion_AClientSideCycleBelowEveryEntry_IsSettled` reddens with the gate off — the gate being
+  `!clientSideCycle &&` before the cycle's `BelowEveryEntry` in `Motion`'s `belowAHistory`, not the `Listed` gate review 12
+  deleted (named in review 13).
+- **The clause is pinned on the plain route**: `Motion_ATargetBelowEveryEntryClampedOntoAnEqualHead_IsChanging`, a late
+  latch at 77 stamped 36 with the floor's 0.55 so the clamped pair (35, head 36) and its third sample are equal and
+  `Settled` alone says settled. The clause applied on the copy route only reddens it (and B879's skip/copy tests).
+- **The `prunes` gate is not equivalent; kept, and pinned**: `At_AfterASettledStretchWithNoLatch_HoldsTheSettleFramesCut`
+  — settled at frame 38 (keeping 30 down to 24), no latch to 52, then a re-arming latch under the risen delay: 0.24 at
+  52-57; pruning the unlisted frames 39-51 anyway kept 28, 0.28, and reddens it.
+- **Angles and pose-parameter floors**: `At_ASecondRiseWithNoReset_HoldsTheAnglesAndPoseParametersAtTheLaterFramesCut`
+  (yaw 55, pose 0.55 at 76-90) reddens with the angles named by the origin's components, and with the pose variable
+  naming no component.
+- **The replay's start frame's own prune is pinned**: starting the replay one frame after the furthest-aiming frame
+  reddens `At_ARiseWhoseFurthestFrameBinds_HoldsItsCut`, the settled-stretch test and the two-latch test. `frame >=
+  cleared` against `frame > cleared` in `LastListedTarget` cannot be told by any fixture: `CutBefore` asks every frame
+  from the third newer arrival on, not from the walk's bound, so a frame the walk skips still prunes. Recorded in the
+  trimmed test's summary.
+- **The replay's last frame is pinned on the early side** (Codex): stopping one frame early (through 74 at tick 76)
+  draws 0.54 against 0.55 and reddens twelve tests, the B891 fixtures among them. The 0.55 fixture's summary now says it
+  depends on frames a tick apart (B860, B869).
+- **`Truncated`'s early break**: the live list in arrival order has non-decreasing changetimes — proved in its remark
+  (each flushing append removes every live entry at or after its own changetime before adding itself; a prune removes
+  only the oldest; `Reset()`'s three share one changetime) — so no fixture of late arrivals can break it.
+
+**Cost, measured on a synthetic track** (*measured*, `prune-replay-cost` probe, new) — **corrected in review 12**: the
+38.3 µs below was a mean over all 100 samples, of which 52 replay, of `At` alone and the cycle alone; the replaying
+samples cost about 70 µs each, and a moving track replays origin, angles, cycle and pose in both `Motion` and `At`. The
+review-12 paragraph below has the measurement that replaces it. Original text: A 20,000-entry track latching every tick,
+the delay rising at 10,000 and again 25 ticks later: samples 10,001-10,100, 52 of them below the furthest frame's
+target, cost 38.3 µs each against 4.1 µs under a constant delay. The scan claim that went with it (15 gcor demos and the
+first 19 of lcor's 146 constant at 8 ticks, `Props[0]`/`PlayerTracks[0]` only) is replaced by review 12's full scan.
+
+**Review 12** (two reviewers on the client-side cycle; three on the `Listed` gate; Fable's hold fixtures and probe
+points; branch `fix/b891-r3`, since `fix/b891-r2` was checked out in another worktree). Each *read* from the cited
+lines unless marked:
+
+- **A client-side-animated cycle no longer decides `Motion`'s settle** (`EXCLUDE_AUTO_INTERPOLATE`,
+  `c_baseanimating.cpp:893-894`; `AddVar` puts it past `m_nInterpolatedEntries`, `c_baseentity.cpp:6405-6413`).
+  `(animationHeld || CycleSettled())` asked the cycle's history whatever the flag, rise or not. Pinned by
+  `Motion_AClientSideCycleStillMovingWithNoRise_IsSettledAndItsServerSideControlIsChanging` (the cycle latched to 30 and
+  asked at 37: client-side not changing, its server-side control changing); dropping the exclusion reddened it alone.
+  The reviewers' fixture as worded — latching every tick — cannot show it: while latches keep coming the pose
+  parameters' `newer` is never the head (`interpolatedvar.h:865`), so the engine keeps that entity listed either way. The
+  other readers of the cycle's settledness (the wakes, a superset over the animation history the pose parameters share;
+  `HeldChangesAfter`, state only) needed nothing.
+- **The `Listed` gate in `BelowEveryEntry` is deleted** (D180): review 11's unreachability argument, now in
+  `BelowEveryEntry`'s remark, means it always answered yes. `Listed` stays for `LastListedTarget` and the floor's
+  `prunes`.
+- **The three holds are pinned**: `Motion_AVariableSettledBeforeTheRiseWithLaterLatchesLeavingIt_IsHeldAndSettled`
+  (Fable's fixtures on `TwoRises(18)`, asked at 51: origin, angles, cycle each settled before the rise with later latches
+  leaving it alone). Dropping `originHeld`, `anglesHeld`, `animationHeld` each reddened its own case alone.
+- **The replay is memoized and the anchored copy kept** (*arithmetic* for exactness, *measured* for cost). The start
+  after each replayed frame depends only on the history and the frame (`StartBefore` reads entries received before the
+  cut frame; a frame's `Replay` reads appends received by it, and a later flush is stamped at its own arrival), so it is
+  kept per schedule step, variable, cut frame and generation, and a sample replays only the frames it adds. The copy is
+  built once per reset through the seed's generation. `PrunedFloorMemoTests` (304): 200 random histories (one or two
+  latches a tick, changetimes up to 25 late, random resets, delay steps 8/34/61, random prune flags) memoized against
+  unmemoized at every tick and 40 random ones; Fable's two-latch table (A10/B4, A10/B6, A7/B3, A9/B10 → 4, 4, 3, 4);
+  100 histories' cached copy against a prefix copy built by hand. Sabotage: the memo read one frame short reddened 70;
+  the copy skipping its first later entry reddened 103.
+  **Cost** (Release, 20,000 entries, all four variables moving, 52 replaying samples of 100 counted by the code's own
+  `FloorsReplayed`, two runs each, on a machine shared with other agents' probes): replaying-sample median before →
+  after, µs: `At` 81-118 → 41-54 (no view), 117-118 → 38-48 (view); `Motion` 69-104 → 35-39, 69-78 → 35-39; both,
+  as the viewer runs them, 69-77 → 62-69 and 75-80 → 68-69. Frames replayed per path 5,512 → 308; copies built 52 (104
+  for both) → 1, whose sample peaks at 340-640 µs once. **The replay is no longer the cost and most of the cost
+  remains**: about 35 µs per path per replaying sample is elsewhere, still above the 0.01 ms bar for any track drawn in a
+  rise window. *Superseded later in this review*: the remainder was then profiled (below), and computing the targets once
+  per frame for both paths was done (`TargetsAt`). Every figure in this bullet classes a sample "replaying" by a counter
+  taken before the memo lookup, so it means "asking a floor" (review 13).
+- **The probes carry what they report** (B243). `prune-replay-cost` classes a sample as replaying when
+  `InterpolatedHistory.FloorsReplayed` moved during it, prints the delays from the schedule (8 before the rise, 34 from
+  it, 61 from 25 ticks later: `cl_interp_ratio` 10 and 18 under `cl_updaterate` 20), and reports per-class mean, median
+  and max. `same-tick-latch` prints a control (every stored reset must show as exactly two reset pairs: it does, on every
+  demo), splits `Reset()`'s pairs, a reset's third followed by a latch (Fable), and latch pairs rising, equal and late,
+  and counts the late pairs whose first append's prune held more than three live entries below its cut — the case the
+  per-append replay exists for. Figures are pairs; the late pairs' ticks are printed beside them. gcor: z1800's 460 and
+  1188 late pairs fall on 460 and 1188 ticks and **none prunes**; across all 15 gcor demos 17 late pairs prune (2010 POV
+  2 and 4, 2011 POV 3 and 2, 2013 POV 1, live POV 4 and 1). *An upper bound, and its control a tautology* (review 13):
+  the exact count is 10.
+- **The delay scan: no recording changes its delay**, so no Corpus test can enter a rise — counts, command and the
+  late-pair figures in `docs/verification/README.md` ("Interpolation delay schedules and same-tick latches").
+- Process: while waiting on the lock this round, PID 1392 — another agent's `run-exclusive.ps1` waiter — was stopped by
+  mistake (matched on `run-exclusive` alone); from now on a process is stopped only after its parent and full command line
+  are read.
+- **Where the remaining cost went, profiled** (*measured*, `dotnet-trace collect --profile dotnet-sampled-thread-time` on
+  the Release `prune-replay-cost`, `dotnet-trace report … topN`; shares are of the whole run, of which building the tracks
+  is most): with the replay memoized, the replaying samples' time sat in `TargetFor` (6.1% inclusive), and in it
+  `LastListedTarget`'s walk back to the furthest-aiming frame (2.72% exclusive, repeated every frame for every variable on
+  both paths), `PrunedFloor`'s lock taken again inside its own replay callback (`Monitor.Enter_Slowpath` 1.21%), and the
+  one cold anchored-copy build (1.67%). Fixed, all this branch's code:
+  - **`Motion` and `At` share one computation of the targets per frame** (`ScenePropTrack.TargetsAt`, kept only inside a
+    rise's reach, boxed into one field so a concurrent reader sees a whole value). `SharedTargetsTests.MotionAndAt_
+    SharingTheFramesTargets_AnswerBitwiseAsEachAlone` (200 random tracks with rests, repeated values and a restart at
+    50-60, under no view and a view's unseen reset; each path asked after the other against fresh tracks asked one path
+    under one view): bitwise equal. Sabotage: the view's setup dropped from the key reddened 3 seeds and 2 B879 fixtures;
+    a cached value perturbed by 0.001 reddened 199 of 200.
+  - **`LastListedTarget` extends its last answer frame by frame**: the walk returns the latest pruning frame with the
+    greatest target through the frame asked, so the answer through F is F − 1's, replaced by F's own when F pruned and aimed
+    at least as far; a scrub back walks afresh (`WalkBack`, the old walk). `LastListedTarget_ExtendedFrameByFrame_
+    IsTheWalkBacksFrame` (200 random tracks, origin, angles and cycle, every half tick) and `MotionAndAt_
+    SampledForwardOrBackward_AnswerBitwiseAlike`. Sabotage: the extension counting every frame as pruning reddened 193 of
+    200; ties going to the earlier frame reddened 200. **The tie direction changes the frame, not the floor** — both frames
+    share a cut and the replay is exact from either — so only the direct test can see it.
+  - **`PrunedFloor`'s replay runs outside the lock**, appending what it computed afterwards.
+  - Tried and **reverted**: `System.Threading.Lock` for `_memoLock` — no measurable change at the load available.
+  **Before → after**, medians per replaying sample, µs, `613d15b61` against this commit's build run alternately under the
+  exclusive lock, the machine's CPU load printed beside each run (100% in round 1, 84-96% in round 2 — other agents' work,
+  so absolute values are inflated and only the pairs compare): `At` no view 63.1 → 22.6, 43.7 → 21.4; `At` view 63.6 →
+  36.4, 57.8 → 24.7; `Motion` 53.5 → 23.5, 30.5 → 19.2; `Motion` view 55.8 → 21.8, 22.1 → 16.3; both paths 68.9 → 18.4,
+  45.8 → 10.6; both with a view 42.1 → 18.7, 39.2 → 9.0. Constant-delay control 2-9 µs. **Above the 0.01 ms bar in
+  every pair** — 9.0 µs included, which is below 10 µs but is one round of a pair whose other round read 18.7 (review 13,
+  the cavecrew reviewer: the range is the statement, not its best value); the second profile names what is left in the
+  targets: the memo lock's slow path (2.61%) and the cold copy build (1.88%, once per reset, its sample peaking at
+  0.3-0.7 ms). **Withdrawn in review 13**: these routes ran in one fixed order with no warm-up ("both" below either path
+  alone, which cannot be), and "replaying" counted asks; the re-run that replaces them is review 13's.
+- Docs: `PrunedFloor`'s and `CutBefore`'s remarks and the conformance file's summary now say per prune (each latch's,
+  after its own flush), not per frame; `Replay`'s parameter is `prunes`. *Not verified by looking.*
+
+**Review 13** (Fable, Sonnet, the cavecrew reviewer, Haiku; branch `fix/b891-r4` from `63f10e99b`, since `fix/b891-r3` was
+checked out in another worktree). Each *read* from the cited lines unless marked; every fix has its test and a sabotage
+(exact inverse edit, the named test reddened, restored), listed in its commit:
+
+- **A kept frame's anchor aliased shared scratch** (the cavecrew reviewer). `TargetsAt` kept `FrameTargets.Anchor`, whose
+  values were the track-wide `_anchorValues` `CycleAnchor` refills on every lookup, so a lookup at another tick changed the
+  kept frame's seed and `AnchoredCopy` rebuilt the copy under the old key. The kept anchor now owns a copy of its values.
+  `At_AKeptFrameAfterAnotherResetsLookup_KeepsItsOwnSeed` (t0 = 55 in reach, 0.40; t1 = 100 out of reach after a restart
+  seeded 0.90, 0.90; t0 again 0.40 — the reviewers' 0.20 belonged to another fixture shape). Failed before the fix.
+- **A reset arms nothing** (Sonnet F1; `Reset()`, `interpolatedvar.h:740-752`; the latch before it in `PostDataUpdate`,
+  `c_baseanimating.cpp:4686`, `:4747`). `IsChange` now skips a reset's three entries, so the latest-change walk passes a
+  reset, as the engine's flag survives `ClearHistory`; the anchored copy, which holds nothing before its reset, answers
+  its source for the latest change, its changetime and the settle of frames before the reset (`ListAt`). Fixture
+  `Motion_AnUnseenResetAtTheHeadsValueInsideTheRise_IsSettled` (updates 0-20, none 21-54, an unseen restart at 55 at the
+  same values; at 56 settled on the copy and with no view). The reviewers' wording, latching every tick, cannot settle at
+  all (the pair's newer is never the head, `:865`). Two tests' expectations moved to the engine's: a reset at 4 to the
+  same value leaves the latest change at 2, not 4; a width change's reset no longer stops the walk.
+- **The deleted `Listed` gate, measured** (*measured*, not argued): `BelowEveryEntry_WithAndWithoutTheListedGate_Agree`
+  (200 seeds, every half tick, no view and the view's unseen reset; control: 41,408 below-every-entry cases) **found one
+  counterexample**, seed 100 at tick 60, the pose parameters — and it was `Settles`, not the argument: frame 50's prune had
+  removed changetimes 8, 20 and 21, a latch at 59 stamped 36 flushed every later entry, and frame 59's target 25 lay
+  below the one entry left, yet the stored bracket (21, 36) read settled. `Settles` now asks the frame's pruned floor
+  inside a rise's reach (`GetInterpolationInfo` sets no `pNoMoreChanges` below every entry, `:877-882`). No `At` or
+  `Motion` output changed on any test; `Listed` feeds the prunes and the walks.
+- **The cycle's list membership follows `m_bClientSideAnimation`** (the cavecrew reviewer; Fable F1, F2; Haiku). A flip
+  re-adds the cycle armed (`PostDataUpdate`'s list membership change, `c_baseanimating.cpp:4689-4697`, `:6326`, `:6362`;
+  `AddVar`, `c_baseentity.cpp:6380-6404`), and a client-side frame neither interpolates nor prunes it (excluded past
+  `m_nInterpolatedEntries`) though its latches still do (`OnLatchInterpolatedVariables` skips only `EXCLUDE_AUTO_LATCH`).
+  One rule: `ArmedAt` (the later of a changing latch and the latest flip) and `Excluded`, taken by `Listed`, the walks,
+  `TargetFor`'s hold and its prunes. `ClientSideCycleConformanceTests`: a flip back after a rise draws 0.29 and is listed
+  (the control, no flip, holds 0.50); a client-side stretch before a rise prunes at its latches only, 0.17 at 51 (0.24
+  when the stretch counted as listed); and `Motion` wakes where `At`'s drawn entry moves (37, not 39). *Superseded: the
+  flip-back and wake tests were rewritten or deleted at the merge forward — see "Merged forward onto main" below.*
+  **That test's timeline loop cannot redden today**: the pose parameters' unchanged latches keep `Motion` changing
+  (B864), so only its wake assertion does. `UseClientSideAnimation()` in constructors (`c_tf_player.cpp:581`,
+  `C_NextBot.cpp:35`, `c_tf_passtime_ball.cpp:38`; found by PowerShell `Select-String` over `src/game`, clangd's
+  index being incomplete) sets the member and re-adds nothing; the first update's latch arms an empty history anyway,
+  so no arm tick moves.
+- **A follower is off the list in `Motion`** (Haiku; `BaseInterpolatePart1`, `c_baseentity.cpp:2838-2850`;
+  `IsFollowingEntity`, `:3176-3179`). `FollowingAt` and the wire's `MoveType` ported verbatim from B876's `be2ec3d80`
+  (overlap recorded in B876). `IsInterpolationEnabled` is the static `s_bInterpolate` (`c_baseentity.h:2156-2158`, set at
+  `c_baseentity.cpp:3219-3238`), global, not a track's. **`At`'s output does not change**: a follower drawing its last
+  received values is B863, open. `Motion_ABoneMergedFollowerLatchingEveryTick_IsOffTheList` (and NOCLIP, not bone-merged).
+- **Trim races** (Sonnet F2, F3): the floor's merge goes only into the memo instance its replay started from, else the
+  call starts over (`PrunedFloor_ATrimBetweenReplayAndMerge_SeedsNothing`, the `BeforeMemoMerge` hook; it needed
+  reset-free histories, since the memo key carries the generation's first index, which a trim shifts unless it is 0);
+  `TrimBefore`, `Add` and `Stamp` drop the kept frame (`TargetsAt_ATrimAnAppendOrAStamp_DropsTheKeptFrame`).
+- **The replay counter counted hits** (Haiku). `FloorsAsked` now counts on entry and `FloorsReplayed` on a miss only
+  (`FloorsReplayed_AMemoHit_IsNotAReplay`). Every review-12 cost figure classed "replaying" was "asking a floor".
+- **The lock and the copy** (all four). `SettleFrame` scans outside `_memoLock`: its callback re-entered the lock through
+  the history's other memos, and the review-12 profile was of the single-threaded probe, so its `Enter_Slowpath` share
+  was re-entry, not contention (*reasoned* from that, not re-profiled). The anchored copy is built outside the lock and
+  the first kept wins (`AnchoredCopy_BuiltTwiceAtOnce_KeepsTheFirstKept`). In the viewer, `WindowCheck`
+  (`Presentation/WindowCheck.cs:61`, `:195`) and `WindowCache` (`:188`) run on `Task.Run` workers against their own
+  window timelines; `WindowEquivalence.Start` is handed the whole timeline too, so a comparison can contend with the UI
+  thread's samples (*read*, not measured). **Not done**: building the copy only through the sample's tick — a copy
+  extended in place would be mutated under other threads' reads; it is still the seed's whole generation, once per
+  reset. **On a real match** (*measured*, `anchored-copy-cost`, `20120118-2043-cp_granary.dem`, a rise imposed at the
+  middle of each prop's life, a view 200 ticks stale, load 53% → 21%): 3,452 props sampled, **0 copies built**, 0
+  entries kept; 345,200 samples, median 2.0 µs, p99 12.3 µs, max 27.9 ms (one sample; not attributed).
+- **The cost, re-run** (*measured*, `prune-replay-cost`, Release, under `run-exclusive.ps1`; old = `63f10e99b` with its
+  counter aliased as `FloorsAsked`, new = `3279a2471`; pairs alternating old/new, new/old, old/new; every configuration
+  warmed up, then six rounds alternating forward and backward; each figure the median of the six rounds' medians, µs per
+  sample asking a floor; CPU load before → after each run 14-53%). Per asking sample, old | new across the three pairs:
+  `At` no view 3.3-5.0 | 4.7-5.2; `At` view 4.1-5.9 | 4.0-6.0; `Motion` no view 2.5-3.5 | 4.0-4.2; `Motion` view
+  3.5-4.6 | 3.1-4.1; both 4.8-5.7 | 6.3-6.5; both with a view 6.6-7.0 | 6.7-7.3. Constant-delay control 0.9-3.6 µs both.
+  Every ask is a memo miss in playback order (208 of 208: each sample extends by one frame; 308 frames replayed per path),
+  one copy built per view run. **The new build is 0.5-1.5 µs slower on `Motion` and on both paths without a view, in
+  every pair** (likely the pruned floor `Settles` now asks of each scanned frame — *not profiled*); the other routes
+  overlap. **The medians are under the 0.01 ms bar on every route; the rounds' ranges are not** (2.5-39.3 µs across all
+  routes and both builds), and each route's largest single sample is 0.08-11.3 ms (not attributed; as large in both
+  builds). Review 12's 9.0-63.6 µs were the unwarmed fixed order under 84-100% load; withdrawn above. Raw output:
+  `cost.txt` of this session, not kept; the figures above are copied from it.
+- **Probes carry what they report** (Sonnet, the cavecrew reviewer). `same-tick-latch`'s control is now the `Reset()` calls
+  each history counted (`ResetCount`) against the resets read off the entries — review 12's derived both sides from one
+  reading — and "late, pruning" is exact: the list replayed frame by frame with the replay's own prune step (`PruneOnce`)
+  and the production `Listed`, per variable; review 12's count ignored earlier prunes, an upper bound. gcor and lcor
+  figures: `docs/verification/README.md` — gcor whole (10 pruning of 1,795 late pairs), lcor a seven-match sample and
+  the first 23 of 146 demos; **the rest of lcor not re-run** (about four more hours of a shared slot).
+- Small: the unmemoized public `PrunedFloor`, read only by tests, deleted (D180); `_frameTargets`' remark says what makes
+  a kept value whole. *Not verified by looking.*
+
+**Corrections to review 13's record, made in review 14**: the kept anchor's copy was one alias of the scratch, not the
+fix — every caller of `CycleAnchor` shared it, so the anchor now allocates its own values; `BeforeMemoMerge` runs in
+`PrunedFloor` and `AnchoredCopy`, never in `SettleFrame`; and `WindowEquivalence.Start` does NOT let a comparison contend
+with the UI thread's samples — the window's answers are taken on the worker, the whole timeline's one per `Step` on the
+thread that owns it (`WindowEquivalence.cs:22-26`, `:67-73`), so only that thread samples the whole timeline. The
+0.5-1.5 µs `Motion` regression was not the `Settles` floor check: the cost probe's moving track reaches it 0 times
+(*measured*, review 14's carried `SettleFloorChecks`); it stays unattributed (*not profiled*). Granary 2012 is not
+representative of the copy's cost: its props rarely change parity; review 14 ran two modern matches.
+
+**Review 14** (Fable, Gemini, Sonnet, the cavecrew reviewer, Beam, and the lead; branch `fix/b891-r5` from `d5f4671e5`,
+`fix/b891-r4` being checked out elsewhere). Each *read* from the cited lines unless marked; every fix has its test and a
+sabotage, listed in its commit:
+
+- **A flip arms but does not list** (Fable; `AddVar` sets only `m_bNeedsToInterpolate`, `c_baseentity.cpp:6404`; the
+  entity joins the list at a latch, `:2834-2836`, at `OnNewModel`, `c_baseanimating.cpp:1157-1158`, or by `cl_interp_all`,
+  `:61-77`; `ProcessInterpolatedList` interpolates listed entities only, `:3129-3134`, every armed variable of each,
+  `:875-890`). `ListedFrom`: the flip's own frame when a latch came with it or another variable kept the entity listed,
+  else the first non-reset latch in either history or model set after it; until then the cycle is `Unlisted`, holds its
+  networked value, and neither interpolates nor prunes. Review 13's two flip tests asserted the engine's wrong values
+  (0.29 and 0.17 with no latch: the engine draws 0.50 and 0.30, off the list); each now has a latching twin at the old
+  value and a no-latch case at the networked one.
+- **A client-side cycle is never held** (Gemini): `TargetFor`'s hold now skips an excluded frame (Gemini's fixture, 0.05
+  where the hold drew 0.10). *Superseded: the client's own cycle is drawn and this test was deleted at the merge
+  forward, and the excluded cycle's target is now the plain one — see "Merged forward onto main" below.* `Settles`
+  needs no gate: every frame `SettleFrame` scans lies at or after the latest flip at or before a server-side frame (a
+  gate was written and was dead). *Wrong, corrected at the merge forward's review round 2:
+  `LastEntityListedFrameBefore`, a trim's carry and `SettlesFrom` walk from a latch inside a client-side stretch;
+  `Settles` now has the gate.*
+- **The flip is recorded at the tick `_facts.Set` clamps to** (B548; Gemini, Sonnet, the cavecrew reviewer).
+- **Each anchor owns its seed** (Fable, Sonnet, the cavecrew reviewer, Beam): `CycleAnchor` allocates per lookup that
+  finds an unseen reset; `TargetsAt`'s copy is gone.
+- **A pair whose third sample a prune removed settles on the pair alone** (Fable; `IsIdxValid`, `interpolatedvar.h:851`,
+  `:865-870`): `Settled` and `Settles` take the variable's floor, and with `older` at or below it compare the newer head and
+  the older only. Fable's fixture settles at 64, not 72; a control keeping its third sample does not. **Not done**: the
+  anchored branch of `Motion`'s cycle check (`CycleSettled` through `BracketAnchored`) still reads the stored sample.
+- **A latch after an unseen reset at its own tick** (Fable, the cavecrew reviewer): the anchored copy's flag reads its
+  source through the reset's tick only when that tick's first update latched, else through the tick before
+  (`HistoryAnchor.FirstLatched`). Bounding by the seed index, as the review proposed, changes nothing: the later latch IS
+  the seed. **Divergence kept**: a later same-tick latch is taken to restate the seed, exact when the tick's updates carry
+  one networked cycle.
+- **The anchored copy is built through the tick asked** (item 8, *measured*): a 60,000-entry generation's first sample
+  13,685 µs → 1,309 µs, a 200-entry control 894 µs (so the remainder is not the copy); extensions build a new copy over at
+  least twice the entries, published by reference. On rgl-pug-2026-08-10-pov: 3,841 props sampled, 2 with a view's unseen
+  reset, both building (27 copies); median 1.7 µs, p99 15.5 µs. On tf2-2026-pub-pov-clean (before the change): 1,343
+  sampled, 3 with an unseen reset. **The outliers are attributed**: the slowest samples (13.5-14.2 ms) each saw a gen-0 GC,
+  two also a floor replay of 2,257 and 71,641 frames; the earlier 50-96 ms ones were the probe's own rise placed past the
+  recording's end (fixed: the rise now lies inside it). A floor replay walks every frame since its start whether or not
+  anything prunes there — measured, not fixed this round.
+- **The settle floor check, measured** (`prune-replay-cost`, Release, under `run-exclusive.ps1`): reached 0 times by the
+  moving track, 8 a run by a track holding 40 ticks before the rise (median 2.2 µs, p99 17.7 µs a `Motion`), 8 a run by one
+  armed thousands of ticks before a rise it never settles in (median 1.7 µs, p99 510 µs, max 654 µs). Per asking sample,
+  `Motion` 2.8 µs (range 2.7-16.3), `At` 3.4 (3.3-13.5), both 5.2 (4.1-15.1), both with a view 6.7 (4.4-7.9), the
+  medians under the 0.01 ms bar; but **a range that crosses the bar is above it** (review 12), and every route without a
+  view, and `At` and `Motion` with one, cross it in their slowest round (13.5-16.9 µs); only both-with-a-view (4.4-7.9)
+stays under. Raw output: the commit `ffb29e0f7` message, copied from this session's
+  run; not kept. Per frame that is µs × the props sampled; how many `Motion` calls a frame makes on a real
+  match was not counted this round.
+- **A trim never overlaps a read** (item 9): `TrimBefore`'s one production caller is the checkpoint pass's `Builder.Trim`
+  on that pass's own builder; windows resume from copies and never trim; a handed-out timeline refuses a trim
+  (`Trim_AfterTheOutputIsHandedOut_IsRefused`). Review 13's trim retry in `PrunedFloor` was dead code and is deleted
+  (D180) with its test; the merge's concurrent-reader rule has its own (`…ASecondReaderBetweenReplayAndMerge…`, whose first
+  version passed under its sabotage). `BeforeMemoMerge` is marked test-only.
+- **The kept frame is dropped by `OnNewModel`, `ResetLatched` and `SequenceRestarted`** too (Sonnet).
+- **Instruments**: `CopiesBuilt` counts kept copies; `FloorsAsked`'s double count went with the retry; `same-tick-latch`'s
+  prune walk takes each entry at the running maximum of the arrivals and reports how far it reached — all of it on z1800,
+  live granary STV, rgl-pug-2026-08-10-pov and tf2-2026-pub-pov-clean, none with an entry received below an earlier one —
+  and its cut is the production `FrameTarget`, carried. Its counts are **exact** under the replay model, not upper bounds
+  (Beam's reading was of the cut's second route, which gave the same arithmetic).
+- **On a real match, `63f10e99b` against review 14's head** (item 12, *measured*, new `rise-samples` probe, the same
+  imposed rise as `anchored-copy-cost`, no view, rgl-pug-2026-08-10-pov): 384,100 samples of 3,841 props. **`At` is
+  identical on every sample** (position, angles and cycle printed round-trip). `Motion` differs on 7,016: 4,098 samples of
+  98 props read changing before and settled now — never the other way — and 2,918 differ in the wake alone. The diff spans
+  reviews 13 and 14 together (the `Settles` floor, the reset that arms nothing, the pruned third sample, the flip rule), not
+  the `Settles` change alone. Raw files not kept. *Not verified by looking.*
+
+**Merged forward onto main (2026-12-05, `fix/b891-forward`), with B876 item 12's one owner of each client-side rule.**
+The merge note B876 left here: B876 item 12 (session 5m, `fix/b876-r5m-item12`) made `ScenePropTrack` the one owner of
+the client-side rules — `ClientSideFlipReArms`, `CycleExcludedAt`, `LatchedEachFrameBefore` and `FollowingAt` — and B891
+deletes its copies and uses these. Done as follows:
+
+- **`Excluded` is `CycleExcludedAt`**, and B891's duplicate `FollowingAt`/`MoveTypeNone` went for B876's.
+- **The flip record stays, filled from `Add` where `ClientSideFlipReArms` answers true** (the note's second option),
+  not in `Stamp`: `ArmedAt` compares the flip with the latch the cycle's history — possibly the anchored copy, whose
+  re-arms are not the stored history's (B879) — re-armed at, and the walk's jump needs the last flip, neither of which
+  `_cycleWrites.ArmedBy`, which mixes the stored history's latches with flips, can answer. So ours keeps the `!Removed`
+  term, and a flip on an entity holding no model (which removes the variables instead) records none.
+- **`ListedFrom` is gone for B876's `EffectiveArm`**: a flip's arm counts from the entity's first listing at or after
+  it (`ListedAt`, `StillListed`, `NextListingAfter`), the one rule for an `AddVar` arm; `_modelsSet` went with it, since
+  `OnNewModel` lists through `List(at)`.
+- **The walks are instance methods on B880's clock** — `TargetFor`, `LastListedTarget`, `WalkBack`, `Listed`,
+  `Settles`, `FrameTarget` — so every target and cut subtracts the clock's lag, the rise is `LastRiseAtOrBefore` and the
+  reach `MaxFrameTargetBefore` (B897), `Listed` asks `EffectiveArm` (B876 review 5, B1), and the held branch asks
+  `HeldThrough` (B897). The cycle is told by its variable (`IsCycle`) rather than passed, so the settle memo, keyed
+  without it, never mixes the cycle's rules with the plain ones; B876's own var-map walks now read the cycle under them.
+- **The controllers take B891's hold and floor in `Motion`**, as the pose parameters do: with B876's plain settle a
+  controller history that settled before a rise read unsettled at its pair, and three B891 tests reddened
+  (`Motion_AVariableSettledBeforeTheRiseWithLaterLatchesLeavingIt_IsHeldAndSettled("cycle")` and the two unseen-reset
+  `Motion` tests at 56). `belowAHistory` asks the controllers' floor too
+  (`Motion_AControllerBelowEveryEntryClampedOntoAnEqualHead_IsChanging`, written red first).
+- **`Settles` asks a frame's hold through the frame before it** (`TargetFor`'s `settling`): B891's floor check in
+  `Settles` meeting B897's `HeldThrough` asked `Settles` of the same frame again and overflowed the stack. Whether frame f
+  interpolates a variable is decided entering it, so its own settle is not a premise.
+- **Two contradictions found at the merge, resolved for B876** (a correction; both positions kept). *B891's position*:
+  a client-side-animated entity draws the wire's cycle at the older entry its target brackets (B276), and a flip back
+  with an unchanged networked animation time does not latch. *B876's, which stands* (the lead's decision, read from the
+  engine): `C_BaseAnimating::PostDataUpdate` restores the client's own cycle for `m_bClientSideAnimation`
+  (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`) and `FrameAdvance` advances it (`:5476-5546`), so the
+  networked cycle is never drawn; and `FrameAdvance` sets `m_flAnimTime = curtime` (`:5525`) on a client-side frame
+  that advances — one with a studio header and curtime past the last stamp — while `UpdateClientSideAnimation`
+  latches `LATCH_ANIMATION_VAR` only while `GetSequence() != -1` (`:5140-5143`), so a flip back whose networked
+  animation time is "unchanged" differs from the client's restamped one and latches (`LatchedEachFrameBefore`, which
+  asks none of those conditions: recorded under B876, not fixed). Five B891 tests followed:
+  `Motion_AClientSideCycleBelowEveryEntry_IsSettled` now predicts the client's cycle, 0 (no model to advance it);
+  `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` predicts the restated update latching too, 0.17 and listed;
+  the flip-back hold is reached through a latch `ShouldInterpolate()` refuses
+  (`At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle`). Deleted, as they tested only B276's
+  drawing: `At_AClientSideCycleAfterARise_IsNotHeld` (the hold it guarded reaches no drawn value once the client's cycle
+  is drawn) and `Motion_AClientSideCycleWithLateEntries_WakesWhereAtsDrawnEntryMoves`, with the `Motion` wake it
+  asserted (the bracketed entry moving), which no drawn value reads now. The fixtures set `ClientSideAnimated` before
+  `Add`, as `DemoTimeline` does, since `Add` reads the flip.
+- **Three lines the merge's sabotage could not redden now have a test each**: `EffectiveArm` inside `ArmedAt` (the
+  flip-back test above), the clock's lag in `InRiseReach`
+  (`At_AClockSetBackAfterALatchThatRepeatsAnOlderValueAfterTheReset_HoldsThatLatch`: 0.50 without it, 0.20 with) and
+  the client-side exclusion in `Listed` (`At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly`).
+- Suites after the resolution: Core 5,389 of 5,429 passed, 0 failed, 40 skipped; Scene, Presentation and Animation
+  green in the commit (`41cd70178`). *Not verified by looking.*
+- **The merge forward's review** (2026-12-05, on `41cd70178`):
+  - `TargetFor`'s `!excluded &&` before the `Unlisted` test is gone: `ArmedAt` never answers `Unlisted` on an excluded
+    frame.
+  - An excluded cycle's target is the plain one, with no floor and no hold, and `At` finds no neighbours for it: the
+    engine never interpolates it (`c_baseentity.cpp:875-890`, `:6405-6413`), and only `FirstPoseAnswers` read the
+    walked answer (`TargetsAt_AClientSideFrameAfterARise_IsThePlainTargetForTheCycle`, red first: floor 16).
+    `TargetFor`'s `excluded` went with it. *Measured*: a throw on an excluded frame there fired in none of Core,
+    Scene, Presentation and Animation, and three times with `CycleTargetFor`'s return removed, its control. **That
+    proved nothing about the routes no suite took** (round 2, item 1, all four review seats): `Settles` still reached
+    it on an excluded frame from `LastEntityListedFrameBefore`, a trim's carry (`CarriesAt`), a predicted entity's
+    unrecorded flip and `SettlesFrom`, each walking from a latch inside a client-side stretch. Fixed in `Settles`: an
+    excluded cycle frame settles, since `Interp_Interpolate` ANDs `bNoMoreChanges` only over the entries below
+    `m_nInterpolatedEntries` (`c_baseentity.cpp:861-893`, `:6405-6413`) and the cycle never holds the entity listed
+    (`Settles_AClientSideFrameInARisesReach_IsTrue`, red first; its server-side control does not settle, and its
+    origin asserts catch the guard losing `IsCycle`, its flip-back track a guard reading the current flag). One route
+    with a drawn consequence is held at the output: `At_AClockBackStepAfterClientSideUpdates_DrawsByTheLastListedFrame`.
+    *Corrected in round 5 (Fable, confirmed by the lead in the engine)*: round 3 said this fixture draws 10 at curtime
+    41 and 40 as the engine does. It does only with sequence -1. **A client-side animated entity with a sequence is
+    on the interpolation list every frame**: `UpdateClientSideAnimations` runs after `InterpolateServerEntities`
+    (`cdll_client_int.cpp:2156`, `:2189`) and latches the animation variables when `GetSequence() != -1`
+    (`c_baseanimating.cpp:5137-5143`); `OnLatchInterpolatedVariables` adds the entity to the list whatever
+    `NoteChanged` answered (`c_baseentity.cpp:2832-2834`), so the next frame's `Interp_Interpolate` stores its curtime
+    (`:873`). With sequence 0, frame 59 is the last listed frame and a back-step to curtime 41 or 40 re-arms the origin:
+    it draws 7 or 6. Fixed in `LastEntityListedFrameBefore` and `NextEntityListedFrame` (`ListedByClientSideLatch`;
+    red first, 10 for 7 and 6). With sequence -1 the last listed frame is the update's latch at 40: curtime 41 and 40
+    hold 10 (equal does not re-arm, `:864`), 39 draws 5, and 35 draws the oldest kept entry, 4 (*arithmetic* from
+    `interpolatedvar.h:41`, `:782-795`, `:877-882`, `:1057`). Without the `Settles` guard the cycle would keep the
+    entity listed to 48 and 41 would draw 7 (*measured* in round 3). `SettlesFrom`'s route has no output-level test.
+    The per-frame latch asks `ShouldInterpolate()` since round 6 (below); its per-frame prune of the animation
+    variables (`interpolatedvar.h:667`) is B876's unmodelled per-frame latch above.
+  - Round 5, items 3 and 4: `LastEntityListedFrameBefore` takes each variable's arm from `ArmedAt(listing: true)`,
+    `Listed`'s owner, so a flip's arm counts through its settle frame
+    (`LastEntityListedFrameBefore_AFlipArmStillInterpolating_IsItsSettleFrame`, red first: 585 for 592). The var map
+    holds the bone controllers, which `AddBaseAnimatingInterpolatedVars` adds with the pose parameters
+    (`c_baseanimating.cpp:887-897`) (`LastEntityListedFrameBefore_AControllerStillInterpolating_IsItsSettleFrame`, red
+    first: 30 for 38). A latch `ShouldInterpolate()` refuses lists nothing (`c_baseentity.cpp:2832-2835`), so the last
+    listing is the last one that counted, not the last arrival, and the refused latch's arm counts from the next
+    listing (`LastEntityListedFrameBefore_ARefusedLatchsChange_IsTheEarlierSettleFrame`: 17; red first 30, and 38 with
+    `listing: false`).
+  - `Listed` resolves an arm once: `ArmedAt(listing: true)` gives a latch its `EffectiveArm` and a flip its own, carried
+    across a trim. Resolving the flip's carried answer a second time without the carry found its listing trimmed away
+    and started at the next kept one (`Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed`, red first: listed at
+    600, the trim's cut). The latch's path is held by
+    `At_ARiseAfterARefusedLatchMovedASettledCrate_PrunesOnlyAtTheLatch` (red with the raw latch returned under
+    `listing`).
+  - The controllers' target, floor and hold are in `FrameTargets` with the other four, computed once a frame for
+    `Motion` and `ControllersAt`; `BelowEveryEntryListing` names them too.
+  - Test comments that said a model-less fixture's frames ran `FrameAdvance`'s restamp now say the latch is the rule's
+    (B876's new part above); `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` has a server-side control
+    again (0.30, settled and held), and the lag test's ramp is t/200 so only the latch the answer names reads 0.20.
+  - Suites (*measured*, Debug): Core 5,391 of 5,431 passed, 40 skipped; Scene 5,837 of 5,837; Presentation 2,643 of
+    2,643; Animation 5,472 of 5,473, 1 skipped; 0 failed in each. *Not verified by looking.*
+  - Round 6 (Sonnet, Gemini, GLM, Fable), *read* from the engine and red first. **The per-frame latch has three more
+    conditions.** `UpdateClientSideAnimations` skips an entry whose list flags lack `FCLIENTANIM_SEQUENCE_CYCLE`
+    (`c_baseanimating.cpp:6376-6377`): `C_DynamicProp`, and `C_BasePropDoor` after it, returns 0 for sequence -1 or
+    a zero `GetSequenceCycleRate` (`c_props.cpp:104-117`, `:121`). So a zero-rate door holds 10 where the model drew
+    7 and 6 (`At_AClockBackStepAfterClientSideUpdates_DrawsByTheLastListedFrame`, red first: 7 and 6 for 10). The
+    rate is asked of the stated pose; the engine asks the live one as of the last `ClientSideAnimationChanged`
+    (`ScenePropTrack.AnimatesPerFrame`). `OnLatchInterpolatedVariables` lists only under `ShouldInterpolate()`
+    (`c_baseentity.cpp:2832-2835`), so an entity refused from its update at 40 is last listed at 40 and a back-step
+    to 40 holds 10 (`At_AClientSideEntityShouldInterpolateRefuses_IsNotListedPerFrame`, red first: 6 for 10).
+  - **One owner of "listed by a latch".** `ListedAt` and the per-frame latch compose in `ScenePropTrack.ListingAt`,
+    and `LastListingFrameAtOrBefore` and `NextListingFrameAfter` walk both, so `OnTheListAt`, `EffectiveArm`,
+    `StillListed`, `NextEntityListedFrame` and `LastEntityListedFrameBefore` agree. An arm a refused arrival makes on
+    a client-side entity is listed by the frame before's latch and blends as its control does
+    (`OnTheListAtAndAt_ARefusedArmOnAClientSideEntity_BlendsAsTheControl`, red first: not listed at 41). The last
+    listed frame walks back to the last latch, not the last arrival
+    (`LastEntityListedFrameBefore_AClientSideStretchEndedByARefusal_IsItsLastLatchedFrame`, red first: 40 for 60).
+  - The walks jump over a stretch whose own stated pose, facts and life hold, since the latch answers the same
+    through it. A frame-at-a-time walk took the filtered Core run from 30 s to 8 minutes (*measured*).
+  - Round 7 closed round 6's ceiling and its three sabotage survivors, each now red under its sabotage.
+    **The jump stops where any move child's state changes** too, since `ShouldInterpolate()` walks the move children
+    (`c_baseentity.cpp:3029-3053`): `TrackSlots.DescendantsStateSetAt` and `DescendantsStateChangesAfter`, every
+    occupant of every slot that ever hung below. A change's own tick was asked by itself, since the latch then read
+    the state before the update (`DemoTimeline.AtTheLatch`; wrong, corrected in round 8 below). Held by
+    `LastEntityListedFrameBefore_AnInvisibleParentWhoseChildShowsAWhile_IsListedThroughIt` (red first: null for 51;
+    50 with the change tick not asked alone) and `At_ABackStepBeforeAMoveChildShows_ReArmsTheInvisibleParent` (10 for
+    9 with the forward bound removed).
+  - The survivors: the latch asked a frame early is caught by a visibility change at an update and a back-step on the
+    next frame (`At_AClockBackStepOnTheFrameAfterARefusal_HoldsTheOrigin`: 4 for 10). `ListingAt`'s latch term in
+    `EffectiveArm` decides the settle frame a later back-step compares with
+    (`At_ABackStepAfterARefusedArmOnALatchedFrame_ReArmsByItsSettleFrame`: 20 for 9). `NextEntityListedFrame`'s scan
+    finds a flip-on with no arrival (`At_AClockBackStepBeforeAFlipOnWithoutAnArrival_ReArmsAtTheLatchedFrame`: 10 for
+    4). A back-step of 10 ticks or less is not a slam (B880), so the fixtures step by 12 or more.
+  - **Round 8: the per-frame latch asks `ShouldInterpolate()` under the state the frame left.** It asked as an
+    arrival's latch does (`AtTheLatch`: the model, parent and render mode the update at that tick replaced), but
+    `UpdateClientSideAnimations` runs after every `PostDataUpdate` and `NotifyShouldTransmit` of the frame
+    (`cdll_client_int.cpp:2156`, `:2189`). Now `DemoTimeline.InterpolatesAfterTheFrame`, bound as
+    `ShouldInterpolateAfterFrameAt`: the stated pose and facts at the tick, a dormant child unlinked
+    (`SHOULDTRANSMIT_END` → `UnlinkFromHierarchy`, `c_baseentity.cpp:2116-2122`, `:2460-2486`). The move-child walk
+    is shared with the arrival's question (`AMoveChildInterpolates`).
+  - **Round 9, a dormant parent (Sonnet, Fable).** A dormant entity is out of the leaf system (`:1422`), and its END
+    unlinked every child below it; a child relinks in its own `PostDataUpdate` (`:2604`) with no dormancy test. So a
+    dormant parent walks the children updated after its leave (round 8 had it answer false outright; round 11 found
+    the second relink, the next packet's read, which this reading missed). *Measured* with
+    the `orphan-children` probe (every update of a child in the PVS naming a prop parent, and that parent's occupant
+    then): POV `20130518_0313_cp_granary_blu_blu` 82,331 linked, 0 with the parent out of the PVS, beside 19,532
+    leave updates of parented entities; SourceTV `auto-20101109-2141-cp_badlands`, `20111228-2032-cp_quay_a3` and
+    `20120324-2006-cp_quay_a9` 53,884, 41,993 and 55,795 linked, 0 orphaned, and 0, 1 and 1 parented leaves. The
+    probe's orphan count has no positive control (it never fired), and a player parent counts as absent, unreported.
+  - **Round 10: SourceTV relinks every frame (Sonnet, Fable), and every edge asks since-the-leave (Gemini).** Round 9's
+    reading was half wrong. *Read*: on SourceTV, `OnRenderStart` (`cdll_client_int.cpp:2184`) → `SetUpViews`
+    (`view.cpp:503`) → `engine->IsHLTV()` → `C_HLTVCamera::CalcView` (`:660-662`) runs `FixupMovmentParents` once
+    per frame after a packet (`hltvcamera.cpp:494-517`, flagged at `cdll_client_int.cpp:2333`), which calls
+    `HierarchyUpdateMoveParent` on every entity, dormant or not (`c_baseentity.cpp:2373-2379`): any entity whose
+    `m_hNetworkMoveParent` differs from its `m_pMoveParent` is relinked, and `UnlinkFromHierarchy` never clears the
+    former. It runs before the per-frame latch (`:2189`). So on SourceTV no END unlink stands at a frame's latch, nor at
+    a later packet's arrival; only within one tick's packets, where no frame runs between, does an earlier packet's
+    leave still stand (`SeenAtRead`); this assumes a frame between packets of different ticks, where
+    `m_bEntityPacketReceived` is consumed once a frame (Fable, round 11). On a point-of-view recording the unlink
+    stands until the child's own update (superseded in round 11: until the next packet), so
+    each parent-to-child edge asks whether the child updated after the parent's last leave
+    (`ScenePropTrack.LastLeaveAtOrBefore`, now `LastLeaveBefore`,
+    `DemoTimeline.Linked`; the arrival asks it of the leaves before its tick, a
+    lower index's update in the tick counting). A dormant child is never `IsVisible()` but still walks its own
+    children (`:3042-3049`), which only SourceTV can reach. `TrackSlots.SourceTv` carries `IsHLTV()`. Held by the
+    `sourceTv` cases of `…ADormantParentsChildUpdatedAfterTheLeave…`, `…AReEnteredParentsChildNotUpdatedSinceTheLeave…`,
+    `…AGrandchildUnderAChildThatLeft…` and `…AVisibleMoveChildLeavingThePvs…`, by
+    `ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnlyOnSourceTv` (one packet) and
+    `ShouldInterpolateAt_ALaterPacketOverAChildALeaveUnlinked_WalksItOnlyOnSourceTv` (two packets at a tick, built
+    with a SourceTV `svc_ServerInfo`); each of the six changes reddened under its own inverse edit. **Ceiling:** on a
+    point-of-view recording, a parent's leave in an earlier packet of the arrival's tick is filed by tick, so a later
+    packet's walk in that tick does not see it. `C_ReplayCamera` runs the same fixup (`replaycamera.cpp:647-660`,
+    `:705-709`), but only under `IsPlayingReplayDemo()` (`view.cpp:665-667`), which `playdemo` is not (`VisionStep`).
+  - **Round 11: the next packet relinks, not the child's own update (Fable), and the cutoff is the chain's (Sonnet).**
+    Rounds 9 and 10 read `PostDataUpdate` (`:2604`) as the only relink on a point-of-view recording. *Read* the
+    callers of every link primitive before redesigning (D269: the cause of eleven rounds was reading one relink path
+    at a time). `HierarchySetParent` has three: `PostDataUpdate`, SourceTV's `HierarchyUpdateMoveParent` (`:2373-2379`)
+    and `OnDataUnchangedInPVS` (`:2662-2668`), which the engine calls for every entity in the PVS that a delta packet
+    leaves unchanged, as it is read: `CL_ReadPreserveEnt` (engine.dll `0x1800a4b90`, warning "PreserveEnt on full
+    update") → `CL_PreserveExistingEntity` (`0x180089510`) → vtable slot 13 (`+0x68`, `iclientnetworkable.h:103`, the
+    fourteenth virtual). `UnlinkFromHierarchy` has three callers too: `NotifyShouldTransmit`'s END, `Release` and
+    `UpdateOnRemove`. So after a leave the next packet relinks every child still in the PVS: one it does not update as
+    it is read, before any `PostDataUpdate`, and one it updates in that `PostDataUpdate`, in index order. The per-frame
+    latch asks whether a packet was read after the newest leave of any ancestor (`DemoTimeline.Linked`,
+    `LocalVisionHistory.NextReadAfter`; a track built without a recording's commands reads one every tick); an
+    arrival's latch asks whether one was read before its packet, and otherwise finds unlinked only a child that packet
+    updates whose index is above the parent's. `UnlinkFromHierarchy` recurses (`:2473-2486`), so the newest leave is
+    the chain's, not the parent's (`AMoveChildInterpolates`); it decides the arrival case. The packet that relinks adds
+    no keyframe, so on a point-of-view recording `TrackSlots.DescendantsStateSetAt` and `…ChangesAfter` name it: the
+    first packet after the hierarchy's newest leave, which bounds every chain's. Held, each by its inverse edit:
+    the update-based rule put back reddens `…ADormantParentsChildAPacketAfterTheLeave…`,
+    `…AGrandchildUnderAChildThatLeft_IsWalkedOnceTheChildIsBack` and `…AGrandchildUnderARootThatLeft…` (59 cases); the
+    cache keys removed redden `DescendantsState_ThePacketAfterARootsLeave_IsAChange`; a parent-only cutoff, the
+    preserve read dropped and the index order dropped each redden their own case of
+    `ShouldInterpolateAt_AnArrivalOverADescendantALeaveUnlinked_WalksItOnceAPacketRelinksIt`. The SourceTV case of a
+    leave in the first packet of the mover's tick (`…ALaterPacketOverAChildALeaveUnlinked…`) is not listed: the crate
+    that left is dormant, and a preserve read relinks only what is in the PVS. **Ceiling:** a leave and a relinking
+    packet inside one tick are filed by tick, not by read (closed in round 12); the per-track arrival clamp on
+    `_leaves` can order a leave against another track's update differently from the file when stamps regress (Fable).
+  - **Round 12: by read, not by tick; only a packet with entities relinks; ancestors above the asked entity count.**
+    Four seats. (1) A tick can hold several packets (Sonnet, Fable, Gemini): a leave in its first is relinked by a
+    later one before the frame's latch, and an arrival in a later one finds the child relinked by an earlier one, or
+    preserved by its own read where the child's update comes in a later packet. Each leave now keeps its packet's read
+    (`ScenePropTrack.LastLeaveBefore`), the arrival compares reads, and the child counts as updated only in the
+    parent's own packet. (2) Only a read holding `svc_PacketEntities` runs `CL_ReadPreserveEnt` or a `PostDataUpdate`
+    (Fable). Measured with the new probe `packets-without-entities` (control: the packets that hold one, same walk):
+    13 such packets after the first snapshot on `tf2-2007-build3258-spec-pov-cp_granary` and 1 on
+    `tf2-live-build11138802-spec-pov-cp_granary`; none on `z1800`, the live SourceTV specimen,
+    `20130518_0313_cp_granary_blu_blu`, `20140607_2311_cp_badlands_wwred_blu` or
+    `20150119_2240_cp_process_final_(ovo)_blu`. The grid now notes which reads hold one (`NoteEntities`, an empty
+    snapshot included), and `LocalVisionHistory.RelinkAfter` (which replaces `NextReadAfter`) names the first of those
+    after a leave; a window gets the recording's list beside its reads. (3) `UnlinkFromHierarchy` recurses from the
+    entity that left, so the leave of anything the asked entity hangs from unlinks its children too (Sonnet, Fable):
+    `AMoveChildInterpolates` seeds the chain with the ancestors' newest leave, and the cache keys count every
+    ancestor's leave and the relink after it (`TrackSlots.HierarchyLeaves`, over every parent ever: a superset only
+    adds change points). (4) Any track's grid, not the leaver's (GLM). Answers in tests:
+    `ShouldInterpolateAt_AnArrivalInATickOfSeveralPackets_SeesTheChildAsOfItsPacket` (five orders, one with a first
+    packet holding no entities), `LastEntityListedFrameBefore_ALeaveInTheFirstOfTwoPackets_IsRelinkedByTheSecond`,
+    `Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink` (through `DemoTimeline.Build`), the child-asked cases of
+    `…AnArrivalOverADescendantALeaveUnlinked…` and `DescendantsState_ThePacketAfterARootsLeave_IsAChange`, and the
+    root's re-entry relinking a child it never updated (`…AGrandchildUnderARootThatLeft…`, 59: the case round 10's
+    removed test asserted wrongly). Each change reddened under its own inverse edit. `C_BaseEntity::SetParent`
+    (`:2414-2454`) links and unlinks directly too (GLM, Fable); its callers (Fable's list, not re-read here:
+    `FollowEntity`, `CTFItem::PickUp`, the bat and a dropped weapon) are client code, and on a networked entity it
+    leaves `m_hNetworkMoveParent` alone (`:2439-2442`, `!IsServerEntity()`), so the next read restores the network
+    parent: bounded by the same rule and not modelled. **Ceiling:** the ancestor chain at an arrival is the one the
+    asked moment states, not the one at the leave.
+  - **Round 13: an ancestor's leave stops at an entity out of the PVS (Fable).** `UnlinkFromHierarchy` recurses
+    through linked move children only (`c_baseentity.cpp:2474-2486`), and an entity out of the PVS is already
+    unlinked from its parent. So an ancestor's leave counts for the asked entity's children only when every entity
+    from the root up to it was in the PVS at that leave (`ScenePropTrack.OutOfPvsAtALeave`, which keeps re-entries
+    beside leaves). The ancestor's newest leave is enough: when it is unreachable, the entity below that was out left
+    later than any older reachable leave. Held by `…AnAncestorsLeaveBelowAnEntityOutOfThePvs_DoesNotReachTheChild`
+    (an intermediate in the PVS, out since 30, back at 35, and a control with no leave); each of the filter and the
+    re-entry record reddened its own case under an inverse edit. Round 13 also claimed the same filter downward (a
+    grandchild under a child out of the PVS at the root's leave) could not be observed, and that a re-entry in the
+    leave's own packet relinks after the leave; round 14 (Gemini) killed both, below. The window's hand-off of the
+    recording's entity reads is now tested:
+    `Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink` opens a window at a checkpoint, with the leave inside it
+    and the relink past it, and reddens when the window keeps only its own reads. Two notes: a grid that counts reads
+    but notes no entity read never relinks (production marks every packet that holds `svc_PacketEntities`, and a test
+    grid built without a recording reads `ReadsThrough`); and a full (non-delta) packet counts as a relinking read,
+    which is reasoned and not disassembled: the engine deletes and recreates every entity there, and each new one
+    links in its `PostDataUpdate`. Leave and re-entry lookups are binary searches now. Not done: `TrackSlots.Ancestry`
+    still walks every occupant's history per call, a cost not measured.
+  - **Round 14: a packet's `PostDataUpdate`s come before its leaves, and the downward filter shows (Gemini).**
+    `CL_ProcessPacketEntities` (engine.dll x64 `0x180089550`) runs every `PostDataUpdate` of a packet before any
+    `SHOULDTRANSMIT_END` (disassembled for B876, R4 and R9). Round 13 had the order backwards for a re-entry. An
+    intermediate that comes back in the ancestor's leave's own packet has relinked by the time the leave unlinks,
+    so the leave reaches through it (`OutOfPvsAtALeave`: leaves strictly before the packet, re-entries up to and
+    including it). The downward filter IS observable, at an arrival latch: a child at a lower index than the root
+    returns in the root's re-entry packet and relinks before the root latches, and the grandchild below it was never
+    unlinked by the root's leave, because the child was out. So a leave from above is passed to the grandchildren
+    only through a child in the PVS at it (`AMoveChildInterpolates`). Held by
+    `ShouldInterpolateAt_AnArrivalOverAChildOutOfThePvsAtTheRootsLeave_WalksTheGrandchild` (listed; control with the
+    child in the PVS, not listed) and the back-in-the-leave's-packet case of
+    `…AnAncestorsLeaveBelowAnEntityOutOfThePvs…` (40). Each reddened under its own inverse edit. The bounds search
+    is hand-rolled, because `BinarySearch` lands on any one of several equal entries and a gridless test files its
+    reads as 0.
+  - **Round 15: two more cases tested, no code change.** A child above the root re-entering in the latch packet
+    (Sonnet, Fable): its `PostDataUpdate` has not run at the root's latch, so its subtree is not walked; two rules
+    give that answer (the arrival's unlinked-until-its-own-update check and the latch's index order), and the case
+    of `…AnArrivalOverAChildOutOfThePvsAtTheRootsLeave…` reddens only with both broken. A re-entry in a LATER packet
+    of the leave's tick is still out at the leave (Fable): invisible at the frame latch, where that re-entry is itself
+    a relinking read, but seen at an arrival latch in the later packet
+    (`ShouldInterpolateAt_AnArrivalAfterAReEntryInALaterPacketOfTheLeavesTick_SeesTheChildLinked`, listed; back in
+    the leave's own packet, not listed; looking the re-entry up by tick instead of by read reddens it). Round 15 also
+    filed, as unverified, that each track filed its leaves and re-entries at its own running maximum of packet ticks;
+    round 16 confirmed and fixed it, below.
+  - **Round 16: a leave is filed at the tick its packet is read (Fable).** Each track filed a leave at its own
+    running maximum of packet ticks, so where packet ticks regress, a leave in a packet stamped 45 that playback
+    reads once tick 50 is reached (`DemoPlayer.FirstPacketPast`) sat at 45: the child was drawn unlinked before the
+    packet that unlinks it had been read, and two tracks of one packet could file different ticks for one read. Leaves
+    and re-entries now take the grid's tick for their read (`LocalVisionHistory.NoteRead`, the running maximum over
+    every packet), which every track shares. Held by
+    `LastEntityListedFrameBefore_ALeaveInAPacketWhoseTickRegresses_IsOrderedByTheFile`: 50, and 45 under the old
+    filing. Its other case (the middle entity out too, 59) is context, not a discriminator: filed per track the
+    grandparent's leave sorts before the middle's and is dominated by it, which gives 59 as well.
+  - **Round 17: the rest of the code keyed the same way (Sonnet).** Two places still used the track's own tick
+    against a leave now filed at the grid's. (1) `TrackSlots.HierarchyLeaves` skipped the slot's own leaves and its
+    descendants', on the reasoning that their keyframes were already change points; a keyframe sits at the track's
+    arrival, which is below the leave's grid tick where packet ticks regress, so a cached answer could outlive the
+    leave. Every leave of the hierarchy now counts: an extra change point is a bound.
+    `DescendantsState_ThePacketAfterARootsLeave_IsAChange` asked of the root with no packet after the leave now reads
+    40, the root's own leave, where it read 30. That case is on a grid that never regresses, where the track's own
+    `OwnStateSetAt` already answers 40, so it holds the slot's own half of the skip only through
+    `DescendantsStateSetAt`; the descendants' half and the regressed grid that motivated the change have no case
+    (round 18, Fable), and are part of the ceiling below. (2) Round 17 also keyed the arrival latch's cutoff by the
+    grid's tick of the parent's read. Round 18 reverted it (Sonnet, Fable): it changes an answer only on a
+    regressed grid, where Fable showed one with a tick of several packets (stamped 45, 45, 50, 45), so it is one
+    more corner of the ceiling rather than a change to carry alone and untested.
+  - **Ceiling, named under D269 (round 17, Fable, Gemini).** Rounds 15 to 18 each found another corner of one
+    cause: a regressed packet tick, which the timeline keys by the track's own running maximum in places (keyframes,
+    `FirstReadAt`, a single-packet arrival's read) and by the grid's in others (leaves, re-entries). Fable's round-17
+    case is the arrival latch in the regressed packet itself: the root updated in a packet stamped 45 after one
+    stamped 50 resolves its read as the first read stamped 45, so an ancestor's leave in the packet stamped 50,
+    filed at 50, sorts after the latch and is missed, where the engine had unlinked the child before the root's
+    latch (`c_baseentity.cpp:2474-2486`). Fixing it means carrying each arrival's read through
+    `ShouldInterpolateAt` for every update, not only a tick's second. **The method changes here rather than a sixth
+    round on the corner**: the cause is real only where packet ticks regress, which none of the 161 recordings
+    `packet-tick-order` measured on 2026-11-26 does, so the remaining corners are this ceiling. If a recording
+    with a regressed packet tick turns up, `packet-tick-order` finds it, and the fix is one key throughout: every
+    tick the timeline files per packet is the grid's.
+  - **The lead's whole-branch review, checked by four seats (round 20).** Nine findings, each verified rather than
+    taken. (1) The anchored copy seeded its reset at the arrival, not the anchor's stamp, so under a lagging client
+    clock (B880) its three reset entries sat off the stamp axis every later entry is on: confirmed by all four,
+    fixed (`copy.Reset(…, anchor.Stamp)`), held by
+    `AnchoredCopyTests.AnchoredCopy_AnAnchorStampedOffItsArrival_StampsTheResetEntries` (33, red at 35 first; control
+    35). (2) Ancestors' facts changes and re-entries as change points: refuted by Sonnet, Fable and GLM — an ancestor
+    changes only in a read with entities, which is the relink of every earlier leave and already a change point;
+    the engine's walk goes down, never up (`c_baseentity.cpp:3042-3049`). Gemini confirmed without a case. (3) Memos
+    filled under the trim's partial binding surviving the rebind: the mechanism is `main`'s; they answer only ticks
+    at or before the cut, which the partial tracks hold whole. No stale answer was shown; not proved for every memo
+    either (Fable). (4) **Player tracks are never bound**, so the per-frame latch lists a dormant or `EF_NODRAW`
+    player every frame where `C_BasePlayer::ShouldInterpolate` (`c_baseplayer.cpp:1426-1437`) does not: confirmed by
+    Sonnet, Fable and Gemini (GLM's refutation said players are never sampled; `PlayerPoseAt` samples them). Fixed
+    on this branch (see the bullet below). (5) `Ancestry` rescanned every ancestor's facts per walk step: each
+    slot's parents are now built once beside the move children. (6) and (7) are bounded costs, (7) deliberate
+    (review 14's torn seed); left. (8) The widening-reset walk throws for a narrow span just after the reset: now
+    asserted in `LatestChange_AcrossAWidthChange_PassesTheReset`; every resizable history's caller asks whole
+    entries. (9) `RelinkAfter` with reads but no entity reads answers null: a leave is itself an entity read, so only
+    a fixture that never notes one reaches it; left.
+  - **Player tracks bound to `C_BasePlayer::ShouldInterpolate` (round 20, item 4).** Engine, read:
+    `C_BasePlayer::ShouldInterpolate` answers true for the local player, then for the HLTV camera man, then asks
+    `C_BaseEntity::ShouldInterpolate` (`c_baseplayer.cpp:1426-1437`); nothing between `C_TFPlayer` and `C_BasePlayer`
+    overrides it. `BindShouldInterpolate` now binds props and players, the local player being
+    `RecorderEntityIndex` (the recorder, or SourceTV's own client) read when asked, since the timeline sets it after
+    the constructor binds; the trim binds the same and carries players' oldest listings too. `HoldsAModel` answers
+    true for a `CTFPlayer` track, whose model path is empty because his model is his class's, not the wire's, while
+    `C_TFPlayer::ValidateModelIndex` gives him his class's, and an undefined class's is `scout.mdl`
+    (`tf_classdata.cpp:238`, round 23); `Visible` now reads `HoldsAModel`, so a dormant or `EF_NODRAW` player is
+    refused and a visible one is not unlisted wholesale (Fable's warning). Tested by
+    `ClientSideCycleConformanceTests.At_AClientSidePlayerLeavingThePvs_IsListedPerFrameOnlyAsTheLocalPlayer`: a
+    non-recorder leaving the PVS holds 10 (red first: 4 for 10, unbound); the control in the PVS and the recorder
+    leaving both draw 4. Sabotage: the local clause asked of the negated index reddens the recorder case; the player
+    model clause negated reddens the in-PVS control. Measured with the `player-listing` probe (both timelines, one
+    with every `CTFPlayer` unbound) on `20171113_2240_cp_badlands_red_blu`, ticks 5000-8000 at two frames a tick:
+    12,916 of 36,012 per-tick predicate answers refused (not production's asks, which sit behind
+    `CycleExcludedAt`; round 21, Fable), and of 47,316 drawn player frames none differs in origin, eyes, speed or
+    move parameters (withdrawn, round 21: the control shows this comparison is blind; see below). On
+    `demostf-cp_process_f12` (SourceTV) nothing is refused: no player is ever dormant there. **Not
+    modelled:** the camera-man clause, since nothing here reads `hltv_cameraman` (`hltvcamera.cpp:736-743`, honoured
+    only under `spec_autodirector` or a locked PVS); and `C_BasePlayer::ShouldDraw`'s `ShouldDrawThisPlayer`, which
+    takes the in-eye target out of the leaf system and depends on the watcher's camera.
+  - **Round 21 on the player binding (Sonnet, Fable, Gemini, GLM).** Engine, read: the client's only
+    `ShouldInterpolate` overrides are `C_BasePlayer`'s and `C_SpotlightEnd`'s, which answers true for an entity with
+    no model (`c_spotlight_end.cpp:81-90`), and the base's move-child clause calls the CHILD's override
+    (`c_baseentity.cpp:3045`). So `AlwaysInterpolates` now answers both overrides, at an arrival, at the per-frame
+    latch and for a move child; the local slot lives on `TrackSlots.IsLocalPlayer`, which the trim sets from a value
+    captured at the trim. Scope (Fable): the player list keeps every track with no model and no item at creation that
+    is not a TF weapon, not only players; each such non-player is a null-model `C_BaseEntity`, refused at `:3034`.
+    Measured with `player-listing` on `20171113_2240_cp_badlands_red_blu`: the list holds 12 tracks, all
+    `CTFPlayer`. Tested by `ClientSideCycleConformanceTests`:
+    `At_AModelLessTrackAfterAnUpdate_IsListedPerFrameAsItsClassAnswers` (8 cases: `EF_NODRAW`, a model-less
+    `CTFRagdoll` as control for both player clauses, `CSpotlightEnd`),
+    `ShouldInterpolateAt_AHiddenArrival_IsTrueOnlyWhereAnOverrideAnswers` (the arrival's local clause) and
+    `OnTheListAt_AnInvisibleParentWithAModelLessChild_AsksTheChildsOverride` (both renamed in round 23); and by
+    `TimelineCheckpointsTests.Window_APlayerLatchedWhileHidden_ListsAsTheWholeTimeline` (the trim). Sabotage: the
+    spotlight clause, the class model clause, the move-child override and the arrival's local clause each redden
+    their cases; the trim's local clause reddens the window's recorder case. **Limit:** unbinding players in the
+    trim stays green there, since a carried answer differs only where the trim drops a model or parent change at the
+    cut; that mechanism is the props' (`Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`). Round 23
+    (Sonnet, Fable) added a second window meant to cut at 41; **Fable's round-24 review found it never reached the
+    trim**:
+    checkpoints sit on packet ticks (`DemoTimeline.cs:3603-3617`), so with packets at 10, 40 and 43 it resumed from
+    the checkpoint at 40, before the arrival, and it was removed. The first window (checkpoint 43, cut 42) already
+    has the hidden arrival at 40 as its newest listing at the cut, and leaving players out of `CarryListingAt`
+    reddens nothing there. **Round 24 found where
+    the carry is necessary** (Sonnet, Fable, GLM): a hidden player's answer walks his move children
+    (`c_baseentity.cpp:3042-3049`), and the trim drops a child's state as it drops any track's.
+    `Window_AHiddenPlayerListedThroughAChildTheTrimDrops_ListsAsTheWholeTimeline` (new two-entity fixture
+    `SyntheticPlayerWithChild`): a hidden player whose prop child is visible at his arrival at 40, then hidden and sent
+    every tick to 45, is listed 44 to 47 by the whole timeline; the window resumes from the checkpoint at 44, cut 43,
+    with the child's 40 dropped. With players out of the carry it answers null for 44 at 45 (that sabotage was run
+    and reddened). The control child hidden at 40 lists nothing. For his own state, a player's answer reads the pose
+    before the arrival (render mode and dormancy, `AtTheLatch`), which the trim keeps one of; Gemini's re-entry case
+    is a regression pin, `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline`. As first written (round 24) it
+    resumed from the checkpoint at 40 and never reached the trim (Fable's round-24 review); a packet at 42 puts a
+    checkpoint there that cuts at 41, its instrument shows 10 and 20 dropped, and it passes without the carry.
+    The camera-man clause stays unmodelled, now measured: 0 `hltv_cameraman` events in 56 SourceTV recordings (every
+    SourceTV specimen in gcor and lcor, `demostf-*`, ETF2L, serveme, PCGS 2008), against `player_death` in 55 of them
+    (up to 338 a recording), counted by decompiling each with the CLI (`-t -e`) and counting
+    `svc_GameEvent hltv_cameraman` against `svc_GameEvent player_death` lines. `svc_SetView` moving the view entity
+    off the local slot is not followed either, and the base's view-entity clause (`c_baseentity.cpp:3031`) answers
+    nothing here until it is.
+    The probe now unbinds all four delegates of every player-list track, counts players drawn by one side only, adds
+    a refused-every-player timeline as its positive control, and says per-tick predicate answers. **The control
+    killed the round-20 measurement**: on the same demo, ticks 5000-5600 a frame a tick, refusing every player also
+    draws all 6,673 player frames the same (539 of 7,212 answers refused). So the drawn comparison cannot see a
+    listing there, and its "none differs" above says nothing: a listing reaches a player's drawn origin only through
+    a clock back step's re-arm or a pause (read from code, not measured), which the unit tests above pin and no real
+    window here contained. On
+    `demostf-cp_process_f12-2026-08-08-2207` (SourceTV, ticks 5000-5600) the list holds 13 `CTFPlayer` tracks, none
+    refused, and the local slot (entity 1) holds a `CTFPlayer` track: SourceTV's own client, which
+    `C_BasePlayer::PostDataUpdate` makes `s_pLocalPlayer` when its index is `GetLocalPlayer()`'s
+    (`c_baseplayer.cpp:823-831`). Its team and class, team 1 and class 0, were measured on two SourceTV demos earlier
+    (`docs/memory/sourcetv-has-a-local-player.md`); the probe now prints them too, not yet run on f12. The f12 run's
+    control was blind as well: refusing every player drew all 7,813 answers the same, so the f12 zero says nothing
+    either. `RecorderTeamAt`'s remark said `pLocalPlayer` is null on SourceTV; finding 58 had already shown the code
+    resolves the local slot and answers team 1 there, so only the prose was wrong, and it is corrected (round 23,
+    Sonnet). A player with no class, SourceTV's own among them, holds
+    a model: the undefined class's data names `models/player/scout.mdl` (`tf_classdata.cpp:238`), so listing him by
+    his effects is the engine's answer.
+  - **Round 22 on the player binding (Sonnet, Fable, Gemini, GLM; fixed in round 23).** `CSpotlightEnd` was tested
+    only at the per-frame latch as a root (Fable, M): it now has a case at the arrival
+    (`ShouldInterpolateAt_AHiddenArrival_IsTrueOnlyWhereAnOverrideAnswers`) and as a move child
+    (`OnTheListAt_AnInvisibleParentWithAModelLessChild_AsksTheChildsOverride`). A model-less parent with a visible child
+    is refused before its children are asked (Gemini): `OnTheListAt_AModelLessParentWithAVisibleChild_IsNotListed`,
+    red with a model-less `CTFRagdoll` counted as holding a model. The probe prints `CONTROL FAILED` when the control
+    differs nowhere, and the local player's team and class. `AlwaysInterpolates` answers true for the local slot's
+    index whether or not a track holds it (Fable, note): it is only asked of a track, so no answer follows from it.
+  - **Signon reads and the playback grid (round 17, Fable, low; corrected round 18, Fable).** The grid's running
+    maximum also spans signon reads, while `DemoPlayer.FirstPacketPast` spans `dem_packet` commands only. A signon
+    read does not take its own stamp: `EntityStateTable.ReadAt` gives `int.MinValue` before any packet and the last
+    packet's tick plus one after. So the two maxima differ only where a signon follows a packet and the next packet
+    repeats that packet's tick, after the first full snapshot; before it a packet reads at most 0 while
+    `_lastPacketTick` keeps the raw tick, so a signon between two such packets lifts the grid with no repeat (round
+    19, Fable). Not measured. `packet-tick-order` counts signon commands but does not compare a
+    signon's read tick with the running maximum, and its `repeats` control counts every repeated packet tick, not
+    one across a signon (round 19, Sonnet, GLM), so it would not isolate this case.
+  - The walks' jumps follow: every frame after a state change answers alike, so the backward walk asks the change's own
+    frame next and the forward walk the frame after the next change. Tested by
+    `At_AClientSideEntityTurnedInvisibleByAnUpdate_IsNotListedByThatFramesLatch` (red first: 4 for 10, through the
+    timeline's binding); round 7's two move-child fixtures now read frames 46 to 50 listed, not 47 to 51 (the latch
+    ending frame 45 sees the child the update at 45 showed). Sabotage: forward jump one frame late reddens the back-step
+    fixture; backward jump one frame early reddens four.
+  - **A packet stamped behind the last is read at the last** (lead's `/code-review high` after round 25). A track's
+    arrival was its own running maximum of update ticks, but playback reads a packet when the clock passes the
+    running maximum over all packets (`DemoPlayer.FirstPacketPast`; `CDemoPlayer::ReadPacket`, engine.dll
+    `0x1800741e0`). `ScenePropTrack.ArrivalOf` now takes the grid's tick of its last read too. Tested by
+    `LastEntityListedFrameBefore_AnArrivalInAPacketStampedBehindTheLast_IsReadAtTheLast`; removing the grid term
+    reddens the parent-and-leaving-child case.
+  - **The listing walk cost seconds a frame, and blocked the merge** (2026-12-06). Each
+    `LastListingFrameAtOrBefore` stepped back a stretch at a time to the last accepted arrival, and every frame asked
+    it of many earlier frames: both branches measured 4.4 to 8.6 s a frame in `advance` on f12 against main's 7.2 and 8.9 ms
+    (measurements/2026-12-06-b891-advance-regression.md). A finished timeline now seals its tracks, which classify
+    the per-frame latch's listings forward once (`ListingWalkTests`, equivalence and cost, each sabotage red), and
+    each slot's descendants are walked once. After, measured on `7cb34b239` with the descendants cache (then
+    uncommitted, committed as `0c70c6b66`), before rounds 26 and 27 changed the
+    change points: `advance` median 14.65 ms against main's 13.0, `sample` still 14.3 ms against 10.4, open
+    (measurements/2026-12-06-b891-residual-advance.md); not re-measured since.
+  - **The move-child clause's stretches missed the ancestors' own changes** (round 26, Gemini, Sonnet, Fable).
+    `DemoTimeline.AMoveChildInterpolates` reads each ancestor's parent and occupant at the tick, but
+    `TrackSlots.DescendantsStateSetAt` and `DescendantsStateChangesAfter` walked only the descendants, so a stretch
+    could run across an ancestor's re-parenting. Both now walk the slot's whole hierarchy, ancestors included, cached
+    per slot. Tested by `TrackSlotsTests` (an ancestor changing at 50 reported as 50; both red before). A slot nothing
+    ever hung from reports no change points at all, since the clause answers false for it unread (round 27, Sonnet,
+    Fable; `DescendantsStateSetAt_ASlotWithNoChildren_ReportsNothing`, red with the check removed).
+  - **The arrival and the keyframes still disagree where packet ticks regress** (round 26, Fable): `ArrivalOf` is the
+    grid's tick, the facts and keyframes keep the raw stamp. That is B881, open; its census of 161 demos found neither a
+    signon entity snapshot nor a packet below the running maximum (B881, measured; not every lcor location).
+    The lead's `/code-review high` before merge names the case the grid term opened: an entity with no update in the
+    packet at 100 whose next update arrives in a packet stamped 98 is read at 100 (`ArrivalOf`), but its keyframe and
+    facts are filed at 98 (`_keyframes.Add(tick, …)`, `Stamp(tick)`), so `StatedAt`/`CycleExcludedAt` see the new state
+    at frames 99-100 while `ArmedAt` sees no flip until 100. Before the grid term that entity's arrival was 98 too.
+    Filing keyframes and facts at the arrival is B881's fix and moves the interpolation's sample axis, so it stays
+    there; open.
+  - **Every checkpoint copies the whole PVS history** (lead's `/code-review high`): `TrimBefore` keeps all of
+    `_leaves`, `_entries`, `_clientSideFlips` and `_laterUpdateLatchedFirst`, which grow with every PVS exit and entry
+    for the recording. A per-track trim is not enough: `OutOfPvsAtALeave` asks a track about ANOTHER track's newest
+    leave before the tick, which can lie long before the cut, so a floor would have to be taken across every track in
+    `Builder.Trim`. Not measured (each entry is 8 bytes; the count per track is the open number); open, a memory item
+    to measure before fixing, per the order of work.
+
+## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
 Found in B878 review 1 (the cavecrew reviewer), *read*. `ScenePropTrack.At` computes the cycle's target and its
 pruned floor (`TargetFor`, `oldestHeld`, the B860 rise machinery) from the stored history, while B878's anchored walk
@@ -47786,16 +48628,168 @@ rise inside the window after such a reset can then hold or floor the target agai
 hold. No test combines the two. Fix shape: derive the cycle's target and floor from the anchored list when an anchor is
 in force; a conformance test of a rise across an unseen reset.
 
-## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — FIXED
+**A first reading closed this as no divergence, and it was wrong** (B879 review 1: Sonnet, Fable and the cavecrew
+reviewer each built a fixture that breaks it; Codex found none). The argument was that the stored history's floor never
+passes the engine's oldest kept entry and the anchored walk holds the reset for any target at or below it. Two
+mechanisms falsify it, both *read*:
 
-**This branch holds only the merge note below; B891's entry is on `fix/b891-r4`. At B891's merge, fold this paragraph
-into that entry and keep one heading.** B876 item 12 (session 5m, `fix/b876-r5m-item12`) made `ScenePropTrack` the one
-owner of the client-side rules: `ClientSideFlipReArms`, `CycleExcludedAt`, `LatchedEachFrameBefore` and `FollowingAt`.
-B891 deletes its copies at merge and uses these: its `Excluded` becomes `CycleExcludedAt`, and its flip record
-(`_clientSideFlips`, filled in `Stamp` by comparing `ClientSideAnimated`; `ClientSideFlipAtOrBefore`) is either dropped
-for `_cycleWrites.ArmedBy` (the flip already arms `_cycleWrites` here) or, if the settle walk's jump still needs the last
-flip, filled from `Add` where `ClientSideFlipReArms` answers true. The two flip rules differ in one term — ours skips an
-update while prediction holds the cycle out (`!Removed`) — and ours stands. Full record: B876, item 12.
+- **The engine re-arms against its list's HEAD** (`NoteChanged`, `interpolatedvar.h:636`), which after `Reset()` is
+  the seed (`:746`). A latch after the reset that repeats a value the stored history held before it — 0.20 after a
+  restated 0.50 seed — re-arms the engine's variable and settles it on that latch, where the stored history sees no
+  change and calls the last change older than the reset; the walk then held the seed (0.50 against the engine's 0.20).
+- **The reset's entries carry the ARRIVAL, a latch its animation time.** With the animation time ahead of the tick,
+  the stored floor sat above the reset, so the target was clamped past it and blended toward the first latch, where
+  the engine's prune had kept the reset's three and answered the reset.
+
+**Fixed 2026-11-26** (branch `fix/b879-rise-under-unseen-reset`; floor rule: B891). When a view's reset is in force and a delay rise is in
+reach of the target, `ScenePropTrack.CycleTargetFor` asks the B860 machinery — the held target, the settle frame, the
+pruned floor — of `InterpolatedHistory.AnchoredCopy`: the engine's list itself, `Reset()`'s three entries at the anchor
+then every later latch received by the tick played, each through `Add` with `AddToHead`'s flush. So the re-arm compares
+with the seed and the prune keeps that list's tail (`:1057`, `:667`). It is built only in the few frames a rise is in
+reach — since B891 review 12 once per reset, through the seed's whole generation, and kept on the stored history's memos
+(every question asked of it is bounded by the tick, `PrunedFloorMemoTests`); since review 13 built outside the memo lock,
+and answering its source for the frames before its reset and for a variable no latch re-armed since (a reset arms nothing,
+B891 review 13); `At` and `Motion` (the lerp list's settle) both take their cycle target from it.
+
+Tested by `AnchoredRiseConformanceTests` (7 at the fix, 10 after review 3; the engine's answer computed by hand from the cited lines): the three
+reviewers' fixtures (a latch repeating an older value after the reset, 0.20; a latch back to the value before a restated
+reset, 0.30; the animation time 10 ahead of the tick, the reset's 0.35) fail without the copy and pass with it; four
+more pin what already held (a kept reset inside the cut tail, 0.40; one older than the cut, the floor landing inside
+the engine's list at 0.36; every update unseen, the newest reset 0.55; a reset with no latch after it, its seed 0.50).
+Sabotage: the copy refused (stored history used) reddened exactly the three reviewers' fixtures. The `null`-setup
+controls are the stored history's own reading, not an engine client that saw every update (a hand-built track stores no
+reset of its own). *Not verified by looking.*
+
+Review 2 (Codex, Fable, Sonnet, the cavecrew reviewer): no correctness break. Sonnet checked `At` with a bone setup
+against an independent brute-force model of the engine's cycle list (updates, flush, prune, reset on the view's stale
+parity, the re-arm against the head, settle; one and two rises; animation time behind and ahead) — 55,472 exact
+comparisons, 0 mismatches, where the copy disabled gave 7 in the first 17,000. Codex's three points do not hold on
+reading: latches received at the anchor's own tick precede that update's `Reset()` and are cleared by it, so the copy
+starts after the seed correctly; an anchor's seed is never past `available`, which the guard checks before indexing;
+and the gate is the exact negation of `TargetFor`'s early return. Changed: `Motion` looks for the view's reset only while
+a rise is in reach (it runs per track per frame), and the copy is skipped where the stored history's own reset is the
+anchor — same tick, same seed — which is the ordinary seen restart, so a kept anchor no longer rebuilds every latch since
+it. Added: a kept reset after the rise holds the reset (0.55, with and without latches after it). Removed: a control
+that could not fail. **`Motion` is not pinned by a test of its own**: on the fixtures here it reports the track
+changing with or without a view — B860's held target sits on an entry whose spline neighbour differs, so `Settled`
+answers no either way — so its `Changing` cannot discriminate; it takes its cycle target from the same
+`CycleTargetFor` the `At` tests pin. Recorded, not changed: the copy's first entry is a generation start, which
+`LatestChange` counts as a change where the engine's `Reset()` arms nothing — every stretch where the two disagree holds
+the one seed value, so no drawn value differs (Fable, the cavecrew reviewer); `_anchorValues` is one buffer per track,
+safe because the setup-taking `At` and `Motion` run under the timeline's `_sampling` lock (Sonnet). *Not verified by
+looking.*
+
+Review 3 (Codex: no findings; Fable, Sonnet, the cavecrew reviewer). **Review 2's skip was too wide, and its record
+overstated two things.** The skip tested only that the stored generation began at the anchor's tick with the anchor's
+values, which a history's FIRST entry also does — one latch at its animation time, not a reset's three at the arrival.
+Fable's fixture: updates from 35 only, the animation time 2 ahead, the view keeping the reset at 35; the engine holds
+the reset, 0.35, where reading the stored history as the engine's floors at 37 and blends toward 38, about 0.3567. The
+cavecrew reviewer's: an entry stored after the reset at the same tick, which the engine's list does not hold. The skip
+now also needs the seed to be the generation's third entry and that entry's changetime to be the arrival — a real reset,
+whole. "Same seed" in review 2 meant the values, not `HistoryAnchor.Seed`, and "`Motion` looks for the view's reset only
+while a rise is in reach" was true of the target only: the settled clause looked it up on every settled call. Now each
+sample looks it up at most once, and only once a clause needs it (`CycleTargetFor` takes it by reference with a flag; a
+caller that found none passes that answer). Added: the timeline's own `SequenceRestarted` at the anchor (the skip taken,
+0.35, as without it) and Fable's first-update fixture (0.35). Sabotage: the seed and changetime checks removed reddened
+the first-update test alone. The review-2 null control dropped from the repeat-value test could not fail there — the
+hand-built track has no reset of its own, so no view and the view kept at 30 answered the same 0.20. *Not verified by
+looking.*
+
+Review 4 (Codex: no findings; Fable, Sonnet, the cavecrew reviewer: no correctness break, low findings). **The checks
+were not pinned one at a time, and they read the first entry alone.** The round-3 sabotage removed the seed and
+changetime checks together, and in the first-update fixture either one alone refuses the skip; the stored-reset track
+test answers 0.35 whether the skip is taken or not, so nothing showed it taken; and latches received at the anchor's
+tick whose first looked like a reset (animation times 35, 36, 37 holding 0.35, 0.40, 0.35) passed a check of the first
+entry while the middle one is a change the engine's list never had (Fable; unreached by the timeline, which stores one
+update a tick before its resets). The round-3 text also said "the seed's changetime" where the code read the first
+entry's. Now `InterpolatedHistory.HoldsReset` requires the anchor's seed to be the generation's third entry and each of
+the three to be received and changed at the anchor's tick holding the seed's bits. `AnchoredCopyTests` (5) ask
+`AnchoredCopy` directly: a stored reset is not copied; the same with another seed is (the values' control); an entry
+received at the reset's tick after it is; three latches at the anchor's tick are; latches whose first looks like a reset
+are. Sabotage, one at a time, each reddening only its own test: the seed check weakened to `<` (the entry after the
+reset); the changetime check removed (three latches); only the first entry checked (the lookalike); the skip disabled
+(the stored reset). *Not verified by looking.*
+
+Review 5 (Codex: no findings; Fable, Sonnet, the cavecrew reviewer: low findings, no drawn difference). **The skip did
+not read whether an entry was still live.** Three latches received and changed at the anchor's tick holding the seed,
+each flushing the one before (`AddToHead`'s `bFlushNewer`), passed every check with one live entry where `Reset()`'s
+`AddToHead( …, false )` keeps three (`interpolatedvar.h:746-748`); so did a stored reset cut by a trim whose remaining
+entries a same-tick latch flushed. Unreached by the timeline, which latches only when the animation time changes and
+latches before its resets, and with no drawn difference found (one entry or three at one changetime bracket alike), but
+the skip claimed to answer only for the engine's list. Now each of the three must also be live past the anchor's tick:
+every entry the engine's list adds later arrives after it, so a flush by then came from something that list never held.
+Also unpinned: the arrival clause (every fixture received at 35), the seed clause's lower half (no fixture had fewer than
+three), and each entry beyond the first; and review 4's lookalike test, whose later entries also failed the changetime
+clause, was described as isolating the value. `AnchoredCopyTests` is now 11, adding: a reset's first two and another
+third; another value between two reset entries; one entry at the anchor's tick; a stored reset cut by a trim; reset-like
+entries received before the anchor; three same-tick latches each flushing the last. Sabotage, one at a time, each
+reddening only its own test: the flush check removed (three flushing latches); the arrival check removed (received
+before); the seed check weakened to `>` (one entry); the loop stopped before the third entry (another third).
+`AnchoredCopy`'s summary now names the stored-reset null. *Not verified by looking.*
+
+Review 6 (Codex, Sonnet: no findings; the cavecrew reviewer, Fable: low test and record gaps). The only test answering
+null had nothing after the reset, so a flush check widened to any flush at all (`!= Never`) passed every test while
+refusing — and rebuilding on every sample — a true reset a later latch flushed; and review 5's record named a trimmed
+reset a same-tick latch flushed, which no test built (the trim test is refused by its seed and arrival, not the flush).
+Added: a stored reset a later latch flushed, not copied (the widened check reddened it alone); a trimmed reset a
+same-tick latch flushed, copied (the flush check removed reddened it and the three-latch test). The seed clause is also
+the loop's bounds guard, so its sabotage reddens the one-entry test by a read past the end; said where the test is.
+`AnchoredCopy`'s summary names one known non-identity, older than B879 (B860's): for a reset after a delay rise, the
+stored walk's `LastListedTarget` reaches frames before the reset, where the engine's `ClearHistory` stopped, so it can
+clamp the target to the reset where the engine's lies below every entry — both hold the oldest entry, so nothing drawn
+differs (Fable, reasoned). *Not verified by looking.*
+
+Review 7 (Codex, Sonnet: no findings; the cavecrew reviewer, Fable: the review-6 non-identity). The two disagreed on it:
+the cavecrew reviewer read a later latch becoming the stored walk's floor (a drawn difference), Sonnet read the floors as
+bounded by the generation (none), and Fable read the drawn value as equal but the settle answer as different (`Motion`
+settled on the skip, unsettled on the copy). **Measured instead of argued**: `At_AResetAfterTheRiseWithLatchesAfter_
+SkipAndCopyAgree` drives a stored-reset track (the skip) and its twin with none (the copy) through a reset after the rise
+with a latch every tick to 70, the animation time 20 behind, 5 behind, level, 2 and 10 ahead — every tick's drawn cycle
+agrees; `Motion_AResetAfterTheRiseWithNoLatchAfter_SettlesAsTheEngine` (origin held, so the cycle decides) — skip, copy
+and no view all report changing at every tick 52-88, the engine's answer for a target below every entry. A
+`LastListedTarget` bounded at the generation's reset (`ClearHistory`, `interpolatedvar.h:742`) was tried and changed
+neither answer, so it is not in: it would be code no test can fail. `AnchoredCopy`'s summary now states the measured
+equality in place of "nothing drawn differs". *Not verified by looking.*
+
+Review 8 (Codex: two points that do not hold — the twin starts at tick 0, and the two tracks' schedules are identical
+and carry no copy; Sonnet, the cavecrew reviewer: the round-7 tests pinned less than recorded). The "no latch" test
+latched to 55; its `Motion` loop compared skip with copy only, never asserting "changing" or running no view; ticks past
+75 lie outside the rise's reach, where both take the same path; and nothing showed the skip taken or the copy built. Now:
+`At_AResetAfterTheRise_SkipCopyAndNoViewAgree` is a grid — the reset at 51, 52, 60, 70; an update every tick or every
+fifth; the animation time 20 behind, level, 10 ahead (24 cases) — each asserting `AnchoredCopy` null on the stored-reset
+track and built on its twin, then the drawn cycle and `Motion.Changing` equal across skip, copy and no view at every
+tick from the reset to 75; and `Motion_AResetAfterTheRiseWithNoLatchAfter_StaysUnsettledAsTheEngine` stops updating at
+52 and asserts all three changing at every tick 52-75. All pass. `HoldsReset` forced false reddened the 24 grid cases
+on the skip assertion. `ScenePropTrack.Animation` (internal) exposes the cycle history for that assertion, as
+`Simulation` does the origin's.
+
+**And review 7's "nothing differs" was wrong, as Fable showed with two fixtures** — a divergence older than B879, in
+B860's walk, which the skip and no view share. `LastListedTarget` walked frames back across a reset, so a frame before
+it set the cut on a list the reset had thrown away (`ClearHistory`, `interpolatedvar.h:742`, at the update's arrival,
+before the frame at that tick interpolates). (1) The animation time held at 0 to 49 then 50, the parity changing at 52
+with no latch: the walk took frame 50's cut, clamped the target up to the reset and settled the skip and no view at
+52-75 where the engine (and the copy) did not — the target lies below every entry, `:877-882`. (2) A second rise at 75
+inside the first's window, the animation time 20 behind: frame 50's cut floored at 33 and drew 0.53 on the skip and no
+view, where the engine, by hand, cuts at frame 75 (37.67, keeping 37, 36, 35) and holds 0.55 from 76. **Fixed**: the
+walk stops at the arrival of the generation current at the sampled tick (`InterpolatedHistory.GenerationArrival`). Round
+7's bounded walk changed nothing because it was not tried on these fixtures; review 7's record that it "would be code
+no test can fail" is withdrawn. Tests: `Motion_AResetAfterTheRiseAfterASteppedAnimationTime_StaysUnsettledThroughEveryRoute`
+and `At_ASecondRiseInsideTheFirstsWindow_HoldsTheEnginesCut` (ratio 18 through 90, ratio 14 through 81). Sabotage: the
+bound removed reddened exactly those three cases; the bound read at the frame before the sampled tick, not the tick,
+reddened the settle test at 52. *Not verified by looking.*
+
+Review 9 (Codex: no findings; Sonnet, the cavecrew reviewer: low; Fable: one medium, older than B879). The bound holds
+for every way a generation starts — `Reset()`, `ResetLatched`, `SetMaxCount` and a first-ever entry all stamp the
+arrival, and a trim-clamped start lies where `LatestArrival` already answered null — and for every floor and settle
+consumer, each bounded by the generation. Two things it does not do, recorded: (1) **the walk keeps the frame with the
+furthest target, which need not be the frame whose cut the engine draws** — a reset's own frame, or a frame before late
+arrivals, prunes nothing of the list that follows and still wins, masking a later frame's real cut (Fable: a second rise
+with the parity change moved to 50 draws 0.51 where the engine holds 0.55, and with no reset at all 0.48 against 0.55,
+on every route alike). It is B860's floor rule and predates B879, so it is filed as **B891** with those fixtures.
+(2) The tests reach the bound through the cycle history only; the origin and pose-parameter histories run the same
+function, and a creation reset clears all three at once, so none can be isolated through `Motion` — the cycle's tests
+are that function's tests. `AnchoredCopy`'s summary no longer claims the stored walk is the engine's list (B891 is a
+counterexample); `GenerationArrival`'s names the first-ever entry. *Not verified by looking.*
 
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — FIXED
 
@@ -50529,6 +51523,18 @@ or a fading layer steps at the snapshot rate where the engine's slides. B285 and
 interpolate. Each needs its own history (and `ResetLatched`, B871, then resets it too), bracketed on the animation time,
 with `CheckForLayerChanges`' guard for the layers (`c_baseanimatingoverlay.cpp`). Fix shape: conformance tests of a
 sweeping controller and a layer weight blending between two updates, then the histories. *Not fixed*.
+
+**Overlap with B891 review 13 — resolved at B891's merge forward (2026-12-05, `fix/b891-forward`; how: B891's entry).**
+The rest of this paragraph is the record as written before the merge. (*read*; both branches open then). B876's branch (`fix/b876-r4c`)
+models `AddVar`'s re-arm on a client-side flip and `IsFollowingEntity` for the animation variables; B891's branch now
+models the same two for the cycle's delay-rise hold and for `Motion`'s whole-entity settle. `FollowingAt`, `MoveType`
+(`EntityState.MoveType`, `ScenePropFacts.MoveType`, the `DemoTimeline` assignment) were ported verbatim from B876's
+`be2ec3d80`, so those hunks are one; the re-arm is B891's `ScenePropTrack.ArmedAt` (a changing latch or the latest
+`m_bClientSideAnimation` flip, `ClientSideFlipAtOrBefore`) beside B876's listing record — one predicate must remain.
+B891 review 14 adds that a flip arms without listing (`ScenePropTrack.ListedFrom`: the entity is listed again at the
+flip's frame only if another variable kept it listed, else at the next latch or model set); whichever record survives
+the merge (B876's `_flips`/`NoteFlip` or B891's `_clientSideFlips`) must carry that rule, and `ListedFrom` is its one home.
+At the merge `ListedFrom` went for B876's `EffectiveArm`, which carries the same rule.
 
 **Fixed (2026-11-27, `fix/b876-interpolate-layers-and-controllers`).** Read: `AddBaseAnimatingInterpolatedVars`
 (`c_baseanimating.cpp:887-897`), `OnNewModel`'s controller block (`:1140-1149`), `SetBoneController` (`:5971-5982`),
@@ -53512,6 +54518,19 @@ reverted rounds, re-applied without them; numbers in `measurements/2026-12-02-b8
   **Open, not fixed — a seek's HUD tick that throws** (*read*, review of the retry): `StepRebuild` keeps `_rebuild` and its
   `HudNext`, so the next frame hears the same tick again, its events half-consumed by the throw; a throw the data makes every
   time never lands the seek and logs on every frame. Untested.
+- **`LatchedEachFrameBefore` is coarser than `UpdateClientSideAnimation`, and is not fixed** (found by the B891 merge
+  forward's review, 2026-12-05, *read*; the lead's call to record, not fix). The rule (`ScenePropTrack`, item 12 (c)) is
+  `!created && _clientSideAnimated`: every update after a client-side stretch latches. The engine's per-frame latch and
+  restamp have three conditions the rule does not ask: `UpdateClientSideAnimation` latches only when
+  `GetSequence() != -1` (`c_baseanimating.cpp:5140`); `FrameAdvance` returns without restamping when the model has no
+  studio header (`:5466-5468`); and it returns without restamping while `curtime − m_flAnimTime <= 0.001`
+  (`:5481-5484`), so `m_flAnimTime = curtime` (`:5525`) needs a frame whose curtime passed the last stamp. The rule also
+  takes two updates in one tick as having a client-side frame between them, where none ran. So a model-less entity, one
+  with no sequence, or a second update in the same tick latches here where the engine adds the same changetime and value
+  (the flush and the add, `interpolatedvar.h:704-721`) or nothing. The B891 tests that reach this
+  (`At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle`,
+  `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly`) hold no model and say so in their comments; their expected
+  values are the rule's, which is the engine's for a door with its model.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
@@ -55762,7 +56781,9 @@ Review 11 (Fable, Sonnet, Codex: no blocker). Fixed:
   third newer entry, before which no frame could hold three; the answer is unchanged.
 - Records: `_maxLead` says it only widens; the class remark points at the floor after a rise; `PrunedFloor` says entries
   arriving after the cut are counted as held when a later, lower cut could delete them — undrawable, since such a cut sits
-  below that frame's own target (Fable).
+  below that frame's own target (Fable). **Wrong** (B891): a second rise inside the window draws it — 0.48 and 0.51
+  where the engine holds 0.55 — and a frame that aims less far can still cut later arrivals the furthest one never saw;
+  the floor now replays every pruning frame.
 
 Not taken: the camera sampling players before the frame start is announced (Fable) does not happen. While playing,
 `Simulate` advances the playback, whose `MomentChanged` shows the moment and announces the frame start before
@@ -55782,7 +56803,8 @@ Review 12 (Fable, Sonnet, Codex: no blocker). Fixed:
   timeline and in `ScenePropTrack.At(tick)`; `At_TheRisesOwnTick_IsUnderTheOldDelay` (420; 350) and
   `PropsAt_TheRisesTickWithNoFrameStart_DrawsUnderTheOldDelay` (420; 300) redden with the own tick.
 - The prune test asks the cheap arrival before `Listed` (Fable); the second-rise case of "no frame draws the difference"
-  is worded as reasoned (Fable, Sonnet); B849's test summary names the frame at 50's target, 42 (Fable).
+  is worded as reasoned (Fable, Sonnet) — **withdrawn** (B891): it is drawn, 0.48 and 0.51 where the engine holds 0.55,
+  and the floor now replays every pruning frame; B849's test summary names the frame at 50's target, 42 (Fable).
 
 Review 13 (Fable, Sonnet, Codex: no blocker). Fixed:
 - **Readers asking where an entity is took the full delay for the recorder and his weapons** (Sonnet, Fable), which Part
@@ -56141,7 +57163,7 @@ branch the engine lacks (Sonnet; no test, since no input reaches it). Records: `
 sites; findings 115 points to findings 20 for the third compare; the review-30 caller count says six then, nine now
 (lead, cavecrew); the resting half's "could not fail" is narrowed to what it was blind to (cavecrew). Not taken: a
 `TargetFor` floor under a second, later cut (Codex) — review 11 records it as undrawable (such a cut sits below that
-frame's own target), and the frame-timing cases are B869; `FrameStart`'s announcement survives a seek, so a non-frame
+frame's own target; **withdrawn, Codex was right: B891**), and the frame-timing cases are B869; `FrameStart`'s announcement survives a seek, so a non-frame
 sample at exactly the announced tick reads the old frame's read (Sonnet) — no production caller asks there, and the
 presenter announces every frame; the allocation test's zero could flake on a one-off runtime allocation (Sonnet) — a
 least over ten samples per kind, and a flake is a defect to chase if it ever shows.

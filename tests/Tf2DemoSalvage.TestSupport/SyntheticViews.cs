@@ -91,28 +91,10 @@ internal static class SyntheticViews
     /// </param>
     public static byte[] Demo(byte maxPlayers, IEnumerable<DemoCommand> commands, bool sourceTv = false)
     {
-        ServerInfoMessage info = new(
-            NetworkProtocol: SyntheticDemo.DefaultProtocol,
-            ServerCount: 1,
-            IsSourceTv: sourceTv,
-            IsDedicated: true,
-            MapCrc: 0,
-            MaxClasses: 1,
-            MapHash: new byte[16],
-            PlayerSlot: 0,
-            MaxPlayers: maxPlayers,
-            IntervalPerTick: Interval,
-            Platform: 'w',
-            GameDirectory: "tf",
-            Map: "cp_process_final",
-            Skybox: "sky_tf2_04",
-            ServerName: "synthetic",
-            IsReplay: false);
-
         List<DemoCommand> all =
         [
             SyntheticDemo.SignonFull(),
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, info),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(maxPlayers, sourceTv)),
             SyntheticDemo.DataTables(SyntheticPlayer.Schema()),
             .. commands,
         ];
@@ -122,6 +104,28 @@ internal static class SyntheticViews
 
     /// <summary>A demo on a 24-player server.</summary>
     public static byte[] Demo(params DemoCommand[] commands) => Demo(24, commands);
+
+    /// <summary>The demo's <c>svc_ServerInfo</c>: a dedicated server on <c>cp_process_final</c>.</summary>
+    /// <param name="maxPlayers"><c>cl.m_nMaxClients</c>.</param>
+    /// <param name="sourceTv"><c>is_hltv</c>, which <c>engine->IsHLTV()</c> answers.</param>
+    /// <returns>The message.</returns>
+    public static ServerInfoMessage ServerInfo(byte maxPlayers, bool sourceTv) => new(
+        NetworkProtocol: SyntheticDemo.DefaultProtocol,
+        ServerCount: 1,
+        IsSourceTv: sourceTv,
+        IsDedicated: true,
+        MapCrc: 0,
+        MaxClasses: 1,
+        MapHash: new byte[16],
+        PlayerSlot: 0,
+        MaxPlayers: maxPlayers,
+        IntervalPerTick: Interval,
+        Platform: 'w',
+        GameDirectory: "tf",
+        Map: "cp_process_final",
+        Skybox: "sky_tf2_04",
+        ServerName: "synthetic",
+        IsReplay: false);
 
     private static void Write(byte[] into, int at, float first, float second, float third)
     {

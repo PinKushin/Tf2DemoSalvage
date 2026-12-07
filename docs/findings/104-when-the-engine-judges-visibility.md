@@ -133,3 +133,54 @@ draw list beside the world Botkiller (364). Two things that look settled turned 
 move parent is not its owner** — `DisguiseVisibility` looked the owner up through the move parent first and found the
 viewmodel, so a ghost's viewmodel wearable escaped the ghost rule until a test asked — and **the disguise branch skips
 it** (`!IsViewModelWearable()`, `tf_item_wearable.cpp:344`), leaving it to the weapon branch.
+
+## A move child's link, and the relink nobody reads (B891, rounds 9-13)
+
+`ShouldInterpolate()` walks an entity's move children (`c_baseentity.cpp:3040-3050`), so whether a child still HANGS
+from its parent decides whether a `kRenderNone` parent stays on the interpolation list. Three readings came before the
+right one, and each was confidently wrong in the same way: it read one relink path at a time.
+
+- *Round 9 (read)*: a leaving entity's `NotifyShouldTransmit( SHOULDTRANSMIT_END )` calls `UnlinkFromHierarchy`
+  (`:2116-2122`), and a child relinks in its own `PostDataUpdate` (`:2604`). So a child not updated since the leave
+  was taken to hang from nothing.
+- *Round 10 (read)*: on SourceTV, `FixupMovmentParents` (`hltvcamera.cpp:494-517`, from `OnRenderStart` before the
+  per-frame latch) relinks every entity to its network move parent each frame. Right, and SourceTV-only.
+- *Round 11 (read, then disassembly)*: `HierarchySetParent` has a third caller, `OnDataUnchangedInPVS`
+  (`:2662-2668`), which no SDK code calls. The engine does: `CL_ReadPreserveEnt` (engine.dll x64 `0x1800a4b90`, PE
+  stamp `0x6AC41507`) calls `CL_PreserveExistingEntity` (`0x180089510`), which calls vtable slot 13 (`+0x68`) of the
+  entity's `IClientNetworkable`, the fourteenth virtual of `iclientnetworkable.h`: `OnDataUnchangedInPVS`. It runs for
+  every entity in the PVS that a delta packet leaves unchanged, while the packet is read, before any `PostDataUpdate`.
+  So the next packet after a leave relinks every child still in the PVS, updated or not, under a dormant parent too,
+  and `UnlinkFromHierarchy`'s recursion (`:2473-2486`) matters only until then.
+
+**What killed the earlier readings** was not a measurement but a list: every caller of `HierarchySetParent`
+(`PostDataUpdate`, `HierarchyUpdateMoveParent`, `OnDataUnchangedInPVS`) and of `UnlinkFromHierarchy`
+(`NotifyShouldTransmit`, `Release`, `UpdateOnRemove`). A function with no SDK caller that is a virtual of a networking
+interface is an engine entry point, and the engine's packet loop is where to look for it.
+
+The list was still one row short, and round 12 found it by going one level lower: `LinkChild` and `UnlinkChild`
+themselves. `C_BaseEntity::SetParent` (`:2414-2454`) calls them directly, bypassing both primitives. Its callers are
+client code (`FollowEntity`, `CTFItem::PickUp` and `Drop`, the bat, a dropped weapon; a reviewer's list, not re-read),
+and on a networked entity it leaves `m_hNetworkMoveParent` alone (`:2439-2442`, `!IsServerEntity()`), so the next
+read puts the network parent back: it changes nothing a demo can show for longer than a packet.
+
+*Round 12 (measured)*: "the next packet" was still too loose, in two ways. The preserve read and the
+`PostDataUpdate`s run only inside an `svc_PacketEntities`, and a point-of-view recording holds packets without one —
+13 after the first snapshot on the 2007 point-of-view specimen, 1 on the live one, none on SourceTV or on three real
+matches (probe `packets-without-entities`, controlled by the packets that hold one). And a tick can hold several
+packets, so a leave in the first is relinked by the second before the frame is drawn. The relink is the first read
+holding entities after the leave's own read, not the first packet after its tick.
+
+*Round 13 (read from published source)*: round 12 had widened the leave to every ancestor's, and that was too wide.
+The recursion in `UnlinkFromHierarchy` (`:2474-2486`) walks `FirstMoveChild()`, which holds only children that are
+linked, and an entity out of the PVS unlinked itself from its parent when it left. So a grandparent's leave stops at
+a parent that is already out of the PVS: its subtree was unlinked by the parent's own, earlier leave and relinked by
+the next read with entities. A leave from above reaches only through a chain that was entirely in the PVS at that
+moment.
+
+*Round 14 (disassembly, read earlier for B876)*: round 13 got two things wrong. It said a re-entry in the leave's own
+packet relinks after the leave, but `CL_ProcessPacketEntities` runs every `PostDataUpdate` of a packet before any
+`SHOULDTRANSMIT_END`, so the returning entity is linked again when the leave arrives. And it called the same rule
+going downward unobservable, from a frame-latch case that came back null. That was the wrong instrument for the
+claim: at an arrival latch, a child with a lower index comes back and relinks before its parent latches. Its subtree,
+never reached by the parent's leave, is then walked at once.

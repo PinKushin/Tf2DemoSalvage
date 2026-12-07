@@ -260,6 +260,42 @@ public sealed class AnimationReview5GroupBConformanceTests
     }
 
     /// <summary>
+    /// **On SourceTV a later packet's latch walks through a child a leave unlinked** (B891 round 10, Sonnet, Fable):
+    /// the crate at 6 leaves the PVS at 30, unlinked from the mover at 7 (<c>c_baseentity.cpp:2116-2122</c>); the box
+    /// at 5 hangs from the crate and updates in every packet. Tick 40 holds two packets, the box's, then the mover's,
+    /// whose latch walks its move children (<c>:3040-3050</c>). On a point-of-view recording the crate stays unlinked:
+    /// not listed. On SourceTV the frames between ran `FixupMovmentParents` (<c>hltvcamera.cpp:494-517</c>), which
+    /// relinked the crate, dormant: not visible itself, but walked to the visible box — listed. The control keeps the
+    /// crate. **A leave in the first packet of 40 instead** (round 11, Sonnet) has no frame between to relink it, so
+    /// even on SourceTV the mover's latch finds the crate unlinked: not listed.
+    /// </summary>
+    [TestCase(true, false, false)]
+    [TestCase(true, true, true)]
+    [TestCase(false, false, true)]
+    [TestCase(true, true, false, true)]
+    public void ShouldInterpolateAt_ALaterPacketOverAChildALeaveUnlinked_WalksItOnlyOnSourceTv(
+        bool crateLeaves, bool sourceTv, bool listed, bool inTheFirstPacket = false)
+    {
+        bool leavesAt30 = crateLeaves && !inTheFirstPacket;
+        byte[] demo = Family(
+            sourceTv,
+            grandchild: true,
+            [
+                (10, 0f, 2f, 0, false),
+                (30, null, leavesAt30 ? null : 2f, 0, leavesAt30),
+                (40, null, null, 0, inTheFirstPacket),
+                (40, 10f, null, 0, false),
+                (60, null, null, 0, false),
+            ]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ScenePropTrack mover = timeline.Props.Single(track => track.EntityIndex == MoverSlot);
+
+        (timeline.IsSourceTv, timeline.LocalVision.ReadsThrough(40) - timeline.LocalVision.ReadsThrough(39))
+            .ShouldBe((sourceTv, 2), "the instrument: the recording, and two packets at 40");
+        mover.ShouldInterpolateAt!(40, null).ShouldBe(listed);
+    }
+
+    /// <summary>
     /// **A holstered entity re-entering the PVS is still dormant at its latch** (B876 review 6, R7, Fable 5): dormancy is
     /// the PVS (`SetDormant`, `NotifyShouldTransmit`), not `!IsDrawn` without `EF_NODRAW`. The crate at 6 is `EF_NODRAW` at
     /// 10, leaves the PVS at 30 and re-enters at 40 with the flag cleared; its re-entry latch runs before
@@ -295,13 +331,52 @@ public sealed class AnimationReview5GroupBConformanceTests
     private static byte[] MoverAndCrate(params (int Tick, float? MoverX, float CrateX, int CrateEffects)[] frames) =>
         Family(grandchild: false, [.. frames.Select(frame => (frame.Tick, frame.MoverX, (float?)frame.CrateX, frame.CrateEffects, false))]);
 
+    /// <summary>
+    /// **A packet without `svc_PacketEntities` relinks nothing** (B891 round 12, Fable): only a read holding one runs
+    /// `CL_ReadPreserveEnt` (engine.dll <c>0x1800a4b90</c>) and the `PostDataUpdate`s, and a point-of-view recording
+    /// holds such packets (13 on `tf2-2007-build3258-spec-pov-cp_granary`, probe `packets-without-entities`). The
+    /// crate leaves at 30; a packet at 35 holds only a `net_Tick`, and the mover's packet comes at 40. The build's
+    /// grid names 40 as the read that relinks what the leave unlinked. The control adds a packet at 35 holding an
+    /// empty delta: 35. **A window opened at a checkpoint** (round 13, Sonnet), ending at 32 with the leave inside it
+    /// and the relink past it, names the same read: it is handed the recording's list (`EndFacts.EntityReads`).
+    /// </summary>
+    [TestCase(false, 40, false)]
+    [TestCase(true, 35, false)]
+    [TestCase(false, 40, true)]
+    [TestCase(true, 35, true)]
+    public void Build_APacketWithoutEntitiesAfterALeave_IsNotTheRelink(bool entities, int relinks, bool windowed)
+    {
+        byte[] demo = Family(
+            sourceTv: false,
+            grandchild: false,
+            [(10, 0f, 2f, 0, false), (30, null, null, 0, true), (40, 10f, null, 0, false), (60, null, null, 0, false)],
+            (35, entities));
+        LocalVisionHistory grid = windowed
+            ? DemoTimeline.Checkpoints.Walk(demo, 2, 16).ShouldNotBeNull().Window(31, 32).LocalVision
+            : DemoTimeline.Build(demo).LocalVision;
+
+        LocalVisionHistory.RelinkAfter(grid, 30, grid.ReadsThrough(30)).ShouldNotBeNull().Tick.ShouldBe(relinks);
+    }
+
     private const int GrandchildSlot = 5;
 
     /// <summary>
     /// <see cref="MoverAndCrate"/> with the crate left out of a frame (null), sent out of the PVS (<c>Leaves</c>), and,
     /// with <paramref name="grandchild"/>, a visible box at slot 5 hanging from the crate in every frame.
     /// </summary>
-    private static byte[] Family(bool grandchild, params (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames)
+    private static byte[] Family(
+        bool grandchild, params (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames) =>
+        Family(sourceTv: false, grandchild, frames);
+
+    /// <summary>
+    /// The family above, recorded through SourceTV or not (`svc_ServerInfo`'s `is_hltv`), with, at
+    /// <paramref name="extra"/>, a packet holding a `net_Tick` and, if it says so, an empty entity delta.
+    /// </summary>
+    private static byte[] Family(
+        bool sourceTv,
+        bool grandchild,
+        (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames,
+        (int Tick, bool Entities)? extra = null)
     {
         DemoSchema schema = new(
             [
@@ -323,16 +398,37 @@ public sealed class AnimationReview5GroupBConformanceTests
         const int Serial = 3;
         const int NoParent = (1 << 21) - 1;
 
+        // One player slot, so the family's slots 5 to 7 stay entities, as without a ServerInfo; a packet after one is
+        // written at its protocol (`PacketAfter`).
+        ServerInfoMessage? info = sourceTv ? SyntheticViews.ServerInfo(1, true) : null;
+
+        DemoCommand Send(int tick, INetMessage message) => info is { } server
+            ? SyntheticDemo.PacketAfter(server, tick, message)
+            : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, message);
+
         List<DemoCommand> commands =
         [
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0,
-                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "models/a.mdl"], maxEntries: 8)),
+            .. info is { } signon
+                ? new[] { SyntheticDemo.SignonFull(), SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, signon) }
+                : [],
+            Send(0, SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "models/a.mdl"], maxEntries: 8)),
             SyntheticDemo.DataTables(schema),
         ];
 
         for (int index = 0; index < frames.Length; index++)
         {
             int frame = index;
+
+            if (extra is { } bare && index > 0 && frames[index - 1].Tick < bare.Tick && bare.Tick < frames[index].Tick)
+            {
+                commands.Add(Send(bare.Tick, new NetTickMessage(bare.Tick, 0, 0)));
+
+                if (bare.Entities)
+                {
+                    commands.Add(Send(bare.Tick, new PacketEntitiesMessage(
+                        64, true, frames[index - 1].Tick, false, 0, 0, false, System.ReadOnlyMemory<byte>.Empty)));
+                }
+            }
 
             DecodedEntity Prop(int slot, float x, int parent, int renderMode, int effects) => new(
                 slot,
@@ -380,7 +476,7 @@ public sealed class AnimationReview5GroupBConformanceTests
 
             byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
 
-            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, frames[index].Tick, new PacketEntitiesMessage(
+            commands.Add(Send(frames[index].Tick, new PacketEntitiesMessage(
                 MaxEntries: 64,
                 IsDelta: index > 0,
                 DeltaFromTick: index > 0 ? frames[index - 1].Tick : null,

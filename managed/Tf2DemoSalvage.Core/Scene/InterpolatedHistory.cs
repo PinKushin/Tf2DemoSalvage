@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -39,7 +40,13 @@ public readonly record struct Bracketing(int Older, int Newer, int Oldest, bool 
 /// Its <c>curtime</c> on the stamp axis, where that differs from the arrival (<see cref="ClientClock"/>, B880 review 10);
 /// null for the arrival itself.
 /// </param>
-public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<float> Values, int? Stamp = null);
+/// <param name="FirstLatched">
+/// Whether the first update received at <paramref name="Time"/> latched (B891 review 14). Every update there resets (the
+/// parity still differs from the setup's), so a later one's latch compared with the reset before it, not with the stored
+/// head: the anchored copy's flag reads the stored history through that first latch only.
+/// </param>
+public readonly record struct HistoryAnchor(
+    int Time, int Seed, ReadOnlyMemory<float> Values, int? Stamp = null, bool FirstLatched = true);
 
 /// <summary>
 /// One registered variable's interpolation history, appended and searched as the engine's is (B382).
@@ -141,13 +148,6 @@ public sealed class InterpolatedHistory
     private int _generation;
 
     private int _lastGeneration = -1;
-
-    /// <summary>The furthest any entry's changetime has run past its arrival, never below zero.</summary>
-    /// <remarks>
-    /// Kept across generations and trims and never lowered, so it can only widen a walk that stops by it: one outlier makes
-    /// the walk longer, never wrong (B860 review 11, Sonnet).
-    /// </remarks>
-    private int _maxLead;
 
     /// <summary>A history whose entries carry a fixed number of components.</summary>
     /// <param name="width">How many floats an entry holds — the engine's <c>m_nMaxCount</c>.</param>
@@ -256,6 +256,7 @@ public sealed class InterpolatedHistory
     public void Reset(int at, ReadOnlySpan<float> values, int? stamp = null)
     {
         _generation++;
+        _resetStarts.Add(_changeTimes.Count);
 
         // **Three entries at one changetime, and they do NOT flush each other.** `Reset` passes
         // `bFlushNewer = false` where `NoteChanged` passes true (<c>interpolatedvar.h:745</c> against
@@ -359,6 +360,14 @@ public sealed class InterpolatedHistory
                 _generationStarts[index] = Math.Max(0, _generationStarts[index] - drop);
             }
 
+            // A reset's start may go negative: its later entries, if kept, are still the reset's (`IsResetEntry`).
+            for (int index = 0; index < _resetStarts.Count; index++)
+            {
+                _resetStarts[index] -= drop;
+            }
+
+            _resetStarts.RemoveAll(start => start + ResetEntries <= 0);
+
             _memos = null;
         }
 
@@ -426,7 +435,8 @@ public sealed class InterpolatedHistory
     /// <returns>The index the last <see cref="Reset"/> before it began at, or 0.</returns>
     /// <remarks>
     /// For the per-place probe (B880 review 12d, item 1): an entry below this is one `ClearHistory` deleted, and the probe
-    /// reported such an entry as unbracketed with no reason. The value <see cref="BracketVariable"/> reads (B243).
+    /// reported such an entry as unbracketed with no reason. The value <see cref="BracketVariable"/> reads (B243). Also
+    /// the bound B891's walks take (review 12), and how a probe tells `Reset()`'s three apart from latches.
     /// </remarks>
     internal int GenerationStartAt(int index) => _generationStarts[index];
 
@@ -566,7 +576,6 @@ public sealed class InterpolatedHistory
         _changeTimes.Add((float)changeTime);
         _received.Add(received);
         _flushedAt.Add(Never);
-        _maxLead = Math.Max(_maxLead, (int)Math.Ceiling(changeTime - received));
 
         // **Before the components, so it records where they land** (B386). This is the entry's
         // address; `index * _width` was a guess about it that a width change falsifies.
@@ -728,8 +737,11 @@ public sealed class InterpolatedHistory
     /// <param name="values">The networked value the reset seeded, the history's width.</param>
     /// <returns>The anchor, or null when nothing had arrived by then.</returns>
     /// <param name="stamp">The reset's <c>curtime</c> on the stamp axis, or null for <paramref name="time"/>.</param>
-    public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values, int? stamp = null) =>
-        LastReceivedAtOrBefore(time) is int seed && seed >= 0 ? new HistoryAnchor(time, seed, values, stamp) : null;
+    /// <param name="firstLatched">Whether the first update at <paramref name="time"/> latched (<see cref="HistoryAnchor.FirstLatched"/>).</param>
+    public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values, int? stamp = null, bool firstLatched = true) =>
+        LastReceivedAtOrBefore(time) is int seed && seed >= 0
+            ? new HistoryAnchor(time, seed, values, stamp, firstLatched)
+            : null;
 
     /// <summary>
     /// <see cref="BracketVariable"/> over the history the engine holds after a `Reset()` this history did not store (B878) —
@@ -846,6 +858,185 @@ public sealed class InterpolatedHistory
         return new Bracketing(held, held, held, NoMoreChanges: false);
     }
 
+    /// <summary>
+    /// The engine's list after an unseen reset (B878) as a history of its own: `Reset()`'s three entries at the anchor,
+    /// then every latch received after the anchor's seed by <paramref name="arrivedBy"/>, each flushing as `AddToHead` does.
+    /// Null where the stored history needs no copy: it holds a reset received after the anchor, or its newest generation
+    /// is exactly the anchor's reset (<see cref="HoldsReset"/>) — the ordinary seen restart. The stored history then holds
+    /// the same entries since the reset as the engine's list, and `LastListedTarget` stops at the generation's
+    /// `ClearHistory` (B879 review 8), so the two prune alike under one floor rule (B891).
+    /// </summary>
+    /// <param name="anchor">The reset.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <returns>The copy, or null.</returns>
+    /// <remarks>
+    /// **For the questions the anchored walk cannot answer** (B879): what the engine's list prunes to, and when its
+    /// variable last changed and settled. `NoteChanged` compares a latch with the list's HEAD (`interpolatedvar.h:636`),
+    /// which after a reset is the seed, so a latch that repeats a value the stored history held before the reset re-arms
+    /// the engine's variable where the stored history sees no change; and the reset's entries carry the arrival, not a
+    /// changetime, so the prune keeps a different tail. Every question asked of this copy is asked of that list.
+    /// Built only while a delay rise is in reach of the target, once per reset; a trim frees it with the other memos.
+    /// </remarks>
+    internal InterpolatedHistory? AnchoredCopy(HistoryAnchor anchor, int arrivedBy)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        if (anchor.Seed > available || _received[_generationStarts[available]] > anchor.Time)
+        {
+            return null;
+        }
+
+        // **A reset the stored history ran itself, at the anchor's tick with the anchor's seed, IS the engine's list** (B879
+        // review 2, Fable): the timeline stores the parity change that a view kept as its anchor, so for an ordinary seen
+        // restart the copy would rebuild the generation already held — every latch since, on every sample in a rise. Only
+        // when the anchor's seed is the reset's LAST entry (review 3, the cavecrew reviewer): an entry stored after the
+        // reset at the same tick is not in the engine's list, which the copy replays from the seed on; and a generation
+        // trimmed into its reset entries is not the engine's three. And only a RESET (review 3, Fable): a history's first
+        // entry also starts a generation, one latch at its animation time, where a reset's three carry the arrival. So
+        // each of the three is checked whole (review 4, the cavecrew reviewer): a trim clamps a generation's start to its
+        // first kept entry, which leaves two reset entries and a later one passing a check of the first alone.
+        if (HoldsReset(_generationStarts[available], anchor))
+        {
+            return null;
+        }
+
+        // **Built through the tick asked, and extended by doubling** (B891 review 14, item 8): every question asked of the
+        // copy is bounded by the tick (`arrivedBy`, a frame no later than it), and an entry received after that tick changes
+        // nothing at or before it — its flush is stamped at its own arrival — so a copy built through any later entry answers
+        // each tick as one built through it does (`PrunedFloorMemoTests`). Review 12 built the seed's whole generation at
+        // once: 13.7 ms for a first sample over 60,000 entries (the `anchored-copy-cost` probe), past a 1 ms frame. A tick past
+        // what the kept copy holds builds a NEW copy over at least twice as many entries, published by reference, so no copy
+        // another thread reads is ever mutated, and a generation of n entries costs at most 2n appends over all its
+        // extensions. Any tick that needs a copy lies in that generation: an entry after the seed arrived after the reset,
+        // so a later generation began after it and is refused above.
+        Memos read;
+        int needed = available;
+        int previous = anchor.Seed;
+
+        lock (_memoLock)
+        {
+            read = _memos ??= new Memos();
+
+            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out CopyKept? known) &&
+                anchor.Values.Span.SequenceEqual(known.Values))
+            {
+                if (known.Through >= needed)
+                {
+                    return known.Copy;
+                }
+
+                previous = known.Through;
+            }
+        }
+
+        int bound = Math.Max(needed, anchor.Seed + Math.Max(64, 2 * (previous - anchor.Seed)));
+
+        // **Built outside the lock** (B891 review 13): every other memo of this history would wait on it. Two threads may
+        // both build; the copy reaching further is kept, and either answers the ticks it covers alike.
+        InterpolatedHistory copy = new(_width, _storesPrefix)
+        {
+            _source = this,
+            _sourceAt = anchor.Time,
+            _sourceFlagBy = anchor.FirstLatched ? anchor.Time : anchor.Time - 1,
+        };
+        _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
+        copy.Reset(anchor.Time, anchor.Values.Span, anchor.Stamp);
+
+        int generation = _generationStarts[anchor.Seed];
+        int index = anchor.Seed + 1;
+
+        for (; index <= bound && index < _changeTimes.Count && _generationStarts[index] == generation; index++)
+        {
+            copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
+        }
+
+        // The generation's end reached: no later tick needs more.
+        int through = index <= bound ? int.MaxValue : bound;
+        BeforeMemoMerge?.Invoke();
+
+        lock (_memoLock)
+        {
+            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out CopyKept? first) &&
+                anchor.Values.Span.SequenceEqual(first.Values) && first.Through >= Math.Max(needed, through))
+            {
+                return first.Copy;
+            }
+
+            read.Copies[(anchor.Time, anchor.Seed)] = new CopyKept(anchor.Values.ToArray(), copy, through);
+
+            // Counted where kept (B891 review 14): a copy a second builder lost to the first is dropped, not used.
+            if (CountingCosts)
+            {
+                Interlocked.Increment(ref s_copiesBuilt);
+                Interlocked.Add(ref s_copyEntries, copy.Count);
+            }
+            CopiesKept++;
+
+            return copy;
+        }
+    }
+
+    /// <summary>How many entries the anchored copies built held in all, across every history: the copies' size, carried.</summary>
+    internal static long CopyEntries => Interlocked.Read(ref s_copyEntries);
+
+    private static long s_copyEntries;
+
+    /// <summary>How many anchored copies this history kept, under the memo lock: the per-history twin of <see cref="CopiesBuilt"/>, which parallel tests share.</summary>
+    internal int CopiesKept { get; private set; }
+
+    /// <summary>How many anchored copies were built, across every history: carried for the cost probe (B243).</summary>
+    internal static long CopiesBuilt => Interlocked.Read(ref s_copiesBuilt);
+
+    private static long s_copiesBuilt;
+
+    /// <summary>
+    /// When the generation holding the newest entry received by <paramref name="arrivedBy"/> began: its first entry's
+    /// arrival — for a `Reset()` or a `SetMaxCount`, the `ClearHistory` before which no frame's prune reached this list;
+    /// for a history's first-ever entry, an arrival before which nothing had arrived to prune anyway; and for a generation
+    /// a trim cut into, its first kept entry's arrival (<see cref="DropReceivedBefore"/> clamps the start there), a real
+    /// pruning frame whose earlier prunes reached only entries the trim dropped (B891).
+    /// </summary>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <returns>The arrival, or null when nothing has arrived.</returns>
+    internal int? GenerationArrival(int arrivedBy)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        return available < 0 ? null : _received[_generationStarts[available]];
+    }
+
+    /// <summary>
+    /// Whether the generation at <paramref name="start"/> opens with exactly the anchor's `Reset()`: its three entries,
+    /// each received and changed at the anchor's tick holding the anchor's seed, and the anchor's seed the last of them.
+    /// </summary>
+    /// <param name="start">The generation's first stored entry.</param>
+    /// <param name="anchor">The view's reset.</param>
+    /// <returns>Whether the stored generation is the engine's list for that reset.</returns>
+    private bool HoldsReset(int start, HistoryAnchor anchor)
+    {
+        if (anchor.Seed != start + ResetEntries - 1)
+        {
+            return false;
+        }
+
+        for (int entry = start; entry < start + ResetEntries; entry++)
+        {
+            // **And live past the anchor's tick** (review 5, the cavecrew reviewer and Sonnet): `Reset()` adds without
+            // flushing (`AddToHead( …, false )`, `interpolatedvar.h:746-748`), and every entry the engine's list adds later arrives after the anchor, so
+            // an entry flushed by the anchor's tick was flushed by something that list never held — three same-tick latches
+            // each flushing the one before, or a reset entry a same-tick latch flushed under a trim.
+            // The changetime the reset stamped: its curtime on the stamp axis (B880 review 10), whole, so the epsilon is exact.
+            if (_received[entry] != anchor.Time ||
+                Math.Abs(_changeTimes[entry] - ChangeTimeAt(AnchorSlot, anchor)) > ChangeEpsilon ||
+                _flushedAt[entry] <= anchor.Time || !SameBits(ValuesAt(entry), anchor.Values.Span))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Whether two entries — either may be the anchor's — hold the same bits over one variable.</summary>
     private bool SameAt(int left, int right, HistoryAnchor anchor, int first, int count)
     {
@@ -913,6 +1104,28 @@ public sealed class InterpolatedHistory
         return shorter <= ChangeEpsilon || Same(newer, oldest, first, count);
     }
 
+    /// <summary>
+    /// Whether a pair settles when the engine holds no third sample below it (B891 review 14, Fable): its newer is the
+    /// head and both hold the same value over the variable.
+    /// </summary>
+    /// <param name="pair">The pair <see cref="BracketVariable"/> answered.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <param name="first">The variable's first component.</param>
+    /// <param name="count">Its component count; negative for the whole entry.</param>
+    /// <returns>Whether <see cref="Settled"/> holds once its third sample is dropped.</returns>
+    /// <remarks>
+    /// The caller decides that the engine pruned the sample <see cref="Older"/> finds: with `older` the oldest entry left,
+    /// `IsIdxValid( oldestindex )` is false, `m_bHermite` stays false (<c>interpolatedvar.h:851-859</c>), and the settle at
+    /// <c>:865-870</c> compares the pair alone. This history keeps pruned entries for a scrub, so `Older` still finds one.
+    /// </remarks>
+    public bool SettledWithoutOldest(Bracketing pair, int arrivedBy, int first, int count)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        return available >= 0 && pair.Older != pair.Newer &&
+            pair.Newer == Head(_generationStarts[available], arrivedBy) && Same(pair.Newer, pair.Older, first, count);
+    }
+
     /// <summary>The changetime of the newest entry held, or null when nothing is live.</summary>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>Its changetime — the last moment this history can interpolate toward.</returns>
@@ -948,21 +1161,50 @@ public sealed class InterpolatedHistory
     /// `NoteChanged` adds the entry whatever it holds, but returns true only when the value differs from the history's head
     /// (`memcmp` against `m_VarHistory[0]`, <c>interpolatedvar.h:633-639</c>), and only then does the latch set the
     /// variable's `m_bNeedsToInterpolate` (<c>c_baseentity.cpp:2828-2829</c>). One history here holds several engine
-    /// variables (origin and angles share an entry), so the caller names which components are the one variable. An entry
-    /// that starts a generation counts as a change, as the first entry of an empty history does. **That is not the
-    /// engine's**: `Reset()` is `ClearHistory` and three `AddToHead`s with no `NoteChanged` (<c>interpolatedvar.h:740-752</c>),
-    /// so it arms nothing, and a restart at the head's value leaves the variable settled. Counted here, it is listed until
-    /// its target passes the reset; every entry it can bracket then holds that one value, so no drawn value differs —
-    /// extra listed frames only (*reasoned*, B860 review 16, Fable).
+    /// variables (origin and angles share an entry), so the caller names which components are the one variable. The first
+    /// entry of an empty history is a change; **a reset's entries are not** (`IsChange`, B891 review 13): `Reset()` is
+    /// `ClearHistory` and three `AddToHead`s with no `NoteChanged` (<c>interpolatedvar.h:740-752</c>), so a restart at the
+    /// head's value leaves the variable as it was. Until review 13 the reset counted, which B860 review 16 had reasoned
+    /// cost listed frames only; Sonnet's fixture (`Motion_AnUnseenResetAtTheHeadsValueInsideTheRise_IsSettled`) showed
+    /// `Motion` reporting a settled entity as changing.
     /// </remarks>
     public int? LatestChange(int arrivedBy, int first, int count)
     {
         // Under the memo's lock with the index it reads, so a trim cannot move the entry between (B860 merge review 2).
         lock (_memoLock)
         {
-            return LatestChangeIndex(arrivedBy, first, count) is int index && index >= 0 ? _received[index] : null;
+            if (LatestChangeIndex(arrivedBy, first, count) is int index && index >= 0)
+            {
+                return _received[index];
+            }
         }
+
+        return _source is { } source ? source.LatestChange(Math.Min(arrivedBy, _sourceFlagBy), first, count) : null;
     }
+
+    /// <summary>
+    /// For an <see cref="AnchoredCopy"/>, the last arrival of the source whose latches compared with the source's own head
+    /// (B891 review 14; Fable, the cavecrew reviewer): the reset's tick when the first update there latched — its latch came
+    /// before its reset (`c_baseanimating.cpp:4686`, `:4747`) — else the tick before. A later update at the reset's tick
+    /// latched after a reset and compared with its seed (`interpolatedvar.h:633-649`), which the stored history does not
+    /// hold; such a latch is taken to restate the seed, exactly so when the tick's updates carry one networked value.
+    /// </summary>
+    private int _sourceFlagBy;
+
+    /// <summary>
+    /// For an <see cref="AnchoredCopy"/>, the history it was copied from: what the variable's flag was before the copy's
+    /// reset, which the copy does not hold (B891 review 13). `ClearHistory` leaves `m_bNeedsToInterpolate` alone, so with no
+    /// re-arming latch since the reset the variable is as the update's own latch, in the source, left it.
+    /// </summary>
+    private InterpolatedHistory? _source;
+
+    /// <summary>The copy's reset tick: frames before it pruned and bracketed the source's list.</summary>
+    private int _sourceAt;
+
+    /// <summary>The history a frame interpolated: the source for a copy's frames before its reset, else this one.</summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The list the engine held at that frame.</returns>
+    internal InterpolatedHistory ListAt(int frame) => _source is { } source && frame < _sourceAt ? source : this;
 
     /// <summary>The changetime of the entry <see cref="LatestChange"/> names: the value a held variable keeps (B860 review 3).</summary>
     /// <param name="arrivedBy">The tick being played.</param>
@@ -979,8 +1221,9 @@ public sealed class InterpolatedHistory
         lock (_memoLock)
         {
             int last = LastReceivedAtOrBefore(arrivedBy);
+            int change = LatestChangeIndex(arrivedBy, first, count);
 
-            for (int index = LatestChangeIndex(arrivedBy, first, count); index >= 0 && index <= last; index++)
+            for (int index = change; index >= 0 && index <= last; index++)
             {
                 if (_flushedAt[index] > arrivedBy)
                 {
@@ -988,8 +1231,15 @@ public sealed class InterpolatedHistory
                 }
             }
 
-            return null;
+            if (change >= 0 || _source is null)
+            {
+                return null;
+            }
         }
+
+        // No latch re-armed the copy's variable since its reset: the value is the source's last change, which the reset's
+        // seed repeats (the update's latch met it as the head and armed nothing), so sampling the copy there answers the seed.
+        return _source.LatestChangeTime(Math.Min(arrivedBy, _sourceFlagBy), first, count);
     }
 
     /// <summary>The newest entry received by a tick that changed the components, or −1.</summary>
@@ -1183,9 +1433,44 @@ public sealed class InterpolatedHistory
         }
     }
 
-    /// <summary>Whether an entry changed a variable from the one before it, or starts a generation.</summary>
+    /// <summary>
+    /// Whether an entry's latch re-armed a variable: it differs from the one before it, or starts a history that is not a
+    /// reset (an empty history's first latch, or a trim's first kept entry). **A reset's entries never are** (B891 review
+    /// 13, Sonnet F1): `Reset()` is `ClearHistory` and three `AddToHead`s with no `NoteChanged` (`interpolatedvar.h:740-752`),
+    /// and only a `NoteChanged` returning true sets `m_bNeedsToInterpolate` (`c_baseentity.cpp:2828-2829`); the update's own
+    /// latch, stored before them, compared with the head before the reset (`c_baseanimating.cpp:4686`, `:4747`). So the walk
+    /// passes over a reset into the generation before it, as the engine's flag survives `ClearHistory`. A width change is a
+    /// reset too (`SetMaxCount`, `:1272`), and the walk then compares entries within each generation only: a reset entry is
+    /// never compared, and the latch after it compares with the reset's third, of its own width.
+    /// </summary>
     private bool IsChange(int index, int first, int count) =>
-        index == _generationStarts[index] || !Same(index, index - 1, first, count);
+        !IsResetEntry(index) && (index == _generationStarts[index] || !Same(index, index - 1, first, count));
+
+    /// <summary>Whether an entry is one of a <see cref="Reset"/>'s three.</summary>
+    private bool IsResetEntry(int index)
+    {
+        int at = _resetStarts.BinarySearch(index);
+        int start = at >= 0 ? at : ~at - 1;
+
+        return start >= 0 && index < _resetStarts[start] + ResetEntries;
+    }
+
+    /// <summary>Where each <see cref="Reset"/>'s three begin, ascending; a trim leaves a partly dropped one negative.</summary>
+    private readonly List<int> _resetStarts = [];
+
+    /// <summary>How many <see cref="Reset"/> calls this history holds: counted by the call, for a probe's control (B243).</summary>
+    internal int ResetCount => _resetStarts.Count;
+
+    /// <summary>
+    /// One prune of the engine's list, carried for the same-tick-latch probe (B891 review 13): <see cref="Truncated"/>, the
+    /// replay's own step, rather than a second reading of it.
+    /// </summary>
+    /// <param name="start">The oldest entry still held.</param>
+    /// <param name="through">The newest append the list holds.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="cut">Its cut.</param>
+    /// <returns>The new oldest entry, or null when the prune removed nothing.</returns>
+    internal int? PruneOnce(int start, int through, int frame, double cut) => Truncated(start, through, frame, cut);
 
     /// <summary>
     /// A stretch of entries the latest-change memo examined, from its first change through <see cref="End"/>, and every
@@ -1286,6 +1571,56 @@ public sealed class InterpolatedHistory
 
         /// <summary>The cursors a trim carried from the untrimmed history (<see cref="PrimeSettle"/>), started from when none is kept.</summary>
         public Dictionary<SettleKey, (int Through, int? Settled)> Primed { get; } = [];
+
+        /// <summary>The pruned floor's replay, the start after each frame from the furthest-aiming one (B891 review 12).</summary>
+        /// <remarks>One per schedule step, variable, furthest-aiming frame and generation, freed only by a trim.</remarks>
+        public Dictionary<(object Schedule, int First, int Count, int CutAt, double Threshold, int Generation), List<int>> Floors { get; } = [];
+
+        /// <summary>The furthest-aiming pruning frame through a frame, per schedule step, variable and generation.</summary>
+        public Dictionary<(object Schedule, int First, int Count, int Cleared), FurthestPruning> Furthest { get; } = [];
+
+        /// <summary>The engine's list after each unseen reset, by the reset's tick and seed, with the value it seeded.</summary>
+        public Dictionary<(int Time, int Seed), CopyKept> Copies { get; } = [];
+    }
+
+    /// <summary>An anchored copy kept: the seed it was built from, and the last source entry it holds (B891 review 14).</summary>
+    /// <param name="Values">The anchor's seed values the copy was built from.</param>
+    /// <param name="Copy">The copy; never extended once published.</param>
+    /// <param name="Through">The last source index it holds, or <see cref="int.MaxValue"/> for the whole generation.</param>
+    private sealed record CopyKept(float[] Values, InterpolatedHistory Copy, int Through)
+    {
+    }
+
+    /// <summary>The latest pruning frame aiming furthest among those through <see cref="Through"/>, or none (B891 review 12).</summary>
+    /// <param name="Through">The last frame the answer covers.</param>
+    /// <param name="Target">That frame's target.</param>
+    /// <param name="Frame">That frame.</param>
+    /// <param name="Found">Whether any frame through it pruned.</param>
+    internal readonly record struct FurthestPruning(int Through, double Target, int Frame, bool Found);
+
+    /// <summary>What <c>ScenePropTrack.LastListedTarget</c> last answered for a key, if anything (B891 review 12).</summary>
+    /// <param name="key">The schedule step, the variable's components and the generation's arrival.</param>
+    /// <param name="known">The answer, through some frame.</param>
+    /// <returns>Whether one is kept.</returns>
+    /// <remarks>Valid once the history is built, as the settle cursors are; a trim clears it.</remarks>
+    internal bool TryFurthest((object Schedule, int First, int Count, int Cleared) key, out FurthestPruning known)
+    {
+        lock (_memoLock)
+        {
+            known = default;
+            return _memos is { } memos && memos.Furthest.TryGetValue(key, out known);
+        }
+    }
+
+    /// <summary>Keeps <see cref="TryFurthest"/>'s answer for a key.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="answer">The answer.</param>
+    internal void KeepFurthest((object Schedule, int First, int Count, int Cleared) key, FurthestPruning answer)
+    {
+        lock (_memoLock)
+        {
+            (_memos ??= new Memos()).Furthest[key] = answer;
+        }
     }
 
     /// <summary>A settle cursor's key.</summary>
@@ -1318,13 +1653,16 @@ public sealed class InterpolatedHistory
     {
         ArgumentNullException.ThrowIfNull(settles);
 
+        SettleKey key = new(KeyOf(schedule), first, count, changed);
+        Memos read;
+        int through;
+
         lock (_memoLock)
         {
-            Memos memos = _memos ??= new Memos();
-            SettleKey key = new(KeyOf(schedule), first, count, changed);
-            Dictionary<SettleKey, (int Through, int? Settled)> cursors = memos.Cursors;
-            (int through, int? settled) = cursors.TryGetValue(key, out (int Through, int? Settled) known) ||
-                memos.Primed.TryGetValue(key, out known)
+            read = _memos ??= new Memos();
+            int? settled;
+            (through, settled) = read.Cursors.TryGetValue(key, out (int Through, int? Settled) known) ||
+                read.Primed.TryGetValue(key, out known)
                 ? known
                 : (changed - 1, null);
 
@@ -1332,23 +1670,37 @@ public sealed class InterpolatedHistory
             {
                 return found <= last ? found : null;
             }
-
-            for (int frame = through + 1; frame <= last; frame++)
-            {
-                if (settles(frame, state))
-                {
-                    cursors[key] = (frame, frame);
-                    return frame;
-                }
-            }
-
-            if (last > through)
-            {
-                cursors[key] = (last, null);
-            }
-
-            return null;
         }
+
+        // **The scan runs outside the lock** (B891 review 13): its callback reads the history's other memos, which take this
+        // lock again — the latest change, and since review 13 the frame's pruned floor — and the re-entry was the
+        // `Monitor.Enter_Slowpath` the profile of the single-threaded cost probe charged to the memo lock (no other thread
+        // ran, so it was recursion, not contention). Each frame's answer is a function of the frame for one key, so a
+        // thread that scanned meanwhile found the same frames; the cursor only moves forward.
+        int? settledAt = null;
+
+        for (int frame = through + 1; frame <= last; frame++)
+        {
+            if (settles(frame, state))
+            {
+                settledAt = frame;
+                break;
+            }
+        }
+
+        // Into the memo read above: the memo holds frames, not indices, so a trim between cannot make it wrong, and a memo a
+        // trim replaced is no longer read.
+        lock (_memoLock)
+        {
+            if (last > through &&
+                (!read.Cursors.TryGetValue(key, out (int Through, int? Settled) now) ||
+                    (now.Settled is null && now.Through < (settledAt ?? last))))
+            {
+                read.Cursors[key] = (settledAt ?? last, settledAt);
+            }
+        }
+
+        return settledAt;
     }
 
     /// <summary>
@@ -1373,54 +1725,154 @@ public sealed class InterpolatedHistory
     private static object KeyOf(object schedule) => schedule is InterpolationSchedule stepped ? stepped.Family : schedule;
 
     /// <summary>
-    /// The changetime of the oldest entry a client still held after pruning before a threshold (B860).
+    /// Where the engine's list started before the frame <paramref name="cutAt"/> ran (B860 review 10, B891 review 11).
     /// </summary>
-    /// <param name="threshold">The prune cut: an earlier frame's target less the extra history kept.</param>
-    /// <param name="arrivedBy">The tick being played.</param>
-    /// <returns>That changetime, or null when no live entry is older than the cut.</returns>
-    /// <remarks>
-    /// `RemoveEntriesPreviousTo` walks newest first, and at the first entry older than the cut keeps it and two more
-    /// (`m_VarHistory.Truncate( i + 3 )`, <c>interpolatedvar.h:782-795</c>): the third is the oldest the client holds.
-    /// The engine deletes; this keeps every entry for a scrub and answers the bound instead, skipping an entry an earlier
-    /// frame's cut had already deleted (<paramref name="cutEarlier"/>, B860 review 10, Fable).
-    /// </remarks>
+    /// <param name="threshold">The cut of <paramref name="cutAt"/>, no lower than any earlier frame's in the generation.</param>
+    /// <param name="cutAt">The frame.</param>
+    /// <param name="generation">The generation's first entry.</param>
     /// <param name="cutEarlier">Whether an entry, by index, was already gone from the engine's history.</param>
-    private int? KeptFloor(double threshold, int arrivedBy, Func<int, bool> cutEarlier)
+    /// <returns>An index every older live entry of the generation was pruned before; the generation's first when none was.</returns>
+    /// <remarks>
+    /// A prune removes the OLDEST live entries (`Truncate( i + 3 )`, <c>interpolatedvar.h:791</c>) and the live list is
+    /// in arrival order (<see cref="Truncated"/>), so what earlier frames removed is a prefix of the live entries: the
+    /// newest pruned one ends it. Every pruned entry lies below the cut of the frame that removed it, which is no higher
+    /// than <paramref name="threshold"/>, so the walk starts at the newest live entry below it.
+    /// </remarks>
+    private int StartBefore(double threshold, int cutAt, int generation, Func<int, bool> cutEarlier)
     {
-        int last = LastReceivedAtOrBefore(arrivedBy);
-
-        if (last < 0)
+        for (int index = LastReceivedAtOrBefore(cutAt - 1); index >= generation; index--)
         {
-            return null;
-        }
-
-        int floor = _generationStarts[last];
-
-        for (int index = last; index >= floor; index--)
-        {
-            if (_flushedAt[index] <= arrivedBy || _changeTimes[index] >= threshold || cutEarlier(index))
+            if (_flushedAt[index] <= cutAt - 1 || _changeTimes[index] >= threshold)
             {
                 continue;
             }
 
-            int kept = index;
-
-            for (int more = 0; more < 2; more++)
+            if (cutEarlier(index))
             {
-                int older = Older(kept, floor, arrivedBy);
-
-                if (older == kept || cutEarlier(older))
-                {
-                    break;
-                }
-
-                kept = older;
+                return index + 1;
             }
-
-            return (int)_changeTimes[kept];
         }
 
-        return null;
+        return generation;
+    }
+
+    /// <summary>Whether an entry is in the engine's list after the append at <paramref name="through"/>, on its frame.</summary>
+    /// <param name="index">The entry, received by then.</param>
+    /// <param name="through">The last append counted: an entry received on <paramref name="frame"/>, or any earlier one.</param>
+    /// <param name="frame">The frame.</param>
+    /// <remarks>
+    /// **Each append flushes as it arrives** (B891 review 11, the cavecrew reviewer): `AddToHead` removes every entry at or
+    /// after its own changetime (<c>interpolatedvar.h:707-718</c>), so an entry flushed on this frame left the list at
+    /// the first later append of this frame stamped at or before it, not at the frame's start. The flush is stored as a
+    /// tick (<see cref="Add"/>), which is why the append is found again here. A `Reset()` sibling (<c>:745</c>) shares its
+    /// generation's changetime without flushing; it is mistaken for a flusher only of an entry a later latch of the same
+    /// frame flushes, and only on a boundary where every live entry is the reset's own, above that frame's cut.
+    /// </remarks>
+    private bool LiveAfter(int index, int through, int frame)
+    {
+        int flushed = _flushedAt[index];
+
+        if (flushed != frame)
+        {
+            return flushed > frame;
+        }
+
+        for (int other = index + 1; other <= through; other++)
+        {
+            if (_received[other] == frame && _generationStarts[other] == _generationStarts[index] &&
+                _changeTimes[other] <= _changeTimes[index])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The prune points of one frame, in order: every append received on it, or the frame's end when none was (B891 review 11).
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The first and last append received on it, or an empty range ending at the last received before it.</returns>
+    /// <remarks>
+    /// **Every latch prunes on its own, in arrival order, with its own flush** (`NoteChanged`, <c>interpolatedvar.h:649</c>
+    /// then <c>:667</c>), and the frame's `Interpolate` prunes after them at the same cut (<c>:1057</c>), which repeats the
+    /// last latch's prune and removes nothing more: `Truncate( i + 3 )` on a list already cut there finds the same entry.
+    /// So a frame with appends prunes once per append, and a frame with none prunes once if the variable is listed.
+    /// </remarks>
+    private (int First, int Last) AppendsOn(int frame) =>
+        (LastReceivedAtOrBefore(frame - 1) + 1, LastReceivedAtOrBefore(frame));
+
+    /// <summary>
+    /// Where the list starts after one `RemoveEntriesPreviousTo`, given where it started before (B891).
+    /// </summary>
+    /// <param name="start">The oldest entry still held before the prune; everything older is gone.</param>
+    /// <param name="through">The newest append the list holds: the latch pruning, or the last received by the frame.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="cut">Its cut.</param>
+    /// <returns>The new oldest entry, or null when the prune removed nothing.</returns>
+    /// <remarks>
+    /// `Truncate( i + 3 )` keeps the newest entry older than the cut and the two before it (<c>interpolatedvar.h:782-795</c>).
+    /// **The live entries are oldest first in arrival order with rising changetimes** (B891 review 11, Codex asked): by
+    /// induction over appends, since each `AddToHead` with `bFlushNewer` removes every live entry at or after its own
+    /// changetime before it adds itself at the head (<c>:707-718</c>), it is the newest arrival and above every entry left;
+    /// a prune removes only the oldest; and `Reset()`'s three share one changetime, so the order is non-decreasing there.
+    /// So the walk goes forward from <paramref name="start"/>, stops at the first live entry at or past the cut, and the
+    /// third newest before that is the oldest kept.
+    /// </remarks>
+    private int? Truncated(int start, int through, int frame, double cut)
+    {
+        int oldest = -1;
+        int middle = -1;
+        int newest = -1;
+        int below = 0;
+
+        for (int index = start; index <= through; index++)
+        {
+            if (!LiveAfter(index, through, frame))
+            {
+                continue;
+            }
+
+            if (_changeTimes[index] >= cut)
+            {
+                break;
+            }
+
+            (oldest, middle, newest) = (middle, newest, index);
+            below++;
+        }
+
+        return below > 3 ? oldest : null;
+    }
+
+    /// <summary>One frame's prunes, each append's in turn, from where the list started (B891 review 11).</summary>
+    /// <param name="start">The oldest entry held before the frame.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="cut">Its cut.</param>
+    /// <param name="prunes">
+    /// Whether the frame pruned the variable at all — listed, or reading a latch; asked only of a frame no append arrived
+    /// on, where it is whether the frame interpolated it.
+    /// </param>
+    /// <returns>The oldest entry held after it.</returns>
+    private int Replay(int start, int frame, double cut, Func<int, bool> prunes)
+    {
+        (int first, int last) = AppendsOn(frame);
+
+        if (first > last)
+        {
+            return Truncated(start, last, frame, cut) is { } kept && prunes(frame) ? kept : start;
+        }
+
+        for (int latch = Math.Max(first, start); latch <= last; latch++)
+        {
+            if (Truncated(start, latch, frame, cut) is { } kept)
+            {
+                start = kept;
+            }
+        }
+
+        return start;
     }
 
     /// <summary>
@@ -1431,7 +1883,10 @@ public sealed class InterpolatedHistory
     /// <param name="cutAt">The frame whose cut is being taken; only frames before it are asked.</param>
     /// <param name="cutOf">A frame's cut: its target less the extra history kept.</param>
     /// <param name="prunes">Whether a frame pruned this variable at all: listed, or reading a latch.</param>
-    /// <returns>True when some such frame from the entry's arrival on held three live entries newer than it below its cut.</returns>
+    /// <returns>
+    /// True when some prune of such a frame from the entry's arrival on — each latch's after its own flush, or the frame's
+    /// own with no latch — held three live entries newer than it below its cut.
+    /// </returns>
     /// <remarks>
     /// `Truncate( i + 3 )` keeps the newest entry below the cut and two more (<c>interpolatedvar.h:782-795</c>), so an entry
     /// is deleted exactly when three live entries newer than it are below the cut. An entry that arrived before this one
@@ -1470,19 +1925,19 @@ public sealed class InterpolatedHistory
                 continue;
             }
 
-            int newer = 0;
-            int last = LastReceivedAtOrBefore(frame);
+            // Each append's prune in turn, on the list as it stood after that append (B891 review 11); a frame with none
+            // prunes once, if listed.
+            (int first, int last) = AppendsOn(frame);
 
-            for (int other = index + 1; other <= last && newer < 3; other++)
+            for (int through = Math.Max(first, index + 1); through <= last; through++)
             {
-                if (_generationStarts[other] == generation && _flushedAt[other] > frame &&
-                    _changeTimes[other] > changeTime && _changeTimes[other] < cut)
+                if (HeldNewerBelow(index, through, frame, cut) == 3)
                 {
-                    newer++;
+                    return true;
                 }
             }
 
-            if (newer == 3 && prunes(frame))
+            if (first > last && HeldNewerBelow(index, last, frame, cut) == 3 && prunes(frame))
             {
                 return true;
             }
@@ -1492,55 +1947,221 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// The changetime of the oldest entry a client holds now, after a frame cut the history and later updates arrived
-    /// (B860 review 9, Fable).
+    /// How many entries newer than <paramref name="index"/> and below a cut the list held after the append at
+    /// <paramref name="through"/>, up to three.
     /// </summary>
-    /// <param name="threshold">The cut.</param>
-    /// <param name="cutAt">The frame that made it: the three it kept are chosen from what had arrived by then.</param>
+    private int HeldNewerBelow(int index, int through, int frame, double cut)
+    {
+        double changeTime = _changeTimes[index];
+        int generation = _generationStarts[index];
+        int newer = 0;
+
+        for (int other = index + 1; other <= through && newer < 3; other++)
+        {
+            if (_generationStarts[other] == generation && _changeTimes[other] > changeTime && _changeTimes[other] < cut &&
+                LiveAfter(other, through, frame))
+            {
+                newer++;
+            }
+        }
+
+        return newer;
+    }
+
+    /// <summary>
+    /// The changetime of the oldest entry a client holds now, after every frame that pruned the history (B860 review 9,
+    /// B891).
+    /// </summary>
+    /// <param name="threshold">The cut of <paramref name="cutAt"/>.</param>
+    /// <param name="cutAt">
+    /// A frame that pruned, whose cut is no lower than any earlier frame's in this generation: the furthest-aiming.
+    /// </param>
+    /// <param name="lastFrame">The last frame whose prune counts: the frame before the one being drawn.</param>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <param name="cutOf">A frame's cut: its target less the extra history kept.</param>
     /// <param name="prunes">Whether a frame pruned this variable at all: listed, or reading a latch.</param>
-    /// <returns>That changetime, or null when the cut dropped nothing.</returns>
+    /// <returns>That changetime, or null when nothing is live.</returns>
     /// <remarks>
-    /// After the cut the history holds the three kept entries and whatever arrived since, less what a later update's
-    /// `AddToHead` flushed (every entry at or after its changetime, <c>interpolatedvar.h:649</c>): a late update stamped
-    /// below the kept three deletes them and is itself the oldest held. The three are chosen from what earlier frames'
-    /// cuts left (B860 review 10, Fable): a late update arriving BEFORE the cutting frame flushes the entries after it, and
-    /// the two older than it may already be gone.
+    /// **The engine prunes the list as it stands, at every pruning frame, and a removed entry never returns** (B891,
+    /// Fable): `RemoveEntriesPreviousTo` at `Interpolate` (<c>interpolatedvar.h:1057</c>) and at a latch (<c>:667</c>),
+    /// `Truncate( i + 3 )` (<c>:791</c>). So an entry is gone exactly when some prune at or after its arrival — each latch's
+    /// own, on the list right after that latch's flush, or a listed frame's with no latch (B891 review 11) — held three
+    /// live entries newer than it below that prune's cut; the floor is not any one frame's, neither the
+    /// furthest-aiming (which may prune nothing: a reset's own entries sit above its cut) nor a maximum of each frame's
+    /// kept floor (a later arrival stamped below that is held, since `AddToHead` flushes only newer entries, <c>:707-718</c>).
     /// </remarks>
     /// <remarks>
-    /// **Not exact for entries arriving after the cut** (B860 review 11, Fable): frames after <paramref name="cutAt"/> prune
-    /// too, at their lower cuts, and can delete an old late arrival this still counts as held. With one rise no frame draws
-    /// the difference, because a frame's cut that reaches such an entry sits below that frame's own target, which is then
-    /// above it; a second rise inside the window can drop a later target below it again (review 12, Fable), which needs a
-    /// late update tens of ticks back as well (*reasoned*, not measured).
+    /// **Two halves, each exact.** The list before <paramref name="cutAt"/> ran: what earlier frames' prunes left, a prefix
+    /// of the live entries removed (`StartBefore`, `CutBefore`, B860 review 10), none above the threshold since no earlier
+    /// frame of the generation cut higher. Then every frame from <paramref name="cutAt"/> itself to
+    /// <paramref name="lastFrame"/>, in order, each latch of a frame pruning in turn after its own flush, and a frame with
+    /// no latch pruning once if listed (`Replay`, B891 review 11): the list only ever loses its oldest entries to a prune
+    /// and its newest to a flush, so "every entry from here on that is live" is the whole state. Entries that arrive by
+    /// <paramref name="arrivedBy"/> after the last frame are held unpruned: the drawn frame prunes only after it
+    /// interpolates, and a latch's own prune at that frame keeps the bracket it reads. **Frames a tick apart** (B869): the
+    /// frame before the drawn one is the last that pruned.
     /// </remarks>
-    public int? PrunedFloor(
-        double threshold, int cutAt, int arrivedBy, Func<int, double> cutOf, Func<int, bool> prunes)
+    /// <param name="variable">
+    /// What fixes <paramref name="cutOf"/> and <paramref name="prunes"/> as functions of the frame alone: the schedule
+    /// instance and the variable's components. Two calls with equal keys must pass the same two functions; a fresh key
+    /// replays from scratch, which is how the tests compare against an unmemoized replay (B891 review 13 deleted the
+    /// separate unmemoized overload, read only by tests, D180).
+    /// </param>
+    /// <remarks>
+    /// **Memoized: each frame's replayed start is remembered**, so a later sample replays only the frames it adds (B891
+    /// review 12).
+    /// **Exact because every frame's replay is a function of the history and the frame alone**: `StartBefore` reads only
+    /// entries received before <paramref name="cutAt"/> and the generation, and `Replay` of a frame reads the appends
+    /// received by it and flush ticks, which a later append moves only to a tick after that frame — so the start after
+    /// frame F is the same whichever later tick asks, and consecutive samples differ by the frames between them. The
+    /// tick asked enters only through the generation (a key part) and the final live-entry walk, which runs every call.
+    /// Valid once the history is built, as the settle cursors are; a trim clears it. Proved equal to a fresh key's replay
+    /// by <c>PrunedFloorMemoTests</c>.
+    /// </remarks>
+    internal int? PrunedFloor(
+        (object Schedule, int First, int Count) variable, double threshold, int cutAt, int lastFrame, int arrivedBy,
+        Func<int, double> cutOf, Func<int, bool> prunes)
     {
-        if (KeptFloor(threshold, cutAt, index => CutBefore(index, cutAt, cutOf, prunes)) is not { } kept)
+        ArgumentNullException.ThrowIfNull(cutOf);
+        ArgumentNullException.ThrowIfNull(prunes);
+
+        int last = LastReceivedAtOrBefore(arrivedBy);
+
+        if (last < 0)
         {
             return null;
         }
 
-        int last = LastReceivedAtOrBefore(arrivedBy);
-        int? oldest = null;
-
-        // An entry received well before the kept changetime was stamped before it too, so it is neither kept nor late: the
-        // walk stops there. "Well before" is by the furthest any entry's changetime has led its arrival (B860 review 10,
-        // Sonnet): a simulation time carried onto the demo's axis can sit after the packet that carried it.
-        for (int index = last; index >= 0 && index >= _generationStarts[last] && _received[index] + _maxLead >= kept; index--)
+        if (CountingCosts)
         {
-            bool held = _flushedAt[index] > arrivedBy &&
-                (_received[index] > cutAt || _changeTimes[index] >= kept);
+            Interlocked.Increment(ref s_floorsAsked);
+        }
 
-            if (held && (oldest is not { } so || _changeTimes[index] < so))
+        int generation = _generationStarts[last];
+        (object, int, int, int, double, int) key = (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
+
+        // starts[k] is the list's start after frames cutAt .. cutAt + k − 1. Wanted: k = lastFrame − cutAt + 1.
+        int wanted = Math.Max(0, lastFrame - cutAt + 1);
+        int known;
+        int from;
+        Memos read;
+
+        lock (_memoLock)
+        {
+            read = _memos ??= new Memos();
+
+            if (read.Floors.TryGetValue(key, out List<int>? starts) && wanted < starts.Count)
             {
-                oldest = (int)_changeTimes[index];
+                return OldestLive(starts[wanted], last, arrivedBy);
+            }
+
+            known = starts?.Count ?? 0;
+            from = known > 0 ? starts![^1] : -1;
+        }
+
+        // A miss: this call replays frames (B891 review 13, Haiku — counted before the lookup, a hit read as a replay).
+        if (CountingCosts)
+        {
+            Interlocked.Increment(ref s_floorsReplayed);
+        }
+
+        // **The replay runs outside the lock** (B891 review 12, the profile): its `prunes` callback takes the same lock for
+        // the settle cursors, and a nested acquire went through `Monitor`'s slow path on every frame. What it computes is a
+        // function of the key and the frames alone, so a thread that extended the list meanwhile computed the same values.
+        List<int> added = [];
+
+        if (known == 0)
+        {
+            from = StartBefore(threshold, cutAt, generation, index => CutBefore(index, cutAt, cutOf, prunes));
+            added.Add(from);
+        }
+
+        for (int frame = cutAt + Math.Max(known, 1) - 1; frame <= lastFrame; frame++)
+        {
+            from = Replay(from, frame, frame == cutAt ? threshold : cutOf(frame), prunes);
+            added.Add(from);
+
+            if (CountingCosts)
+            {
+                Interlocked.Increment(ref s_framesReplayed);
             }
         }
 
-        return oldest;
+        BeforeMemoMerge?.Invoke();
+
+        // **No trim lands between the two locks** (B891 review 14, which deleted review 13's retry for one, D180): a trim
+        // never overlaps a read. `TrimBefore`'s one production caller is the checkpoint pass's `Builder.Trim`
+        // (`DemoTimeline.cs`, the checkpoint loop), on that pass's own builder, read by no other thread; windows resume from
+        // copies and never trim; and a handed-out timeline refuses a trim (`OutputLease.Refuse`, held by
+        // `Trim_AfterTheOutputIsHandedOut_IsRefused`). Readers of one timeline do overlap each other, hence the lock.
+        lock (_memoLock)
+        {
+            if (!read.Floors.TryGetValue(key, out List<int>? starts))
+            {
+                starts = [];
+                read.Floors[key] = starts;
+            }
+
+            // Append only what is past what the list holds now: equal values, whoever computed them first.
+            for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
+            {
+                starts.Add(added[index]);
+            }
+        }
+
+        return OldestLive(from, last, arrivedBy);
+    }
+
+    /// <summary>
+    /// **Test-only**: run between work done outside the memo lock and its merge back — the floor's replay and the anchored
+    /// copy's build, not `SettleFrame`'s scan — for a test to land a second reader's work there deterministically (B891
+    /// reviews 13-14); never set in production, where it is null.
+    /// </summary>
+    internal Action? BeforeMemoMerge { get; set; }
+
+    /// <summary>How many times a pruned floor was asked for, across every history (B891 review 13).</summary>
+    /// <remarks>
+    /// **Carried from the code that ran it, for the cost probe** (B243): counted on entry, so a sample that asked for a floor
+    /// is told apart from one that did not without restating the window's arithmetic. Static because the floor may be asked
+    /// of the anchored copy, which no caller holds.
+    /// </remarks>
+    internal static long FloorsAsked => Interlocked.Read(ref s_floorsAsked);
+
+    /// <summary>How many floor requests missed the memo and replayed frames, across every history (B891 review 13).</summary>
+    /// <remarks>
+    /// Counted after the memo lookup, on a miss only. Until review 13 this counter was taken before the lookup, so a memo
+    /// hit read as a replay and every cost figure classed "replaying" was in fact "asked" (Haiku).
+    /// </remarks>
+    internal static long FloorsReplayed => Interlocked.Read(ref s_floorsReplayed);
+
+    private static long s_floorsAsked;
+
+    /// <summary>
+    /// Whether the cost counters count: a probe or test that reads them turns it on (lead's review — a locked add on a
+    /// shared static per replayed frame contended between samplers, for figures only the probes read). Off, nothing is
+    /// counted. Read by <see cref="ScenePropTrack"/>'s settle-check counter too.
+    /// </summary>
+    internal static bool CountingCosts { get; set; }
+
+    /// <summary>How many frames a pruned floor's replay walked, across every history: the replay's actual work.</summary>
+    internal static long FramesReplayed => Interlocked.Read(ref s_framesReplayed);
+
+    private static long s_floorsReplayed;
+
+    private static long s_framesReplayed;
+
+    /// <summary>The changetime of the oldest entry live at <paramref name="arrivedBy"/> from <paramref name="start"/> on.</summary>
+    private int? OldestLive(int start, int last, int arrivedBy)
+    {
+        for (int index = start; index <= last; index++)
+        {
+            if (_flushedAt[index] > arrivedBy)
+            {
+                return (int)_changeTimes[index];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The newest entry the client still holds — the engine's <c>m_VarHistory.Head()</c>.</summary>
@@ -1573,10 +2194,10 @@ public sealed class InterpolatedHistory
     /// <param name="count">Its component count; negative for the whole entry.</param>
     /// <remarks>
     /// **Entries of two widths are not the same; a span neither holds fails loudly** (B860 reviews 18-21 and merge review
-    /// 2). Two entries of one generation share a width (`SetMaxCount` resets on a change), and since merge review 2 the
-    /// change memo walks back only to the latest change, which a generation start always is, so a call at or after a
-    /// generation's start never examines an older, narrower generation; only a call asked at a tick inside the older one
-    /// does (review 22, Fable). A span that does not fit a same-width pair is
+    /// 2). Two entries of one generation share a width (`SetMaxCount` resets on a change), and the change memo never
+    /// compares across a reset (`IsChange` skips its entries, B891 review 13), so a pair compared is always of one width. A
+    /// walk now passes a reset into the older generation, as the engine's flag does, and asks the span there: a span that
+    /// does not fit that generation's width is
     /// a caller asking the wrong history, and B386's slice exception is the right answer to that, not a silent "changed"
     /// on every entry (`LatestChange_AcrossAWidthChange_StopsAtTheReset`).
     ///

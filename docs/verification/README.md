@@ -131,6 +131,54 @@ and the demos extracted from the pool's archives.
 
 ---
 
+## Interpolation delay schedules and same-tick latches (B891)
+
+**2026-11-27**, *measured*, `fix/b891-r3` at `b55e30c71`, Release, every track's own `InterpolationSchedule` read (not
+one track's):
+
+```
+dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- same-tick-latch <demo> [demo...]
+```
+
+run over the 15 gcor demos (`tools/corpus/demos/`) and all 146 of lcor (`F:\Tf2DemoSalvage-lcor\*.dem`, the target of the
+main checkout's `tools/corpus/local` junction; its `incoming\` folder is not lcor), under `run-exclusive.ps1`.
+
+- **No recording changes its delay.** Every one of the 161 demos holds a single schedule with no step: all 15 gcor and
+  145 of lcor at a constant **8 ticks**, and `demostf-koth_ultiduo_r_b7-1490922` at a constant **14**. So the B860/B891
+  rise machinery is reached on synthetic tracks only (`prune-replay-cost`).
+- **The probe's control held on every history** (each stored `Reset()` shows as exactly two reset pairs): 30 on gcor, 292
+  on lcor. *A weak control* (B891 review 13): both its sides came from one reading of the entries; the re-run below
+  checks against the histories' own count of `Reset()` calls. The first lcor run failed it on 10 of 48 demos — two resets on one tick put one's third beside the next one's
+  first, which it counted as a reset pair — and was re-run whole after the fix.
+- **Late same-tick latch pairs** (a second append on one tick stamped below the first; counted as pairs): z1800 460
+  (simulation) and 1,188 (animation), each on its own tick. The "pruning" figures of this run — 17 across gcor, 1,295,071
+  on lcor — **were upper bounds and are replaced below** (B891 review 13): they recomputed the cut over the generation's
+  live entries and ignored every earlier prune. lcor's 1,584,045 late pairs on 1,408,329 ticks stand.
+
+**Re-run 2026-11-27**, *measured*, `fix/b891-r4` at `3279a2471`, Release, under `run-exclusive.ps1` (B891 review 13): the
+probe now replays every frame of every history with the replay's own prune step and the production `Listed`, per variable
+(origin, angles, cycle), so "pruning" is exact; and its control compares the resets read off the entries with the
+`Reset()` calls each history counted, a second instrument.
+
+- **gcor** (94 s, CPU load 20%): controls agree on all 30 history sets (15 demos × simulation and animation; 37,474 resets,
+  every one two reset pairs). **1,795 late pairs, 10 pruning**: 2010 POV 2 (simulation), 2011 POV 2 and 2, live POV 3 and
+  1; z1800's 460 and 1,188 prune none.
+- **lcor, a sample of seven matches** (726 s, CPU load 3% at the start): `20120118-2043-cp_granary`,
+  `20140607_2350_koth_pro_viaduct_rc4_red_red`, `20171114_2143_cp_badlands_red_blu`, `leeko_badlands_4_63800`,
+  `demostf-cp_process_f12-2026-08-08-2207`, `rgl-pug-2026-08-10-pov`, `tf2-2026-pub-pov-clean` (179 MB of lcor's 1,941):
+  controls agree on all 14 history sets (180,784 resets). **281,725 late pairs on 253,317 ticks, 108,425 pruning** (38%);
+  by demo, simulation | animation pruning: 0 | 0, 11,761 | 2,009, 23,310 | 1,050, 0 | 0, 0 | 0, 41,935 | 3,371,
+  24,561 | 428 (in the order listed). Three of the seven prune none. The per-append replay's case stays common in other
+  recordings, and matters only inside a delay rise, which none has.
+- **lcor, whole: partial, the first 23 of 146 in name order** (2011-12-28 `cp_quay_a3` through 2016-02-16
+  `cp_sunshine_rc9`; 31 min under `-Shared`, one probe process per demo, CPU load 64% at the start, other agents' runs
+  beside it): every one constant at 8 ticks; controls agree on all 46 history sets (546,747 resets). **750,861 late pairs on
+  677,045 ticks, 263,292 pruning** (35%). Stopped there: the remaining 123 are the larger modern matches, at about three
+  demos per 10 min another four hours or more of a shared slot (*arithmetic* from the rate observed). The rest of lcor is
+  not re-measured with the exact count; review 12's 1,295,071 over all of lcor stands only as an upper bound.
+
+---
+
 ## Golden images (D219)
 
 **Repeatability.** TF2, 2026-10-14: two captures per golden; granary differed by at most 0.2 luma per 4x3 region
