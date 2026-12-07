@@ -73,6 +73,11 @@ internal static class SyntheticPlayerWithChild
             SyntheticDemo.DataTables(schema),
         ];
 
+        if (player[0].Tick != child[0].Tick)
+        {
+            throw new ArgumentException("the player and the child enter at one tick", nameof(child));
+        }
+
         SortedSet<int> ticks = [];
         ticks.UnionWith(player.Select(update => update.Tick));
         ticks.UnionWith(child.Select(update => update.Tick));

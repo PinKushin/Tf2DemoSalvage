@@ -48510,9 +48510,10 @@ deletes its copies and uses these. Done as follows:
     `Window_AHiddenPlayerListedThroughAChildTheTrimDrops_ListsAsTheWholeTimeline` (new two-entity fixture
     `SyntheticPlayerWithChild`): a hidden player whose prop child is visible at his arrival at 40, then hidden and sent
     every tick to 45, is listed 44 to 47 by the whole timeline; with players out of the carry the window answers null
-    for 44 at 45. The control child hidden at 40 lists nothing. For his own state, a player's answer reads the pose
-    before the arrival (render mode and dormancy, `AtTheLatch`), which the trim keeps one of; Gemini's re-entry case
-    is pinned by `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline` and passes without the carry.
+    for 44 at 45 (that sabotage was run and reddened). The control child hidden at 40 lists nothing. For his own
+    state, a player's answer reads the pose before the arrival (render mode and dormancy, `AtTheLatch`), which the
+    trim keeps one of; Gemini's re-entry case is a regression pin,
+    `Window_APlayerReenteringAtTheCut_ListsAsTheWholeTimeline`, and passes without the carry.
     The camera-man clause stays unmodelled, now measured: 0 `hltv_cameraman` events in 56 SourceTV recordings (every
     SourceTV specimen in gcor and lcor, `demostf-*`, ETF2L, serveme, PCGS 2008), against `player_death` in 55 of them
     (up to 338 a recording), counted by decompiling each with the CLI (`-t -e`) and counting

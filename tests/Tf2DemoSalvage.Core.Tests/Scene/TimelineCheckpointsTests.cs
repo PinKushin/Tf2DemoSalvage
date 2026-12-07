@@ -109,12 +109,13 @@ public sealed class TimelineCheckpointsTests
     }
 
     /// <summary>
-    /// **A player re-entering the PVS at the cut** (B891 round 23, Gemini): he leaves at 40 and re-enters at 41, so
-    /// 41's arrival latches while still dormant (`DemoTimeline.AtTheLatch` reads the pose before it) and a player not
-    /// the recorder is not listed. The window from the checkpoint at 42 cuts at 41; it must answer as the whole
-    /// timeline, and the whole is pinned: no frame for him, 41 to 43 for the control and the recorder. Leaving players
-    /// out of `CarryListingAt` still passes: the trim keeps the pose before the cut, so the window asks the same
-    /// question.
+    /// **A player re-entering the PVS at the cut** (B891 round 24, Gemini): he leaves at 40 and re-enters at 41, so
+    /// 41's arrival latches while still dormant (`DemoTimeline.AtTheLatch` reads the pose before it: the re-entry's
+    /// `SetDormant( false )` comes after every `PostDataUpdate`, `c_baseentity.cpp:2082-2087`) and a player not the
+    /// recorder is not listed; the recorder is, his override answering first (`c_baseplayer.cpp:1426-1430`). The
+    /// window from the checkpoint at 42 cuts at 41 and keeps 40's pose (the instrument). It must answer as the whole
+    /// timeline, which is pinned: no frame for him, 41 to 43 for the control and the recorder. A regression pin,
+    /// not a test of the carry: leaving players out of `CarryListingAt` still passes.
     /// </summary>
     /// <param name="dormant">Whether he leaves the PVS at 40.</param>
     /// <param name="slot">The recorder's slot: 0 makes him the recorder.</param>
@@ -138,6 +139,7 @@ public sealed class TimelineCheckpointsTests
         ScenePropTrack wholeTrack = DemoTimeline.Build(demo).PlayerTracks.ShouldHaveSingleItem();
         ScenePropTrack windowTrack = DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!
             .Window(42, 43).PlayerTracks.ShouldHaveSingleItem();
+        windowTrack.Keyframes.ShouldContain(k => k.Tick == 40, "the instrument: the window keeps the pose before 41");
 
         int?[] expected = dormant && slot != 0 ? [null, null, null] : [41, 42, 43];
 
@@ -150,13 +152,14 @@ public sealed class TimelineCheckpointsTests
     }
 
     /// <summary>
-    /// **A hidden player listed through his move child, whose state the trim drops** (B891 round 23, Sonnet, Fable,
-    /// GLM): a hidden player's `ShouldInterpolate` walks his move children (`c_baseentity.cpp:3042-3049`), so his
-    /// arrival at 40 is listed when the prop hanging from him (a weapon or wearable in a match) is visible at 40. The
-    /// child is then hidden and sent every tick from 41 to 45, so the window from the checkpoint at 46, cutting at 45,
-    /// keeps the child from 42 and has lost its state at 40. The whole timeline lists 44 to 47 for the player, recorder
-    /// or not; the control child, hidden at 40, lists nothing. *Sabotaged*: leaving players out of `CarryListingAt`
-    /// makes the window answer null for 44 at 45.
+    /// **A hidden player listed through his move child, whose state the trim drops** (B891 round 24, Sonnet, Fable,
+    /// GLM): a hidden player's `ShouldInterpolate` walks his move children (`c_baseentity.cpp:3042-3049`), asked when
+    /// his update latches (`OnLatchInterpolatedVariables`, `:2832-2835`), so his arrival at 40 is listed when the prop
+    /// hanging from him (a weapon or wearable in a match) is visible at 40. The child is then hidden and sent every
+    /// tick from 41 to 45, so the window from the checkpoint at 46, cutting at 45, has lost its state at 40 (the
+    /// instrument). The whole timeline lists 44 to 47 for the player, recorder or not, from 40's listing; the control
+    /// child is hidden at 40 and through 45, so nothing lists him there or at any frame until 60.
+    /// *Sabotaged*: leaving players out of `CarryListingAt` makes the window answer null for 44 at 45.
     /// </summary>
     /// <param name="slot">The recorder's slot: 0 makes the player the recorder.</param>
     /// <param name="childHidden">Whether the child is hidden at 40 too.</param>
@@ -174,7 +177,8 @@ public sealed class TimelineCheckpointsTests
         DemoTimeline window =
             DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!.Window(47, 48);
         ScenePropTrack windowTrack = window.PlayerTracks.ShouldHaveSingleItem();
-        window.Props.ShouldHaveSingleItem().Keyframes[0].Tick.ShouldBe(42, "the instrument: the trim dropped 40");
+        window.Props.ShouldHaveSingleItem().Keyframes[0].Tick
+            .ShouldBeGreaterThan(40, "the instrument: the trim dropped the child's state at 40");
 
         int?[] expected = childHidden ? [null, null, null, null] : [44, 45, 46, 47];
 
