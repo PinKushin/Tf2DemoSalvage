@@ -161,6 +161,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
         entity.LoadedModelPath = entity.ModelPath;
         entity.Model = entity.ModelPath is { } path ? modelFacts?.Invoke(path) : null;
 
+        // `C_BaseAnimatingOverlay::OnNewModel` after the base, header or not: "Clear out animation layers", the live
+        // values only (`c_baseanimatingoverlay.cpp:554-566`, `C_AnimationLayer::Reset`, `client/animationlayer.h:64-76`).
+        foreach (VarMapEntry layer in entity.Layers)
+        {
+            Array.Clear(layer.Data);
+            layer.Data[ClientEntity.LayerOrder] = SceneAnimationLayers.MaximumOverlays;
+        }
+
         if (!entity.IsAnimating || entity.Model is not { } model)
         {
             return;
@@ -230,6 +238,135 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
         foreach (ClientEntity entity in _interpolationList.ToArray())
         {
             Interpolate(entity, clock, interpolate, lastTimeStamp);
+        }
+    }
+
+    /// <summary>
+    /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`), the `m_AnimOverlay` length proxy, which the
+    /// unpack runs before the elements' fields: every layer variable removed, the vectors grown or cut at the tail, then
+    /// every element re-added at the head with `m_bNeedsToInterpolate` set. A new element is a constructed
+    /// `C_AnimationLayer` (zeros; the order, which its constructor leaves unset, as unused) with a new, empty watcher.
+    /// </summary>
+    /// <param name="entity">The entity being written.</param>
+    /// <param name="length">The vector's new length.</param>
+    internal static void ResizeLayers(ClientEntity entity, int length)
+    {
+        List<VarMapEntry> layers = entity.Layers;
+        if (length == layers.Count)
+        {
+            return;
+        }
+
+        foreach (VarMapEntry layer in layers)
+        {
+            entity.Vars.Remove(layer);
+        }
+
+        if (length < layers.Count)
+        {
+            layers.RemoveRange(length, layers.Count - length);
+        }
+
+        List<VarMapEntry> readded = [];
+        for (int element = 0; element < length; element++)
+        {
+            float[] data = element < layers.Count ? layers[element].Data : new float[ClientEntity.LayerFields];
+            if (element >= layers.Count)
+            {
+                data[ClientEntity.LayerOrder] = SceneAnimationLayers.MaximumOverlays;
+            }
+
+            InterpolatedVar watcher = element < layers.Count ? layers[element].Watcher : new InterpolatedVar(ClientEntity.LayerFields);
+            VarMapEntry entry = new(watcher, data, ClientEntity.LatchAnimationVar) { Kinds = ClientEntity.LayerKinds };
+            readded.Add(entry);
+            entity.Vars.Insert(0, entry);
+        }
+
+        layers.Clear();
+        layers.AddRange(readded);
+    }
+
+    /// <summary>
+    /// `SimulateEntities` (`cdll_client_int.cpp:2000-2016`), after the interpolation in `OnRenderStart` (`:2156`, `:2207`):
+    /// each entity's `Simulate`, its interpolation half. `C_BaseAnimating::Simulate` (`c_baseanimating.cpp:5160-5172`) runs
+    /// `DoAnimationEvents` when the frame has time, whose overlay half checks the layers (`c_baseanimatingoverlay.cpp:428-441`),
+    /// then resets the history of a no-interpolation frame.
+    /// </summary>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    public void Simulate(ClientFrameClock clock, float frameTime)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (!entity.IsAnimating)
+            {
+                continue;
+            }
+
+            // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).
+            if (frameTime != 0f && entity.Model is { } model)
+            {
+                CheckForLayerChanges(entity, model, clock);
+            }
+
+            if (entity.IsNoInterpolationFrame)
+            {
+                ResetLatched(entity, clock.CurTime);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `CheckForLayerChanges` (`c_baseanimatingoverlay.cpp:207-290`): where the bracket's head and the entry before it play
+    /// different sequences, the two older entries are rewritten in place to the head's sequence ("fake up previous cycle
+    /// values"), the element loops as the head's sequence does, and it is interpolated again at once. Bone setup calls it
+    /// again (`:325`); with the entries already rewritten, that second call finds nothing.
+    /// </summary>
+    private static void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
+    {
+        foreach (VarMapEntry layer in entity.Layers)
+        {
+            InterpolatedVar watcher = layer.Watcher;
+
+            // `GetInterpolationInfo( currentTime, &iHead, &iPrev1, &iPrev2 )` with the watcher's own amount (`:892-905`).
+            if (!watcher.Info(clock.CurTime - clock.Interpolation, out InterpolationInfo info) ||
+                info.Older < 0 || info.Newer < 0)
+            {
+                continue;
+            }
+
+            float[] head = watcher.ValuesAt(info.Newer);
+            float[] previous = watcher.ValuesAt(info.Older);
+            if ((int)head[ClientEntity.LayerSequence] == (int)previous[ClientEntity.LayerSequence])
+            {
+                continue;
+            }
+
+            int sequence = (int)head[ClientEntity.LayerSequence];
+            bool loops = model.SequenceLooping?.Invoke(sequence) ?? false;
+
+            previous[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
+            previous[ClientEntity.LayerCycle] = head[ClientEntity.LayerPrevCycle];
+            previous[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];
+
+            if (info.Oldest >= 0)
+            {
+                float t0 = watcher.ChangeTimeAt(info.Newer);
+                float t1 = watcher.ChangeTimeAt(info.Older);
+                float t2 = watcher.ChangeTimeAt(info.Oldest);
+                float num = Math.Abs(t0 - t1) > 0.001f ? (t2 - t1) / (t0 - t1) : 0f;
+                float from = head[ClientEntity.LayerPrevCycle];
+                float to = head[ClientEntity.LayerCycle];
+
+                float[] oldest = watcher.ValuesAt(info.Oldest);
+                oldest[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
+                oldest[ClientEntity.LayerCycle] = loops ? ScenePropTrack.LoopingLerp(from, to, num) : from + ((to - from) * num);
+                oldest[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];
+            }
+
+            // `SetLooping` sets the struct's one flag, which only the cycle's blend reads.
+            watcher.SetLooping(loops, ClientEntity.LayerCycle);
+            watcher.Interpolate(clock.CurTime, clock.Interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
         }
     }
 
@@ -339,7 +476,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
                 continue;
             }
 
-            if (entry.Watcher.Interpolate(clock.CurTime, clock.Interpolation, entry.Data, entry.Watcher.Looping, [], lastTimeStamp))
+            if (entry.Watcher.Interpolate(
+                clock.CurTime, clock.Interpolation, entry.Data, entry.Watcher.Looping, entry.Kinds.Span, lastTimeStamp))
             {
                 entry.NeedsToInterpolate = false;
             }

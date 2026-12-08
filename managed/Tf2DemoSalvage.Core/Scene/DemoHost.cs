@@ -137,10 +137,10 @@ public sealed class DemoHost : IDisposable
             RunFrameClient();
         }
 
-        Entities?.InterpolateServerEntities(
-            new ClientFrameClock((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp),
-            interpolate: true,
-            extrapolate: true);
+        // `OnRenderStart`: the interpolation, then `SimulateEntities` (`cdll_client_int.cpp:2156`, `:2207`).
+        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
+        Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
+        Entities?.Simulate(frame, (float)frameTime);
     }
 
     /// <inheritdoc/>

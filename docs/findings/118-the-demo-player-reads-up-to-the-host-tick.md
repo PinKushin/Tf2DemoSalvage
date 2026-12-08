@@ -138,6 +138,33 @@ With these, seed 10's fifteen frames match, and the fence now also compares the 
 no frame differs on any of the 40 seeds. *Measured on synthetic demos.* The generated demos never change the sequence
 parity, so the reset is held by its own conformance tests (`ClientEntityAnimatingConformanceTests`), not by the fence.
 
+## The overlay layers (step 3g)
+
+`C_BaseAnimatingOverlay` keeps one `CInterpolatedVar< C_AnimationLayer >` per element of `m_AnimOverlay`. In TF2 these
+come on buildings, sappers and taunt props, not players: `tf_player.cpp:774` excludes `overlay_vars` from the player's
+table. Four parts of the engine change a layer's history:
+
+- **The length proxy re-adds every layer variable** (`ResizeAnimationLayerCallback`, `c_baseanimatingoverlay.cpp:67-111`).
+  When the length changes it removes them all, grows or cuts the vectors at the tail, and adds every element back at
+  the head of the var map with `m_bNeedsToInterpolate` set. A surviving element keeps its history; a new one is a
+  constructed layer (zeros, its order unused) with an empty watcher. An unchanged length does nothing.
+- **A layer blends as its struct does** (`client/animationlayer.h:111-170`). The sequence, the prev cycle and the order
+  come from the newer entry, the cycle follows the curve, and the weight is linear even inside the hermite.
+  Extrapolation takes the newer entry whole (the generic `ExtrapolateInterpolatedVarType`, `interpolatedvar.h:126-130`).
+- **`Simulate` rewrites history** (`CheckForLayerChanges`, `:207-290`). `SimulateEntities` runs after the interpolation
+  every frame (`cdll_client_int.cpp:2156`, `:2207`), and `C_BaseAnimating::Simulate` calls `DoAnimationEvents` when the
+  frame has time (`c_baseanimating.cpp:5160-5172`). There, when the bracket's head plays a different sequence from the
+  entry before it, the two older entries are rewritten in place to the head's sequence ("fake up previous cycle
+  values"). The element is set to loop as the head's sequence does and is interpolated again at once. Bone setup calls
+  the same function again (`:325`) and finds nothing left to change. The same `Simulate` also resets an animating
+  entity's history on a no-interpolation frame.
+- **A new model clears the live layers** (`:554-566`), whether or not it has a header. The history keeps what was
+  latched before it.
+
+*Read from published source; tested on hand-built histories* (`ClientEntityOverlayConformanceTests`). The fence's model
+cannot check layer values: it blends every component as a plain float, and its layer watcher exists only to keep the
+entity on the interpolation list. The fence still covers that listing through the origin.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

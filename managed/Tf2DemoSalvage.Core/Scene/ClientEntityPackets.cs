@@ -147,6 +147,20 @@ public sealed class ClientEntityPackets(
             }
         }
 
+        // `DT_OverlayVars`: the length proxy resizes before the elements' fields are written (`c_baseanimatingoverlay.cpp:114-119`).
+        IReadOnlyList<SceneAnimationLayer> layers = state.AnimationLayerElements();
+        ClientEntityList.ResizeLayers(entity, layers.Count);
+        for (int element = 0; element < layers.Count; element++)
+        {
+            SceneAnimationLayer layer = layers[element];
+            float[] live = entity.Layers[element].Data;
+            WriteIfSent(live, ClientEntity.LayerSequence, layer.Sequence, sent.Layer(element, 0));
+            WriteIfSent(live, ClientEntity.LayerCycle, layer.Cycle, sent.Layer(element, 1));
+            WriteIfSent(live, ClientEntity.LayerPrevCycle, layer.PrevCycle, sent.Layer(element, 2));
+            WriteIfSent(live, ClientEntity.LayerWeight, layer.Weight, sent.Layer(element, 3));
+            WriteIfSent(live, ClientEntity.LayerOrder, layer.Order, sent.Layer(element, 4));
+        }
+
         // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`).
         if (state.AnimationSequence() is { } sequence)
         {
@@ -156,5 +170,14 @@ public sealed class ClientEntityPackets(
 
         entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
         entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
+    }
+
+    /// <summary>One field of a layer, written only when the update carried it (<see cref="AnimationSent"/>'s field order).</summary>
+    private static void WriteIfSent(float[] live, int field, float value, bool sent)
+    {
+        if (sent)
+        {
+            live[field] = value;
+        }
     }
 }

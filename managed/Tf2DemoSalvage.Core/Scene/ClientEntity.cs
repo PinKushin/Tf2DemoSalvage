@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -140,6 +141,33 @@ public sealed class ClientEntity
     /// <summary>`m_VarMap.m_Entries`.</summary>
     internal List<VarMapEntry> Vars { get; } = [];
 
+    /// <summary>A layer's floats: `m_nSequence`, `m_flCycle`, `m_flPrevCycle`, `m_flWeight`, `m_nOrder`.</summary>
+    internal const int LayerSequence = 0;
+
+    internal const int LayerCycle = 1;
+
+    internal const int LayerPrevCycle = 2;
+
+    internal const int LayerWeight = 3;
+
+    internal const int LayerOrder = 4;
+
+    internal const int LayerFields = 5;
+
+    /// <summary>
+    /// `C_AnimationLayer`'s `Lerp`, `LoopingLerp` and their hermites (`client/animationlayer.h:111-170`): the sequence, the
+    /// prev cycle and the order from the newer entry, the cycle on the curve, the weight linear.
+    /// </summary>
+    internal static readonly LatchedComponent[] LayerKinds =
+        [LatchedComponent.Newer, LatchedComponent.Curve, LatchedComponent.Newer, LatchedComponent.Linear, LatchedComponent.Newer];
+
+    /// <summary>
+    /// `m_AnimOverlay` with `m_iv_AnimOverlay`, element by element: each entry's data is the live `C_AnimationLayer` and its
+    /// watcher that element's `CInterpolatedVar&lt; C_AnimationLayer &gt;` (`c_baseanimatingoverlay.cpp:67-111`). Empty for
+    /// an entity whose class sends no `overlay_vars`, a player among them (`tf_player.cpp:774`).
+    /// </summary>
+    internal List<VarMapEntry> Layers { get; } = [];
+
     /// <summary>`m_VarMap.m_lastInterpolationTime`.</summary>
     internal float LastInterpolationTime { get; set; }
 
@@ -201,6 +229,9 @@ internal sealed class VarMapEntry(InterpolatedVar watcher, float[] data, int typ
     public float[] Data { get; } = data;
 
     public int Type { get; } = type;
+
+    /// <summary>How each float blends: empty for a float or vector, a struct's own `Lerp` for a layer.</summary>
+    public ReadOnlyMemory<LatchedComponent> Kinds { get; init; }
 
     /// <summary>`m_bNeedsToInterpolate`, true when added (`c_baseentity.cpp:6404`).</summary>
     public bool NeedsToInterpolate { get; set; } = true;
