@@ -211,9 +211,9 @@ public sealed class PoseKeyframesTests
         // controllers', five entries in one dictionary, whose buckets are a 7-slot int array: 37 and 244. Plus every entry the
         // engine's list still held at the cut (B920 lead's review): the latch at 999 prunes below 999 − 8 − 3.33 = 987.67 and
         // keeps the first entry under it and two more (`interpolatedvar.h:782-795`), so 985-1,000 stay, 16 where the tail
-        // kept 10 — six more in each history's four int lists: 37 and 340. Plus the cycle and sequence of each dropped update
-        // from the oldest cycle entry kept, 985, for a view's unseen reset there (B920 lead's review): 985-997, 13 entries in
-        // one dictionary, whose buckets are a 17-slot int array: 38 and 357.
-        created[typeof(int[])].ShouldBe((38L, 357L));
+        // kept 10 — six more in each history's four int lists: 37 and 340. The seeds a view's unseen reset reads (B920 lead's
+        // review) are no int array: one cycle and sequence held from 985 to 997, so one entry.
+        created[typeof(int[])].ShouldBe((37L, 340L));
+        created.Single(entry => entry.Key == typeof(ValueTuple<int, float, int>[])).Value.ShouldBe((1L, 1L));
     }
 }

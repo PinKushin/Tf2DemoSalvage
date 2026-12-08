@@ -4344,21 +4344,33 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         // the trim property test's seeds 113 and 184): a view's unseen reset at an update seeds `Reset()` with them
         // (`CycleAnchor`, `interpolatedvar.h:745`), and the anchored walk differs from the plain one only while a kept entry
         // arrived by the reset (`BracketAnchored`'s guard), so a reset older than every kept entry is never asked for.
+        // Stored where they change only (a held cycle under a stream of position updates would otherwise carry one per
+        // update), each answering every update from its tick to the next; the last before the oldest kept entry stays.
         int seedsFrom = _animation.OldestKeptBy(cut, HistoryTail) ?? cut;
+        int stale = 0;
 
-        if (_resetSeeds is not null)
+        while (_resetSeeds is { } old && stale + 1 < old.Count && old[stale + 1].Tick <= seedsFrom)
         {
-            DropKeysBefore(_resetSeeds, seedsFrom);
+            stale++;
         }
+
+        _resetSeeds?.RemoveRange(0, stale);
 
         for (int index = _keyframes.Dropped; index < keep; index++)
         {
-            if (_keyframes.TickAt(index) >= seedsFrom)
+            ScenePose seeded = _keyframes[index].Pose;
+            int tick = _keyframes.TickAt(index);
+
+            if ((tick >= seedsFrom || (index + 1 < keep && _keyframes.TickAt(index + 1) > seedsFrom)) &&
+                (_resetSeeds is not { Count: > 0 } seeds ||
+                 BitConverter.SingleToInt32Bits(seeds[^1].Cycle) != BitConverter.SingleToInt32Bits(seeded.Cycle) ||
+                 seeds[^1].Sequence != seeded.Sequence))
             {
-                ScenePose seeded = _keyframes[index].Pose;
-                (_resetSeeds ??= [])[_keyframes.TickAt(index)] = (seeded.Cycle, seeded.Sequence);
+                (_resetSeeds ??= []).Add((tick, seeded.Cycle, seeded.Sequence));
             }
         }
+
+        _resetSeeds?.TrimIfSparse();
         int before = _keyframes.Dropped;
         _keyframes.DropBefore(keep);
         int dropped = _keyframes.Dropped - before;
@@ -7445,10 +7457,38 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     }
 
     /// <summary>
-    /// Per update a trim dropped from the oldest cycle entry it kept, the networked cycle and sequence a view's unseen reset
-    /// there seeds (<see cref="CycleAnchor"/>, B920 lead's review).
+    /// The networked cycle and sequence a view's unseen reset at an update a trim dropped seeds (<see cref="CycleAnchor"/>,
+    /// B920 lead's review), oldest first, one where they changed: each answers the updates from its tick to the next.
     /// </summary>
-    private Dictionary<int, (float Cycle, int Sequence)>? _resetSeeds;
+    private List<(int Tick, float Cycle, int Sequence)>? _resetSeeds;
+
+    /// <summary>The carried seed in force at a dropped update, or null where none is carried.</summary>
+    private (float Cycle, int Sequence)? SeedAtOrBefore(int at)
+    {
+        if (_resetSeeds is not { Count: > 0 } seeds || seeds[0].Tick > at)
+        {
+            return null;
+        }
+
+        int low = 0;
+        int high = seeds.Count - 1;
+
+        while (low < high)
+        {
+            int middle = low + ((high - low + 1) / 2);
+
+            if (seeds[middle].Tick <= at)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return (seeds[low].Cycle, seeds[low].Sequence);
+    }
 
     /// <summary>A view's unseen reset of the cycle history at a moment (B878), or null — none, or a model it cannot apply to.</summary>
     /// <param name="tick">The moment.</param>
@@ -7479,7 +7519,11 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             ScenePose pose = _keyframes[keyframe].Pose;
             stated = (pose.Cycle, pose.Sequence);
         }
-        else if (_resetSeeds is null || !_resetSeeds.TryGetValue(at, out stated))
+        else if (SeedAtOrBefore(at) is { } carried)
+        {
+            stated = carried;
+        }
+        else
         {
             return null;
         }
