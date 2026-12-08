@@ -15,7 +15,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <remarks>
 /// The passes are the walk's own record (<c>Checkpoints.Passes</c>), carried from where each was timed, never re-timed
 /// here; the total beside them is this probe's stopwatch around the whole call, their control. The walk runs with the
-/// install, as the viewer's does, and twice: the first pays the install's first reads and JIT, the second is reported.
+/// install, as the viewer's does, and twice unless asked cold: both are printed, the first labelled cold (it pays the
+/// install's first reads and JIT), the second warm.
 /// It asserts nothing — a measurement is not a test (D38).
 /// </remarks>
 public sealed class CheckpointWalksProbe : IProbe

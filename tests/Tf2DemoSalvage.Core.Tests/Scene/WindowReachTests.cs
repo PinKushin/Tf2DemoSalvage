@@ -139,12 +139,13 @@ public sealed class WindowReachTests
     }
 
     /// <remarks>
-    /// **The END bounds force a second walk**: (int)(0.5 + 0.5/0.015) + 1 = 34 track ticks are needed, past the 8 the
-    /// first walk kept; the walk returned must keep 34, and a window must answer as the whole build — the moving player
-    /// is what makes a short reach visible to that comparison.
+    /// **The END bounds are read before the walk** (B920, walk once): (int)(0.5 + 0.5/0.015) + 1 = 34 track ticks are
+    /// needed, past the 8 the first checkpoint's bounds give; the clock pass reads the late bound, so the one walk keeps
+    /// 34, and a window must answer as the whole build — the moving player is what makes a short reach visible to that
+    /// comparison. Before walk-once this demo was walked twice.
     /// </remarks>
     [Test]
-    public void Walk_EndBoundsReachingFurther_WalksAgainAtTheirReach()
+    public void Walk_EndBoundsReachingFurther_WalksOnceAtTheirReach()
     {
         byte[] demo = LateInterpBound();
         DemoTimeline whole = DemoTimeline.Build(demo);
@@ -152,6 +153,7 @@ public sealed class WindowReachTests
         DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, new WindowSettings())!;
 
         WindowReach.For(new WindowSettings(), whole.ServerConVars, Interval).TrackTicks.ShouldBe(34, "the control: the end bound reaches further");
+        checkpoints.Passes.ConvertAll(pass => pass.Pass).ShouldBe(["clock", "walk"]);
 
         foreach (int tick in new[] { 50, 65, 79 })
         {
@@ -162,17 +164,24 @@ public sealed class WindowReachTests
         checkpoints.Reach.TrackTicks.ShouldBe(34);
     }
 
-    /// <remarks>**What a second walk creates is counted once**: the same as one walk at the reach it settled on.</remarks>
+    /// <remarks>
+    /// **What a second walk creates is counted once**: the same as one walk at the reach it settled on. A clock pass never
+    /// leaves the reach short, so the walk is handed a short one (8 track ticks, the first checkpoint's bounds) to reach
+    /// the second walk, the fallback for end facts that need further.
+    /// </remarks>
     [Test]
-    public void Walk_ThatWalksAgain_CountsWhatItCreatedOnce()
+    public void Walk_FromAShortReach_WalksAgainAndCountsWhatItCreatedOnce()
     {
         byte[] demo = LateInterpBound();
         Dictionary<Type, (long Objects, long Elements)> twice = [];
         Dictionary<Type, (long Objects, long Elements)> once = [];
 
-        DemoTimeline.Checkpoints.Walk(demo, 2, new WindowSettings(), twice);
+        DemoTimeline.Checkpoints again = DemoTimeline.Checkpoints.Walk(
+            demo, 2, new WindowSettings(), new WindowReach(8, 8), TimeSpan.Zero, twice).ShouldNotBeNull();
         DemoTimeline.Checkpoints.Walk(demo, 2, lookbackTicks: 800, trackLookbackTicks: 34, created: once);
 
+        again.Passes.ConvertAll(pass => pass.Pass).ShouldBe(["clock", "walk", "walk"], "the control: it walked again");
+        again.Reach.TrackTicks.ShouldBe(34);
         twice.ShouldNotBeEmpty("the control: something is created");
         twice.OrderBy(entry => entry.Key.FullName).ShouldBe(once.OrderBy(entry => entry.Key.FullName));
     }

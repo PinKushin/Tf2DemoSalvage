@@ -50922,6 +50922,35 @@ left out the 8.3 s run and the 20,000-tick row. Round 14 measures again, three r
   generated test; the paused-frame branch off, seed 7 (cycle and controller, paused); `LatchCutAbove` off, seed 93
   (origin); the drawn frame's own latch not counted, seed 93.
 
+**The lead's review (2026-12-07, D278), and its fix rounds 5 and 6.** The account of what the trim keeps is
+`docs/findings/54-a-variable-owns-its-own-history.md`, "A trim keeps what the engine's list held, and what a reset
+would seed". In short:
+- **The trim keeps every entry the engine's list still holds at the cut** (`InterpolatedHistory.HoldFrom`, seed 65):
+  same generation, not flushed by the cut, at or above the floor. So no dropped entry is ever held, and the carried
+  held stretch (`TrimCarry.Held` and the replay that pruned it) was dead and is deleted (round 5, Sonnet and Fable).
+  *Measured* on z1800 at 10 s spacing, keep-held on against off: a resume copies 173.6 MB on average and 274.3 MB at
+  most either way; retained heap 1531.3 against 1531.2 MB.
+- **A view's unseen reset seeds from a carried run-length seed** when the trim dropped its keyframe (seeds 113, 184).
+  Round 5's H (Sonnet, Fable): the last dropped keyframe before the oldest kept cycle entry was skipped when the next
+  keyframe was the first kept, so a kept reset at a restatement between them had no seed
+  (`SharedTargetsTests.At_AKeptResetAtARestatementAfterATrim_SeedsFromTheLastKeyframeBeforeIt`).
+- **The settle-carry tests whose case the keep-held removed** (round 5, GLM and Sonnet): the cycle test's fixture
+  makes the engine itself prune the change; the flushed-oldest one compares every window, since a target held at 10
+  means the list holds 10.
+
+**Walk once** (2026-12-07, owner: stop the rgl-pug measurements and fix it). `Checkpoints.Walk` walked a demo twice
+whenever its clock lagged or its bounds rose after the first checkpoint, because only the end of a first walk knew the
+whole demo's reach. `ClockPass` now reads that reach from the messages before the walk (the walk's own clock route,
+no entities), and every checkpoint is trimmed at it; the second walk stays only as a fallback when the walk's end facts
+need further. *Measured* on `tf2-live-build11138802-spec-pov-cp_granary`: cold 119.9 s (two walks) against 48.1 s
+(clock pass 0.15 s and one walk), warm 89.6 s against 62.7 s, the single walks noisy beside another agent's run;
+reach unchanged. One walk is held by `Walk_ALagThatGrowsAfterTheFirstCheckpoint_DecodesOnceAndAnswersAsTheWholeTimeline`
+(a lag) and `Walk_UnderTheViewersSettingsOverAClockThatStepsBack_KeepsTheLag` (a step and a rise). **Not tested:** a
+clock pass over a server pause or an interval change, whose miss the fallback would hide. *Observed, unexplained:* in
+the walk-once test, trimming every checkpoint's track and output history to its own tick changed no draw; only the
+generated sweep reddened. Whether the track reach still matters now that the trim keeps what the list holds is
+unmeasured.
+
 ## B928 — a frame between ticks changes what later frames draw, and the timeline cannot see it (2026-12-07) — OPEN
 
 Found by the B920 port's part 3, asked whether a sample at a fraction of a tick may skip its prune. **It may not.**

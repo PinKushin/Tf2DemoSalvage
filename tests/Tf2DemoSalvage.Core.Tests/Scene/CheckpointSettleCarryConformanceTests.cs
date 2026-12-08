@@ -162,12 +162,19 @@ public sealed class CheckpointSettleCarryConformanceTests
     [Test]
     public void Walk_UnderTheViewersSettingsOverAClockThatStepsBack_KeepsTheLag()
     {
-        int stepped = DemoTimeline.Checkpoints.Walk(BackStepped(), 16, new WindowSettings()).ShouldNotBeNull()
-            .Reach.TrackTicks;
-        int level = DemoTimeline.Checkpoints.Walk(Rested(early: false, rise: 110), 16, new WindowSettings())
-            .ShouldNotBeNull().Reach.TrackTicks;
+        DemoTimeline.Checkpoints steppedWalk = DemoTimeline.Checkpoints.Walk(BackStepped(), 16, new WindowSettings())
+            .ShouldNotBeNull();
+        DemoTimeline.Checkpoints levelWalk = DemoTimeline.Checkpoints.Walk(Rested(early: false, rise: 110), 16, new WindowSettings())
+            .ShouldNotBeNull();
 
-        (stepped - level).ShouldBe(15);
+        (steppedWalk.Reach.TrackTicks - levelWalk.Reach.TrackTicks).ShouldBe(15);
+
+        // **One walk each** (B920, walk once): the clock pass read the rise at 110 and the step at 20 before the walk,
+        // so neither walk found its end facts needing further than its trims kept. A clock pass that missed either would
+        // still answer correctly, by walking again, and only this shows it. Red with the clock pass's ConVars ignored:
+        // three passes for two.
+        steppedWalk.Passes.ConvertAll(pass => pass.Pass).ShouldBe(["clock", "walk"], "the step's lag and the rise at 110, read by the clock pass");
+        levelWalk.Passes.ConvertAll(pass => pass.Pass).ShouldBe(["clock", "walk"], "the rise's bounds, read by the clock pass");
         WindowsAnswerAsTheWholeTimeline(BackStepped(), 0, "after the back-step", oldest => oldest > 20)
             .ShouldBeGreaterThan(0, "the instrument: velocities compared under the viewer's reach");
     }
@@ -379,9 +386,9 @@ public sealed class CheckpointSettleCarryConformanceTests
     /// fixture also restates 0.6 at 20 to 24 and 30 to 34: the latch at 48 prunes below 36.67 and keeps only the three
     /// newest below it (`interpolatedvar.h:782-795`), so the engine itself drops 10 and the windows compared are those
     /// whose trim dropped it. The prop sends nothing after 50: a later packet would list it again and interpolate the
-    /// write away in both. The control: the whole timeline draws 0.9 from 50 on. Skipping the trim's animation prime
-    /// leaves this test green (the kept entries alone settle the change before 50) and reddens the two cycle re-arm
-    /// tests in this class, which hold that prime.
+    /// write away in both. The control: the whole timeline draws 0.9 from 50 on. Red by sabotage with the primed answers'
+    /// read inverted (`SettleFrame`'s `own &amp;&amp; read.Primed`). Skipping only the trim's animation prime leaves it green
+    /// (the kept entries alone settle the change before 50) and reddens the two cycle re-arm tests in this class.
     /// </summary>
     [Test]
     public void PropsAt_AWindowWhoseTrimDroppedACycleChange_DrawsTheWholeTimelinesCycle()

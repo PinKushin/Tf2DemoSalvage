@@ -204,7 +204,7 @@ public sealed class SharedTargetsTests
     /// <summary>
     /// **A kept reset at a restatement seeds from the last keyframe before it, after a trim dropped that keyframe** (B920
     /// lead's review, fix round 5, Sonnet's H): the cycle steps every tick to 0.20 at 20, then restates it every tick to 99,
-    /// which stores no keyframe; 0.50 at 100 and 0.60 restated from 101. Every update states parity 1, so each one after a
+    /// which stores no keyframe; 0.50 at 100 and 0.51 restated from 101. Every update states parity 1, so each one after a
     /// setup at parity 0 resets the cycle history (`c_baseanimating.cpp:4738-4747`); the view kept the one at 95 and set up
     /// again at 160. Its seed is keyframe 20's networked cycle. The trim at 102 drops keyframes 0 to 20 and keeps the
     /// entries from 95 the engine's list still holds, so the seed must be carried though 20 is older than the oldest kept
@@ -244,7 +244,7 @@ public sealed class SharedTargetsTests
 
         for (double tick = cut; tick <= Ticks; tick += 0.5d)
         {
-            trimmed.CycleAnchor(tick, view)!.Value.Values.Span[0].ShouldBe(whole.CycleAnchor(tick, view)!.Value.Values.Span[0], $"tick {tick}");
+            trimmed.CycleAnchor(tick, view).ShouldNotBeNull($"tick {tick}: the reset at 95 is seeded").Values.Span[0].ShouldBe(whole.CycleAnchor(tick, view)!.Value.Values.Span[0], $"tick {tick}");
             ShouldBeBitwise(
                 trimmed.At(tick, ScheduleAt(trimmed, tick), view), whole.At(tick, ScheduleAt(whole, tick), view), $"tick {tick}");
         }

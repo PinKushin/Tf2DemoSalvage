@@ -255,7 +255,7 @@ public sealed class CheckpointWindowSweepConformanceTests
     /// guard, not this test's instrument: trimming every checkpoint to its own tick, track and output alike, leaves it
     /// green here (the trim keeps every entry the engine's list holds, and this prop's draws need nothing else), and
     /// only `Window_GeneratedTracksAtEveryCheckpoint_AnswerAsTheWholeTimeline` reddens. The passes and the reach are the
-    /// instrument: a clock pass answering no lag fails `Covers`.
+    /// instrument: a clock pass answering no lag walks twice, which fails the passes.
     /// </summary>
     [Test]
     public void Walk_ALagThatGrowsAfterTheFirstCheckpoint_DecodesOnceAndAnswersAsTheWholeTimeline()

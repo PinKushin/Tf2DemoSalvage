@@ -2671,7 +2671,7 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// What a trim answers for the frames before its cut (B920 round 12; exact since the port's part 2): the cut and the
+    /// What a trim answers for the frames before its cut (B920 round 12): the cut and the
     /// oldest entry the engine's list held then (negative infinity for none). The trim keeps every entry the list still
     /// holds (<see cref="HoldFrom"/>, B920 lead's review), so no dropped entry needs carrying.
     /// </summary>

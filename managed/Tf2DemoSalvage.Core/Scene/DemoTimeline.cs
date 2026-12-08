@@ -3495,7 +3495,7 @@ public sealed class DemoTimeline
             _inputs = checkpoints[0].Item3.Inputs();
         }
 
-        /// <summary>The least reach any checkpoint kept: what every window can answer for.</summary>
+        /// <summary>The reach every checkpoint was trimmed at, one for the whole walk: what every window can answer for.</summary>
         public WindowReach Reach { get; private init; } = new(0, 0);
 
         /// <summary>The interpolation settings the walk was decoded under, which every window finishes with.</summary>
@@ -3547,7 +3547,38 @@ public sealed class DemoTimeline
 
             long clockFrom = Stopwatch.GetTimestamp();
             WindowReach reach = ClockPass(file, settings, cancel);
-            TimeSpan clockTook = Stopwatch.GetElapsedTime(clockFrom);
+
+            return Walk(file, everyTicks, settings, reach, Stopwatch.GetElapsedTime(clockFrom), created, classes, models, cancel);
+        }
+
+        /// <summary>
+        /// <see cref="Walk(ReadOnlyMemory{byte}, int, WindowSettings, Dictionary{Type, ValueTuple{long, long}}?, IClassAnimationScripts?, IModelFacts?, CancellationToken)"/>
+        /// from a clock pass's reach: walks once at it, and again at the walk's end facts' reach if they need further. A
+        /// test hands it a short reach to reach the second walk, which a clock pass that reads the walk's own route never
+        /// leaves short.
+        /// </summary>
+        /// <param name="file">The whole demo file.</param>
+        /// <param name="everyTicks">The spacing between checkpoints.</param>
+        /// <param name="settings">The viewer's settings.</param>
+        /// <param name="reach">The clock pass's reach, which every checkpoint is trimmed at.</param>
+        /// <param name="clockTook">How long the clock pass took, recorded as the first pass.</param>
+        /// <param name="created">As the public walk's.</param>
+        /// <param name="classes">As the public walk's.</param>
+        /// <param name="models">As the public walk's.</param>
+        /// <param name="cancel">As the public walk's.</param>
+        /// <returns>The checkpoints, or null for a demo with no data tables.</returns>
+        internal static Checkpoints? Walk(
+            ReadOnlyMemory<byte> file,
+            int everyTicks,
+            WindowSettings settings,
+            WindowReach reach,
+            TimeSpan clockTook,
+            Dictionary<Type, (long Objects, long Elements)>? created = null,
+            IClassAnimationScripts? classes = null,
+            IModelFacts? models = null,
+            CancellationToken cancel = default)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
 
             if (Walk(file, everyTicks, settings.Interp, reach, created, cancel, classes, models) is not { } walked)
             {
@@ -3654,8 +3685,8 @@ public sealed class DemoTimeline
                 {
                     builder.Run(commands.Skip(from).Take(index - from));
                     from = index;
-                    // **One reach for the whole walk** (B920, walk once): the packets' ticks never fall, so neither does
-                    // a cut — a cut moved back would carry answers past it from a history already trimmed further, a
+                    // **One reach for the whole walk** (B920, walk once): a checkpoint is taken only at a tick at or past
+                    // `next`, which only rises, so no cut falls — a cut moved back would carry answers past it from a history already trimmed further, a
                     // re-arm above the cut among them, which hung `HeldChain` (B920 round 9, the sweep).
                     builder.Trim(Cut(tick, reach.OutputTicks), Cut(tick, reach.TrackTicks));
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
@@ -3683,9 +3714,9 @@ public sealed class DemoTimeline
         /// </summary>
         /// <remarks>
         /// **The walk's own clock route, without the entities**: every packet starts with <c>NotePacket</c> as `Run` starts
-        /// it, every message goes through <see cref="EntityStateTable.NoteClock"/> (the <c>net_Tick</c>s, the pauses and
-        /// the first full snapshot that sets signon state 6), the server info sets the drift limit's interval, and the
-        /// ConVars keep the widest bounds as `Run` keeps them (B849). The messages are <see cref="DemoStringTables.MessagesOf"/>'s,
+        /// it, every other message goes through <see cref="EntityStateTable.NoteClock"/> (the <c>net_Tick</c>s, the pauses
+        /// and the first full snapshot that sets signon state 6), the server info sets the drift limit's interval, and the
+        /// ConVars keep the widest bounds; `Run` takes those two before `NoteClock` too (B849). The messages are <see cref="DemoStringTables.MessagesOf"/>'s,
         /// whose reader keeps its own tables and event definitions, so they are the walk's.
         /// </remarks>
         private static WindowReach ClockPass(ReadOnlyMemory<byte> file, WindowSettings settings, CancellationToken cancel)
