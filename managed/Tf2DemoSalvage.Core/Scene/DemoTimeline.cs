@@ -4631,7 +4631,9 @@ public sealed class DemoTimeline
         /// <param name="batch">The next commands of the demo, in order.</param>
         public void Run(IEnumerable<DemoCommand> batch)
         {
-        foreach (DemoCommand read in batch)
+        // **Read as the demo player reads** (D283 step 2): the reader is the one read path, and this whole-recording pass
+        // is its first subscriber, reading ahead as the sign-on phase does.
+        foreach (DemoCommand read in DemoPacketReader.ReadAhead(batch))
         {
             // **Every reader at the playback tick the engine reads the command on** (B880 review 13b, item 4;
             // `EntityStateTable.ReadAt`): through the first full snapshot, frame 0. A signon keeps its block tick, which

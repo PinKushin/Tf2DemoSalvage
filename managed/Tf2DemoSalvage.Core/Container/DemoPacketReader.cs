@@ -23,17 +23,22 @@ namespace Tf2DemoSalvage.Core.Container;
 /// Not ported, because nothing here plays a timedemo or arms `demo_pause`: timedemo's one-packet-per-frame wait, the pause
 /// at `demo_pause`'s tick and the timed resume. The owner of the host loop adds them where they are needed.
 /// </para>
+/// <para>
+/// The commands are pulled one at a time, as the engine reads one command header at a time off the file
+/// (`CDemoFile::ReadCmdHeader`): a command that must wait is held, as the engine seeks back to its header, and nothing
+/// after it is read.
+/// </para>
 /// </remarks>
 /// <param name="commands">The demo's commands, in file order.</param>
-public sealed class DemoPacketReader(IReadOnlyList<DemoCommand> commands)
+public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDisposable
 {
     /// <summary>Packets a skip reads in one frame before `ReadPacket` returns nothing: a call count above 99 ends it.</summary>
     private const int SkipReadsPerFrame = 99;
 
     private const int NoSkip = -1;
 
-    private readonly IReadOnlyList<DemoCommand> _commands = commands;
-    private int _position;
+    private readonly IEnumerator<DemoCommand> _commands = commands.GetEnumerator();
+    private DemoCommand? _held;
     private int _skipTarget = NoSkip;
     private bool _skipAwaitsSyncTick;
     private int _skipReads;
@@ -96,16 +101,14 @@ public sealed class DemoPacketReader(IReadOnlyList<DemoCommand> commands)
             _skipReads = 0;
         }
 
-        while (_position < _commands.Count)
+        while ((_held ??= _commands.MoveNext() ? _commands.Current : null) is { } command)
         {
-            DemoCommand command = _commands[_position];
-
             if (Waits(command.Type) && fullyConnected && !IsSkipping && command.Tick > PlaybackTick(hostTick))
             {
                 return null;
             }
 
-            _position++;
+            _held = null;
 
             switch (command.Type)
             {
@@ -136,6 +139,40 @@ public sealed class DemoPacketReader(IReadOnlyList<DemoCommand> commands)
 
         return null;
     }
+
+    /// <summary>
+    /// Every command, in file order, read as the sign-on phase reads: nothing waits, each packet is returned and every
+    /// other command handed over as it passes. The whole-recording timeline reads this way (D283 step 2), because it is
+    /// built ahead of playback and places each command at its own read tick (`EntityStateTable.ReadAt`).
+    /// </summary>
+    /// <param name="commands">The demo's commands, in file order.</param>
+    /// <returns>The same commands, in the same order, pulled no further than the next packet.</returns>
+    public static IEnumerable<DemoCommand> ReadAhead(IEnumerable<DemoCommand> commands)
+    {
+        using DemoPacketReader reader = new(commands);
+        List<DemoCommand> passed = [];
+
+        while (true)
+        {
+            DemoCommand? packet = reader.ReadPacket(0, fullyConnected: false, passed.Add);
+
+            foreach (DemoCommand command in passed)
+            {
+                yield return command;
+            }
+
+            if (packet is not { } read)
+            {
+                yield break;
+            }
+
+            passed.Clear();
+            yield return read;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => _commands.Dispose();
 
     /// <summary>The commands `ReadPacket` holds back until their tick: all but mask `0x1ca`'s (1, 3, 6, 7, 8).</summary>
     private static bool Waits(DemoCommandType type) =>

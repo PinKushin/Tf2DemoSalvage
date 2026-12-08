@@ -21,7 +21,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_PacketLaterThanThePlaybackTick_WaitsForThatTick()
     {
-        DemoPacketReader reader = Reader(
+        using DemoPacketReader reader =Reader(
             Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 0), Command(DemoCommandType.Packet, 2));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(0);
@@ -33,7 +33,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_SyncTick_PutsThePlaybackTickAtZero()
     {
-        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 7), Command(DemoCommandType.Packet, 0));
+        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 7), Command(DemoCommandType.Packet, 0));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { });
 
@@ -44,7 +44,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_BeforeFullConnection_ReadsALaterPacketWithoutWaiting()
     {
-        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
+        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: false, static _ => { })!.Value.Tick.ShouldBe(5);
     }
@@ -53,7 +53,7 @@ public sealed class DemoPacketReaderConformanceTests
     public void ReadPacket_OtherCommands_GoToTheHandlerInOrderAndAreNotReturned()
     {
         List<DemoCommandType> handled = [];
-        DemoPacketReader reader = Reader(
+        using DemoPacketReader reader =Reader(
             Command(DemoCommandType.SyncTick, 0),
             Command(DemoCommandType.ConsoleCmd, 0),
             Command(DemoCommandType.StringTables, 0),
@@ -71,7 +71,7 @@ public sealed class DemoPacketReaderConformanceTests
     public void ReadPacket_ACommandThatWaitsLaterThanThePlaybackTick_IsNotHandledYet(DemoCommandType type)
     {
         List<DemoCommandType> handled = [];
-        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3));
+        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type)).ShouldBeNull();
 
@@ -84,7 +84,7 @@ public sealed class DemoPacketReaderConformanceTests
     public void ReadPacket_ACommandThatNeverWaits_IsReadAheadOfThePlaybackTick(DemoCommandType type)
     {
         List<DemoCommandType> handled = [];
-        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3), Command(DemoCommandType.Packet, 9));
+        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3), Command(DemoCommandType.Packet, 9));
 
         DemoCommand? packet = reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type));
 
@@ -94,7 +94,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_Stop_StopsPlaybackAndReturnsNothingAfter()
     {
-        DemoPacketReader reader = Reader(
+        using DemoPacketReader reader =Reader(
             Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Stop, 0), Command(DemoCommandType.Packet, 0));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
@@ -112,7 +112,7 @@ public sealed class DemoPacketReaderConformanceTests
             commands.Add(Command(DemoCommandType.Packet, tick));
         }
 
-        DemoPacketReader reader = new(commands);
+        using DemoPacketReader reader =new(commands);
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
         reader.SkipToTick(250);
 
@@ -135,7 +135,7 @@ public sealed class DemoPacketReaderConformanceTests
             commands.Add(Command(DemoCommandType.Packet, tick));
         }
 
-        DemoPacketReader reader = new(commands);
+        using DemoPacketReader reader =new(commands);
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { });
         reader.SkipToTick(10);
 
@@ -152,12 +152,56 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void SkipToTick_ArmedBeforeTheSyncTick_StartsOnlyAtIt()
     {
-        DemoPacketReader reader = Reader(
+        using DemoPacketReader reader =Reader(
             Command(DemoCommandType.Packet, 0), Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
         reader.SkipToTick(5, awaitSyncTick: true);
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: false, static _ => { })!.Value.Tick.ShouldBe(0);
         reader.IsSkipping.ShouldBeTrue();
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(5);
+    }
+
+    [Test]
+    public void ReadAhead_EveryCommandType_YieldsEachOnceInFileOrder()
+    {
+        DemoCommand[] commands =
+        [
+            Command(DemoCommandType.Signon, 70718),
+            Command(DemoCommandType.DataTables, 0),
+            Command(DemoCommandType.SyncTick, 0),
+            Command(DemoCommandType.Packet, 0),
+            Command(DemoCommandType.ConsoleCmd, 40),
+            Command(DemoCommandType.UserCmd, 40),
+            Command(DemoCommandType.Packet, 40),
+            Command(DemoCommandType.Packet, 39),
+            Command(DemoCommandType.StringTables, 41),
+            Command(DemoCommandType.Stop, 41),
+        ];
+
+        DemoPacketReader.ReadAhead(commands).ShouldBe(commands);
+    }
+
+    [Test]
+    public void ReadAhead_AtAPacket_PullsNoCommandAfterIt()
+    {
+        int pulled = 0;
+        IEnumerable<DemoCommand> Counted()
+        {
+            foreach (DemoCommand command in new[]
+            {
+                Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 0), Command(DemoCommandType.Packet, 1),
+            })
+            {
+                pulled++;
+                yield return command;
+            }
+        }
+
+        using IEnumerator<DemoCommand> read = DemoPacketReader.ReadAhead(Counted()).GetEnumerator();
+        read.MoveNext();
+        read.MoveNext();
+
+        read.Current.Type.ShouldBe(DemoCommandType.Packet);
+        pulled.ShouldBe(2);
     }
 }
