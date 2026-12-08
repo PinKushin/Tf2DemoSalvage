@@ -43,8 +43,21 @@ public sealed class InterpolatedVar(int width)
     /// <summary>`INTERPOLATE_LINEAR_ONLY` in `m_fType`: never the spline (`interpolatedvar.h:851`).</summary>
     public bool LinearOnly { get; init; }
 
+    /// <summary>
+    /// A `QAngle` variable (`m_iv_angRotation`, `c_baseentity.cpp:906`): <see cref="Width"/> 3, blended as one angle by
+    /// `Lerp&lt;QAngle&gt;` (`mathlib.h:663`), never splined (`lerp_functions.h:103-108`).
+    /// </summary>
+    public bool Angles { get; init; }
+
     /// <summary>`m_LastNetworkedTime`: `g_flLastPacketTimestamp` when a latch last noted the networked value (`:619-624`).</summary>
     public float LastNetworkedTime { get; private set; }
+
+    /// <summary>`m_LastNetworkedValue`.</summary>
+    private float[] _lastNetworked = new float[Math.Max(1, width)];
+
+    /// <summary>`RestoreToLastNetworked` (`interpolatedvar.h:681-686`): the live value back to the last networked one.</summary>
+    /// <param name="live">`m_pValue`.</param>
+    public void RestoreToLastNetworked(Span<float> live) => _lastNetworked.AsSpan(0, Math.Min(live.Length, Width)).CopyTo(live);
 
     /// <summary>The entries held.</summary>
     public int Count => _history.Count;
@@ -70,6 +83,8 @@ public sealed class InterpolatedVar(int width)
         {
             AddToHead(curtime, value, flushNewer: false);
         }
+
+        value[..Math.Min(value.Length, Width)].CopyTo(_lastNetworked);
     }
 
     /// <summary>
@@ -91,6 +106,8 @@ public sealed class InterpolatedVar(int width)
 
         if (lastPacketTimestamp is { } timestamp)
         {
+            // NoteLastNetworkedValue (`:619-624`).
+            value.CopyTo(_lastNetworked);
             LastNetworkedTime = timestamp;
         }
 
@@ -129,7 +146,7 @@ public sealed class InterpolatedVar(int width)
         float[] end = history[newer].Values;
         int count = Math.Min(live.Length, Width);
 
-        if (hermite)
+        if (hermite && !Angles)
         {
             // _Interpolate_Hermite with TimeFixup2_Hermite (interpolatedvar.h:1371-1458).
             float[] previous = history[oldest].Values;
@@ -161,13 +178,35 @@ public sealed class InterpolatedVar(int width)
             (float oldTime, float[] oldValues) = history[newer + 1];
             float newTime = history[newer].ChangeTime;
 
-            for (int i = 0; i < count; i++)
+            if (Math.Abs(oldTime - newTime) < 0.001f || target <= newTime)
             {
-                // A struct (an overlay, which states kinds) takes the template default, the newer entry (`:126-130`).
-                live[i] = !kinds.IsEmpty || Math.Abs(oldTime - newTime) < 0.001f || target <= newTime
-                    ? end[i]
-                    : oldValues[i] + ((end[i] - oldValues[i]) * (1f + (Math.Min(target - newTime, ExtrapolateAmount) / (newTime - oldTime))));
+                end.AsSpan(0, count).CopyTo(live);
             }
+            else
+            {
+                // `Lerp( 1.0f + flExtrapolationAmount * divisor, oldVal, newVal )` (`:132-145`).
+                float amount = Math.Min(target - newTime, ExtrapolateAmount);
+                float divisor = 1f / (newTime - oldTime);
+                float t = 1f + (amount * divisor);
+
+                if (Angles)
+                {
+                    AngleLerp(t, oldValues, end, live);
+                }
+                else
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        // A struct (an overlay, which states kinds) takes the template default, the newer entry (`:126-130`).
+                        live[i] = kinds.IsEmpty ? oldValues[i] + ((end[i] - oldValues[i]) * t) : end[i];
+                    }
+                }
+            }
+        }
+        else if (Angles && older != newer)
+        {
+            // `Lerp<QAngle>`, the hermite too: "Can't do hermite with QAngles" (`lerp_functions.h:103-108`).
+            AngleLerp(frac, start, end, live);
         }
         else
         {
@@ -192,7 +231,10 @@ public sealed class InterpolatedVar(int width)
     /// <returns>An independent copy.</returns>
     public InterpolatedVar Copy()
     {
-        InterpolatedVar copy = new(Width) { LinearOnly = LinearOnly, LastNetworkedTime = LastNetworkedTime };
+        InterpolatedVar copy = new(Width)
+        {
+            LinearOnly = LinearOnly, Angles = Angles, LastNetworkedTime = LastNetworkedTime, _lastNetworked = [.. _lastNetworked],
+        };
 
         foreach ((float changeTime, float[] values) in _history)
         {
@@ -307,6 +349,27 @@ public sealed class InterpolatedVar(int width)
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// `Lerp&lt;QAngle&gt;` (`mathlib.h:663-672`): the start when the two are equal ("Avoid precision errors", a float compare),
+    /// else both to quaternions, `QuaternionSlerp`, back to angles.
+    /// </summary>
+    private static void AngleLerp(float t, float[] from, float[] to, Span<float> into)
+    {
+#pragma warning disable S1244 // Valve's own exact compare: `if ( q1 == q2 ) return q1;` (`mathlib.h:666`).
+        bool same = from[0] == to[0] && from[1] == to[1] && from[2] == to[2];
+#pragma warning restore S1244
+        if (same)
+        {
+            from.AsSpan(0, 3).CopyTo(into);
+            return;
+        }
+
+        (float pitch, float yaw, float roll) = ValveQuaternion.InterpolateAngles((from[0], from[1], from[2]), (to[0], to[1], to[2]), t);
+        into[0] = pitch;
+        into[1] = yaw;
+        into[2] = roll;
     }
 
     private static LatchedComponent KindOf(ReadOnlySpan<LatchedComponent> kinds, int index) =>

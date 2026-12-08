@@ -1,3 +1,4 @@
+using System;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -100,6 +101,59 @@ public sealed class InterpolatedVarConformanceTests
         variable.Interpolate(2.2f, 0.1f, live, [], [], extrapolation: 2f);
 
         live[0].ShouldBe(11f, 0.001f);
+    }
+
+    [Test]
+    public void Interpolate_PastTheNewestByASecond_ExtrapolatesAQuarterSecondAtMost()
+    {
+        InterpolatedVar variable = Noted((1f, 0f), (2f, 10f));
+        float[] live = [0f];
+
+        // amount = min(2.9 - 2, 0.25); Lerp(1 + amount / (2 - 1), 0, 10) (interpolatedvar.h:1345-1368).
+        variable.Interpolate(3f, 0.1f, live, [], [], extrapolation: 2f);
+
+        live[0].ShouldBe(12.5f, 0.001f);
+    }
+
+    [Test]
+    public void Interpolate_AnglesAcrossTheWrap_SlerpTheShortWayInsteadOfSplining()
+    {
+        InterpolatedVar variable = new(3) { Angles = true };
+        variable.NoteChanged(0f, 0f, 0f, [0f, 340f, 0f], null);
+        variable.NoteChanged(0f, 1f, 0f, [0f, 350f, 0f], null);
+        variable.NoteChanged(0f, 2f, 0f, [0f, 10f, 0f], null);
+        float[] live = new float[3];
+
+        // Three entries would spline a vector; Lerp_Hermite<QAngle> is Lerp<QAngle>, a slerp (lerp_functions.h:103-108).
+        variable.Interpolate(1.6f, 0.1f, live, [], [], null);
+
+        MathF.Cos(live[1] * MathF.PI / 180f).ShouldBe(1f, 0.0001f);
+        MathF.Abs(live[0]).ShouldBeLessThan(0.001f);
+    }
+
+    [Test]
+    public void Interpolate_EqualAngles_WritesTheStartExactly()
+    {
+        InterpolatedVar variable = new(3) { Angles = true };
+        variable.NoteChanged(0f, 1f, 0f, [12.3f, 45.6f, 7.8f], null);
+        variable.NoteChanged(0f, 2f, 0f, [12.3f, 45.6f, 7.8f], null);
+        float[] live = new float[3];
+
+        variable.Interpolate(1.6f, 0.1f, live, [], [], null);
+
+        live.ShouldBe([12.3f, 45.6f, 7.8f]);
+    }
+
+    [Test]
+    public void RestoreToLastNetworked_AfterALatchWithoutATimestamp_WritesTheLastStampedValue()
+    {
+        InterpolatedVar variable = Noted((1f, 4f));
+        variable.NoteChanged(0f, 2f, 0f, [5f], null);
+        float[] live = [99f];
+
+        variable.RestoreToLastNetworked(live);
+
+        live[0].ShouldBe(4f);
     }
 
     [TestCase(3f)]
