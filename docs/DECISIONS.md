@@ -12204,12 +12204,9 @@ player feeding packets in order), so it is built once, and the old band keeps ru
 consumer moves. Q2 (where above-Valve features that look ahead get their data) and Q6 (which frames a snapshot holds)
 are still the owner's.
 
-**Q2 and Q6, answered (2026-12-08).** Q2: offered a quick pre-read at load that keeps only the small lists the look-ahead
-extras need (names, event ticks), deciding per feature, or dropping them to act like TF2; the owner picked the
-**quick pre-read** (picked from a menu, so D183 applies: no reasoning of the owner's own was given). Every extra that
-reads it stays, listed in `docs/ABOVE-VALVE.md`. Q6: offered a snapshot every 5 seconds, every 30, or none (TF2's reload
-and skip only). The owner answered in their own words: *"Id like it to be up to every second, this question is really
-all about how much memory is available on the PC, we should dynamically pick based on the memory capacity"*. So the
-spacing is chosen at run time from the machine's available memory, down to one second of demo time at most, and the
-seek skips forward from the nearest snapshot as `demo_gototick` skips from the start.
+**Q2, answered (2026-12-08).** Offered a quick pre-read at load that keeps only the small lists the look-ahead extras
+need (names, event ticks), deciding per feature, or dropping them to act like TF2; the owner picked the **quick
+pre-read** (picked from a menu, so D183 applies: no reasoning of the owner's own was given). Every extra that reads it
+stays, listed in `docs/ABOVE-VALVE.md`. **Q6 is still open**: the owner (2026-12-08): *"Q6 needs more brainstorming,
+because its a heavy question"*.
 
