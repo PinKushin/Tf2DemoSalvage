@@ -4199,8 +4199,10 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <param name="cut">The earliest tick still to be answered, already moved back by the caller's lookback.</param>
     /// <remarks>
     /// **What survives**: the keyframe at or before the cut and one before it (the spline's third sample), every
-    /// history entry received from the cut on and <see cref="HistoryTail"/> before it, the collision in force at the
-    /// cut, and every scalar — the birth tick, the end tick and the last-received values <see cref="Add(int, ScenePose, int, int)"/>
+    /// history entry received from the cut on and <see cref="HistoryTail"/> before it, every older one the engine's list
+    /// still held at the cut (<see cref="InterpolatedHistory.HoldFrom"/>), the networked cycle and sequence of the dropped
+    /// updates a view's unseen reset can still seed from (<see cref="CycleAnchor"/>), the collision in force at the cut,
+    /// and every scalar — the birth tick, the end tick and the last-received values <see cref="Add(int, ScenePose, int, int)"/>
     /// compares against. The builder writes only the LAST keyframe's held-until, which is always kept.
     /// </remarks>
     internal void TrimBefore(int cut)
@@ -4216,7 +4218,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         // **What the kept arms answer, from the untrimmed track** (review 3, item 5, B438): an arm older than the entries
         // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
         List<SettleCarry> carries = CarriesAt(cut);
-
 
         // The same for the simulation variables, which have no writes record: their arm is the latest change (B920
         // round 4, item 1), and a settle inside the dropped span would otherwise be found later, or not at all.
@@ -4361,7 +4362,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             ScenePose seeded = _keyframes[index].Pose;
             int tick = _keyframes.TickAt(index);
 
-            if ((tick >= seedsFrom || (index + 1 < keep && _keyframes.TickAt(index + 1) > seedsFrom)) &&
+            if ((tick >= seedsFrom || _keyframes.TickAt(index + 1) > seedsFrom) &&
                 (_resetSeeds is not { Count: > 0 } seeds ||
                  BitConverter.SingleToInt32Bits(seeds[^1].Cycle) != BitConverter.SingleToInt32Bits(seeded.Cycle) ||
                  seeds[^1].Sequence != seeded.Sequence))
@@ -4525,17 +4526,15 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             }
         }
 
-        // The engine's list at the cut, from the untrimmed history: its oldest entry, and every entry it holds that the
-        // drop removes, the last trim's carried ones it still holds first (the B920 port's part 2).
+        // The engine's list at the cut, from the untrimmed history: its oldest entry. The drop keeps every entry the list
+        // still holds from there (B920 lead's review, seed 65), so no dropped one is carried.
         void CarryFloor(InterpolatedHistory history, HistoryVariable variable)
         {
             FloorQuery query = FloorQueryAt(history, Interpolation, variable, cut);
             double floor = history.PrunedFloor(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried, query.Seed) ??
                 double.NegativeInfinity;
-            float[] stillHeld = history.CarriedHeldAt(query.Variable, query.LastFrame, query.Now, query.Rule, query.Carried);
 
-            // The drop keeps every entry the list still holds (B920 lead's review, seed 65), so none it drops is held.
-            floors[(HistorySlot(history), variable)] = new InterpolatedHistory.TrimCarry(cut, floor, stillHeld);
+            floors[(HistorySlot(history), variable)] = new InterpolatedHistory.TrimCarry(cut, floor);
             held[history] = held.TryGetValue(history, out double lowest) ? Math.Min(lowest, floor) : floor;
         }
 
@@ -4575,10 +4574,9 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     private Dictionary<((int Slot, int From) History, HistoryVariable Variable, int Settled), int>? _heldCarries;
 
     /// <summary>
-    /// Per history and variable, the last trim's cut, the oldest entry the engine still held then, and every entry it
-    /// held then that the trim dropped (B920 round 12; the dropped entries since the port's part 2): the frames before
-    /// the cut deleted what they deleted, and the trim drops the entries and listings that answer it. Replaced at each
-    /// trim; one entry per interpolated variable.
+    /// Per history and variable, the last trim's cut and the oldest entry the engine still held then (B920 round 12): the
+    /// frames before the cut deleted what they deleted, and the trim drops the listings that answer it. Every entry the
+    /// list still held is kept (B920 lead's review). Replaced at each trim; one entry per interpolated variable.
     /// </summary>
     private Dictionary<((int Slot, int From) History, HistoryVariable Variable), InterpolatedHistory.TrimCarry>?
         _floorCarries;

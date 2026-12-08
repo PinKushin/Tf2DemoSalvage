@@ -53,10 +53,11 @@ public sealed class CheckpointSettleCarryConformanceTests
     /// (`interpolatedvar.h:709-714`). A window whose oldest kept entry is a flushed one (an even arrival past 10) holds
     /// the target at 10, before every live entry; its bracket is the run's oldest live entry, not index 0. Since the B920
     /// lead's review a trim keeps every entry the engine's list still holds, the live entry at 10 among them, so no window
-    /// here keeps a flushed one as its oldest any more: every window is compared.
+    /// here keeps a flushed one as its oldest any more, and the case is gone with the defect that made it: a target held
+    /// at 10 means the list holds 10. Kept as the re-sent fixture's comparison over every window.
     /// </summary>
     [Test]
-    public void SmoothVelocityAt_AWindowWhoseOldestKeptEntryIsFlushed_AnswersAsTheWholeTimeline() =>
+    public void SmoothVelocityAt_ReSentListingsAfterAHeldChange_AnswersAsTheWholeTimeline() =>
         WindowsAnswerAsTheWholeTimeline(Rested(false, 90, every: 4, resent: true), 1, "compared", _ => true)
             .ShouldBeGreaterThan(0, "the instrument: velocities compared at the held target");
 
@@ -372,12 +373,15 @@ public sealed class CheckpointSettleCarryConformanceTests
     /// **An animation variable's settle is carried too** (B920 round 5, item 1; B876's `CarriesAt`): the cycle changes
     /// from 0.2 to 0.6 at 10, with a new animation time, and settles 8 ticks later. Latches restating 0.6 every tick
     /// from 40 to 48 re-list the prop and change nothing; 0.9 written at 50 with no new time latches nothing, so the
-    /// settled cycle draws it live. A window whose trim dropped 10 kept only the eight entries 41 to 48; a settle
-    /// scanned again from 10 against those settled after 50, the interpolation overwrote the write, and 0.6 drew. Since
-    /// the B920 lead's review a trim keeps every entry the engine's list still holds, which here is 10 in every window.
-    /// The prop sends nothing after 50: a later packet would list it again and interpolate the write away in both.
-    /// The control: the whole timeline draws 0.9 from 50 on. Red by sabotage (the prime read inverted, or the trim's
-    /// animation prime skipped): 0.6 for 0.9 in every window from 56.
+    /// settled cycle draws it live. Round 6's window whose trim dropped 10 kept only the eight entries 41 to 48, and a
+    /// settle scanned again from 10 against those settled after 50: 0.6 drew. Since the B920 lead's review a trim keeps
+    /// every entry the engine's list still holds, and with nothing else latched that list holds 10 at every cut, so the
+    /// fixture also restates 0.6 at 20 to 24 and 30 to 34: the latch at 48 prunes below 36.67 and keeps only the three
+    /// newest below it (`interpolatedvar.h:782-795`), so the engine itself drops 10 and the windows compared are those
+    /// whose trim dropped it. The prop sends nothing after 50: a later packet would list it again and interpolate the
+    /// write away in both. The control: the whole timeline draws 0.9 from 50 on. Skipping the trim's animation prime
+    /// leaves this test green (the kept entries alone settle the change before 50) and reddens the two cycle re-arm
+    /// tests in this class, which hold that prime.
     /// </summary>
     [Test]
     public void PropsAt_AWindowWhoseTrimDroppedACycleChange_DrawsTheWholeTimelinesCycle()
@@ -385,9 +389,9 @@ public sealed class CheckpointSettleCarryConformanceTests
         Dictionary<int, float> cycles = new() { [1] = 0.2f, [10] = 0.6f, [50] = 0.9f };
         Dictionary<int, int> animTimes = new() { [1] = 1, [10] = 10 };
         IEnumerable<int> ticks =
-            [1, 10, .. Enumerable.Range(40, 11), .. Enumerable.Range(26, 50).Select(step => step * 2)];
+            [1, 10, 20, 22, 24, 30, 32, 34, .. Enumerable.Range(40, 11), .. Enumerable.Range(26, 50).Select(step => step * 2)];
 
-        foreach (int tick in Enumerable.Range(40, 9))
+        foreach (int tick in (int[])[20, 22, 24, 30, 32, 34, .. Enumerable.Range(40, 9)])
         {
             cycles[tick] = 0.6f;
             animTimes[tick] = tick;
@@ -407,10 +411,12 @@ public sealed class CheckpointSettleCarryConformanceTests
         {
             DemoTimeline window = walk.Window(start, start + 15);
 
-            // Every window keeps the change at 10 since the B920 lead's review: the latch at 48 prunes below 36.67 and keeps
-            // 10 and the entry before it (`interpolatedvar.h:782-795`), and nothing latches the cycle after, so the
-            // engine's list still holds it at every cut. Round 6, item 6's window, whose trim dropped it, no longer exists.
-            Prop(window).AnimationHistory.ArrivalAt(0).Received.ShouldBeLessThanOrEqualTo(10, $"window from {start}");
+            // Only a window whose trim dropped the change at 10 crosses the case (round 6, item 6).
+            if (Prop(window).AnimationHistory.ArrivalAt(0).Received <= 10)
+            {
+                continue;
+            }
+
             windows.Add(start);
 
             for (int tick = start; tick <= start + 15; tick++)
@@ -425,7 +431,7 @@ public sealed class CheckpointSettleCarryConformanceTests
             }
         }
 
-        windows.ShouldNotBeEmpty("the instrument: windows compared");
+        windows.ShouldNotBeEmpty("the instrument: windows whose trim dropped the change at 10");
         differ.ShouldBeEmpty($"windows from {string.Join(", ", windows)}");
     }
 

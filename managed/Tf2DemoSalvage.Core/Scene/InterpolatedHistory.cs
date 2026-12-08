@@ -1919,12 +1919,6 @@ public sealed class InterpolatedHistory
         /// <remarks>One per schedule step, variable, generation and trim cut, freed only by a trim (B920 port, part 6).</remarks>
         public Dictionary<(object Schedule, int First, int Count, int Generation, int Carried), FloorStarts> Floors { get; } = [];
 
-        /// <summary>
-        /// A trim's carried entries still held after each frame from its cut, per schedule step, variable and cut
-        /// (<see cref="HeldAfter"/>), freed only by a trim.
-        /// </summary>
-        public Dictionary<(object Schedule, int First, int Count, int Cut), List<(int Low, int High)>> Held { get; } = [];
-
         /// <summary>The furthest-aiming pruning frame through a frame, per schedule step, variable and generation.</summary>
         public Dictionary<(object Schedule, int First, int Count, int Cleared), FurthestPruning> Furthest { get; } = [];
 
@@ -2461,9 +2455,9 @@ public sealed class InterpolatedHistory
     /// </param>
     /// <param name="carried">
     /// What a trim answered for the frames before its cut (B920 round 12; main keeps no floor across a trim): the cut,
-    /// the floor then (negative infinity for none), and the dropped entries still held then. An entry received before the
-    /// cut and below that floor is gone; only frames from the cut on are asked of the kept entries, and of the carried
-    /// ones (<see cref="WithHeldCarry"/>).
+    /// and the floor then (negative infinity for none). An entry received before the cut and below that floor is gone;
+    /// only frames from the cut on are asked of the kept entries, which hold every one the list still held
+    /// (<see cref="HoldFrom"/>).
     /// </param>
     /// <remarks>
     /// **The drawn frame's own latches prune before it interpolates** (B920 round 14, the engine model's seed 93): when
@@ -2488,9 +2482,7 @@ public sealed class InterpolatedHistory
             Interlocked.Increment(ref s_floorsAsked);
         }
 
-        return WithHeldCarry(
-            DrawnFloor(LinearStart(variable, _generationStarts[last], lastFrame, rule, carried, seed), lastFrame, last, arrivedBy, rule),
-            variable, lastFrame, arrivedBy, rule, carried);
+        return DrawnFloor(LinearStart(variable, _generationStarts[last], lastFrame, rule, carried, seed), lastFrame, last, arrivedBy, rule);
     }
 
     /// <summary>
@@ -2679,236 +2671,13 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// What a trim answers for the frames before its cut (B920 round 12; exact since the port's part 2): the cut, the
-    /// oldest entry the engine's list held then (negative infinity for none), and the changetimes of every entry the list
-    /// held then that the trim drops, oldest first.
+    /// What a trim answers for the frames before its cut (B920 round 12; exact since the port's part 2): the cut and the
+    /// oldest entry the engine's list held then (negative infinity for none). The trim keeps every entry the list still
+    /// holds (<see cref="HoldFrom"/>, B920 lead's review), so no dropped entry needs carrying.
     /// </summary>
     /// <param name="Cut">The trim's cut.</param>
     /// <param name="Floor">The oldest entry held at the cut, after the cut's own latches pruned.</param>
-    /// <param name="Held">The dropped entries still held at the cut, ascending; every live kept entry is newer.</param>
-    internal readonly record struct TrimCarry(int Cut, double Floor, float[] Held);
-
-    /// <summary>
-    /// The oldest entry held where the engine's list still starts at an entry a trim dropped (the B920 port's part 2): the
-    /// first of <see cref="TrimCarry.Held"/> every prune and flush since the cut left, or <paramref name="drawn"/> when
-    /// none is left. A target below the oldest kept is then not below every entry (round 12's early rise), a pair at the
-    /// oldest kept still has its third sample (the window sweep's seed 90), and a held value's exposed bracket is cut where
-    /// the engine's was (seed 63, B927).
-    /// </summary>
-    /// <remarks>
-    /// The kept entries' own floor needs nothing from the carry: the live list rises in changetime (<see cref="Truncated"/>),
-    /// so every dropped entry still held is older than every live kept one, and `Truncate( i + 3 )` keeps the newest three
-    /// below a cut whichever of them are dropped.
-    /// </remarks>
-    private int? WithHeldCarry(
-        int? drawn, (object Schedule, int First, int Count) variable, int lastFrame, int arrivedBy, PruneRule rule,
-        TrimCarry? carried)
-    {
-        if (carried is not { Held.Length: > 0 } trim)
-        {
-            return drawn;
-        }
-
-        (int low, int high) = HeldAfter(variable, trim, lastFrame, arrivedBy, rule);
-
-        return low < high ? (int)trim.Held[low] : drawn;
-    }
-
-    /// <summary>
-    /// The carried entries the engine's list still holds at <paramref name="arrivedBy"/>, for the next trim's carry: the
-    /// stretch of <see cref="TrimCarry.Held"/> every prune and flush since its cut left.
-    /// </summary>
-    /// <param name="variable">As <see cref="PrunedFloor"/>.</param>
-    /// <param name="lastFrame">As <see cref="PrunedFloor"/>.</param>
-    /// <param name="arrivedBy">As <see cref="PrunedFloor"/>.</param>
-    /// <param name="rule">As <see cref="PrunedFloor"/>.</param>
-    /// <param name="carried">As <see cref="PrunedFloor"/>.</param>
-    /// <returns>Those changetimes, oldest first; empty when none is left.</returns>
-    internal float[] CarriedHeldAt(
-        (object Schedule, int First, int Count) variable, int lastFrame, int arrivedBy, PruneRule rule, TrimCarry? carried)
-    {
-        if (carried is not { Held.Length: > 0 } trim)
-        {
-            return [];
-        }
-
-        (int low, int high) = HeldAfter(variable, trim, lastFrame, arrivedBy, rule);
-
-        return trim.Held[low..high];
-    }
-
-    /// <summary>
-    /// The entries a drop of everything received before <paramref name="cut"/> but <paramref name="tail"/> would remove
-    /// that the engine's list still holds at the cut: from <paramref name="floor"/> on, not flushed before the cut, in the
-    /// generation the cut's last arrival belongs to (a clear or a reset since empties the list).
-    /// </summary>
-    /// <param name="cut">As <see cref="DropReceivedBefore"/>.</param>
-    /// <param name="tail">As <see cref="DropReceivedBefore"/>.</param>
-    /// <param name="floor">The oldest entry the list holds at the cut.</param>
-    /// <returns>Their changetimes, oldest first.</returns>
-    internal float[] DroppedHeldAt(int cut, int tail, double floor)
-    {
-        int drop = DropCount(cut, tail);
-        int last = LastReceivedAtOrBefore(cut);
-
-        if (drop <= 0 || last < 0)
-        {
-            return [];
-        }
-
-        List<float> held = [];
-
-        for (int index = 0; index < drop; index++)
-        {
-            if (_generationStarts[index] == _generationStarts[last] && _flushedAt[index] >= cut &&
-                _changeTimes[index] >= floor)
-            {
-                held.Add(_changeTimes[index]);
-            }
-        }
-
-        return [.. held];
-    }
-
-    /// <summary>
-    /// Replays every frame from a trim's cut against the dropped entries it carries, as <see cref="Replay"/> does against
-    /// the kept ones: each append flushes the carried entries at or after its changetime (`AddToHead`,
-    /// <c>interpolatedvar.h:707-718</c>) and prunes at the latch cut (<c>:667</c>), then a listed frame prunes at its own
-    /// (<c>:1057</c>); the drawn frame's latches prune before it interpolates (B920 round 14).
-    /// </summary>
-    /// <returns>The carried stretch still held: <c>[Low, High)</c>.</returns>
-    /// <remarks>
-    /// A prune removes the oldest live entries past the newest three below its cut (`Truncate( i + 3 )`, <c>:782-795</c>),
-    /// so it removes from the carried entries first; an append flushes the newest first, so it removes from their end.
-    /// **Memoized per frame** as the floor's replay is (B891 review 12): the stretch after a frame is a function of the
-    /// history, the carry and the frame alone, so a later sample replays only the frames it adds; a resting prop keeps its
-    /// dropped entries until its next arrivals, and would otherwise replay every frame since the trim on each sample.
-    /// A clear or a reset since the cut empties the engine's list, carried entries included.
-    /// </remarks>
-    private (int Low, int High) HeldAfter(
-        (object Schedule, int First, int Count) variable, TrimCarry trim, int lastFrame, int arrivedBy, PruneRule rule)
-    {
-        int last = LastReceivedAtOrBefore(arrivedBy);
-
-        if (last >= 0 && _generationStarts[last] != 0)
-        {
-            return (0, 0);
-        }
-
-        (object, int, int, int) key = (variable.Schedule, variable.First, variable.Count, trim.Cut);
-
-        // states[k] is the stretch after frames trim.Cut .. trim.Cut + k − 1. Wanted: k = lastFrame − trim.Cut + 1.
-        int wanted = Math.Max(0, lastFrame - trim.Cut + 1);
-        (int Low, int High) state;
-        int known;
-        Memos read;
-
-        lock (_memoLock)
-        {
-            read = _memos ??= new Memos();
-
-            if (!read.Held.TryGetValue(key, out List<(int Low, int High)>? states))
-            {
-                states = [(0, trim.Held.Length)];
-                read.Held[key] = states;
-            }
-
-            known = Math.Min(states.Count, wanted + 1);
-            state = states[known - 1];
-        }
-
-        List<(int Low, int High)> added = [];
-
-        for (int frame = trim.Cut + known - 1; frame <= lastFrame; frame++)
-        {
-            state = HeldReplay(state, trim.Held, frame, rule, latchesOnly: false);
-            added.Add(state);
-        }
-
-        if (added.Count > 0)
-        {
-            lock (_memoLock)
-            {
-                List<(int Low, int High)> states = read.Held[key];
-
-                // Append only what is past what the list holds now: equal values, whoever computed them first.
-                for (int index = states.Count - known; index >= 0 && index < added.Count; index++)
-                {
-                    states.Add(added[index]);
-                }
-            }
-        }
-
-        return lastFrame + 1 == arrivedBy ? HeldReplay(state, trim.Held, arrivedBy, rule, latchesOnly: true) : state;
-    }
-
-    /// <summary>One frame of <see cref="HeldAfter"/>: its appends' flushes and latch prunes, then its listed prune.</summary>
-    private (int Low, int High) HeldReplay((int Low, int High) state, float[] held, int frame, PruneRule rule, bool latchesOnly)
-    {
-        (int low, int high) = state;
-
-        if (low >= high)
-        {
-            return state;
-        }
-
-        (int first, int last) = AppendsOn(frame);
-
-        if (first <= last)
-        {
-            double latchCut = rule.LatchCut(frame);
-
-            for (int latch = first; latch <= last; latch++)
-            {
-                // `(m_VarHistory[0].changetime+0.0001f) > changeTime` flushes (`interpolatedvar.h:711`), as `Add` does.
-                while (high > low && held[high - 1] + ChangeEpsilon > _changeTimes[latch])
-                {
-                    high--;
-                }
-
-                low = HeldPrune(low, high, held, latch, frame, latchCut);
-            }
-        }
-
-        // As in `Replay`: whether the frame interpolated is asked only when its prune would remove something.
-        if (!latchesOnly)
-        {
-            int pruned = HeldPrune(low, high, held, last, frame, rule.ListedCut(frame));
-
-            if (pruned != low && rule.Listed(frame))
-            {
-                low = pruned;
-            }
-        }
-
-        return (low, Math.Max(low, high));
-    }
-
-    /// <summary>
-    /// One `RemoveEntriesPreviousTo` on a list that starts with carried entries: every live entry below the cut past the
-    /// newest three is removed, oldest first (`Truncate( i + 3 )`, <c>interpolatedvar.h:782-795</c>).
-    /// </summary>
-    private int HeldPrune(int low, int high, float[] held, int through, int frame, double cut)
-    {
-        int keptBelow = 0;
-
-        for (int index = 0; index <= through && keptBelow < ResetEntries; index++)
-        {
-            if (_changeTimes[index] < cut && LiveAfter(index, through, frame))
-            {
-                keptBelow++;
-            }
-        }
-
-        int heldBelow = 0;
-
-        while (low + heldBelow < high && held[low + heldBelow] < cut)
-        {
-            heldBelow++;
-        }
-
-        return low + Math.Clamp(heldBelow + keptBelow - ResetEntries, 0, heldBelow);
-    }
+    internal readonly record struct TrimCarry(int Cut, double Floor);
 
     /// <summary>
     /// The oldest live entry after the drawn frame's own latches pruned (B920 round 14), from the start after
