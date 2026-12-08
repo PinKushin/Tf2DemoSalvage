@@ -10089,6 +10089,9 @@ that first, then delete the reflection, the pragma and `LeaveStrandedMenuMode`'s
 
 ## D217 — the timeline is to become checkpoints plus decode-forward; the first step shares what does not change (2026-10-14)
 
+**Superseded by D283 (2026-12-08):** the whole-demo timeline and its checkpoint windows give way to a streamed player
+with small snapshots.
+
 **Owner, in his words:** *"we need to have the whole thing for scrubbing, but not the whole thing as the whole thing
 i guess idk, the reason we preparse was to be able to scrub"*. He accepted full-state checkpoints every few seconds
 plus the demo's own bytes between them — a seek restores the nearest earlier checkpoint and decodes forward — and a

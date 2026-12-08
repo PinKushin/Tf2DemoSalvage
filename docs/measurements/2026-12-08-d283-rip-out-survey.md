@@ -2,8 +2,9 @@
 
 Read-only survey on `fix/b928-on-main` at `4a0fb1274`, by reading call sites. Caveat: C# symbol grep is hooked, so call
 sites were matched by receiver name (`*imeline*`, `demo`, `decoded`, `source`, `moment`); a consumer holding the timeline
-under another name could be missing. Tests and probes reference `DemoTimeline` about 2,300 times (Core.Tests 1,287,
-Presentation.Tests 272, Probe 224, Corpus.Tests 211, Scene.Tests 61, Rendering.Tests 24, TestSupport 4, Benchmarks 1).
+under another name could be missing. Tests and tools name `DemoTimeline` 2,196 times on 1,633 lines (`git grep -o -w`
+over `tests/*.cs` and `tools/*.cs` on main `69de2c054`, counted in review; the first draft said "about 2,300" from a
+per-project tally that summed to 2,084).
 
 ## Readers by the tick they ask about
 
@@ -47,7 +48,7 @@ recording tracks).
 |---|---|
 | `DemoTimeline.cs` | 11,585 (Builder ~5,260; sampling ~1,440; checkpoints, snapshots and trims ~850; per-tick queries ~440) |
 | `ScenePropTrack.cs` | 9,871 |
-| `InterpolatedHistory.cs` | 3,058 |
+| `InterpolatedHistory.cs` | 3,050 |
 | Window and checkpoint files in `Core/Scene` | ~1,930 |
 | Presentation built on windows | ~1,010 |
 | Presentation seek and HUD replay on whole-demo reads | ~4,210 |

@@ -2,15 +2,25 @@
   "hook": "tf2-review-checks-structure.ps1",
   "event": "PreToolUse",
   "deny": [
-    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Review the diff on fix/b928 for correctness." } },
-    { "tool_name": "mcp__t3-code__delegate_task", "tool_input": { "task": "MODE: caveman full + ponytail full. Independent review of branch fix/b902." } }
+    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Output terse.\n\nReview the diff on fix/b928 for correctness." } },
+    { "tool_name": "Agent", "tool_input": { "subagent_type": "caveman:cavecrew-reviewer", "description": "b902", "prompt": "Check diff main..HEAD for bugs." } },
+    { "tool_name": "Agent", "tool_input": { "subagent_type": "bounded-task", "description": "Review b902", "prompt": "Check diff main..HEAD for bugs." } },
+    { "tool_name": "mcp__t3-code__delegate_task", "tool_input": { "role": "review", "task": "MODE: caveman full + ponytail full. Check fix/b902 for defects." } },
+    { "tool_name": "mcp__t3-code__delegate_task", "tool_input": { "task": "MODE: caveman full + ponytail full.\nAudit fix/b902 and find defects." } },
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b902-review-1.md", "content": "Review the diff." } },
+    { "tool_name": "mcp__gemini__gemini_review", "tool_input": { "prompt": "Find bugs in this diff." } }
   ],
   "remind": [
-    { "tool_name": "Skill", "tool_input": { "skill": "code-review", "args": "high" } }
+    { "tool_name": "Skill", "tool_input": { "skill": "code-review", "args": "high" } },
+    { "tool_name": "Skill", "tool_input": { "skill": "caveman:caveman-review" } }
   ],
   "silent": [
-    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Review the diff. STRUCTURE CHECK (D283): run it." } },
-    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Implement B930 in DrawnFrames." } },
+    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full.\nReview the diff. STRUCTURE CHECK (D283): run it." } },
+    { "tool_name": "Agent", "tool_input": { "subagent_type": "implementer", "description": "Fix B902", "prompt": "MODE: caveman full + ponytail full. Implement the fixes for the Sonnet review findings on B902." } },
+    { "tool_name": "mcp__t3-code__delegate_task", "tool_input": { "role": "implementation", "task": "MODE: caveman full + ponytail full. Fix B931: address the review findings on the trim carries." } },
+    { "tool_name": "Agent", "tool_input": { "subagent_type": "bounded-task", "description": "Docs pass", "prompt": "Write docs. Reviewers already ran." } },
+    { "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "find bugs", "prompt": "Review target: C:/x (branch y vs main)" } },
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b902-fix-1.md", "content": "Review the diff." } },
     { "tool_name": "Skill", "tool_input": { "skill": "tf2-measure" } },
     { "tool_name": "Bash", "tool_input": { "command": "git status" } }
   ]

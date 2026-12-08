@@ -30431,7 +30431,7 @@ their ranking, all read through this project's own `DmxFile` over every shipped 
 read-from-source for the attribute layout and the absent implementations.*
 
 **This is a MISSING FEATURE, not a divergence, and the distinction is the project's own.**
-`.claude/skills/valve-parity-audit` opens by saying the job *"is not to find features Valve has and
+`.claude/skills/tf2-valve-parity-audit` (then `valve-parity-audit`) opens by saying the job *"is not to find features Valve has and
 we lack — that list is long, visible, and mostly uninteresting"*, and to rank by *"what we already
 draw"*. A rocket is now on screen with the right model, the right position and the right facing,
 all from the wire; its trail is a subsystem to build, and building it is a decision about scope
@@ -51034,7 +51034,7 @@ interpolation.
 
 **Still open:** the timeline does not yet replay the record. The floor's replay, the settle walk, the rise reach and the
 paused frame's member all take one frame per whole tick (`ScenePropTrack.FrameTarget(int)` and its callers);
-`PropsAt_GeneratedTracksAtAnUnevenFrameRate_DrawWhatTheEngineModelDraws` is red and `[Explicit]` until they replay
+`PropsAt_GeneratedTracksAtAnUnevenFrameRate_DrawWhatTheEngineModelDraws` (on `fix/b928-on-main`) is red and `[Explicit]` until they replay
 each recorded frame. Not started: the viewer telling the timeline its frames and its frame rate, and the checkpoint
 windows (B920), whose trim carries are built before any frame is drawn.
 
