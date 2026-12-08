@@ -1,5 +1,5 @@
 ---
-name: valve-parity-audit
+name: tf2-valve-parity-audit
 description: >
   Audit one thing this project already draws or decodes against what the Source engine
   actually does, branch by branch, and file what diverges. Use when asked to audit parity,
@@ -26,6 +26,14 @@ Pick a subject that is on screen or on the wire right now.
 
 ## The method, in order
 
+0. **Audit the structure before the rules** (D283). Before any branch, answer three questions from the engine and
+   then from ours: what does it KEEP (which containers, how many entries), for HOW LONG (when it is pruned or
+   dropped), and how does it STEP (once a frame, once a packet, on demand). If ours keeps more, keeps it longer, or
+   answers as a function of time where the engine steps state, that is the finding, and it outranks every rule-level
+   one: stop and file it as structural (`tf2-parity-structural-fix`). **Why step 0 exists:** every interpolation audit
+   from B860 to B927 compared rules inside our whole-demo timeline with the engine's rules, found a wrong rule each
+   time, and never asked whether TF2 has a timeline at all. It does not; it streams the demo and steps small state.
+   That cost the playback core (D283).
 1. **Read the engine function in full.** Every branch, to the closing brace. Half a mechanism is not
    parity — finding the flag is the easy half, and the guard, the early-out and the clamp are where
    the divergences live.

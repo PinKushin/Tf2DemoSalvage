@@ -17,7 +17,7 @@ door open once and stay open.
    "stays open" is coverage, "slow" is rate, "glitch open then closed" is direction, "didn't draw until
    a player used it" is existence.
 
-2. **Read the engine for that mechanism.** Every branch, and the overrides. This is `valve-parity-audit`
+2. **Read the engine for that mechanism.** Every branch, and the overrides. This is `tf2-valve-parity-audit`
    and `block-fix-without-parity` already; it is step 2 rather than step 1 only because his words decide
    WHICH mechanism to read.
 

@@ -12115,3 +12115,74 @@ different demo, or it needs a launch-only setting. Without a reason it runs on t
 the same launch share it: `HudGoldenImageUiTests` took one capture per case, six full loads for two pictures, and now takes
 one per tick (242 s to 91 s, the first application).
 
+## D282 — the timeline replays the frames the playthrough drew, else the viewer's frame rate (2026-12-07)
+
+**The question (B928).** In the engine every drawn frame interpolates, settles and prunes, so what TF2 draws after a clock
+set back or a delay rise depends on the frame rate. The timeline is a function of the tick and draws the one-frame-a-tick
+answer. Parity needs it to know which frames were drawn, and a seek has no frames of its own.
+
+**The owner** (2026-12-07) picked **"Record, else fps"** from three offered options: playback records the frames it draws;
+a seek to a tick already played replays those frames, so it matches the playthrough exactly (D270); a tick never played
+assumes the viewer's current frame rate. After picking: *"i mean idk what thats for, but theat seems tlike the best
+decision idk"*. Asked "decision or brainstorm?", the owner: *"Yes that was a decision"*.
+
+**Provenance (D183).** Picked from a menu, not the owner's own reasoning, so it is the first to re-examine if its premise
+moves. Offered: record else the current frame rate; the current frame rate on every seek; TF2's own `demo_gototick`
+(no frames between ticks while skipping, which overrides D270 here). Not offered: a fixed nominal rate, such as TF2's
+default `fps_max`, for ticks never played.
+
+**How to apply.** `DrawnFrames` (on `fix/b928-on-main`, `0d3602114`) keeps every frame drawn (a tick's first and last
+are not enough: B928, 442 values move).
+A seek back keeps the frames before it; a seek past the record synthesizes the ticks between at the viewer's frame rate.
+
+## D283 — playback is rebuilt as TF2's demo player, streamed from the front, with small snapshots for seeking (2026-12-08)
+
+**What happened.** B928 showed that what the engine draws depends on every frame drawn before, because its interpolation
+is a state machine stepped once a frame. The timeline answers as a function of the tick, held for the whole demo, and
+every parity fix since B860 reconstructed the engine's per-frame state with another rule (about 3,000 lines, each
+assuming one frame per whole tick). Supporting frames between ticks meant replacing that sampler, and the checkpoint
+windows carry trims built on it.
+
+**The owner** (2026-12-08), on seeing the size: *"we fucked something up from the start didnt we?"*; then *"we have to go
+all the way back to being only valve parity, and running from the front, without anything in memory, because valve does
+not keep jack shit from the demo in memory"*; then *"If i was doing this by hand, I'd have to rip everything out because
+I WOULD NOT BE ABLE TO FIX IT."* Offered three options: (A) a per-frame stepper inside today's whole-demo timeline;
+(B) TF2's demo player, reading the demo from the front and stepping everything per frame, plus small snapshots of the
+engine's state so rewind and scrub stay fast; (C) the same player with no snapshots, a rewind restarting from the
+front as `demo_gototick` does. The owner: *"yea we have to go B, A AND C are shit options"*, and against A: *"A covers
+up more issues that im pretty sure we have because you went stupid and didnt check what valve did first"*. That is the
+cause: the timeline's shape was chosen for seeking before TF2's player was read, and each later fix read the engine
+for one rule without questioning the shape. So the rebuild reads TF2's player structure end to end first (the demo
+player, packet and entity processing, the entity lifecycle and interpolation list, `demo_gototick`), cited, before
+any code.
+
+**Why it followed.** The divergence was the shape, not a rule: a whole-demo function of the tick where the engine keeps
+small state and steps it. Keeping the shape (A) fixes interpolation and leaves the same reconstruction anywhere else
+it was used, and leaves code only an assistant holding every rule could patch. B copies the engine's structure, so
+each parity question becomes a transcription. The snapshots are the one addition above Valve, small because the
+engine's state is (a pruned list per variable), and they keep D270: a seek restores the nearest snapshot and replays
+the recorded frames (D282), so it draws what playing there drew.
+
+**What it supersedes.** D217's whole-demo timeline and its checkpoint windows with trim carries, replaced by the
+player and its snapshots. D246 still holds: every feature above Valve is kept or the owner is told first.
+
+**How to apply.** Keep what is already the engine's shape: the demo reader, packet and entity decode, string tables,
+events, assets, rendering and sound, and `EngineInterpolationModel` as the oracle. Rip out `DemoTimeline`'s whole-demo
+core, the tick-function sampler and the trim carries; anything that reads a tick other than the current one is
+redesigned or listed above Valve. Next step: survey every reader of another tick, so the rip-out list is exact.
+
+**Above Valve starts from Valve too.** The owner (2026-12-08): *"ABOVE VALVE still means checking VALVE and starting from
+their start"*. A feature the engine lacks is built on the engine's own mechanism for the nearest thing, read first: the
+seek starts from `demo_gototick`'s skip forward and adds the snapshots to it; it is not a design of our own beside
+the engine's.
+
+**Every review checks the structure.** The structure audit itself then claimed "every consumer reads through
+`IMomentSource`" from a header. Fable's review counted references instead: 13 files use the interface, 82 name
+`DemoTimeline` directly. The owner (2026-12-08): *"Make sure reviews check this sort of thing from here on too please.
+Maybe make a tool or something"*. Two things follow. `build/structure-check.ps1` lists the added lines that take the
+whole-demo shape: old-band types, tick queries, seek handling, future knowledge, windows and backward scans. Its
+`-Census` mode counts the files that name a type. `.claude/hooks/tf2-review-checks-structure.ps1` refuses a review brief
+that does not ask for that output to be judged, and reminds the lead's own `/code-review`. The brief must ask three
+things: which engine function each changed state mirrors, whether the engine holds that state per frame, and that an
+"every X goes through Y" claim is counted, not read.
+

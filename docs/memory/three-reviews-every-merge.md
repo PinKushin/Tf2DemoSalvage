@@ -48,4 +48,8 @@ reviews"* — every seat's prompt starts with the MODE line (`require-subagent-t
 `/code-review high` still runs on every merge (owner: *"your suppose to be using the code review tool for your own
 independent reviews too, but with so many other reviews its less a problem"*); the MODE line is not forced on it.
 
+**Structure check, since 2026-12-08 (D283).** Every review brief carries the STRUCTURE CHECK paragraph:
+`build/structure-check.ps1` hits judged, engine function named per changed state, "every X goes through Y" claims
+counted. The project hook `tf2-review-checks-structure.ps1` refuses a brief without it and reminds `/code-review`.
+
 Related: [[review-before-gate]], [[review-for-recall]], [[grok-reviews-and-docs]], [[never-use-fable]], [[read-the-diff-before-merging-agent-work]].

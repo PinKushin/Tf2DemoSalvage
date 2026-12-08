@@ -1,0 +1,17 @@
+{
+  "hook": "tf2-review-checks-structure.ps1",
+  "event": "PreToolUse",
+  "deny": [
+    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Review the diff on fix/b928 for correctness." } },
+    { "tool_name": "mcp__t3-code__delegate_task", "tool_input": { "task": "MODE: caveman full + ponytail full. Independent review of branch fix/b902." } }
+  ],
+  "remind": [
+    { "tool_name": "Skill", "tool_input": { "skill": "code-review", "args": "high" } }
+  ],
+  "silent": [
+    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Review the diff. STRUCTURE CHECK (D283): run it." } },
+    { "tool_name": "Agent", "tool_input": { "prompt": "MODE: caveman full + ponytail full. Implement B930 in DrawnFrames." } },
+    { "tool_name": "Skill", "tool_input": { "skill": "tf2-measure" } },
+    { "tool_name": "Bash", "tool_input": { "command": "git status" } }
+  ]
+}

@@ -49,6 +49,18 @@
             "statusMessage": "checking cited figures, the thin view, var, test names and suppressions"
           }
         ]
+      },
+      {
+        "matcher": "Agent|Skill|mcp__t3-code__delegate_task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -File \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hooks.ps1\" tf2-review-checks-structure.ps1",
+            "shell": "powershell",
+            "timeout": 30,
+            "statusMessage": "checking a review brief asks for the structure check"
+          }
+        ]
       }
     ],
     "PostToolUse": [
