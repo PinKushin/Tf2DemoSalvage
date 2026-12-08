@@ -17,12 +17,28 @@ found by name next time.
    it. A frame can run zero, one or several ticks.
 3. **For each tick, in order:** the host tick count goes up by one, then `_Host_RunFrame_Client(final)` runs, with
    `final` true only on the last tick of the frame.
-4. **If no tick ran and the player is playing back or skipping**, `_Host_RunFrame_Client(true)` runs once anyway.
+4. **If no tick ran and the player is playing a timedemo or skipping**, `_Host_RunFrame_Client(true)` runs once anyway.
+   *Corrected the same day.* This first read "playing back or skipping", naming the two player queries by guess. Writing
+   the host loop exposed the consequence: `CL_ReadPackets` advances the client tick on every call, so a normal playback
+   at a frame rate above the tick rate would have run its clock fast. The two queries are the player's vtable `+0x40`
+   and `+0x48` (vtable `0x18036a788`): `0x180073d40` returns `[+0x63e] && [+0x5b0]`, the timedemo flag `ReadPacket` also
+   tests and the playing flag, so it is `IsPlayingTimeDemo`; `0x180073d90` returns the playing flag and a skip target
+   (`+0x5bc`) other than −1, so it is `IsSkipping`. Normal playback runs no client tick in a frame shorter than a tick.
 5. Then, once per frame: `interpolation_amount` is set to the remainder divided by the tick interval, the client DLL
    update and the render run (rendering is where the client DLL's `FRAME_RENDER_START` interpolates; client half in
    `cdll_client_int.cpp:2137-2255`, `OnRenderStart` calling `C_BaseEntity::InterpolateServerEntities` first).
-6. The frame count goes up, and while not paused the client's current time is the host tick count times the interval
-   plus the remainder.
+6. The frame count goes up, and while not paused the host time is the host tick count times the interval plus the
+   remainder.
+
+**The client's own clock is not the host's** (read for the host loop, D283 step 3d). `CClientState::GetTime`
+(`0x1800a4320`) is the client tick (`cl+0x1b4`, `0x180538a14`) times the interval, plus the tick remainder
+(`cl+0x8c6c`, `0x1805414cc`) unless `cl+0x8c64` (`0x1805414c4`) is set. `_Host_RunFrame` writes the host remainder to
+the first and sets the second to 1 before the ticks run, then to the paused query before the client update and render.
+So a packet is read at the whole client tick and a frame draws at the tick plus its remainder. `CL_ReadPackets` adds one
+to the client tick each call unless paused; `net_Tick` moves it only past the drift limit
+(`CClockDriftMgr::SetServerTick`, `0x180165fa0`, which compares with `clientTick + simTicksThisFrame − 1`;
+`simTicksThisFrame`, `0x180472a74`, is 1 off the threaded-host path). The gate at the top of `CL_ReadPackets`
+(`0x1801a49f0`) is a single-step debug convar and passes by default.
 
 ## The client tick (`_Host_RunFrame_Client`, `0x1801a71a0`, and `CL_ReadPackets`, `0x18008e4f0`)
 

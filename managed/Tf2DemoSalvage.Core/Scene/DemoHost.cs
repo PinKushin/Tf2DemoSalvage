@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>
+/// TF2's host frame for demo playback (D283, finding 118): `_Host_RunFrame` (engine.dll x64 `0x1801a5eb0`) runs the
+/// whole ticks a frame's time holds, each through `_Host_RunFrame_Client` (`0x1801a71a0`) and `CL_ReadPackets`
+/// (`0x18008e4f0`), which advances the client tick and reads every packet the playback tick has reached
+/// (`CNetChan::ProcessPlayback`, `0x1801d2870`); then it interpolates the client entities once (`OnRenderStart`'s
+/// `C_BaseEntity::InterpolateServerEntities`, `cdll_client_int.cpp:2137-2255`).
+/// </summary>
+/// <remarks>
+/// <para>
+/// **Two client clocks** (`CClientState::GetTime`, `0x1800a4320`): the client tick times the interval, plus the tick
+/// remainder (`cl+0x8c6c`, `0x1805414cc`, which `_Host_RunFrame` writes from the host remainder) unless the client is
+/// in simulation (`cl+0x8c64`, `0x1805414c4`). That flag is 1 while the ticks run and is the paused query before the
+/// render, so a packet latches at the whole tick and a frame interpolates at the tick plus its remainder.
+/// </para>
+/// <para>
+/// **`net_Tick` slams the client tick** (`CClockDriftMgr::SetServerTick`, `0x180165fa0`): it compares the packet's tick
+/// with `clientTick + simTicksThisFrame − 1` and, when that sum is 0 or the two differ by more than
+/// <c>(int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)</c>, sets the client tick to `tick − simTicksThisFrame + 1`.
+/// `simTicksThisFrame` (`0x180472a74`) is 1 off the threaded-host path, which is the one taken here, and clock correction
+/// is on during `playdemo` (<see cref="ClientClock"/>'s remarks, observed live in B880 review 11).
+/// </para>
+/// <para>
+/// *Interpolated, not read in this build:* `engine->GetLastTimeStamp()` as the last `net_Tick`'s tick times the interval
+/// (`CClientState::m_flLastServerTickTime`, by the engine's published shape).
+/// </para>
+/// <para>
+/// Not ported, because nothing here needs it yet: demo pause and timescale, the threaded host, sound, and every client
+/// system but entity interpolation.
+/// </para>
+/// </remarks>
+public sealed class DemoHost : IDisposable
+{
+    /// <summary>`cl_clockdrift_max_ms`'s default (<see cref="ClientClock"/>).</summary>
+    private const float ClockDriftMaxMs = 150f;
+
+    /// <summary>`simTicksThisFrame` off the threaded-host path (`_Host_RunFrame` writes 1 to `0x180472a74`).</summary>
+    private const int SimTicksThisFrame = 1;
+
+    private readonly DemoPacketReader _reader;
+    private readonly NetDecodeState _state;
+    private readonly float _interpolation;
+    private readonly Func<DemoSchema, ClientEntityList> _entities;
+    private readonly List<INetMessage> _earlyBaselines = [];
+
+    private EntityDecoder? _decoder;
+    private EntityStateTable? _table;
+    private ClientEntityPackets? _packets;
+    private double _remainder;
+    private bool _fullyConnected;
+
+    /// <summary>Starts playback of a demo's commands.</summary>
+    /// <param name="commands">The commands, in file order.</param>
+    /// <param name="protocol">The header's network protocol.</param>
+    /// <param name="interpolationAmount">`GetInterpolationAmount` (`c_baseentity.cpp:5916`), worked out by the caller.</param>
+    /// <param name="entities">
+    /// Makes the client entity list once `dem_datatables` is read: its `ShouldInterpolate` reads the renderer's visibility,
+    /// which only the caller knows.
+    /// </param>
+    public DemoHost(
+        IEnumerable<DemoCommand> commands,
+        ushort protocol,
+        float interpolationAmount,
+        Func<DemoSchema, ClientEntityList> entities)
+    {
+        _reader = new DemoPacketReader(commands);
+        _state = new NetDecodeState { NetworkProtocol = protocol };
+        _interpolation = interpolationAmount;
+        _entities = entities;
+    }
+
+    /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
+    public float IntervalPerTick { get; private set; } = (float)ScenePropTrack.Tf2TickInterval;
+
+    /// <summary>`host_tickcount` (`0x1807571c8`).</summary>
+    public int HostTickCount { get; private set; }
+
+    /// <summary>The client tick (`cl+0x1b4`, `0x180538a14`).</summary>
+    public int ClientTick { get; private set; }
+
+    /// <summary>The last `net_Tick`'s tick.</summary>
+    public int ServerTick { get; private set; }
+
+    /// <summary>The demo tick being played (`GetPlaybackTick`, `0x180073230`).</summary>
+    public int PlaybackTick => _reader.PlaybackTick(HostTickCount);
+
+    /// <summary>Whether `dem_stop` was read.</summary>
+    public bool Stopped => _reader.Stopped;
+
+    /// <summary>The client entities, once `dem_datatables` is read.</summary>
+    public ClientEntityList? Entities { get; private set; }
+
+    /// <summary>The received entity state, once `dem_datatables` is read.</summary>
+    public EntityStateTable? Table => _table;
+
+    /// <summary>One host frame (`_Host_RunFrame`).</summary>
+    /// <param name="frameTime">The frame's time in seconds.</param>
+    public void RunFrame(double frameTime)
+    {
+        _remainder += frameTime;
+
+        int ticks = 0;
+        if (IntervalPerTick <= _remainder)
+        {
+            ticks = (int)Math.Floor(_remainder / IntervalPerTick);
+            _remainder -= ticks * IntervalPerTick;
+        }
+
+        for (int tick = 0; tick < ticks; tick++)
+        {
+            HostTickCount++;
+            RunFrameClient();
+        }
+
+        // A frame that ran no tick reads anyway only in a timedemo (`IsPlayingTimeDemo`, player vtable `+0x40`,
+        // `0x180073d40`) or a skip (`IsSkipping`, `+0x48`, `0x180073d90`); no timedemo is played here.
+        if (ticks == 0 && _reader.IsSkipping)
+        {
+            RunFrameClient();
+        }
+
+        Entities?.InterpolateServerEntities(
+            new ClientFrameClock((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp),
+            interpolate: true,
+            extrapolate: true);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => _reader.Dispose();
+
+    /// <summary>`engine->GetLastTimeStamp()` (interpolated; see the remarks).</summary>
+    private float LastTimeStamp => ServerTick * IntervalPerTick;
+
+    /// <summary>`_Host_RunFrame_Client` as far as `CL_ReadPackets` and `ProcessPlayback`.</summary>
+    private void RunFrameClient()
+    {
+        ClientTick++;
+
+        while (_reader.ReadPacket(HostTickCount, _fullyConnected, Process) is { } packet)
+        {
+            Process(packet);
+        }
+    }
+
+    /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
+    private void Process(DemoCommand command)
+    {
+        if (command.Type == DemoCommandType.DataTables)
+        {
+            ReadDataTables(command);
+            return;
+        }
+
+        if (command.Type == DemoCommandType.Packet)
+        {
+            _table?.NotePacket(command.Tick);
+        }
+
+        foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
+        {
+            Process(message, command);
+        }
+    }
+
+    private void Process(INetMessage message, DemoCommand command)
+    {
+        if (_decoder is null)
+        {
+            // The engine's string table keeps the baseline bytes until an entity is created; here the decoder that keeps
+            // them waits for `dem_datatables`, so a baseline read first is routed when it arrives.
+            if (message is CreateStringTableMessage or UpdateStringTableMessage)
+            {
+                _earlyBaselines.Add(message);
+            }
+        }
+        else if (BaselineBuilder.Route(message, _state, _decoder))
+        {
+            return;
+        }
+
+        switch (message)
+        {
+            case ServerInfoMessage { IntervalPerTick: > 0f } info:
+                IntervalPerTick = info.IntervalPerTick;
+                if (_table is not null)
+                {
+                    _table.Clock.IntervalPerTick = IntervalPerTick;
+                }
+
+                return;
+
+            case NetTickMessage netTick:
+                SetServerTick(netTick.Tick);
+                break;
+
+            default:
+                break;
+        }
+
+        if (_table is null || _decoder is null || _packets is null)
+        {
+            return;
+        }
+
+        _table.NoteClock(message, command.Type, command.Tick);
+
+        if (message is not PacketEntitiesMessage { LengthBits: > 0 } snapshot || _table.Drops(snapshot))
+        {
+            return;
+        }
+
+        IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+        List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
+
+        // A packet is read in simulation: `GetTime` is the whole client tick.
+        _packets.Apply(applied, _table, new ClientFrameClock(ClientTick * IntervalPerTick, _interpolation, LastTimeStamp));
+
+        // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
+        _fullyConnected |= !snapshot.IsDelta;
+    }
+
+    /// <summary>`CClockDriftMgr::SetServerTick` (`0x180165fa0`) with clock correction on.</summary>
+    private void SetServerTick(int tick)
+    {
+        ServerTick = tick;
+
+        int clientTick = ClientTick + SimTicksThisFrame - 1;
+        int maxDriftTicks = (int)((ClockDriftMaxMs * 0.001f / IntervalPerTick) + 0.5f);
+
+        if (clientTick == 0 || Math.Abs(tick - clientTick) > maxDriftTicks)
+        {
+            ClientTick = tick - SimTicksThisFrame + 1;
+        }
+    }
+
+    /// <summary>`dem_datatables`: the schema, the decoder, the table and the client entities, then any early baselines.</summary>
+    private void ReadDataTables(DemoCommand command)
+    {
+        DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
+        _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        _table = new EntityStateTable(_decoder);
+        _table.Clock.IntervalPerTick = IntervalPerTick;
+
+        HashSet<int> mergesItself = [];
+        foreach (ServerClass serverClass in schema.ServerClasses)
+        {
+            _table.SetClassName(serverClass.Id, serverClass.ClassName);
+            if (SchemaClasses.BoneMergesItself(schema, serverClass.TableName))
+            {
+                mergesItself.Add(serverClass.Id);
+            }
+        }
+
+        Entities = _entities(schema);
+        _packets = new ClientEntityPackets(
+            Entities, () => IntervalPerTick, state => state.IsBoneMerged || mergesItself.Contains(state.ClassId));
+
+        foreach (INetMessage early in _earlyBaselines)
+        {
+            BaselineBuilder.Route(early, _state, _decoder);
+        }
+
+        _earlyBaselines.Clear();
+    }
+}

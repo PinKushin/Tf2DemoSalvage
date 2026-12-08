@@ -10,12 +10,15 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`iclientnetworkable.h:68-69`; B873 review 4, item 1).
 /// </summary>
 /// <param name="list">The client entities.</param>
-/// <param name="tickInterval">`TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds.</param>
+/// <param name="tickInterval">
+/// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds; read at each packet, since
+/// `svc_ServerInfo` may set it after the list is made.
+/// </param>
 /// <param name="boneMerged">
 /// `IsEffectActive( EF_BONEMERGE )`: the wire's bit or the class's own `Spawn` (<see cref="EntityState.IsBoneMerged"/>'s
 /// other half), which only the caller's schema can answer.
 /// </param>
-public sealed class ClientEntityPackets(ClientEntityList list, float tickInterval, Func<EntityState, bool> boneMerged)
+public sealed class ClientEntityPackets(ClientEntityList list, Func<float> tickInterval, Func<EntityState, bool> boneMerged)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -83,8 +86,9 @@ public sealed class ClientEntityPackets(ClientEntityList list, float tickInterva
         entity.NetworkAngles[2] = roll;
 
         // `RecvProxy_SimulationTime` (`:344-370`) stores a time; an entity never sent one holds the zeroed field.
-        entity.SimulationTime = (state.SimulatedAtTick ?? 0) * tickInterval;
-        entity.AnimTime = (state.AnimatedAtTick ?? 0) * tickInterval;
+        float interval = tickInterval();
+        entity.SimulationTime = (state.SimulatedAtTick ?? 0) * interval;
+        entity.AnimTime = (state.AnimatedAtTick ?? 0) * interval;
 
         // `RecvProxy_IntToMoveParent` turns the wire's invalid handle into `INVALID_EHANDLE_INDEX`, the default's value.
         int? parent = state.MoveParent();

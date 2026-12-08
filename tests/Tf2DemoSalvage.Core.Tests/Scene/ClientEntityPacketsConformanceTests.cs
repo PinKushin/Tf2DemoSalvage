@@ -22,7 +22,7 @@ public sealed class ClientEntityPacketsConformanceTests
     private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Fixture()
     {
         ClientEntityList list = new(_ => true);
-        return (list, new ClientEntityPackets(list, 0.015f, _ => false), new EntityStateTable(EntityBaselines.None));
+        return (list, new ClientEntityPackets(list, () => 0.015f, _ => false), new EntityStateTable(EntityBaselines.None));
     }
 
     private static void Send(ClientEntityPackets packets, EntityStateTable table, params DecodedEntity[] entities)
