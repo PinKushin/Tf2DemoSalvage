@@ -305,7 +305,9 @@ bracketed the same pair, and still drew 0.005 against −0.0034. The cause was o
 keyframe, and the trim had dropped the keyframe. With no anchor, the trimmed track splined through an entry received
 before the reset, where the engine's cleared list held only the post-reset pair and drew it linearly. The first fix
 kept every keyframe back to the oldest cycle entry kept: correct, but 17 whole poses where 3 had been. What the anchor
-reads is two numbers, so the trim now carries just those for each update it drops from the oldest kept cycle entry on.
+reads is two numbers, so the second carried just those for each dropped update. On z1800 that averaged about 990 per
+track, because a cycle the list holds from long ago sits under a position update every tick. The trim now carries one
+entry where the cycle or sequence changed, each answering the updates until the next.
 A reset older than every kept entry is never asked for, because `BracketAnchored` returns the plain answer once the
 pair's third sample arrived after the reset.
 
