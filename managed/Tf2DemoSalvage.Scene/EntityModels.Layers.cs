@@ -631,7 +631,7 @@ public sealed partial class EntityModelSet
             }
             else
             {
-                histories[element] = new FrameLatchedArray(animTime);
+                histories[element] = new FrameLatchedArray(animTime, FrameLatchedArray.LayerComponents);
                 live[element] = Components(stated[element]);
                 before[element] = stated[element];
             }
