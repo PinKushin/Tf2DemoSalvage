@@ -1,0 +1,81 @@
+# 118. The demo player reads up to the host tick, one tick at a time (2026-12-08)
+
+**Why this was read.** D283 rebuilds playback as TF2's demo player, starting from a reader that hands over one packet at
+a time (the owner chose Fable's option the same day). The demo player is engine-side and the SDK ships none of it:
+`source-sdk-2013` has `demoformat.h`'s `dem_*` enum and the client DLL's half of the frame, nothing else (a search for
+`cl_demo*`, `demoplayer*` and `cl_main.cpp` returned no files; `c_baseentity.cpp` was the control and was found). So
+this is read from the shipped x64 `bin/x64/engine.dll` in Ghidra, by string cross-reference. **Evidence class:
+decompiled**, described in prose; no decompiled code is copied here. Addresses are this build's and belong to it alone
+(`docs/memory/an-engine-address-belongs-to-one-build.md`). Each function below was renamed in the Ghidra project so it is
+found by name next time.
+
+## The host frame (`_Host_RunFrame`, `0x1801a5eb0`)
+
+1. The frame's time is added to a remainder unless the demo is paused (the player's paused query). `demo_timescale`
+   acts through the frame time itself, which is scaled before this point (not re-read here).
+2. **The number of ticks to run is the whole number of tick intervals in the remainder**; that many intervals come off
+   it. A frame can run zero, one or several ticks.
+3. **For each tick, in order:** the host tick count goes up by one, then `_Host_RunFrame_Client(final)` runs, with
+   `final` true only on the last tick of the frame.
+4. **If no tick ran and the player is playing back or skipping**, `_Host_RunFrame_Client(true)` runs once anyway.
+5. Then, once per frame: `interpolation_amount` is set to the remainder divided by the tick interval, the client DLL
+   update and the render run (rendering is where the client DLL's `FRAME_RENDER_START` interpolates; client half in
+   `cdll_client_int.cpp:2137-2255`, `OnRenderStart` calling `C_BaseEntity::InterpolateServerEntities` first).
+6. The frame count goes up, and while not paused the client's current time is the host tick count times the interval
+   plus the remainder.
+
+## The client tick (`_Host_RunFrame_Client`, `0x1801a71a0`, and `CL_ReadPackets`, `0x18008e4f0`)
+
+`_Host_RunFrame_Client` calls `CL_ReadPackets(final)` first. `CL_ReadPackets` saves the old server tick, and unless the
+client is paused advances the client tick by one (and the server tick with it while clock correction is off), then
+publishes the tick count to the client globals. **When a demo is playing back** it calls the net channel's
+`ProcessPlayback`; otherwise it reads the socket.
+
+## One packet at a time (`CNetChan::ProcessPlayback`, `0x1801d2870`)
+
+A loop: ask the demo player for a packet; while one comes back, count it as a received packet, tell the message handler
+the packet started, **process every message in it**, tell the handler it ended, and ask for the next. It stops at the
+first empty answer. So every packet the player hands over is fully processed, entity updates and all, before the next is
+read, and all of a tick's packets are processed before the frame renders.
+
+## Which packets come back (`CDemoPlayer::ReadPacket`, `0x1800741e0`)
+
+Each call loops over demo commands and returns at most one network packet:
+
+- **Waiting.** Before handling a `dem_packet`, `dem_consolecmd` or `dem_usercmd`, it compares the command's tick with the
+  player's current playback tick. When the client is fully connected (sign-on state 6) and the command's tick is later,
+  **it rewinds the file to the start of that command and returns nothing**: the command waits for a later host tick.
+  Timedemo instead waits for the next rendered frame. Sign-on, sync-tick, data-table, string-table and stop commands
+  never wait.
+- **Handled inline, then the loop continues:** `dem_synctick` sets the tick offset from the host tick (and arms a pending
+  skip, below); `dem_consolecmd` runs the command; `dem_usercmd` hands the command to the input system; `dem_datatables`
+  and `dem_stringtables` parse their tables.
+- **`dem_stop`** stops playback and returns nothing.
+- **`dem_packet` and `dem_signon`** read the view origin block and the sequence numbers, read the payload into the
+  player's packet buffer, and return that packet. While skipping, the tick offset is re-derived from the packet's tick
+  so the clock jumps with the skip.
+- **Skipping reads without waiting**, capped at 100 packets per call before it returns nothing for the frame. A skip ends
+  when the playback tick reaches its target.
+- `demo_pause`'s tick (the ConVar, finding 37) pauses playback when reached, and a timed resume is honoured.
+
+## Seeking (`CDemoPlayer::SkipToTick`, `0x180074e10`; `demo_gototick`)
+
+`demo_gototick <tick> [relative] [pause]`: a relative target is added to the current tick. **A target behind the
+current tick reloads the demo file and plays from the start**, with the target flagged so the skip only begins after the
+first `dem_synctick`; a forward target just sets the skip target. The `pause` argument pauses playback. **No state copy
+and no snapshot exist in the engine's seek**; going back is a restart and a skip forward through every packet. D283's
+snapshots are the one addition above this.
+
+## What follows for the reader
+
+The reader D283 starts with is `ReadPacket` and `ProcessPlayback` as one: given the playback tick, hand over each
+`dem_packet`/`dem_signon` in order, handle the other commands inline, and stop at the first command whose tick is later.
+The host loop above it advances the tick and runs it zero or more times per frame, then interpolates once. A seek is a
+restart plus a skip that reads without waiting, until snapshots replace the restart.
+
+## Not read here
+
+- The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
+  packet. The client half's order is quoted from `cdll_client_int.cpp:2270`; the engine's call sites are not yet read.
+- How `demo_timescale` scales the frame time (`Host_FilterTime`), and the player's own state beyond the fields named
+  above.
