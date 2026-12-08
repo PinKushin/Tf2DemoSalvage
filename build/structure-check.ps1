@@ -48,8 +48,9 @@ $checks = [ordered]@{
     # Windows over whole-demo lists, re-read each frame. The engine fires a temp entity once, from the packet.
     'window'        = '\b\w*[Ww]indow\w*\b'
     # Scans backwards through history to recover state the engine would simply hold.
-    # Any for or while line that decrements. Deliberately broad: it over-reports (a body's `-=` on the same line)
-    # rather than miss a header with calls or several steps, which three tighter patterns did. The reviewer judges.
+    # Any for or while line that decrements, on that line only: a header split across lines, a decrement in a body on
+    # a later line, a do-while and `i = i - 1` are not seen. Broad on the line it reads: it over-reports (a body's `-=`
+    # on the same line) rather than miss a header with calls or several steps, which three tighter patterns did.
     'scan-back'     = '\b(for|while)\s*\(.*(--|-=)'
 }
 

@@ -16,8 +16,9 @@ shares its blind spots, and one told another's findings is anchored by them. The
 one of the three.
 
 **How to apply (D263):**
-- An independent review on every seat, each a distinct model, none the lead's. Opus lead: Sonnet `bounded-task`
-  (Agent tool), Gemini (`delegate_task`, provider `antigravity`, model `gemini-4-hydrogen`, thought_level medium —
+- An independent review on every seat, each a distinct model, none the lead's. Opus lead: Sonnet (`delegate_task`,
+  provider `claudeAgent`, model `claude-sonnet-5-5`, `role: "review"`; since 2026-12-08, the Agent tool's hooks refuse a
+  read-only `bounded-task`), Gemini (`delegate_task`, provider `antigravity`, model `gemini-4-hydrogen`, thought_level medium —
   owner 2026-11-27: *"reviews always medium or low too"*; else Mistral Vibe — owner 2026-11-20: *"codex doesnt work
   well, use gemeni over it"*; *"mistral above codex, since codex found a bunch of fake shit"*; Codex not used for
   reviews; OpenCode dropped 2026-11-27, [[free-model-extra-review-seat]]), Fable (`delegate_task`, provider
@@ -51,8 +52,9 @@ independent reviews too, but with so many other reviews its less a problem"*); t
 **Structure check, since 2026-12-08 (D283).** Every review brief carries the STRUCTURE CHECK paragraph:
 `build/structure-check.ps1` hits judged, engine function named per changed state, "every X goes through Y" claims
 counted. The project hook `tf2-review-checks-structure.ps1` refuses a brief without it and reminds `/code-review`.
-It sees a review only by a structural signal, never by words: launch every seat as `delegate_task` `role: "review"`
-(Sonnet included), or an Agent whose type ends -reviewer/-auditor. Any other launch, and CLI seats (Grok, Mistral
-Vibe), pass unchecked: paste the paragraph by hand there.
+It sees a review only by a structural signal, never by words: `delegate_task` `role: "review"` (launch every seat
+so), an Agent type ending -reviewer/-auditor (`instrument-auditor`), a `credits-queue/prompts/*review*.md` directly in
+that folder and not named `*review-fix*`, or `gemini_review` (its `instructions`). Anything else, and CLI seats (Grok,
+Mistral Vibe), pass unchecked: paste the paragraph by hand there.
 
 Related: [[review-before-gate]], [[review-for-recall]], [[grok-reviews-and-docs]], [[never-use-fable]], [[read-the-diff-before-merging-agent-work]].

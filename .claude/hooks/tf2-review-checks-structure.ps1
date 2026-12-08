@@ -8,7 +8,7 @@
 # So the signals are fields that mean "review" and nothing else:
 #   - delegate_task `role: "review"` (every review seat is launched this way: docs/memory/three-reviews-every-merge.md);
 #   - Agent `subagent_type` ending in -reviewer or -auditor (caveman:cavecrew-reviewer, instrument-auditor);
-#   - a Write of a credits-queue review prompt, `credits-queue/prompts/*review*.md` without "fix" in the name;
+#   - a Write of a credits-queue review prompt directly in `credits-queue/prompts/`, `*review*.md`, not `*review-fix*`;
 #   - mcp__gemini__gemini_review, whose `instructions` field must carry the marker (not the diff, which may contain it).
 # A review launched any other way is not seen; the memory entry says so. CLI seats (Grok, Mistral Vibe) are unseen too.
 # Exempt: an Agent prompt starting "Review target:", the fan-out /code-review writes and no brief of ours can edit.
@@ -52,7 +52,7 @@ try {
     elseif ($tool -eq 'Write') {
         $name = [string]$in.file_path
         if ($name -notmatch 'credits-queue[\\/]prompts[\\/][^\\/]*review[^\\/]*\.md$') { exit 0 }
-        if ((Split-Path $name -Leaf) -match '(?i)fix') { exit 0 }
+        if ((Split-Path $name -Leaf) -match '(?i)review[-_]?fix') { exit 0 }
         $text = [string]$in.content
     }
     elseif ($tool -eq 'mcp__gemini__gemini_review') {
