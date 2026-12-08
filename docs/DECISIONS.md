@@ -12207,6 +12207,14 @@ are still the owner's.
 **Q2, answered (2026-12-08).** Offered a quick pre-read at load that keeps only the small lists the look-ahead extras
 need (names, event ticks), deciding per feature, or dropping them to act like TF2; the owner picked the **quick
 pre-read** (picked from a menu, so D183 applies: no reasoning of the owner's own was given). Every extra that reads it
-stays, listed in `docs/ABOVE-VALVE.md`. **Q6 is still open**: the owner (2026-12-08): *"Q6 needs more brainstorming,
-because its a heavy question"*.
+stays, listed in `docs/ABOVE-VALVE.md`.
+
+**Q6, the target (2026-12-08).** Offered a snapshot every 5 seconds, every 30, or none (TF2's reload and skip only). The
+owner answered in their own words: *"Id like it to be up to every second, this question is really all about how much
+memory is available on the PC, we should dynamically pick based on the memory capacity"*; then *"Q6 needs more
+brainstorming, because its a heavy question"*; then, asked to remove it: *"no no, record what i said, but record it as the
+optimal, and what we build to"*. So the design target is a snapshot as often as every second of demo time, the spacing
+chosen at run time from the machine's available memory, and a seek skipping forward from the nearest snapshot as
+`demo_gototick` skips from the start. The details (what a snapshot holds, how memory is measured, how spacing adapts)
+are still being brainstormed with the owner.
 
