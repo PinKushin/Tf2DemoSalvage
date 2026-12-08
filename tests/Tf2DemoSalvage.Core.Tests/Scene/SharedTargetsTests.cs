@@ -167,13 +167,100 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
-    /// **The deleted `Listed` gate in `BelowEveryEntry` never mattered** (B891 review 13, measured where reviews 11-12
-    /// argued it): on 200 random tracks, at every half tick under no view and the view's unseen reset, no variable whose
-    /// delayed target lies below its floor is one the frame does not list — so `Motion` with the gate and without it agree.
+    /// **A trim just after a view's unseen reset draws what the untrimmed track draws** (B920 lead's review, item 3): under
+    /// the view the cycle is bracketed on the list `Reset()` left, seeded with the networked cycle and sequence of the
+    /// update at the reset, so the trim must carry that update's networked cycle and sequence (a run-length reset seed)
+    /// while a kept entry arrived by it. Trimmed two ticks after the reset, asked from the cut plus the widest delay on, as
+    /// a window asks, under no view and the view's reset. Without the seed, seeds 113 and 184 failed: the whole track drew the post-reset pair linearly
+    /// (`interpolatedvar.h:740-751`) and the trimmed one splined through an entry received before the reset.
     /// </summary>
     /// <param name="seed">The track's seed.</param>
     [Test]
-    public void BelowEveryEntry_WithAndWithoutTheListedGate_Agree([Range(0, 199)] int seed)
+    public void At_ATrimAfterAViewsUnseenReset_DrawsAsUntrimmed([Range(0, 199)] int seed)
+    {
+        ScenePropTrack whole = Build(seed, out int? resetAt, out int parity);
+
+        if (resetAt is not { } reset)
+        {
+            Assert.Ignore("no restart after 45");
+            return;
+        }
+
+        ScenePropTrack trimmed = Build(seed, out _, out _);
+        int cut = reset + 2;
+        trimmed.TrimBefore(cut);
+
+        foreach (BoneSetup? view in (BoneSetup?[])[null, new BoneSetup(reset, parity, reset)])
+        {
+            for (double tick = cut + 62; tick <= Ticks; tick += 0.5d)
+            {
+                ShouldBeBitwise(
+                    trimmed.At(tick, ScheduleAt(trimmed, tick), view), whole.At(tick, ScheduleAt(whole, tick), view),
+                    $"seed {seed}, tick {tick}, view {view is not null}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// **A kept reset at a restatement seeds from the last keyframe before it, after a trim dropped that keyframe** (B920
+    /// lead's review, fix round 5, Sonnet's H): the cycle steps every tick to 0.20 at 20, then restates it every tick to 99,
+    /// which stores no keyframe; 0.50 at 100 and 0.51 restated from 101. Every update states parity 1, so each one after a
+    /// setup at parity 0 resets the cycle history (`c_baseanimating.cpp:4738-4747`); the view kept the one at 95 and set up
+    /// again at 160. Its seed is keyframe 20's networked cycle. The trim at 102 drops keyframes 0 to 20 and keeps the
+    /// entries from 95 the engine's list still holds, so the seed must be carried though 20 is older than the oldest kept
+    /// entry: the next keyframe, 100, is past it. Red before the fix: the trimmed track had no anchor. The draws compared
+    /// agree either way here, because a restatement's seed equals every entry since its keyframe: the anchor is asserted
+    /// for what `CycleSettled`, `Motion` and the kept frame targets read from it.
+    /// </summary>
+    [Test]
+    public void At_AKeptResetAtARestatementAfterATrim_SeedsFromTheLastKeyframeBeforeIt()
+    {
+        ScenePropTrack Track()
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+            ScenePose restated = default;
+
+            for (int tick = 0; tick <= Ticks; tick++)
+            {
+                if (tick <= 20 || tick is 100 or 101)
+                {
+                    restated = new ScenePose { Cycle = tick <= 20 ? tick / 100f : (tick - 50) / 100f, NewSequenceParity = 1 };
+                }
+
+                track.Add(tick, restated, appliedAt: tick, animationAppliedAt: tick);
+            }
+
+            return track;
+        }
+
+        ScenePropTrack whole = Track();
+        ScenePropTrack trimmed = Track();
+        const int cut = 102;
+        trimmed.TrimBefore(cut);
+        BoneSetup view = new(Ticks, 1, 95);
+
+        whole.CycleAnchor(cut, view)!.Value.Values.Span[0].ShouldBe(0.20f, "the control: keyframe 20 seeds the reset at 95");
+        trimmed.Animation.ArrivalAt(0).Received.ShouldBeGreaterThan(20, "the control: the trim keeps no entry from 20");
+
+        for (double tick = cut; tick <= Ticks; tick += 0.5d)
+        {
+            trimmed.CycleAnchor(tick, view).ShouldNotBeNull($"tick {tick}: the reset at 95 is seeded").Values.Span[0].ShouldBe(whole.CycleAnchor(tick, view)!.Value.Values.Span[0], $"tick {tick}");
+            ShouldBeBitwise(
+                trimmed.At(tick, ScheduleAt(trimmed, tick), view), whole.At(tick, ScheduleAt(whole, tick), view), $"tick {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **An unlisted variable below every entry has a floor from outside a rise's reach** (B891 review 13's claim, narrowed
+    /// by the B920 port): on 200 random tracks, at every half tick under no view and the view's unseen reset, a floor a
+    /// rise's reach gives a variable `TargetFor` did not hold always belongs to one the frame lists, as review 13 measured.
+    /// B920's floors — a latch cut on the packet's clock, an entry stamped below an earlier cut, a held variable's — can
+    /// belong to one it does not (a latch prunes a variable it did not re-arm, `interpolatedvar.h:667`), which is why
+    /// `Motion` asks `Listed` again.
+    /// </summary>
+    /// <param name="seed">The track's seed.</param>
+    [Test]
+    public void BelowEveryEntry_AnUnlistedVariable_HasAFloorOutsideTheRisesReach([Range(0, 199)] int seed)
     {
         ScenePropTrack track = Build(seed, out int? resetAt, out int parity);
         BoneSetup?[] views = resetAt is { } reset ? [null, new BoneSetup(reset, parity, reset)] : [null];
@@ -183,15 +270,16 @@ public sealed class SharedTargetsTests
         {
             for (double tick = 1d; tick <= Ticks; tick += 0.5d)
             {
-                foreach ((string name, bool listed) in track.BelowEveryEntryListing(tick, ScheduleAt(track, tick), view))
+                foreach ((string name, bool listed, bool outside) in
+                    track.BelowEveryEntryListing(tick, ScheduleAt(track, tick), view))
                 {
-                    listed.ShouldBeTrue($"seed {seed}, tick {tick}, view {view}, {name}");
+                    (listed || outside).ShouldBeTrue($"seed {seed}, tick {tick}, view {view}, {name}");
                 }
             }
         }
     }
 
-    /// <summary>The control for <see cref="BelowEveryEntry_WithAndWithoutTheListedGate_Agree"/>: its seeds met the case.</summary>
+    /// <summary>The control for <see cref="BelowEveryEntry_AnUnlistedVariable_HasAFloorOutsideTheRisesReach"/>: its seeds met the case.</summary>
     [Test]
     public void BelowEveryEntry_AcrossTheSeeds_IsReached()
     {

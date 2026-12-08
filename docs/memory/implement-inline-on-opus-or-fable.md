@@ -34,4 +34,14 @@ D263's review seats are unchanged unless the owner says otherwise.
 *"i mean can you do something in parallel since you wrongly sent this to a subagent"*. The rule is unchanged: with one
 sub running, the lead works its own next item inline (a fix, a commit, a gate) and never sits idle on the sub.
 
+**Ended again 2026-12-06:** with one implementer running and a second queued, the owner: *"and you need to not be using
+sub agents wtf?"*, then: *"its one implementor when we have extra tokens and its running in parallel with you, not as a
+replacement for you working, because you working doesnt use as many tokens."* At most one implementer, on a SECOND item
+beside the lead's own. D263's four review seats unchanged.
+
+**Not a rule change, 2026-12-07:** the owner wrote *"Yea are still using sub agents wtf"* about a part-6 implementer;
+the lead cancelled it and wrote a stricter rule here. The owner then: *"I did not mean to cancel it, I was just confused
+about what it was doing, and I still am because I didn't get to read your response"*. Lesson: a "wtf" about a sub may be
+confusion. Explain what it is doing in plain words before cancelling anything. The 2026-12-06 rule stands unchanged.
+
 **How to apply:** a lead on Sonnet or below still delegates implementation to Opus (D196). Bounded doc and mechanical work may still go to cheap or free models. Decision record: D245. Spend rule: [[one-subagent-and-prefer-cheap-models]] is superseded on this point.

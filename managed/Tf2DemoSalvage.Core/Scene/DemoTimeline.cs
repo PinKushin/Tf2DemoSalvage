@@ -3495,7 +3495,7 @@ public sealed class DemoTimeline
             _inputs = checkpoints[0].Item3.Inputs();
         }
 
-        /// <summary>The least reach any checkpoint kept: what every window can answer for.</summary>
+        /// <summary>The reach every checkpoint was trimmed at, one for the whole walk: what every window can answer for.</summary>
         public WindowReach Reach { get; private init; } = new(0, 0);
 
         /// <summary>The interpolation settings the walk was decoded under, which every window finishes with.</summary>
@@ -3507,13 +3507,24 @@ public sealed class DemoTimeline
         /// <summary>The demo's seconds per tick.</summary>
         public double IntervalPerTick { get; private init; }
 
+        /// <summary>Every pass over the demo this walk took, in order, with its wall time: what a probe reports.</summary>
+        internal List<(string Pass, TimeSpan Took)> Passes { get; } = [];
+
         /// <summary>The ticks the checkpoints were taken at, in order.</summary>
         public IEnumerable<int> Ticks => _checkpoints.Select(checkpoint => checkpoint.Tick);
 
         /// <summary>
-        /// Walks the demo with the reach <paramref name="settings"/> give every reader (D220), and walks again if the
-        /// demo's FINAL server bounds, which every window's interpolation uses, need further than a checkpoint kept.
+        /// Walks the demo once with the reach <paramref name="settings"/> give every reader over the whole demo (D220):
+        /// its widest server bounds and its client clock's greatest lag, read first by a pass over the messages that
+        /// decodes no entity (<see cref="ClockPass"/>).
         /// </summary>
+        /// <remarks>
+        /// **The reach is the whole demo's from the first checkpoint on** (B920, walk once): a frame targets
+        /// <c>f − delay − lag(f)</c>, and lag only grows — a slam past the drift limit, a server pause — so a checkpoint
+        /// trimmed at the lag known when it was taken dropped entries a later frame of its window reads. Learned only at
+        /// the end of a first walk, that reach cost every such demo a second whole walk. If the walk's own end facts
+        /// ever need further than the clock pass found, it walks again at theirs rather than answer from a short trim.
+        /// </remarks>
         /// <param name="file">The whole demo file.</param>
         /// <param name="everyTicks">The spacing between checkpoints.</param>
         /// <param name="settings">The viewer's settings; when they change, ask <see cref="Covers"/> and walk again if not.</param>
@@ -3534,13 +3545,48 @@ public sealed class DemoTimeline
         {
             ArgumentNullException.ThrowIfNull(settings);
 
-            if (Walk(file, everyTicks, settings.Interp, builder => builder.ReachFor(settings), created, cancel, classes, models)
-                is not { } walked)
+            long clockFrom = Stopwatch.GetTimestamp();
+            WindowReach reach = ClockPass(file, settings, cancel);
+
+            return Walk(file, everyTicks, settings, reach, Stopwatch.GetElapsedTime(clockFrom), created, classes, models, cancel);
+        }
+
+        /// <summary>
+        /// <see cref="Walk(ReadOnlyMemory{byte}, int, WindowSettings, Dictionary{Type, ValueTuple{long, long}}?, IClassAnimationScripts?, IModelFacts?, CancellationToken)"/>
+        /// from a clock pass's reach: walks once at it, and again at the walk's end facts' reach if they need further. A
+        /// test hands it a short reach to reach the second walk, which a clock pass that reads the walk's own route never
+        /// leaves short.
+        /// </summary>
+        /// <param name="file">The whole demo file.</param>
+        /// <param name="everyTicks">The spacing between checkpoints.</param>
+        /// <param name="settings">The viewer's settings.</param>
+        /// <param name="reach">The clock pass's reach, which every checkpoint is trimmed at.</param>
+        /// <param name="clockTook">How long the clock pass took, recorded as the first pass.</param>
+        /// <param name="created">As the public walk's.</param>
+        /// <param name="classes">As the public walk's.</param>
+        /// <param name="models">As the public walk's.</param>
+        /// <param name="cancel">As the public walk's.</param>
+        /// <returns>The checkpoints, or null for a demo with no data tables.</returns>
+        internal static Checkpoints? Walk(
+            ReadOnlyMemory<byte> file,
+            int everyTicks,
+            WindowSettings settings,
+            WindowReach reach,
+            TimeSpan clockTook,
+            Dictionary<Type, (long Objects, long Elements)>? created = null,
+            IClassAnimationScripts? classes = null,
+            IModelFacts? models = null,
+            CancellationToken cancel = default)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+
+            if (Walk(file, everyTicks, settings.Interp, reach, created, cancel, classes, models) is not { } walked)
             {
                 return null;
             }
 
-            WindowReach needed = WindowReach.For(settings, walked._end.WidestBounds, walked.IntervalPerTick);
+            walked.Passes.Insert(0, ("clock", clockTook));
+            WindowReach needed = walked.Needed(settings);
 
             if (walked.Reach.Covers(needed))
             {
@@ -3549,7 +3595,9 @@ public sealed class DemoTimeline
 
             // The first walk's counts describe checkpoints thrown away; only the walk returned is counted.
             created?.Clear();
-            return Walk(file, everyTicks, settings.Interp, _ => needed, created, cancel, classes, models);
+            Checkpoints again = Walk(file, everyTicks, settings.Interp, needed, created, cancel, classes, models)!;
+            again.Passes.InsertRange(0, walked.Passes);
+            return again;
         }
 
         /// <summary>Walks with a FIXED reach, for a test or probe that needs the trim to bite at a chosen depth.</summary>
@@ -3559,6 +3607,7 @@ public sealed class DemoTimeline
         /// <param name="trackLookbackTicks">How much track history before a checkpoint it keeps.</param>
         /// <param name="client">The viewer's interpolation settings.</param>
         /// <param name="created">When given, counts what every checkpoint after the first creates rather than shares, by type.</param>
+        /// <param name="models">The install's model facts, as the straight build has them; null for none.</param>
         /// <returns>The checkpoints, or null for a demo with no data tables.</returns>
         public static Checkpoints? Walk(
             ReadOnlyMemory<byte> file,
@@ -3566,10 +3615,13 @@ public sealed class DemoTimeline
             int lookbackTicks,
             int trackLookbackTicks = int.MaxValue,
             ClientInterp? client = null,
-            Dictionary<Type, (long Objects, long Elements)>? created = null)
+            Dictionary<Type, (long Objects, long Elements)>? created = null,
+            IModelFacts? models = null)
         {
             WindowReach reach = new(Math.Min(lookbackTicks, trackLookbackTicks), lookbackTicks);
-            return Walk(file, everyTicks, client ?? new ClientInterp(), _ => reach, created, CancellationToken.None);
+            return Walk(
+                file, everyTicks, client ?? new ClientInterp(), reach, created, CancellationToken.None,
+                models: models);
         }
 
         /// <summary>Whether windows of this walk answer for <paramref name="settings"/>, or the demo must be walked again.</summary>
@@ -3581,31 +3633,34 @@ public sealed class DemoTimeline
         public bool Covers(WindowSettings settings)
         {
             ArgumentNullException.ThrowIfNull(settings);
-            return settings.Interp == Client && Reach.Covers(WindowReach.For(settings, _end.WidestBounds, IntervalPerTick));
+            return settings.Interp == Client && Reach.Covers(Needed(settings));
         }
 
         private static Checkpoints? Walk(
             ReadOnlyMemory<byte> file,
             int everyTicks,
             ClientInterp client,
-            Func<Builder, WindowReach> reachAt,
+            WindowReach reach,
             Dictionary<Type, (long Objects, long Elements)>? created,
             CancellationToken cancel,
             IClassAnimationScripts? classes = null,
             IModelFacts? models = null)
         {
+            // A negative spacing would let a later checkpoint's cut fall below an earlier trim's (B920 round 9, the sweep).
+            ArgumentOutOfRangeException.ThrowIfNegative(everyTicks);
+            long started = Stopwatch.GetTimestamp();
+
             if (Start(file, null, client, classes, models, out List<DemoCommand> commands) is not { } builder)
             {
                 return null;
             }
-
-            WindowReach least = new(int.MaxValue, int.MaxValue);
 
             // Every class flattened now, so no window ever writes the flattening cache all checkpoints share.
             builder.FlattenEveryClass();
             List<(int, int, Builder)> checkpoints = [(0, int.MinValue, builder.Checkpoint(null, out Dictionary<object, object> prior))];
             int next = int.MinValue;
             int from = 0;
+            int lastTick = 0;
 
             for (int index = 0; index < commands.Count; index++)
             {
@@ -3621,6 +3676,7 @@ public sealed class DemoTimeline
                 cancel.ThrowIfCancellationRequested();
 
                 int tick = commands[index].Tick;
+                lastTick = tick;
 
                 if (next == int.MinValue && tick > 0)
                 {
@@ -3631,9 +3687,9 @@ public sealed class DemoTimeline
                 {
                     builder.Run(commands.Skip(from).Take(index - from));
                     from = index;
-                    // The reach under the settings and the server's bounds as they stand at this checkpoint.
-                    WindowReach reach = reachAt(builder);
-                    least = new WindowReach(Math.Min(least.TrackTicks, reach.TrackTicks), Math.Min(least.OutputTicks, reach.OutputTicks));
+                    // **One reach for the whole walk** (B920, walk once): a checkpoint is taken only at a tick at or past
+                    // `next`, which only rises, so no cut falls — a cut moved back would carry answers past it from a history already trimmed further, a
+                    // re-arm above the cut among them, which hung `HeldChain` (B920 round 9, the sweep).
                     builder.Trim(Cut(tick, reach.OutputTicks), Cut(tick, reach.TrackTicks));
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
                     next = tick + everyTicks;
@@ -3645,15 +3701,94 @@ public sealed class DemoTimeline
             // Only the end-of-demo facts are kept from the walk itself; the rest of it is garbage once this returns.
             return new Checkpoints(commands, checkpoints, builder.End())
             {
-                Reach = least.TrackTicks == int.MaxValue ? reachAt(builder) : least,
+                Reach = reach,
+                LastTick = lastTick,
                 Client = client,
                 IntervalPerTick = builder.IntervalPerTick,
                 FirstTick = builder.StartTick,
+                Passes = { ("walk", Stopwatch.GetElapsedTime(started)) },
             };
+        }
+
+        /// <summary>
+        /// The reach <paramref name="settings"/> need over the whole demo, from its messages alone: what <see cref="Needed"/>
+        /// answers after a walk, before one.
+        /// </summary>
+        /// <remarks>
+        /// **The walk's own clock route, without the entities**: every packet starts with <c>NotePacket</c> as `Run` starts
+        /// it, every other message goes through <see cref="EntityStateTable.NoteClock"/> (the <c>net_Tick</c>s, the pauses
+        /// and the first full snapshot that sets signon state 6), the server info sets the drift limit's interval, and the
+        /// ConVars keep the widest bounds; `Run` takes those two before `NoteClock` too (B849). The messages are <see cref="DemoStringTables.MessagesOf"/>'s,
+        /// whose reader keeps its own tables and event definitions, so they are the walk's.
+        /// </remarks>
+        private static WindowReach ClockPass(ReadOnlyMemory<byte> file, WindowSettings settings, CancellationToken cancel)
+        {
+            DemoHeader header = DemoHeader.Parse(file.Span);
+            NetDecodeState state = new() { NetworkProtocol = (ushort)header.NetworkProtocol };
+            EntityStateTable table = new(EntityBaselines.None);
+            ServerConVars server = new();
+            ServerConVars widest = new();
+            float interval = 0f;
+            int lastTick = 0;
+
+            foreach (DemoCommand command in DemoCommandReader.Read(file[DemoHeader.SizeBytes..]))
+            {
+                if (command.Type == DemoCommandType.Packet)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    table.NotePacket(command.Tick);
+                    lastTick = command.Tick;
+                }
+
+                foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
+                {
+                    switch (message)
+                    {
+                        case ServerInfoMessage { IntervalPerTick: > 0f } info:
+                            interval = info.IntervalPerTick;
+                            table.Clock.IntervalPerTick = interval;
+                            break;
+
+                        case SetConVarMessage convars:
+                            server.Apply(convars);
+
+                            if (settings.Interp.Amount(server) > settings.Interp.Amount(widest))
+                            {
+                                widest = server.Snapshot();
+                            }
+
+                            break;
+
+                        default:
+                            table.NoteClock(message, command.Type, command.Tick);
+                            break;
+                    }
+                }
+            }
+
+            return Lagged(WindowReach.For(settings, widest, interval), table.Clock, lastTick);
         }
 
         /// <summary>A tick less a reach, saturating rather than wrapping for an unbounded one.</summary>
         private static int Cut(int tick, int reach) => (int)Math.Max(int.MinValue, (long)tick - reach);
+
+        /// <summary>
+        /// The reach <paramref name="settings"/> need over the whole demo: the widest delay, and the client clock's
+        /// greatest lag behind it.
+        /// </summary>
+        private WindowReach Needed(WindowSettings settings) =>
+            Lagged(WindowReach.For(settings, _end.WidestBounds, IntervalPerTick), _end.Clock, LastTick);
+
+        /// <summary>
+        /// A reach whose track history also keeps the client clock's greatest lag through a tick (B920 round 9,
+        /// the sweep): a frame targets <c>f − delay − lag</c> (`ScenePropTrack.FrameTarget`), so a clock set back
+        /// moves every later frame's target behind a cut made at the delay alone, onto entries the trim dropped.
+        /// </summary>
+        private static WindowReach Lagged(WindowReach reach, ClientClock clock, int tick) =>
+            reach with { TrackTicks = reach.TrackTicks + clock.MostLagThrough(tick) };
+
+        /// <summary>The last packet's tick: the walk's end, through which its clock is asked.</summary>
+        private int LastTick { get; init; }
 
         /// <summary>The timeline from the checkpoint at or before <paramref name="tick"/> through <paramref name="through"/>.</summary>
         /// <param name="tick">The first tick the window must answer.</param>
@@ -6271,6 +6406,18 @@ public sealed class DemoTimeline
             lease.Refuse("trim");
             int tracksFrom = trackCut;
 
+            // **The schedule `Finish` would build, from the con vars read so far** (B920 round 5): a trim's carries
+            // are scanned under each track's own schedule, which until `Finish` was Valve's default — so a server's
+            // bounds read before the cut were not the delay a carried settle was found under. Every frame through
+            // the cut runs under steps read by then; the steps still to come start after it.
+            InterpolationSchedule interpolation =
+                InterpolationSchedule.From(client, new ServerConVars(), conVarHistory, interval);
+
+            foreach (ScenePropTrack track in props.Concat(playerTracks))
+            {
+                track.Interpolation = interpolation;
+            }
+
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
             // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
@@ -6311,7 +6458,8 @@ public sealed class DemoTimeline
             viewCommands.DropBefore(command => command.Tick, cut);
             userCommands.DropBefore(command => command.Tick, cut);
             packetAcknowledgements.DropBefore(ack => ack.Tick, cut);
-            conVarHistory.DropBefore(change => change.Tick, cut);
+            // `conVarHistory` is kept whole (B920 round 6, item 2): a later trim builds its schedule from it, and every
+            // step before the one in force is a frame's delay the carries scan under. A match holds a few.
             // By stream: `viewmodels` interleaves every player's two hands, each written only on CHANGE, so the record in
             // force for one can sit far behind the cut — a plain tick cut lost it (f12: 50 of 80 seeks differed).
             viewmodels.DropBefore(sample => sample.Tick, sample => (sample.Weapon.OwnerEntityIndex, sample.Weapon.IsMainHand), cut);
@@ -6395,11 +6543,6 @@ public sealed class DemoTimeline
 
         /// <summary>Seconds per tick as the demo's server info stated it, or 0 before it has.</summary>
         public double IntervalPerTick => interval;
-
-        /// <summary>Every reader's reach under <paramref name="settings"/> and the server's bounds as they stand now (D220).</summary>
-        /// <param name="settings">The viewer's settings.</param>
-        /// <returns>The reach.</returns>
-        public WindowReach ReachFor(WindowSettings settings) => WindowReach.For(settings, serverConVars, interval);
 
         /// <summary>Fills the decoder's flattening cache for every class, so no resume of a checkpoint writes it.</summary>
         public void FlattenEveryClass() => decoder.FlattenEveryClass();
@@ -9151,8 +9294,9 @@ public sealed class DemoTimeline
     /// <c>C_BaseEntity::IsInterpolationEnabled()</c> — false while the client is PAUSED, which
     /// <c>InterpolateServerEntities</c> sets directly (`c_baseentity.cpp:3226`) and
     /// <c>BaseInterpolatePart1</c> honours by calling <c>MoveToLastReceivedPosition</c> and stopping
-    /// (`:2845`). A paused frame therefore shows the last stated pose with no delay, which is a
-    /// different pose from the one playback shows at the same tick, not the same one frozen (B399).
+    /// (`:2845`). A paused frame therefore shows the last stated origin and angles with no delay, which is a
+    /// different pose from the one playback shows at the same tick, not the same one frozen (B399). **Only those**
+    /// on a server's pause (B920 round 14): the animation members keep the last interpolated frame's.
     /// </param>
     /// <param name="setups">
     /// The drawing view's record of bone setups (B878), or null for a reader that draws nothing: with it, each track's cycle
@@ -9224,6 +9368,12 @@ public sealed class DemoTimeline
 
     /// <summary>The viewer's resume the kept sample was taken under (<see cref="ViewerResumedAt"/>).</summary>
     private int? _sampledResumed;
+
+    /// <summary>
+    /// The server pause the kept sample was taken in, as the last frame before it ran unpaused, or null outside one
+    /// (B920 round 16, item 4).
+    /// </summary>
+    private int? _sampledServerPause;
 
     /// <summary>
     /// The frame the viewer last resumed playing on after its own pause, or null: from there, as after a server pause, an
@@ -9304,8 +9454,17 @@ public sealed class DemoTimeline
 
         _sampledResumed = resumed;
 
+        // **And so does entering or changing a server pause** (B920 round 16, item 4, Sonnet): the viewer's pause and the
+        // server's both arrive here as a frame not interpolating, but a server-paused frame draws the last interpolated
+        // frame's members where the viewer's draws the stated pose, and each pause has its own last interpolated frame.
+        int? serverPause = Clock.ServerPausedAt(tick) ? Clock.LastUnpausedAtOrBefore((int)Math.Floor(tick)) : null;
+        bool newPause = serverPause != _sampledServerPause;
+
+        _sampledServerPause = serverPause;
+
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume ||
+            newPause)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }
@@ -9699,7 +9858,14 @@ public sealed class DemoTimeline
         // next latch (B880 review 14, item 4).
         double revisit = double.PositiveInfinity;
         bool offAfterAPause = interpolating && stated?.Beam is null && track.OffTheListAfterAPause(tick, _sampledResumed);
+        // **And on a frame the server's pause holds** (B920 round 14): the same members, from the frame before it.
         int? heldSince = offAfterAPause ? track.LastInterpolatedBeforeAPause(tick, _sampledResumed) : null;
+        bool serverPaused = !interpolating && stated?.Beam is null && Clock.ServerPausedAt(tick);
+
+        if (serverPaused)
+        {
+            heldSince = track.LastInterpolatedInAPause(tick);
+        }
         bool interpolates = interpolating && stated?.Beam is null && !offAfterAPause;
         bool blend = interpolates &&
             (track.OnTheListAt(tick, schedule) || ViewHangsFrom(viewEntity, track, tick, out revisit));
@@ -9739,6 +9905,12 @@ public sealed class DemoTimeline
             // **Off the list since a pause, the live members are what the last interpolated frame left** (B876 review 5,
             // B2): the paused frames moved only the origin and angles to the last received (`c_baseentity.cpp:2841-2849`).
             sampled = track.WithMembersOf(state, last, tick);
+        }
+        else if ((offAfterAPause || serverPaused) && stated is { } updated)
+        {
+            // **An update since the last interpolated frame left the members live** (B920 round 16, item 2): restored and
+            // unpacked, the controllers still at `OnNewModel`'s encoded zero until the wire changes them.
+            sampled = track.WithLiveMembers(updated, tick);
         }
 
         // A hidden entity is not drawn but is still tracked: it is coming back.
@@ -10740,9 +10912,6 @@ public sealed class DemoTimeline
         // Indexed: a `foreach` over the interface boxed its enumerator every frame (B599).
         IReadOnlyList<ScenePlayer> players = PlayersAt((int)Math.Floor(tick));
 
-        // A server pause is the viewer's pause to the interpolation: `engine->IsPaused()` (B880 review 13, item 1).
-        interpolating &= !Clock.ServerPausedAt(tick);
-
         for (int at = 0; at < players.Count; at++)
         {
             ScenePlayer player = players[at];
@@ -10845,6 +11014,12 @@ public sealed class DemoTimeline
         // A point-of-view recorder no view placed is still the local player, predicted when `cl_predict` is on (B860).
         ScenePose? now = PlayerPoseAt(track, tick);
 
+        // **A server pause is the viewer's pause to the interpolation**: `engine->IsPaused()` (B880 review 13, item 1). Asked
+        // here, not by the caller, so every reader of a player holds it (B920 round 16, D268: `PlayerAt`, the seek scan's
+        // read, passed `interpolating: true` and drew him interpolated through a pause).
+        bool serverPaused = Clock.ServerPausedAt(tick);
+        interpolating &= !serverPaused;
+
         // A pause leaves him off the interpolation list until his next latch (B880 review 14, item 4).
         if ((interpolating && !track.OffTheListAfterAPause(tick, ViewerResumedAt) ? now : track.Held(tick)) is not { } pose)
         {
@@ -10854,7 +11029,15 @@ public sealed class DemoTimeline
         // **Off the list his eyes are what the last interpolated frame left** (B876 review 5, B2): a paused frame moves only
         // the origin and angles (`MoveToLastReceivedPosition`, `c_baseentity.cpp:2841-2849`), and `m_angEyeAngles` is an
         // interpolated member of its own (`m_iv_angEyeAngles`). His pose parameters and layers are his anim state's.
-        if (interpolating && track.LastInterpolatedBeforeAPause(tick, ViewerResumedAt) is { } last && PlayerPoseAt(track, last) is { } left)
+        // **On a server-paused frame too** (B920 round 16, item 1): the same members, from the frame before the pause.
+        int? last = interpolating ? track.LastInterpolatedBeforeAPause(tick, ViewerResumedAt) : null;
+
+        if (serverPaused)
+        {
+            last = track.LastInterpolatedInAPause(tick);
+        }
+
+        if (last is { } since && PlayerPoseAt(track, since) is { } left)
         {
             pose = pose with { EyePitch = left.EyePitch, EyeYaw = left.EyeYaw };
         }

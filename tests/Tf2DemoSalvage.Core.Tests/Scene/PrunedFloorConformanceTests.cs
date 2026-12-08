@@ -166,9 +166,9 @@ public sealed class PrunedFloorConformanceTests
 
     /// <summary>
     /// **A trimmed generation starts at its first kept entry's arrival, and that frame is a real cutting frame**, not a
-    /// `ClearHistory` (B891, Fable): the no-reset fixture trimmed at 58 keeps the eight entries received from 50
-    /// (`TrimBefore`'s tail), so its generation starts at 50 — asserted — and the walk's bound includes frame 50, the
-    /// furthest-aiming one. Its cut keeps only 30 of what the trim left (29 and 28 were dropped), and frames 51-75 then cut
+    /// `ClearHistory` (B891, Fable): the no-reset fixture trimmed at 58 keeps every entry the engine's list still held
+    /// there, from the one received at 48 (the B920 lead's review; `TrimBefore`'s tail alone kept from 50), so its
+    /// generation starts at 48 — asserted — and the walk's bound includes the furthest-aiming frame. Its cut keeps only 30 of what the trim left (29 and 28 were dropped), and frames 51-75 then cut
     /// as untrimmed: 0.55 from 76 to 90, as the untrimmed history answers. Frame 50's cut alone drew 0.50.
     /// **What it cannot tell** (B891 review 11): the first kept frame holds one entry of the trimmed generation, and a
     /// prune needs four below its cut, so that frame's own prune removes nothing here and `frame &gt;= cleared` against
@@ -182,7 +182,7 @@ public sealed class PrunedFloorConformanceTests
         ScenePropTrack track = SecondRise();
         track.TrimBefore(58);
 
-        track.Animation.GenerationArrival(76).ShouldBe(50);
+        track.Animation.GenerationArrival(76).ShouldBe(48);
 
         for (int tick = 76; tick <= 90; tick++)
         {
@@ -222,9 +222,14 @@ public sealed class PrunedFloorConformanceTests
     {
         InterpolatedHistory history = TwoLatchesOnOneTick();
 
-        history.PrunedFloor((new object(), 0, -1), 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
+        static double OnTen(int frame) => frame == 10 ? 8d : -100d;
+        static double FromTen(int frame) => frame >= 10 ? 8d : -100d;
+
+        history.PrunedFloor(
+                (new object(), 0, -1), 10, 10, FixedCuts.Rule(OnTen, OnTen, _ => true), carried: null)
             .ShouldBe(4, "the latches on the furthest-aiming frame");
-        history.PrunedFloor((new object(), 0, -1), 8d, 11, 11, 11, frame => frame >= 10 ? 8d : -100d, _ => true)
+        history.PrunedFloor(
+                (new object(), 0, -1), 11, 11, FixedCuts.Rule(FromTen, FromTen, _ => true), carried: null)
             .ShouldBe(4, "the latches on a frame before it");
     }
 
@@ -312,9 +317,10 @@ public sealed class PrunedFloorConformanceTests
         ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true, controller: true);
 
         track.Motion(77, blend: true, ScheduleAt(track, 77), null).Changing.ShouldBeTrue();
-        // The instrument for `BelowEveryEntry`'s argument names the controllers, listed (the review, item 5).
+        // The instrument for `BelowEveryEntry`'s argument names the controllers, listed (the review, item 5). The pose
+        // parameters carry a floor above their target too since the B920 port's floors, but no latch re-armed them, so `Interp_Interpolate` skips them (`c_baseentity.cpp:879-880`) and they keep nothing listed.
         track.BelowEveryEntryListing(77, ScheduleAt(track, 77), null)
-            .ShouldHaveSingleItem().ShouldBe(("controllers", true));
+            .ShouldBe([("pose", false, true), ("controllers", true, false)]);
     }
 
     /// <summary>

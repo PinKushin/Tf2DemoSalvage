@@ -202,7 +202,18 @@ public sealed class PoseKeyframesTests
         // 223 in 31. Untrimmed, each would be its 1,024-slot capacity. Less each history's changetimes, a float list since
         // B876 session 5g (four lists of 10): 183 in 27. Plus the no-interpolation flag's tick list (B880 review 5): one change
         // ever, so a list's first capacity of 4 — 28 and 187. Plus the packet curtimes (B880 review 12b item 5): one
-        // difference ever, its tick list and its value list at capacity 4 — 30 and 195.
-        created[typeof(int[])].ShouldBe((30L, 195L));
+        // difference ever, its tick list and its value list at capacity 4 — 30 and 195. Plus each history's latest
+        // change per component across the trim (B920), one slot per component: 6 + 2 + 24 + 4 = 36 in 4 — 34 and 231.
+        // Plus the simulation history's settle cursors carried across the trim (B920 round 4), the origin's and the
+        // angles' in one dictionary, whose buckets are a 3-slot int array: 35 and 234. Plus the var map's arms carried
+        // across the trim (B920 round 8, item 3), the creation's and the origin's latest in one dictionary: 36 and 237.
+        // Plus the pruned floor each interpolated variable held at the cut (B920 round 12), the var map's four and the
+        // controllers', five entries in one dictionary, whose buckets are a 7-slot int array: 37 and 244. Plus every entry the
+        // engine's list still held at the cut (B920 lead's review): the latch at 999 prunes below 999 − 8 − 3.33 = 987.67 and
+        // keeps the first entry under it and two more (`interpolatedvar.h:782-795`), so 985-1,000 stay, 16 where the tail
+        // kept 10 — six more in each history's four int lists: 37 and 340. The seeds a view's unseen reset reads (B920 lead's
+        // review) are no int array: one cycle and sequence held from 985 to 997, so one entry.
+        created[typeof(int[])].ShouldBe((37L, 340L));
+        created.Single(entry => entry.Key == typeof(ValueTuple<int, float, int>[])).Value.ShouldBe((1L, 1L));
     }
 }

@@ -52,6 +52,58 @@ public sealed class ClientClockTests
         clock.NextChangeAfter(int.MinValue).ShouldBeNull("the control: no net_Tick slammed the clock");
     }
 
+    /// <summary>
+    /// **A clock set ahead lags by nothing** (B920 round 10, `MostLagThrough`): offset −900, then −920 at 110
+    /// (20 past the limit of 10, a slam to a lag of −20, the client ahead), then −885 at 130 (35 from −920, a slam
+    /// to 15). The most lag through 129 is 0, not −20: a target is never moved forward past its delay. Through 130 it
+    /// is 15.
+    /// </summary>
+    [Test]
+    public void MostLagThrough_AClockSetAheadThenBack_CountsOnlyTheLagBehind()
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1000);
+        clock.Note(110, 1030);
+        clock.Note(130, 1015);
+
+        (clock.LagAt(110), clock.LagAt(130)).ShouldBe((-20, 15));
+        (clock.MostLagThrough(129), clock.MostLagThrough(130)).ShouldBe((0, 15));
+    }
+
+    /// <summary>
+    /// **A slam after a pause adds to the pause's lag** (B920 round 10): paused at 110, server frozen at 1010,
+    /// unpaused at 120, so frames 111 to 120 lag 1 to 10. At 130 a `net_Tick` of 1000 is offset −870 against the
+    /// client's −890 (−900 and the 10 paused frames): 20 past the limit, a slam to −880, a lag of 20, and 30 with the
+    /// pause.
+    /// </summary>
+    [Test]
+    public void MostLagThrough_ASlamAfterAPause_IsTheSlamAndThePause()
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1000);
+        clock.Pause(110, paused: true);
+        clock.Note(115, 1010);
+        clock.Pause(120, paused: false);
+        clock.Note(130, 1000);
+
+        (clock.MostLagThrough(119), clock.MostLagThrough(129)).ShouldBe((9, 10));
+        (clock.LagAt(130), clock.MostLagThrough(130)).ShouldBe((30, 30));
+    }
+
+    /// <summary>
+    /// **A pause never lifted lags one more every frame** (B920 round 10): paused at 110 with no unpause, the most lag
+    /// through 150 is 40, each paused frame's.
+    /// </summary>
+    [Test]
+    public void MostLagThrough_AnUnendedPause_GrowsEveryFrame()
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1000);
+        clock.Pause(110, paused: true);
+
+        (clock.MostLagThrough(110), clock.MostLagThrough(150), clock.LagAt(150)).ShouldBe((0, 40, 40));
+    }
+
     [Test]
     public void LagAt_OffsetSteps_MoveTheClockOnlyPastTheDriftLimit()
     {

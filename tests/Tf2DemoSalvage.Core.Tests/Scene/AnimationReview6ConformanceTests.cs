@@ -179,6 +179,37 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A client-side-animated entity is back on the list for the first frame after a pause** (B920 lead's review, item
+    /// 10): `UpdateClientSideAnimations` runs every frame after `InterpolateServerEntities`, paused or not
+    /// (<c>cdll_client_int.cpp:2156</c>, <c>:2189</c>), and its `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`
+    /// (<c>c_baseanimating.cpp:5137-5145</c>) re-adds what the paused frame's `INTERPOLATE_STOP` removed
+    /// (<c>c_baseentity.cpp:2832-2835</c>). Paused 12 to 20, no update after 10: at 25 the client-side crate is listed; the
+    /// control, animated by the server, is still off the list.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void OffTheListAfterAPause_AClientSideAnimatedEntity_IsListedByItsPerFrameLatch(bool clientSide, bool off)
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Pause(12, paused: true);
+        clock.Pause(20, paused: false);
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [], ScenePropTrack.Tf2TickInterval),
+            Clock = clock,
+            ClientSideAnimated = clientSide,
+        };
+
+        crate.Add(0, new ScenePose { Cycle = 0f }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        crate.Stamp(0);
+        crate.Add(10, new ScenePose { X = 1f, Cycle = 0.5f }, 10, 10, 10, AnimationSent.Everything, predictable: false);
+        crate.Stamp(10);
+
+        crate.OffTheListAfterAPause(25).ShouldBe(off);
+    }
+
+    /// <summary>
     /// **A parent's latch walks a higher-index child as of the parent's own packet** (R9's child-walk half, Fable 8):
     /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) finishes one packet — its `PostDataUpdate`s, then its
     /// `NotifyShouldTransmit`s — before the next is read, and inside a packet a higher index has decoded only its draw flag

@@ -22,7 +22,10 @@ public sealed class InterpolationRiseConformanceTests
     private const double Interval = 0.015d;
 
     /// <summary>A delay of 8 ticks (TF2's defaults) until tick 50, then 34 (both ratio bounds 10: 0.5 s).</summary>
-    internal static InterpolationSchedule RiseAtFifty()
+    internal static InterpolationSchedule RiseAtFifty() => RiseAt(50);
+
+    /// <summary>The delay rising from 8 to 34 at <paramref name="tick"/>.</summary>
+    internal static InterpolationSchedule RiseAt(int tick)
     {
         ServerConVars raised = new();
         raised.Apply(new SetConVarMessage(
@@ -30,7 +33,7 @@ public sealed class InterpolationRiseConformanceTests
             new KeyValuePair<string, string>("sv_client_min_interp_ratio", "10"),
             new KeyValuePair<string, string>("sv_client_max_interp_ratio", "10"),
         ]));
-        return InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(50, raised)], Interval);
+        return InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(tick, raised)], Interval);
     }
 
     /// <summary>
