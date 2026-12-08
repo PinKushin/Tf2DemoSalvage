@@ -17,6 +17,7 @@
 - [[read-the-engine-while-the-bisect-runs]]
 - [[a-seek-draws-the-playthrough]] (D270) — seek to T = playing to T; oracle = playthrough.
 - [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method.
+- [[a-state-machine-is-ported-as-a-state-machine]] (B928) — engine state per frame = stepper + checkpoints, never f(tick).
 - [[review-before-gate]] — review, fix, THEN one gate; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] (`git branch -d`); [[a-gate-that-waits-says-what-it-waits-on]] (B520).
 - [[the-lead-publishes-releases]] (D227); [[the-lead-does-not-decide-to-drop-an-item]]; [[when-to-call-the-advisor]].
 - [[how-to-prioritize-the-work]] — bugs, then measured fps/memory wins, then parity.

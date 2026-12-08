@@ -49,6 +49,9 @@ viewer/UI rows take `run-exclusive.ps1` because they take the desktop.
 
 - **Parity never removes a feature.** Anything above the engine is listed in `docs/ABOVE-VALVE.md` with a test. If a parity fix or
   memory work would lose one, stop and tell the owner first (D246).
+- **Structure before rules, and above Valve starts from Valve** (D283). Before porting or fixing anything, read what the
+  engine KEEPS, for how long, and how it STEPS; a per-frame state machine is ported as one, never as a function of the
+  tick. A feature above Valve is built on the engine's own nearest mechanism, read first (the seek on `demo_gototick`).
 
 - **No Rust**, explicitly rejected, don't suggest it. **No C++ by default** — the one exception is
   wrapping Source SDK code for a specific Phase 3 asset format, behind a C ABI shim (D4). **No Python

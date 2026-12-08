@@ -30431,7 +30431,7 @@ their ranking, all read through this project's own `DmxFile` over every shipped 
 read-from-source for the attribute layout and the absent implementations.*
 
 **This is a MISSING FEATURE, not a divergence, and the distinction is the project's own.**
-`.claude/skills/valve-parity-audit` opens by saying the job *"is not to find features Valve has and
+`.claude/skills/tf2-valve-parity-audit` (then `valve-parity-audit`) opens by saying the job *"is not to find features Valve has and
 we lack — that list is long, visible, and mostly uninteresting"*, and to rank by *"what we already
 draw"*. A rocket is now on screen with the right model, the right position and the right facing,
 all from the wire; its trail is a subsystem to build, and building it is a decision about scope
@@ -50978,9 +50978,65 @@ from the list the whole tick left: `PropsAt_GeneratedTracksBetweenTicks_DrawWhat
 compares every half tick and finds only the filed classes (B864, B866, B924, B925). Against the model that keeps
 each frame's work, `PropsAt_GeneratedTracksBetweenTicks_DrawWhatTheEngineModelDraws` is red, marked `[Explicit]`.
 
-**Open, and it needs a decision.** Parity needs the timeline to know which frames were drawn. For the playthrough,
-that means carrying the last drawn frame of each tick into the floor's replay and the paused frame's member. A seek
-has no frames, so it needs a chosen frame rate. This changes what the owner sees, so it is the owner's decision.
+**Decided (D282):** parity needs the timeline to know which frames were drawn. A tick the playthrough drew answers its
+own frames; a tick never played assumes the viewer's frame rate at the seek past it.
+
+**The record keeps every frame, not a tick's first and last** (2026-12-08, *synthetic*, the engine model). The engine's
+structure, from the cited source: every drawn frame runs `Interp_Interpolate`, which calls each armed variable's
+`Interpolate` (`c_baseentity.cpp:861-893`). That computes the value, then prunes at `currentTime − interpolation_amount
+− EXTRA_INTERPOLATION_HISTORY_STORED` (`interpolatedvar.h:1057`), and a variable whose `Interpolate` answers no more
+changes has `m_bNeedsToInterpolate` cleared, so the tick's later frames skip it and do not prune it. So a variable that
+settles on a frame in the middle of a tick prunes at that frame's cut, not the tick's last. The first record built
+(two facts a tick: its last frame and whether one fell at its start) assumed the highest cut decides; it does not.
+`EngineInterpolationOracleConformanceTests.Run_ATicksMiddleFramesDropped_MovesWhatTheKeptFramesDraw` runs the model at a
+dense uneven rate (steps of 1/8 to 6/8 tick) against the same frames with each tick's middle ones dropped: **442 of
+384,387 compared values move**, the first at seed 12, frame 174.875, the controller. `DrawnFrames` keeps every
+frame, eight bytes each. That test and `DrawnFrames` live on `fix/b928-on-main` (`0d3602114`), not yet on main.
+
+**The structure is the divergence, so the fix replaces it** (2026-12-08). The engine's interpolation is a state machine
+stepped once a frame: a variable's `m_bNeedsToInterpolate` clears on the frame it settles, the entity leaves the list
+when every variable has (`c_baseentity.cpp:861-893`), a frame whose `curtime` fell below the last re-arms every entry,
+a paused frame stops it and takes it off the list (`c_baseentity.cpp:2841-2849`), and each `Interpolate` prunes
+(`interpolatedvar.h:1057`). The timeline answers the same questions as functions of the tick, through the rules filed
+from B860 to B927 (`FrameTarget`, `MaxFrameTargetBefore`, the settle walk, `LastListedTarget`, the rise reach, the
+latch cuts), every one of which assumes one frame per whole tick. Extending each to frames inside a tick would
+reconstruct the engine's state from the wrong shape, which the structural-fix rule forbids; and B920's seventeen review
+rounds are the symptom D269 names. **The replacement steps the engine's state per drawn frame**, as
+`EngineInterpolationModel` already does and is proved against: per frame, the packet's latches, `Interp_Interpolate`,
+the settles and the prunes, holding the pruned lists the engine holds. A seek restores that state at the nearest
+checkpoint and steps the recorded frames, or the viewer's rate past the record (D282), so a seek draws the playthrough
+(D270). The tick-function rules come out with it. Every option D282 offered needs this, since each makes the
+drawn value depend on the frame rate.
+
+**What it replaces** (mapped 2026-12-08): about 3,000 lines. In `ScenePropTrack`: `TargetFor` (four forwarders and
+its 109-line core), `CycleTargetFor`, `FloorQueryAt`, `LastListedTarget`, `WalkBack`, `LatchCutAbove`,
+`ExposedBelowACut`, `Settles`, `SettleFrame`, `HeldThrough`, `HeldChain`, `MaxFrameTargetBefore`,
+`LastRiseAtOrBefore`, `ReArmFrameAfter`, `EffectiveArm`, and `Motion`'s settle tests. In `InterpolatedHistory`:
+`PrunedFloor`, `LinearStart`, `Replay`, `CutBefore`, the floor and furthest memos, and `AnchoredCopy`. In the trims:
+`TrimBefore`'s floor and held carries. Every prop and player value reaches them through `DemoTimeline.PropsAt`
+(`Sample` → `DeriveSample` → `Motion` and `SampleAt`), `DrawnPose` and `PlayerPoseAt`.
+
+**Superseded the same day by D283**: the owner chose to rebuild playback as TF2's demo player, streamed from the
+front with small snapshots for seeking, rather than replace the sampler inside the whole-demo timeline. The order
+below was the in-timeline plan, kept for the record; its step 1 (the per-frame stepper) carries over as the player's
+interpolation.
+
+**Order of the work (in-timeline plan, superseded)**, each step leaving no fallback to the old rule for what it covers:
+1. A production stepper for one entity's engine state per frame (lists, arms, the entity's listing, the last
+   interpolation time, pause), proved against `EngineInterpolationModel` on the 500 generated tracks at whole
+   ticks and at an uneven rate.
+2. Origin and angles (the simulation history) drawn from it; their tick-function paths deleted.
+3. Cycle, including the client-clocked cycle and its flips; then controllers and pose parameters; then layers, whose
+   values the model must first be extended to cover, with the live writes.
+4. `Motion`'s wake times from the stepper's state.
+5. Checkpoints hold the stepper's state in place of trim carries; a seek steps the recorded frames from the nearest.
+6. The viewer tells the timeline each frame and its frame rate.
+
+**Still open:** the timeline does not yet replay the record. The floor's replay, the settle walk, the rise reach and the
+paused frame's member all take one frame per whole tick (`ScenePropTrack.FrameTarget(int)` and its callers);
+`PropsAt_GeneratedTracksAtAnUnevenFrameRate_DrawWhatTheEngineModelDraws` (on `fix/b928-on-main`) is red and `[Explicit]` until they replay
+each recorded frame. Not started: the viewer telling the timeline its frames and its frame rate, and the checkpoint
+windows (B920), whose trim carries are built before any frame is drawn.
 
 ## B919 — `WeaponModels`' paint-kit caches are written from two threads at once; the viewer crashes (2026-12-05) — FIXED 2026-12-05
 

@@ -43,10 +43,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -File \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hooks.ps1\" tf2-measurement-cited.ps1 tf2-thin-view.ps1 tf2-no-var.ps1 tf2-test-name.ps1 tf2-suppression-reason.ps1",
+            "command": "pwsh -NoProfile -File \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hooks.ps1\" tf2-measurement-cited.ps1 tf2-thin-view.ps1 tf2-no-var.ps1 tf2-test-name.ps1 tf2-suppression-reason.ps1 tf2-review-checks-structure.ps1",
             "shell": "powershell",
             "timeout": 60,
-            "statusMessage": "checking cited figures, the thin view, var, test names and suppressions"
+            "statusMessage": "checking cited figures, the thin view, var, test names, suppressions and review briefs"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Skill|mcp__t3-code__delegate_task|mcp__gemini__gemini_review",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -File \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hooks.ps1\" tf2-review-checks-structure.ps1",
+            "shell": "powershell",
+            "timeout": 60,
+            "statusMessage": "checking a review brief asks for the structure check"
           }
         ]
       }
