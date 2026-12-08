@@ -12194,3 +12194,13 @@ seen; this replaces D263's "Sonnet bounded-task review (Agent tool)" with a `del
 things: which engine function each changed state mirrors, whether the engine holds that state per frame, and that an
 "every X goes through Y" claim is counted, not read.
 
+**Where the rebuild starts.** Several starting points were brainstormed and Fable reviewed them (scratch notes, not a
+decision). Fable's option: extract the read loop out of the timeline builder into a reader that hands over one packet
+at a time to subscribers. The old timeline is subscriber 1, so nothing drawn changes. The new entity list and
+interpolation list, stepped per frame as the engine steps them, are subscriber 2. A test fences the two apart.
+Snapshots and the seek (the engine's `StateCopy`-style copies) come next, then one door end to end. The owner
+(2026-12-08): *"go with fables option"*. It follows because the reader is the engine's own first layer (the demo
+player feeding packets in order), so it is built once, and the old band keeps running beside the new one until each
+consumer moves. Q2 (where above-Valve features that look ahead get their data) and Q6 (which frames a snapshot holds)
+are still the owner's.
+
