@@ -248,6 +248,61 @@ public sealed class CheckpointWindowSweepConformanceTests
     }
 
     /// <summary>
+    /// A clock slammed back 40 ticks at 100, long after the first checkpoint at 16, is the whole demo's greatest lag, so the
+    /// trim must keep it from the first checkpoint on. The walk learns it before decoding (the clock pass) and decodes the
+    /// demo once; it walked twice when only the end of a first walk knew the lag (B920, walk once). Every window still
+    /// draws as the whole timeline and asks the same origin target at every frame it answers.
+    /// </summary>
+    [Test]
+    public void Walk_ALagThatGrowsAfterTheFirstCheckpoint_DecodesOnceAndAnswersAsTheWholeTimeline()
+    {
+        List<SweptFrame> frames = [];
+
+        for (int tick = 2; tick <= LastTick; tick += 2)
+        {
+            int server = tick - (tick >= 100 ? 40 : 0);
+            float x = tick % 64 / 64f;
+            frames.Add(new SweptFrame(tick, server, server, x, x, null, null, x, Listed: true));
+        }
+
+        byte[] demo = SyntheticAnimatingProp.SweptDemo([], frames, []);
+        DemoTimeline whole = DemoTimeline.Build(demo, models: Facts);
+        ScenePropTrack all = Prop(whole);
+        all.Clock.MostLagThrough(LastTick).ShouldBe(40, "the control: the slam is the demo's lag");
+
+        DemoTimeline.Checkpoints walk = DemoTimeline.Checkpoints.Walk(demo, 16, new WindowSettings(), models: Facts)
+            .ShouldNotBeNull();
+        walk.Passes.ConvertAll(pass => pass.Pass).ShouldBe(["clock", "walk"]);
+        walk.Covers(new WindowSettings()).ShouldBeTrue("the clock pass's reach is what the walk's end facts need");
+        walk.Reach.TrackTicks.ShouldBeGreaterThan(40, "the lag is kept from the first checkpoint on");
+
+        List<string> differ = [];
+        int compared = 0;
+
+        foreach (int start in walk.Ticks.Where(tick => tick > 20 && tick + 15 <= LastTick))
+        {
+            DemoTimeline window = walk.Window(start, start + 15);
+            ScenePropTrack windowed = Prop(window);
+            Drawn(whole, LastTick);
+
+            for (int tick = start; tick <= start + 15; tick++)
+            {
+                compared++;
+                string expected = $"{Drawn(whole, tick)} {Target(all, all.Simulation, tick, ScenePropTrack.OriginVariable)}";
+                string actual = $"{Drawn(window, tick)} {Target(windowed, windowed.Simulation, tick, ScenePropTrack.OriginVariable)}";
+
+                if (!string.Equals(expected, actual, StringComparison.Ordinal))
+                {
+                    differ.Add($"window {start}, frame {tick}: {actual} for {expected}");
+                }
+            }
+        }
+
+        compared.ShouldBeGreaterThan(100, "the control: windows compared across the slam");
+        differ.ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// B921 (OPEN): a seek draws what playing to the same tick draws (D270), bit for bit. The playthrough asks every
     /// frame in order on one timeline; the seeks are the whole timeline asked the last frame first, a fresh one asked
     /// the frame alone, and every viewer-reach window from its checkpoint. Seed 32 is red (round 12, measured): the
