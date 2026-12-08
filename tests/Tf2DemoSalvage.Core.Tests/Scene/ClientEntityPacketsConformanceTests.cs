@@ -1,0 +1,145 @@
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// `CL_ProcessPacketEntities` into the client entities: a new object is created (`CL_CopyNewEntity`, `0x180088f40`), a
+/// `Leave` writes nothing (`c_baseentity.cpp:2073-2134`), a `Delete` destroys, the wire's invalid move parent is the
+/// default's invalid handle (`RecvProxy_IntToMoveParent`), and `m_nRenderFX` 23 is `kRenderFxRagdoll` (`const.h:393`).
+/// </summary>
+public sealed class ClientEntityPacketsConformanceTests
+{
+    private const int Prop = 40;
+    private static readonly ClientFrameClock Clock = new(1f, 0.1f, 1f);
+
+    private static DecodedProperty Property(int index, string name, PropertyValue value, SendPropType type = SendPropType.Int) =>
+        new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null), value);
+
+    private static DecodedProperty Origin(float x) =>
+        Property(0, "m_vecOrigin", PropertyValue.FromVector(x, 0f, 0f), SendPropType.Vector);
+
+    private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Fixture()
+    {
+        ClientEntityList list = new(_ => true);
+        return (list, new ClientEntityPackets(list, 0.015f, _ => false), new EntityStateTable(EntityBaselines.None));
+    }
+
+    private static void Send(ClientEntityPackets packets, EntityStateTable table, params DecodedEntity[] entities)
+    {
+        foreach (DecodedEntity entity in entities)
+        {
+            table.Apply(entity);
+        }
+
+        packets.Apply(entities, table, Clock);
+    }
+
+    private static DecodedEntity Enter(int serial, params DecodedProperty[] properties) =>
+        new(Prop, ClassId: 1, serial, EntityUpdateType.Enter, properties);
+
+    private static DecodedEntity Delta(params DecodedProperty[] properties) =>
+        new(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Delta, properties);
+
+    [Test]
+    public void Apply_AnEnter_CreatesTheEntityAtItsReceivedOrigin()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+
+        Send(packets, table, Enter(3, Origin(7f)));
+
+        ClientEntity entity = list.Get(Prop).ShouldNotBeNull();
+        entity.Origin[0].ShouldBe(7f);
+        entity.WatcherOf(entity.Origin)!.Count.ShouldBe(3);
+    }
+
+    [Test]
+    public void Apply_ADeltaThatMoves_LatchesIntoTheSameEntity()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f)));
+        ClientEntity entity = list.Get(Prop)!;
+
+        // No simulation time was sent, so each latch stamps at curtime (`c_baseentity.cpp:5982-5985`); a later frame keeps the
+        // reset's three entries rather than flushing them.
+        DecodedEntity delta = Delta(Origin(9f));
+        table.Apply(delta);
+        packets.Apply([delta], table, Clock with { CurTime = 2f });
+
+        list.Get(Prop).ShouldBeSameAs(entity);
+        entity.WatcherOf(entity.Origin)!.ValuesAt(0)[0].ShouldBe(9f);
+        entity.WatcherOf(entity.Origin)!.Count.ShouldBe(4);
+    }
+
+    [TestCase(3, false)]
+    [TestCase(4, true)]
+    public void Apply_AnEnterAfterALeave_IsANewObjectOnlyOnANewSerial(int serial, bool created)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f)));
+        ClientEntity first = list.Get(Prop)!;
+
+        Send(packets, table, new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Leave, []));
+        Send(packets, table, Enter(serial, Origin(8f)));
+
+        ReferenceEquals(list.Get(Prop), first).ShouldBe(!created);
+    }
+
+    [Test]
+    public void Apply_ALeave_WritesNothing()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f)));
+        ClientEntity entity = list.Get(Prop)!;
+        entity.Origin[0] = 99f;
+
+        Send(packets, table, new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Leave, []));
+
+        entity.Origin[0].ShouldBe(99f);
+    }
+
+    [Test]
+    public void Apply_ADelete_DestroysTheEntity()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f)));
+
+        Send(packets, table, new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Delete, []));
+
+        list.Get(Prop).ShouldBeNull();
+    }
+
+    [Test]
+    public void Apply_TheWiresInvalidMoveParent_IsNoParentAndNoTeleport()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+
+        Send(packets, table, Enter(3, Property(1, "moveparent", PropertyValue.FromInt(EntityState.NoHandle))));
+
+        ClientEntity entity = list.Get(Prop)!;
+        entity.NetworkMoveParent.ShouldBe(ClientEntity.NoParent);
+        list.TeleportList.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Apply_ANewMoveParent_PutsTheEntityOnTheTeleportList()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f)));
+
+        Send(packets, table, Delta(Property(1, "moveparent", PropertyValue.FromInt(12))));
+
+        list.TeleportList.ShouldBe(new[] { list.Get(Prop)! });
+    }
+
+    [TestCase(23, true)]
+    [TestCase(22, false)]
+    public void Apply_RenderFx_IsARagdollOnlyAt23(int renderFx, bool ragdoll)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+
+        Send(packets, table, Enter(3, Property(1, "m_nRenderFX", PropertyValue.FromInt(renderFx))));
+
+        list.Get(Prop)!.IsRagdollRenderFx.ShouldBe(ragdoll);
+    }
+}

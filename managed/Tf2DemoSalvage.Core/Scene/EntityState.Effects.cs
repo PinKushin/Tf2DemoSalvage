@@ -34,7 +34,7 @@ public sealed partial class EntityState
     /// is not a priority — it is the explicit list rather than a scan of every key, because a scan would also
     /// find <c>DT_BaseViewModel</c>'s own fields and change what a viewmodel answers.
     /// </remarks>
-    private int? MoveParent() =>
+    internal int? MoveParent() =>
         Integer($"{BaseEntityTable}.{ParentProperty}") ??
         Integer($"{BeamTable}.{ParentProperty}") ??
         Integer($"{RopeTable}.{ParentProperty}");
