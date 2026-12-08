@@ -3646,6 +3646,8 @@ public sealed class DemoTimeline
             IClassAnimationScripts? classes = null,
             IModelFacts? models = null)
         {
+            // A negative spacing would let a later checkpoint's cut fall below an earlier trim's (B920 round 9, the sweep).
+            ArgumentOutOfRangeException.ThrowIfNegative(everyTicks);
             long started = Stopwatch.GetTimestamp();
 
             if (Start(file, null, client, classes, models, out List<DemoCommand> commands) is not { } builder)
