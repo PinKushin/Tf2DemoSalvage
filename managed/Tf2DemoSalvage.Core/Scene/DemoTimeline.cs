@@ -3507,6 +3507,9 @@ public sealed class DemoTimeline
         /// <summary>The demo's seconds per tick.</summary>
         public double IntervalPerTick { get; private init; }
 
+        /// <summary>Every pass over the demo this walk took, in order, with its wall time: what a probe reports.</summary>
+        internal List<(string Pass, TimeSpan Took)> Passes { get; } = [];
+
         /// <summary>The ticks the checkpoints were taken at, in order.</summary>
         public IEnumerable<int> Ticks => _checkpoints.Select(checkpoint => checkpoint.Tick);
 
@@ -3557,7 +3560,9 @@ public sealed class DemoTimeline
 
             // The first walk's counts describe checkpoints thrown away; only the walk returned is counted.
             created?.Clear();
-            return Walk(file, everyTicks, settings.Interp, (_, _) => needed, created, cancel, classes, models);
+            Checkpoints again = Walk(file, everyTicks, settings.Interp, (_, _) => needed, created, cancel, classes, models)!;
+            again.Passes.InsertRange(0, walked.Passes);
+            return again;
         }
 
         /// <summary>Walks with a FIXED reach, for a test or probe that needs the trim to bite at a chosen depth.</summary>
@@ -3606,6 +3611,8 @@ public sealed class DemoTimeline
             IClassAnimationScripts? classes = null,
             IModelFacts? models = null)
         {
+            long started = Stopwatch.GetTimestamp();
+
             if (Start(file, null, client, classes, models, out List<DemoCommand> commands) is not { } builder)
             {
                 return null;
@@ -3672,6 +3679,7 @@ public sealed class DemoTimeline
                 Client = client,
                 IntervalPerTick = builder.IntervalPerTick,
                 FirstTick = builder.StartTick,
+                Passes = { ("walk", Stopwatch.GetElapsedTime(started)) },
             };
         }
 
