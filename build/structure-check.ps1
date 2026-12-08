@@ -28,32 +28,33 @@ if ($Census.Count -gt 0) {
         $total = 0
         foreach ($h in $hits) { $total += [int]($h -split ':')[-1] }
         "$name : $($hits.Count) files, $total lines"
+        if ($hits.Count -eq 0) { "  0 files: check the spelling before believing an absence" }
         $hits | Sort-Object { - [int](($_ -split ':')[-1]) } | Select-Object -First 15 | ForEach-Object { "  $_" }
     }
     exit 0
 }
 
 # Each pattern marks a shape the engine does not have; the comment names the engine shape to compare with.
-# Case-sensitive (-cmatch), so `tick` in a format string or `.All(` in LINQ does not hit.
+# Case-sensitive (-cmatch); each pattern spells out the cases it means, so camelCase locals still hit.
 $checks = [ordered]@{
     # The band D283 removes. New code must not lean on it (except to delete it).
     'old-band'      = '\b(DemoTimeline|ScenePropTrack|InterpolatedHistory|IMomentSource|TimelineWindows|TrackSlots)\b'
     # "What is true at tick T" queries. The engine reads live state that the packet read mutated.
-    'tick-query'    = '\b\w+At\s*\([^;{]*\b_?[a-z]*[Tt]ick\b'
+    'tick-query'    = '\b\w+At\s*\([^;{]*[Tt]ick'
     # Seek handling inside per-frame code. The engine's frame has no seek; demo_gototick reloads and replays.
-    'seek-in-frame' = '\b\w*(Seek|Seeked|Rewind|Jumped)\w*\b'
-    # Knowing the future: whole-demo lists, later deletes, an entity's last tick.
-    'future'        = '\.All\b(?!\s*[.(])|\bDeletedAfter\b|\bLastTick\b|\bFirstTick\b'
+    'seek-in-frame' = '\b\w*([Ss]eek|[Rr]ewind|[Jj]umped)\w*\b'
+    # Knowing the future: whole-demo lists, later deletes, an entity's last tick. `.All(` is LINQ, not a list.
+    'future'        = '\.All\b(?!\s*\()|\bDeletedAfter\b|\bLastTick\b|\bFirstTick\b'
     # Windows over whole-demo lists, re-read each frame. The engine fires a temp entity once, from the packet.
-    'window'        = '\b\w*Window\w*\b'
+    'window'        = '\b\w*[Ww]indow\w*\b'
     # Scans backwards through history to recover state the engine would simply hold.
-    'scan-back'     = '\bfor\s*\([^;]*;[^;]*;\s*(\w+\s*--|--\s*\w+|\w+\s*-=\s*1)\s*\)'
+    'scan-back'     = '\bfor\s*\([^)]*(--|-=)|\bwhile\s*\(\s*--'
 }
 
 $found = [ordered]@{}
 foreach ($check in $checks.Keys) { $found[$check] = 0 }
 function Test-Line([string]$file, [int]$line, [string]$text) {
-    if ($text -match '^\s*(//|/\*|\*)') { return }
+    if ($text -match '^\s*(//|/\*|\*(\s|/|$))') { return }
     foreach ($check in $checks.Keys) {
         if ($text -cmatch $checks[$check]) {
             $found[$check]++
@@ -77,7 +78,9 @@ foreach ($row in $diff) {
         $line++
     }
 }
-foreach ($new in (git -c core.quotePath=false ls-files --others --exclude-standard -- '*.cs')) {
+$untracked = git -c core.quotePath=false ls-files --others --exclude-standard -- '*.cs'
+if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
+foreach ($new in $untracked) {
     $n = 0
     foreach ($text in (Get-Content -LiteralPath $new)) { $n++; Test-Line $new $n $text }
 }

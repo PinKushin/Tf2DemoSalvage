@@ -19,7 +19,8 @@ mutated by that packet read, or small state stepped once in that frame list. Not
 
 **Corrected in review (2026-12-08): `IMomentSource` is not the only seam.** This section first said it is how the scene
 gets everything and that every consumer pulls through it, read from the interface's header. Counted
-(`build/structure-check.ps1 -Census`): 13 files under `managed/` name `IMomentSource`, 82 name `DemoTimeline` directly
+(`build/structure-check.ps1 -Census`): 13 files under `managed/` name `IMomentSource`, 82 name `DemoTimeline` (54 of
+them outside comment lines, the band's own files included)
 (`BurstEffects`, `DemoModels`, `HudStates`, `DecalEffects`, `FramePresenter.Seek` the most). Effects, HUD, decals and
 corpses reach the timeline without it. Its members also push per-frame state in (`FrameStart`, `SaveFeet`,
 `RestoreFeet`, `BonesSetUp`, `ViewerPause`), not only "at tick T" queries.
@@ -56,8 +57,8 @@ seek; it is reset by `demo_gototick`'s reload. Every one of these is a place tha
 The whole-demo shape is **not everywhere**. It sits in one band: the layer between decode and draw. It is
 `DemoTimeline`, `ScenePropTrack` and `InterpolatedHistory` (already known), plus what this audit adds:
 
-- the `IMomentSource` seam for players and props, and the 82 files that name `DemoTimeline` directly, all asking for a
-  tick;
+- the `IMomentSource` seam for players and props, and the consumers that reach `DemoTimeline` without it (54 files name
+  it outside comments, the band's own files among them);
 - entity lifetime and dormancy, re-derived from tracks and whole-demo spans;
 - animation seeding: the closed-form cycles and gestures, and the 2,048-tick backward scan for the main sequence (D233);
 - the ragdoll driver: rebuild-and-replay to reach a tick, and a background whole-demo corpse record;
