@@ -6511,7 +6511,6 @@ public sealed class DemoTimeline
         /// <summary>Seconds per tick as the demo's server info stated it, or 0 before it has.</summary>
         public double IntervalPerTick => interval;
 
-
         /// <summary>Fills the decoder's flattening cache for every class, so no resume of a checkpoint writes it.</summary>
         public void FlattenEveryClass() => decoder.FlattenEveryClass();
 

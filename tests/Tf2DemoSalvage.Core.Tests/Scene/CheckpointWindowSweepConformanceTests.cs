@@ -251,7 +251,11 @@ public sealed class CheckpointWindowSweepConformanceTests
     /// A clock slammed back 40 ticks at 100, long after the first checkpoint at 16, is the whole demo's greatest lag, so the
     /// trim must keep it from the first checkpoint on. The walk learns it before decoding (the clock pass) and decodes the
     /// demo once; it walked twice when only the end of a first walk knew the lag (B920, walk once). Every window still
-    /// draws as the whole timeline and asks the same origin target at every frame it answers.
+    /// draws as the whole timeline and asks the same origin target at every frame it answers. That comparison is a
+    /// guard, not this test's instrument: trimming every checkpoint to its own tick, track and output alike, leaves it
+    /// green here (the trim keeps every entry the engine's list holds, and this prop's draws need nothing else), and
+    /// only `Window_GeneratedTracksAtEveryCheckpoint_AnswerAsTheWholeTimeline` reddens. The passes and the reach are the
+    /// instrument: a clock pass answering no lag fails `Covers`.
     /// </summary>
     [Test]
     public void Walk_ALagThatGrowsAfterTheFirstCheckpoint_DecodesOnceAndAnswersAsTheWholeTimeline()
@@ -283,6 +287,8 @@ public sealed class CheckpointWindowSweepConformanceTests
         {
             DemoTimeline window = walk.Window(start, start + 15);
             ScenePropTrack windowed = Prop(window);
+
+            // The whole timeline seeks to the window's start as the window does, as the sweep's windows are compared (B921).
             Drawn(whole, LastTick);
 
             for (int tick = start; tick <= start + 15; tick++)
