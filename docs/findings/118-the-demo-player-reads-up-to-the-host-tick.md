@@ -89,6 +89,29 @@ The reader D283 starts with is `ReadPacket` and `ProcessPlayback` as one: given 
 The host loop above it advances the tick and runs it zero or more times per frame, then interpolates once. A seek is a
 restart plus a skip that reads without waiting, until snapshots replace the restart.
 
+## The host against the engine model (step 3e)
+
+The host was fenced against `EngineInterpolationModel`, the test suite's transcription of the interpolated variables, on
+the checkpoint sweep's generated demos: 40 seeds, about 8,000 frames, one frame a tick. The first run differed on 2,043
+of them, and three causes explained nearly all of it. *Measured on synthetic demos; the model is read from published
+source plus the disassembly it cites.*
+
+- **The amount was the caller's, in the wrong interval.** The test handed the host `ticks · 1/66.67` while the demo's
+  `svc_ServerInfo` said `0.015`. Eight ticks of that is about three ten-thousandths of a tick off, which showed as a
+  near-miss on every frame, largest where a value wrapped from 0.97 to 0. The engine works the amount out itself, every
+  `FRAME_START`, from the watcher's `cl_interp` settings and the server's `sv_client_*_interp_ratio`
+  (`GetInterpolationAmount`, `c_baseentity.cpp:5916-5938`; `CheckCLInterpChanged`, `:6443-6465`), so the host does too.
+  A `net_SetConVar` read in a frame's packets applies from the next frame. Moving it to the read reddens the fence.
+- **A packet is latched on the server's clock.** `CClientState::ProcessTick` (`0x1801fb8c0`) sets `gpGlobals->curtime`
+  to `net_Tick · interval` before the entities are read. The host first latched at the client tick, which is the same
+  value until a `net_Tick` runs ahead inside the drift limit. Then the prune in `NoteChanged` cut at the wrong time, and
+  seed 13 drew a stale value for twenty frames.
+- **The rest is a watcher the host does not have yet.** Fifteen frames in one seed (seed 10) remain. The model's entity
+  stays on the interpolation list because its cycle and bone controller have not settled. So when the clock is set back
+  forty ticks, `Interp_Interpolate` re-arms its settled origin (`c_baseentity.cpp:861-893`). The host watches only origin
+  and angles, so its entity has left the list and holds. The fence pins this class at fifteen until C_BaseAnimating's
+  variables are ported.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

@@ -47,7 +47,8 @@ public sealed class DemoHost : IDisposable
 
     private readonly DemoPacketReader _reader;
     private readonly NetDecodeState _state;
-    private readonly float _interpolation;
+    private readonly ClientInterp _client;
+    private readonly ServerConVars _conVars = new();
     private readonly Func<DemoSchema, ClientEntityList> _entities;
     private readonly List<INetMessage> _earlyBaselines = [];
 
@@ -56,11 +57,12 @@ public sealed class DemoHost : IDisposable
     private ClientEntityPackets? _packets;
     private double _remainder;
     private bool _fullyConnected;
+    private float _interpolation;
 
     /// <summary>Starts playback of a demo's commands.</summary>
     /// <param name="commands">The commands, in file order.</param>
     /// <param name="protocol">The header's network protocol.</param>
-    /// <param name="interpolationAmount">`GetInterpolationAmount` (`c_baseentity.cpp:5916`), worked out by the caller.</param>
+    /// <param name="client">The watcher's `cl_interp`, `cl_interp_ratio` and `cl_updaterate`.</param>
     /// <param name="entities">
     /// Makes the client entity list once `dem_datatables` is read: its `ShouldInterpolate` reads the renderer's visibility,
     /// which only the caller knows.
@@ -68,14 +70,17 @@ public sealed class DemoHost : IDisposable
     public DemoHost(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
-        float interpolationAmount,
+        ClientInterp client,
         Func<DemoSchema, ClientEntityList> entities)
     {
         _reader = new DemoPacketReader(commands);
         _state = new NetDecodeState { NetworkProtocol = protocol };
-        _interpolation = interpolationAmount;
+        _client = client;
         _entities = entities;
     }
+
+    /// <summary>The interpolation amount this frame runs under, in seconds (<see cref="RunFrame"/>).</summary>
+    public float InterpolationAmount => _interpolation;
 
     /// <summary>`host_state.interval_per_tick`, from `svc_ServerInfo`.</summary>
     public float IntervalPerTick { get; private set; } = (float)ScenePropTrack.Tf2TickInterval;
@@ -105,6 +110,10 @@ public sealed class DemoHost : IDisposable
     /// <param name="frameTime">The frame's time in seconds.</param>
     public void RunFrame(double frameTime)
     {
+        // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
+        // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
+        // a bound read by this frame's packets applies from the next frame.
+        _interpolation = InterpolationAmountNow();
         _remainder += frameTime;
 
         int ticks = 0;
@@ -135,6 +144,18 @@ public sealed class DemoHost : IDisposable
 
     /// <inheritdoc/>
     public void Dispose() => _reader.Dispose();
+
+    /// <summary>
+    /// `GetInterpolationAmount`'s branch for a demo not recorded locally (`c_baseentity.cpp:5916-5938`):
+    /// <c>TICKS_TO_TIME( TIME_TO_TICKS( GetClientInterpAmount() ) + 1 )</c>, `TIME_TO_TICKS` rounding to nearest
+    /// (`shareddefs.h:17`). Not ported: `AdjustInterpolationAmount`'s NPC minimum (`:5880-5912`), and the predicted and
+    /// locally recorded branches, as <see cref="InterpolationSchedule"/> leaves them.
+    /// </summary>
+    private float InterpolationAmountNow()
+    {
+        float amount = (float)_client.Amount(_conVars);
+        return IntervalPerTick * ((int)(0.5f + (amount / IntervalPerTick)) + 1);
+    }
 
     /// <summary>`engine->GetLastTimeStamp()` (interpolated; see the remarks).</summary>
     private float LastTimeStamp => ServerTick * IntervalPerTick;
@@ -201,6 +222,10 @@ public sealed class DemoHost : IDisposable
                 SetServerTick(netTick.Tick);
                 break;
 
+            case SetConVarMessage conVars:
+                _conVars.Apply(conVars);
+                break;
+
             default:
                 break;
         }
@@ -220,8 +245,10 @@ public sealed class DemoHost : IDisposable
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
         List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
 
-        // A packet is read in simulation: `GetTime` is the whole client tick.
-        _packets.Apply(applied, _table, new ClientFrameClock(ClientTick * IntervalPerTick, _interpolation, LastTimeStamp));
+        // A packet is read on the server's clock: `CClientState::ProcessTick` (engine.dll x64 `0x1801fb8c0`) sets
+        // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
+        // changetime and its prune are the server tick's, not the client tick's.
+        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
 
         // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
         _fullyConnected |= !snapshot.IsDelta;

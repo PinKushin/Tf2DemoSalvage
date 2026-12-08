@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.TestSupport;
 
@@ -16,12 +18,17 @@ public sealed class DemoHostConformanceTests
 {
     private const int Prop = SyntheticProp.PropEntityIndex;
 
-    private static DemoHost Host(byte[] demo, float interpolationTicks)
+    /// <summary>
+    /// `cl_interp 0`, `cl_interp_ratio 1`, `cl_updaterate 66`: one update, 1/66 s, which `GetInterpolationAmount` rounds to
+    /// one tick and adds one (`c_baseentity.cpp:5938`), so two ticks behind.
+    /// </summary>
+    private static readonly ClientInterp TwoTicks = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
+
+    private static DemoHost Host(byte[] demo, ClientInterp client)
     {
         ReadOnlyMemory<byte> file = demo;
         List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
-        float interval = 1f / 66.67f;
-        return new DemoHost(commands, SyntheticDemo.DefaultProtocol, interpolationTicks * interval, _ => new ClientEntityList(_ => true));
+        return new DemoHost(commands, SyntheticDemo.DefaultProtocol, client, _ => new ClientEntityList(_ => true));
     }
 
     /// <summary>A prop stepping ten units a tick, each packet on its own server tick and simulation time.</summary>
@@ -37,9 +44,9 @@ public sealed class DemoHostConformanceTests
     }
 
     [Test]
-    public void RunFrame_OneTickAFrame_DrawsEachPacketOneInterpolationTickLate()
+    public void RunFrame_OneTickAFrame_DrawsEachPacketTwoTicksLate()
     {
-        using DemoHost host = Host(Stepping(5), interpolationTicks: 1f);
+        using DemoHost host = Host(Stepping(5), TwoTicks);
         List<float> drawn = [];
 
         for (int frame = 0; frame < 5; frame++)
@@ -48,13 +55,13 @@ public sealed class DemoHostConformanceTests
             drawn.Add(host.Entities!.Get(Prop)!.Origin[0]);
         }
 
-        drawn.ShouldBe([0f, 0f, 10f, 20f, 30f], tolerance: 0.01f);
+        drawn.ShouldBe([0f, 0f, 0f, 10f, 20f], tolerance: 0.01f);
     }
 
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {
-        using DemoHost host = Host(Stepping(2), interpolationTicks: 1f);
+        using DemoHost host = Host(Stepping(2), TwoTicks);
 
         host.RunFrame(host.IntervalPerTick);
 
@@ -74,7 +81,7 @@ public sealed class DemoHostConformanceTests
             (2, 1002, 1002, 10f, true),
             (3, 1003 + jump, 1003, 20f, true),
         ];
-        using DemoHost host = Host(SyntheticProp.DemoWithMotion(frames), interpolationTicks: 1f);
+        using DemoHost host = Host(SyntheticProp.DemoWithMotion(frames), TwoTicks);
 
         for (int frame = 0; frame < 3; frame++)
         {
@@ -88,7 +95,7 @@ public sealed class DemoHostConformanceTests
     public void RunFrame_ShorterThanATick_ReadsNothingAndDrawsBetweenTwoPackets()
     {
         // Five packets, so playback is still running (no `dem_stop` read) when the short frame comes.
-        using DemoHost host = Host(Stepping(5), interpolationTicks: 1f);
+        using DemoHost host = Host(Stepping(5), TwoTicks);
         host.RunFrame(host.IntervalPerTick);
         host.RunFrame(host.IntervalPerTick);
         host.RunFrame(host.IntervalPerTick);
@@ -97,7 +104,112 @@ public sealed class DemoHostConformanceTests
 
         host.RunFrame(host.IntervalPerTick / 2);
 
+        // Client tick 1003 and a half, two ticks behind: between the packets of 1001 (0) and 1002 (10).
         host.ClientTick.ShouldBe(clientTick);
-        host.Entities!.Get(Prop)!.Origin[0].ShouldBeInRange(10.01f, 19.99f);
+        host.Entities!.Get(Prop)!.Origin[0].ShouldBeInRange(0.01f, 9.99f);
+    }
+
+    /// <summary>
+    /// **The fence** (D283 step 3e): one frame a tick, the host draws what the old timeline draws at the same demo tick,
+    /// on a prop that moves, holds, skips packets and moves again, at Valve's default delay of eight ticks (0.1 s at
+    /// 66.67 a second, `GetInterpolationAmount`, <see cref="ScenePropTrack.DelayTicksFor"/>).
+    /// </summary>
+    [Test]
+    public void RunFrame_OneTickAFrame_DrawsWhatTheTimelineDraws()
+    {
+        List<(int, int, int?, float?, bool)> frames = [];
+        float x = 0f;
+        for (int tick = 1; tick <= 60; tick++)
+        {
+            bool listed = tick is < 25 or > 32 && tick % 3 != 0;
+            x += tick is > 12 and < 20 ? 0f : 5f;
+            frames.Add((tick, 1000 + tick, listed ? 1000 + tick : null, listed ? x : null, listed));
+        }
+
+        byte[] demo = SyntheticProp.DemoWithMotion([.. frames]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, new ClientInterp());
+        List<SceneProp> drawn = [];
+        List<string> differ = [];
+        int compared = 0;
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            if (host.Entities?.Get(Prop) is not { } entity)
+            {
+                continue;
+            }
+
+            timeline.PropsAt(host.PlaybackTick, drawn);
+            float expected = drawn.Single(prop => prop.EntityIndex == Prop).Pose.X;
+            compared++;
+            if (Math.Abs(entity.Origin[0] - expected) > 0.001f)
+            {
+                differ.Add($"tick {host.PlaybackTick}: host {entity.Origin[0]} timeline {expected}");
+            }
+        }
+
+        compared.ShouldBeGreaterThan(50);
+        differ.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **The fence against the engine model** (D283 step 3e): the sweep's generated demos (clock steps inside and past the
+    /// drift limit, `sv_client_*_interp_ratio` changes, re-sends stamped below their predecessor, listings every 2, 4 or
+    /// 12 ticks), one frame a tick at Valve's default `cl_interp`, the origin the host draws against
+    /// <see cref="EngineInterpolationModel"/>'s on every frame both have it. The host runs in float seconds and the model
+    /// on a tick axis, so a ten-thousandth is the tolerance; every miss is a class below, pinned to its count.
+    /// </summary>
+    /// <remarks>
+    /// The one class: the model's entity is kept on the interpolation list by its cycle or bone controller, which this
+    /// host does not watch yet (C_BaseAnimating's variables, `c_baseanimating.cpp`), so a clock set back re-arms the
+    /// model's settled origin (`Interp_Interpolate`, `c_baseentity.cpp:861-893`) and the host's, off the list, holds.
+    /// </remarks>
+    [Test]
+    public void RunFrame_GeneratedSeeds_DrawTheEngineModelsOrigin()
+    {
+        int compared = 0;
+        int unwatched = 0;
+        List<string> unexplained = [];
+
+        for (int seed = 0; seed < 40; seed++)
+        {
+            byte[] demo = CheckpointWindowSweepConformanceTests.Generate(
+                new Random(seed), extended: false, out int last, out Dictionary<int, int> packets);
+            ScenePropTrack track = CheckpointWindowSweepConformanceTests.Prop(
+                DemoTimeline.Build(demo, models: CheckpointWindowSweepConformanceTests.Facts));
+            EngineInterpolationModel.Result model = EngineInterpolationModel.Run(track, packets, last);
+            using DemoHost host = Host(demo, new ClientInterp());
+
+            while (!host.Stopped)
+            {
+                host.RunFrame(host.IntervalPerTick);
+                int tick = host.PlaybackTick;
+                if (host.Entities?.Get(SyntheticAnimatingProp.EntityIndex) is not { } entity ||
+                    tick > last || model.Drawn["origin"][tick] is not { } expected)
+                {
+                    continue;
+                }
+
+                compared++;
+                if (Math.Abs(entity.Origin[0] - expected[0]) <= 0.0001f)
+                {
+                    continue;
+                }
+
+                if (!entity.IsOnInterpolationList && (model.Arms["cycle"][tick] || model.Arms["controller"][tick]))
+                {
+                    unwatched++;
+                    continue;
+                }
+
+                unexplained.Add($"seed {seed} tick {tick}: host {entity.Origin[0]} model {expected[0]}");
+            }
+        }
+
+        compared.ShouldBeGreaterThan(8000);
+        unexplained.ShouldBeEmpty();
+        unwatched.ShouldBe(15);
     }
 }
