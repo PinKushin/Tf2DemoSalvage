@@ -51,7 +51,8 @@ independent reviews too, but with so many other reviews its less a problem"*); t
 **Structure check, since 2026-12-08 (D283).** Every review brief carries the STRUCTURE CHECK paragraph:
 `build/structure-check.ps1` hits judged, engine function named per changed state, "every X goes through Y" claims
 counted. The project hook `tf2-review-checks-structure.ps1` refuses a brief without it and reminds `/code-review`.
-It sees a review only by its launch signal, so launch every seat with one: `delegate_task` `role: "review"`; an Agent
-seat's description names the review ("Sonnet review b902"). A seat launched without one passes unchecked.
+It sees a review only by a structural signal, never by words: launch every seat as `delegate_task` `role: "review"`
+(Sonnet included), or an Agent whose type ends -reviewer/-auditor. Any other launch, and CLI seats (Grok, Mistral
+Vibe), pass unchecked: paste the paragraph by hand there.
 
 Related: [[review-before-gate]], [[review-for-recall]], [[grok-reviews-and-docs]], [[never-use-fable]], [[read-the-diff-before-merging-agent-work]].

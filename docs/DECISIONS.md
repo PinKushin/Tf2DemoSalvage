@@ -12185,10 +12185,12 @@ the engine's.
 Maybe make a tool or something"*. Two things follow. `build/structure-check.ps1` lists the added lines that take the
 whole-demo shape: old-band types, tick queries, seek handling, future knowledge, windows and backward scans. Its
 `-Census` mode counts the files that name a type. `.claude/hooks/tf2-review-checks-structure.ps1` refuses a review brief
-that does not ask for that output to be judged, and reminds the lead's own `/code-review`. It recognises a review only
-by an explicit signal (the delegate's `review` role or a title naming a review, a reviewer or auditor agent type, a
-description naming a review, a credits-queue review prompt, a Gemini review call), because matching "review" in a brief's prose both blocked
-fix briefs and missed real reviews in two rounds. The brief must ask three
+that does not ask for that output to be judged, and reminds the lead's own `/code-review`. It recognises a review
+only by a structural signal: the delegate's `review` role, a -reviewer or -auditor agent type, a credits-queue review
+prompt, or a Gemini review call. Four review rounds of the hook itself tried words, first a brief's prose and then its
+description and title; every round's fix blocked some fix briefs and missed some reviews, because a label is prose too
+(the D269 cause: the method, not the patterns). So reviews are launched with the role, and a launch without it is not
+seen. The brief must ask three
 things: which engine function each changed state mirrors, whether the engine holds that state per frame, and that an
 "every X goes through Y" claim is counted, not read.
 
