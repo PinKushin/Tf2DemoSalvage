@@ -3507,13 +3507,24 @@ public sealed class DemoTimeline
         /// <summary>The demo's seconds per tick.</summary>
         public double IntervalPerTick { get; private init; }
 
+        /// <summary>Every pass over the demo this walk took, in order, with its wall time: what a probe reports.</summary>
+        internal List<(string Pass, TimeSpan Took)> Passes { get; } = [];
+
         /// <summary>The ticks the checkpoints were taken at, in order.</summary>
         public IEnumerable<int> Ticks => _checkpoints.Select(checkpoint => checkpoint.Tick);
 
         /// <summary>
-        /// Walks the demo with the reach <paramref name="settings"/> give every reader (D220), and walks again if the
-        /// demo's FINAL server bounds, which every window's interpolation uses, need further than a checkpoint kept.
+        /// Walks the demo once with the reach <paramref name="settings"/> give every reader over the whole demo (D220):
+        /// its widest server bounds and its client clock's greatest lag, read first by a pass over the messages that
+        /// decodes no entity (<see cref="ClockPass"/>).
         /// </summary>
+        /// <remarks>
+        /// **The reach is the whole demo's from the first checkpoint on** (B920, walk once): a frame targets
+        /// <c>f − delay − lag(f)</c>, and lag only grows — a slam past the drift limit, a server pause — so a checkpoint
+        /// trimmed at the lag known when it was taken dropped entries a later frame of its window reads. Learned only at
+        /// the end of a first walk, that reach cost every such demo a second whole walk. If the walk's own end facts
+        /// ever need further than the clock pass found, it walks again at theirs rather than answer from a short trim.
+        /// </remarks>
         /// <param name="file">The whole demo file.</param>
         /// <param name="everyTicks">The spacing between checkpoints.</param>
         /// <param name="settings">The viewer's settings; when they change, ask <see cref="Covers"/> and walk again if not.</param>
@@ -3534,20 +3545,16 @@ public sealed class DemoTimeline
         {
             ArgumentNullException.ThrowIfNull(settings);
 
-            if (Walk(
-                    file,
-                    everyTicks,
-                    settings.Interp,
-                    (builder, tick) => Lagged(builder.ReachFor(settings), builder.Clock, tick),
-                    created,
-                    cancel,
-                    classes,
-                    models)
-                is not { } walked)
+            long clockFrom = Stopwatch.GetTimestamp();
+            WindowReach reach = ClockPass(file, settings, cancel);
+            TimeSpan clockTook = Stopwatch.GetElapsedTime(clockFrom);
+
+            if (Walk(file, everyTicks, settings.Interp, reach, created, cancel, classes, models) is not { } walked)
             {
                 return null;
             }
 
+            walked.Passes.Insert(0, ("clock", clockTook));
             WindowReach needed = walked.Needed(settings);
 
             if (walked.Reach.Covers(needed))
@@ -3557,7 +3564,9 @@ public sealed class DemoTimeline
 
             // The first walk's counts describe checkpoints thrown away; only the walk returned is counted.
             created?.Clear();
-            return Walk(file, everyTicks, settings.Interp, (_, _) => needed, created, cancel, classes, models);
+            Checkpoints again = Walk(file, everyTicks, settings.Interp, needed, created, cancel, classes, models)!;
+            again.Passes.InsertRange(0, walked.Passes);
+            return again;
         }
 
         /// <summary>Walks with a FIXED reach, for a test or probe that needs the trim to bite at a chosen depth.</summary>
@@ -3580,7 +3589,7 @@ public sealed class DemoTimeline
         {
             WindowReach reach = new(Math.Min(lookbackTicks, trackLookbackTicks), lookbackTicks);
             return Walk(
-                file, everyTicks, client ?? new ClientInterp(), (_, _) => reach, created, CancellationToken.None,
+                file, everyTicks, client ?? new ClientInterp(), reach, created, CancellationToken.None,
                 models: models);
         }
 
@@ -3600,25 +3609,24 @@ public sealed class DemoTimeline
             ReadOnlyMemory<byte> file,
             int everyTicks,
             ClientInterp client,
-            Func<Builder, int, WindowReach> reachAt,
+            WindowReach reach,
             Dictionary<Type, (long Objects, long Elements)>? created,
             CancellationToken cancel,
             IClassAnimationScripts? classes = null,
             IModelFacts? models = null)
         {
+            long started = Stopwatch.GetTimestamp();
+
             if (Start(file, null, client, classes, models, out List<DemoCommand> commands) is not { } builder)
             {
                 return null;
             }
-
-            WindowReach least = new(int.MaxValue, int.MaxValue);
 
             // Every class flattened now, so no window ever writes the flattening cache all checkpoints share.
             builder.FlattenEveryClass();
             List<(int, int, Builder)> checkpoints = [(0, int.MinValue, builder.Checkpoint(null, out Dictionary<object, object> prior))];
             int next = int.MinValue;
             int from = 0;
-            (int outputCut, int trackCut) = (int.MinValue, int.MinValue);
             int lastTick = 0;
 
             for (int index = 0; index < commands.Count; index++)
@@ -3646,17 +3654,10 @@ public sealed class DemoTimeline
                 {
                     builder.Run(commands.Skip(from).Take(index - from));
                     from = index;
-                    // The reach under the settings and the server's bounds as they stand at this checkpoint.
-                    WindowReach reach = reachAt(builder, tick);
-                    least = new WindowReach(Math.Min(least.TrackTicks, reach.TrackTicks), Math.Min(least.OutputTicks, reach.OutputTicks));
-                    // **Never below an earlier cut** (B920 round 9, the sweep): a rise widens the reach, and a
-                    // cut moved back would carry answers past it from a history already trimmed further, a re-arm
-                    // above the cut among them, which hung `HeldChain`. What the earlier trim dropped is gone
-                    // either way; a walk whose reach grew is walked again at the widest
-                    // (`Walk(file, everyTicks, settings, ...)`).
-                    outputCut = Math.Max(outputCut, Cut(tick, reach.OutputTicks));
-                    trackCut = Math.Max(trackCut, Cut(tick, reach.TrackTicks));
-                    builder.Trim(outputCut, trackCut);
+                    // **One reach for the whole walk** (B920, walk once): the packets' ticks never fall, so neither does
+                    // a cut — a cut moved back would carry answers past it from a history already trimmed further, a
+                    // re-arm above the cut among them, which hung `HeldChain` (B920 round 9, the sweep).
+                    builder.Trim(Cut(tick, reach.OutputTicks), Cut(tick, reach.TrackTicks));
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
                     next = tick + everyTicks;
                 }
@@ -3667,12 +3668,72 @@ public sealed class DemoTimeline
             // Only the end-of-demo facts are kept from the walk itself; the rest of it is garbage once this returns.
             return new Checkpoints(commands, checkpoints, builder.End())
             {
-                Reach = least.TrackTicks == int.MaxValue ? reachAt(builder, lastTick) : least,
+                Reach = reach,
                 LastTick = lastTick,
                 Client = client,
                 IntervalPerTick = builder.IntervalPerTick,
                 FirstTick = builder.StartTick,
+                Passes = { ("walk", Stopwatch.GetElapsedTime(started)) },
             };
+        }
+
+        /// <summary>
+        /// The reach <paramref name="settings"/> need over the whole demo, from its messages alone: what <see cref="Needed"/>
+        /// answers after a walk, before one.
+        /// </summary>
+        /// <remarks>
+        /// **The walk's own clock route, without the entities**: every packet starts with <c>NotePacket</c> as `Run` starts
+        /// it, every message goes through <see cref="EntityStateTable.NoteClock"/> (the <c>net_Tick</c>s, the pauses and
+        /// the first full snapshot that sets signon state 6), the server info sets the drift limit's interval, and the
+        /// ConVars keep the widest bounds as `Run` keeps them (B849). The messages are <see cref="DemoStringTables.MessagesOf"/>'s,
+        /// whose reader keeps its own tables and event definitions, so they are the walk's.
+        /// </remarks>
+        private static WindowReach ClockPass(ReadOnlyMemory<byte> file, WindowSettings settings, CancellationToken cancel)
+        {
+            DemoHeader header = DemoHeader.Parse(file.Span);
+            NetDecodeState state = new() { NetworkProtocol = (ushort)header.NetworkProtocol };
+            EntityStateTable table = new(EntityBaselines.None);
+            ServerConVars server = new();
+            ServerConVars widest = new();
+            float interval = 0f;
+            int lastTick = 0;
+
+            foreach (DemoCommand command in DemoCommandReader.Read(file[DemoHeader.SizeBytes..]))
+            {
+                if (command.Type == DemoCommandType.Packet)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    table.NotePacket(command.Tick);
+                    lastTick = command.Tick;
+                }
+
+                foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
+                {
+                    switch (message)
+                    {
+                        case ServerInfoMessage { IntervalPerTick: > 0f } info:
+                            interval = info.IntervalPerTick;
+                            table.Clock.IntervalPerTick = interval;
+                            break;
+
+                        case SetConVarMessage convars:
+                            server.Apply(convars);
+
+                            if (settings.Interp.Amount(server) > settings.Interp.Amount(widest))
+                            {
+                                widest = server.Snapshot();
+                            }
+
+                            break;
+
+                        default:
+                            table.NoteClock(message, command.Type, command.Tick);
+                            break;
+                    }
+                }
+            }
+
+            return Lagged(WindowReach.For(settings, widest, interval), table.Clock, lastTick);
         }
 
         /// <summary>A tick less a reach, saturating rather than wrapping for an unbounded one.</summary>
@@ -6450,13 +6511,6 @@ public sealed class DemoTimeline
         /// <summary>Seconds per tick as the demo's server info stated it, or 0 before it has.</summary>
         public double IntervalPerTick => interval;
 
-        /// <summary>Every reader's reach under <paramref name="settings"/> and the server's bounds as they stand now (D220).</summary>
-        /// <param name="settings">The viewer's settings.</param>
-        /// <returns>The reach.</returns>
-        public WindowReach ReachFor(WindowSettings settings) => WindowReach.For(settings, serverConVars, interval);
-
-        /// <summary>The client clock as the packets read so far have set it.</summary>
-        public ClientClock Clock => entities.Clock;
 
         /// <summary>Fills the decoder's flattening cache for every class, so no resume of a checkpoint writes it.</summary>
         public void FlattenEveryClass() => decoder.FlattenEveryClass();
