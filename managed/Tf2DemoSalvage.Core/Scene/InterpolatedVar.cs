@@ -37,8 +37,40 @@ public sealed class InterpolatedVar(int width)
     /// <summary>The entries, newest first (`m_VarHistory`).</summary>
     private readonly List<(float ChangeTime, float[] Values)> _history = [];
 
-    /// <summary>`m_nMaxCount`.</summary>
+    /// <summary>The floats the live array holds: the template's `COUNT`, which the constructor sets `m_nMaxCount` to.</summary>
     public int Width { get; } = Math.Max(1, width);
+
+    /// <summary>`m_nMaxCount` (`interpolatedvar.h:1279-1299`): the floats an entry holds, compares and writes.</summary>
+    public int MaxCount { get; private set; } = Math.Max(1, width);
+
+    /// <summary>`m_bLooping`, one per element below <see cref="MaxCount"/>; all false until set.</summary>
+    public ReadOnlySpan<bool> Looping => _looping;
+
+    private bool[] _looping = new bool[Math.Max(1, width)];
+
+    /// <summary>`SetLooping( looping, iArrayIndex )` (`interpolatedvar.h:1272-1276`).</summary>
+    /// <param name="looping">Whether the element wraps.</param>
+    /// <param name="index">The element, below <see cref="MaxCount"/>.</param>
+    public void SetLooping(bool looping, int index) => _looping[index] = looping;
+
+    /// <summary>
+    /// `SetMaxCount` (`interpolatedvar.h:1279-1299`): at least 1; a change clears the looping flags and the last networked
+    /// value and `Reset`s the history from the live value at <paramref name="curtime"/>.
+    /// </summary>
+    /// <param name="count">The new count.</param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    /// <param name="live">`m_pValue`.</param>
+    public void SetMaxCount(int count, float curtime, ReadOnlySpan<float> live)
+    {
+        bool changed = count != MaxCount;
+        MaxCount = Math.Clamp(count, 1, Width);
+        if (changed)
+        {
+            _looping = new bool[MaxCount];
+            _lastNetworked = new float[MaxCount];
+            Reset(curtime, live);
+        }
+    }
 
     /// <summary>`INTERPOLATE_LINEAR_ONLY` in `m_fType`: never the spline (`interpolatedvar.h:851`).</summary>
     public bool LinearOnly { get; init; }
@@ -57,7 +89,7 @@ public sealed class InterpolatedVar(int width)
 
     /// <summary>`RestoreToLastNetworked` (`interpolatedvar.h:681-686`): the live value back to the last networked one.</summary>
     /// <param name="live">`m_pValue`.</param>
-    public void RestoreToLastNetworked(Span<float> live) => _lastNetworked.AsSpan(0, Math.Min(live.Length, Width)).CopyTo(live);
+    public void RestoreToLastNetworked(Span<float> live) => _lastNetworked.AsSpan(0, Math.Min(live.Length, MaxCount)).CopyTo(live);
 
     /// <summary>The entries held.</summary>
     public int Count => _history.Count;
@@ -84,7 +116,7 @@ public sealed class InterpolatedVar(int width)
             AddToHead(curtime, value, flushNewer: false);
         }
 
-        value[..Math.Min(value.Length, Width)].CopyTo(_lastNetworked);
+        value[..Math.Min(value.Length, MaxCount)].CopyTo(_lastNetworked);
     }
 
     /// <summary>
@@ -99,7 +131,7 @@ public sealed class InterpolatedVar(int width)
     /// <returns>Whether the value differs from the newest entry before it ("differs"), true for an empty history.</returns>
     public bool NoteChanged(float curtime, float changeTime, float interpolation, ReadOnlySpan<float> value, float? lastPacketTimestamp)
     {
-        value = value[..Math.Min(value.Length, Width)];
+        value = value[..Math.Min(value.Length, MaxCount)];
         bool differs = _history.Count == 0 || !SameBits(value, _history[0].Values);
 
         AddToHead(changeTime, value, flushNewer: true);
@@ -144,7 +176,7 @@ public sealed class InterpolatedVar(int width)
         (int older, int newer, int oldest, bool hermite, float frac, bool noMoreChanges) = info;
         float[] start = history[older].Values;
         float[] end = history[newer].Values;
-        int count = Math.Min(live.Length, Width);
+        int count = Math.Min(live.Length, MaxCount);
 
         if (hermite && !Angles)
         {
@@ -234,6 +266,7 @@ public sealed class InterpolatedVar(int width)
         InterpolatedVar copy = new(Width)
         {
             LinearOnly = LinearOnly, Angles = Angles, LastNetworkedTime = LastNetworkedTime, _lastNetworked = [.. _lastNetworked],
+            MaxCount = MaxCount, _looping = [.. _looping],
         };
 
         foreach ((float changeTime, float[] values) in _history)
@@ -329,8 +362,8 @@ public sealed class InterpolatedVar(int width)
             }
         }
 
-        float[] entry = new float[Width];
-        values[..Math.Min(values.Length, Width)].CopyTo(entry);
+        float[] entry = new float[MaxCount];
+        values[..Math.Min(values.Length, MaxCount)].CopyTo(entry);
         _history.Insert(slot, (changeTime, entry));
     }
 

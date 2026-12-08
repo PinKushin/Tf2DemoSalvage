@@ -243,7 +243,7 @@ public sealed partial class EntityState
     private const int InvalidHandle = (1 << (EdictBits + SerialBits)) - 1;
 
     /// <summary>Only things that animate carry the six below.</summary>
-    private const string AnimatingTable = "DT_BaseAnimating";
+    internal const string AnimatingTable = "DT_BaseAnimating";
 
     /// <summary>The areaportal window's own send table (B358).</summary>
     private const string AreaPortalWindowTable = "DT_FuncAreaPortalWindow";

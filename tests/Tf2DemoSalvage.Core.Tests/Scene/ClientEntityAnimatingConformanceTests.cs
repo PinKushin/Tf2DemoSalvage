@@ -1,0 +1,122 @@
+using System;
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// `C_BaseAnimating`'s interpolation half (`c_baseanimating.cpp`): `OnNewModel` sizes the pose and controller histories to
+/// the model and sets each one's loop (`:1124-1149`), writes each controller's encoded zero (`:1148`), and resets an
+/// unreceived sequence (`:1170-1178`); `PostDataUpdate` puts a client-side cycle back (`:4709-4716`) and resets the cycle's
+/// history on a new sequence parity unless the model is a static prop (`:4737-4749`); `Interpolate` loops the cycle as
+/// its sequence does (`:4469-4473`).
+/// </summary>
+public sealed class ClientEntityAnimatingConformanceTests
+{
+    private const string Path = "models/test.mdl";
+
+    private static readonly ClientFrameClock Start = new(1f, 0.1f, 1f);
+
+    /// <summary>A yaw controller over −90..90 on input 0, whose encoded zero is a half.</summary>
+    private static readonly ModelBoneController Yaw = new(0x0010, -90f, 90f, 0);
+
+    private static ModelFacts Facts(bool staticProp = false, Func<int, bool>? sequenceLoops = null) =>
+        new([true, false], staticProp, sequenceLoops) { BoneControllers = [Yaw] };
+
+    private static (ClientEntityList List, ClientEntity Entity) Created(ModelFacts? facts, int sequence = 0, bool received = false)
+    {
+        ClientEntityList list = new(_ => true, path => path == Path ? facts : null);
+        ClientEntity entity = list.Create(5, animating: true);
+        ClientEntityList.PreDataUpdate(entity, created: true);
+        entity.ModelPath = Path;
+        entity.Sequence = sequence;
+        entity.ReceivedSequence = received;
+        entity.SimulationTime = 1f;
+        list.PostDataUpdate(entity, created: true, Start);
+        return (list, entity);
+    }
+
+    [Test]
+    public void PostDataUpdate_ANewModel_SizesThePoseHistoryAndSetsEachLoop()
+    {
+        (_, ClientEntity entity) = Created(Facts());
+
+        InterpolatedVar poses = entity.WatcherOf(entity.PoseParameters)!;
+        poses.MaxCount.ShouldBe(2);
+        poses.Looping.ToArray().ShouldBe([true, false]);
+    }
+
+    [Test]
+    public void PostDataUpdate_ANewModel_SizesTheControllersAndWritesTheirEncodedZero()
+    {
+        (_, ClientEntity entity) = Created(Facts());
+
+        InterpolatedVar controllers = entity.WatcherOf(entity.EncodedControllers)!;
+        controllers.MaxCount.ShouldBe(1);
+        controllers.Looping[0].ShouldBeTrue();
+        entity.EncodedControllers[0].ShouldBe(0.5f);
+    }
+
+    [Test]
+    public void PostDataUpdate_AModelWithNoHeader_LeavesTheTemplateCounts()
+    {
+        (_, ClientEntity entity) = Created(facts: null);
+
+        entity.WatcherOf(entity.PoseParameters)!.MaxCount.ShouldBe(ClientEntity.MaxPoseParameters);
+        entity.WatcherOf(entity.EncodedControllers)!.MaxCount.ShouldBe(ClientEntity.MaxBoneControllers);
+        entity.EncodedControllers[0].ShouldBe(0f);
+    }
+
+    [TestCase(false, 0)]
+    [TestCase(true, 7)]
+    public void PostDataUpdate_ANewModel_KeepsTheSequenceOnlyWhenReceived(bool received, int expected)
+    {
+        (_, ClientEntity entity) = Created(Facts(), sequence: 7, received: received);
+
+        entity.Sequence.ShouldBe(expected);
+    }
+
+    [TestCase(true, false, 2f)]
+    [TestCase(false, false, 1f)]
+    [TestCase(true, true, 1f)]
+    public void PostDataUpdate_ANewSequenceParity_ResetsTheCycleHistoryUnlessAStaticProp(
+        bool parityChanged, bool staticProp, float expectedChangeTime)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(Facts(staticProp));
+        entity.MaintainSequenceTransitions();
+
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.Cycle[0] = 0.5f;
+        entity.NewSequenceParity += parityChanged ? 1 : 0;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(2f, 0.1f, 2f));
+
+        InterpolatedVar cycle = entity.WatcherOf(entity.Cycle)!;
+        cycle.Count.ShouldBe(3);
+        cycle.ChangeTimeAt(0).ShouldBe(expectedChangeTime);
+    }
+
+    [TestCase(true, 0.3f)]
+    [TestCase(false, 0.9f)]
+    public void PostDataUpdate_ClientSideAnimation_PutsBackTheCycleFromBeforeTheUpdate(bool clientSide, float expected)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(Facts());
+        entity.Cycle[0] = 0.3f;
+
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.Cycle[0] = 0.9f;
+        entity.ClientSideAnimation = clientSide;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(2f, 0.1f, 2f));
+
+        entity.Cycle[0].ShouldBe(expected);
+    }
+
+    [TestCase(3, true)]
+    [TestCase(4, false)]
+    public void InterpolateServerEntities_AnAnimatingEntity_LoopsTheCycleAsItsSequence(int sequence, bool expected)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(Facts(sequenceLoops: s => s == 3), sequence, received: true);
+
+        list.InterpolateServerEntities(new ClientFrameClock(1.05f, 0.1f, 1f), interpolate: true, extrapolate: false);
+
+        entity.WatcherOf(entity.Cycle)!.Looping[0].ShouldBe(expected);
+    }
+}

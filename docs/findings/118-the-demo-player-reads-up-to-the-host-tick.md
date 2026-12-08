@@ -112,6 +112,32 @@ source plus the disassembly it cites.*
   and angles, so its entity has left the list and holds. The fence pins this class at fifteen until C_BaseAnimating's
   variables are ported.
 
+## The animating entity's watchers (step 3f)
+
+`C_BaseAnimating` adds three interpolated variables from its constructor: the encoded bone controllers, the pose
+parameters and the cycle, each `LATCH_ANIMATION_VAR` and each put at the head of the var map
+(`AddBaseAnimatingInterpolatedVars`, `c_baseanimating.cpp:887-897`). The host now gives them to every entity whose send
+table descends from `DT_BaseAnimating`, with the parts of the class that change their history:
+
+- **`OnNewModel` sizes them to the model** (`:1124-1149`). `SetMaxCount` trims the pose history to the model's
+  parameter count and the controller history to its controller count (at most four). A change of count clears the loop
+  flags and resets the history (`interpolatedvar.h:1279-1299`). Then each pose parameter loops if the model says it
+  does, each controller loops if it rotates, and `SetBoneController( i, 0.0 )` writes the controller's encoded zero
+  into the live value only. With no studio header the function returns before any of this.
+- **A new sequence parity resets the cycle's history** (`:4737-4749`), unless the model is a static prop.
+  `m_nPrevNewSequenceParity` is copied only in bone setup (`MaintainSequenceTransitions`, `:1835`), so the reset
+  repeats on every update until the renderer sets the entity up.
+- **A client-side cycle is put back** after the update (`:4709-4716`), and **the cycle loops as its sequence does**,
+  set each frame in `Interpolate` (`:4469-4473`).
+- **The receive writes only what the update carried.** `PreDataUpdate` restores the last networked value and the
+  unpack writes only the elements the delta names (`c_baseentity.cpp:2164-2167`). The animation variables latch only
+  when the animation time changes, so a cycle sent without one is not in the last networked value. On the next update
+  the restore brings back the older cycle. Writing the whole received state would keep the newer one.
+
+With these, seed 10's fifteen frames match, and the fence now also compares the cycle and controller 0 on every frame:
+no frame differs on any of the 40 seeds. *Measured on synthetic demos.* The generated demos never change the sequence
+parity, so the reset is held by its own conformance tests (`ClientEntityAnimatingConformanceTests`), not by the fence.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

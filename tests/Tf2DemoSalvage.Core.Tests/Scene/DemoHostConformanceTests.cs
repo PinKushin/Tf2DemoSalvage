@@ -24,11 +24,15 @@ public sealed class DemoHostConformanceTests
     /// </summary>
     private static readonly ClientInterp TwoTicks = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
 
-    private static DemoHost Host(byte[] demo, ClientInterp client)
+    private static DemoHost Host(byte[] demo, ClientInterp client, IModelFacts? models = null)
     {
         ReadOnlyMemory<byte> file = demo;
         List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
-        return new DemoHost(commands, SyntheticDemo.DefaultProtocol, client, _ => new ClientEntityList(_ => true));
+        return new DemoHost(
+            commands,
+            SyntheticDemo.DefaultProtocol,
+            client,
+            _ => new ClientEntityList(_ => true, models is null ? null : models.FactsOf));
     }
 
     /// <summary>A prop stepping ten units a tick, each packet on its own server tick and simulation time.</summary>
@@ -159,18 +163,17 @@ public sealed class DemoHostConformanceTests
     /// drift limit, `sv_client_*_interp_ratio` changes, re-sends stamped below their predecessor, listings every 2, 4 or
     /// 12 ticks), one frame a tick at Valve's default `cl_interp`, the origin the host draws against
     /// <see cref="EngineInterpolationModel"/>'s on every frame both have it. The host runs in float seconds and the model
-    /// on a tick axis, so a ten-thousandth is the tolerance; every miss is a class below, pinned to its count.
+    /// on a tick axis, so a ten-thousandth is the tolerance.
     /// </summary>
     /// <remarks>
-    /// The one class: the model's entity is kept on the interpolation list by its cycle or bone controller, which this
-    /// host does not watch yet (C_BaseAnimating's variables, `c_baseanimating.cpp`), so a clock set back re-arms the
-    /// model's settled origin (`Interp_Interpolate`, `c_baseentity.cpp:861-893`) and the host's, off the list, holds.
+    /// Step 3e left 15 frames on seed 10 apart: the model's entity stayed on the interpolation list by its cycle and bone
+    /// controller, so a clock set back re-armed its settled origin (`Interp_Interpolate`, `c_baseentity.cpp:861-893`)
+    /// while the host, watching only origin and angles, had left the list. Step 3f's `C_BaseAnimating` watchers close it.
     /// </remarks>
     [Test]
     public void RunFrame_GeneratedSeeds_DrawTheEngineModelsOrigin()
     {
         int compared = 0;
-        int unwatched = 0;
         List<string> unexplained = [];
 
         for (int seed = 0; seed < 40; seed++)
@@ -180,7 +183,7 @@ public sealed class DemoHostConformanceTests
             ScenePropTrack track = CheckpointWindowSweepConformanceTests.Prop(
                 DemoTimeline.Build(demo, models: CheckpointWindowSweepConformanceTests.Facts));
             EngineInterpolationModel.Result model = EngineInterpolationModel.Run(track, packets, last);
-            using DemoHost host = Host(demo, new ClientInterp());
+            using DemoHost host = Host(demo, new ClientInterp(), CheckpointWindowSweepConformanceTests.Facts);
 
             while (!host.Stopped)
             {
@@ -192,24 +195,26 @@ public sealed class DemoHostConformanceTests
                     continue;
                 }
 
+                // The renderer's bone setup for the drawn prop (`MaintainSequenceTransitions`, `c_baseanimating.cpp:1835`).
+                entity.MaintainSequenceTransitions();
+
                 compared++;
-                if (Math.Abs(entity.Origin[0] - expected[0]) <= 0.0001f)
+                if (Math.Abs(entity.Origin[0] - expected[0]) > 0.0001f)
                 {
-                    continue;
+                    unexplained.Add($"seed {seed} tick {tick}: host {entity.Origin[0]} model {expected[0]}");
                 }
 
-                if (!entity.IsOnInterpolationList && (model.Arms["cycle"][tick] || model.Arms["controller"][tick]))
+                foreach ((string name, float drawn) in (ReadOnlySpan<(string, float)>)[("cycle", entity.Cycle[0]), ("controller", entity.EncodedControllers[0])])
                 {
-                    unwatched++;
-                    continue;
+                    if (model.Drawn[name][tick] is { } value && Math.Abs(drawn - value[0]) > 0.0001f)
+                    {
+                        unexplained.Add($"seed {seed} tick {tick}: {name} host {drawn} model {value[0]}");
+                    }
                 }
-
-                unexplained.Add($"seed {seed} tick {tick}: host {entity.Origin[0]} model {expected[0]}");
             }
         }
 
         compared.ShouldBeGreaterThan(8000);
         unexplained.ShouldBeEmpty();
-        unwatched.ShouldBe(15);
     }
 }

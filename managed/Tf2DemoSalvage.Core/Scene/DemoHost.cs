@@ -51,6 +51,7 @@ public sealed class DemoHost : IDisposable
     private readonly ServerConVars _conVars = new();
     private readonly Func<DemoSchema, ClientEntityList> _entities;
     private readonly List<INetMessage> _earlyBaselines = [];
+    private readonly ModelPrecache _precache = new();
 
     private EntityDecoder? _decoder;
     private EntityStateTable? _table;
@@ -226,6 +227,23 @@ public sealed class DemoHost : IDisposable
                 _conVars.Apply(conVars);
                 break;
 
+            // The model each `m_nModelIndex` names, in both tables (`ModelPrecache.Path`).
+            case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
+                _precache.Replace(models.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == ModelPrecache.TableName:
+                _precache.Apply(update.Entries);
+                break;
+
+            case CreateStringTableMessage { Name: ModelPrecache.DynamicTableName } dynamic:
+                _precache.ReplaceDynamic(dynamic.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == ModelPrecache.DynamicTableName:
+                _precache.ApplyDynamic(update.Entries);
+                break;
+
             default:
                 break;
         }
@@ -277,6 +295,7 @@ public sealed class DemoHost : IDisposable
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
         HashSet<int> mergesItself = [];
+        HashSet<int> animating = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -284,11 +303,21 @@ public sealed class DemoHost : IDisposable
             {
                 mergesItself.Add(serverClass.Id);
             }
+
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.AnimatingTable))
+            {
+                animating.Add(serverClass.Id);
+            }
         }
 
+        ushort protocol = _state.NetworkProtocol;
         Entities = _entities(schema);
         _packets = new ClientEntityPackets(
-            Entities, () => IntervalPerTick, state => state.IsBoneMerged || mergesItself.Contains(state.ClassId));
+            Entities,
+            () => IntervalPerTick,
+            state => state.IsBoneMerged || mergesItself.Contains(state.ClassId),
+            state => animating.Contains(state.ClassId),
+            index => _precache.Path(ModelPrecache.Unpack(index, protocol)));
 
         foreach (INetMessage early in _earlyBaselines)
         {

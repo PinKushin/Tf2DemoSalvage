@@ -23,17 +23,80 @@ public sealed class ClientEntity
     /// <summary>No move parent: an invalid `CHandle`.</summary>
     public const int NoParent = -1;
 
-    internal ClientEntity(int index)
+    /// <summary>`MAXSTUDIOPOSEPARAM` (`studio.h`): `m_flPoseParameter`'s length.</summary>
+    public const int MaxPoseParameters = 24;
+
+    /// <summary>`MAXSTUDIOBONECTRLS` (`studio.h`): `m_flEncodedController`'s length.</summary>
+    public const int MaxBoneControllers = 4;
+
+    internal ClientEntity(int index, bool animating = false)
     {
         Index = index;
+        IsAnimating = animating;
 
         // AddVar puts each interpolated entry at the head (`c_baseentity.cpp:6411`), so the later one is first.
         Vars.Add(new VarMapEntry(new InterpolatedVar(3) { Angles = true }, Angles, LatchSimulationVar));
         Vars.Add(new VarMapEntry(new InterpolatedVar(3), Origin, LatchSimulationVar));
+
+        if (animating)
+        {
+            // `AddBaseAnimatingInterpolatedVars` from the constructor (`c_baseanimating.cpp:694`, `:887-897`): the encoded
+            // controllers, the pose parameters, then the cycle, each to the head. The cycle is excluded from automatic
+            // interpolation only for client-side animation, which the constructor has not set yet (`:714`), and a later
+            // `AddVar` of a registered variable changes nothing (`c_baseentity.cpp:6385-6389`).
+            Vars.Insert(0, new VarMapEntry(new InterpolatedVar(MaxBoneControllers), EncodedControllers, LatchAnimationVar));
+            Vars.Insert(0, new VarMapEntry(new InterpolatedVar(MaxPoseParameters), PoseParameters, LatchAnimationVar));
+            Vars.Insert(0, new VarMapEntry(new InterpolatedVar(1), Cycle, LatchAnimationVar));
+        }
     }
 
     /// <summary>The entity index.</summary>
     public int Index { get; }
+
+    /// <summary>Whether the client class is a `C_BaseAnimating`: its send table descends from `DT_BaseAnimating`.</summary>
+    public bool IsAnimating { get; }
+
+    /// <summary>`m_flCycle`.</summary>
+    internal float[] Cycle { get; } = new float[1];
+
+    /// <summary>`m_flPoseParameter`, normalised.</summary>
+    internal float[] PoseParameters { get; } = new float[MaxPoseParameters];
+
+    /// <summary>`m_flEncodedController`.</summary>
+    internal float[] EncodedControllers { get; } = new float[MaxBoneControllers];
+
+    /// <summary>`m_nSequence`.</summary>
+    public int Sequence { get; set; }
+
+    /// <summary>`m_bReceivedSequence` (`SetReceivedSequence`, `c_baseanimating.cpp:6540-6543`).</summary>
+    public bool ReceivedSequence { get; set; }
+
+    /// <summary>`m_nNewSequenceParity`.</summary>
+    public int NewSequenceParity { get; set; }
+
+    /// <summary>`m_nPrevNewSequenceParity`, -1 from the constructor (`c_baseanimating.cpp:716`).</summary>
+    public int PrevNewSequenceParity { get; private set; } = -1;
+
+    /// <summary>`m_bClientSideAnimation`.</summary>
+    public bool ClientSideAnimation { get; set; }
+
+    /// <summary>`m_flOldCycle`, kept by `PreDataUpdate` before the restore (`c_baseanimating.cpp:4648`).</summary>
+    internal float OldCycle { get; set; }
+
+    /// <summary>The model `m_nModelIndex` names, as the precache table resolves it.</summary>
+    public string? ModelPath { get; set; }
+
+    /// <summary>The model `SetModelPointer` last took, which `OnNewModel` ran for.</summary>
+    internal string? LoadedModelPath { get; set; }
+
+    /// <summary>The loaded model's studio header facts, or null with no header (`GetModelPtr()` null).</summary>
+    public ModelFacts? Model { get; internal set; }
+
+    /// <summary>
+    /// `MaintainSequenceTransitions`' parity copy (`c_baseanimating.cpp:1835`), which runs in bone setup: the renderer calls
+    /// it for an entity it sets up. Until it does, every update with a new parity resets the cycle's history.
+    /// </summary>
+    public void MaintainSequenceTransitions() => PrevNewSequenceParity = NewSequenceParity;
 
     /// <summary>`m_vecOrigin`: what is drawn, written by interpolation.</summary>
     internal float[] Origin { get; } = new float[3];

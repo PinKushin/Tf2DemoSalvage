@@ -18,7 +18,14 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `IsEffectActive( EF_BONEMERGE )`: the wire's bit or the class's own `Spawn` (<see cref="EntityState.IsBoneMerged"/>'s
 /// other half), which only the caller's schema can answer.
 /// </param>
-public sealed class ClientEntityPackets(ClientEntityList list, Func<float> tickInterval, Func<EntityState, bool> boneMerged)
+/// <param name="animating">Whether a class is a `C_BaseAnimating`: its send table descends from `DT_BaseAnimating`.</param>
+/// <param name="modelPath">The model precache's name for an `m_nModelIndex`, or null when the slot holds none.</param>
+public sealed class ClientEntityPackets(
+    ClientEntityList list,
+    Func<float> tickInterval,
+    Func<EntityState, bool> boneMerged,
+    Func<EntityState, bool>? animating = null,
+    Func<int, string?>? modelPath = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -60,9 +67,14 @@ public sealed class ClientEntityPackets(ClientEntityList list, Func<float> tickI
 
             ClientEntity? held = list.Get(index);
             bool created = state.JustCreated || held is null;
-            ClientEntity entity = created ? list.Create(index) : held!;
+            ClientEntity entity = created ? list.Create(index, animating?.Invoke(state) ?? false) : held!;
             ClientEntityList.PreDataUpdate(entity, created);
             Receive(entity, state, table);
+            if (entity.IsAnimating)
+            {
+                ReceiveAnimating(entity, state, created ? AnimationSent.Everything : EntityState.AnimationSentBy(decoded));
+            }
+
             _written.Add((entity, created));
         }
 
@@ -101,5 +113,48 @@ public sealed class ClientEntityPackets(ClientEntityList list, Func<float> tickI
         entity.IsFollowingEntity = boneMerged(state)
             && (state.MoveType ?? MoveTypeNone) == MoveTypeNone
             && table.Resolve(parent) is not null;
+
+        entity.ModelPath = state.ModelIndex() is { } model ? modelPath?.Invoke(model) : null;
+    }
+
+    /// <summary>
+    /// `DT_BaseAnimating`'s receive. The interpolated arrays take only the elements the update carried: `PreDataUpdate`
+    /// restored the last networked values and the unpack writes exactly what the delta names (`c_baseentity.cpp:2164-2167`),
+    /// so a field sent without an animation time keeps its old value on the next update. The rest are plain fields.
+    /// </summary>
+    private static void ReceiveAnimating(ClientEntity entity, EntityState state, AnimationSent sent)
+    {
+        if (sent.Cycle)
+        {
+            entity.Cycle[0] = state.Cycle() ?? 0f;
+        }
+
+        IReadOnlyList<float> poses = state.PoseParameters();
+        for (int i = 0; i < Math.Min(poses.Count, ClientEntity.MaxPoseParameters); i++)
+        {
+            if (sent.PoseParameter(i))
+            {
+                entity.PoseParameters[i] = poses[i];
+            }
+        }
+
+        IReadOnlyList<float> controllers = state.BoneControllers();
+        for (int i = 0; i < Math.Min(controllers.Count, ClientEntity.MaxBoneControllers); i++)
+        {
+            if (sent.Controller(i))
+            {
+                entity.EncodedControllers[i] = controllers[i];
+            }
+        }
+
+        // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`).
+        if (state.AnimationSequence() is { } sequence)
+        {
+            entity.Sequence = sequence;
+            entity.ReceivedSequence = true;
+        }
+
+        entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
+        entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
     }
 }

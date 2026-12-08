@@ -26,7 +26,11 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// `ShouldInterpolate()` (`c_baseentity.cpp:3029-3053`): the view entity, or a visible entity with a model, or one with a
 /// child that should. It reads the renderer's visibility, so the caller answers it.
 /// </param>
-public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
+/// <param name="modelFacts">
+/// A model's studio header, which `OnNewModel` reads (`c_baseanimating.cpp:1021-1189`); null for a path with none, and for
+/// every path when no install is given, which is the engine's `GetModelPtr()` null.
+/// </param>
+public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate, Func<string, ModelFacts?>? modelFacts = null)
 {
     private readonly Dictionary<int, ClientEntity> _entities = [];
 
@@ -48,11 +52,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
+    /// <param name="animating">Whether the class is a `C_BaseAnimating`.</param>
     /// <returns>The entity, to be passed to <see cref="PreDataUpdate"/> with created set.</returns>
-    public ClientEntity Create(int index)
+    public ClientEntity Create(int index, bool animating = false)
     {
         Remove(index);
-        ClientEntity entity = new(index);
+        ClientEntity entity = new(index, animating);
         _entities[index] = entity;
         return entity;
     }
@@ -74,6 +79,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
     public static void PreDataUpdate(ClientEntity entity, bool created)
     {
         ArgumentNullException.ThrowIfNull(entity);
+
+        // `C_BaseAnimating::PreDataUpdate` keeps the cycle before the base restores it (`c_baseanimating.cpp:4644-4664`).
+        entity.OldCycle = entity.Cycle[0];
         entity.OldMoveParent = entity.NetworkMoveParent;
         entity.OldParentAttachment = entity.ParentAttachment;
 
@@ -118,6 +126,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
             OnLatchInterpolatedVariables(entity, ClientEntity.LatchSimulationVar, clock);
         }
 
+        // `ValidateModelIndex` (`:2609`): `SetModelPointer` runs `OnNewModel` when the model changes.
+        if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
+        {
+            OnNewModel(entity, clock.CurTime);
+        }
+
         if (created)
         {
             ResetLatched(entity, clock.CurTime);
@@ -126,6 +140,77 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
         if (entity.Teleported || entity.IsNoInterpolationFrame)
         {
             AddToTeleportList(entity);
+        }
+
+        if (entity.IsAnimating)
+        {
+            AnimatingPostDataUpdate(entity, clock.CurTime);
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::OnNewModel`'s interpolation half (`c_baseanimating.cpp:1021-1189`). With no studio header it
+    /// returns before any of it (`:1042-1043`, `:1070-1072`); `UpdateRelevantInterpolatedVars` (`:1186`, `:872-884`) then
+    /// re-adds the variables the constructor added, which changes nothing for a server entity with sequences.
+    /// </summary>
+    /// <remarks>
+    /// Not ported: `SetSequence`'s check against the model's sequence count (`:1172-1175`), which the facts do not carry.
+    /// </remarks>
+    private void OnNewModel(ClientEntity entity, float curtime)
+    {
+        entity.LoadedModelPath = entity.ModelPath;
+        entity.Model = entity.ModelPath is { } path ? modelFacts?.Invoke(path) : null;
+
+        if (!entity.IsAnimating || entity.Model is not { } model)
+        {
+            return;
+        }
+
+        // `m_iv_flPoseParameter.SetMaxCount( numposeparams )` and each one's loop (`:1124-1138`); a server entity's
+        // parameters are not zeroed (`IsServerEntity`, `:1134`).
+        InterpolatedVar poses = entity.WatcherOf(entity.PoseParameters)!;
+        poses.SetMaxCount(model.PoseParameterLoops.Count, curtime, entity.PoseParameters);
+        for (int i = 0; i < Math.Min(model.PoseParameterLoops.Count, poses.MaxCount); i++)
+        {
+            poses.SetLooping(model.PoseParameterLoops[i], i);
+        }
+
+        // The controllers: `SetMaxCount`, each one's loop by its rotation, then `SetBoneController( i, 0.0 )` writes the
+        // live value only (`:1140-1149`).
+        int controllers = Math.Min(model.BoneControllers.Count, ClientEntity.MaxBoneControllers);
+        InterpolatedVar encoded = entity.WatcherOf(entity.EncodedControllers)!;
+        encoded.SetMaxCount(controllers, curtime, entity.EncodedControllers);
+        for (int i = 0; i < controllers; i++)
+        {
+            encoded.SetLooping(model.BoneControllers[i].Rotates, i);
+            entity.EncodedControllers[i] = ModelBoneController.EncodedZero(model.BoneControllers, i);
+        }
+
+        // "If we didn't have a model before, then we might need to go in the interpolation list now." (`:1156-1158`)
+        if (shouldInterpolate(entity))
+        {
+            AddToInterpolationList(entity);
+        }
+
+        // `ShouldResetSequenceOnNewModel` (`:6548-6551`), then `SetSequence` (`:1170-1178`).
+        if (!entity.ReceivedSequence)
+        {
+            entity.Sequence = 0;
+        }
+    }
+
+    /// <summary>`C_BaseAnimating::PostDataUpdate` after the base (`c_baseanimating.cpp:4685-4750`), its interpolation half.</summary>
+    private static void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
+    {
+        if (entity.ClientSideAnimation)
+        {
+            entity.Cycle[0] = entity.OldCycle;
+        }
+
+        // "reset prev cycle if new sequence", unless the model is a static prop or there is no header (`:4737-4749`).
+        if (entity.NewSequenceParity != entity.PrevNewSequenceParity && entity.Model is { StaticProp: false })
+        {
+            entity.WatcherOf(entity.Cycle)!.Reset(curtime, entity.Cycle);
         }
     }
 
@@ -220,6 +305,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
             return;
         }
 
+        // `C_BaseAnimating::Interpolate` (`c_baseanimating.cpp:4457-4493`): the cycle loops as its sequence does. Its
+        // `m_pRagdoll` return is for a client-side ragdoll, which this list does not hold.
+        if (entity.IsAnimating && !entity.ClientSideAnimation)
+        {
+            entity.WatcherOf(entity.Cycle)!.SetLooping(entity.Model?.SequenceLoops?.Invoke(entity.Sequence) ?? false, 0);
+        }
+
         if (InterpInterpolate(entity, clock, lastTimeStamp))
         {
             RemoveFromInterpolationList(entity);
@@ -247,7 +339,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate)
                 continue;
             }
 
-            if (entry.Watcher.Interpolate(clock.CurTime, clock.Interpolation, entry.Data, [], [], lastTimeStamp))
+            if (entry.Watcher.Interpolate(clock.CurTime, clock.Interpolation, entry.Data, entry.Watcher.Looping, [], lastTimeStamp))
             {
                 entry.NeedsToInterpolate = false;
             }
