@@ -20,7 +20,8 @@ mutated by that packet read, or small state stepped once in that frame list. Not
 **Corrected in review (2026-12-08): `IMomentSource` is not the only seam.** This section first said it is how the scene
 gets everything and that every consumer pulls through it, read from the interface's header. Counted
 (`build/structure-check.ps1 -Census`): 13 files under `managed/` name `IMomentSource`, 82 name `DemoTimeline` (54 of
-them outside comment lines, the band's own files included)
+them outside comment lines, the band's own files included: `git grep -n -w -F DemoTimeline -- 'managed/*.cs'`, lines
+whose text starts `//`, `/*` or `*` dropped, files counted)
 (`BurstEffects`, `DemoModels`, `HudStates`, `DecalEffects`, `FramePresenter.Seek` the most). Effects, HUD, decals and
 corpses reach the timeline without it. Its members also push per-frame state in (`FrameStart`, `SaveFeet`,
 `RestoreFeet`, `BonesSetUp`, `ViewerPause`), not only "at tick T" queries.

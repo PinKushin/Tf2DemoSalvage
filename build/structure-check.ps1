@@ -44,11 +44,12 @@ $checks = [ordered]@{
     # Seek handling inside per-frame code. The engine's frame has no seek; demo_gototick reloads and replays.
     'seek-in-frame' = '\b\w*([Ss]eek|[Rr]ewind|[Jj]umped)\w*\b'
     # Knowing the future: whole-demo lists, later deletes, an entity's last tick. `.All(` is LINQ, not a list.
-    'future'        = '\.All\b(?!\s*\()|\bDeletedAfter\b|\bLastTick\b|\bFirstTick\b'
+    'future'        = '\.All\b(?!\s*[(<])|\bDeletedAfter\b|\bLastTick\b|\bFirstTick\b'
     # Windows over whole-demo lists, re-read each frame. The engine fires a temp entity once, from the packet.
     'window'        = '\b\w*[Ww]indow\w*\b'
     # Scans backwards through history to recover state the engine would simply hold.
-    'scan-back'     = '\bfor\s*\([^)]*(--|-=)|\bwhile\s*\(\s*--'
+    # A for loop decrementing in its condition or its step, or a while loop decrementing in its condition.
+    'scan-back'     = '\bfor\s*\([^;]*;[^;]*(--|-=)|\bfor\s*\([^;]*;[^;]*;\s*(\w+\s*(--|-=)|--\s*\w+)|\bwhile\s*\([^)]*--'
 }
 
 $found = [ordered]@{}

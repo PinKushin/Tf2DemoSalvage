@@ -12186,8 +12186,8 @@ Maybe make a tool or something"*. Two things follow. `build/structure-check.ps1`
 whole-demo shape: old-band types, tick queries, seek handling, future knowledge, windows and backward scans. Its
 `-Census` mode counts the files that name a type. `.claude/hooks/tf2-review-checks-structure.ps1` refuses a review brief
 that does not ask for that output to be judged, and reminds the lead's own `/code-review`. It recognises a review only
-by an explicit signal (the delegate's `review` role, a reviewer or auditor agent type, a description starting with
-Review, a credits-queue review job, a Gemini review call), because matching "review" in a brief's prose both blocked
+by an explicit signal (the delegate's `review` role or a title naming a review, a reviewer or auditor agent type, a
+description naming a review, a credits-queue review prompt, a Gemini review call), because matching "review" in a brief's prose both blocked
 fix briefs and missed real reviews in two rounds. The brief must ask three
 things: which engine function each changed state mirrors, whether the engine holds that state per frame, and that an
 "every X goes through Y" claim is counted, not read.
