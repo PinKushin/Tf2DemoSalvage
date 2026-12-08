@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Container;
+
+namespace Tf2DemoSalvage.Core.Tests.Container;
+
+/// <summary>
+/// `CDemoPlayer::ReadPacket` (engine.dll x64 `0x1800741e0`) and `CNetChan::ProcessPlayback` (`0x1801d2870`), as finding 118
+/// records them: a call hands back at most one network packet, handles every other command inline, and stops at the first
+/// packet, console command or user command whose tick is later than the playback tick (host tick minus the tick offset,
+/// `0x180073230`), once the client is fully connected. A skip reads without waiting, 99 packets a frame.
+/// </summary>
+public sealed class DemoPacketReaderConformanceTests
+{
+    private const int HostTickAtSync = 1000;
+
+    private static DemoCommand Command(DemoCommandType type, int tick) => new(type, tick, ReadOnlyMemory<byte>.Empty);
+
+    private static DemoPacketReader Reader(params DemoCommand[] commands) => new(commands);
+
+    [Test]
+    public void ReadPacket_PacketLaterThanThePlaybackTick_WaitsForThatTick()
+    {
+        DemoPacketReader reader = Reader(
+            Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 0), Command(DemoCommandType.Packet, 2));
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(0);
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
+        reader.ReadPacket(HostTickAtSync + 1, fullyConnected: true, static _ => { }).ShouldBeNull();
+        reader.ReadPacket(HostTickAtSync + 2, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(2);
+    }
+
+    [Test]
+    public void ReadPacket_SyncTick_PutsThePlaybackTickAtZero()
+    {
+        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 7), Command(DemoCommandType.Packet, 0));
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { });
+
+        reader.PlaybackTick(HostTickAtSync).ShouldBe(0);
+        reader.PlaybackTick(HostTickAtSync + 5).ShouldBe(5);
+    }
+
+    [Test]
+    public void ReadPacket_BeforeFullConnection_ReadsALaterPacketWithoutWaiting()
+    {
+        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: false, static _ => { })!.Value.Tick.ShouldBe(5);
+    }
+
+    [Test]
+    public void ReadPacket_OtherCommands_GoToTheHandlerInOrderAndAreNotReturned()
+    {
+        List<DemoCommandType> handled = [];
+        DemoPacketReader reader = Reader(
+            Command(DemoCommandType.SyncTick, 0),
+            Command(DemoCommandType.ConsoleCmd, 0),
+            Command(DemoCommandType.StringTables, 0),
+            Command(DemoCommandType.UserCmd, 0),
+            Command(DemoCommandType.Signon, 0));
+
+        DemoCommand? packet = reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type));
+
+        packet!.Value.Type.ShouldBe(DemoCommandType.Signon);
+        handled.ShouldBe([DemoCommandType.SyncTick, DemoCommandType.ConsoleCmd, DemoCommandType.StringTables, DemoCommandType.UserCmd]);
+    }
+
+    [TestCase(DemoCommandType.ConsoleCmd)]
+    [TestCase(DemoCommandType.UserCmd)]
+    public void ReadPacket_ACommandThatWaitsLaterThanThePlaybackTick_IsNotHandledYet(DemoCommandType type)
+    {
+        List<DemoCommandType> handled = [];
+        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3));
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type)).ShouldBeNull();
+
+        handled.ShouldBe([DemoCommandType.SyncTick]);
+    }
+
+    [TestCase(DemoCommandType.DataTables)]
+    [TestCase(DemoCommandType.StringTables)]
+    [TestCase(DemoCommandType.Signon)]
+    public void ReadPacket_ACommandThatNeverWaits_IsReadAheadOfThePlaybackTick(DemoCommandType type)
+    {
+        List<DemoCommandType> handled = [];
+        DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3), Command(DemoCommandType.Packet, 9));
+
+        DemoCommand? packet = reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type));
+
+        (packet?.Type == type || handled.Contains(type)).ShouldBeTrue();
+    }
+
+    [Test]
+    public void ReadPacket_Stop_StopsPlaybackAndReturnsNothingAfter()
+    {
+        DemoPacketReader reader = Reader(
+            Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Stop, 0), Command(DemoCommandType.Packet, 0));
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
+
+        reader.Stopped.ShouldBeTrue();
+        reader.ReadPacket(HostTickAtSync + 50, fullyConnected: true, static _ => { }).ShouldBeNull();
+    }
+
+    [Test]
+    public void ReadPacket_WhileSkipping_Reads99PacketsAFrameWithoutWaiting()
+    {
+        List<DemoCommand> commands = [Command(DemoCommandType.SyncTick, 0)];
+        for (int tick = 1; tick <= 300; tick++)
+        {
+            commands.Add(Command(DemoCommandType.Packet, tick));
+        }
+
+        DemoPacketReader reader = new(commands);
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
+        reader.SkipToTick(250);
+
+        int read = 0;
+        while (reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }) is not null)
+        {
+            read++;
+        }
+
+        read.ShouldBe(99);
+        reader.PlaybackTick(HostTickAtSync).ShouldBe(99);
+    }
+
+    [Test]
+    public void ReadPacket_WhenASkipReachesItsTarget_WaitsAgain()
+    {
+        List<DemoCommand> commands = [Command(DemoCommandType.SyncTick, 0)];
+        for (int tick = 1; tick <= 20; tick++)
+        {
+            commands.Add(Command(DemoCommandType.Packet, tick));
+        }
+
+        DemoPacketReader reader = new(commands);
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { });
+        reader.SkipToTick(10);
+
+        int last = 0;
+        while (reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }) is { } packet)
+        {
+            last = packet.Tick;
+        }
+
+        reader.IsSkipping.ShouldBeFalse();
+        last.ShouldBe(10);
+    }
+
+    [Test]
+    public void SkipToTick_ArmedBeforeTheSyncTick_StartsOnlyAtIt()
+    {
+        DemoPacketReader reader = Reader(
+            Command(DemoCommandType.Packet, 0), Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
+        reader.SkipToTick(5, awaitSyncTick: true);
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: false, static _ => { })!.Value.Tick.ShouldBe(0);
+        reader.IsSkipping.ShouldBeTrue();
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(5);
+    }
+}
