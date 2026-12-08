@@ -17,8 +17,8 @@ one of the three.
 
 **How to apply (D263):**
 - An independent review on every seat, each a distinct model, none the lead's. Opus lead: Sonnet (`delegate_task`,
-  provider `claudeAgent`, model `claude-sonnet-5-5`, `role: "review"`; since 2026-12-08, the Agent tool's hooks refuse a
-  read-only `bounded-task`), Gemini (`delegate_task`, provider `antigravity`, model `gemini-4-hydrogen`, thought_level medium —
+  provider `claudeAgent`, model `claude-sonnet-5-5`, `role: "review"`; since 2026-12-08: the Agent tool's hooks refuse a
+  `bounded-task` without worktree isolation and cap its effort at low, and the structure hook cannot see one), Gemini (`delegate_task`, provider `antigravity`, model `gemini-4-hydrogen`, thought_level medium —
   owner 2026-11-27: *"reviews always medium or low too"*; else Mistral Vibe — owner 2026-11-20: *"codex doesnt work
   well, use gemeni over it"*; *"mistral above codex, since codex found a bunch of fake shit"*; Codex not used for
   reviews; OpenCode dropped 2026-11-27, [[free-model-extra-review-seat]]), Fable (`delegate_task`, provider
@@ -54,7 +54,7 @@ independent reviews too, but with so many other reviews its less a problem"*); t
 counted. The project hook `tf2-review-checks-structure.ps1` refuses a brief without it and reminds `/code-review`.
 It sees a review only by a structural signal, never by words: `delegate_task` `role: "review"` (launch every seat
 so), an Agent type ending -reviewer/-auditor (`instrument-auditor`), a `credits-queue/prompts/*review*.md` directly in
-that folder and not named `*review-fix*`, or `gemini_review` (its `instructions`). Anything else, and CLI seats (Grok,
+that folder, or `gemini_review` (its `instructions`). Anything else, and CLI seats (Grok,
 Mistral Vibe), pass unchecked: paste the paragraph by hand there.
 
 Related: [[review-before-gate]], [[review-for-recall]], [[grok-reviews-and-docs]], [[never-use-fable]], [[read-the-diff-before-merging-agent-work]].

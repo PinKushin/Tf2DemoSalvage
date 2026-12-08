@@ -12190,7 +12190,7 @@ only by a structural signal: the delegate's `review` role, a -reviewer or -audit
 prompt, or a Gemini review call. Four review rounds of the hook itself tried words, first a brief's prose and then its
 description and title; every round's fix blocked some fix briefs and missed some reviews, because a label is prose too
 (the D269 cause: the method, not the patterns). So reviews are launched with the role, and a launch without it is not
-seen. The brief must ask three
+seen; this replaces D263's "Sonnet bounded-task review (Agent tool)" with a `delegate_task` review. The brief must ask three
 things: which engine function each changed state mirrors, whether the engine holds that state per frame, and that an
 "every X goes through Y" claim is counted, not read.
 

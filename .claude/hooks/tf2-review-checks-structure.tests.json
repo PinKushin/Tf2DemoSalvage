@@ -12,6 +12,7 @@
     { "tool_name": "Write", "tool_input": { "file_path": "F:/credits-queue/prompts/b902-fix-round-2-rereview.md", "content": "Review the fix." } },
     { "tool_name": "Write", "tool_input": { "file_path": "F:/credits-queue/prompts/q-review-b902-fix3.md", "content": "Review the fix." } },
     { "tool_name": "Write", "tool_input": { "file_path": "F:/credits-queue/prompts/b902-prefix-review.md", "content": "Review the diff." } },
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\q-review-fix-frame.md", "content": "Review the diff." } },
     { "tool_name": "mcp__gemini__gemini_review", "tool_input": { "instructions": "Find bugs.", "code_or_diff": "+# STRUCTURE CHECK (D283)" } }
   ],
   "remind": [
@@ -25,7 +26,6 @@
     { "tool_name": "Agent", "tool_input": { "subagent_type": "bounded-task", "description": "Record review round 3 in docs", "prompt": "Review findings 1-4: write them up." } },
     { "tool_name": "Agent", "tool_input": { "subagent_type": "previewer", "description": "render b902", "prompt": "Render it." } },
     { "tool_name": "Agent", "tool_input": { "subagent_type": "caveman:cavecrew-reviewer", "description": "Review b902", "prompt": "Review target: C:/x (branch y vs main)" } },
-    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b902-review-fix-1.md", "content": "Review the diff." } },
     { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\done\\b902-review-1.md", "content": "Review the diff." } },
     { "tool_name": "Write", "tool_input": { "file_path": "F:/credits-queue/prompts/queue2/b902-review.md", "content": "Review the diff." } },
     { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\pending\\b902-review-1.json", "content": "{}" } },
