@@ -259,6 +259,46 @@ The host still answers yes for everything. A door that has just come back into v
 system that frame. The 5 to 16 unit runs at door starts and stops have not been traced. The deciding measurement is
 still TF2 itself.
 
+**TF2 could not settle it on this demo.** Modern TF2 refuses the 2013 granary demo
+(`CL_ParseClassInfo_EndClasses: CreateDecoders failed`, on the dispenser's `healing_array`). The 2013 client (build
+1729296) crashed with no message, once during `demo_gototick 37250` and once at `demo_timescale 10`.
+
+### The f12 `cp_process` demo (2026-12-08)
+
+The same probe on `demostf-cp_process_f12-2026-08-08-2207.dem` (lcor), a demo modern TF2 plays:
+- **Compared:** 1,391,662 door poses over 22 doors. Largest vertical travel: 147 units.
+- **Disagreements:** 10,924 poses, in 3,484 runs.
+- **Cost (measured by the probe, this run):** playing the match took 542 s. One rewind took 160 ms at 5 s between snapshots.
+
+**The worst run, 2,400 units on door 428, was a defect in step 5's wiring.** Measured with the probe's trace, which now
+prints the host's class at the index:
+- At tick 34486 the server deleted the door and gave index 428 to a `CSceneEntity`. The host's received state there has
+  no origin, so it read 0.
+- The timeline kept a door at 428 for another 257 ticks.
+- `TimelineMoments.Play` took whatever entity the host held at the prop's index. So the viewer would have drawn the door
+  at the world origin.
+
+The fix follows the engine. The host is the client's entity list, so where it holds no entity of the prop's class at
+that index, TF2 has no door to draw. `Play` now drops such a prop rather than placing it.
+`PropsAt_APlayedClassTheHostDoesNotHoldAtItsIndex_IsNotDrawn` covers both cases: a different class at the index, and
+nothing at it. Each case was reddened by its own sabotage.
+
+**Every other large run is 12 units, which is two ticks of door travel. The host's answer is Valve's.** The probe traced
+door 254 at ticks 24330 to 24345:
+- The door moves 6 units a tick.
+- The host draws the value from 2 ticks before the newest. Example: at 24340.005 it draws 762 while the network value is
+  774.
+- That is `C_BaseEntity::Interpolate` at a render time of `curtime − GetInterpolationAmount()`, with the probe's
+  interpolation amount of 2 ticks. Nothing in the engine exempts a brush entity: `C_BaseDoor` derives from
+  `C_BaseEntity`, adds only `m_flWaveHeight`, and overrides nothing (`c_basedoor.h:19-29`).
+- The timeline drew the newest network value on every traced frame, fractional ticks included (756 at 24337.768), so it
+  was not delaying this door at all. Both were built with the same interp settings, so this is not a difference in the
+  instrument.
+
+*Read from published source plus measured; not looked at in TF2.* TF2 plays this demo, but its camera cannot be placed at
+a position during playback: `spec_goto` is a server command and does nothing in a demo
+(`docs/memory/driving-tf2-demo-playback.md`). A 12-unit difference needs a fixed camera to see.
+
 Not done in step 5: the background checkpoint pass still binds no player, the host's `ShouldInterpolate` answers yes
 for everything, and the snapshot spacing is a placeholder of 5 s until the owner settles question 6.
 

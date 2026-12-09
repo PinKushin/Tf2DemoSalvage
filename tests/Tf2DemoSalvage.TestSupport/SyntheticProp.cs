@@ -28,6 +28,9 @@ internal static class SyntheticProp
     /// <summary>Class id of the prop this fixture networks.</summary>
     public const int PropClassId = 0;
 
+    /// <summary>The prop's server class name, unless a demo names another.</summary>
+    public const string PropClassName = "CDynamicProp";
+
     /// <summary>Entity slot the prop occupies.</summary>
     public const int PropEntityIndex = 9;
 
@@ -460,6 +463,14 @@ internal static class SyntheticProp
     public static byte[] DemoWithMotion(params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
         Motion(null, frames);
 
+    /// <summary><see cref="DemoWithMotion"/> with the prop's server class named <paramref name="className"/>.</summary>
+    /// <param name="className">The server class's name.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>'s.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotionAs(
+        string className, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, className: className);
+
     /// <summary>
     /// <see cref="DemoWithMotion"/> after a signon carrying a <c>net_Tick</c>, stamped as a real recording stamps its
     /// signon: with the server's tick when recording began, not a playback tick (B880 review 11, item 9).
@@ -583,11 +594,12 @@ internal static class SyntheticProp
         Func<int, bool>? clientSide = null,
         IReadOnlyDictionary<int, int>? animTimes = null,
         (int Tick, SetConVarMessage Message)[]? conVars = null,
-        IReadOnlyDictionary<int, float>? cycles = null)
+        IReadOnlyDictionary<int, float>? cycles = null,
+        string className = PropClassName)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
-        DemoSchema schema = Schema();
+        DemoSchema schema = Schema(className: className);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PropClassId);
 
@@ -752,7 +764,8 @@ internal static class SyntheticProp
 
     /// <summary>One prop class, with the tables a real <c>CDynamicProp</c> declares.</summary>
     /// <param name="nextBot">Whether the class's <c>baseclass</c> is <c>DT_NextBot</c>, empty, as <c>NextBot.cpp:72</c>'s is.</param>
-    private static DemoSchema Schema(bool nextBot = false) => new(
+    /// <param name="className">The server class's name.</param>
+    private static DemoSchema Schema(bool nextBot = false, string className = PropClassName) => new(
         [
             .. PropTables(),
             .. nextBot ? [new SendTable(SchemaClasses.NextBotTable, NeedsDecoder: false, [])] : Array.Empty<SendTable>(),
@@ -770,7 +783,7 @@ internal static class SyntheticProp
                     0f, 0f, 0, 0),
             ]),
         ],
-        [new ServerClass(PropClassId, "CDynamicProp", "DT_DynamicProp")]);
+        [new ServerClass(PropClassId, className, "DT_DynamicProp")]);
 
     /// <summary>The tables below the prop's own.</summary>
     private static SendTable[] PropTables() =>

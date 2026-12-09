@@ -404,12 +404,25 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         }
 
         playback.AdvanceTo(tick);
-        for (int index = 0; index < drawn.Count; index++)
+        for (int index = drawn.Count - 1; index >= 0; index--)
         {
             SceneProp prop = drawn[index];
-            if (PlayedClasses.Contains(prop.ClassName) && playback.Host.Entities?.Get(prop.EntityIndex) is { } entity)
+            if (!PlayedClasses.Contains(prop.ClassName))
+            {
+                continue;
+            }
+
+            // The host is the client's entity list: no entity of the prop's class at its index is nothing for TF2 to draw,
+            // whatever the timeline's track holds (f12 `cp_process`: door 428's index taken by a `CSceneEntity` at 34486).
+            if (playback.Host.Table?.TryGet(prop.EntityIndex, out EntityState? state) == true &&
+                string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal) &&
+                playback.Host.Entities?.Get(prop.EntityIndex) is { } entity)
             {
                 drawn[index] = prop with { Pose = entity.Placed(prop.Pose) };
+            }
+            else
+            {
+                drawn.RemoveAt(index);
             }
         }
     }

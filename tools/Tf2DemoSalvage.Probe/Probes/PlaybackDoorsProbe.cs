@@ -91,7 +91,8 @@ public sealed class PlaybackDoorsProbe : IProbe
                 if (trace is { } at && prop.EntityIndex == at.Entity && tick >= at.From && tick <= at.To)
                 {
                     output.WriteLine(
-                        $"  trace {tick:0.000} host z {host.Z:0.00} timeline z {prop.Pose.Z:0.00} network z {entity.NetworkOrigin[2]:0.00} " +
+                        $"  trace {tick:0.000} host class {(playback.Host.Table?.TryGet(at.Entity, out EntityState? held) == true ? held.ClassName : "none")} " +
+                        $"at x {host.X:0.0} y {host.Y:0.0} host z {host.Z:0.00} timeline z {prop.Pose.Z:0.00} network z {entity.NetworkOrigin[2]:0.00} " +
                         $"sim {entity.SimulationTime:0.000} listed {entity.IsOnInterpolationList} interp frame {entity.InterpolationFrame} " +
                         $"no-interp {entity.IsNoInterpolationFrame} client tick {playback.Host.ClientTick} server tick {playback.Host.ServerTick}");
                     InterpolatedVar origin = entity.WatcherOf(entity.Origin) ?? throw new InvalidOperationException("no origin watcher");

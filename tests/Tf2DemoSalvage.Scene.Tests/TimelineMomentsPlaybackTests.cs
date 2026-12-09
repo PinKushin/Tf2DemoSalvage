@@ -30,12 +30,19 @@ public sealed class TimelineMomentsPlaybackTests
         return SyntheticProp.DemoWithMotion(frames);
     }
 
-    private static (TimelineMoments Moments, DemoPlayback Playback) Moments(IReadOnlySet<string> played)
+    private static (TimelineMoments Moments, DemoPlayback Playback) Moments(IReadOnlySet<string> played, byte[]? hosted = null)
     {
         byte[] demo = Stepping();
         DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => true), 0.25);
+            SyntheticDemo.Synced(hosted ?? demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => true), 0.25);
         return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, PlayedClasses = played }, playback);
+    }
+
+    private static bool Drawn(TimelineMoments moments, double tick)
+    {
+        List<SceneProp> props = [];
+        moments.PropsAt(tick, props);
+        return props.Any(prop => prop.EntityIndex == Prop);
     }
 
     private static float DrawnX(TimelineMoments moments, double tick, bool interpolating = true)
@@ -78,6 +85,36 @@ public sealed class TimelineMomentsPlaybackTests
 
             // A twentieth: the host's float render clock near 15 s (0.0102 units measured).
             (DrawnX(moments, 20d) - props.Single(prop => prop.EntityIndex == Prop).Pose.X).ShouldBe(60f, 0.05f);
+        }
+    }
+
+    /// <summary>
+    /// The host is the client's entity list: where it holds no entity of the class at that index, TF2 has none to draw,
+    /// whatever the timeline's track says (f12 `cp_process`, door 428 whose index a `CSceneEntity` took at 34486).
+    /// </summary>
+    /// <param name="hostClass">
+    /// The class the host's demo networks at the index; null for a demo whose one entity is at another index.
+    /// </param>
+    [TestCase("CSceneEntity")]
+    [TestCase(null)]
+    public void PropsAt_APlayedClassTheHostDoesNotHoldAtItsIndex_IsNotDrawn(string? hostClass)
+    {
+        byte[] hosted = hostClass is null
+            ? SyntheticAnimatingProp.Demo(
+                [string.Empty, SyntheticProp.ModelPath],
+                [.. Enumerable.Range(0, 40).Select(tick => (tick, 1, Array.Empty<float>(), (float?)null, (int?)null))])
+            : SyntheticProp.DemoWithMotionAs(
+                hostClass,
+                [.. Enumerable.Range(0, 40).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * 10f), true))]);
+
+        (TimelineMoments moments, DemoPlayback playback) =
+            Moments(new HashSet<string>(StringComparer.Ordinal) { SyntheticProp.PropClassName }, hosted);
+        using (playback)
+        {
+            // The control: the same timeline with the class not played draws it.
+            Drawn(new TimelineMoments(DemoTimeline.Build(Stepping())), 20d).ShouldBeTrue();
+
+            Drawn(moments, 20d).ShouldBeFalse();
         }
     }
 
