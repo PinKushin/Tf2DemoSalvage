@@ -115,6 +115,31 @@ public sealed class DemoPlaybackConformanceTests
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
 
+    /// <summary>
+    /// The host adds a frame time as a float (`Host_FilterTime`'s `host_frametime`), so a frame time that differs from the
+    /// recorded one only past a float's precision runs the host to the same state: the frames recorded after it are kept.
+    /// One that differs as a float discards them.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_AfterASeekBackAFrameTimeEqualAsAFloat_KeepsTheRecordedFrames(bool differsAsFloat)
+    {
+        double recordedTime = ScenePropTrack.Tf2TickInterval;
+        double again = differsAsFloat ? recordedTime * 1.01 : (float)recordedTime;
+        (BitConverter.SingleToInt32Bits((float)again) == BitConverter.SingleToInt32Bits((float)recordedTime)).ShouldBe(!differsAsFloat);
+        (BitConverter.DoubleToInt64Bits(again) == BitConverter.DoubleToInt64Bits(recordedTime)).ShouldBeFalse();
+        using DemoPlayback playback = Playback(Demo(0), double.PositiveInfinity);
+        for (int frame = 0; frame < 60; frame++)
+        {
+            playback.RunFrame(recordedTime);
+        }
+
+        playback.Seek(int.MinValue, recordedTime);
+        playback.RunFrame(again);
+
+        (playback.RecordedFrames == 60).ShouldBe(!differsAsFloat);
+    }
+
     /// <summary>A NaN or negative snapshot spacing is not a spacing (a NaN would silently act as infinity): refused at construction.</summary>
     [TestCase(double.NaN)]
     [TestCase(-1d)]

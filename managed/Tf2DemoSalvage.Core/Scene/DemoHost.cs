@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -146,7 +147,7 @@ public sealed class DemoHost : IDisposable
     {
         if (frameTime is not (>= 0d and <= LongestFrameTime))
         {
-            throw new ArgumentOutOfRangeException(name, frameTime, $"A frame time is a number from 0 to {LongestFrameTime} seconds.");
+            throw new ArgumentOutOfRangeException(name, frameTime, string.Create(CultureInfo.InvariantCulture, $"A frame time is a number from 0 to {LongestFrameTime} seconds."));
         }
     }
 
@@ -154,7 +155,8 @@ public sealed class DemoHost : IDisposable
     /// Whether `svc_ServerInfo`'s tick interval is one the client takes: `CBaseClientState::ProcessServerInfo`
     /// (engine.dll `0x18006ad70`) refuses one below `MINIMUM_TICK_INTERVAL` or above `MAXIMUM_TICK_INTERVAL`
     /// (`const.h:32-33`) with "Interval_per_tick %f out of range [%f to %f]". The constants are doubles and the float is
-    /// widened before the compare (`cvtps2pd`, `comisd`, `ja` at current x64 engine.dll RVA `0x6bc00` and `0x6bc0a`), so
+    /// widened before the compare (`cvtps2pd`; `comisd` at current x64 engine.dll RVA `0x6bbfc` and `0x6bc06`, each
+    /// followed by a `ja`, at `0x6bc00` and `0x6bc0a`), so
     /// `0.1f` is refused.
     /// </summary>
     /// <param name="interval">The interval the message states.</param>

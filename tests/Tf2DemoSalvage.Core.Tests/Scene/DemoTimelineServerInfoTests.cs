@@ -16,10 +16,23 @@ public sealed class DemoTimelineServerInfoTests
     [TestCase(0.0009f, false)]
     public void Build_AServerInfoInterval_IsTakenOnlyInTheEnginesRange(float interval, bool taken)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfInterpolationFrames(
-            interval, new SyntheticPlayer.InterpolationSnapshot(0, Updated: true, NoInterp: 0)));
+        DemoTimeline timeline = DemoTimeline.Build(Demo(interval));
 
         (BitConverter.SingleToInt32Bits(timeline.IntervalPerTick) == BitConverter.SingleToInt32Bits(interval)).ShouldBe(taken);
         timeline.LevelName.ShouldBe("cp_process_final");
     }
+
+    /// <summary>
+    /// The checkpoint walk's clock pass reads `svc_ServerInfo` too, for the reach's interval: two refused intervals reach
+    /// as far as each other, since neither is taken.
+    /// </summary>
+    [Test]
+    public void Walk_TwoRefusedServerInfoIntervals_ReachAlike()
+    {
+        (DemoTimeline.Checkpoints.Walk(Demo(0.1f), 2, new WindowSettings())!.Reach)
+            .ShouldBe(DemoTimeline.Checkpoints.Walk(Demo(0.0009f), 2, new WindowSettings())!.Reach);
+    }
+
+    private static byte[] Demo(float interval) => SyntheticPlayer.DemoOfInterpolationFrames(
+        interval, new SyntheticPlayer.InterpolationSnapshot(0, Updated: true, NoInterp: 0));
 }

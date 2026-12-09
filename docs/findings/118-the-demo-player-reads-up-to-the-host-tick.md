@@ -420,7 +420,8 @@ frame-time bound were seen red in round 6 (the bound's cases red only after the 
     `0x6bbfc` and `0x6bc06`, measured on the shipped file's bytes). `0.1f` is 0.10000000149 as a double, so the engine refuses it;
     round 6's float compare took it. `0.001f` is a hair above 0.001 and is taken either way. The old timeline's two
     `svc_ServerInfo` readers, which took any interval above zero, take the same range now; round 8 found two more
-    readers that still did (the tick-offset probe and a corpus gesture test) and tested the timeline's.
+    readers that still did (the tick-offset probe and a corpus gesture test) and tested the build's reader; round 9
+    tested the checkpoint walk's clock pass too, through the reach it computes.
   - *Read from the disassembly* (round 5, after Sonnet found a huge finite frame time still runs `int.MaxValue`
     ticks): `Host_FilterTime` (`0x1801a1920`; round 6 corrected the name `Host_AccumulateTime`, which finding 31 and
     the audio code already had right) bounds the time it hands the frame, while keeping the unbounded one apart in
@@ -441,7 +442,9 @@ frame-time bound were seen red in round 6 (the bound's cases red only after the 
     of a second, so the next pick back kept the later frame. With that tolerance the float passes everything; without
     it, and the float kept, the same test goes red (control, round 7). What the tolerance accepts (Fable, round 8):
     asked for a whole tick N, a frame can land a hair short, at tick N - 1 with tick N's packets unread, and count as
-    N. Fable simulated it at 19% of whole-tick asks with a double frame time and 45% with a float. Playing and seeking
+    N, and often: about half of whole-tick asks in Fable's round-9 simulation (interval 0.015, a random remainder,
+    playback ticks 0 to 60,000, asks 1 to 16 ticks ahead), with a double frame time or a float alike (round 8's 19% and
+    45% gave no conditions and were not reproduced). Playing and seeking
     land on the same frame, so D270 holds; it is what TF2 does with the same float frame time, since only the viewer's
     clock asks for a whole tick. The record now compares frame times as the float the host adds, so two times with one
     float no longer discard the frames after them.

@@ -66,6 +66,9 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The host being drawn; a seek replaces it.</summary>
     public DemoHost Host { get; private set; }
 
+    /// <summary>The frames recorded, played or not: what a replay can run again.</summary>
+    internal int RecordedFrames => _frames.Count;
+
     /// <summary>Runs one frame and records it.</summary>
     /// <param name="frameTime">The frame's time in seconds, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
     public void RunFrame(double frameTime)
