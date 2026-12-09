@@ -99,12 +99,29 @@ public sealed class DemoHostConformanceTests
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
     [TestCase(-1d)]
-    public void RunFrame_ANonFiniteOrNegativeFrameTime_Throws(double frameTime)
+    [TestCase(1e300)]
+    [TestCase(1e8)]
+    public void RunFrame_ANonFiniteNegativeOrSaturatingFrameTime_Throws(double frameTime)
     {
         using DemoHost host = Host(Stepping(2), TwoTicks);
 
         Should.Throw<ArgumentOutOfRangeException>(() => host.RunFrame(frameTime));
     }
+
+    /// <summary>
+    /// `ProcessServerInfo` (engine.dll `0x18006ad70`) takes an interval in [`MINIMUM_TICK_INTERVAL`,
+    /// `MAXIMUM_TICK_INTERVAL`] (`const.h:32-33`), both ends included; a NaN is refused above Valve.
+    /// </summary>
+    [TestCase(0.0009f, false)]
+    [TestCase(0.001f, true)]
+    [TestCase(0.015f, true)]
+    [TestCase(0.1f, true)]
+    [TestCase(0.1001f, false)]
+    [TestCase(0f, false)]
+    [TestCase(float.NaN, false)]
+    [TestCase(float.Epsilon, false)]
+    public void AcceptsTickInterval_AnInterval_IsTheEnginesRange(float interval, bool accepted) =>
+        DemoHost.AcceptsTickInterval(interval).ShouldBe(accepted);
 
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()

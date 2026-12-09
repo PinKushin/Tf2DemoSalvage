@@ -113,7 +113,7 @@ public sealed class DemoPlaybackConformanceTests
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
 
-    /// <summary>A NaN snapshot spacing compares false, so only the first snapshot would be taken: refused at construction.</summary>
+    /// <summary>A NaN or negative snapshot spacing is not a spacing (a NaN would silently act as infinity): refused at construction.</summary>
     [TestCase(double.NaN)]
     [TestCase(-1d)]
     public void Construct_ANaNOrNegativeSnapshotSpacing_Throws(double snapshotSeconds) =>

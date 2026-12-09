@@ -30,7 +30,8 @@ public sealed class DemoPlayback : IDisposable
 
     // ponytail: a guess at "the viewer jumped": its frames are milliseconds even at a fast play rate, and a forward click
     // past a quarter second replays the playthrough rather than drawing one long frame. Replace with the viewer saying it
-    // seeked if a hitch that long is ever drawn as a seek.
+    // seeked if a hitch that long is ever drawn as a seek. The engine caps a playback frame at a tenth of a second times
+    // the timescale (`Host_FilterTime`, finding 118); porting that cap reworks this rule.
     private const double LongestFrameSeconds = 0.25;
     private const double SameFrameSeconds = 0.000001;
     private const double ShortestReplayFrameSeconds = 0.001;
@@ -51,7 +52,7 @@ public sealed class DemoPlayback : IDisposable
         Func<DemoSchema, ClientEntityList> entities,
         double snapshotSeconds)
     {
-        // A NaN compares false, so no snapshot after the first would ever be taken.
+        // Not a spacing: a NaN compares false, so it would silently act as infinity.
         if (double.IsNaN(snapshotSeconds) || snapshotSeconds < 0d)
         {
             throw new ArgumentOutOfRangeException(nameof(snapshotSeconds), snapshotSeconds, "Snapshot spacing is a number, not negative.");
