@@ -119,7 +119,7 @@ public sealed class DemoPlaybackConformanceTests
     /// The host adds a frame time as a float (`Host_FilterTime`'s `host_frametime`), so a frame time that differs from the
     /// recorded one only past a float's precision runs the host to the same state: the frames recorded after it are kept.
     /// One that differs as a float, by its last bit, discards them: the seek lands on the first synced frame, and the
-    /// record keeps only the frames before it and the new one.
+    /// record keeps the frames through the first synced frame, plus the new one.
     /// </summary>
     [TestCase(false)]
     [TestCase(true)]
@@ -131,12 +131,16 @@ public sealed class DemoPlaybackConformanceTests
         int toSync = 0;
         using (DemoPlayback fresh = Playback(Demo(0), double.PositiveInfinity))
         {
-            while (!fresh.Host.Synced)
+            while (!fresh.Host.Synced && !fresh.Host.Stopped)
             {
                 fresh.RunFrame(recordedTime);
                 toSync++;
             }
+
+            fresh.Host.Synced.ShouldBeTrue();
         }
+
+        toSync.ShouldBeLessThan(59);
 
         using DemoPlayback playback = Playback(Demo(0), double.PositiveInfinity);
         for (int frame = 0; frame < 60; frame++)
