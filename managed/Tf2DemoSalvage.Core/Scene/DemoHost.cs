@@ -119,33 +119,51 @@ public sealed class DemoHost : IDisposable
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
 
+    /// <summary>`MINIMUM_TICK_INTERVAL` (`const.h:32`), a double.</summary>
+    private const double MinimumTickInterval = 0.001;
+
+    /// <summary>`MAXIMUM_TICK_INTERVAL` (`const.h:33`), a double.</summary>
+    private const double MaximumTickInterval = 0.1;
+
     /// <summary>
-    /// Refuses a frame time the host cannot run: NaN poisons the remainder, an infinite one saturates the tick count to
-    /// `int.MaxValue` ticks, and a negative one runs the remainder backwards.
+    /// The longest frame time the host runs: its ticks fit an int at the shortest interval taken, with the largest
+    /// remainder (under one interval) added.
+    /// </summary>
+    private const double LongestFrameTime = (int.MaxValue * MinimumTickInterval) - MaximumTickInterval;
+
+    /// <summary>
+    /// Refuses a frame time the host cannot run: NaN poisons the remainder, a negative one runs the remainder backwards,
+    /// and one past <see cref="LongestFrameTime"/> (infinity included) saturates the tick count to `int.MaxValue` ticks,
+    /// which never returns in practice.
     /// </summary>
     /// <param name="frameTime">The frame time.</param>
     /// <param name="name">The caller's parameter.</param>
+    /// <remarks>
+    /// The upper bound is above Valve until `Host_FilterTime`'s clamp is ported (finding 118). It is a constant, not the
+    /// host's remainder and interval, so every entry point refuses before it records or replays anything.
+    /// </remarks>
     internal static void RequireFrameTime(double frameTime, string name)
     {
-        if (!double.IsFinite(frameTime) || frameTime < 0d)
+        if (frameTime is not (>= 0d and <= LongestFrameTime))
         {
-            throw new ArgumentOutOfRangeException(name, frameTime, "A frame time is finite, not negative.");
+            throw new ArgumentOutOfRangeException(name, frameTime, "A frame time is a number from 0 to LongestFrameTime.");
         }
     }
 
     /// <summary>
     /// Whether `svc_ServerInfo`'s tick interval is one the client takes: `CBaseClientState::ProcessServerInfo`
     /// (engine.dll `0x18006ad70`) refuses one below `MINIMUM_TICK_INTERVAL` or above `MAXIMUM_TICK_INTERVAL`
-    /// (`const.h:32-33`, 0.001 and 0.1) with "Interval_per_tick %f out of range".
+    /// (`const.h:32-33`) with "Interval_per_tick %f out of range". The constants are doubles and the float is widened
+    /// before the compare (`cvtps2pd`, `comisd`, current x64 engine.dll RVA `0x6bbfd`), so `0.1f` is refused.
     /// </summary>
     /// <param name="interval">The interval the message states.</param>
     /// <returns>Whether the host adopts it.</returns>
     /// <remarks>
-    /// The engine's test is two comparisons a NaN passes; this refuses a NaN too, above Valve, because a NaN interval
-    /// runs no tick and a replay to a tick then never ends. The engine's refusal fails the message and so the
+    /// A NaN is refused: the analysed build's `jc` (`0x18006aee6`) refuses it, the current shipped build's `ja` lets it
+    /// through (finding 118), and a NaN interval runs no tick, so a replay to a tick would never end. The engine's refusal fails the message and so the
     /// connection; the host keeps its interval and reads on (not ported).
     /// </remarks>
-    internal static bool AcceptsTickInterval(float interval) => interval is >= 0.001f and <= 0.1f;
+    internal static bool AcceptsTickInterval(float interval) => (double)interval is >= MinimumTickInterval and <= MaximumTickInterval;
 
     /// <summary>One host frame (`_Host_RunFrame`).</summary>
     /// <param name="frameTime">The frame's time in seconds: finite, not negative.</param>
@@ -153,21 +171,13 @@ public sealed class DemoHost : IDisposable
     {
         RequireFrameTime(frameTime, nameof(frameTime));
 
-        // Above Valve, until `Host_FilterTime`'s clamp is ported (finding 118): a finite time whose ticks would not fit an
-        // int saturates the count to `int.MaxValue` ticks, which never returns in practice.
-        if ((_remainder + frameTime) / IntervalPerTick >= int.MaxValue)
-        {
-            throw new ArgumentOutOfRangeException(nameof(frameTime), frameTime, "A frame time's ticks must fit an int.");
-        }
-
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
         // a bound read by this frame's packets applies from the next frame.
         _interpolation = InterpolationAmountNow();
-        // ponytail: `Host_FilterTime` (`0x1801a1920`) holds `host_frametime` as a float before `_Host_RunFrame`
-        // (`0x1801a5eb0`) widens it into the double remainder; added here whole, because `AdvanceTo` lands a frame on the
-        // asked tick exactly (D270) and a float frame misses it. Lands with the clamp (finding 118).
-        _remainder += frameTime;
+        // `Host_FilterTime` (`0x1801a1920`) holds `host_frametime` as a float; `_Host_RunFrame` (`0x1801a5eb0`) widens it
+        // into the double remainder. Its clamp is not ported (finding 118).
+        _remainder += (float)frameTime;
 
         int ticks = 0;
         if (IntervalPerTick <= _remainder)

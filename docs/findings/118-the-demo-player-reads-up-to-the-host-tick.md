@@ -366,16 +366,16 @@ Checked and not defects: a door's pose is local to its parent and the renderer c
 engine; a skip awaiting sync still returns packets; the extrapolation dispatch, which follows `Interpolate` (`interpolatedvar.h:967-1059`) branch for branch; `ReadAhead` stopping at `dem_stop` is the engine's; `SetMaxCount`'s
 upper bound at the template's `COUNT` is never reached by the engine's callers, which pass at most `MAXSTUDIOPOSEPARAM`.
 
-Filed and not yet ported (each a divergence): `OnDataChanged` itself; `Host_FilterTime`'s frame-time clamp and
-float `host_frametime` (read in round 5, below; the remainder is a double, as ours is); the locally-recorded branch of
+Filed and not yet ported (each a divergence): `OnDataChanged` itself; `Host_FilterTime`'s frame-time clamp (read in
+round 5, below; its float `host_frametime` is ported since round 7); the locally-recorded branch of
 `GetInterpolationAmount` (`c_baseentity.cpp:5916-5960`); the alternate-tick recompute (`:3238-3252`); world index 0's
 special case (`:2555-2564`); `m_nOldRenderMode` (`:2191`, `:2566-2568`); `C_BaseAnimating::PreDataUpdate` saving the
 sequence, scale, controllers and poses (`c_baseanimating.cpp:4647-4662`); the overlay's `PrevEventCycle` and trailing
 `UpdateVisibility` (`c_baseanimatingoverlay.cpp:281`, `:287-290`); and `C_BasePlayer::ShouldDraw`.
 
 The re-review of that fix round found five more. Each has a test seen red against the code without its fix; for the
-frame-time guards, only the two playback guards removed together were seen red (round 5), and the rest is judged by
-reading (see the bullet):
+frame-time guards, the two playback guards removed together were seen red (round 5), and the interval range and the
+frame-time bound were seen red in round 6 (the bound's cases red only after the tick loop runs out, about a minute):
 - **Two layer layouts.** The viewer's per-frame layer histories (`FrameLatchedArray`) laid a layer out as sequence,
   cycle, weight, order, prev cycle. `ClientEntity` used sequence, cycle, prev cycle, weight, order. The new clamp read the
   second layout, so on the viewer's path it clamped the order as a weight and the weight as a cycle. The test caught it
@@ -406,26 +406,38 @@ reading (see the bullet):
   again). With the host's guard gone as well, the infinite cases run `int.MaxValue` ticks before failing.
   - *Read from the disassembly* (round 6, after Fable called the filing a false deferral): `svc_ServerInfo`'s tick
     interval. `CBaseClientState::ProcessServerInfo` (engine.dll `0x18006ad70`) refuses one below 0.001 or above 0.1
-    (`MINIMUM_TICK_INTERVAL`, `MAXIMUM_TICK_INTERVAL`, `const.h:32-33`) with "Interval_per_tick %f out of range", after
-    setting the player slot. We took any interval above zero; `DemoHost.AcceptsTickInterval` now takes the engine's
-    range. Its two comparisons let a NaN through; ours refuses a NaN as well, above Valve, since a NaN interval runs no
-    tick and a replay to a tick then never ends. The engine's refusal fails the message and the connection; the host
-    keeps its interval and reads on (not ported).
+    (`MINIMUM_TICK_INTERVAL`, `MAXIMUM_TICK_INTERVAL`, `const.h:32-33`) with "Interval_per_tick %f out of range [%f to
+    %f]", after setting the player slot. We took any interval above zero; `DemoHost.AcceptsTickInterval` now takes the
+    engine's range. **A NaN depends on the build** (round 7): the analysed build branches `jc` to the refusal
+    (`0x18006aee6`), which an unordered compare takes, so it refuses a NaN (Sonnet, Fable); the current shipped x64
+    engine.dll tests both edges with `ja` (RVA `0x6bbfd`, `0x6bc07`), which an unordered compare does not take, so it
+    lets a NaN through. Ours refuses a NaN: the analysed build's answer, and above the shipped one, since a NaN interval
+    runs no tick and a replay to a tick then never ends. Addresses belong to one build each; GLM's `FUN_180069a70` is a
+    third. The engine's refusal fails the message and the connection; the host
+    keeps its interval and reads on (not ported). Round 7 (Gemini) caught the edges: the constants are **doubles**, and
+    the current x64 engine.dll widens the float (`cvtps2pd`) and compares with `comisd` against 0.001 and 0.1 (RVA
+    `0x6bbfd`, measured on the shipped file's bytes). `0.1f` is 0.10000000149 as a double, so the engine refuses it;
+    round 6's float compare took it. `0.001f` is a hair above 0.001 and is taken either way. The old timeline's two
+    `svc_ServerInfo` readers, which took any interval above zero, take the same range now.
   - *Read from the disassembly* (round 5, after Sonnet found a huge finite frame time still runs `int.MaxValue`
     ticks): `Host_FilterTime` (`0x1801a1920`; round 6 corrected the name `Host_AccumulateTime`, which finding 31 and
     the audio code already had right) bounds the time it hands the frame, while keeping the unbounded one apart in
     `host_frametime_unbounded` (`0x1807571b0`). It holds `host_frametime`
-    as a **float**. In a timedemo, or with the flag at `0x1807571d4`, it is one tick interval. With `host_framerate`
-    above zero (and cheats or playback) it is that value, or its inverse above one. Otherwise, when `host_timescale` is
+    as a **float**. In a timedemo, or with the flag at `0x1807571d4`, it starts as one tick interval, and the branches
+    below still apply to it. With `host_framerate` above zero (and cheats or playback) it is that value, or its inverse
+    above one, times the demo player's timescale in playback (`0x1801a1a03-1a15`, round 7). Otherwise, when `host_timescale` is
     above zero and cheats are on or a demo plays back, it is scaled by `host_timescale` times the demo player's own
     timescale (player vtable `+0x60`) and, outside `-tools`, capped at a tenth of that scale, with no floor; else,
     outside `-tools`, it is clamped to [0.001, 0.1]. `AdjustFrameTime` (`0x180165c70`) then adds the clock drift
     manager's adjustment, which is zero for a demo played back (finding 106). `_Host_RunFrame` (`0x1801a5eb0`) adds it
     to a **double** remainder (`0x1807575d0`) against the float interval widened to double. So the remainder's type,
-    filed as unread until this round, is the double we hold. The float `host_frametime` is **not ported** either: round
-    6 tried passing the frame time through a float and `AdvanceTo_TheViewersTicksThenBackToEach_DrawsEachAsPlayingDrewIt`
-    went red (seed 2 drew tick 90.96 where playing drew 89.45), because `AdvanceTo` lands a frame on the asked tick
-    exactly (D270) and a float frame time misses it. It lands with the clamp and the `AdvanceTo` rework.
+    filed as unread until this round, is the double we hold. The float `host_frametime` is **ported** (round 7). Round
+    6 tried it and `AdvanceTo_TheViewersTicksThenBackToEach_DrawsEachAsPlayingDrewIt` went red (seed 2 drew tick 90.96
+    where playing drew 89.45), so round 6 reverted it and filed it with the clamp, blaming `AdvanceTo`'s exact landing
+    (D270). Fable called that a false deferral, and was right: a float frame lands a hair short of the asked tick, and
+    `AdvanceTo`'s "past the frame before" test was the one strict compare among three that already allow a millionth
+    of a second, so the next pick back kept the later frame. With that tolerance the float passes everything; without
+    it, and the float kept, the same test goes red (control, round 7).
   - The clamp is **not ported**: the host adds the viewer's frame time whole, and `AdvanceTo` hands it up to a quarter
     second as one frame, where TF2 at timescale one advances at most a tenth. This is a filed divergence; the guard is
     a floor under it, not the fix. Why not now (round 6 split on it; Fable's reason holds): in step 5 the host draws
@@ -434,7 +446,10 @@ reading (see the bullet):
     to the host, which is step 6's first item, with `AdvanceTo`'s quarter-second rule reworked around it. Until then
     the host also refuses, above Valve, a finite frame time whose ticks would not fit an int (Grok, round 6), so the
     saturated `int.MaxValue`-tick frame Sonnet found cannot be reached; `AdvanceTo` itself never sends more than a
-    quarter second.
+    quarter second. Round 6 checked it in the host against its own remainder and interval, after `DemoPlayback` had
+    already recorded the frame (Gemini, round 7). It is now a constant bound in the shared frame-time check: the
+    ticks fit an int at the shortest interval taken, 0.001, with the largest remainder added, about 2,147,483
+    seconds. So `DemoPlayback`'s `RunFrame` and `Seek` refuse it before recording or replaying anything.
 - **The host's wiring was untested.** Deleting the host's `ProcessOnDataChangedEvents` call or its `cl_interp_all`
   binding reddened nothing; a host-level test now fails on either.
 

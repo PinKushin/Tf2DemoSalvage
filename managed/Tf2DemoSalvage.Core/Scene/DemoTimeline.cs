@@ -3744,7 +3744,7 @@ public sealed class DemoTimeline
                 {
                     switch (message)
                     {
-                        case ServerInfoMessage { IntervalPerTick: > 0f } info:
+                        case ServerInfoMessage info when DemoHost.AcceptsTickInterval(info.IntervalPerTick):
                             interval = info.IntervalPerTick;
                             table.Clock.IntervalPerTick = interval;
                             break;
@@ -4759,9 +4759,13 @@ public sealed class DemoTimeline
                     // **The server's own tick rate, not a constant.** Early servers ran 33 tick,
                     // and a demo replayed at the wrong rate looks like a slow or fast server
                     // rather than like a defect.
-                    case ServerInfoMessage server when server.IntervalPerTick > 0f:
-                        interval = server.IntervalPerTick;
-                        entities.Clock.IntervalPerTick = interval;
+                    case ServerInfoMessage server:
+                        // `ProcessServerInfo`'s range (`DemoHost.AcceptsTickInterval`); the rest is read either way.
+                        if (DemoHost.AcceptsTickInterval(server.IntervalPerTick))
+                        {
+                            interval = server.IntervalPerTick;
+                            entities.Clock.IntervalPerTick = interval;
+                        }
 
                         // **Which map, and WHICH VERSION of it.** The name alone does not identify
                         // a map — `cp_badlands` in 2017 is not `cp_badlands` in 2026 — and the CRC

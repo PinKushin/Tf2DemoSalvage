@@ -136,8 +136,9 @@ public sealed class DemoPlayback : IDisposable
         }
 
         // Behind the tick drawn but past the frame before: the frame now drawn is the first to draw it. Ahead after
-        // `dem_stop`: nothing more is played.
-        if ((ahead < 0d && Host.Synced && tick > _previousDrawn) || (ahead > 0d && Host.Stopped))
+        // `dem_stop`: nothing more is played. "Past" by a millionth of a second, as above: a frame landed on a tick
+        // through the float `host_frametime` stops a hair short of it, and a strict compare would keep the later frame.
+        if ((ahead < 0d && Host.Synced && (tick - _previousDrawn) * Host.IntervalPerTick >= SameFrameSeconds) || (ahead > 0d && Host.Stopped))
         {
             return;
         }

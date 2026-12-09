@@ -52814,7 +52814,7 @@ Addresses belong to that build only.
   `OnRenderStart` (`cdll_client_int.cpp:2136-2189`): `InterpolateServerEntities` (`:2156`) then
   `UpdateClientSideAnimations` (`:2189`) (*read*).
 - **`Host_FilterTime`** (`0x1801a1920`; named `Host_AccumulateTime` here until 2026-12-09): `host_frametime` is the wall-clock frame time (clamped to 0.001-0.1 s; in demo playback scaled by the timescales and capped at a tenth of their product instead, finding 118), or
-  one interval under a timedemo or `host_framerate`; **there is no skip branch** (*decompile*).
+  one interval under a timedemo, or `host_framerate`'s value (its inverse above one) when that is set; **there is no skip branch** (*decompile*).
 - **So the engine's skip runs whole client frames — one per host frame — each after up to 99 packets (times the frame's
   tick count when a frame spans two or more ticks of wall time); the client's curtime in that frame is the last packet's
   tick.** Every per-frame rule (item 4's latch, item 5(f)'s `FrameAdvance` at the frame's rate) runs at those frames: a

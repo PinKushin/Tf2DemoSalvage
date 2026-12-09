@@ -110,18 +110,35 @@ public sealed class DemoHostConformanceTests
 
     /// <summary>
     /// `ProcessServerInfo` (engine.dll `0x18006ad70`) takes an interval in [`MINIMUM_TICK_INTERVAL`,
-    /// `MAXIMUM_TICK_INTERVAL`] (`const.h:32-33`), both ends included; a NaN is refused above Valve.
+    /// `MAXIMUM_TICK_INTERVAL`] (`const.h:32-33`), compared as doubles: the float widened (`cvtps2pd`) against 0.001 and
+    /// 0.1 (`comisd`, current x64 engine.dll RVA `0x6bbfd`). So `0.001f`, a hair above 0.001, is taken, and `0.1f`, a hair
+    /// above 0.1, is refused. A NaN is refused, as the analysed build does (finding 118: the shipped build lets it through).
     /// </summary>
     [TestCase(0.0009f, false)]
     [TestCase(0.001f, true)]
     [TestCase(0.015f, true)]
-    [TestCase(0.1f, true)]
+    [TestCase(0.099999994f, true)]
+    [TestCase(0.1f, false)]
     [TestCase(0.1001f, false)]
     [TestCase(0f, false)]
     [TestCase(float.NaN, false)]
     [TestCase(float.Epsilon, false)]
     public void AcceptsTickInterval_AnInterval_IsTheEnginesRange(float interval, bool accepted) =>
         DemoHost.AcceptsTickInterval(interval).ShouldBe(accepted);
+
+    /// <summary>`svc_ServerInfo`'s interval reaches the host only when the engine's range takes it; refused, the host keeps its own.</summary>
+    [TestCase(0.05f, 0.05f)]
+    [TestCase(0.1f, (float)ScenePropTrack.Tf2TickInterval)]
+    [TestCase(0.0009f, (float)ScenePropTrack.Tf2TickInterval)]
+    public void RunFrame_AServerInfoInterval_IsTakenOnlyInTheEnginesRange(float interval, float expected)
+    {
+        using DemoHost host = Host(SyntheticPlayer.DemoOfInterpolationFrames(interval, new SyntheticPlayer.InterpolationSnapshot(1001, Updated: true, NoInterp: 0)), TwoTicks);
+
+        host.RunFrame(ScenePropTrack.Tf2TickInterval);
+        host.RunFrame(ScenePropTrack.Tf2TickInterval);
+
+        host.IntervalPerTick.ShouldBe(expected);
+    }
 
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()

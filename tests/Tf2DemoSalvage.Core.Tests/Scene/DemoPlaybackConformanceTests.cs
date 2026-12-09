@@ -89,7 +89,8 @@ public sealed class DemoPlaybackConformanceTests
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
     [TestCase(-1d)]
-    public void Seek_ANonFiniteOrNegativeFrameTime_Throws(double viewerFrameTime)
+    [TestCase(1e8)]
+    public void Seek_ANonFiniteNegativeOrSaturatingFrameTime_Throws(double viewerFrameTime)
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
@@ -103,7 +104,8 @@ public sealed class DemoPlaybackConformanceTests
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
     [TestCase(-1d)]
-    public void RunFrame_ANonFiniteOrNegativeFrameTime_ThrowsAndRecordsNothing(double frameTime)
+    [TestCase(1e8)]
+    public void RunFrame_ANonFiniteNegativeOrSaturatingFrameTime_ThrowsAndRecordsNothing(double frameTime)
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
