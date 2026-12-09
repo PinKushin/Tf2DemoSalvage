@@ -96,12 +96,12 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
-    /// <param name="viewerFrameTime">The frame time past the frames played: a number, not negative.</param>
+    /// <param name="viewerFrameTime">The frame time past the frames played: finite, not negative.</param>
     public void Seek(int tick, double viewerFrameTime)
     {
-        if (double.IsNaN(viewerFrameTime) || viewerFrameTime < 0d)
+        if (!double.IsFinite(viewerFrameTime) || viewerFrameTime < 0d)
         {
-            throw new ArgumentOutOfRangeException(nameof(viewerFrameTime), viewerFrameTime, "A frame time is a number, not negative.");
+            throw new ArgumentOutOfRangeException(nameof(viewerFrameTime), viewerFrameTime, "A frame time is finite, not negative.");
         }
 
         Replay(snapshot => snapshot.Tick < tick, host => host.PlaybackTick >= tick, viewerFrameTime);

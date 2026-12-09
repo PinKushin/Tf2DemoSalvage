@@ -86,23 +86,39 @@ public sealed class ClientEntityPacketsConformanceTests
     }
 
     /// <summary>
-    /// `CL_PreserveExistingEntity` calls `OnDataUnchangedInPVS` for an entity the packet holds but did not change, which
-    /// runs `HierarchySetParent( m_hNetworkMoveParent )` (`c_baseentity.cpp:2662-2668`): a child whose parent arrives
-    /// later links to it without a delta of its own.
+    /// `CL_ReadPreserveEnt` (`0x1800a4b90`) → `CL_PreserveExistingEntity` (`0x180089510`) → `OnDataUnchangedInPVS`, which
+    /// runs `HierarchySetParent( m_hNetworkMoveParent )` (`c_baseentity.cpp:2662-2668`), for each index the read passes
+    /// over unchanged, in index order among the packet's enters: an unchanged child links to a parent entering in the
+    /// same packet only when the parent's index is lower, and to any parent by the next packet.
     /// </summary>
-    [Test]
-    public void Apply_AParentArrivingAfterAnUnchangedChild_LinksTheChild()
+    [TestCase(39, true)]
+    [TestCase(41, false)]
+    public void Apply_AParentEnteringAfterAnUnchangedChild_LinksTheChildInIndexOrder(int parent, bool linkedAtOnce)
     {
         (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
-        const int Parent = 41;
         const int Serial = 5;
-        Send(packets, table, Enter(3, Property(1, "moveparent", PropertyValue.FromInt(Parent | (Serial << 11)))));
+        Send(packets, table, Enter(3, Property(1, "moveparent", PropertyValue.FromInt(parent | (Serial << 11)))));
         ClientEntity child = list.Get(Prop)!;
         ClientEntity? before = child.MoveParent;
 
-        Send(packets, table, new DecodedEntity(Parent, ClassId: 1, Serial, EntityUpdateType.Enter, [Origin(1f)]));
+        Send(packets, table, new DecodedEntity(parent, ClassId: 1, Serial, EntityUpdateType.Enter, [Origin(1f)]));
+        ClientEntity? atOnce = child.MoveParent;
+        Send(packets, table);
 
-        (before, child.MoveParent).ShouldBe((null, list.Get(Parent)));
+        (before, atOnce, child.MoveParent).ShouldBe((null, linkedAtOnce ? list.Get(parent) : null, list.Get(parent)));
+    }
+
+    /// <summary>`C_BaseViewModel`'s constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` (`baseviewmodel_shared.cpp:44`).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_AnEnterOfAViewModelClass_SetsAlwaysInterpolate(bool viewModel)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, viewModel: _ => viewModel);
+
+        Send(packets, new EntityStateTable(EntityBaselines.None), Enter(3, Origin(7f)));
+
+        list.Get(Prop)!.AlwaysInterpolate.ShouldBe(viewModel);
     }
 
     [Test]

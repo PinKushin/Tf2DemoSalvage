@@ -43,7 +43,56 @@ public sealed class ClientEntityPackets(
     private const int MoveTypeNone = 0;
 
     private readonly List<(ClientEntity Entity, bool Created)> _written = [];
-    private readonly HashSet<ClientEntity> _changed = [];
+    private readonly HashSet<int> _mentioned = [];
+    private readonly List<(ClientEntity Entity, int? Parent)> _unchanged = [];
+
+    /// <summary>
+    /// The entities this packet holds in view without naming them, each with `m_hNetworkMoveParent.Get()`'s index, in
+    /// index order: `CL_ReadPreserveEnt`'s (`0x1800a4b90`), one per index the delta walk passes over unchanged.
+    /// </summary>
+    private void Unchanged(IReadOnlyList<DecodedEntity> applied, EntityStateTable table)
+    {
+        _mentioned.Clear();
+        _unchanged.Clear();
+        foreach (DecodedEntity decoded in applied)
+        {
+            _mentioned.Add(decoded.EntityIndex);
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!entity.IsDormant && !_mentioned.Contains(entity.Index) &&
+                table.TryGet(entity.Index, out EntityState? state) && state.IsVisible)
+            {
+                _unchanged.Add((entity, table.Resolve(state.MoveParent())));
+            }
+        }
+
+        _unchanged.Sort((a, b) => a.Entity.Index.CompareTo(b.Entity.Index));
+    }
+
+    /// <summary>
+    /// `CL_ReadPreserveEnt` (`0x1800a4b90`) → `CL_PreserveExistingEntity` (`0x180089510`) → `OnDataUnchangedInPVS`
+    /// (vtable `+0x68`) for each unchanged entity below an index: the read walks indices in order, so an unchanged child
+    /// links only to a parent already created by then (D283 review round 3).
+    /// </summary>
+    /// <param name="next">The first unchanged entity not yet preserved.</param>
+    /// <param name="index">The index the walk has reached.</param>
+    /// <returns>The first unchanged entity not yet preserved after this.</returns>
+    /// <remarks>
+    /// ponytail: a parent slot whose serial changes this packet still holds the old entity until its enter, which the
+    /// engine's handle refuses by serial and this links; a client entity holding its serial would close it.
+    /// </remarks>
+    private int PreserveBelow(int next, int index)
+    {
+        for (; next < _unchanged.Count && _unchanged[next].Entity.Index < index; next++)
+        {
+            (ClientEntity entity, int? parent) = _unchanged[next];
+            list.OnDataUnchangedInPVS(entity, parent);
+        }
+
+        return next;
+    }
 
     /// <summary>Applies one packet's entities, after the table has applied them.</summary>
     /// <param name="applied">What the table applied, in its order: a full packet's releases first.</param>
@@ -60,11 +109,13 @@ public sealed class ClientEntityPackets(
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(table);
         _written.Clear();
-        _changed.Clear();
+        Unchanged(applied, table);
+        int preserved = 0;
 
         foreach (DecodedEntity decoded in applied)
         {
             int index = decoded.EntityIndex;
+            preserved = PreserveBelow(preserved, index);
             if (decoded.UpdateType == EntityUpdateType.Delete)
             {
                 list.Remove(index);
@@ -94,22 +145,9 @@ public sealed class ClientEntityPackets(
             }
 
             _written.Add((entity, created));
-            _changed.Add(entity);
         }
 
-        // `CL_PreserveExistingEntity`: an entity the frame holds that this packet did not change gets
-        // `OnDataUnchangedInPVS`, read with the packet and so before any `PostDataUpdate`.
-        foreach (ClientEntity entity in list.All)
-        {
-            if (!entity.IsDormant && !_changed.Contains(entity) &&
-                table.TryGet(entity.Index, out EntityState? state) && state.IsVisible)
-            {
-                list.OnDataUnchangedInPVS(entity, table.Resolve(state.MoveParent()));
-            }
-        }
-
-        // Emptied once read: a set of references hashes by identity, so a host's copy would hold it in another order.
-        _changed.Clear();
+        PreserveBelow(preserved, int.MaxValue);
 
         foreach ((ClientEntity entity, bool created) in _written)
         {

@@ -81,10 +81,14 @@ public sealed class DemoPlaybackConformanceTests
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
 
-    /// <summary>A frame time that is not a number, or negative, would spin the replay: refused at the call.</summary>
+    /// <summary>
+    /// A frame time that is not a number, or infinite, would spin the replay (a NaN floor, or an infinite remainder minus
+    /// itself); a negative one is no frame time. All refused at the call.
+    /// </summary>
     [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
     [TestCase(-1d)]
-    public void Seek_ANaNOrNegativeFrameTime_Throws(double viewerFrameTime)
+    public void Seek_ANonFiniteOrNegativeFrameTime_Throws(double viewerFrameTime)
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 

@@ -78,6 +78,21 @@ public sealed class DemoHostConformanceTests
         (host.Entities!.Get(Prop)!.DataChangeEventQueued, host.Entities.InterpolateAll).ShouldBe((false, all));
     }
 
+    /// <summary>
+    /// `C_BaseViewModel`'s constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` (`baseviewmodel_shared.cpp:44`): the host
+    /// marks an entity of a class whose table is, or descends from, `DT_BaseViewModel`, and no other.
+    /// </summary>
+    [TestCase("DT_BaseViewModel", true)]
+    [TestCase(SyntheticProp.PropTableName, false)]
+    public void RunFrame_AnEnterOfAViewModelTable_SetsAlwaysInterpolate(string table, bool always)
+    {
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionInTable(table, (1, 1001, 1001, 0f, true)), TwoTicks);
+
+        host.RunFrame(host.IntervalPerTick);
+
+        host.Entities!.Get(Prop)!.AlwaysInterpolate.ShouldBe(always);
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {
