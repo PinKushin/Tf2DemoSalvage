@@ -50182,7 +50182,8 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 
 **Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
 `Transport_JumpBackToTheStart_ShowsIt` before the test itself starts: one `SLOW MOMENT` of 2.3 to 2.8 s in `sample`, and
-on one log 12.6 s in `drawlist` after a 2.4 s `sample` (*measured*, from the logs; four runs). The `sample` part is
+on one log 12.6 s in `drawlist` after a 2.4 s `sample` (*measured*, from the logs; four runs, on B932's first fix
+`0acd06359`, where classification ran in the checkpoint pass at below-normal priority, so the numbers may not hold now). The `sample` part is
 likely B932's classification not yet finished when the seek asks (*interpolated*, not traced). The `drawlist` stall
 has no reading at all. *Not traced*: neither has been profiled; next step is the `jump-cost` probe on tick 20000 from a
 fresh load, then a trace of the drawlist phase.
@@ -50220,8 +50221,10 @@ before the test starts, which classification has not finished by then (B933). Th
 moment.
 
 **Still open**: a far jump in the first seconds after a load, before classification ends, still classifies on the
-window thread whatever tracks it reaches first (*not measured*, and no per-track maximum is recorded). The opening
-seek's own stalls are B933.
+window thread whatever tracks it reaches first (*not measured*, and no per-track maximum is recorded). Closing the
+viewer cancels classification without waiting for it, unlike the checkpoint pass (B910): the track in hand finishes on
+a closed presenter's timeline, touching only that timeline's memory (review round 3, Fable). The opening seek's own
+stalls are B933.
 
 ## B931 — a played frame longer than a quarter second replays instead of running as one frame (2026-12-09) — FIXED 2026-12-09
 
