@@ -389,6 +389,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     public DemoPlayback? Playback { get; init; }
 
+    /// <summary>
+    /// The transport's count of jumps (a seek, a scrub, a load: <c>PlaybackPresenter.Jumps</c>), read each frame: a change
+    /// makes the frame a jump, which <see cref="Playback"/> replays to, where a played frame is one frame (B931). Null plays
+    /// every frame.
+    /// </summary>
+    public Func<int>? Jumps { get; init; }
+
+    /// <summary>The jump count the last frame read.</summary>
+    private int _jumps;
+
     /// <summary>The classes <see cref="Playback"/> draws: doors first (D283 step 5); the rest move over in step 6.</summary>
     public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal) { SolidBrushEntities.DoorClass };
 
@@ -403,8 +413,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             return;
         }
 
-        // A jump the walk ahead has yet to reach keeps the timeline's props until it does (D284).
-        if (!playback.AdvanceTo(tick))
+        // A jump (a seek, a scrub, a load) since the last frame replays; a played frame is one frame (B931). A jump the walk
+        // ahead has yet to reach keeps the timeline's props until it does (D284).
+        int jumps = Jumps?.Invoke() ?? 0;
+        bool jumped = jumps != _jumps;
+        _jumps = jumps;
+        if (!playback.AdvanceTo(tick, jumped))
         {
             return;
         }

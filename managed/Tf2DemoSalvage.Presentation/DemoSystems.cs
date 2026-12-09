@@ -307,6 +307,7 @@ public sealed class DemoSystems
             {
                 Player = player,
                 Playback = playback,
+                Jumps = () => _playback.Jumps,
 
                 // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame.
                 Prediction = new RecorderPrediction(recording, () => World?.Invoke())

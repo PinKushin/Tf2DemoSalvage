@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -186,6 +189,29 @@ public sealed class DemoSystemsTests
             new SpectatorView(NullLogger.Instance), Scene(), Moments(Scene()), appearances: null!,
             Sound(), new PlaybackPresenter(new FakePlaybackView(), new StopwatchTime()),
             new ActiveLoops(), NullLoggerFactory.Instance));
+    }
+
+    /// <summary>
+    /// B931: the moment source reads the transport's jump count each frame, so a seek replays and a played frame is one
+    /// frame however long. Bound with a playback, the count it reads is the transport's, two after two seeks.
+    /// </summary>
+    [Test]
+    public void Bind_WithAPlayback_ReadsTheTransportsJumps()
+    {
+        byte[] demo = SyntheticProp.DemoWithMotion(
+            [.. Enumerable.Range(0, 4).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * 10f), true))]);
+        MomentScene scene = Scene();
+        MomentPresenter moments = Moments(scene);
+        PlaybackPresenter transport = new(new FakePlaybackView(), new StopwatchTime());
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+
+        Systems(moment: scene, moments: moments, playback: transport)
+            .Bind(scene, moments, Appearances(), DemoTimeline.Build(demo), player: null, playback);
+        transport.Seek(2);
+        transport.Seek(3);
+
+        ((TimelineMoments)moments.Source!).Jumps!().ShouldBe(2);
     }
 
     private static DemoSystems Systems(

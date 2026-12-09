@@ -62,7 +62,7 @@ public sealed class DemoPlaybackConformanceTests
         (int Tick, double Drawn, string Digest) last = (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback));
 
         playback.RunFrame(ScenePropTrack.Tf2TickInterval);
-        playback.AdvanceTo(playback.Host.DrawnTick + 3.5);
+        playback.AdvanceTo(playback.Host.DrawnTick + 3.5, jumped: false);
 
         (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback)).ShouldBe(last);
     }
@@ -169,7 +169,7 @@ public sealed class DemoPlaybackConformanceTests
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
-        Should.Throw<ArgumentOutOfRangeException>(() => playback.AdvanceTo(tick));
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.AdvanceTo(tick, jumped: false));
     }
 
     /// <summary>
@@ -188,10 +188,37 @@ public sealed class DemoPlaybackConformanceTests
         DemoHost host = playback.Host;
         (double Drawn, string Digest) drawn = (host.DrawnTick, Digest(playback));
 
-        playback.AdvanceTo(drawn.Drawn - 1.5);
+        playback.AdvanceTo(drawn.Drawn - 1.5, jumped: false);
 
         playback.Host.ShouldBeSameAs(host);
         (playback.Host.DrawnTick, Digest(playback)).ShouldBe(drawn);
+    }
+
+    /// <summary>
+    /// B931: a played frame is one frame however long it runs. `Host_FilterTime` (engine.dll `0x1801a1920`) caps a playback
+    /// frame at a tenth of a second times the timescale, so up to eight tenths at the transport's fastest speed, 8, and the
+    /// engine skips only on `demo_gototick`. A jump the same distance ahead replays instead, one tick a frame from the host
+    /// drawn (no frame played on the spot yet to time it): the 53⅓ ticks take 54.
+    /// </summary>
+    [TestCase(false, 1)]
+    [TestCase(true, 54)]
+    public void AdvanceTo_EightTenthsOfASecondAhead_RunsOneFrameUnlessAJump(bool jumped, int frames)
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback playback = Playback(demo, 0.25);
+        Opening(playback, new Random(2));
+        playback.Host.Synced.ShouldBeTrue();
+        int before = playback.RecordedFrames;
+        double target = playback.Host.DrawnTick + (0.8 / playback.Host.IntervalPerTick);
+        target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
+
+        playback.AdvanceTo(target, jumped).ShouldBeTrue();
+
+        playback.RecordedFrames.ShouldBe(before + frames);
+        if (!jumped)
+        {
+            ((playback.Host.DrawnTick - target) * playback.Host.IntervalPerTick).ShouldBe(0d, 0.000001);
+        }
     }
 
     /// <summary>
@@ -315,7 +342,7 @@ public sealed class DemoPlaybackConformanceTests
         string drawn = Digest(sought);
 
         sought.Seek(target, viewer).ShouldBeFalse();
-        sought.AdvanceTo(target).ShouldBeFalse();
+        sought.AdvanceTo(target, jumped: true).ShouldBeFalse();
 
         sought.Host.ShouldBeSameAs(waiting);
         Digest(sought).ShouldBe(drawn);
@@ -332,7 +359,7 @@ public sealed class DemoPlaybackConformanceTests
                 walk.RunFrame(walk.IntervalPerTick);
             }
 
-            ((target - walk.DrawnTick) * walk.IntervalPerTick).ShouldBeLessThanOrEqualTo(0.25d, "it waited until the walk came within the longest frame");
+            ((target - walk.DrawnTick) * walk.IntervalPerTick).ShouldBeLessThanOrEqualTo(0.25d, "it waited until the walk came within a quarter second");
         }
 
         WalkLanding(demo, target, viewer, walked).Digest.ShouldNotBe(WalkLanding(demo, target, viewer).Digest, "the control: it landed short of a finished walk");
@@ -446,13 +473,13 @@ public sealed class DemoPlaybackConformanceTests
         int frames = sought.RecordedFrames;
         if (fromTheGroundBefore)
         {
-            sought.AdvanceTo(openingEnd).ShouldBeTrue();
+            sought.AdvanceTo(openingEnd, jumped: true).ShouldBeTrue();
             sought.RecordedFrames.ShouldBe(frames, "back on the ground before the jump, nothing forgotten");
             sought.Seek(landed, viewer).ShouldBeTrue();
         }
         else
         {
-            sought.AdvanceTo(WalkDrawn(demo, landed) + offset).ShouldBeTrue();
+            sought.AdvanceTo(WalkDrawn(demo, landed) + offset, jumped: true).ShouldBeTrue();
         }
 
         Digest(sought).ShouldBe(drawn);
@@ -518,9 +545,9 @@ public sealed class DemoPlaybackConformanceTests
         int last = LastTick(demo);
         int first = played + ((last - played) / 2);
         double firstDrawn = WalkDrawn(demo, first);
-        sought.AdvanceTo(firstDrawn + 0.00001).ShouldBeTrue();
+        sought.AdvanceTo(firstDrawn + 0.00001, jumped: true).ShouldBeTrue();
         int frames = sought.RecordedFrames;
-        sought.AdvanceTo(WalkDrawn(demo, played + ((last - played) * 3 / 4)) + 0.00001).ShouldBeTrue();
+        sought.AdvanceTo(WalkDrawn(demo, played + ((last - played) * 3 / 4)) + 0.00001, jumped: true).ShouldBeTrue();
         sought.RecordedFrames.ShouldBe(frames, "neither jump ran a frame past its landing");
 
         int gap = (played + first) / 2;
@@ -532,8 +559,8 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// D284: a target within a spacing of the host drawn is played to here, even with the walk trailing it (a hitch, a
-    /// short skip); only one farther away waits. A second apart, half a second ahead (past the longest frame played on
+    /// D284: a jump to a target within a spacing of the host drawn is played to here, even with the walk trailing it;
+    /// only one farther away waits. A second apart, half a second ahead (past the quarter second a jump always plays on
     /// the spot) plays, a second and a half waits.
     /// </summary>
     [TestCase(0.5d, true)]
@@ -550,18 +577,18 @@ public sealed class DemoPlaybackConformanceTests
         target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
         string before = Digest(walked);
 
-        walked.AdvanceTo(target).ShouldBe(plays);
-        alone.AdvanceTo(target).ShouldBeTrue();
+        walked.AdvanceTo(target, jumped: true).ShouldBe(plays);
+        alone.AdvanceTo(target, jumped: true).ShouldBeTrue();
 
         Digest(walked).ShouldBe(plays ? Digest(alone) : before);
     }
 
     /// <summary>
-    /// D284: at a spacing shorter than the longest frame played on the spot, a seek that far ahead still plays here
-    /// rather than waiting: a tenth of a second apart, a fifth ahead plays.
+    /// D284: at a spacing shorter than a quarter second, a seek that far ahead still plays here rather than waiting: a
+    /// tenth of a second apart, a fifth ahead plays.
     /// </summary>
     [Test]
-    public void Seek_AheadOfTheWalkWithinTheLongestFrame_PlaysHere()
+    public void Seek_AheadOfTheWalkWithinAQuarterSecond_PlaysHere()
     {
         byte[] demo = Demo(2);
         double viewer = ScenePropTrack.Tf2TickInterval;
@@ -829,7 +856,7 @@ public sealed class DemoPlaybackConformanceTests
             List<(double Tick, double Drawn, string Digest)> drawn = [];
             foreach (double tick in ViewerTicks(new Random(seed), 150d))
             {
-                playback.AdvanceTo(tick);
+                playback.AdvanceTo(tick, jumped: false);
                 if (playback.Host.Stopped)
                 {
                     break;
@@ -843,7 +870,7 @@ public sealed class DemoPlaybackConformanceTests
             foreach (int index in Enumerable.Range(0, 8).Select(_ => pick.Next(drawn.Count)).OrderDescending())
             {
                 (double tick, double at, string digest) = drawn[index];
-                playback.AdvanceTo(tick);
+                playback.AdvanceTo(tick, jumped: true);
 
                 (playback.Host.DrawnTick, Digest(playback)).ShouldBe((at, digest), $"seed {seed}, tick {tick}");
                 compared++;
@@ -885,7 +912,7 @@ public sealed class DemoPlaybackConformanceTests
 
         foreach (double tick in ViewerTicks(new Random(7), 58d))
         {
-            playback.AdvanceTo(tick);
+            playback.AdvanceTo(tick, jumped: false);
             if (playback.Host.Entities?.Get(SyntheticProp.PropEntityIndex) is not { } entity)
             {
                 continue;

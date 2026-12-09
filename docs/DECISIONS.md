@@ -12260,8 +12260,9 @@ walk that has ended, or that never started, never makes a jump wait.
 
 **Narrowed after review round 13 (2026-12-09).** Waiting is only for a jump that would otherwise replay farther than a
 seek from a snapshot does:
-- A target within the spacing (or the longest frame played on the spot, if that is longer) of the frame now drawn is
-  played to there, as a hitch or a short skip is. Otherwise a long frame with the walk trailing would freeze the scene.
+- A target within the spacing (or a quarter second, if that is longer) of the frame now drawn is played to there, as a
+  short skip is. Otherwise a short jump with the walk trailing would freeze the scene. (A played frame, however long,
+  never reaches this rule since B931: it is one frame.)
 - A walk snapshot within that distance of the target lands it at once, without waiting for the walk to pass the target.
 - A second landing at the same frame index replaces the first.
 - A walk that failed has ended, so it never makes a jump wait.

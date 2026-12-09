@@ -50178,6 +50178,29 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B931 — a played frame longer than a quarter second replays instead of running as one frame (2026-12-09) — FIXED 2026-12-09
+
+**Found** reading `Host_FilterTime` (engine.dll x64 `0x1801a1920`, read 2026-12-09 for D283 step 6). In demo playback,
+with `host_timescale` at its default "1.0" (registration `FUN_18000da70`, default string at `0x18035fcd4`) and
+`host_framerate` at "0" (`FUN_18000d820`, `0x18035fe18`), the frame time is the real one times `host_timescale` times
+the demo player's timescale (vtable `+0x60`), capped at a tenth of a second times that product unless `-tools`, with no
+lower bound (the 0.001 floor is the branch for no playback and no cheats). The clock-drift adjustment after it
+(`FUN_180165c70`) returns the time unchanged while a demo plays back (it checks `IsPlayingBack`, vtable `+0x30`).
+The viewer's clock already caps the real frame at 0.1 s before scaling (`PlaybackPresenter.MaximumFrameSeconds`), the
+same thing for any timescale above zero, so a played frame reaches eight tenths of a second at the transport's fastest
+speed, 8. **The divergence**: `DemoPlayback.AdvanceTo` took any frame more than a quarter second ahead
+(`LongestFrameSeconds`, a guess) for a jump and replayed it from a snapshot, one played frame's time a step, where the
+engine runs that frame once; the engine skips only on `demo_gototick`. Above 2.5× every played frame replayed.
+
+**Fixed**: `AdvanceTo` takes whether the viewer jumped, from the transport's jump count (`PlaybackPresenter.Jumps`,
+handed to `TimelineMoments.Jumps`). A played frame is one frame of the time to the tick; a jump replays as before. The
+quarter second survives only in D284's near rule, renamed `NearJumpSeconds`. *Tested*:
+`AdvanceTo_EightTenthsOfASecondAhead_RunsOneFrameUnlessAJump` (one frame played, 54 frames for the jump, predicted
+from 53⅓ ticks one a frame) went red before the fix, 94 frames recorded where 41 were predicted;
+`PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump` covers the jump count reaching the host from the
+moment source. *Not ported*: the `host_framerate` branch (the viewer has no such setting) and the float rounding of the
+real frame time before it is scaled.
+
 ## B930 — a jump forward past the frames played replays the demo on the UI thread (2026-12-09) — FIXED 2026-12-09 (D284)
 
 **Fixed** by D284: a background walk snapshots the demo ahead of playback, and a jump past both the frames played and
@@ -50195,7 +50218,7 @@ Review round 13 narrowed the wait (D284): a near target plays here, and a walk s
   record's end.
 - `Seek_AfterTheWalkFailed_ReplaysHere` went red with a failed walk left unended.
 - `WalkFrame_AfterDispose_RunsNone` went red with the dispose check removed.
-- `PropsAt_AJumpPastTheWalksReach_IsDrawnOffTheTimelineUntilTheWalkPassesIt` covers the timeline drawn while waiting.
+- `PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump(True)` covers the timeline drawn while waiting.
 
 Review round 14 replaced the single record end with drawn segments (D284). *Tested*, each red with its rule broken:
 - `Seek_PastTheWalksSnapshotsBeforeAnyFrame_LandsFromTheWalk`: the opening frame not run first.
