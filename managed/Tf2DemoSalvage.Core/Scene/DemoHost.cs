@@ -119,10 +119,26 @@ public sealed class DemoHost : IDisposable
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
 
+    /// <summary>
+    /// Refuses a frame time the host cannot run: NaN poisons the remainder, an infinite one saturates the tick count to
+    /// `int.MaxValue` ticks, and a negative one runs the remainder backwards.
+    /// </summary>
+    /// <param name="frameTime">The frame time.</param>
+    /// <param name="name">The caller's parameter.</param>
+    internal static void RequireFrameTime(double frameTime, string name)
+    {
+        if (!double.IsFinite(frameTime) || frameTime < 0d)
+        {
+            throw new ArgumentOutOfRangeException(name, frameTime, "A frame time is finite, not negative.");
+        }
+    }
+
     /// <summary>One host frame (`_Host_RunFrame`).</summary>
-    /// <param name="frameTime">The frame's time in seconds.</param>
+    /// <param name="frameTime">The frame's time in seconds: finite, not negative.</param>
     public void RunFrame(double frameTime)
     {
+        RequireFrameTime(frameTime, nameof(frameTime));
+
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
         // a bound read by this frame's packets applies from the next frame.

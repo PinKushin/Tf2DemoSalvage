@@ -51,6 +51,12 @@ public sealed class DemoPlayback : IDisposable
         Func<DemoSchema, ClientEntityList> entities,
         double snapshotSeconds)
     {
+        // A NaN compares false, so no snapshot after the first would ever be taken.
+        if (double.IsNaN(snapshotSeconds) || snapshotSeconds < 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(snapshotSeconds), snapshotSeconds, "Snapshot spacing is a number, not negative.");
+        }
+
         Host = new DemoHost(commands, protocol, client, entities);
         _snapshotSeconds = snapshotSeconds;
         _snapshots.Add(new Snapshot(0, 0, 0d, Synced: false, Host.Checkpoint()));
@@ -63,7 +69,7 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="frameTime">The frame's time in seconds: finite, not negative.</param>
     public void RunFrame(double frameTime)
     {
-        RequireFrameTime(frameTime, nameof(frameTime));
+        DemoHost.RequireFrameTime(frameTime, nameof(frameTime));
 
         // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds.
         if (Host.Stopped)
@@ -101,19 +107,8 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="viewerFrameTime">The frame time past the frames played: finite, not negative.</param>
     public void Seek(int tick, double viewerFrameTime)
     {
-        RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
+        DemoHost.RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
         Replay(snapshot => snapshot.Tick < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
-    }
-
-    /// <summary>Refuses a frame time a replay would spin on (NaN, infinite) or that is no frame time (negative).</summary>
-    /// <param name="frameTime">The frame time.</param>
-    /// <param name="name">The caller's parameter.</param>
-    private static void RequireFrameTime(double frameTime, string name)
-    {
-        if (!double.IsFinite(frameTime) || frameTime < 0d)
-        {
-            throw new ArgumentOutOfRangeException(name, frameTime, "A frame time is finite, not negative.");
-        }
     }
 
     /// <summary>
@@ -125,7 +120,7 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="tick">The demo tick to draw: finite.</param>
     public void AdvanceTo(double tick)
     {
-        // A NaN reaches no frame, so its replay would play to `dem_stop`.
+        // A non-finite tick reaches no frame, so its replay would play to `dem_stop`.
         if (!double.IsFinite(tick))
         {
             throw new ArgumentOutOfRangeException(nameof(tick), tick, "A tick is finite.");

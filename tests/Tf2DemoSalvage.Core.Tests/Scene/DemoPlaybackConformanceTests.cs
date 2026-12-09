@@ -82,8 +82,9 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// A frame time that is not a number, or infinite, would spin the replay (a NaN floor, or an infinite remainder minus
-    /// itself); a negative one is no frame time. All refused at the call.
+    /// A frame time that is not a number, or infinite, would hang the replay (a NaN floor, or a tick count saturated to
+    /// `int.MaxValue`); a negative one is no frame time. All refused at the call, by name, before the replay hands the
+    /// host a frame (whose own refusal names its `frameTime`).
     /// </summary>
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
@@ -92,23 +93,36 @@ public sealed class DemoPlaybackConformanceTests
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
-        Should.Throw<ArgumentOutOfRangeException>(() => playback.Seek(40, viewerFrameTime));
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.Seek(40, viewerFrameTime)).ParamName.ShouldBe("viewerFrameTime");
     }
 
-    /// <summary>The same frame times, given to a frame run directly: refused before anything is recorded.</summary>
+    /// <summary>
+    /// The same frame times, given to a frame run directly: refused before the frame is recorded, so a later seek replays
+    /// only good frames and reaches its tick.
+    /// </summary>
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
     [TestCase(-1d)]
-    public void RunFrame_ANonFiniteOrNegativeFrameTime_Throws(double frameTime)
+    public void RunFrame_ANonFiniteOrNegativeFrameTime_ThrowsAndRecordsNothing(double frameTime)
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
         Should.Throw<ArgumentOutOfRangeException>(() => playback.RunFrame(frameTime));
+        playback.Seek(40, ScenePropTrack.Tf2TickInterval);
+
+        playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
 
-    /// <summary>A NaN tick reaches no frame, so its replay would play to `dem_stop`: refused at the call.</summary>
+    /// <summary>A NaN snapshot spacing compares false, so only the first snapshot would be taken: refused at construction.</summary>
+    [TestCase(double.NaN)]
+    [TestCase(-1d)]
+    public void Construct_ANaNOrNegativeSnapshotSpacing_Throws(double snapshotSeconds) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => Playback(Demo(0), snapshotSeconds));
+
+    /// <summary>A non-finite tick reaches no frame, so its replay would play to `dem_stop`: refused at the call.</summary>
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
+    [TestCase(double.NegativeInfinity)]
     public void AdvanceTo_ANonFiniteTick_Throws(double tick)
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);

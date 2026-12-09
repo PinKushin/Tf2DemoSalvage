@@ -155,9 +155,6 @@ public sealed class ClientEntityPackets(
         // matches. Ordering the explicit deletes after this flush would close it.
         PreserveBelow(preserved, int.MaxValue);
 
-        // Emptied once read, as `_written` is not: a host's copy must not carry another frame's entities.
-        _unchanged.Clear();
-
         foreach ((ClientEntity entity, bool created) in _written)
         {
             list.PostDataUpdate(entity, created, clock);

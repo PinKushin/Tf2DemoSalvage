@@ -222,7 +222,8 @@ pose to the host entity's interpolated origin and angles. The player reads the f
 the timeline's pose, because the host does not yet model B399's paused sample.
 
 **The viewer's tick is the host's drawn tick**: `PlaybackTick` plus the frame's remainder in ticks, the fraction the
-render clock adds to the client tick. `AdvanceTo` runs one frame of the time to the asked tick. It replays instead when
+render clock adds to the client tick. `AdvanceTo` runs one frame of the time to the asked tick (a non-finite tick is
+refused). It replays instead when
 the tick is behind, when it is more than a quarter second ahead, or before `dem_synctick`. A replay runs the
 playthrough's recorded frames to the first frame that drew the tick, so a rewind to a tick playing drew lands on that
 frame's state exactly (D270). The quarter second is a guess at "the viewer jumped", marked in the code.
@@ -365,15 +366,15 @@ Checked and not defects: a door's pose is local to its parent and the renderer c
 engine; a skip awaiting sync still returns packets; the extrapolation dispatch, which follows `Interpolate` (`interpolatedvar.h:967-1059`) branch for branch; `ReadAhead` stopping at `dem_stop` is the engine's; `SetMaxCount`'s
 upper bound at the template's `COUNT` is never reached by the engine's callers, which pass at most `MAXSTUDIOPOSEPARAM`.
 
-Filed and not yet ported (each a divergence): `OnDataChanged` itself; the host's frame remainder held as a `double`
-where the engine's type is unread (needs a decompile of `Host_AccumulateTime`); the locally-recorded branch of
+Filed and not yet ported (each a divergence): `OnDataChanged` itself; `Host_AccumulateTime`'s frame-time clamp and
+float `host_frametime` (read in round 5, below; the remainder is a double, as ours is); the locally-recorded branch of
 `GetInterpolationAmount` (`c_baseentity.cpp:5916-5960`); the alternate-tick recompute (`:3238-3252`); world index 0's
 special case (`:2555-2564`); `m_nOldRenderMode` (`:2191`, `:2566-2568`); `C_BaseAnimating::PreDataUpdate` saving the
 sequence, scale, controllers and poses (`c_baseanimating.cpp:4647-4662`); the overlay's `PrevEventCycle` and trailing
 `UpdateVisibility` (`c_baseanimatingoverlay.cpp:281`, `:287-290`); and `C_BasePlayer::ShouldDraw`.
 
 The re-review of that fix round found five more. Each has a test seen red against the code without its fix, except
-the seek guard, whose removal hangs the test rather than failing it:
+the frame-time guards, which rounds 3 to 5 judged by reading (see the bullet):
 - **Two layer layouts.** The viewer's per-frame layer histories (`FrameLatchedArray`) laid a layer out as sequence,
   cycle, weight, order, prev cycle. `ClientEntity` used sequence, cycle, prev cycle, weight, order. The new clamp read the
   second layout, so on the viewer's path it clamped the order as a weight and the weight as a cycle. The test caught it
@@ -384,19 +385,40 @@ the seek guard, whose removal hangs the test rather than failing it:
 - **No preserve step.** `CL_PreserveExistingEntity` calls `OnDataUnchangedInPVS` for every entity the packet holds but
   did not change. That call runs `HierarchySetParent( m_hNetworkMoveParent )` (`c_baseentity.cpp:2662-2668`), so a child
   links to a parent that arrived after it, without a delta of its own. Before this, a child with an unresolved parent
-  stayed unlinked, and with `IsFollowingEntity` now asked live, that mattered. `MarkMessageReceived` is not ported.
+  stayed unlinked, and with `IsFollowingEntity` now asked live, that mattered.
   *Read from the disassembly* (round 3, after Sonnet asked for it): the preserve is one of the read's per-entity
   handlers, `CL_ReadPreserveEnt` (`0x1800a4b90`, beside `ReadEnterPVS` at `0x1800a4a20` in the same table), which calls
   `CL_PreserveExistingEntity` (`0x180089510`) and so `OnDataUnchangedInPVS` (vtable `+0x68`) inline. The read walks
   indices in order, so an unchanged child links at once to a parent held from an earlier packet, and to a parent that
   enters in the same packet only when the parent's index is lower; a parent of higher index enters after the child is
-  preserved, and the link waits for the next packet. The first port ran every
-  preserve after every enter and linked both at once.
+  preserved, and the link waits for the next packet. The first port ran every preserve after every enter and linked
+  both at once.
 - **A NaN seek frame time** spun the replay: `Math.Max` with a NaN is NaN, so the millisecond floor did not hold.
   `Seek` now refuses it, and a negative one, which the floor did catch (round 3 corrected the first wording, which
-  said a negative one spun too). Round 3 also found an infinite one hangs: the host's whole ticks cast to `int.MaxValue` and its tick loop runs until
-the counter wraps (round 4 corrected "its remainder going to NaN"). Refused as well, and round 4 put the same check on
-`RunFrame` and a finite-tick check on `AdvanceTo`.
+  said a negative one spun too). Round 3 also found an infinite one hangs: .NET's cast from a double saturates, so
+  the host's whole ticks become `int.MaxValue` and its tick loop runs that many ticks before returning (round 4
+  corrected "its remainder going to NaN"; round 5 corrected "until the counter wraps"). Refused as well. The check
+  now lives on `DemoHost.RunFrame` itself, where the time is added, and `DemoPlayback`'s `RunFrame` and `Seek` call it
+  before recording anything; `AdvanceTo` refuses a non-finite tick. The playback tests assert the refusal comes from
+  their own guard (the seek's parameter name; a run frame's later seek still reaching its tick), so each fails if its
+  own guard goes. With the host's guard gone as well, the infinite cases run `int.MaxValue` ticks before failing.
+  Filed, pre-existing: `svc_ServerInfo`'s tick interval is taken if above zero, so a NaN or denormal interval from a
+  damaged demo stalls or floods the host the same way. The engine range-checks it in
+  `CBaseClientState::ProcessServerInfo`, which the SDK does not ship; against `MINIMUM_TICK_INTERVAL` and
+  `MAXIMUM_TICK_INTERVAL` (`const.h:32-33`) is recalled, not read.
+  Round 5 (Sonnet) found a huge finite frame time (a billion billion seconds) still runs `int.MaxValue` ticks. *Read
+  from the disassembly* to answer it: `Host_AccumulateTime` (`0x1801a1920`) never hands the frame an unbounded time.
+  It holds `host_frametime` as a **float**. In a timedemo, or with the flag at `0x1807571d4`, it is one tick interval.
+  With `host_framerate` above zero (and cheats or playback) it is that value, or its inverse above one. Otherwise, when
+  `host_timescale` is above zero and cheats are on or a demo plays back, it is scaled by `host_timescale` times the
+  demo player's own timescale (player vtable `+0x60`) and capped at a tenth of that scale, with no floor; else, outside
+  `-tools`, it is clamped to [0.001, 0.1]. A call at `FUN_180165c70` then adjusts it (not read). `_Host_RunFrame`
+  (`0x1801a5eb0`) adds it to a **double** remainder (`0x1807575d0`) against the float interval widened to double. So
+  the remainder's type, filed above as unread, is the double we hold. The clamp is **not ported**: the host adds the
+  viewer's frame time whole, and `AdvanceTo` hands it up to a quarter second as one frame, where TF2 at timescale one
+  advances at most a tenth. This is a filed divergence; the guard is a floor under it, not the fix. It lands first in
+  step 6, together with the float `host_frametime`, because the clamp changes what one viewer frame can reach and so
+  `AdvanceTo`'s quarter-second rule.
 - **The host's wiring was untested.** Deleting the host's `ProcessOnDataChangedEvents` call or its `cl_interp_all`
   binding reddened nothing; a host-level test now fails on either.
 

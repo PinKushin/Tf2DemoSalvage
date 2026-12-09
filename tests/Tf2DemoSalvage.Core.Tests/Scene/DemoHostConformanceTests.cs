@@ -95,6 +95,17 @@ public sealed class DemoHostConformanceTests
         host.Entities!.Get(Prop)!.AlwaysInterpolate.ShouldBe(always);
     }
 
+    /// <summary>The host is where a frame's time is added: NaN, infinite and negative are refused there, before any tick.</summary>
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    [TestCase(-1d)]
+    public void RunFrame_ANonFiniteOrNegativeFrameTime_Throws(double frameTime)
+    {
+        using DemoHost host = Host(Stepping(2), TwoTicks);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => host.RunFrame(frameTime));
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {
