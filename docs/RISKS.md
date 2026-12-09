@@ -50178,6 +50178,34 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B932 — the first jump far ahead classifies every track's listings on the window thread (2026-12-09) — FIXED 2026-12-09
+
+**Seen at the gate**: B931's phase 2 failed `Transport_JumpBackToTheStart_ShowsIt` (1 of 95) with a UI Automation
+`FindFirst` timeout read right after the End button. *Measured*, the same test alone: 1 failure in 3 on the B931 branch
+and 2 in 4 on main `b797e57b8` (the control), so it was on main before B931. Every run's viewer log, passing or failing,
+had one `SLOW MOMENT` of 5.5 to 6.7 s in `sample` on the jump from tick 20000 to the end of `z1800.dem`; the test failed
+when its read of the tick label landed inside it.
+
+**Why** (*measured*, the `jump-cost` probe, Release): the old timeline's `PropsAt` took 3.0 to 7.0 s on the first jump
+to the end, and under 20 ms on every jump after it. A `dotnet-trace` of three jumps put 85% of the time in
+`ScenePropTrack.LastListingFrameAtOrBefore` under `DeriveSample`, mostly `TrackSlots.DescendantsStateChangesAfter`:
+the per-frame latch's listings, which a sealed track classifies forward "as far as asked" (B891 merge blocker) and keeps.
+The first ask past every track's classification classified them all at once, on the window thread. The same probe on
+`69de2c054^1`, before B920, took the same 3.0 s, so B920 did not add it. B930's fix (D284) does not reach it: the stall
+is in the old timeline that still draws every class except doors.
+
+**Fixed**: the checkpoint pass, which already runs on a background thread after a load, first classifies the window's
+timeline (`DemoTimeline.ClassifyListings`), a track at a time under the sampling lock, so a frame waits on at most one
+track. The answers are the lazy ones: classification is a memo of a pure walk. *Tested*:
+`ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike` went red with the classification stopped short,
+and `Pass_TheWindowsTimeline_HasEveryTrackClassified` went red with the pass's call removed. *Observed*: the UI test 4 of
+4 on the fix; its viewer logs' worst `sample` fell to 2.3 to 2.8 s, and that one is in the opening seek to tick 20000
+before the test starts, which the pass has not finished classifying by then. The jump to the end logged no slow moment.
+
+*Not tested*: a jump asked while the pass is still classifying, which then classifies on whichever thread reaches a
+track first. *Not fixed*: the opening seek's own stalls on the same log (2.4 s in `sample`, then 12.6 s in `drawlist`),
+which nobody has traced.
+
 ## B931 — a played frame longer than a quarter second replays instead of running as one frame (2026-12-09) — FIXED 2026-12-09
 
 **Found** reading `Host_FilterTime` (engine.dll x64 `0x1801a1920`, read 2026-12-09 for D283 step 6). In demo playback,

@@ -9339,6 +9339,28 @@ public sealed class DemoTimeline
         }
     }
 
+    /// <summary>
+    /// Classifies every track's listings to the end, a track at a time under the sampling lock, until cancelled (B932):
+    /// left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on z1800, and the window
+    /// stopped answering. A background thread calls it, so a sample waits at most one track's classification.
+    /// </summary>
+    /// <param name="cancel">Stops it between tracks.</param>
+    public void ClassifyListings(System.Threading.CancellationToken cancel)
+    {
+        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        {
+            if (cancel.IsCancellationRequested)
+            {
+                return;
+            }
+
+            lock (_sampling)
+            {
+                track.ClassifyAllListings();
+            }
+        }
+    }
+
     /// <summary>Tells a view's record which live tracks it set bones up for this frame (B878).</summary>
     /// <param name="setups">The view's record, as passed to <see cref="PropsAt"/>.</param>
     /// <param name="entities">The entity indices the frame posed.</param>

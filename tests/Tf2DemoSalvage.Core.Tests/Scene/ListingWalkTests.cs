@@ -43,6 +43,31 @@ public sealed class ListingWalkTests
         steps.ShouldBe(370);
     }
 
+    /// <summary>
+    /// Classified to the end before any frame is asked (B932: the first jump to the end of z1800 classified every track
+    /// on the window thread, 3 to 7 s), a sealed track asks nothing more of any frame, and answers as an unsealed one.
+    /// </summary>
+    [Test]
+    public void ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike()
+    {
+        int steps = 0;
+        ScenePropTrack plain = Refused(() => { });
+        ScenePropTrack classified = Refused(() => steps++);
+        classified.SealListingWalk();
+
+        classified.ClassifyAllListings();
+        int ahead = steps;
+        for (int frame = Ticks; frame >= -3; frame--)
+        {
+            classified.LastEntityListedFrameBefore(frame, ScheduleAt(classified, frame))
+                .ShouldBe(plain.LastEntityListedFrameBefore(frame, ScheduleAt(plain, frame)), $"frame {frame}");
+        }
+
+        // The control: classifying asked every client-side stretch, which a walk to the last frame asks 370 of.
+        ahead.ShouldBeGreaterThanOrEqualTo(370);
+        steps.ShouldBe(ahead);
+    }
+
     /// <summary>The sealed track's answers are the unsealed one's, whatever order the frames are asked in.</summary>
     [TestCase(Order.Forward)]
     [TestCase(Order.Backward)]

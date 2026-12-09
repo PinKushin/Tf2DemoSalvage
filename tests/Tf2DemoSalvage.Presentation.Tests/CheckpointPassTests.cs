@@ -587,6 +587,24 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **The pass classifies the window's timeline first** (B932): left to the first jump far ahead, every track's
+    /// listings were classified on the window thread, 3 to 7 s on z1800. The control: none was classified before the pass.
+    /// </summary>
+    [Test]
+    public void Pass_TheWindowsTimeline_HasEveryTrackClassified()
+    {
+        DemoTimeline window = DemoTimeline.Build(Bytes);
+        ScenePropTrack[] tracks = [.. window.Props, .. window.PlayerTracks];
+        tracks.ShouldNotBeEmpty();
+        tracks.ShouldAllBe(track => !track.ListingsClassified, "the control: nothing asked yet");
+
+        using CheckpointPass pass = new(window, static _ => null, NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(1)).ShouldBeTrue();
+        tracks.ShouldAllBe(track => track.ListingsClassified);
+    }
+
+    /// <summary>
     /// **An owed exact rebuild goes with its demo** (B876 review 8, 5d; GLM 4): a demo or map change drops the seek
     /// (`DropSkip`), and the approximate frame's owed rebuild with it. The control: owed before.
     /// </summary>

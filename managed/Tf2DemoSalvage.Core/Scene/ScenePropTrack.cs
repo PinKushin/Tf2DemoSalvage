@@ -6053,6 +6053,38 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         return arrival;
     }
 
+    /// <summary>
+    /// Classifies a sealed track's listings to the end now, so no later ask classifies any (B932): lazily, the first jump
+    /// far ahead classified every track on the window thread. Nothing for an unsealed track.
+    /// </summary>
+    internal void ClassifyAllListings()
+    {
+        if (_listingRuns is { } runs)
+        {
+            lock (runs)
+            {
+                ClassifyListingsThrough(runs, int.MaxValue);
+            }
+        }
+    }
+
+    /// <summary>Whether a sealed track's listings are classified to the end, as <see cref="ClassifyAllListings"/> leaves them.</summary>
+    internal bool ListingsClassified
+    {
+        get
+        {
+            if (_listingRuns is not { } runs)
+            {
+                return false;
+            }
+
+            lock (runs)
+            {
+                return runs.Next == int.MaxValue;
+            }
+        }
+    }
+
     /// <summary>The last frame at or before this one the per-frame latch listed a sealed track for, or null.</summary>
     private int? LatchListingAtOrBefore(ListingRuns runs, int frame)
     {
