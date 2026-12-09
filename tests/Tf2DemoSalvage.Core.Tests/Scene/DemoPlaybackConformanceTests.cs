@@ -118,16 +118,26 @@ public sealed class DemoPlaybackConformanceTests
     /// <summary>
     /// The host adds a frame time as a float (`Host_FilterTime`'s `host_frametime`), so a frame time that differs from the
     /// recorded one only past a float's precision runs the host to the same state: the frames recorded after it are kept.
-    /// One that differs as a float discards them.
+    /// One that differs as a float, by its last bit, discards them: the seek lands on the first synced frame, and the
+    /// record keeps only the frames before it and the new one.
     /// </summary>
     [TestCase(false)]
     [TestCase(true)]
-    public void RunFrame_AfterASeekBackAFrameTimeEqualAsAFloat_KeepsTheRecordedFrames(bool differsAsFloat)
+    public void RunFrame_AfterASeekBackAFrameTime_KeepsTheRecordedFramesOnlyWhenEqualAsAFloat(bool differsAsFloat)
     {
         double recordedTime = ScenePropTrack.Tf2TickInterval;
-        double again = differsAsFloat ? recordedTime * 1.01 : (float)recordedTime;
-        (BitConverter.SingleToInt32Bits((float)again) == BitConverter.SingleToInt32Bits((float)recordedTime)).ShouldBe(!differsAsFloat);
+        double again = differsAsFloat ? MathF.BitIncrement((float)recordedTime) : (float)recordedTime;
         (BitConverter.DoubleToInt64Bits(again) == BitConverter.DoubleToInt64Bits(recordedTime)).ShouldBeFalse();
+        int toSync = 0;
+        using (DemoPlayback fresh = Playback(Demo(0), double.PositiveInfinity))
+        {
+            while (!fresh.Host.Synced)
+            {
+                fresh.RunFrame(recordedTime);
+                toSync++;
+            }
+        }
+
         using DemoPlayback playback = Playback(Demo(0), double.PositiveInfinity);
         for (int frame = 0; frame < 60; frame++)
         {
@@ -137,7 +147,7 @@ public sealed class DemoPlaybackConformanceTests
         playback.Seek(int.MinValue, recordedTime);
         playback.RunFrame(again);
 
-        (playback.RecordedFrames == 60).ShouldBe(!differsAsFloat);
+        playback.RecordedFrames.ShouldBe(differsAsFloat ? toSync + 1 : 60);
     }
 
     /// <summary>A NaN or negative snapshot spacing is not a spacing (a NaN would silently act as infinity): refused at construction.</summary>
