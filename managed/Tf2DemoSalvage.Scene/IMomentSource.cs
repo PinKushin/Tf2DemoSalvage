@@ -396,7 +396,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     public Func<int>? Jumps { get; init; }
 
-    /// <summary>The jump count the last frame read.</summary>
+    /// <summary>The jump count when the last frame landed: a jump that waits on the walk is not taken until it lands.</summary>
     private int _jumps;
 
     /// <summary>The classes <see cref="Playback"/> draws: doors first (D283 step 5); the rest move over in step 6.</summary>
@@ -413,15 +413,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             return;
         }
 
-        // A jump (a seek, a scrub, a load) since the last frame replays; a played frame is one frame (B931). A jump the walk
-        // ahead has yet to reach keeps the timeline's props until it does (D284).
+        // A jump (a seek, a scrub, a load) since the frame that last landed replays; a played frame is one frame (B931). A
+        // jump the walk ahead has yet to reach keeps the timeline's props until it does (D284), and stays a jump until then:
+        // taken as landed while waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
-        bool jumped = jumps != _jumps;
-        _jumps = jumps;
-        if (!playback.AdvanceTo(tick, jumped))
+        if (!playback.AdvanceTo(tick, jumps != _jumps))
         {
             return;
         }
+
+        _jumps = jumps;
 
         for (int index = drawn.Count - 1; index >= 0; index--)
         {

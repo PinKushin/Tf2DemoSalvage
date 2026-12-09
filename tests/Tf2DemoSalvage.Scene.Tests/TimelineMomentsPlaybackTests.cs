@@ -136,11 +136,14 @@ public sealed class TimelineMomentsPlaybackTests
     /// <summary>
     /// D284: a jump the walk ahead has yet to reach draws the timeline's prop until the walk passes it, then the host's.
     /// The two differ by sixty units here (the control above), so each answer is told apart. B931: the same distance
-    /// played, with no jump, is one frame, drawn by the host at once.
+    /// played, with no jump, is one frame, drawn by the host at once. The jump is kept until it lands, through a frame
+    /// that waits and through a paused frame (which runs no playback), and taken once: the next frame, five ticks on, is
+    /// one played frame, where a replay would run five (B931 review 1).
     /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump(bool jump)
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump(bool jump, bool jumpWhilePaused)
     {
         int jumps = 0;
         (TimelineMoments moments, DemoPlayback playback) =
@@ -161,7 +164,15 @@ public sealed class TimelineMomentsPlaybackTests
                 return;
             }
 
+            if (jumpWhilePaused)
+            {
+                DrawnX(moments, 30d, interpolating: false);
+            }
+
+            int waiting = playback.RecordedFrames;
             DrawnX(moments, 30d).ShouldBe(timeline);
+            DrawnX(moments, 30d).ShouldBe(timeline, "still waiting: the jump is kept until it lands");
+            playback.RecordedFrames.ShouldBe(waiting, "a waiting jump runs no frame");
 
             while (playback.WalkFrame())
             {
@@ -170,6 +181,10 @@ public sealed class TimelineMomentsPlaybackTests
 
             DrawnX(moments, 30d).ShouldBe(playback.Host.Entities!.Get(Prop)!.Origin[0]);
             DrawnX(moments, 30d).ShouldNotBe(timeline);
+
+            int landed = playback.RecordedFrames;
+            DrawnX(moments, 35d);
+            playback.RecordedFrames.ShouldBe(landed + 1, "the jump is taken once: the next frame is played");
         }
     }
 

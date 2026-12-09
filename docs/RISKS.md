@@ -50190,7 +50190,9 @@ The viewer's clock already caps the real frame at 0.1 s before scaling (`Playbac
 same thing for any timescale above zero, so a played frame reaches eight tenths of a second at the transport's fastest
 speed, 8. **The divergence**: `DemoPlayback.AdvanceTo` took any frame more than a quarter second ahead
 (`LongestFrameSeconds`, a guess) for a jump and replayed it from a snapshot, one played frame's time a step, where the
-engine runs that frame once; the engine skips only on `demo_gototick`. Above 2.5× every played frame replayed.
+engine runs that frame once; the engine skips only on `demo_gototick`. A frame replayed when its real time times the
+speed passed a quarter second (arithmetic, not measured): any frame longer than 31 ms of real time at 8×, and at 2.5×
+only a hitch at the 0.1 s cap.
 
 **Fixed**: `AdvanceTo` takes whether the viewer jumped, from the transport's jump count (`PlaybackPresenter.Jumps`,
 handed to `TimelineMoments.Jumps`). A played frame is one frame of the time to the tick; a jump replays as before. The
@@ -50198,7 +50200,12 @@ quarter second survives only in D284's near rule, renamed `NearJumpSeconds`. *Te
 `AdvanceTo_EightTenthsOfASecondAhead_RunsOneFrameUnlessAJump` (one frame played, 54 frames for the jump, predicted
 from 53⅓ ticks one a frame) went red before the fix, 94 frames recorded where 41 were predicted;
 `PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump` covers the jump count reaching the host from the
-moment source. *Not ported*: the `host_framerate` branch (the viewer has no such setting) and the float rounding of the
+moment source; `Bind_WithAPlayback_ReadsTheTransportsJumps` the transport's count reaching the moment source.
+Review round 1 (Sonnet, Fable, Gemini) found the jump taken as soon as it was read, so a jump waiting on the walk
+became a played frame of the whole distance on the next frame. It is now taken only when the frame lands. The moment
+test gained a second waiting frame, a jump made on a paused frame, and a frame five ticks on after the landing (one
+played frame, where a jump taken twice replays five); the first two cases went red before the fix, the second waiting
+call drawing the host. *Not ported*: the `host_framerate` branch (the viewer has no such setting) and the float rounding of the
 real frame time before it is scaled.
 
 ## B930 — a jump forward past the frames played replays the demo on the UI thread (2026-12-09) — FIXED 2026-12-09 (D284)
