@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Diagnostics;
@@ -9340,30 +9341,24 @@ public sealed class DemoTimeline
     }
 
     /// <summary>
-    /// Starts <see cref="ClassifyListings"/> on a thread of its own at below-normal priority (B932), as the walk ahead of
-    /// playback runs: the viewer starts it at every load, map or none.
+    /// Starts <see cref="ClassifyListings"/> on a thread of its own (B932): the viewer starts it at every load, map or none.
+    /// At normal priority, unlike the walk ahead of playback: it holds the sampling lock a frame takes, and a below-normal
+    /// holder starved by the load's other threads would stall the frame waiting on it (review round 2, Fable).
     /// </summary>
     /// <param name="cancel">Stops it between tracks.</param>
     /// <returns>The classification, done when every track is classified or once cancelled.</returns>
-    public System.Threading.Tasks.Task ClassifyListingsAhead(System.Threading.CancellationToken cancel) =>
-        System.Threading.Tasks.Task.Factory.StartNew(
-            () =>
-            {
-                System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal;
-                ClassifyListings(cancel);
-            },
-            System.Threading.CancellationToken.None,
-            System.Threading.Tasks.TaskCreationOptions.LongRunning,
-            System.Threading.Tasks.TaskScheduler.Default);
+    public Task ClassifyListingsAhead(CancellationToken cancel) =>
+        Task.Factory.StartNew(() => ClassifyListings(cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>
     /// Classifies every track's listings to the end, a track at a time under the sampling lock, until cancelled (B932):
     /// left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on z1800, and the window
-    /// stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), a frame waits on the track
-    /// being classified, if any; a frame that asks a track not yet reached classifies it itself.
+    /// stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), a frame waits for the lock
+    /// while a track is classified; a frame that asks a track not yet reached classifies it itself, through the frame it
+    /// asks.
     /// </summary>
     /// <param name="cancel">Stops it between tracks.</param>
-    public void ClassifyListings(System.Threading.CancellationToken cancel)
+    public void ClassifyListings(CancellationToken cancel)
     {
         foreach (ScenePropTrack track in _props.Concat(_playerTracks))
         {

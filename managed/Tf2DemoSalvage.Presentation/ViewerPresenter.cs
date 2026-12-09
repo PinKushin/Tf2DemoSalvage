@@ -1670,6 +1670,7 @@ public sealed partial class ViewerPresenter : IDisposable
         _classifying?.Cancel();
         _classifying?.Dispose();
         _classifying = null;
+        Classifying = null;
     }
 
     /// <summary>Cancels the open demo's classification (B932) on a demo change, and on shutdown through <see cref="_shutdown"/>.</summary>
@@ -1677,6 +1678,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The open demo's classification of its timeline off the window thread (B932), for a test to wait on; null with none.</summary>
     internal Task? Classifying { get; private set; }
+
+    /// <summary>The token the latest classification was started with (B932), for a test to see it cancelled.</summary>
+    internal CancellationToken ClassifyingCancel { get; private set; }
 
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
@@ -1741,13 +1745,17 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // The timeline's listings classified off this thread (B932), map or none: left lazy, the first jump far ahead
         // classified every track here, 3 to 7 s on z1800. A failure is logged; a frame then classifies what it asks.
-        _classifying = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
-        Classifying = _timeline?.ClassifyListingsAhead(_classifying.Token);
-        Classifying?.ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
+        if (_timeline is { } classified)
+        {
+            _classifying = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
+            ClassifyingCancel = _classifying.Token;
+            Classifying = classified.ClassifyListingsAhead(_classifying.Token);
+            Classifying.ContinueWith(
+                ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+        }
 
         _demoSystems.Open(
             _timeline,

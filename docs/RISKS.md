@@ -50178,6 +50178,15 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — OPEN
+
+**Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
+`Transport_JumpBackToTheStart_ShowsIt` before the test itself starts: one `SLOW MOMENT` of 2.3 to 2.8 s in `sample`, and
+on one log 12.6 s in `drawlist` after a 2.4 s `sample` (*measured*, from the logs; four runs). The `sample` part is
+likely B932's classification not yet finished when the seek asks (*interpolated*, not traced). The `drawlist` stall
+has no reading at all. *Not traced*: neither has been profiled; next step is the `jump-cost` probe on tick 20000 from a
+fresh load, then a trace of the drawlist phase.
+
 ## B932 — the first jump far ahead classifies every track's listings on the window thread (2026-12-09) — FIXED 2026-12-09
 
 **Seen at the gate**: B931's phase 2 failed `Transport_JumpBackToTheStart_ShowsIt` (1 of 95) with a UI Automation
@@ -50194,21 +50203,25 @@ The first ask past every track's classification classified them all at once, on 
 `69de2c054^1`, before B920, took the same 3.0 s, so B920 did not add it. B930's fix (D284) does not reach it: the stall
 is in the old timeline that still draws every class except doors.
 
-**Fixed**: every load starts `DemoTimeline.ClassifyListingsAhead`, a thread of its own at below-normal priority, as the
-walk ahead of playback runs, map or none, cancelled with the demo (`ViewerPresenter.ClosePlayback`). It classifies a
-track at a time under the sampling lock; a frame that asks a track it has not reached classifies that track itself. The
-answers are the lazy ones: classification is a memo of a pure walk, and going further only appends runs. The first fix
-ran it inside the checkpoint pass, which review round 1 found leaves a demo with no map unclassified (Sonnet), fails the
-whole pass on a classification throw, and counts its time as the pass's decode in the log (Fable). *Tested*, each red
-with its rule broken: `ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike` (classification stopped
-short), `LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrackOffTheWindowThread` (the load's call removed),
-`ClassifyListings_WithOrWithoutACancel_ClassifiesEveryTrackOrNone` (cancel ignored). *Observed*, on the first fix: the
-UI test 4 of 4; its viewer logs' worst `sample` fell to 2.3 to 2.8 s, in the opening seek to tick 20000 before the test
-starts, which classification has not finished by then. The jump to the end logged no slow moment.
+**Fixed**: every load with a timeline starts `DemoTimeline.ClassifyListingsAhead` on a thread of its own, map or none,
+cancelled with the demo (`ViewerPresenter.ClosePlayback`) and at shutdown. It runs at normal priority, unlike the walk
+ahead of playback: it holds the sampling lock a frame takes, and a below-normal holder could be starved while the frame
+waits on it (review round 2, Fable). It classifies a track at a time under the sampling lock, so a frame may wait for
+the lock while a track is classified; a frame that asks a track it has not reached classifies that track itself, only
+through the frame it asks. The answers are the lazy ones: classification is a memo of a pure walk, and going further
+only appends runs. The first fix ran it inside the checkpoint pass, which review round 1 found leaves a demo with no map
+unclassified (Sonnet), fails the whole pass on a classification throw, and counts its time as the pass's decode in the
+log (Fable). *Tested*, each red with its rule broken: `ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike`
+(classification stopped short), `LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack` (the load's call removed),
+`ClassifyListings_WithOrWithoutACancel_ClassifiesEveryTrackOrNone` (cancel ignored),
+`LoadDemo_ANextDemoThenDispose_CancelsEachClassification` (the cancel at a demo change removed). *Observed*, on the
+first fix: the UI test 4 of 4; its viewer logs' worst `sample` fell to 2.3 to 2.8 s, in the opening seek to tick 20000
+before the test starts, which classification has not finished by then (B933). The jump to the end logged no slow
+moment.
 
 **Still open**: a far jump in the first seconds after a load, before classification ends, still classifies on the
-window thread whatever tracks it reaches first (*not measured*, and no per-track maximum is recorded), and the opening
-seek's own stalls on the same log (2.4 s in `sample`, then 12.6 s in `drawlist`) are untraced.
+window thread whatever tracks it reaches first (*not measured*, and no per-track maximum is recorded). The opening
+seek's own stalls are B933.
 
 ## B931 — a played frame longer than a quarter second replays instead of running as one frame (2026-12-09) — FIXED 2026-12-09
 

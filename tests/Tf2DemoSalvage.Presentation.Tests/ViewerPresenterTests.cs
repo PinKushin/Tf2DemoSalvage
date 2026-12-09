@@ -230,7 +230,7 @@ public sealed class ViewerPresenterTests
     /// ahead, every track was classified on the window thread, 3 to 7 s on z1800.
     /// </summary>
     [Test]
-    public void LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrackOffTheWindowThread()
+    public void LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack()
     {
         (ViewerPresenter loader, _, _) = Loader();
 
@@ -242,11 +242,39 @@ public sealed class ViewerPresenterTests
             loader.LoadDemo(path).Loaded.ShouldBeTrue();
             DemoTimeline timeline = loader.Timeline.ShouldNotBeNull();
             ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
+            tracks.ShouldNotBeEmpty();
 
             loader.Classifying.ShouldNotBeNull().Wait(TimeSpan.FromMinutes(1)).ShouldBeTrue();
-            tracks.ShouldNotBeEmpty();
             tracks.ShouldAllBe(track => track.ListingsClassified);
         }
+    }
+
+    /// <summary>
+    /// The next demo cancels the last one's classification, and closing the viewer cancels the open one's (B932): left
+    /// running, a classification would hold the sampling lock of a timeline nobody draws.
+    /// </summary>
+    [Test]
+    public void LoadDemo_ANextDemoThenDispose_CancelsEachClassification()
+    {
+        (ViewerPresenter loader, _, _) = Loader();
+        string path = Path.Combine(_folder, "cancelled.dem");
+        File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
+        CancellationToken second;
+
+        using (loader)
+        {
+            loader.LoadDemo(path).Loaded.ShouldBeTrue();
+            CancellationToken first = loader.ClassifyingCancel;
+            first.IsCancellationRequested.ShouldBeFalse();
+
+            loader.LoadDemo(path).Loaded.ShouldBeTrue();
+            second = loader.ClassifyingCancel;
+
+            first.IsCancellationRequested.ShouldBeTrue();
+            second.IsCancellationRequested.ShouldBeFalse();
+        }
+
+        second.IsCancellationRequested.ShouldBeTrue();
     }
 
     /// <remarks>
