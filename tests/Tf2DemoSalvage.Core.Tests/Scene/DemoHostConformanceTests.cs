@@ -80,13 +80,15 @@ public sealed class DemoHostConformanceTests
 
     /// <summary>
     /// `C_BaseViewModel`'s constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` (`baseviewmodel_shared.cpp:44`): the host
-    /// marks an entity of a class whose table is, or descends from, `DT_BaseViewModel`, and no other.
+    /// marks an entity of a class whose table is, or descends from (TF2's `DT_TFViewModel`), `DT_BaseViewModel`, and no
+    /// other.
     /// </summary>
-    [TestCase("DT_BaseViewModel", true)]
-    [TestCase(SyntheticProp.PropTableName, false)]
-    public void RunFrame_AnEnterOfAViewModelTable_SetsAlwaysInterpolate(string table, bool always)
+    [TestCase("DT_BaseViewModel", null, true)]
+    [TestCase("DT_TFViewModel", "DT_BaseViewModel", true)]
+    [TestCase(SyntheticProp.PropTableName, null, false)]
+    public void RunFrame_AnEnterOfAViewModelTable_SetsAlwaysInterpolate(string table, string? baseTable, bool always)
     {
-        using DemoHost host = Host(SyntheticProp.DemoWithMotionInTable(table, (1, 1001, 1001, 0f, true)), TwoTicks);
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionInTable(table, baseTable, (1, 1001, 1001, 0f, true)), TwoTicks);
 
         host.RunFrame(host.IntervalPerTick);
 

@@ -95,6 +95,27 @@ public sealed class DemoPlaybackConformanceTests
         Should.Throw<ArgumentOutOfRangeException>(() => playback.Seek(40, viewerFrameTime));
     }
 
+    /// <summary>The same frame times, given to a frame run directly: refused before anything is recorded.</summary>
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    [TestCase(-1d)]
+    public void RunFrame_ANonFiniteOrNegativeFrameTime_Throws(double frameTime)
+    {
+        using DemoPlayback playback = Playback(Demo(0), 0.25);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.RunFrame(frameTime));
+    }
+
+    /// <summary>A NaN tick reaches no frame, so its replay would play to `dem_stop`: refused at the call.</summary>
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    public void AdvanceTo_ANonFiniteTick_Throws(double tick)
+    {
+        using DemoPlayback playback = Playback(Demo(0), 0.25);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.AdvanceTo(tick));
+    }
+
     /// <summary>
     /// A tick behind the one drawn but past the frame before it is drawn by the frame now drawn (the first frame drawing
     /// it), so it is not a replay: the host is the same object, untouched.

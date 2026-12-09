@@ -60,9 +60,11 @@ public sealed class DemoPlayback : IDisposable
     public DemoHost Host { get; private set; }
 
     /// <summary>Runs one frame and records it.</summary>
-    /// <param name="frameTime">The frame's time in seconds.</param>
+    /// <param name="frameTime">The frame's time in seconds: finite, not negative.</param>
     public void RunFrame(double frameTime)
     {
+        RequireFrameTime(frameTime, nameof(frameTime));
+
         // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds.
         if (Host.Stopped)
         {
@@ -99,12 +101,19 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="viewerFrameTime">The frame time past the frames played: finite, not negative.</param>
     public void Seek(int tick, double viewerFrameTime)
     {
-        if (!double.IsFinite(viewerFrameTime) || viewerFrameTime < 0d)
-        {
-            throw new ArgumentOutOfRangeException(nameof(viewerFrameTime), viewerFrameTime, "A frame time is finite, not negative.");
-        }
-
+        RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
         Replay(snapshot => snapshot.Tick < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
+    }
+
+    /// <summary>Refuses a frame time a replay would spin on (NaN, infinite) or that is no frame time (negative).</summary>
+    /// <param name="frameTime">The frame time.</param>
+    /// <param name="name">The caller's parameter.</param>
+    private static void RequireFrameTime(double frameTime, string name)
+    {
+        if (!double.IsFinite(frameTime) || frameTime < 0d)
+        {
+            throw new ArgumentOutOfRangeException(name, frameTime, "A frame time is finite, not negative.");
+        }
     }
 
     /// <summary>
@@ -113,9 +122,15 @@ public sealed class DemoPlayback : IDisposable
     /// frame drawing it or later (D270; at it exactly when playing drew it, since the replay runs that playthrough's
     /// frames).
     /// </summary>
-    /// <param name="tick">The demo tick to draw.</param>
+    /// <param name="tick">The demo tick to draw: finite.</param>
     public void AdvanceTo(double tick)
     {
+        // A NaN reaches no frame, so its replay would play to `dem_stop`.
+        if (!double.IsFinite(tick))
+        {
+            throw new ArgumentOutOfRangeException(nameof(tick), tick, "A tick is finite.");
+        }
+
         // Within a millionth of a second is the tick already drawn: a paused viewer asks again for the tick it reached,
         // which the host's remainder holds only to the last bit.
         double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;

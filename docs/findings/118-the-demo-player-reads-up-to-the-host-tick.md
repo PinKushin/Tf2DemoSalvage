@@ -388,21 +388,26 @@ the seek guard, whose removal hangs the test rather than failing it:
   *Read from the disassembly* (round 3, after Sonnet asked for it): the preserve is one of the read's per-entity
   handlers, `CL_ReadPreserveEnt` (`0x1800a4b90`, beside `ReadEnterPVS` at `0x1800a4a20` in the same table), which calls
   `CL_PreserveExistingEntity` (`0x180089510`) and so `OnDataUnchangedInPVS` (vtable `+0x68`) inline. The read walks
-  indices in order, so an unchanged child links in the same packet only to a parent of lower index; a parent of higher
-  index enters after the child is preserved, and the link waits for the next packet. The first port ran every
+  indices in order, so an unchanged child links at once to a parent held from an earlier packet, and to a parent that
+  enters in the same packet only when the parent's index is lower; a parent of higher index enters after the child is
+  preserved, and the link waits for the next packet. The first port ran every
   preserve after every enter and linked both at once.
 - **A NaN seek frame time** spun the replay: `Math.Max` with a NaN is NaN, so the millisecond floor did not hold.
   `Seek` now refuses it, and a negative one, which the floor did catch (round 3 corrected the first wording, which
-  said a negative one spun too). Round 3 also found an infinite one spins, its remainder going to NaN; refused as well.
+  said a negative one spun too). Round 3 also found an infinite one hangs: the host's whole ticks cast to `int.MaxValue` and its tick loop runs until
+the counter wraps (round 4 corrected "its remainder going to NaN"). Refused as well, and round 4 put the same check on
+`RunFrame` and a finite-tick check on `AdvanceTo`.
 - **The host's wiring was untested.** Deleting the host's `ProcessOnDataChangedEvents` call or its `cl_interp_all`
   binding reddened nothing; a host-level test now fails on either.
 
 Filed, not ported: `C_BaseAnimating::UpdateClientSideAnimations` (`cdll_client_int.cpp:2189`, `c_baseanimating.cpp:6368-6380`),
 which for a client-side-animated entity with a sequence latches its animation variables
 (`OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`) and advances its cycle by `FrameAdvance` every frame
-(`c_baseanimating.cpp:5134-5152`). Also filed: `MarkMessageReceived`, the second half of `OnDataUnchangedInPVS`. Without it the host holds such a
-cycle at the value `PostDataUpdate` put back. The host's model facts carry no sequence rates yet, and the host draws
-only doors, none of which animate client-side; it lands with step 6's animating entities.
+(`c_baseanimating.cpp:5134-5152`). It runs before the frame's `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2189`
+against `:2194`), so its port carries that order. Without it the host holds such a cycle at the value
+`PostDataUpdate` put back. The host's model facts carry no sequence rates yet, and the host draws only doors, none of
+which animate client-side; it lands with step 6's animating entities. Also filed: `MarkMessageReceived`, the second half
+of `OnDataUnchangedInPVS`.
 
 Also corrected: the comment claiming `CStudioHdr::SequencesAvailable` (`studio.cpp:794-808`) is true for any loaded
 header. It is false for a header with include models whose virtual model does not compose. That case is not ported,

@@ -50,7 +50,7 @@ public sealed class ClientEntityPackets(
     /// The entities this packet holds in view without naming them, each with `m_hNetworkMoveParent.Get()`'s index, in
     /// index order: `CL_ReadPreserveEnt`'s (`0x1800a4b90`), one per index the delta walk passes over unchanged.
     /// </summary>
-    private void Unchanged(IReadOnlyList<DecodedEntity> applied, EntityStateTable table)
+    private void CollectUnchanged(IReadOnlyList<DecodedEntity> applied, EntityStateTable table)
     {
         _mentioned.Clear();
         _unchanged.Clear();
@@ -61,6 +61,7 @@ public sealed class ClientEntityPackets(
 
         foreach (ClientEntity entity in list.All)
         {
+            // A dormant entity left the PVS: the frame the read deltas from does not hold it, so no index preserves it.
             if (!entity.IsDormant && !_mentioned.Contains(entity.Index) &&
                 table.TryGet(entity.Index, out EntityState? state) && state.IsVisible)
             {
@@ -74,14 +75,16 @@ public sealed class ClientEntityPackets(
     /// <summary>
     /// `CL_ReadPreserveEnt` (`0x1800a4b90`) → `CL_PreserveExistingEntity` (`0x180089510`) → `OnDataUnchangedInPVS`
     /// (vtable `+0x68`) for each unchanged entity below an index: the read walks indices in order, so an unchanged child
-    /// links only to a parent already created by then (D283 review round 3).
+    /// links to a parent held from an earlier packet, or entered in this one at a lower index (D283 review round 3).
     /// </summary>
     /// <param name="next">The first unchanged entity not yet preserved.</param>
     /// <param name="index">The index the walk has reached.</param>
     /// <returns>The first unchanged entity not yet preserved after this.</returns>
     /// <remarks>
     /// ponytail: a parent slot whose serial changes this packet still holds the old entity until its enter, which the
-    /// engine's handle refuses by serial and this links; a client entity holding its serial would close it.
+    /// engine's handle refuses by serial and this links; that enter's `Create` removes the old entity and unlinks the
+    /// child before any `PostDataUpdate`, so the packet ends as the engine's does. A serial on the client entity would
+    /// close the window.
     /// </remarks>
     private int PreserveBelow(int next, int index)
     {
@@ -109,7 +112,7 @@ public sealed class ClientEntityPackets(
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(table);
         _written.Clear();
-        Unchanged(applied, table);
+        CollectUnchanged(applied, table);
         int preserved = 0;
 
         foreach (DecodedEntity decoded in applied)
@@ -147,7 +150,13 @@ public sealed class ClientEntityPackets(
             _written.Add((entity, created));
         }
 
+        // ponytail: an explicit delete (`ReadDeletions`) sits last in the list, so an unchanged entity above its index is
+        // preserved after the remove where the engine preserves first; the remove unlinks either way, so the end state
+        // matches. Ordering the explicit deletes after this flush would close it.
         PreserveBelow(preserved, int.MaxValue);
+
+        // Emptied once read, as `_written` is not: a host's copy must not carry another frame's entities.
+        _unchanged.Clear();
 
         foreach ((ClientEntity entity, bool created) in _written)
         {
