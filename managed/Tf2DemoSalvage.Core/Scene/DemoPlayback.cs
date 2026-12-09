@@ -48,9 +48,10 @@ public sealed class DemoPlayback : IDisposable
     private (int Tick, double Drawn) _walked = (int.MinValue, double.NegativeInfinity);
     private volatile bool _walkEnded;
 
-    // The frames a jump landed at, each with the walk's snapshot it landed from, and the snapshot the host was last
-    // restored from: reaching a landing frame any other way makes the record the latest playthrough from there.
-    private readonly Dictionary<int, Snapshot> _landings = [];
+    // The frames a jump landed at, each with the walk's snapshot it landed from and the end of the ground drawn before it,
+    // and the snapshot the host was last restored from: reaching a landing frame any other way makes the record the latest
+    // playthrough from there.
+    private readonly Dictionary<int, Landing> _landings = [];
     private Snapshot? _restoredFrom;
 
     // The playback and drawn ticks after the last frame recorded.
@@ -123,9 +124,9 @@ public sealed class DemoPlayback : IDisposable
 
         // A jump's landing reached by playing rather than restored: the frames after it ran from the walk's state, not
         // this one, so this playthrough replaces them (D284).
-        if (_landings.TryGetValue(_frame, out Snapshot? landing) && !ReferenceEquals(landing, _restoredFrom))
+        if (_landings.TryGetValue(_frame, out Landing? landing) && !ReferenceEquals(landing.Snapshot, _restoredFrom))
         {
-            Forget(_frame, landing);
+            Forget(_frame, landing.Snapshot);
         }
 
         // Bit for bit, as the host sees it (the float `host_frametime`): a frame a hair longer runs the host to another
@@ -249,11 +250,18 @@ public sealed class DemoPlayback : IDisposable
     /// <returns>Whether it landed; false while a walk under way has yet to reach a target past the frames recorded.</returns>
     private bool Replay(double target, Func<int, double, bool> before, Func<DemoHost, bool> reached, double viewerFrameTime)
     {
-        // Nothing recorded yet: the opening is this playback's own to play, since a landing there would share the start
-        // snapshot's frame.
-        bool pastRecord = _frames.Count > 0 && before(_recordEnd.Tick, _recordEnd.Drawn);
-        Snapshot? ahead = pastRecord ? Ahead(before) : null;
-        ahead = ahead is not null && ahead.Tick > _recordEnd.Tick ? ahead : null;
+        // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
+        // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
+        Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
+        int? skipped = NextLanding(start);
+        (int Tick, double Drawn) drawnEnd = skipped is { } next ? _landings[next].DrawnBefore : _recordEnd;
+        bool pastDrawn = before(drawnEnd.Tick, drawnEnd.Drawn);
+
+        // The walk's state before its snapshots: a walk that passes the target between the two reads has listed the
+        // snapshot that lands it.
+        bool walking = pastDrawn && Walking(before);
+        Snapshot? ahead = pastDrawn ? Ahead(before) : null;
+        ahead = ahead is not null && ahead.Tick > drawnEnd.Tick ? ahead : null;
 
         // A target within a spacing of the host now drawn is played to here, as a hitch or a short skip is: a jump
         // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does.
@@ -261,31 +269,18 @@ public sealed class DemoPlayback : IDisposable
 
         // The walk will get nearer: the owner's choice is to wait for it, drawn from the timeline meanwhile, rather than
         // replay the rest here (D284).
-        if (pastRecord && !hostNear && (ahead is null || !Near(ahead.Drawn, target)) && Walking(before))
+        if (walking && !hostNear && (ahead is null || !Near(ahead.Drawn, target)))
         {
             return false;
         }
 
         if (ahead is not null && !hostNear)
         {
-            // A new landing after the frames recorded; the ground between was never drawn, so nothing there to match.
-            // A landing already at that frame ran no frame of its own, so this one replaces it.
-            _frame = _frames.Count;
-            if (_landings.Remove(_frame, out Snapshot? replaced))
-            {
-                _snapshots.Remove(replaced);
-            }
-
-            Snapshot landing = ahead with { Frame = _frame };
-            _snapshots.Add(landing);
-            _landings[_frame] = landing;
-            _recordEnd = (landing.Tick, landing.Drawn);
-            Restore(landing);
+            Land(ahead, skipped, viewerFrameTime);
         }
         else
         {
-            // The latest start the landing frame comes after: a snapshot before the target, or the frame now drawn.
-            Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
+            // The latest start the landing frame comes after: that snapshot, or the frame now drawn.
             bool currentBefore = !Host.Stopped && !(Host.Synced && reached(Host));
             if (!currentBefore || start.Frame > _frame)
             {
@@ -303,6 +298,53 @@ public sealed class DemoPlayback : IDisposable
 
         return true;
     }
+
+    /// <summary>
+    /// Lands a jump from the walk's snapshot as a new segment of the record, after the frames recorded (D284).
+    /// </summary>
+    /// <param name="ahead">The walk's snapshot.</param>
+    /// <param name="skipped">The landing of a later jump that skipped the ground this one lands in, or null.</param>
+    /// <param name="viewerFrameTime">The frame time of a first frame, when none is recorded.</param>
+    private void Land(Snapshot ahead, int? skipped, double viewerFrameTime)
+    {
+        // Into ground a later jump skipped: what was drawn after that jump no longer follows from here, so this lands
+        // where it did and the record from there is dropped, as playing through it would.
+        if (skipped is { } next)
+        {
+            _recordEnd = _landings[next].DrawnBefore;
+            Forget(next, _landings[next].Snapshot);
+        }
+
+        // A landing at frame 0 would share the start snapshot's frame: the opening frame is this playback's own.
+        if (_frames.Count == 0)
+        {
+            RunFrame(Math.Max(viewerFrameTime, ShortestReplayFrameSeconds));
+        }
+
+        // A landing already at that frame ran no frame of its own, so this one replaces it, after the same drawn ground.
+        _frame = _frames.Count;
+        (int Tick, double Drawn) drawnBefore = _recordEnd;
+        if (_landings.Remove(_frame, out Landing? replaced))
+        {
+            _snapshots.RemoveAll(snapshot => ReferenceEquals(snapshot, replaced.Snapshot));
+            drawnBefore = replaced.DrawnBefore;
+        }
+
+        Snapshot landing = ahead with { Frame = _frame };
+        _snapshots.Add(landing);
+        _landings[_frame] = new Landing(landing, drawnBefore);
+        _recordEnd = (landing.Tick, landing.Drawn);
+        Restore(landing);
+    }
+
+    /// <summary>
+    /// The frame of the first landing after a snapshot's, or null: where the ground drawn on from that snapshot ends. A
+    /// snapshot taken at a landing's frame by playing up to it comes before that landing.
+    /// </summary>
+    private int? NextLanding(Snapshot snapshot) =>
+        _landings.Where(pair => pair.Key > snapshot.Frame || (pair.Key == snapshot.Frame && !ReferenceEquals(pair.Value.Snapshot, snapshot)))
+            .Select(pair => (int?)pair.Key)
+            .Min();
 
     /// <summary>Replaces the host with a snapshot's copy, at the snapshot's frame.</summary>
     private void Restore(Snapshot snapshot)
@@ -418,4 +460,9 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="Synced">Whether `dem_synctick` was read; the start's snapshot is not.</param>
     /// <param name="Host">The copy, never played.</param>
     private sealed record Snapshot(int Frame, int Tick, double Drawn, bool Synced, DemoHost Host);
+
+    /// <summary>A jump's landing in the record (D284).</summary>
+    /// <param name="Snapshot">The walk's snapshot it landed from, at the landing's frame.</param>
+    /// <param name="DrawnBefore">The playback and drawn ticks where the ground drawn before the jump ended.</param>
+    private sealed record Landing(Snapshot Snapshot, (int Tick, double Drawn) DrawnBefore);
 }

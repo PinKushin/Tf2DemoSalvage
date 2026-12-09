@@ -50197,8 +50197,15 @@ Review round 13 narrowed the wait (D284): a near target plays here, and a walk s
 - `WalkFrame_AfterDispose_RunsNone` went red with the dispose check removed.
 - `PropsAt_AJumpPastTheWalksReach_IsDrawnOffTheTimelineUntilTheWalkPassesIt` covers the timeline drawn while waiting.
 
-*Not tested*: the opening landing nothing at frame 0, the replaced landing, and `EntityDecoder` no longer caching an
-id unknown to the schema (the race between the walk and the playback that round 13 found).
+Review round 14 replaced the single record end with drawn segments (D284). *Tested*, each red with its rule broken:
+- `Seek_PastTheWalksSnapshotsBeforeAnyFrame_LandsFromTheWalk`: the opening frame not run first.
+- `Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk` and `Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk`: the
+  segment lookup disabled.
+- `Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk`: the replaced landing's drawn end not carried over.
+- `FlattenedFor_AfterFlattenEveryClass_WritesNothing`: an unknown id cached again.
+
+*Not tested*: the walk read before its snapshots (a race between two reads), and `WalkFrame` checking dispose before
+building its host. Building a host reads nothing from the demo, so the order is not observable from outside.
 *Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
 
 **Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`

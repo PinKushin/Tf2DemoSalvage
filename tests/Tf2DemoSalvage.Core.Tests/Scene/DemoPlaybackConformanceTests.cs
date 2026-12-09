@@ -325,18 +325,111 @@ public sealed class DemoPlaybackConformanceTests
             walked++;
         }
 
+        using (DemoHost walk = Host(demo))
+        {
+            for (int frame = 0; frame < walked; frame++)
+            {
+                walk.RunFrame(walk.IntervalPerTick);
+            }
+
+            ((target - walk.DrawnTick) * walk.IntervalPerTick).ShouldBeLessThanOrEqualTo(0.25d, "it waited until the walk came within the longest frame");
+        }
+
         WalkLanding(demo, target, viewer, walked).Digest.ShouldNotBe(WalkLanding(demo, target, viewer).Digest, "the control: it landed short of a finished walk");
         Digest(sought).ShouldBe(WalkLanding(demo, target, viewer, walked).Digest);
     }
 
     /// <summary>
+    /// D284: a jump before any frame is played lands from the walk too, after one frame of the playback's own: the
+    /// opening frame, which a landing at frame 0 would share with the start snapshot.
+    /// </summary>
+    [Test]
+    public async Task Seek_PastTheWalksSnapshotsBeforeAnyFrame_LandsFromTheWalk()
+    {
+        byte[] demo = Demo(2);
+        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        await sought.WalkAhead().ConfigureAwait(false);
+        int target = LastTick(demo) / 2;
+
+        sought.Seek(target, viewer).ShouldBeTrue();
+
+        (string landed, int jumped) = WalkLanding(demo, target, viewer);
+        Digest(sought).ShouldBe(landed);
+        sought.RecordedFrames.ShouldBe(1 + jumped);
+    }
+
+    /// <summary>
+    /// D284: the ground a jump skipped was never drawn, so a seek into it lands from the walk as a seek past the frames
+    /// recorded does, even after frames were played on from the jump; what was drawn after the jump is dropped. The
+    /// control: replaying it here at the viewer's frame time lands elsewhere.
+    /// </summary>
+    [Test]
+    public async Task Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk()
+    {
+        byte[] demo = Demo(2);
+        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        using DemoPlayback alone = Playback(demo, snapshotSeconds: 0);
+        await sought.WalkAhead().ConfigureAwait(false);
+        Opening(sought, new Random(2));
+        Opening(alone, new Random(2));
+        int played = sought.Host.PlaybackTick;
+        int jump = (played + LastTick(demo)) / 2;
+        sought.Seek(jump, viewer).ShouldBeTrue();
+        for (int frame = 0; frame < 20; frame++)
+        {
+            sought.RunFrame(viewer);
+        }
+
+        int gap = (played + jump) / 2;
+        sought.Seek(gap, viewer).ShouldBeTrue();
+        alone.Seek(gap, viewer);
+
+        (string landed, int jumped) = WalkLanding(demo, gap, viewer);
+        Digest(alone).ShouldNotBe(landed, "the control: a replay here lands elsewhere");
+        Digest(sought).ShouldBe(landed);
+        sought.RecordedFrames.ShouldBe(OpeningFrames + jumped);
+    }
+
+    /// <summary>
+    /// D284: a jump that lands on its target runs no frame, so a second jump replaces its landing, and the ground before
+    /// it still ends where playing stopped: a seek between that end and the first jump's target lands from the walk.
+    /// Each jump asks for a walk frame's own drawn tick, a hair on, which the walk's snapshot there already draws.
+    /// </summary>
+    [Test]
+    public async Task Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk()
+    {
+        byte[] demo = Demo(2);
+        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        await sought.WalkAhead().ConfigureAwait(false);
+        Opening(sought, new Random(2));
+        int played = sought.Host.PlaybackTick;
+        int last = LastTick(demo);
+        int first = played + ((last - played) / 2);
+        double firstDrawn = WalkDrawn(demo, first);
+        sought.AdvanceTo(firstDrawn + 0.00001).ShouldBeTrue();
+        int frames = sought.RecordedFrames;
+        sought.AdvanceTo(WalkDrawn(demo, played + ((last - played) * 3 / 4)) + 0.00001).ShouldBeTrue();
+        sought.RecordedFrames.ShouldBe(frames, "neither jump ran a frame past its landing");
+
+        int gap = (played + first) / 2;
+        sought.Seek(gap, viewer).ShouldBeTrue();
+
+        (string landed, int jumped) = WalkLanding(demo, gap, viewer);
+        Digest(sought).ShouldBe(landed);
+        sought.RecordedFrames.ShouldBe(OpeningFrames + jumped);
+    }
+
+    /// <summary>
     /// D284: a target within a spacing of the host drawn is played to here, even with the walk trailing it (a hitch, a
     /// short skip); only one farther away waits. A second apart, half a second ahead (past the longest frame played on
-    /// the spot) plays, halfway to the end waits.
+    /// the spot) plays, a second and a half waits.
     /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void AdvanceTo_AheadOfTheWalk_PlaysHereOnlyWithinASpacing(bool plays)
+    [TestCase(0.5d, true)]
+    [TestCase(1.5d, false)]
+    public void AdvanceTo_AheadOfTheWalk_PlaysHereOnlyWithinASpacing(double seconds, bool plays)
     {
         byte[] demo = Demo(2);
         using DemoPlayback walked = Playback(demo, snapshotSeconds: 1);
@@ -344,15 +437,36 @@ public sealed class DemoPlaybackConformanceTests
         Opening(walked, new Random(2));
         Opening(alone, new Random(2));
         walked.WalkFrame().ShouldBeTrue();
-        double near = walked.Host.DrawnTick + (0.5 / walked.Host.IntervalPerTick);
-        double target = plays ? near : (walked.Host.DrawnTick + LastTick(demo)) / 2;
-        ((target - walked.Host.DrawnTick) * walked.Host.IntervalPerTick).ShouldBeGreaterThan(plays ? 0.25d : 1d, "the target lies past a frame, the far one past a spacing");
+        double target = walked.Host.DrawnTick + (seconds / walked.Host.IntervalPerTick);
+        target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
         string before = Digest(walked);
 
         walked.AdvanceTo(target).ShouldBe(plays);
         alone.AdvanceTo(target).ShouldBeTrue();
 
         Digest(walked).ShouldBe(plays ? Digest(alone) : before);
+    }
+
+    /// <summary>
+    /// D284: at a spacing shorter than the longest frame played on the spot, a seek that far ahead still plays here
+    /// rather than waiting: a tenth of a second apart, a fifth ahead plays.
+    /// </summary>
+    [Test]
+    public void Seek_AheadOfTheWalkWithinTheLongestFrame_PlaysHere()
+    {
+        byte[] demo = Demo(2);
+        double viewer = ScenePropTrack.Tf2TickInterval;
+        using DemoPlayback walked = Playback(demo, snapshotSeconds: 0.1);
+        using DemoPlayback alone = Playback(demo, snapshotSeconds: 0.1);
+        Opening(walked, new Random(2));
+        Opening(alone, new Random(2));
+        walked.WalkFrame().ShouldBeTrue();
+        int target = walked.Host.PlaybackTick + (int)Math.Ceiling(0.2 / walked.Host.IntervalPerTick);
+
+        walked.Seek(target, viewer).ShouldBeTrue();
+        alone.Seek(target, viewer);
+
+        Digest(walked).ShouldBe(Digest(alone));
     }
 
     /// <summary>
@@ -379,16 +493,40 @@ public sealed class DemoPlaybackConformanceTests
         Digest(walked).ShouldBe(Digest(alone));
     }
 
-    /// <summary>A disposed playback's walk runs no further frame.</summary>
-    [Test]
-    public void WalkFrame_AfterDispose_RunsNone()
+    /// <summary>
+    /// A disposed playback's walk runs no further frame, whether or not it had started; one never started opens no
+    /// host of its own, so reads the demo no more.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void WalkFrame_AfterDispose_RunsNone(bool started)
     {
-        DemoPlayback playback = Playback(Demo(2), snapshotSeconds: 0.25);
-        playback.WalkFrame().ShouldBeTrue();
+        int reads = 0;
+        IEnumerable<DemoCommand> Counted()
+        {
+            reads++;
+            foreach (DemoCommand command in SyntheticDemo.Synced(Demo(2)))
+            {
+                yield return command;
+            }
+        }
+
+        DemoPlayback playback = new(
+            Counted(),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            snapshotSeconds: 0.25);
+        if (started)
+        {
+            playback.WalkFrame().ShouldBeTrue();
+        }
 
         playback.Dispose();
+        int before = reads;
 
         playback.WalkFrame().ShouldBeFalse();
+        reads.ShouldBe(before);
     }
 
     /// <summary>D284: a walk that failed has ended, so it never makes a jump wait: the jump replays here, as with no walk.</summary>
@@ -520,6 +658,19 @@ public sealed class DemoPlaybackConformanceTests
         }
 
         return played;
+    }
+
+    /// <summary>The drawn tick of the walk's first synced frame at or past a playback tick, one tick a frame.</summary>
+    private static double WalkDrawn(byte[] demo, int tick)
+    {
+        using DemoHost walk = Host(demo);
+        while (!(walk.Synced && walk.PlaybackTick >= tick))
+        {
+            walk.Stopped.ShouldBeFalse("the tick lies inside the demo");
+            walk.RunFrame(walk.IntervalPerTick);
+        }
+
+        return walk.DrawnTick;
     }
 
     /// <summary>The last synced playback tick of a demo, played one tick a frame.</summary>

@@ -12263,8 +12263,20 @@ seek from a snapshot does:
 - A target within the spacing (or the longest frame played on the spot, if that is longer) of the frame now drawn is
   played to there, as a hitch or a short skip is. Otherwise a long frame with the walk trailing would freeze the scene.
 - A walk snapshot within that distance of the target lands it at once, without waiting for the walk to pass the target.
-- Before any frame is recorded, the opening is the playback's own to play: a landing there would share the start
-  snapshot's frame.
 - A second landing at the same frame index replaces the first.
 - A walk that failed has ended, so it never makes a jump wait.
+
+**Drawn segments, after review round 14 (2026-12-09).** Round 14 found three more ways a jump still replayed on the
+window's thread: the first jump before any frame was played; a seek into the ground a jump skipped, which "jump to the
+end, then click the middle" does; and a seek behind two jumps with no frame between. All three came from one "end of the
+record", which a record broken by jumps does not have. By D269 that is a cause, not three bugs, so the method changed:
+- Each landing keeps where the ground drawn before it ended. The ground drawn on from the latest snapshot before a target
+  ends at the next landing's mark, or at the record's end when there is no later landing.
+- A target past that end lies in ground never drawn, so it lands from the walk as a target past the record does.
+- A landing in ground a later jump skipped drops the record from that later landing on, as playing through it would
+  (D282, the latest playthrough is the record).
+- A jump before any frame first runs one frame of the playback's own, so its landing does not share frame 0 with the
+  start snapshot.
+- The walk's progress is read before its snapshots, so a walk that passes the target between the two reads has already
+  listed the snapshot that lands it.
 
