@@ -281,7 +281,8 @@ public sealed class DemoPlayback : IDisposable
         Snapshot? ahead = pastDrawn ? Ahead(before) : null;
         ahead = ahead is not null && ahead.Tick > drawnEnd.Tick ? ahead : null;
 
-        // A target within a spacing of the host now drawn is played to here, as a hitch or a short skip is: a jump
+        // A target within a spacing of the host now drawn is played to here, as a short skip is (a hitch is a played frame
+        // and never reaches this, B931): a jump
         // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does.
         bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target);
 
