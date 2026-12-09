@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **The latest playthrough is the record.** A frame played after a seek that differs from the one recorded there
 /// replaces it and every frame and snapshot after it, which belonged to a playthrough no longer drawn.
 ///
-/// **A jump past the frames played lands from the walk** (D284): a second host, on its own thread, plays the demo one
+/// **A jump into ground never drawn lands from the walk** (D284): a second host, on its own thread, plays the demo one
 /// tick a frame from the start and snapshots at the same spacing, so a jump replays at most one spacing rather than every
 /// frame up to it.
 /// </remarks>
@@ -240,20 +240,29 @@ public sealed class DemoPlayback : IDisposable
     }
 
     /// <summary>
-    /// Restores the latest snapshot the target is not yet reached at, then plays to the target. Past the frames recorded,
-    /// the walk's latest snapshot before the target lands it, when that is past them too (D284).
+    /// Restores the latest snapshot the target is not yet reached at, then plays to the target. Past the ground drawn on
+    /// from that snapshot, the walk's latest snapshot before the target lands it, when that is past the ground too (D284).
     /// </summary>
     /// <param name="target">The target tick, to judge how far a replay would run.</param>
     /// <param name="before">Whether a playback tick and drawn tick come before the target.</param>
     /// <param name="reached">Whether a host has reached the target.</param>
     /// <param name="viewerFrameTime">The frame time past the frames recorded.</param>
-    /// <returns>Whether it landed; false while a walk under way has yet to reach a target past the frames recorded.</returns>
+    /// <returns>Whether it landed; false while a walk under way has yet to reach a target in ground never drawn.</returns>
     private bool Replay(double target, Func<int, double, bool> before, Func<DemoHost, bool> reached, double viewerFrameTime)
     {
         // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
         // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
         Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
         int? skipped = NextLanding(start);
+
+        // A target at the next landing's own tick is the landing's frame, and the record goes on from it: before is
+        // strict, so the landing alone is not the latest snapshot before the target.
+        if (skipped is { } at && _landings[at].Snapshot.Tick <= target)
+        {
+            start = _landings[at].Snapshot;
+            skipped = NextLanding(start);
+        }
+
         (int Tick, double Drawn) drawnEnd = skipped is { } next ? _landings[next].DrawnBefore : _recordEnd;
         bool pastDrawn = before(drawnEnd.Tick, drawnEnd.Drawn);
 
@@ -300,7 +309,7 @@ public sealed class DemoPlayback : IDisposable
     }
 
     /// <summary>
-    /// Lands a jump from the walk's snapshot as a new segment of the record, after the frames recorded (D284).
+    /// Lands a jump from the walk's snapshot as a new segment at the end of the record (D284).
     /// </summary>
     /// <param name="ahead">The walk's snapshot.</param>
     /// <param name="skipped">The landing of a later jump that skipped the ground this one lands in, or null.</param>

@@ -360,6 +360,59 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// D284: with nothing played yet, a jump past the walk's reach waits too, recording nothing.
+    /// </summary>
+    [Test]
+    public void Seek_PastTheWalksReachBeforeAnyFrame_Waits()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        sought.WalkFrame().ShouldBeTrue();
+        DemoHost waiting = sought.Host;
+
+        sought.Seek(LastTick(demo) / 2, ScenePropTrack.Tf2TickInterval).ShouldBeFalse();
+
+        sought.Host.ShouldBeSameAs(waiting);
+        sought.RecordedFrames.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// D284: a seek to a landing's own tick lands on the landing and keeps the record after it: a later seek between the
+    /// landing and the jump's target replays the jump's own frames. The landing is the walk's last frame before the target.
+    /// </summary>
+    [Test]
+    public async Task Seek_ToALandingsOwnTick_LandsOnItAndKeepsTheRecord()
+    {
+        byte[] demo = Demo(2);
+        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        await sought.WalkAhead().ConfigureAwait(false);
+        Opening(sought, new Random(2));
+        int jump = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        int landed;
+        string drawn;
+        using (DemoHost walk = Host(demo))
+        {
+            (landed, drawn) = (walk.PlaybackTick, walk.Digest());
+            while (!(walk.Synced && walk.PlaybackTick >= jump))
+            {
+                (landed, drawn) = (walk.PlaybackTick, walk.Digest());
+                walk.RunFrame(walk.IntervalPerTick);
+            }
+        }
+
+        sought.Seek(jump, viewer).ShouldBeTrue();
+        string atJump = Digest(sought);
+        int frames = sought.RecordedFrames;
+        sought.Seek(landed, viewer).ShouldBeTrue();
+
+        Digest(sought).ShouldBe(drawn);
+        sought.RecordedFrames.ShouldBe(frames, "the record after the landing is kept");
+        sought.Seek(jump, viewer).ShouldBeTrue();
+        Digest(sought).ShouldBe(atJump);
+    }
+
+    /// <summary>
     /// D284: the ground a jump skipped was never drawn, so a seek into it lands from the walk as a seek past the frames
     /// recorded does, even after frames were played on from the jump; what was drawn after the jump is dropped. The
     /// control: replaying it here at the viewer's frame time lands elsewhere.
@@ -390,6 +443,15 @@ public sealed class DemoPlaybackConformanceTests
         Digest(alone).ShouldNotBe(landed, "the control: a replay here lands elsewhere");
         Digest(sought).ShouldBe(landed);
         sought.RecordedFrames.ShouldBe(OpeningFrames + jumped);
+
+        // The ground behind the new landing ends where playing stopped, not where the dropped jump's record did.
+        int nearer = (played + gap) / 2;
+        sought.Seek(nearer, viewer).ShouldBeTrue();
+        Digest(sought).ShouldBe(WalkLanding(demo, nearer, viewer).Digest);
+
+        // The dropped jump left nothing behind: past it is ground never drawn.
+        sought.Seek(jump + 10, viewer).ShouldBeTrue();
+        Digest(sought).ShouldBe(WalkLanding(demo, jump + 10, viewer).Digest);
     }
 
     /// <summary>
@@ -494,8 +556,7 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// A disposed playback's walk runs no further frame, whether or not it had started; one never started opens no
-    /// host of its own, so reads the demo no more.
+    /// A disposed playback's walk runs no further frame, whether or not it had started, and reads the demo no more.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]

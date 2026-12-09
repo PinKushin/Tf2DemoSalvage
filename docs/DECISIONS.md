@@ -12279,4 +12279,7 @@ record", which a record broken by jumps does not have. By D269 that is a cause, 
   start snapshot.
 - The walk's progress is read before its snapshots, so a walk that passes the target between the two reads has already
   listed the snapshot that lands it.
+- A seek to exactly a landing's own tick restores that landing (round 15): `before` is strict, so without this the
+  landing is not the latest snapshot before the target, the seek counts as ground the jump skipped, and the record
+  after the landing is dropped.
 

@@ -50204,6 +50204,11 @@ Review round 14 replaced the single record end with drawn segments (D284). *Test
 - `Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk`: the replaced landing's drawn end not carried over.
 - `FlattenedFor_AfterFlattenEveryClass_WritesNothing`: an unknown id cached again.
 
+Review round 15 added, each red with its rule broken: `Seek_ToALandingsOwnTick_LandsOnItAndKeepsTheRecord` (a seek at
+a landing's tick restores it), `Seek_PastTheWalksReachBeforeAnyFrame_Waits` (the wait with nothing played), and two
+more seeks in `Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk` (the record end reset when a landing in skipped ground
+drops a later one).
+
 *Not tested*: the walk read before its snapshots (a race between two reads), and `WalkFrame` checking dispose before
 building its host. Building a host reads nothing from the demo, so the order is not observable from outside.
 *Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
