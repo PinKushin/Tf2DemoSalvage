@@ -53,6 +53,7 @@ public sealed class DemoHost : IDisposable
     private readonly List<INetMessage> _earlyBaselines = [];
     private readonly ModelPrecache _precache = new();
 
+    private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
     private EntityStateTable? _table;
     private ClientEntityPackets? _packets;
@@ -101,6 +102,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>Whether `dem_stop` was read.</summary>
     public bool Stopped => _reader.Stopped;
 
+    /// <summary>Whether `dem_synctick` was read, from which the playback tick counts.</summary>
+    public bool Synced => _reader.Synced;
+
     /// <summary>The client entities, once `dem_datatables` is read.</summary>
     public ClientEntityList? Entities { get; private set; }
 
@@ -143,8 +147,31 @@ public sealed class DemoHost : IDisposable
         Entities?.Simulate(frame, (float)frameTime);
     }
 
+    /// <summary>
+    /// A copy of the host at the end of a frame, which playing on leaves untouched (D283 step 4; above Valve, whose seek
+    /// back reloads the file). It shares the commands, the schema and the caller's callbacks, and copies the rest.
+    /// </summary>
+    /// <returns>The copy, to resume with <see cref="FromCheckpoint"/>; never played itself.</returns>
+    public DemoHost Checkpoint() => StateCopy.Of(this, Shared());
+
+    /// <summary>A host resumed from a checkpoint, which stays untouched for the next resume.</summary>
+    /// <param name="checkpoint">The checkpoint.</param>
+    /// <returns>The host, ready for the frame after the checkpoint's.</returns>
+    public static DemoHost FromCheckpoint(DemoHost checkpoint)
+    {
+        ArgumentNullException.ThrowIfNull(checkpoint);
+        return StateCopy.Of(checkpoint, checkpoint.Shared());
+    }
+
+    /// <summary>A hash of everything a copy copies: two hosts in the same state agree (<see cref="StateCopy.Digest"/>).</summary>
+    /// <returns>The hash, as hex.</returns>
+    internal string Digest() => StateCopy.Digest(this, Shared(), bagValues: true);
+
     /// <inheritdoc/>
     public void Dispose() => _reader.Dispose();
+
+    /// <summary>What a copy shares: the schema's graph once read, the commands, and the callbacks' owners.</summary>
+    private HashSet<object> Shared() => new(_shared, ReferenceEqualityComparer.Instance) { _shared, _reader.Source, _entities };
 
     /// <summary>
     /// `GetInterpolationAmount`'s branch for a demo not recorded locally (`c_baseentity.cpp:5916-5938`):
@@ -310,14 +337,21 @@ public sealed class DemoHost : IDisposable
             }
         }
 
-        ushort protocol = _state.NetworkProtocol;
+        // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them (as the timeline
+        // builder's checkpoints do, `DemoTimeline.Builder.SharedInputs`).
+        _decoder.FlattenEveryClass();
+        _shared = StateCopy.Reachable(schema);
+        _shared.UnionWith(_decoder.SchemaDerived());
+        _shared.Add(_shared);
+
+        // The callbacks hold nothing of the host's, which a copy would share and so read the original's.
         Entities = _entities(schema);
         _packets = new ClientEntityPackets(
             Entities,
-            () => IntervalPerTick,
             state => state.IsBoneMerged || mergesItself.Contains(state.ClassId),
             state => animating.Contains(state.ClassId),
-            index => _precache.Path(ModelPrecache.Unpack(index, protocol)));
+            _precache,
+            _state.NetworkProtocol);
 
         foreach (INetMessage early in _earlyBaselines)
         {

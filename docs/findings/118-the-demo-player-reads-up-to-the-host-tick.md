@@ -165,6 +165,53 @@ table. Four parts of the engine change a layer's history:
 cannot check layer values: it blends every component as a plain float, and its layer watcher exists only to keep the
 entity on the interpolation list. The fence still covers that listing through the origin.
 
+## Snapshots and the seek (step 4)
+
+Above Valve, but starting from Valve's seek. `DemoPlayback` runs the host's frames and records each frame time (D282).
+It also keeps copies of the host (`DemoHost.Checkpoint`, a `StateCopy` like the timeline builder's checkpoints): one
+before the first frame, one at the first frame past `dem_synctick`, and then one at least every *n* demo seconds.
+`Seek(tick)` mirrors `demo_gototick`. It starts from the latest copy before the target, or from the current frame if
+that is later. Then it plays frames until the first frame past `dem_synctick` at or after the target, or `dem_stop`.
+Where a frame was played, the seek replays it at its recorded time. Past the record, it uses the viewer's frame time.
+The engine's reload is the copy made before the first frame. Its skip with `awaitSyncTick` is the replay, with one
+change: it runs whole frames, so the seek lands on the same state playing reached (D270).
+
+**The latest playthrough is the record.** A frame played after a seek with a different time replaces the recorded
+frame there. It also discards every later frame and snapshot, because they came from a playthrough that is no longer
+drawn.
+
+Two changes were needed to make a copy self-contained:
+
+- **The reader keeps a count, not an enumerator.** A copy cannot take over an iterator over a file, so the reader
+  counts the commands it has pulled. A copy opens the commands again and steps past that many.
+- **No callback captures the host.** `StateCopy` shares delegates as immutable. So a lambda that captured the host
+  (`() => IntervalPerTick`, the model precache lookup) would make a restored copy read the original host, which has
+  moved on. `ClientEntityPackets` now holds objects instead: the table's clock, the precache and the protocol.
+
+**The oracle compares the whole host, and the instrument was wrong three times before it was right.** The tests
+compare `DemoHost.Digest()` after a seek with the digest recorded when playing reached the same frame. The control was
+two independent straight plays. It disagreed at first, and each cause was in the instrument, not the seek:
+
+1. **A set ordered by identity hash.** The set of shared objects was hashed as state. Its bucket order differs between two
+   runs. Fix: hash it as one of the shared inputs it holds.
+2. **Copied comparer singletons.** `StringComparer.Ordinal` and the dictionaries' default string comparers were
+   deep-copied. A copied dictionary then no longer shared the comparer that a fresh one shares, so the shape of the
+   graph differed with no difference in behaviour. Fix: `StateCopy` now shares the runtime's own comparers.
+3. **PropertyBag representation.** A copy thaws a bag into chunks of its own (D217 step 4's ownership rule), and values
+   decoded separately do not share arrays. On entity 7 the keys, values, sequences and order all matched, and only that
+   sharing differed. Fix: `Digest(…, bagValues: true)` hashes a bag by its contents, each value on its own.
+
+The generator writes no `dem_synctick`, so the tests insert one after the sign-on, as a real recording has. Without it,
+no frame is ever past the sync and no seek can land. *Measured on synthetic demos* (four generated seeds; snapshots
+every frame, every quarter second, and only at the start and the sync): every seek lands on the recorded digest. Three
+sabotages each reddened their test. A reader that restarts at the first command reddened every restore case. Keeping
+the old record after a new frame reddened only the latest-playthrough case. Allowing a snapshot at the target tick
+reddened only the every-frame case.
+
+Not settled yet: the spacing policy. Owner Q6 says snapshots as often as every second of demo time, with the spacing
+chosen at run time from available memory. How memory is measured and how the spacing adapts are still being
+brainstormed. For now the spacing is a parameter. A copy's size on a real match is not measured yet.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

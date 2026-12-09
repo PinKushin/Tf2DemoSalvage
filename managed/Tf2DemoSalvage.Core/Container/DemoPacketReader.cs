@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Container;
 
@@ -28,6 +29,10 @@ namespace Tf2DemoSalvage.Core.Container;
 /// (`CDemoFile::ReadCmdHeader`): a command that must wait is held, as the engine seeks back to its header, and nothing
 /// after it is read.
 /// </para>
+/// <para>
+/// **A copy resumes where its original was** (D283 step 4's snapshot): the position is the count of commands pulled, and a
+/// copy, which leaves the enumerator behind, opens the commands again and steps past that many.
+/// </para>
 /// </remarks>
 /// <param name="commands">The demo's commands, in file order.</param>
 public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDisposable
@@ -37,7 +42,13 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
 
     private const int NoSkip = -1;
 
-    private readonly IEnumerator<DemoCommand> _commands = commands.GetEnumerator();
+    private readonly IEnumerable<DemoCommand> _source = commands;
+
+    // ponytail: a resumed copy re-walks the commands before its position; a byte offset if a streamed demo's seek is slow.
+    [Scene.StateCopy.NotCopied]
+    private IEnumerator<DemoCommand>? _commands;
+
+    private int _consumed;
     private DemoCommand? _held;
     private int _skipTarget = NoSkip;
     private bool _skipAwaitsSyncTick;
@@ -48,6 +59,12 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
 
     /// <summary>Whether a `dem_stop` was read.</summary>
     public bool Stopped { get; private set; }
+
+    /// <summary>The commands this reader walks, which a copy shares.</summary>
+    internal IEnumerable<DemoCommand> Source => _source;
+
+    /// <summary>Whether a `dem_synctick` was read, so the playback tick counts from it.</summary>
+    public bool Synced { get; private set; }
 
     /// <summary>Whether a skip is under way (`IsSkipping`).</summary>
     public bool IsSkipping => _skipTarget != NoSkip;
@@ -101,7 +118,7 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
             _skipReads = 0;
         }
 
-        while ((_held ??= _commands.MoveNext() ? _commands.Current : null) is { } command)
+        while ((_held ??= Next()) is { } command)
         {
             if (Waits(command.Type) && fullyConnected && !IsSkipping && command.Tick > PlaybackTick(hostTick))
             {
@@ -114,6 +131,7 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
             {
                 case DemoCommandType.SyncTick:
                     TickOffset = hostTick;
+                    Synced = true;
                     _skipAwaitsSyncTick = false;
                     handle(command);
                     break;
@@ -172,7 +190,20 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
     }
 
     /// <inheritdoc/>
-    public void Dispose() => _commands.Dispose();
+    public void Dispose() => _commands?.Dispose();
+
+    /// <summary>The next command off the file, opening it at this reader's position the first time.</summary>
+    private DemoCommand? Next()
+    {
+        _commands ??= _source.Skip(_consumed).GetEnumerator();
+        if (!_commands.MoveNext())
+        {
+            return null;
+        }
+
+        _consumed++;
+        return _commands.Current;
+    }
 
     /// <summary>The commands `ReadPacket` holds back until their tick: all but mask `0x1ca`'s (1, 3, 6, 7, 8).</summary>
     private static bool Waits(DemoCommandType type) =>

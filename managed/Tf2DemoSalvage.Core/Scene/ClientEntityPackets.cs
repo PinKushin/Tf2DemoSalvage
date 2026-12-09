@@ -10,22 +10,24 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`iclientnetworkable.h:68-69`; B873 review 4, item 1).
 /// </summary>
 /// <param name="list">The client entities.</param>
-/// <param name="tickInterval">
-/// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds; read at each packet, since
-/// `svc_ServerInfo` may set it after the list is made.
-/// </param>
 /// <param name="boneMerged">
 /// `IsEffectActive( EF_BONEMERGE )`: the wire's bit or the class's own `Spawn` (<see cref="EntityState.IsBoneMerged"/>'s
 /// other half), which only the caller's schema can answer.
 /// </param>
 /// <param name="animating">Whether a class is a `C_BaseAnimating`: its send table descends from `DT_BaseAnimating`.</param>
-/// <param name="modelPath">The model precache's name for an `m_nModelIndex`, or null when the slot holds none.</param>
+/// <param name="models">The model precache, which names each `m_nModelIndex`; null for none.</param>
+/// <param name="protocol">The network protocol, which says how a model index is packed (<see cref="ModelPrecache.Unpack"/>).</param>
+/// <remarks>
+/// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
+/// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
+/// packet since `svc_ServerInfo` may set it after the list is made.
+/// </remarks>
 public sealed class ClientEntityPackets(
     ClientEntityList list,
-    Func<float> tickInterval,
     Func<EntityState, bool> boneMerged,
     Func<EntityState, bool>? animating = null,
-    Func<int, string?>? modelPath = null)
+    ModelPrecache? models = null,
+    int protocol = 0)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -98,7 +100,7 @@ public sealed class ClientEntityPackets(
         entity.NetworkAngles[2] = roll;
 
         // `RecvProxy_SimulationTime` (`:344-370`) stores a time; an entity never sent one holds the zeroed field.
-        float interval = tickInterval();
+        float interval = table.Clock.IntervalPerTick;
         entity.SimulationTime = (state.SimulatedAtTick ?? 0) * interval;
         entity.AnimTime = (state.AnimatedAtTick ?? 0) * interval;
 
@@ -114,7 +116,7 @@ public sealed class ClientEntityPackets(
             && (state.MoveType ?? MoveTypeNone) == MoveTypeNone
             && table.Resolve(parent) is not null;
 
-        entity.ModelPath = state.ModelIndex() is { } model ? modelPath?.Invoke(model) : null;
+        entity.ModelPath = state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
     }
 
     /// <summary>
