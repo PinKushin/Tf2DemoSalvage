@@ -280,23 +280,31 @@ public sealed class ClientEntity
     internal List<VarMapEntry> Vars { get; } = [];
 
     /// <summary>A layer's floats: `m_nSequence`, `m_flCycle`, `m_flPrevCycle`, `m_flWeight`, `m_nOrder`.</summary>
-    internal const int LayerSequence = 0;
+    /// <remarks>The one layout: <see cref="InterpolatedVar"/>'s layer clamp reads it, so every layer history uses it.</remarks>
+    public const int LayerSequence = 0;
 
-    internal const int LayerCycle = 1;
+    /// <summary>`m_flCycle`'s position in a layer.</summary>
+    public const int LayerCycle = 1;
 
-    internal const int LayerPrevCycle = 2;
+    /// <summary>`m_flPrevCycle`'s position in a layer.</summary>
+    public const int LayerPrevCycle = 2;
 
-    internal const int LayerWeight = 3;
+    /// <summary>`m_flWeight`'s position in a layer.</summary>
+    public const int LayerWeight = 3;
 
-    internal const int LayerOrder = 4;
+    /// <summary>`m_nOrder`'s position in a layer.</summary>
+    public const int LayerOrder = 4;
 
-    internal const int LayerFields = 5;
+    /// <summary>The floats in a layer.</summary>
+    public const int LayerFields = 5;
 
     /// <summary>
     /// `C_AnimationLayer`'s `Lerp`, `LoopingLerp` and their hermites (`client/animationlayer.h:111-170`): the sequence, the
     /// prev cycle and the order from the newer entry, the cycle on the curve, the weight linear.
     /// </summary>
-    internal static readonly LatchedComponent[] LayerKinds =
+    public static ReadOnlySpan<LatchedComponent> LayerKinds => LayerKindArray;
+
+    internal static readonly LatchedComponent[] LayerKindArray =
         [LatchedComponent.Newer, LatchedComponent.Curve, LatchedComponent.Newer, LatchedComponent.Linear, LatchedComponent.Newer];
 
     /// <summary>
@@ -317,6 +325,12 @@ public sealed class ClientEntity
 
     internal float OldAnimTime { get; set; }
 
+    /// <summary>
+    /// `m_EntClientFlags &amp; ENTCLIENTFLAG_ALWAYS_INTERPOLATE`, which only `C_BaseViewModel`'s constructor sets
+    /// (`baseviewmodel_shared.cpp:44`).
+    /// </summary>
+    internal bool AlwaysInterpolate { get; set; }
+
     /// <summary>`m_DataChangeEventRef` is set: an event is queued and `OnPreDataChanged` has run this frame.</summary>
     internal bool DataChangeEventQueued { get; set; }
 
@@ -334,7 +348,10 @@ public sealed class ClientEntity
 
     /// <summary>The interpolation history of a registered variable, for a test or a snapshot.</summary>
     /// <param name="data">The variable's live array, <see cref="Origin"/> or <see cref="Angles"/>.</param>
-    /// <returns>The watcher, or null when the array is not registered.</returns>
+    /// <returns>
+    /// The watcher, registered or not for an animating entity's own arrays (its cycle, poses and controllers), or null for
+    /// any other array not registered.
+    /// </returns>
     internal InterpolatedVar? WatcherOf(float[] data)
     {
         foreach (VarMapEntry entry in Vars)

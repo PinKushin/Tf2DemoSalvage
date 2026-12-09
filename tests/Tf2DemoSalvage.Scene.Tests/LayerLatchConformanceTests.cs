@@ -232,8 +232,44 @@ public sealed class LayerLatchConformanceTests
         return drawn;
     }
 
-    private static float[] Element(int sequence, float cycle, float weight, float prevCycle) =>
-        [sequence, cycle, weight, 0f, prevCycle];
+    /// <summary>
+    /// `Lerp_Clamp( C_AnimationLayer&amp; )` (`animationlayer.h:172-180`) clamps the weight to [-5, 5] and leaves `m_nOrder`,
+    /// a plain `int`, alone (`:34-41`): a weight of 4 and an order of 9 draw as they are.
+    /// </summary>
+    /// <remarks>
+    /// *Arithmetic*: <see cref="InterpolateAndLatch_AnOverlayWeightChange_EchoesLinearly"/>'s frames with the weight 4 then
+    /// 3, so its drawn 0.55 at 1.12, a quarter of the way from 0.4 to 1.0 by 0.15 / 0.4, is 3 + 0.375 = 3.375.
+    /// </remarks>
+    [Test]
+    public void InterpolateAndLatch_AWeightAndOrderInsideTheirLimits_AreNotClamped()
+    {
+        float[] live = Element(sequence: 1, cycle: 0.3f, weight: 4f, prevCycle: 0.25f);
+        live[FrameLatchedArray.LayerOrder] = 9f;
+        FrameLatchedArray latch = new(live, Frame(15));
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            if (frame == 25)
+            {
+                live[FrameLatchedArray.LayerWeight] = 3f;
+            }
+
+            latch.InterpolateAndLatch(Frame(frame), Amount, live, [], FrameLatchedArray.LayerKinds);
+        }
+
+        live[FrameLatchedArray.LayerWeight].ShouldBe(3.375f, 0.0001f);
+        (live[FrameLatchedArray.LayerOrder], live[FrameLatchedArray.LayerPrevCycle]).ShouldBe((9f, 0.25f));
+    }
+
+    private static float[] Element(int sequence, float cycle, float weight, float prevCycle)
+    {
+        float[] element = new float[FrameLatchedArray.LayerComponents];
+        element[FrameLatchedArray.LayerSequence] = sequence;
+        element[FrameLatchedArray.LayerCycle] = cycle;
+        element[FrameLatchedArray.LayerWeight] = weight;
+        element[FrameLatchedArray.LayerPrevCycle] = prevCycle;
+        return element;
+    }
 
     /// <summary>Frame <paramref name="index"/> of 0.04 s frames.</summary>
     private static double Frame(int index) => index / 25d;

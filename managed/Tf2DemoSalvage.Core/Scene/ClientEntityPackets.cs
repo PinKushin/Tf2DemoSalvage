@@ -18,6 +18,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="models">The model precache, which names each `m_nModelIndex`; null for none.</param>
 /// <param name="protocol">The network protocol, which says how a model index is packed (<see cref="ModelPrecache.Unpack"/>).</param>
 /// <param name="player">Whether a class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</param>
+/// <param name="viewModel">
+/// Whether a class is a `C_BaseViewModel`, whose constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE`: its send table descends
+/// from `DT_BaseViewModel`.
+/// </param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -29,7 +33,8 @@ public sealed class ClientEntityPackets(
     Func<EntityState, bool>? animating = null,
     ModelPrecache? models = null,
     int protocol = 0,
-    Func<EntityState, bool>? player = null)
+    Func<EntityState, bool>? player = null,
+    Func<EntityState, bool>? viewModel = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -38,6 +43,7 @@ public sealed class ClientEntityPackets(
     private const int MoveTypeNone = 0;
 
     private readonly List<(ClientEntity Entity, bool Created)> _written = [];
+    private readonly HashSet<ClientEntity> _changed = [];
 
     /// <summary>Applies one packet's entities, after the table has applied them.</summary>
     /// <param name="applied">What the table applied, in its order: a full packet's releases first.</param>
@@ -54,6 +60,7 @@ public sealed class ClientEntityPackets(
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(table);
         _written.Clear();
+        _changed.Clear();
 
         foreach (DecodedEntity decoded in applied)
         {
@@ -75,6 +82,7 @@ public sealed class ClientEntityPackets(
             if (created)
             {
                 entity.IsPlayer = player?.Invoke(state) ?? false;
+                entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
             }
 
@@ -86,7 +94,22 @@ public sealed class ClientEntityPackets(
             }
 
             _written.Add((entity, created));
+            _changed.Add(entity);
         }
+
+        // `CL_PreserveExistingEntity`: an entity the frame holds that this packet did not change gets
+        // `OnDataUnchangedInPVS`, read with the packet and so before any `PostDataUpdate`.
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!entity.IsDormant && !_changed.Contains(entity) &&
+                table.TryGet(entity.Index, out EntityState? state) && state.IsVisible)
+            {
+                list.OnDataUnchangedInPVS(entity, table.Resolve(state.MoveParent()));
+            }
+        }
+
+        // Emptied once read: a set of references hashes by identity, so a host's copy would hold it in another order.
+        _changed.Clear();
 
         foreach ((ClientEntity entity, bool created) in _written)
         {

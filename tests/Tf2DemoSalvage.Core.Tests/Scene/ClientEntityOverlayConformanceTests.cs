@@ -108,20 +108,22 @@ public sealed class ClientEntityOverlayConformanceTests
     /// `CRangeCheckedVar` to its limits (`animationlayer.h:34-41`), the sequence [-1, 65535], both cycles [-2, 2], the
     /// weight [-5, 5].
     /// </summary>
-    [TestCase(1.6f, false, TestName = "InterpolateServerEntities_ALayerLerpedPastItsLimits_IsClamped")]
-    [TestCase(2.6f, false, TestName = "InterpolateServerEntities_ALayerPastItsNewestOverItsLimits_IsClamped")]
-    [TestCase(2.6f, true, TestName = "InterpolateServerEntities_ALayerOnTheHermitePastItsLimits_IsClamped")]
-    public void InterpolateServerEntities_ALayerPastItsLimits_IsClamped(float time, bool hermite)
+    [TestCase(1.6f, false, 1f, TestName = "InterpolateServerEntities_ALayerLerpedPastItsUpperLimits_IsClamped")]
+    [TestCase(2.6f, false, 1f, TestName = "InterpolateServerEntities_ALayerPastItsNewestOverItsUpperLimits_IsClamped")]
+    [TestCase(2.6f, true, 1f, TestName = "InterpolateServerEntities_ALayerOnTheHermitePastItsUpperLimits_IsClamped")]
+    [TestCase(1.6f, false, -1f, TestName = "InterpolateServerEntities_ALayerLerpedPastItsLowerLimits_IsClamped")]
+    [TestCase(2.6f, true, -1f, TestName = "InterpolateServerEntities_ALayerOnTheHermitePastItsLowerLimits_IsClamped")]
+    public void InterpolateServerEntities_ALayerPastItsLimits_IsClamped(float time, bool hermite, float sign)
     {
         float[] rest = [1f, 0f, 0f, 1f, 0f];
-        float[] over = [70000f, 6f, 3f, 13f, 0f];
+        float[] over = [70000f * sign, 6f * sign, 3f * sign, 13f * sign, 0f];
         (ClientEntityList list, ClientEntity entity) = hermite ? Played(rest, rest, over) : Played(rest, over);
 
         list.InterpolateServerEntities(new ClientFrameClock(time, 0.1f, time), interpolate: true, extrapolate: false);
 
         float[] drawn = entity.Layers[0].Data;
         (drawn[ClientEntity.LayerSequence], drawn[ClientEntity.LayerCycle], drawn[ClientEntity.LayerPrevCycle],
-            drawn[ClientEntity.LayerWeight]).ShouldBe((65535f, 2f, 2f, 5f));
+            drawn[ClientEntity.LayerWeight]).ShouldBe(sign > 0f ? (65535f, 2f, 2f, 5f) : (-1f, -2f, -2f, -5f));
     }
 
     [TestCase(0.015f, 3f)]

@@ -81,6 +81,16 @@ public sealed class DemoPlaybackConformanceTests
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
 
+    /// <summary>A frame time that is not a number, or negative, would spin the replay: refused at the call.</summary>
+    [TestCase(double.NaN)]
+    [TestCase(-1d)]
+    public void Seek_ANaNOrNegativeFrameTime_Throws(double viewerFrameTime)
+    {
+        using DemoPlayback playback = Playback(Demo(0), 0.25);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.Seek(40, viewerFrameTime));
+    }
+
     /// <summary>
     /// A tick behind the one drawn but past the frame before it is drawn by the frame now drawn (the first frame drawing
     /// it), so it is not a replay: the host is the same object, untouched.

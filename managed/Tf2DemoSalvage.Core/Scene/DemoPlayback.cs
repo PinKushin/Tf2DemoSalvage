@@ -96,9 +96,16 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
-    /// <param name="viewerFrameTime">The frame time past the frames played.</param>
-    public void Seek(int tick, double viewerFrameTime) =>
+    /// <param name="viewerFrameTime">The frame time past the frames played: a number, not negative.</param>
+    public void Seek(int tick, double viewerFrameTime)
+    {
+        if (double.IsNaN(viewerFrameTime) || viewerFrameTime < 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(viewerFrameTime), viewerFrameTime, "A frame time is a number, not negative.");
+        }
+
         Replay(snapshot => snapshot.Tick < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
+    }
 
     /// <summary>
     /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a frame of the time to it, or, behind

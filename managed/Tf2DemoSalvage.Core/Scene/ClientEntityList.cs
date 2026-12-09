@@ -100,7 +100,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         entity.OldCycle = entity.Cycle[0];
 
         // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
-        // and only a queuing call runs `OnPreDataChanged` (`:2153-2157`).
+        // and only a queuing call runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`).
         if (!entity.DataChangeEventQueued)
         {
             entity.DataChangeEventQueued = true;
@@ -134,6 +134,20 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         {
             entity.DataChangeEventQueued = false;
         }
+    }
+
+    /// <summary>
+    /// `OnDataUnchangedInPVS` (`c_baseentity.cpp:2662-2668`), for an entity a packet holds but did not change:
+    /// `HierarchySetParent( m_hNetworkMoveParent )`, so a parent that resolves since the entity's last delta links now.
+    /// `MarkMessageReceived` is not ported.
+    /// </summary>
+    /// <param name="entity">The unchanged entity.</param>
+    /// <param name="parent">`m_hNetworkMoveParent.Get()` now, an index, or null.</param>
+    public void OnDataUnchangedInPVS(ClientEntity entity, int? parent)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        entity.ResolvedMoveParent = parent;
+        HierarchySetParent(entity, parent is { } index ? Get(index) : null);
     }
 
     /// <summary>`PostDataUpdate` (`c_baseentity.cpp:2538-2657`), the interpolation half.</summary>
@@ -258,8 +272,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>
     /// `C_BaseAnimating::UpdateRelevantInterpolatedVars` (`c_baseanimating.cpp:872-884`): with a studio header the
     /// animating variables are added, the cycle excluded from automatic interpolation for client-side animation; without
-    /// one they are removed. `SequencesAvailable` is true for any loaded header (`studio.cpp:794-808`); a demo plays no
-    /// predicted or client-created entity, and one marked for deletion is not updated.
+    /// one they are removed. `CStudioHdr::SequencesAvailable` (`studio.cpp:794-808`, called at `c_baseanimating.cpp:876`)
+    /// is false only for a header with include models whose virtual model does not compose; that case is not ported, and
+    /// whether the model cache ever fails to compose one is not read. A demo plays no predicted or client-created entity,
+    /// and one marked for deletion is not updated.
     /// </summary>
     private static void UpdateRelevantInterpolatedVars(ClientEntity entity)
     {
@@ -355,7 +371,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             InterpolatedVar watcher = element < layers.Count ? layers[element].Watcher : new InterpolatedVar(ClientEntity.LayerFields);
-            readded.Add(entity.AddVar(watcher, data, ClientEntity.LatchAnimationVar, ClientEntity.LayerKinds));
+            readded.Add(entity.AddVar(watcher, data, ClientEntity.LatchAnimationVar, ClientEntity.LayerKindArray));
         }
 
         layers.Clear();
@@ -633,7 +649,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         // `cl_interp_all` keeps it listed (`:2869-2870`).
-        if (InterpInterpolate(entity, clock, lastTimeStamp) && !InterpolateAll)
+        if (InterpInterpolate(entity, clock, lastTimeStamp) && !InterpolateAll && !entity.AlwaysInterpolate)
         {
             RemoveFromInterpolationList(entity);
         }

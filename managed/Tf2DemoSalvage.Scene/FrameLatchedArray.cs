@@ -197,16 +197,13 @@ public sealed class FrameLatchedArray
         return true;
     }
 
-    /// <summary>An overlay element's components, in this order: sequence, cycle, weight, order, prev cycle.</summary>
-    public const int LayerComponents = 5;
+    /// <summary>An overlay element's components, in <see cref="ClientEntity"/>'s layer layout, which the layer clamp reads.</summary>
+    public const int LayerComponents = ClientEntity.LayerFields;
 
     /// <summary>The components' positions.</summary>
-    public const int LayerSequence = 0, LayerCycle = 1, LayerWeight = 2, LayerOrder = 3, LayerPrevCycle = 4;
+    public const int LayerSequence = ClientEntity.LayerSequence, LayerCycle = ClientEntity.LayerCycle,
+        LayerWeight = ClientEntity.LayerWeight, LayerOrder = ClientEntity.LayerOrder, LayerPrevCycle = ClientEntity.LayerPrevCycle;
 
-    /// <summary>
-    /// How a `C_AnimationLayer` blends (`animationlayer.h:111-170`): the sequence, order and prev cycle are the newer's, the
-    /// weight is always a lerp, and the cycle lerps or splines, looping if the element's flag says so.
-    /// </summary>
-    public static ReadOnlySpan<LatchedComponent> LayerKinds =>
-        [LatchedComponent.Newer, LatchedComponent.Curve, LatchedComponent.Linear, LatchedComponent.Newer, LatchedComponent.Newer];
+    /// <summary>How a `C_AnimationLayer` blends (`animationlayer.h:111-170`), <see cref="ClientEntity.LayerKinds"/>.</summary>
+    public static ReadOnlySpan<LatchedComponent> LayerKinds => ClientEntity.LayerKinds;
 }

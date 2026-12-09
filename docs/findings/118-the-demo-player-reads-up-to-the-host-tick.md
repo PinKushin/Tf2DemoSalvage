@@ -372,6 +372,32 @@ special case (`:2555-2564`); `m_nOldRenderMode` (`:2191`, `:2566-2568`); `C_Base
 sequence, scale, controllers and poses (`c_baseanimating.cpp:4647-4662`); the overlay's `PrevEventCycle` and trailing
 `UpdateVisibility` (`c_baseanimatingoverlay.cpp:281`, `:287-290`); and `C_BasePlayer::ShouldDraw`.
 
+The re-review of that fix round found five more. Each has a test seen red against the code without its fix, except
+the seek guard, whose removal hangs the test rather than failing it:
+- **Two layer layouts.** The viewer's per-frame layer histories (`FrameLatchedArray`) laid a layer out as sequence,
+  cycle, weight, order, prev cycle. `ClientEntity` used sequence, cycle, prev cycle, weight, order. The new clamp read the
+  second layout, so on the viewer's path it clamped the order as a weight and the weight as a cycle. The test caught it
+  drawing a weight of 3.375 as 2. There is now one layout, `ClientEntity`'s, and the viewer aliases it.
+- **Half of `cl_interp_all`'s clause.** The engine's test is `cl_interp_all.GetInt() || (m_EntClientFlags &
+  ENTCLIENTFLAG_ALWAYS_INTERPOLATE)` (`c_baseentity.cpp:2869`). The flag is set only by `C_BaseViewModel`'s
+  constructor (`baseviewmodel_shared.cpp:44`), so a view model now stays on the interpolation list.
+- **No preserve step.** `CL_PreserveExistingEntity` calls `OnDataUnchangedInPVS` for every entity the packet holds but
+  did not change. That call runs `HierarchySetParent( m_hNetworkMoveParent )` (`c_baseentity.cpp:2662-2668`), so a child
+  links to a parent that arrived after it, without a delta of its own. Before this, a child with an unresolved parent
+  stayed unlinked, and with `IsFollowingEntity` now asked live, that mattered. `MarkMessageReceived` is not ported.
+- **A NaN or negative seek frame time** spun the replay. `Seek` now refuses it.
+- **The host's wiring was untested.** Deleting the host's `ProcessOnDataChangedEvents` call or its `cl_interp_all`
+  binding reddened nothing; a host-level test now fails on either.
+
+Filed, not ported: `C_BaseAnimating::UpdateClientSideAnimations` (`cdll_client_int.cpp:2189`, `c_baseanimating.cpp:6368-6380`),
+which advances a client-side-animated entity's cycle by `FrameAdvance` every frame. Without it the host holds such a
+cycle at the value `PostDataUpdate` put back. The host's model facts carry no sequence rates yet, and the host draws
+only doors, none of which animate client-side; it lands with step 6's animating entities.
+
+Also corrected: the comment claiming `CStudioHdr::SequencesAvailable` (`studio.cpp:794-808`) is true for any loaded
+header. It is false for a header with include models whose virtual model does not compose. That case is not ported,
+and whether the model cache can fail that way is not read.
+
 Not done in step 5: the background checkpoint pass still binds no player, and the snapshot spacing is a placeholder of
 5 s until the owner settles question 6.
 

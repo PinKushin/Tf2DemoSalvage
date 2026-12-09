@@ -1517,7 +1517,7 @@ public sealed partial class EntityState
     /// one. The mistake was invisible because the reader looked in <c>DT_BaseEntity</c> and got
     /// null, which means "draw it" — see <see cref="Effects"/>.
     /// </remarks>
-    private const string ViewModelTable = "DT_BaseViewModel";
+    internal const string ViewModelTable = "DT_BaseViewModel";
 
     /// <summary>The model a viewmodel is showing, or <c>null</c> when this is not one.</summary>
     /// <remarks>

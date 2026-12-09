@@ -85,6 +85,26 @@ public sealed class ClientEntityPacketsConformanceTests
         ReferenceEquals(list.Get(Prop), first).ShouldBe(!created);
     }
 
+    /// <summary>
+    /// `CL_PreserveExistingEntity` calls `OnDataUnchangedInPVS` for an entity the packet holds but did not change, which
+    /// runs `HierarchySetParent( m_hNetworkMoveParent )` (`c_baseentity.cpp:2662-2668`): a child whose parent arrives
+    /// later links to it without a delta of its own.
+    /// </summary>
+    [Test]
+    public void Apply_AParentArrivingAfterAnUnchangedChild_LinksTheChild()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        const int Parent = 41;
+        const int Serial = 5;
+        Send(packets, table, Enter(3, Property(1, "moveparent", PropertyValue.FromInt(Parent | (Serial << 11)))));
+        ClientEntity child = list.Get(Prop)!;
+        ClientEntity? before = child.MoveParent;
+
+        Send(packets, table, new DecodedEntity(Parent, ClassId: 1, Serial, EntityUpdateType.Enter, [Origin(1f)]));
+
+        (before, child.MoveParent).ShouldBe((null, list.Get(Parent)));
+    }
+
     [Test]
     public void Apply_ALeave_WritesNothing()
     {

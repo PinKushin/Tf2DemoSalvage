@@ -148,12 +148,17 @@ public sealed class ClientEntityListConformanceTests
         list.InterpolationList.ShouldBeEmpty();
     }
 
-    /// <summary>`cl_interp_all` forces `bNoMoreChanges` to 0 (`c_baseentity.cpp:2869-2870`): the entity stays listed.</summary>
-    [Test]
-    public void InterpolateServerEntities_PastTheNewestWithInterpAll_StaysOnTheList()
+    /// <summary>
+    /// `cl_interp_all.GetInt() || (m_EntClientFlags &amp; ENTCLIENTFLAG_ALWAYS_INTERPOLATE)` forces `bNoMoreChanges` to 0
+    /// (`c_baseentity.cpp:2869-2870`): the entity stays listed. The flag is a view model's (`baseviewmodel_shared.cpp:44`).
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void InterpolateServerEntities_PastTheNewestWithInterpAllOrTheFlag_StaysOnTheList(bool interpAll, bool flag)
     {
         (ClientEntityList list, ClientEntity entity) = Created();
-        list.InterpolateAll = true;
+        list.InterpolateAll = interpAll;
+        entity.AlwaysInterpolate = flag;
         Packet(list, entity, 10f, 2f);
 
         list.InterpolateServerEntities(new ClientFrameClock(2.5f, 0.1f, 2f), interpolate: true, extrapolate: false);

@@ -357,6 +357,7 @@ public sealed class DemoHost : IDisposable
         HashSet<int> mergesItself = [];
         HashSet<int> animating = [];
         HashSet<int> players = [];
+        HashSet<int> viewModels = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -373,6 +374,11 @@ public sealed class DemoHost : IDisposable
             if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.BasePlayerTable))
             {
                 players.Add(serverClass.Id);
+            }
+
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.ViewModelTable))
+            {
+                viewModels.Add(serverClass.Id);
             }
         }
 
@@ -394,7 +400,8 @@ public sealed class DemoHost : IDisposable
             state => animating.Contains(state.ClassId),
             _precache,
             _state.NetworkProtocol,
-            state => players.Contains(state.ClassId));
+            state => players.Contains(state.ClassId),
+            state => viewModels.Contains(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

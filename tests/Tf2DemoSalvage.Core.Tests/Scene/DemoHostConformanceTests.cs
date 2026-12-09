@@ -62,6 +62,22 @@ public sealed class DemoHostConformanceTests
         drawn.ShouldBe([0f, 0f, 0f, 10f, 20f], tolerance: 0.01f);
     }
 
+    /// <summary>
+    /// `OnRenderStart` empties the data-change queue after the interpolation (`cdll_client_int.cpp:2194`), and every
+    /// `BaseInterpolatePart1` reads the watcher's `cl_interp_all` (`c_baseentity.cpp:2869`): a frame's packets leave no
+    /// event queued, and the list holds the setting the host was given.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_AFrameWithAPacket_EmptiesTheDataChangeQueueAndHoldsInterpAll(bool all)
+    {
+        using DemoHost host = Host(Stepping(2), TwoTicks with { All = all });
+
+        host.RunFrame(host.IntervalPerTick);
+
+        (host.Entities!.Get(Prop)!.DataChangeEventQueued, host.Entities.InterpolateAll).ShouldBe((false, all));
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {
