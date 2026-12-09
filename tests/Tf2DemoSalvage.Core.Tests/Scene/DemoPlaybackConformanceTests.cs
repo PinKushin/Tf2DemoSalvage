@@ -413,12 +413,15 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// D284: a drawn tick the landing is the first to draw restores the landing too, and so does a seek to it from the
-    /// ground before the jump, with the host at the landing's frame index (round 16).
+    /// D284: a drawn tick the landing is the first to draw restores the landing too, within a millionth of a second, as
+    /// the host's own same-frame check takes it; and so does a seek to its tick from the ground before the jump, with the
+    /// host at the landing's frame index (round 16). The offset is in ticks: a hundred-thousandth is under a millionth of
+    /// a second.
     /// </summary>
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task Landing_AtItsDrawnTick_IsRestored(bool fromTheGroundBefore)
+    [TestCase(false, 0d)]
+    [TestCase(false, -0.00001)]
+    [TestCase(true, 0d)]
+    public async Task Landing_AtItsTick_IsRestored(bool fromTheGroundBefore, double offset)
     {
         byte[] demo = Demo(2);
         double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
@@ -449,7 +452,7 @@ public sealed class DemoPlaybackConformanceTests
         }
         else
         {
-            sought.AdvanceTo(WalkDrawn(demo, landed)).ShouldBeTrue();
+            sought.AdvanceTo(WalkDrawn(demo, landed) + offset).ShouldBeTrue();
         }
 
         Digest(sought).ShouldBe(drawn);
