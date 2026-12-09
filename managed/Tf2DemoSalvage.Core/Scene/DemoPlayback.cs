@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
@@ -16,12 +19,42 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <remarks>
 /// **The latest playthrough is the record.** A frame played after a seek that differs from the one recorded there
 /// replaces it and every frame and snapshot after it, which belonged to a playthrough no longer drawn.
+///
+/// **A jump past the frames played lands from the walk** (D284): a second host, on its own thread, plays the demo one
+/// tick a frame from the start and snapshots at the same spacing, so a jump replays at most one spacing rather than every
+/// frame up to it.
 /// </remarks>
 public sealed class DemoPlayback : IDisposable
 {
     private readonly List<double> _frames = [];
     private readonly List<Snapshot> _snapshots = [];
     private readonly double _snapshotSeconds;
+    private readonly IEnumerable<DemoCommand> _commands;
+    private readonly ushort _protocol;
+    private readonly ClientInterp _client;
+    private readonly Func<DemoSchema, ClientEntityList> _entities;
+
+    // The walk's snapshots, added by its thread and read by a seek's; `_aheadLock` guards the list.
+    private readonly List<Snapshot> _ahead = [];
+    private readonly Lock _aheadLock = new();
+    private Task? _walk;
+    private volatile bool _disposed;
+
+    // The walk's own host and its last snapshot, touched only by whoever steps it; `_walked` is how far it has played
+    // since `dem_synctick` (guarded by `_aheadLock`), and `_walkEnded` says it will play no further.
+    private DemoHost? _walker;
+    private Snapshot? _walkLast;
+    private int _walkFrames;
+    private (int Tick, double Drawn) _walked = (int.MinValue, double.NegativeInfinity);
+    private volatile bool _walkEnded;
+
+    // The frames a jump landed at, each with the walk's snapshot it landed from, and the snapshot the host was last
+    // restored from: reaching a landing frame any other way makes the record the latest playthrough from there.
+    private readonly Dictionary<int, Snapshot> _landings = [];
+    private Snapshot? _restoredFrom;
+
+    // The playback and drawn ticks after the last frame recorded.
+    private (int Tick, double Drawn) _recordEnd;
     private int _frame;
     private double? _frameTime;
 
@@ -58,9 +91,14 @@ public sealed class DemoPlayback : IDisposable
             throw new ArgumentOutOfRangeException(nameof(snapshotSeconds), snapshotSeconds, "Snapshot spacing is a number, not negative.");
         }
 
+        _commands = commands;
+        _protocol = protocol;
+        _client = client;
+        _entities = entities;
         Host = new DemoHost(commands, protocol, client, entities);
         _snapshotSeconds = snapshotSeconds;
         _snapshots.Add(new Snapshot(0, 0, 0d, Synced: false, Host.Checkpoint()));
+        _recordEnd = (Host.PlaybackTick, Host.DrawnTick);
     }
 
     /// <summary>The host being drawn; a seek replaces it.</summary>
@@ -83,13 +121,19 @@ public sealed class DemoPlayback : IDisposable
 
         _previousDrawn = Host.Synced ? Host.DrawnTick : double.NaN;
 
+        // A jump's landing reached by playing rather than restored: the frames after it ran from the walk's state, not
+        // this one, so this playthrough replaces them (D284).
+        if (_landings.TryGetValue(_frame, out Snapshot? landing) && !ReferenceEquals(landing, _restoredFrom))
+        {
+            Forget(_frame, landing);
+        }
+
         // Bit for bit, as the host sees it (the float `host_frametime`): a frame a hair longer runs the host to another
         // state, and two times with one float run it to the same one.
         if (_frame < _frames.Count &&
             BitConverter.SingleToInt32Bits((float)_frames[_frame]) != BitConverter.SingleToInt32Bits((float)frameTime))
         {
-            _frames.RemoveRange(_frame, _frames.Count - _frame);
-            _snapshots.RemoveAll(snapshot => snapshot.Frame > _frame);
+            Forget(_frame, landing: null);
         }
 
         if (_frame == _frames.Count)
@@ -99,22 +143,44 @@ public sealed class DemoPlayback : IDisposable
 
         Host.RunFrame(frameTime);
         _frame++;
+        if (_frame == _frames.Count)
+        {
+            _recordEnd = (Host.PlaybackTick, Host.DrawnTick);
+        }
 
         Snapshot last = _snapshots[^1];
-        if (Host.Synced && _frame > last.Frame &&
-            (!last.Synced || Host.PlaybackTick >= last.Tick + (_snapshotSeconds / Host.IntervalPerTick)))
+        if (Host.Synced && _frame > last.Frame && Due(last, Host))
         {
             _snapshots.Add(new Snapshot(_frame, Host.PlaybackTick, Host.DrawnTick, Synced: true, Host.Checkpoint()));
         }
     }
 
+    /// <summary>
+    /// Drops the record from a frame on: its frames, the snapshots after it and the landing there, which belonged to a
+    /// playthrough no longer drawn.
+    /// </summary>
+    private void Forget(int frame, Snapshot? landing)
+    {
+        _frames.RemoveRange(frame, _frames.Count - frame);
+        _snapshots.RemoveAll(snapshot => snapshot.Frame > frame || ReferenceEquals(snapshot, landing));
+        foreach (int later in _landings.Keys.Where(key => key > frame || (key == frame && landing is not null)).ToList())
+        {
+            _landings.Remove(later);
+        }
+    }
+
+    /// <summary>Whether a host has played far enough past the last snapshot to take another.</summary>
+    private bool Due(Snapshot last, DemoHost host) =>
+        !last.Synced || host.PlaybackTick >= last.Tick + (_snapshotSeconds / host.IntervalPerTick);
+
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
     /// <param name="viewerFrameTime">The frame time past the frames played, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
-    public void Seek(int tick, double viewerFrameTime)
+    /// <returns>Whether it landed; false, with the host untouched, while the walk has yet to reach the target (D284).</returns>
+    public bool Seek(int tick, double viewerFrameTime)
     {
         DemoHost.RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
-        Replay(snapshot => snapshot.Tick < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
+        return Replay((at, _) => at < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
     }
 
     /// <summary>
@@ -124,7 +190,10 @@ public sealed class DemoPlayback : IDisposable
     /// frames).
     /// </summary>
     /// <param name="tick">The demo tick to draw: finite.</param>
-    public void AdvanceTo(double tick)
+    /// <returns>
+    /// Whether the host draws it; false, with the host untouched, while the walk has yet to reach a jump's target (D284).
+    /// </returns>
+    public bool AdvanceTo(double tick)
     {
         // A non-finite tick reaches no frame, so its replay would play to `dem_stop`.
         if (!double.IsFinite(tick))
@@ -137,7 +206,7 @@ public sealed class DemoPlayback : IDisposable
         double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
         if (Math.Abs(ahead) < SameFrameSeconds)
         {
-            return;
+            return true;
         }
 
         // Behind the tick drawn but past the frame before: the frame now drawn is the first to draw it. Ahead after
@@ -145,34 +214,60 @@ public sealed class DemoPlayback : IDisposable
         // through the float `host_frametime` stops a hair short of it, and a strict compare would keep the later frame.
         if ((ahead < 0d && Host.Synced && (tick - _previousDrawn) * Host.IntervalPerTick >= SameFrameSeconds) || (ahead > 0d && Host.Stopped))
         {
-            return;
+            return true;
         }
 
         if (Host.Synced && ahead is > 0d and <= LongestFrameSeconds)
         {
             _frameTime = ahead;
             RunFrame(ahead);
-            return;
+            return true;
         }
 
-        Replay(
-            snapshot => snapshot.Drawn < tick,
+        return Replay(
+            (_, drawn) => drawn < tick,
             host => (tick - host.DrawnTick) * host.IntervalPerTick < SameFrameSeconds,
             _frameTime ?? Host.IntervalPerTick);
     }
 
-    /// <summary>Restores the latest snapshot the target is not yet reached at, then plays to the target.</summary>
-    private void Replay(Func<Snapshot, bool> before, Func<DemoHost, bool> reached, double viewerFrameTime)
+    /// <summary>
+    /// Restores the latest snapshot the target is not yet reached at, then plays to the target. Past the frames recorded,
+    /// the walk's latest snapshot before the target lands it, when that is past them too (D284).
+    /// </summary>
+    /// <param name="before">Whether a playback tick and drawn tick come before the target.</param>
+    /// <param name="reached">Whether a host has reached the target.</param>
+    /// <param name="viewerFrameTime">The frame time past the frames recorded.</param>
+    /// <returns>Whether it landed; false while a walk under way has yet to reach a target past the frames recorded.</returns>
+    private bool Replay(Func<int, double, bool> before, Func<DemoHost, bool> reached, double viewerFrameTime)
     {
-        // The latest start the landing frame comes after: a snapshot before the target, or the frame now drawn.
-        Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot))!;
-        bool currentBefore = !Host.Stopped && !(Host.Synced && reached(Host));
-        if (!currentBefore || start.Frame > _frame)
+        bool pastRecord = before(_recordEnd.Tick, _recordEnd.Drawn);
+
+        // The walk will get there: the owner's choice is to wait for it, drawn from the timeline meanwhile, rather than
+        // replay the rest here (D284).
+        if (pastRecord && Walking(before))
         {
-            Host.Dispose();
-            Host = DemoHost.FromCheckpoint(start.Host);
-            _frame = start.Frame;
-            _previousDrawn = double.NaN;
+            return false;
+        }
+
+        Snapshot? ahead = pastRecord ? Ahead(before) : null;
+        if (ahead is not null && ahead.Tick > _recordEnd.Tick)
+        {
+            // A new landing after the frames recorded; the ground between was never drawn, so nothing there to match.
+            _frame = _frames.Count;
+            Snapshot landing = ahead with { Frame = _frame };
+            _snapshots.Add(landing);
+            _landings[_frame] = landing;
+            Restore(landing);
+        }
+        else
+        {
+            // The latest start the landing frame comes after: a snapshot before the target, or the frame now drawn.
+            Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
+            bool currentBefore = !Host.Stopped && !(Host.Synced && reached(Host));
+            if (!currentBefore || start.Frame > _frame)
+            {
+                Restore(start);
+            }
         }
 
         // ponytail: past the frames played the viewer's frame time is a guess, and one that runs no tick never arrives; a
@@ -182,10 +277,117 @@ public sealed class DemoPlayback : IDisposable
         {
             RunFrame(_frame < _frames.Count ? _frames[_frame] : pastPlayed);
         }
+
+        return true;
+    }
+
+    /// <summary>Replaces the host with a snapshot's copy, at the snapshot's frame.</summary>
+    private void Restore(Snapshot snapshot)
+    {
+        Host.Dispose();
+        Host = DemoHost.FromCheckpoint(snapshot.Host);
+        _frame = snapshot.Frame;
+        _restoredFrom = snapshot;
+        _previousDrawn = double.NaN;
+    }
+
+    /// <summary>The walk's latest snapshot before the target, or null.</summary>
+    private Snapshot? Ahead(Func<int, double, bool> before)
+    {
+        lock (_aheadLock)
+        {
+            return _ahead.FindLast(snapshot => before(snapshot.Tick, snapshot.Drawn));
+        }
+    }
+
+    /// <summary>
+    /// Starts the walk ahead of playback (D284) on its own thread, once: a host of its own plays the demo one tick a frame
+    /// from the start to `dem_stop`, snapshotting at this playback's spacing.
+    /// </summary>
+    /// <returns>The walk, done at `dem_stop` or once this playback is disposed; faulted if the demo fails to play.</returns>
+    /// <remarks>
+    /// A thread of its own at below-normal priority, as the checkpoint pass runs: a whole demo's decode on the pool would
+    /// starve the frame's workers.
+    /// </remarks>
+    public Task WalkAhead() =>
+        _walk ??= Task.Factory.StartNew(Walk, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private void Walk()
+    {
+        Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+        try
+        {
+            while (WalkFrame())
+            {
+                // Each call runs one frame of the walk.
+            }
+        }
+        finally
+        {
+            _walkEnded = true;
+            _walker?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Runs one frame of the walk, snapshotting it when due: the walk's thread calls it in a loop, and a test steps it.
+    /// </summary>
+    /// <returns>Whether it ran a frame; false at `dem_stop` or once disposed, when the walk has ended.</returns>
+    internal bool WalkFrame()
+    {
+        _walker ??= new DemoHost(_commands, _protocol, _client, _entities);
+        if (_walker.Stopped || _disposed)
+        {
+            _walkEnded = true;
+            return false;
+        }
+
+        _walker.RunFrame(_walker.IntervalPerTick);
+        _walkFrames++;
+        Snapshot? taken = null;
+        if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))
+        {
+            taken = _walkLast = new Snapshot(_walkFrames, _walker.PlaybackTick, _walker.DrawnTick, Synced: true, _walker.Checkpoint());
+        }
+
+        lock (_aheadLock)
+        {
+            if (taken is not null)
+            {
+                _ahead.Add(taken);
+            }
+
+            _walked = _walker.Synced ? (_walker.PlaybackTick, _walker.DrawnTick) : _walked;
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether a walk has started, has not ended, and has yet to reach the target.</summary>
+    private bool Walking(Func<int, double, bool> before)
+    {
+        if ((_walk is null && _walker is null) || _walkEnded)
+        {
+            return false;
+        }
+
+        lock (_aheadLock)
+        {
+            return before(_walked.Tick, _walked.Drawn);
+        }
     }
 
     /// <inheritdoc/>
-    public void Dispose() => Host.Dispose();
+    /// <remarks>A walk on its thread stops at its next frame and disposes its own host; a stepped one is disposed here.</remarks>
+    public void Dispose()
+    {
+        _disposed = true;
+        Host.Dispose();
+        if (_walk is null)
+        {
+            _walker?.Dispose();
+        }
+    }
 
     /// <summary>The host as it stood after a frame.</summary>
     /// <param name="Frame">Frames run before it.</param>

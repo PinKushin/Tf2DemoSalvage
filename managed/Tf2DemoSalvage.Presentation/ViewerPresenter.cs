@@ -1722,6 +1722,14 @@ public sealed partial class ViewerPresenter : IDisposable
                 _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null),
                 SnapshotSeconds);
 
+        // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
+        // it on this thread. A failure is logged; jumps then replay as before.
+        _playback?.WalkAhead().ContinueWith(
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump replays up to its target"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
         _demoSystems.Open(
             _timeline,
             _demo.LastTick,

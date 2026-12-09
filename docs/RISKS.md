@@ -50178,7 +50178,17 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B930 — a jump forward past the frames played replays the demo on the UI thread (2026-12-09) — OPEN, blocks the D283 merge
+## B930 — a jump forward past the frames played replays the demo on the UI thread (2026-12-09) — FIXED 2026-12-09 (D284)
+
+**Fixed** by D284: a background walk snapshots the demo ahead of playback, and a jump past both the frames played and
+the walk's reach waits, drawing the doors from the timeline, until the walk passes it. *Tested*:
+`Seek_PastTheFramesPlayedWithTheWalkDone_LandsFromTheWalksSnapshot`, `Seek_PastTheWalksReach_WaitsThenLandsFromTheWalk`,
+`Seek_BackIntoTheFramesPlayedAfterAJumpPastThem_LandsOnWhatPlayingDrew` and
+`Seek_PastAJumpsLandingAfterPlayingThroughIt_LandsOnTheLatestPlaythrough`. Each went red when its rule was disabled:
+the walk's snapshot never used (the first); the wait removed (the second); the frames played dropped at a jump (the
+first and third); the landing kept when played through (the fourth, which has a control that the two playthroughs
+differ). `TransportUiTests` 5 of 5 after the fix, against 2 failed of 5 before.
+*Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
 
 **Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`
 (1 of 95; 85 passed, 9 skipped) with a UI Automation `FindFirst` timeout right after the End button. Rerunning

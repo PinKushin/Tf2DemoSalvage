@@ -12218,3 +12218,43 @@ chosen at run time from the machine's available memory, and a seek skipping forw
 `demo_gototick` skips from the start. The details (what a snapshot holds, how memory is measured, how spacing adapts)
 are still being brainstormed with the owner.
 
+## D284 — a jump forward lands from snapshots a background walk builds ahead of playback (2026-12-09)
+
+**What happened.** Gate phase 2 for D283 failed the transport tests (B930): step 5 runs `DemoPlayback.AdvanceTo` on the
+draw thread, and a jump past the frames played has no snapshot to start from, so it replays the whole demo up to the
+target there. That is 35.2 s on `z1800.dem`, and the f12 match took 542 s to play through. The window stops answering,
+and today's instant jump would be lost (D246).
+
+**The owner** (2026-12-09), on the gate failure: *"I'm not home so it can't be a flake from me. Yea the change in seek is
+changing that test, and it's probably failing outright"*. Offered three fixes:
+- snapshots built ahead of playback by a background walk, so any jump replays at most one spacing;
+- the replay run off the draw thread, with the played classes drawn from the timeline until it lands;
+- the jump spread over many drawn frames.
+
+The owner picked the **snapshots ahead**. *Provenance (D183):* picked from my menu, with no reasoning of the owner's own.
+What the menu left out: the engine's own answer, one long frame while `CDemoPlayer::SkipToTick` reads forward (finding
+118), which is the freeze itself; and that the walk holds snapshots for the whole demo while playback holds them only for
+the ground played, which Q6's memory budget (D283) bears on and which nobody has measured.
+
+**How to apply.**
+- The walk is its own host, on its own thread, playing one tick a frame from the start. It snapshots at the playback's
+  spacing.
+- A jump whose target lies past the end of the recorded frames restores the walk's latest snapshot before the target,
+  when that snapshot is past the record's end. It then plays on from there at the viewer's frame time.
+- The ground between the record's end and that snapshot was never drawn, so it has no playthrough to match (D270). The
+  frames played before the jump stay recorded, and a seek back into them still replays what was drawn (D282).
+- A replay that reaches the landing frame by playing, not by restoring it, takes the record from there as the latest
+  playthrough, as a frame that differs does.
+
+**The gap before the walk catches up (2026-12-09).** With the walk in, `Transport_JumpToEnd_MovesTheScrubBar` passed but
+`Transport_JumpBackToTheStart_ShowsIt` still timed out: it jumps to the end about 3 s after the demo opens, before the
+walk has got far, and the rest was still replayed on the window's thread. Offered: the timeline draws the doors until
+the walk catches up; freeze until it does; or replay from the walk's latest snapshot on a worker thread. The owner picked
+**timeline until caught up**. *Provenance (D183):* picked from my menu, no reasoning of the owner's own given. Not
+offered: how long the gap lasts on a long match, which nobody has measured.
+
+So a jump past the frames recorded, while the walk is under way and has not reached the target, does nothing:
+`AdvanceTo` and `Seek` return false and leave the host untouched, and `TimelineMoments.Play` leaves the timeline's door
+props as they are. Each later frame asks again; once the walk passes the target, the jump lands from its snapshot. A
+walk that has ended, or that never started, never makes a jump wait.
+

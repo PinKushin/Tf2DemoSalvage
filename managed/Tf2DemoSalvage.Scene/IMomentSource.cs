@@ -403,7 +403,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             return;
         }
 
-        playback.AdvanceTo(tick);
+        // A jump the walk ahead has yet to reach keeps the timeline's props until it does (D284).
+        if (!playback.AdvanceTo(tick))
+        {
+            return;
+        }
+
         for (int index = drawn.Count - 1; index >= 0; index--)
         {
             SceneProp prop = drawn[index];
