@@ -155,6 +155,9 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
             }
         }
 
+        // The file ran out with no `dem_stop`: `CDemoFile::ReadCmdHeader` (`0x1800bf520`) reads a failed header as command
+        // 7 ("Missing end tag in demo file."), so playback stops as at its own.
+        Stopped = true;
         return null;
     }
 

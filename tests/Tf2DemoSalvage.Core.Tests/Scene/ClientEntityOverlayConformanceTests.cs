@@ -102,6 +102,28 @@ public sealed class ClientEntityOverlayConformanceTests
         drawn[ClientEntity.LayerOrder].ShouldBe(0f);
     }
 
+    /// <summary>
+    /// `Lerp_Clamp( C_AnimationLayer&amp; )` (`client/animationlayer.h:172-180`) after every element `_Interpolate` writes,
+    /// the quick exit too (`interpolatedvar.h:1321`, `:1339`), and `_Interpolate_Hermite` (`:1452-1456`): each
+    /// `CRangeCheckedVar` to its limits (`animationlayer.h:34-41`), the sequence [-1, 65535], both cycles [-2, 2], the
+    /// weight [-5, 5].
+    /// </summary>
+    [TestCase(1.6f, false, TestName = "InterpolateServerEntities_ALayerLerpedPastItsLimits_IsClamped")]
+    [TestCase(2.6f, false, TestName = "InterpolateServerEntities_ALayerPastItsNewestOverItsLimits_IsClamped")]
+    [TestCase(2.6f, true, TestName = "InterpolateServerEntities_ALayerOnTheHermitePastItsLimits_IsClamped")]
+    public void InterpolateServerEntities_ALayerPastItsLimits_IsClamped(float time, bool hermite)
+    {
+        float[] rest = [1f, 0f, 0f, 1f, 0f];
+        float[] over = [70000f, 6f, 3f, 13f, 0f];
+        (ClientEntityList list, ClientEntity entity) = hermite ? Played(rest, rest, over) : Played(rest, over);
+
+        list.InterpolateServerEntities(new ClientFrameClock(time, 0.1f, time), interpolate: true, extrapolate: false);
+
+        float[] drawn = entity.Layers[0].Data;
+        (drawn[ClientEntity.LayerSequence], drawn[ClientEntity.LayerCycle], drawn[ClientEntity.LayerPrevCycle],
+            drawn[ClientEntity.LayerWeight]).ShouldBe((65535f, 2f, 2f, 5f));
+    }
+
     [TestCase(0.015f, 3f)]
     [TestCase(0f, 2f)]
     public void Simulate_AHeadOnANewSequence_RewritesTheOlderEntriesOnlyWhenTheFrameHasTime(float frameTime, float expected)

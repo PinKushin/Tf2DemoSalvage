@@ -4631,8 +4631,9 @@ public sealed class DemoTimeline
         /// <param name="batch">The next commands of the demo, in order.</param>
         public void Run(IEnumerable<DemoCommand> batch)
         {
-        // **Read as the demo player reads** (D283 step 2): the reader is the one read path, and this whole-recording pass
-        // is its first subscriber, reading ahead as the sign-on phase does.
+        // **Read as the demo player reads** (D283 step 2): this whole-recording pass reads through the same
+        // `DemoPacketReader` rules as the host, reading ahead as the sign-on phase does. The host reads the file a
+        // second time on its own clock until step 6 removes this pass.
         foreach (DemoCommand read in DemoPacketReader.ReadAhead(batch))
         {
             // **Every reader at the playback tick the engine reads the command on** (B880 review 13b, item 4;

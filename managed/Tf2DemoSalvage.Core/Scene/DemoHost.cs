@@ -149,9 +149,11 @@ public sealed class DemoHost : IDisposable
             RunFrameClient();
         }
 
-        // `OnRenderStart`: the interpolation, then `SimulateEntities` (`cdll_client_int.cpp:2156`, `:2207`).
+        // `OnRenderStart`: the interpolation, the data-change events, then `SimulateEntities` (`cdll_client_int.cpp:2156`,
+        // `:2194`, `:2207`).
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
+        Entities?.ProcessOnDataChangedEvents();
         Entities?.Simulate(frame, (float)frameTime);
     }
 
@@ -385,6 +387,7 @@ public sealed class DemoHost : IDisposable
         Entities = _entities(schema);
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.ViewEntity = _viewEntity;
+        Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(
             Entities,
             state => state.IsBoneMerged || mergesItself.Contains(state.ClassId),

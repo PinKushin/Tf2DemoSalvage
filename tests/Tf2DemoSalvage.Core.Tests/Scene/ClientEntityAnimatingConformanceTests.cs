@@ -109,6 +109,46 @@ public sealed class ClientEntityAnimatingConformanceTests
         entity.Cycle[0].ShouldBe(expected);
     }
 
+    /// <summary>
+    /// `PostDataUpdate` puts a client-side entity on the client-side animation list, whose `UpdateRelevantInterpolatedVars`
+    /// re-adds the cycle with `EXCLUDE_AUTO_INTERPOLATE` (`c_baseanimating.cpp:4689-4692`, `:6316-6327`, `:887-897`).
+    /// `AddVar` moves it to the tail, past the interpolated entries (`c_baseentity.cpp:6371-6412`), which
+    /// `Interp_Interpolate` alone walks (`:861-893`): the cycle put back stays, though its history holds the update's.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void InterpolateServerEntities_ClientSideAnimation_LeavesThePutBackCycle(bool clientSide, bool expectedExcluded)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(Facts());
+        entity.Cycle[0] = 0.3f;
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.Cycle[0] = 0.9f;
+        entity.ClientSideAnimation = clientSide;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(2f, 0.1f, 2f));
+
+        list.InterpolateServerEntities(new ClientFrameClock(2.05f, 0.1f, 2f), interpolate: true, extrapolate: false);
+
+        int cycle = entity.Vars.FindIndex(entry => ReferenceEquals(entry.Data, entity.Cycle));
+        bool putBack = BitConverter.SingleToInt32Bits(entity.Cycle[0]) == BitConverter.SingleToInt32Bits(0.3f);
+        (cycle >= entity.InterpolatedEntries, putBack).ShouldBe((expectedExcluded, expectedExcluded));
+    }
+
+    /// <summary>
+    /// With no studio header, `UpdateRelevantInterpolatedVars` removes the three animating variables instead
+    /// (`c_baseanimating.cpp:872-884`, `:898-913`), leaving the base two.
+    /// </summary>
+    [Test]
+    public void PostDataUpdate_ClientSideAnimationWithNoHeader_RemovesTheAnimatingVars()
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(facts: null);
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.ClientSideAnimation = true;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(2f, 0.1f, 2f));
+
+        (entity.Vars.Count, entity.InterpolatedEntries).ShouldBe((2, 2));
+        entity.Vars.ShouldAllBe(entry => entry.Data == entity.Origin || entry.Data == entity.Angles);
+    }
+
     [TestCase(3, true)]
     [TestCase(4, false)]
     public void InterpolateServerEntities_AnAnimatingEntity_LoopsTheCycleAsItsSequence(int sequence, bool expected)

@@ -35,20 +35,97 @@ public sealed class ClientEntity
         Index = index;
         IsAnimating = animating;
 
-        // AddVar puts each interpolated entry at the head (`c_baseentity.cpp:6411`), so the later one is first.
-        Vars.Add(new VarMapEntry(new InterpolatedVar(3) { Angles = true }, Angles, LatchSimulationVar));
-        Vars.Add(new VarMapEntry(new InterpolatedVar(3), Origin, LatchSimulationVar));
+        // `c_baseentity.cpp:905-906`: the origin, then the angles, each to the head.
+        AddVar(new InterpolatedVar(3), Origin, LatchSimulationVar);
+        AddVar(new InterpolatedVar(3) { Angles = true }, Angles, LatchSimulationVar);
 
         if (animating)
         {
-            // `AddBaseAnimatingInterpolatedVars` from the constructor (`c_baseanimating.cpp:694`, `:887-897`): the encoded
-            // controllers, the pose parameters, then the cycle, each to the head. The cycle is excluded from automatic
-            // interpolation only for client-side animation, which the constructor has not set yet (`:714`), and a later
-            // `AddVar` of a registered variable changes nothing (`c_baseentity.cpp:6385-6389`).
-            Vars.Insert(0, new VarMapEntry(new InterpolatedVar(MaxBoneControllers), EncodedControllers, LatchAnimationVar));
-            Vars.Insert(0, new VarMapEntry(new InterpolatedVar(MaxPoseParameters), PoseParameters, LatchAnimationVar));
-            Vars.Insert(0, new VarMapEntry(new InterpolatedVar(1), Cycle, LatchAnimationVar));
+            // The `m_iv_*` members `AddBaseAnimatingInterpolatedVars` registers from the constructor
+            // (`c_baseanimating.cpp:694`, `:887-897`). The cycle is excluded from automatic interpolation only for
+            // client-side animation, which the constructor has not set yet (`:714`).
+            _encodedControllers = new InterpolatedVar(MaxBoneControllers);
+            _poseParameters = new InterpolatedVar(MaxPoseParameters);
+            _cycle = new InterpolatedVar(1);
+            AddBaseAnimatingInterpolatedVars();
         }
+    }
+
+    private readonly InterpolatedVar? _encodedControllers;
+    private readonly InterpolatedVar? _poseParameters;
+    private readonly InterpolatedVar? _cycle;
+
+    /// <summary>`EXCLUDE_AUTO_INTERPOLATE` (`interpolatedvar.h:34`).</summary>
+    public const int ExcludeAutoInterpolate = 1 << 3;
+
+    /// <summary>`m_VarMap.m_nInterpolatedEntries`: the head of <see cref="Vars"/> `Interp_Interpolate` walks.</summary>
+    internal int InterpolatedEntries { get; private set; }
+
+    /// <summary>
+    /// `C_BaseEntity::AddVar`'s map half (`c_baseentity.cpp:6371-6412`): a watcher already registered is left alone
+    /// unless its `EXCLUDE_AUTO_INTERPOLATE` changed, when it is removed and added again; an excluded one goes to the
+    /// tail, any other to the head. A re-added watcher keeps its history, as the engine's member does.
+    /// </summary>
+    /// <returns>The entry holding the watcher.</returns>
+    internal VarMapEntry AddVar(
+        InterpolatedVar watcher, float[] data, int type, ReadOnlyMemory<LatchedComponent> kinds = default)
+    {
+        VarMapEntry? registered = Vars.Find(entry => ReferenceEquals(entry.Watcher, watcher));
+        if (registered is not null)
+        {
+            if (((registered.Type ^ type) & ExcludeAutoInterpolate) == 0)
+            {
+                return registered;
+            }
+
+            RemoveVar(registered.Data);
+        }
+
+        VarMapEntry added = new(watcher, data, type) { Kinds = kinds };
+        if ((type & ExcludeAutoInterpolate) != 0)
+        {
+            Vars.Add(added);
+        }
+        else
+        {
+            Vars.Insert(0, added);
+            InterpolatedEntries++;
+        }
+
+        return added;
+    }
+
+    /// <summary>`C_BaseEntity::RemoveVar` (`c_baseentity.cpp:6424-6441`): by the live data.</summary>
+    internal void RemoveVar(float[] data)
+    {
+        int index = Vars.FindIndex(entry => ReferenceEquals(entry.Data, data));
+        if (index < 0)
+        {
+            return;
+        }
+
+        if ((Vars[index].Type & ExcludeAutoInterpolate) == 0)
+        {
+            InterpolatedEntries--;
+        }
+
+        Vars.RemoveAt(index);
+    }
+
+    /// <summary>`AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:887-897`).</summary>
+    internal void AddBaseAnimatingInterpolatedVars()
+    {
+        AddVar(_encodedControllers!, EncodedControllers, LatchAnimationVar);
+        AddVar(_poseParameters!, PoseParameters, LatchAnimationVar);
+        AddVar(_cycle!, Cycle, LatchAnimationVar | (ClientSideAnimation ? ExcludeAutoInterpolate : 0));
+    }
+
+    /// <summary>`RemoveBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:898-913`; the HL2MP clause is not TF2's).</summary>
+    internal void RemoveBaseAnimatingInterpolatedVars()
+    {
+        RemoveVar(EncodedControllers);
+        RemoveVar(PoseParameters);
+        RemoveVar(Cycle);
     }
 
     /// <summary>The entity index.</summary>
@@ -135,8 +212,14 @@ public sealed class ClientEntity
     /// <summary>`m_nRenderFX == kRenderFxRagdoll`: a ragdoll keeps its own position (`MoveToLastReceivedPosition`, `:3020-3027`).</summary>
     public bool IsRagdollRenderFx { get; set; }
 
-    /// <summary>`IsFollowingEntity()` (`:3176-3179`): bone-merged, `MOVETYPE_NONE`, with a move parent.</summary>
-    public bool IsFollowingEntity { get; set; }
+    /// <summary>`IsEffectActive( EF_BONEMERGE ) &amp;&amp; GetMoveType() == MOVETYPE_NONE`, the received half of <see cref="IsFollowingEntity"/>.</summary>
+    public bool BoneMergedWithoutMoveType { get; set; }
+
+    /// <summary>
+    /// `IsFollowingEntity()` (`:3176-3179`): bone-merged, `MOVETYPE_NONE`, and `GetMoveParent()`, asked at the call, so a
+    /// parent unlinked or linked since the packet answers as it is now.
+    /// </summary>
+    public bool IsFollowingEntity => BoneMergedWithoutMoveType && MoveParent is not null;
 
     /// <summary>Whether the client class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</summary>
     public bool IsPlayer { get; internal set; }
@@ -190,6 +273,9 @@ public sealed class ClientEntity
     /// <summary>Whether the entity is on `g_TeleportList`.</summary>
     public bool IsOnTeleportList { get; internal set; }
 
+    /// <summary>Whether the entity holds a `m_ClientSideAnimationListHandle` (`g_ClientSideAnimationList`).</summary>
+    internal bool IsOnClientSideAnimationList { get; set; }
+
     /// <summary>`m_VarMap.m_Entries`.</summary>
     internal List<VarMapEntry> Vars { get; } = [];
 
@@ -231,6 +317,9 @@ public sealed class ClientEntity
 
     internal float OldAnimTime { get; set; }
 
+    /// <summary>`m_DataChangeEventRef` is set: an event is queued and `OnPreDataChanged` has run this frame.</summary>
+    internal bool DataChangeEventQueued { get; set; }
+
     internal int OldMoveParent { get; set; } = NoParent;
 
     internal int OldParentAttachment { get; set; }
@@ -256,7 +345,18 @@ public sealed class ClientEntity
             }
         }
 
-        return null;
+        // An animating member stays the entity's while unregistered (`m_iv_flCycle` and the rest).
+        if (ReferenceEquals(data, Cycle))
+        {
+            return _cycle;
+        }
+
+        if (ReferenceEquals(data, PoseParameters))
+        {
+            return _poseParameters;
+        }
+
+        return ReferenceEquals(data, EncodedControllers) ? _encodedControllers : null;
     }
 
     /// <summary>`MoveToLastReceivedPosition` (`:3020-3027`).</summary>

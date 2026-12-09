@@ -25,11 +25,15 @@ public sealed class DemoPlayback : IDisposable
     private int _frame;
     private double? _frameTime;
 
+    // The drawn tick before the frame now drawn ran, or NaN when that frame started unsynced or the host was replaced.
+    private double _previousDrawn = double.NaN;
+
     // ponytail: a guess at "the viewer jumped": its frames are milliseconds even at a fast play rate, and a forward click
     // past a quarter second replays the playthrough rather than drawing one long frame. Replace with the viewer saying it
     // seeked if a hitch that long is ever drawn as a seek.
     private const double LongestFrameSeconds = 0.25;
     private const double SameFrameSeconds = 0.000001;
+    private const double ShortestReplayFrameSeconds = 0.001;
 
     /// <summary>Starts playback.</summary>
     /// <param name="commands">The demo's commands, in file order.</param>
@@ -59,6 +63,14 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="frameTime">The frame's time in seconds.</param>
     public void RunFrame(double frameTime)
     {
+        // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds.
+        if (Host.Stopped)
+        {
+            return;
+        }
+
+        _previousDrawn = Host.Synced ? Host.DrawnTick : double.NaN;
+
         // Bit for bit: a frame a hair longer runs the host to another state.
         if (_frame < _frames.Count && BitConverter.DoubleToInt64Bits(_frames[_frame]) != BitConverter.DoubleToInt64Bits(frameTime))
         {
@@ -105,6 +117,13 @@ public sealed class DemoPlayback : IDisposable
             return;
         }
 
+        // Behind the tick drawn but past the frame before: the frame now drawn is the first to draw it. Ahead after
+        // `dem_stop`: nothing more is played.
+        if ((ahead < 0d && Host.Synced && tick > _previousDrawn) || (ahead > 0d && Host.Stopped))
+        {
+            return;
+        }
+
         if (Host.Synced && ahead is > 0d and <= LongestFrameSeconds)
         {
             _frameTime = ahead;
@@ -129,11 +148,15 @@ public sealed class DemoPlayback : IDisposable
             Host.Dispose();
             Host = DemoHost.FromCheckpoint(start.Host);
             _frame = start.Frame;
+            _previousDrawn = double.NaN;
         }
 
+        // ponytail: past the frames played the viewer's frame time is a guess, and one that runs no tick never arrives; a
+        // millisecond is the floor (the 1000 fps target). The viewer saying how long its frames are would replace both.
+        double pastPlayed = Math.Max(viewerFrameTime, ShortestReplayFrameSeconds);
         while (!Host.Stopped && !(Host.Synced && reached(Host)))
         {
-            RunFrame(_frame < _frames.Count ? _frames[_frame] : viewerFrameTime);
+            RunFrame(_frame < _frames.Count ? _frames[_frame] : pastPlayed);
         }
     }
 

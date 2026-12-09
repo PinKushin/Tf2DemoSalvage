@@ -50,6 +50,60 @@ public sealed class DemoPlaybackConformanceTests
         played.FirstOrDefault(frame => frame.Synced && frame.Tick >= target, played[^1]);
 
     /// <summary>
+    /// `dem_stop` ends playback (`CDemoPlayer::StopPlayback`): the host runs no further frame, so a viewer still asking for
+    /// later ticks, by frame or by clock, holds the last frame drawn.
+    /// </summary>
+    [Test]
+    public void RunFrame_AfterDemStop_HoldsTheLastFrame()
+    {
+        using DemoPlayback playback = Playback(Demo(0), 0.25);
+        PlayToTheEnd(playback, new Random(0));
+        (int Tick, double Drawn, string Digest) last = (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback));
+
+        playback.RunFrame(ScenePropTrack.Tf2TickInterval);
+        playback.AdvanceTo(playback.Host.DrawnTick + 3.5);
+
+        (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback)).ShouldBe(last);
+    }
+
+    /// <summary>
+    /// A frame time of zero, or of a millionth of a second, runs no tick: a seek past the frames played must still get
+    /// there rather than spin the viewer's thread.
+    /// </summary>
+    [TestCase(0d)]
+    [TestCase(0.000001)]
+    public void Seek_PastTheFramesPlayedWithANoTickFrameTime_ReachesTheTick(double viewerFrameTime)
+    {
+        using DemoPlayback playback = Playback(Demo(0), 0.25);
+
+        playback.Seek(40, viewerFrameTime);
+
+        playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
+    }
+
+    /// <summary>
+    /// A tick behind the one drawn but past the frame before it is drawn by the frame now drawn (the first frame drawing
+    /// it), so it is not a replay: the host is the same object, untouched.
+    /// </summary>
+    [Test]
+    public void AdvanceTo_BackWithinTheFrameDrawn_KeepsTheHost()
+    {
+        using DemoPlayback playback = Playback(Demo(0), 0.25);
+        while (!playback.Host.Synced || playback.Host.PlaybackTick < 20)
+        {
+            playback.RunFrame(2 * ScenePropTrack.Tf2TickInterval);
+        }
+
+        DemoHost host = playback.Host;
+        (double Drawn, string Digest) drawn = (host.DrawnTick, Digest(playback));
+
+        playback.AdvanceTo(drawn.Drawn - 1.5);
+
+        playback.Host.ShouldBeSameAs(host);
+        (playback.Host.DrawnTick, Digest(playback)).ShouldBe(drawn);
+    }
+
+    /// <summary>
     /// Snapshots every synced frame, every quarter second, and never past the first synced frame (so mostly the start,
     /// `demo_gototick`'s reload): whichever snapshot a seek starts from, it lands on what playing drew.
     /// </summary>

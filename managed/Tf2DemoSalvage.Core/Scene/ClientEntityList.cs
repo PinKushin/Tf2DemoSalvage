@@ -20,7 +20,7 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// <remarks>
 /// A packet calls <see cref="PreDataUpdate"/> for an entity, writes the wire's fields into it, then calls
 /// <see cref="PostDataUpdate"/>, in that order (`CL_PreprocessEntities`, `CL_PostReadMessages`). A frame calls
-/// <see cref="InterpolateServerEntities"/> once.
+/// <see cref="InterpolateServerEntities"/> once, then <see cref="ProcessOnDataChangedEvents"/>.
 /// </remarks>
 /// <param name="alwaysInterpolates">
 /// More entities `ShouldInterpolate()` answers true for before its base clauses; false for none. The engine's own, the
@@ -52,6 +52,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>`render->GetViewEntity()`: the player slot's entity from `svc_ServerInfo`, then each `svc_SetView`'s.</summary>
     public int ViewEntity { get; set; }
+
+    /// <summary>`cl_interp_all` (`c_baseentity.cpp:62-77`), the watcher's: an entity done interpolating stays listed.</summary>
+    public bool InterpolateAll { get; set; }
 
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
@@ -95,8 +98,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         // `C_BaseAnimating::PreDataUpdate` keeps the cycle before the base restores it (`c_baseanimating.cpp:4644-4664`).
         entity.OldCycle = entity.Cycle[0];
-        entity.OldMoveParent = entity.NetworkMoveParent;
-        entity.OldParentAttachment = entity.ParentAttachment;
+
+        // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
+        // and only a queuing call runs `OnPreDataChanged` (`:2153-2157`).
+        if (!entity.DataChangeEventQueued)
+        {
+            entity.DataChangeEventQueued = true;
+            entity.OldMoveParent = entity.NetworkMoveParent;
+            entity.OldParentAttachment = entity.ParentAttachment;
+        }
 
         if (!created)
         {
@@ -112,6 +122,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         entity.OldSimulationTime = entity.SimulationTime;
         entity.OldInterpolationFrame = entity.InterpolationFrame;
         entity.OldShouldDraw = entity.ShouldDraw;
+    }
+
+    /// <summary>
+    /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`), from `OnRenderStart` (`:2194`): the queue empties,
+    /// so each entity's next packet runs `OnPreDataChanged` again. `OnDataChanged` itself is not ported here.
+    /// </summary>
+    public void ProcessOnDataChangedEvents()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            entity.DataChangeEventQueued = false;
+        }
     }
 
     /// <summary>`PostDataUpdate` (`c_baseentity.cpp:2538-2657`), the interpolation half.</summary>
@@ -175,8 +197,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `C_BaseAnimating::OnNewModel`'s interpolation half (`c_baseanimating.cpp:1021-1189`). With no studio header it
-    /// returns before any of it (`:1042-1043`, `:1070-1072`); `UpdateRelevantInterpolatedVars` (`:1186`, `:872-884`) then
-    /// re-adds the variables the constructor added, which changes nothing for a server entity with sequences.
+    /// returns before any of it (`:1042-1043`, `:1070-1072`); with one it ends in `UpdateRelevantInterpolatedVars` (`:1186`).
     /// </summary>
     /// <remarks>
     /// Not ported: `SetSequence`'s check against the model's sequence count (`:1172-1175`), which the facts do not carry.
@@ -230,14 +251,46 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         {
             entity.Sequence = 0;
         }
+
+        UpdateRelevantInterpolatedVars(entity);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::UpdateRelevantInterpolatedVars` (`c_baseanimating.cpp:872-884`): with a studio header the
+    /// animating variables are added, the cycle excluded from automatic interpolation for client-side animation; without
+    /// one they are removed. `SequencesAvailable` is true for any loaded header (`studio.cpp:794-808`); a demo plays no
+    /// predicted or client-created entity, and one marked for deletion is not updated.
+    /// </summary>
+    private static void UpdateRelevantInterpolatedVars(ClientEntity entity)
+    {
+        if (entity.Model is not null)
+        {
+            entity.AddBaseAnimatingInterpolatedVars();
+        }
+        else
+        {
+            entity.RemoveBaseAnimatingInterpolatedVars();
+        }
     }
 
     /// <summary>`C_BaseAnimating::PostDataUpdate` after the base (`c_baseanimating.cpp:4685-4750`), its interpolation half.</summary>
     private static void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
     {
+        // `AddToClientSideAnimationList` and `RemoveFromClientSideAnimationList` (`:6316-6364`) each act only on a
+        // change of membership, then `UpdateRelevantInterpolatedVars`.
         if (entity.ClientSideAnimation)
         {
             entity.Cycle[0] = entity.OldCycle;
+            if (!entity.IsOnClientSideAnimationList)
+            {
+                entity.IsOnClientSideAnimationList = true;
+                UpdateRelevantInterpolatedVars(entity);
+            }
+        }
+        else if (entity.IsOnClientSideAnimationList)
+        {
+            entity.IsOnClientSideAnimationList = false;
+            UpdateRelevantInterpolatedVars(entity);
         }
 
         // "reset prev cycle if new sequence", unless the model is a static prop or there is no header (`:4737-4749`).
@@ -284,7 +337,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         foreach (VarMapEntry layer in layers)
         {
-            entity.Vars.Remove(layer);
+            entity.RemoveVar(layer.Data);
         }
 
         if (length < layers.Count)
@@ -302,9 +355,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             InterpolatedVar watcher = element < layers.Count ? layers[element].Watcher : new InterpolatedVar(ClientEntity.LayerFields);
-            VarMapEntry entry = new(watcher, data, ClientEntity.LatchAnimationVar) { Kinds = ClientEntity.LayerKinds };
-            readded.Add(entry);
-            entity.Vars.Insert(0, entry);
+            readded.Add(entity.AddVar(watcher, data, ClientEntity.LatchAnimationVar, ClientEntity.LayerKinds));
         }
 
         layers.Clear();
@@ -581,7 +632,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.WatcherOf(entity.Cycle)!.SetLooping(entity.Model?.SequenceLoops?.Invoke(entity.Sequence) ?? false, 0);
         }
 
-        if (InterpInterpolate(entity, clock, lastTimeStamp))
+        // `cl_interp_all` keeps it listed (`:2869-2870`).
+        if (InterpInterpolate(entity, clock, lastTimeStamp) && !InterpolateAll)
         {
             RemoveFromInterpolationList(entity);
         }
@@ -593,16 +645,17 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         bool noMoreChanges = true;
         if (clock.CurTime < entity.LastInterpolationTime)
         {
-            foreach (VarMapEntry entry in entity.Vars)
+            for (int i = 0; i < entity.InterpolatedEntries; i++)
             {
-                entry.NeedsToInterpolate = true;
+                entity.Vars[i].NeedsToInterpolate = true;
             }
         }
 
         entity.LastInterpolationTime = clock.CurTime;
 
-        foreach (VarMapEntry entry in entity.Vars)
+        for (int i = 0; i < entity.InterpolatedEntries; i++)
         {
+            VarMapEntry entry = entity.Vars[i];
             if (!entry.NeedsToInterpolate)
             {
                 continue;

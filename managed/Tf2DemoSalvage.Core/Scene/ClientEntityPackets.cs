@@ -132,10 +132,8 @@ public sealed class ClientEntityPackets(
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
         entity.IsRagdollRenderFx = state.RenderFx() == RenderFxRagdoll;
 
-        // `IsFollowingEntity` (`:3176-3179`): bone-merged, `MOVETYPE_NONE`, and a move parent that resolves.
-        entity.IsFollowingEntity = boneMerged(state)
-            && (state.MoveType ?? MoveTypeNone) == MoveTypeNone
-            && table.Resolve(parent) is not null;
+        // `IsFollowingEntity` (`:3176-3179`) asks the move parent itself when called.
+        entity.BoneMergedWithoutMoveType = boneMerged(state) && (state.MoveType ?? MoveTypeNone) == MoveTypeNone;
 
         entity.ModelPath = state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
 

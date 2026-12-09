@@ -32,6 +32,53 @@ public sealed class ClientEntityListConformanceTests
         list.PostDataUpdate(entity, created: false, new ClientFrameClock(simulationTime, 0.1f, simulationTime));
     }
 
+    /// <summary>
+    /// `OnPreDataChanged` (`c_baseentity.cpp:3303-3307`) runs only when `AddDataChangeEvent` queues an event
+    /// (`:2153-2157`), once per entity until `ProcessOnDataChangedEvents` empties the queue in `OnRenderStart`
+    /// (`cdll_client_int.cpp:2020-2041`, `:2194`): a second packet in a frame keeps the parent the frame started with.
+    /// </summary>
+    [TestCase(false, ClientEntity.NoParent, false)]
+    [TestCase(true, 7, true)]
+    public void PreDataUpdate_ASecondPacketInAFrame_KeepsTheFramesOldParent(bool frameBetween, int expected, bool teleported)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created();
+        list.ProcessOnDataChangedEvents();
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.NetworkMoveParent = 7;
+        list.PostDataUpdate(entity, created: false, Start);
+
+        if (frameBetween)
+        {
+            list.ProcessOnDataChangedEvents();
+        }
+
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.NetworkMoveParent = ClientEntity.NoParent;
+
+        (entity.OldMoveParent, entity.Teleported).ShouldBe((expected, teleported));
+    }
+
+    /// <summary>`IsFollowingEntity()` (`c_baseentity.cpp:3176-3179`) reads `GetMoveParent()` when asked, so it ends with the link.</summary>
+    [Test]
+    public void IsFollowingEntity_AfterItsParentIsRemoved_IsFalse()
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntity parent = list.Create(3);
+        ClientEntityList.PreDataUpdate(parent, created: true);
+        list.PostDataUpdate(parent, created: true, Start);
+        ClientEntity child = list.Create(5);
+        ClientEntityList.PreDataUpdate(child, created: true);
+        child.BoneMergedWithoutMoveType = true;
+        child.NetworkMoveParent = 3;
+        child.ResolvedMoveParent = 3;
+        list.PostDataUpdate(child, created: true, Start);
+        bool before = child.IsFollowingEntity;
+
+        list.Remove(3);
+
+        (before, child.IsFollowingEntity).ShouldBe((true, false));
+    }
+
     [Test]
     public void PostDataUpdate_Created_ResetsToThreeEntriesAtCurtime()
     {
@@ -99,6 +146,20 @@ public sealed class ClientEntityListConformanceTests
 
         entity.Origin[0].ShouldBe(10f);
         list.InterpolationList.ShouldBeEmpty();
+    }
+
+    /// <summary>`cl_interp_all` forces `bNoMoreChanges` to 0 (`c_baseentity.cpp:2869-2870`): the entity stays listed.</summary>
+    [Test]
+    public void InterpolateServerEntities_PastTheNewestWithInterpAll_StaysOnTheList()
+    {
+        (ClientEntityList list, ClientEntity entity) = Created();
+        list.InterpolateAll = true;
+        Packet(list, entity, 10f, 2f);
+
+        list.InterpolateServerEntities(new ClientFrameClock(2.5f, 0.1f, 2f), interpolate: true, extrapolate: false);
+
+        entity.Origin[0].ShouldBe(10f);
+        list.InterpolationList.ShouldBe([entity]);
     }
 
     [Test]

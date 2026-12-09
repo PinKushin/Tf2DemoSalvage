@@ -18,8 +18,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <para>
 /// Times are `float`, as the engine's `changetime`, `curtime` and `interpolation_amount` are, and "identical" is `memcmp`
 /// (`interpolatedvar.h:22-23`, `:636`), so `-0` and `0` differ. An entry is <see cref="Width"/> floats; the per-component
-/// blend is <see cref="LatchedComponent"/>, the template's per-type `Lerp` choice (`animationlayer.h:111-170`). QAngle's
-/// quaternion `Lerp` is not ported: nothing registers an angle here yet.
+/// blend is <see cref="LatchedComponent"/>, the template's per-type `Lerp` choice (`animationlayer.h:111-170`), and an
+/// <see cref="Angles"/> variable takes QAngle's quaternion `Lerp` (`AngleLerp`).
 /// </para>
 /// </remarks>
 /// <param name="width">`m_nMaxCount`: the floats in one entry.</param>
@@ -198,6 +198,8 @@ public sealed class InterpolatedVar(int width)
                     _ => ScenePropTrack.Curve(InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
                 };
             }
+
+            ClampLayer(kinds, live);
         }
         else if (older == newer &&
             extrapolation is { } lastTimeStamp &&
@@ -253,6 +255,8 @@ public sealed class InterpolatedVar(int width)
                         _ => start[i] + ((end[i] - start[i]) * frac),
                     };
             }
+
+            ClampLayer(kinds, live);
         }
 
         RemoveEntriesPreviousTo(target - ExtraHistory);
@@ -403,6 +407,25 @@ public sealed class InterpolatedVar(int width)
         into[0] = pitch;
         into[1] = yaw;
         into[2] = roll;
+    }
+
+    /// <summary>
+    /// `Lerp_Clamp( C_AnimationLayer&amp; )` (`client/animationlayer.h:172-180`), which `_Interpolate` (`interpolatedvar.h:1321`,
+    /// `:1339`) and `_Interpolate_Hermite` (`:1456`) run on every element and `_Extrapolate` does not: each
+    /// `CRangeCheckedVar::Clamp` (`tier1/rangecheckedvar.h:73-79`) to the limits `animationlayer.h:34-41` declares. Only a
+    /// layer states kinds; every other type's `Lerp_Clamp` is empty.
+    /// </summary>
+    private static void ClampLayer(ReadOnlySpan<LatchedComponent> kinds, Span<float> live)
+    {
+        if (kinds.IsEmpty || live.Length < ClientEntity.LayerFields)
+        {
+            return;
+        }
+
+        live[ClientEntity.LayerSequence] = Math.Clamp(live[ClientEntity.LayerSequence], -1f, 65535f);
+        live[ClientEntity.LayerCycle] = Math.Clamp(live[ClientEntity.LayerCycle], -2f, 2f);
+        live[ClientEntity.LayerPrevCycle] = Math.Clamp(live[ClientEntity.LayerPrevCycle], -2f, 2f);
+        live[ClientEntity.LayerWeight] = Math.Clamp(live[ClientEntity.LayerWeight], -5f, 5f);
     }
 
     private static LatchedComponent KindOf(ReadOnlySpan<LatchedComponent> kinds, int index) =>

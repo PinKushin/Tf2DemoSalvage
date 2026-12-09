@@ -70,7 +70,8 @@ Each call loops over demo commands and returns at most one network packet:
 - **`dem_packet` and `dem_signon`** read the view origin block and the sequence numbers, read the payload into the
   player's packet buffer, and return that packet. While skipping, the tick offset is re-derived from the packet's tick
   so the clock jumps with the skip.
-- **Skipping reads without waiting**, capped at 100 packets per call before it returns nothing for the frame. A skip ends
+- **Skipping reads without waiting**, 99 packets in a row: the 100th call returns nothing for the frame and zeroes the
+  count, which is not reset per frame (`if (99 < ++count)`, `CDemoPlayer::ReadPacket`, `0x1800741e0`). A skip ends
   when the playback tick reaches its target.
 - `demo_pause`'s tick (the ConVar, finding 37) pauses playback when reached, and a timed resume is honoured.
 
@@ -345,6 +346,31 @@ ends (unlinked from the hierarchy, made dormant, `:2116-2122`), and a dormant on
 
 Not ported: the HLTV camera man clause of the player's override; a player's class model
 (`C_TFPlayer::ValidateModelIndex`), since players are not played yet; and `ShouldDraw` overrides in derived classes.
+
+### The five-seat review (2026-12-09)
+
+Fixed, each with a test that was seen red: a file ending without `dem_stop` hung the reader, and the engine reads a
+failed header as command 7 (`CDemoFile::ReadCmdHeader`, `0x1800bf520`, "Missing end tag in demo file."); a zero or tiny
+frame time hung a seek's replay; the host kept playing and snapshotting after `dem_stop`; a rewind within the frame
+already drawn restored a snapshot; a client-side-animated cycle was auto-interpolated, where `AddVar` puts an
+`EXCLUDE_AUTO_INTERPOLATE` entry past `m_nInterpolatedEntries` (`c_baseentity.cpp:6371-6418`, `:861-893`); an entity
+without a studio header kept its animating vars (`UpdateRelevantInterpolatedVars`, `c_baseanimating.cpp:872-884`);
+`cl_interp_all` was ignored (`:2869-2870`); a layer's sequence, cycles and weight were not clamped after interpolating
+(`Lerp_Clamp( C_AnimationLayer& )`, `animationlayer.h:172-180`, `interpolatedvar.h:1321`, `:1339`, `:1456`; not after
+`_Extrapolate`); the old move parent was taken on every packet, where `OnPreDataChanged` runs once per entity per frame
+until `ProcessOnDataChangedEvents` in `OnRenderStart` (`cdll_client_int.cpp:2020-2067`, `:2194`); and
+`IsFollowingEntity` was fixed at receive, where it asks `GetMoveParent()` when called (`c_baseentity.cpp:3176-3179`).
+
+Checked and not defects: a door's pose is local to its parent and the renderer composes it; the skip's 99 matches the
+engine; a skip awaiting sync still returns packets; the extrapolation dispatch, which follows `Interpolate` (`interpolatedvar.h:967-1059`) branch for branch; `ReadAhead` stopping at `dem_stop` is the engine's; `SetMaxCount`'s
+upper bound at the template's `COUNT` is never reached by the engine's callers, which pass at most `MAXSTUDIOPOSEPARAM`.
+
+Filed and not yet ported (each a divergence): `OnDataChanged` itself; the host's frame remainder held as a `double`
+where the engine's type is unread (needs a decompile of `Host_AccumulateTime`); the locally-recorded branch of
+`GetInterpolationAmount` (`c_baseentity.cpp:5916-5960`); the alternate-tick recompute (`:3238-3252`); world index 0's
+special case (`:2555-2564`); `m_nOldRenderMode` (`:2191`, `:2566-2568`); `C_BaseAnimating::PreDataUpdate` saving the
+sequence, scale, controllers and poses (`c_baseanimating.cpp:4647-4662`); the overlay's `PrevEventCycle` and trailing
+`UpdateVisibility` (`c_baseanimatingoverlay.cpp:281`, `:287-290`); and `C_BasePlayer::ShouldDraw`.
 
 Not done in step 5: the background checkpoint pass still binds no player, and the snapshot spacing is a placeholder of
 5 s until the owner settles question 6.

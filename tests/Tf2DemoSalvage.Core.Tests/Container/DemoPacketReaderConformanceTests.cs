@@ -21,7 +21,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_PacketLaterThanThePlaybackTick_WaitsForThatTick()
     {
-        using DemoPacketReader reader =Reader(
+        using DemoPacketReader reader = Reader(
             Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 0), Command(DemoCommandType.Packet, 2));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(0);
@@ -33,7 +33,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_SyncTick_PutsThePlaybackTickAtZero()
     {
-        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 7), Command(DemoCommandType.Packet, 0));
+        using DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 7), Command(DemoCommandType.Packet, 0));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { });
 
@@ -44,7 +44,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void ReadPacket_BeforeFullConnection_ReadsALaterPacketWithoutWaiting()
     {
-        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
+        using DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: false, static _ => { })!.Value.Tick.ShouldBe(5);
     }
@@ -53,7 +53,7 @@ public sealed class DemoPacketReaderConformanceTests
     public void ReadPacket_OtherCommands_GoToTheHandlerInOrderAndAreNotReturned()
     {
         List<DemoCommandType> handled = [];
-        using DemoPacketReader reader =Reader(
+        using DemoPacketReader reader = Reader(
             Command(DemoCommandType.SyncTick, 0),
             Command(DemoCommandType.ConsoleCmd, 0),
             Command(DemoCommandType.StringTables, 0),
@@ -71,30 +71,47 @@ public sealed class DemoPacketReaderConformanceTests
     public void ReadPacket_ACommandThatWaitsLaterThanThePlaybackTick_IsNotHandledYet(DemoCommandType type)
     {
         List<DemoCommandType> handled = [];
-        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3));
+        using DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type)).ShouldBeNull();
 
         handled.ShouldBe([DemoCommandType.SyncTick]);
     }
 
-    [TestCase(DemoCommandType.DataTables)]
-    [TestCase(DemoCommandType.StringTables)]
-    [TestCase(DemoCommandType.Signon)]
-    public void ReadPacket_ACommandThatNeverWaits_IsReadAheadOfThePlaybackTick(DemoCommandType type)
+    /// <summary>A `dem_signon` is returned as a packet; the tables go to the handler. Neither waits for its tick.</summary>
+    [TestCase(DemoCommandType.DataTables, false)]
+    [TestCase(DemoCommandType.StringTables, false)]
+    [TestCase(DemoCommandType.Signon, true)]
+    public void ReadPacket_ACommandThatNeverWaits_IsReadAheadOfThePlaybackTick(DemoCommandType type, bool returned)
     {
         List<DemoCommandType> handled = [];
-        using DemoPacketReader reader =Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3), Command(DemoCommandType.Packet, 9));
+        using DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(type, 3), Command(DemoCommandType.Packet, 9));
 
         DemoCommand? packet = reader.ReadPacket(HostTickAtSync, fullyConnected: true, command => handled.Add(command.Type));
 
-        (packet?.Type == type || handled.Contains(type)).ShouldBeTrue();
+        (packet?.Type, handled.Contains(type)).ShouldBe((returned ? type : null, !returned));
+    }
+
+    /// <summary>
+    /// `CDemoFile::ReadCmdHeader` (`0x1800bf520`) reads a failed header as `dem_stop` (7), saying "Missing end tag in demo
+    /// file.", so a file cut short stops playback as its own `dem_stop` would.
+    /// </summary>
+    [Test]
+    public void ReadPacket_AtTheEndOfAFileWithoutDemStop_Stops()
+    {
+        using DemoPacketReader reader = Reader(Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 0));
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { })!.Value.Tick.ShouldBe(0);
+        reader.Stopped.ShouldBeFalse();
+
+        reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
+        reader.Stopped.ShouldBeTrue();
     }
 
     [Test]
     public void ReadPacket_Stop_StopsPlaybackAndReturnsNothingAfter()
     {
-        using DemoPacketReader reader =Reader(
+        using DemoPacketReader reader = Reader(
             Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Stop, 0), Command(DemoCommandType.Packet, 0));
 
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
@@ -112,7 +129,7 @@ public sealed class DemoPacketReaderConformanceTests
             commands.Add(Command(DemoCommandType.Packet, tick));
         }
 
-        using DemoPacketReader reader =new(commands);
+        using DemoPacketReader reader = new(commands);
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { }).ShouldBeNull();
         reader.SkipToTick(250);
 
@@ -135,7 +152,7 @@ public sealed class DemoPacketReaderConformanceTests
             commands.Add(Command(DemoCommandType.Packet, tick));
         }
 
-        using DemoPacketReader reader =new(commands);
+        using DemoPacketReader reader = new(commands);
         reader.ReadPacket(HostTickAtSync, fullyConnected: true, static _ => { });
         reader.SkipToTick(10);
 
@@ -152,7 +169,7 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void SkipToTick_ArmedBeforeTheSyncTick_StartsOnlyAtIt()
     {
-        using DemoPacketReader reader =Reader(
+        using DemoPacketReader reader = Reader(
             Command(DemoCommandType.Packet, 0), Command(DemoCommandType.SyncTick, 0), Command(DemoCommandType.Packet, 5));
         reader.SkipToTick(5, awaitSyncTick: true);
 
