@@ -593,19 +593,27 @@ internal static class StateCopy
     /// see a write into something they SHARE — a frozen bag's chunks are both of theirs — so this follows shared frozen
     /// state too, and two hashes of one checkpoint, before and after a window, must agree.
     /// </remarks>
-    public static string Digest(object root, IReadOnlySet<object> share)
+    /// <param name="bagValues">
+    /// Whether a <see cref="PropertyBag"/> is hashed by its keys, values and sequences in order rather than by its
+    /// chunks: two runs to one state agree though a copy thaws its bags into chunks of its own (D283 step 4's seek).
+    /// </param>
+    public static string Digest(object root, IReadOnlySet<object> share, bool bagValues = false)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(share);
 
         using System.Security.Cryptography.IncrementalHash hash =
             System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        Hash(root, share, new Dictionary<object, int>(ReferenceEqualityComparer.Instance), hash);
+        Hash(root, new Hashing(share, new Dictionary<object, int>(ReferenceEqualityComparer.Instance), hash, bagValues));
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static void Hash(object? value, IReadOnlySet<object> share, Dictionary<object, int> seen, System.Security.Cryptography.IncrementalHash hash)
+    private sealed record Hashing(
+        IReadOnlySet<object> Share, Dictionary<object, int> Seen, System.Security.Cryptography.IncrementalHash Sha, bool BagValues);
+
+    private static void Hash(object? value, Hashing hashing)
     {
+        (IReadOnlySet<object> share, Dictionary<object, int> seen, System.Security.Cryptography.IncrementalHash hash, _) = hashing;
         if (value is null)
         {
             hash.AppendData("n"u8);
@@ -655,6 +663,19 @@ internal static class StateCopy
             seen[value] = seen.Count;
         }
 
+        if (hashing.BagValues && value is PropertyBag bag)
+        {
+            // Each value on its own: whether two values share an array is how they were decoded, not what they are.
+            foreach ((string key, Schema.PropertyValue property) in bag)
+            {
+                Hash(key, hashing);
+                Hash(property, hashing with { Seen = new Dictionary<object, int>(ReferenceEqualityComparer.Instance) });
+                Hash(bag.Sequence(key), hashing);
+            }
+
+            return;
+        }
+
         if (value is Array array)
         {
             hash.AppendData(BitConverter.GetBytes(array.Length));
@@ -668,7 +689,7 @@ internal static class StateCopy
 
             foreach (object? item in array)
             {
-                Hash(item, share, seen, hash);
+                Hash(item, hashing);
             }
 
             return;
@@ -678,7 +699,7 @@ internal static class StateCopy
         {
             foreach (FieldInfo field in Fields(level))
             {
-                Hash(field.GetValue(value), share, seen, hash);
+                Hash(field.GetValue(value), hashing);
             }
         }
     }
@@ -726,5 +747,20 @@ internal static class StateCopy
         || type == typeof(Schema.DecodedProperties)
         // Its arrays are private and written only by its constructor (B849): every track shares one.
         || type == typeof(InterpolationSchedule)
-        || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>));
+        || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>))
+        || RuntimeComparer.GetOrAdd(type, IsRuntimeComparer);
+
+    /// <summary>
+    /// The runtime's own comparers — `StringComparer.Ordinal`, the dictionaries' default string comparers — are
+    /// singletons nothing writes, so a copy shares them: a copied dictionary then shares a comparer with a new one, as two
+    /// made fresh do, and a seek's digest of a restored host agrees with a straight play's (D283 step 4).
+    /// </summary>
+    private static readonly ConcurrentDictionary<Type, bool> RuntimeComparer = new();
+
+    private static bool IsRuntimeComparer(Type type) =>
+        type.Assembly == typeof(object).Assembly
+        && type.GetInterfaces().Any(contract => contract == typeof(System.Collections.IEqualityComparer)
+            || contract == typeof(System.Collections.IComparer)
+            || (contract.IsGenericType && (contract.GetGenericTypeDefinition() == typeof(IEqualityComparer<>)
+                || contract.GetGenericTypeDefinition() == typeof(IComparer<>))));
 }

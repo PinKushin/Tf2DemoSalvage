@@ -1,0 +1,487 @@
+# 118. The demo player reads up to the host tick, one tick at a time (2026-12-08)
+
+**Why this was read.** D283 rebuilds playback as TF2's demo player, starting from a reader that hands over one packet at
+a time (the owner chose Fable's option the same day). The demo player is engine-side and the SDK ships none of it:
+`source-sdk-2013` has `demoformat.h`'s `dem_*` enum and the client DLL's half of the frame, nothing else (a search for
+`cl_demo*`, `demoplayer*` and `cl_main.cpp` returned no files; `c_baseentity.cpp` was the control and was found). So
+this is read from the shipped x64 `bin/x64/engine.dll` in Ghidra, by string cross-reference. **Evidence class:
+decompiled**, described in prose; no decompiled code is copied here. Addresses are this build's and belong to it alone
+(`docs/memory/an-engine-address-belongs-to-one-build.md`). Each function below was renamed in the Ghidra project so it is
+found by name next time.
+
+## The host frame (`_Host_RunFrame`, `0x1801a5eb0`)
+
+1. The frame's time is added to a remainder unless the demo is paused (the player's paused query). `demo_timescale`
+   acts through the frame time itself, which is scaled before this point (not re-read here).
+2. **The number of ticks to run is the whole number of tick intervals in the remainder**; that many intervals come off
+   it. A frame can run zero, one or several ticks.
+3. **For each tick, in order:** the host tick count goes up by one, then `_Host_RunFrame_Client(final)` runs, with
+   `final` true only on the last tick of the frame.
+4. **If no tick ran and the player is playing a timedemo or skipping**, `_Host_RunFrame_Client(true)` runs once anyway.
+   *Corrected the same day.* This first read "playing back or skipping", naming the two player queries by guess. Writing
+   the host loop exposed the consequence: `CL_ReadPackets` advances the client tick on every call, so a normal playback
+   at a frame rate above the tick rate would have run its clock fast. The two queries are the player's vtable `+0x40`
+   and `+0x48` (vtable `0x18036a788`): `0x180073d40` returns `[+0x63e] && [+0x5b0]`, the timedemo flag `ReadPacket` also
+   tests and the playing flag, so it is `IsPlayingTimeDemo`; `0x180073d90` returns the playing flag and a skip target
+   (`+0x5bc`) other than −1, so it is `IsSkipping`. Normal playback runs no client tick in a frame shorter than a tick.
+5. Then, once per frame: `interpolation_amount` is set to the remainder divided by the tick interval, the client DLL
+   update and the render run (rendering is where the client DLL's `FRAME_RENDER_START` interpolates; client half in
+   `cdll_client_int.cpp:2137-2255`, `OnRenderStart` calling `C_BaseEntity::InterpolateServerEntities` first).
+6. The frame count goes up, and while not paused the host time is the host tick count times the interval plus the
+   remainder.
+
+**The client's own clock is not the host's** (read for the host loop, D283 step 3d). `CClientState::GetTime`
+(`0x1800a4320`) is the client tick (`cl+0x1b4`, `0x180538a14`) times the interval, plus the tick remainder
+(`cl+0x8c6c`, `0x1805414cc`) unless `cl+0x8c64` (`0x1805414c4`) is set. `_Host_RunFrame` writes the host remainder to
+the first and sets the second to 1 before the ticks run, then to the paused query before the client update and render.
+So a packet is read at the whole client tick and a frame draws at the tick plus its remainder. `CL_ReadPackets` adds one
+to the client tick each call unless paused; `net_Tick` moves it only past the drift limit
+(`CClockDriftMgr::SetServerTick`, `0x180165fa0`, which compares with `clientTick + simTicksThisFrame − 1`;
+`simTicksThisFrame`, `0x180472a74`, is 1 off the threaded-host path). The gate at the top of `CL_ReadPackets`
+(`0x1801a49f0`) is a single-step debug convar and passes by default.
+
+## The client tick (`_Host_RunFrame_Client`, `0x1801a71a0`, and `CL_ReadPackets`, `0x18008e4f0`)
+
+`_Host_RunFrame_Client` calls `CL_ReadPackets(final)` first. `CL_ReadPackets` saves the old server tick, and unless the
+client is paused advances the client tick by one (and the server tick with it while clock correction is off), then
+publishes the tick count to the client globals. **When a demo is playing back** it calls the net channel's
+`ProcessPlayback`; otherwise it reads the socket.
+
+## One packet at a time (`CNetChan::ProcessPlayback`, `0x1801d2870`)
+
+A loop: ask the demo player for a packet; while one comes back, count it as a received packet, tell the message handler
+the packet started, **process every message in it**, tell the handler it ended, and ask for the next. It stops at the
+first empty answer. So every packet the player hands over is fully processed, entity updates and all, before the next is
+read, and all of a tick's packets are processed before the frame renders.
+
+## Which packets come back (`CDemoPlayer::ReadPacket`, `0x1800741e0`)
+
+Each call loops over demo commands and returns at most one network packet:
+
+- **Waiting.** Before handling a `dem_packet`, `dem_consolecmd` or `dem_usercmd`, it compares the command's tick with the
+  player's current playback tick. When the client is fully connected (sign-on state 6) and the command's tick is later,
+  **it rewinds the file to the start of that command and returns nothing**: the command waits for a later host tick.
+  Timedemo instead waits for the next rendered frame. Sign-on, sync-tick, data-table, string-table and stop commands
+  never wait.
+- **Handled inline, then the loop continues:** `dem_synctick` sets the tick offset from the host tick (and arms a pending
+  skip, below); `dem_consolecmd` runs the command; `dem_usercmd` hands the command to the input system; `dem_datatables`
+  and `dem_stringtables` parse their tables.
+- **`dem_stop`** stops playback and returns nothing.
+- **`dem_packet` and `dem_signon`** read the view origin block and the sequence numbers, read the payload into the
+  player's packet buffer, and return that packet. While skipping, the tick offset is re-derived from the packet's tick
+  so the clock jumps with the skip.
+- **Skipping reads without waiting**, 99 packets in a row: the 100th call returns nothing for the frame and zeroes the
+  count, which is not reset per frame (`if (99 < ++count)`, `CDemoPlayer::ReadPacket`, `0x1800741e0`). A skip ends
+  when the playback tick reaches its target.
+- `demo_pause`'s tick (the ConVar, finding 37) pauses playback when reached, and a timed resume is honoured.
+
+## Seeking (`CDemoPlayer::SkipToTick`, `0x180074e10`; `demo_gototick`)
+
+`demo_gototick <tick> [relative] [pause]`: a relative target is added to the current tick. **A target behind the
+current tick reloads the demo file and plays from the start**, with the target flagged so the skip only begins after the
+first `dem_synctick`; a forward target just sets the skip target. The `pause` argument pauses playback. **No state copy
+and no snapshot exist in the engine's seek**; going back is a restart and a skip forward through every packet. D283's
+snapshots are the one addition above this.
+
+## What follows for the reader
+
+The reader D283 starts with is `ReadPacket` and `ProcessPlayback` as one: given the playback tick, hand over each
+`dem_packet`/`dem_signon` in order, handle the other commands inline, and stop at the first command whose tick is later.
+The host loop above it advances the tick and runs it zero or more times per frame, then interpolates once. A seek is a
+restart plus a skip that reads without waiting, until snapshots replace the restart.
+
+## The host against the engine model (step 3e)
+
+The host was fenced against `EngineInterpolationModel`, the test suite's transcription of the interpolated variables, on
+the checkpoint sweep's generated demos: 40 seeds, about 8,000 frames, one frame a tick. The first run differed on 2,043
+of them, and three causes explained nearly all of it. *Measured on synthetic demos; the model is read from published
+source plus the disassembly it cites.*
+
+- **The amount was the caller's, in the wrong interval.** The test handed the host `ticks · 1/66.67` while the demo's
+  `svc_ServerInfo` said `0.015`. Eight ticks of that is about three ten-thousandths of a tick off, which showed as a
+  near-miss on every frame, largest where a value wrapped from 0.97 to 0. The engine works the amount out itself, every
+  `FRAME_START`, from the watcher's `cl_interp` settings and the server's `sv_client_*_interp_ratio`
+  (`GetInterpolationAmount`, `c_baseentity.cpp:5916-5938`; `CheckCLInterpChanged`, `:6443-6465`), so the host does too.
+  A `net_SetConVar` read in a frame's packets applies from the next frame. Moving it to the read reddens the fence.
+- **A packet is latched on the server's clock.** `CClientState::ProcessTick` (`0x1801fb8c0`) sets `gpGlobals->curtime`
+  to `net_Tick · interval` before the entities are read. The host first latched at the client tick, which is the same
+  value until a `net_Tick` runs ahead inside the drift limit. Then the prune in `NoteChanged` cut at the wrong time, and
+  seed 13 drew a stale value for twenty frames.
+- **The rest is a watcher the host does not have yet.** Fifteen frames in one seed (seed 10) remain. The model's entity
+  stays on the interpolation list because its cycle and bone controller have not settled. So when the clock is set back
+  forty ticks, `Interp_Interpolate` re-arms its settled origin (`c_baseentity.cpp:861-893`). The host watches only origin
+  and angles, so its entity has left the list and holds. The fence pins this class at fifteen until C_BaseAnimating's
+  variables are ported.
+
+## The animating entity's watchers (step 3f)
+
+`C_BaseAnimating` adds three interpolated variables from its constructor: the encoded bone controllers, the pose
+parameters and the cycle, each `LATCH_ANIMATION_VAR` and each put at the head of the var map
+(`AddBaseAnimatingInterpolatedVars`, `c_baseanimating.cpp:887-897`). The host now gives them to every entity whose send
+table descends from `DT_BaseAnimating`, with the parts of the class that change their history:
+
+- **`OnNewModel` sizes them to the model** (`:1124-1149`). `SetMaxCount` trims the pose history to the model's
+  parameter count and the controller history to its controller count (at most four). A change of count clears the loop
+  flags and resets the history (`interpolatedvar.h:1279-1299`). Then each pose parameter loops if the model says it
+  does, each controller loops if it rotates, and `SetBoneController( i, 0.0 )` writes the controller's encoded zero
+  into the live value only. With no studio header the function returns before any of this.
+- **A new sequence parity resets the cycle's history** (`:4737-4749`), unless the model is a static prop.
+  `m_nPrevNewSequenceParity` is copied only in bone setup (`MaintainSequenceTransitions`, `:1835`), so the reset
+  repeats on every update until the renderer sets the entity up.
+- **A client-side cycle is put back** after the update (`:4709-4716`), and **the cycle loops as its sequence does**,
+  set each frame in `Interpolate` (`:4469-4473`).
+- **The receive writes only what the update carried.** `PreDataUpdate` restores the last networked value and the
+  unpack writes only the elements the delta names (`c_baseentity.cpp:2164-2167`). The animation variables latch only
+  when the animation time changes, so a cycle sent without one is not in the last networked value. On the next update
+  the restore brings back the older cycle. Writing the whole received state would keep the newer one.
+
+With these, seed 10's fifteen frames match, and the fence now also compares the cycle and controller 0 on every frame:
+no frame differs on any of the 40 seeds. *Measured on synthetic demos.* The generated demos never change the sequence
+parity, so the reset is held by its own conformance tests (`ClientEntityAnimatingConformanceTests`), not by the fence.
+
+## The overlay layers (step 3g)
+
+`C_BaseAnimatingOverlay` keeps one `CInterpolatedVar< C_AnimationLayer >` per element of `m_AnimOverlay`. In TF2 these
+come on buildings, sappers and taunt props, not players: `tf_player.cpp:774` excludes `overlay_vars` from the player's
+table. Four parts of the engine change a layer's history:
+
+- **The length proxy re-adds every layer variable** (`ResizeAnimationLayerCallback`, `c_baseanimatingoverlay.cpp:67-111`).
+  When the length changes it removes them all, grows or cuts the vectors at the tail, and adds every element back at
+  the head of the var map with `m_bNeedsToInterpolate` set. A surviving element keeps its history; a new one is a
+  constructed layer (zeros, its order unused) with an empty watcher. An unchanged length does nothing.
+- **A layer blends as its struct does** (`client/animationlayer.h:111-170`). The sequence, the prev cycle and the order
+  come from the newer entry, the cycle follows the curve, and the weight is linear even inside the hermite.
+  Extrapolation takes the newer entry whole (the generic `ExtrapolateInterpolatedVarType`, `interpolatedvar.h:126-130`).
+- **`Simulate` rewrites history** (`CheckForLayerChanges`, `:207-290`). `SimulateEntities` runs after the interpolation
+  every frame (`cdll_client_int.cpp:2156`, `:2207`), and `C_BaseAnimating::Simulate` calls `DoAnimationEvents` when the
+  frame has time (`c_baseanimating.cpp:5160-5172`). There, when the bracket's head plays a different sequence from the
+  entry before it, the two older entries are rewritten in place to the head's sequence ("fake up previous cycle
+  values"). The element is set to loop as the head's sequence does and is interpolated again at once. Bone setup calls
+  the same function again (`:325`) and finds nothing left to change. The same `Simulate` also resets an animating
+  entity's history on a no-interpolation frame.
+- **A new model clears the live layers** (`:554-566`), whether or not it has a header. The history keeps what was
+  latched before it.
+
+*Read from published source; tested on hand-built histories* (`ClientEntityOverlayConformanceTests`). The fence's model
+cannot check layer values: it blends every component as a plain float, and its layer watcher exists only to keep the
+entity on the interpolation list. The fence still covers that listing through the origin.
+
+## Snapshots and the seek (step 4)
+
+Above Valve, but starting from Valve's seek. `DemoPlayback` runs the host's frames and records each frame time (D282).
+It also keeps copies of the host (`DemoHost.Checkpoint`, a `StateCopy` like the timeline builder's checkpoints): one
+before the first frame, one at the first frame past `dem_synctick`, and then one at least every *n* demo seconds.
+`Seek(tick)` mirrors `demo_gototick`. It starts from the latest copy before the target, or from the current frame if
+that is later. Then it plays frames until the first frame past `dem_synctick` at or after the target, or `dem_stop`.
+Where a frame was played, the seek replays it at its recorded time. Past the record, it uses the viewer's frame time.
+The engine's reload is the copy made before the first frame. Its skip with `awaitSyncTick` is the replay, with one
+change: it runs whole frames, so the seek lands on the same state playing reached (D270).
+
+**The latest playthrough is the record.** A frame played after a seek with a different time replaces the recorded
+frame there. It also discards every later frame and snapshot, because they came from a playthrough that is no longer
+drawn.
+
+Two changes were needed to make a copy self-contained:
+
+- **The reader keeps a count, not an enumerator.** A copy cannot take over an iterator over a file, so the reader
+  counts the commands it has pulled. A copy opens the commands again and steps past that many.
+- **No callback captures the host.** `StateCopy` shares delegates as immutable. So a lambda that captured the host
+  (`() => IntervalPerTick`, the model precache lookup) would make a restored copy read the original host, which has
+  moved on. `ClientEntityPackets` now holds objects instead: the table's clock, the precache and the protocol.
+
+**The oracle compares the whole host, and the instrument was wrong three times before it was right.** The tests
+compare `DemoHost.Digest()` after a seek with the digest recorded when playing reached the same frame. The control was
+two independent straight plays. It disagreed at first, and each cause was in the instrument, not the seek:
+
+1. **A set ordered by identity hash.** The set of shared objects was hashed as state. Its bucket order differs between two
+   runs. Fix: hash it as one of the shared inputs it holds.
+2. **Copied comparer singletons.** `StringComparer.Ordinal` and the dictionaries' default string comparers were
+   deep-copied. A copied dictionary then no longer shared the comparer that a fresh one shares, so the shape of the
+   graph differed with no difference in behaviour. Fix: `StateCopy` now shares the runtime's own comparers.
+3. **PropertyBag representation.** A copy thaws a bag into chunks of its own (D217 step 4's ownership rule), and values
+   decoded separately do not share arrays. On entity 7 the keys, values, sequences and order all matched, and only that
+   sharing differed. Fix: `Digest(…, bagValues: true)` hashes a bag by its contents, each value on its own.
+
+The generator writes no `dem_synctick`, so the tests insert one after the sign-on, as a real recording has. Without it,
+no frame is ever past the sync and no seek can land. *Measured on synthetic demos* (four generated seeds; snapshots
+every frame, every quarter second, and only at the start and the sync): every seek lands on the recorded digest. Three
+sabotages each reddened their test. A reader that restarts at the first command reddened every restore case. Keeping
+the old record after a new frame reddened only the latest-playthrough case. Allowing a snapshot at the target tick
+reddened only the every-frame case.
+
+Not settled yet: the spacing policy. Owner Q6 says snapshots as often as every second of demo time, with the spacing
+chosen at run time from available memory. How memory is measured and how the spacing adapts are still being
+brainstormed. For now the spacing is a parameter. A copy's size on a real match is not measured yet.
+
+## One door end to end (step 5)
+
+The viewer now draws every `CBaseDoor` where the demo player's host draws it. Everything else is still drawn off the old
+timeline. `TimelineMoments.PropsAt` calls `DemoPlayback.AdvanceTo` with the tick the frame draws, then moves each door's
+pose to the host entity's interpolated origin and angles. The player reads the file again, one command at a time
+(`DemoCommandReader.ReadFile`), so a snapshot's resume reopens it and nothing holds the whole file. A paused frame keeps
+the timeline's pose, because the host does not yet model B399's paused sample.
+
+**The viewer's tick is the host's drawn tick**: `PlaybackTick` plus the frame's remainder in ticks, the fraction the
+render clock adds to the client tick. `AdvanceTo` runs one frame of the time to the asked tick (a non-finite tick is
+refused). It replays instead when
+the tick is behind, when it is more than a quarter second ahead, or before `dem_synctick`. A replay runs the
+playthrough's recorded frames to the first frame that drew the tick, so a rewind to a tick playing drew lands on that
+frame's state exactly (D270). The quarter second is a guess at "the viewer jumped", marked in the code.
+
+**A wrong turn, kept because it looked like a defect.** The first fractional fence had the host one tick ahead of the
+timeline at every frame. The cause was the fixture. Its packets began at tick 1, and before the client is fully
+connected the player reads a packet without waiting for its tick. So packet 1 was read in the synctick's frame, at
+playback tick 0. A real recording's first packet after its synctick is at tick 0
+(`tf2-2007-build3258-spec-pov-cp_granary`: `dem_synctick tick 0`, then `dem_packet tick 0`). With the fixture starting
+at tick 0, the host and the timeline agree at every fractional tick. The largest difference was 0.0012 units, which is
+the host's float render clock against the timeline's double.
+
+*Measured on a real match* (`20130518_0313_cp_granary_blu_blu`, `playback-doors` probe, viewer-like steps of a third of
+a tick to two ticks):
+- **Compared:** 167,012 door poses over 20 doors. The largest vertical travel was 133.5 units.
+- **Disagreements:** 4,401 poses are more than a hundredth apart, in 2,205 runs.
+- **Where they fall:** nearly all at the frame a door starts or stops. There one answer holds the door at an end of its
+  travel (−478 or −352) while the other already has it moving.
+- **Worst:** 75 units on one frame (entity 184, tick 37373), and 71 on two frames (entity 52, tick 72868).
+- **Cost:** playing the match took 38 s. One rewind to mid-match took 105 ms at 5 s between snapshots.
+
+**The worst frame is Valve's extrapolation, which the timeline does not run.** The `playback-doors` probe traced door
+184 at tick 37373.33, the frame it comes back into view.
+- **Its origin history** is z −419.5 at 1329.105 s, then −415 at 1329.120 s, then −352 at 1329.330 s. Its last motion
+  was 300 units a second upward. Between the last two entries it was out of view.
+- **The render time** is 1329.725 s, past the newest entry. So `_Interpolate`'s newer-equals-older branch extrapolates
+  along the last velocity, capped at `cl_extrapolate_amount`, 0.25 s.
+- **The arithmetic:** 0.25 × 300 = 75 units, and −352 + 75 = −277, the value the host drew. On the next frame the next
+  update's `MoveToLastReceivedPosition` (`c_baseentity.cpp:2551`, `:3020-3027`) puts it back at −352. The timeline
+  holds −352 on both frames.
+
+**Whether TF2 draws that one-frame overshoot is still not established** (answered by porting `ShouldInterpolate`,
+below: it does not). It turns on `ShouldInterpolate()`
+(`c_baseentity.cpp:3029-3049`). That function answers yes for the view entity, or for a visible entity with a model.
+The host still answers yes for everything. A door that has just come back into view may not yet be visible in the leaf
+system that frame. The 5 to 16 unit runs at door starts and stops have not been traced. The deciding measurement is
+still TF2 itself.
+
+**TF2 could not settle it on this demo.** Modern TF2 refuses the 2013 granary demo
+(`CL_ParseClassInfo_EndClasses: CreateDecoders failed`, on the dispenser's `healing_array`). The 2013 client (build
+1729296) crashed with no message, once during `demo_gototick 37250` and once at `demo_timescale 10`.
+
+### The f12 `cp_process` demo (2026-12-08)
+
+The same probe on `demostf-cp_process_f12-2026-08-08-2207.dem` (lcor), a demo modern TF2 plays:
+- **Compared:** 1,391,662 door poses over 22 doors. Largest vertical travel: 147 units.
+- **Disagreements:** 10,924 poses, in 3,484 runs.
+- **Cost (measured by the probe, this run):** playing the match took 542 s. One rewind took 160 ms at 5 s between snapshots.
+
+**The worst run, 2,400 units on door 428, was a defect in step 5's wiring.** Measured with the probe's trace, which now
+prints the host's class at the index:
+- At tick 34486 the server deleted the door and gave index 428 to a `CSceneEntity`. The host's received state there has
+  no origin, so it read 0.
+- The timeline kept a door at 428 for another 257 ticks.
+- `TimelineMoments.Play` took whatever entity the host held at the prop's index. So the viewer would have drawn the door
+  at the world origin.
+
+The fix follows the engine. The host is the client's entity list, so where it holds no entity of the prop's class at
+that index, TF2 has no door to draw. `Play` now drops such a prop rather than placing it.
+`PropsAt_APlayedClassTheHostDoesNotHoldAtItsIndex_IsNotDrawn` covers both cases: a different class at the index, and
+nothing at it. Each case was reddened by its own sabotage.
+
+**Every other large run is 12 units, which is two ticks of door travel. The host's answer is Valve's** (wrong; see
+below). The probe traced
+door 254 at ticks 24330 to 24345:
+- The door moves 6 units a tick.
+- The host draws the value from 2 ticks before the newest. Example: at 24340.005 it draws 762 while the network value is
+  774.
+- That is `C_BaseEntity::Interpolate` at a render time of `curtime − GetInterpolationAmount()`, with the probe's
+  interpolation amount of 2 ticks. Nothing in the engine exempts a brush entity: `C_BaseDoor` derives from
+  `C_BaseEntity`, adds only `m_flWaveHeight`, and overrides nothing (`c_basedoor.h:19-29`).
+- The timeline drew the newest network value on every traced frame, fractional ticks included (756 at 24337.768), so it
+  was not delaying this door at all. Both were built with the same interp settings, so this is not a difference in the
+  instrument.
+
+*Read from published source plus measured; not looked at in TF2.* TF2 plays this demo, but its camera cannot be placed at
+a position during playback: `spec_goto` is a server command and does nothing in a demo
+(`docs/memory/driving-tf2-demo-playback.md`). A 12-unit difference needs a fixed camera to see.
+
+**That conclusion was wrong, and the stub was the cause.** The paragraph above is kept because its reasoning was sound
+for the host as it then was: `ShouldInterpolate` answered yes for every entity. Once it was ported (next section), the
+same trace showed door 254 at render mode 10, `kRenderNone`, with no move children and nothing pointing at it as a
+parent. `ShouldDraw` is then false at its first test (`c_baseentity.cpp:1444`), so the door never gets a render handle,
+`IsVisible()` is false, and no child can stand in for it. TF2 does not interpolate this door at all. It draws nothing
+for it either; the moving thing a player sees there is some other entity. The timeline already answered that way
+(B385, `RenderModes`), which is why it drew the newest network value. The host now agrees with it.
+
+### `ShouldInterpolate` ported (2026-12-09)
+
+The host now answers `ShouldInterpolate` as `C_BaseEntity::ShouldInterpolate` does (`c_baseentity.cpp:3029-3053`):
+- **Yes** for the view entity, and for the local player (`c_baseplayer.cpp:1426-1437`) and every `C_SpotlightEnd`
+  (`c_spotlight_end.cpp:87-90`), which override it.
+- **No** for index 0 or an entity with no model.
+- **Yes** for an entity with a render handle; otherwise yes if any move child would answer yes.
+
+The render handle follows `UpdateVisibility` (`:1422-1431`): `ShouldDraw() && !IsDormant()`. It is refreshed where the
+engine refreshes it: an `m_fEffects` change (`baseentity_shared.cpp:198-227`), a new model (`:1782-1792`), a dormancy
+change (`:4015-4024`), and the end of `PostDataUpdate` when the parent or `ShouldDraw` changed (`:2646-2656`).
+Dormancy follows `CL_ProcessPacketEntities`: after every `PostDataUpdate`, an awake entity the frame no longer holds
+ends (unlinked from the hierarchy, made dormant, `:2116-2122`), and a dormant one it holds starts.
+
+*Measured, `playback-doors`, the same two demos:*
+
+| demo | poses apart, before | now | worst run, before | now |
+|---|---|---|---|---|
+| `20130518_0313_cp_granary_blu_blu` | 4,401 | 4,330 | 75 units, door 184 | 7.9 units, door 149 |
+| `demostf-cp_process_f12-2026-08-08-2207` | 10,924 | 9,125 | 12 units, many doors | 5.8 units, door 341 |
+
+(f12's 2,400 units on door 428 is still counted, because the probe reads the host directly rather than through
+`TimelineMoments.Play`, which drops that prop since the last change.)
+
+- **Door 184's 75-unit overshoot is gone.** On the frame it comes back into view it has just started, and the trace
+  shows it is not on the list, so nothing extrapolates it. The question left open above is answered by the port rather
+  than by TF2.
+- **Door 149's 7.9 units is still the engine's extrapolation.** The recording skips six ticks there (the server tick
+  holds at 78866 while the client tick advances), and the door, listed and moving at 300 units a second, is carried
+  0.026 s past its newest entry: 300 × 0.026 = 7.87. The timeline does not extrapolate.
+- **The rest of f12 is at most 0.14 units.** Those are listed, moving doors, a fiftieth of a tick of door travel apart.
+  Not traced; the float render clock against the timeline's double is the first suspect, since it measured 0.0012 on
+  the fixture.
+
+Not ported: the HLTV camera man clause of the player's override; a player's class model
+(`C_TFPlayer::ValidateModelIndex`), since players are not played yet; and `ShouldDraw` overrides in derived classes.
+
+### The five-seat review (2026-12-09)
+
+Fixed, each with a test that was seen red: a file ending without `dem_stop` hung the reader, and the engine reads a
+failed header as command 7 (`CDemoFile::ReadCmdHeader`, `0x1800bf520`, "Missing end tag in demo file."); a zero or tiny
+frame time hung a seek's replay; the host kept playing and snapshotting after `dem_stop`; a rewind within the frame
+already drawn restored a snapshot; a client-side-animated cycle was auto-interpolated, where `AddVar` puts an
+`EXCLUDE_AUTO_INTERPOLATE` entry past `m_nInterpolatedEntries` (`c_baseentity.cpp:6371-6418`, `:861-893`); an entity
+without a studio header kept its animating vars (`UpdateRelevantInterpolatedVars`, `c_baseanimating.cpp:872-884`);
+`cl_interp_all` was ignored (`:2869-2870`); a layer's sequence, cycles and weight were not clamped after interpolating
+(`Lerp_Clamp( C_AnimationLayer& )`, `animationlayer.h:172-180`, `interpolatedvar.h:1321`, `:1339`, `:1456`; not after
+`_Extrapolate`); the old move parent was taken on every packet, where `OnPreDataChanged` runs once per entity per frame
+until `ProcessOnDataChangedEvents` in `OnRenderStart` (`cdll_client_int.cpp:2020-2067`, `:2194`); and
+`IsFollowingEntity` was fixed at receive, where it asks `GetMoveParent()` when called (`c_baseentity.cpp:3176-3179`).
+
+Checked and not defects: a door's pose is local to its parent and the renderer composes it; the skip's 99 matches the
+engine; a skip awaiting sync still returns packets; the extrapolation dispatch, which follows `Interpolate` (`interpolatedvar.h:967-1059`) branch for branch; `ReadAhead` stopping at `dem_stop` is the engine's; `SetMaxCount`'s
+upper bound at the template's `COUNT` is never reached by the engine's callers, which pass at most `MAXSTUDIOPOSEPARAM`.
+
+Filed and not yet ported (each a divergence): `OnDataChanged` itself; `Host_FilterTime`'s frame-time clamp (read in
+round 5, below; its float `host_frametime` is ported since round 7); the locally-recorded branch of
+`GetInterpolationAmount` (`c_baseentity.cpp:5916-5960`); the alternate-tick recompute (`:3238-3252`); world index 0's
+special case (`:2555-2564`); `m_nOldRenderMode` (`:2191`, `:2566-2568`); `C_BaseAnimating::PreDataUpdate` saving the
+sequence, scale, controllers and poses (`c_baseanimating.cpp:4647-4662`); the overlay's `PrevEventCycle` and trailing
+`UpdateVisibility` (`c_baseanimatingoverlay.cpp:281`, `:287-290`); and `C_BasePlayer::ShouldDraw`.
+
+The re-review of that fix round found five more. Each has a test seen red against the code without its fix; for the
+frame-time guards, the two playback guards removed together were seen red (round 5), and the interval range and the
+frame-time bound were seen red in round 6 (the bound's cases red only after the tick loop runs out, about a minute):
+- **Two layer layouts.** The viewer's per-frame layer histories (`FrameLatchedArray`) laid a layer out as sequence,
+  cycle, weight, order, prev cycle. `ClientEntity` used sequence, cycle, prev cycle, weight, order. The new clamp read the
+  second layout, so on the viewer's path it clamped the order as a weight and the weight as a cycle. The test caught it
+  drawing a weight of 3.375 as 2. There is now one layout, `ClientEntity`'s, and the viewer aliases it.
+- **Half of `cl_interp_all`'s clause.** The engine's test is `cl_interp_all.GetInt() || (m_EntClientFlags &
+  ENTCLIENTFLAG_ALWAYS_INTERPOLATE)` (`c_baseentity.cpp:2869`). The flag is set only by `C_BaseViewModel`'s
+  constructor (`baseviewmodel_shared.cpp:44`), so a view model now stays on the interpolation list.
+- **No preserve step.** `CL_PreserveExistingEntity` calls `OnDataUnchangedInPVS` for every entity the packet holds but
+  did not change. That call runs `HierarchySetParent( m_hNetworkMoveParent )` (`c_baseentity.cpp:2662-2668`), so a child
+  links to a parent that arrived after it, without a delta of its own. Before this, a child with an unresolved parent
+  stayed unlinked, and with `IsFollowingEntity` now asked live, that mattered.
+  *Read from the disassembly* (round 3, after Sonnet asked for it): the preserve is one of the read's per-entity
+  handlers, `CL_ReadPreserveEnt` (`0x1800a4b90`, beside `ReadEnterPVS` at `0x1800a4a20` in the same table), which calls
+  `CL_PreserveExistingEntity` (`0x180089510`) and so `OnDataUnchangedInPVS` (vtable `+0x68`) inline. The read walks
+  indices in order, so an unchanged child links at once to a parent held from an earlier packet, and to a parent that
+  enters in the same packet only when the parent's index is lower; a parent of higher index enters after the child is
+  preserved, and the link waits for the next packet. The first port ran every preserve after every enter and linked
+  both at once.
+- **A NaN seek frame time** spun the replay: `Math.Max` with a NaN is NaN, so the millisecond floor did not hold.
+  `Seek` now refuses it, and a negative one, which the floor did catch (round 3 corrected the first wording, which
+  said a negative one spun too). Round 3 also found an infinite one hangs: .NET's cast from a double saturates, so
+  the host's whole ticks become `int.MaxValue` and its tick loop runs that many ticks before returning (round 4
+  corrected "its remainder going to NaN"; round 5 corrected "until the counter wraps"). Refused as well. The check
+  now lives on `DemoHost.RunFrame` itself, where the time is added, and `DemoPlayback`'s `RunFrame` and `Seek` call it
+  before recording anything; `AdvanceTo` refuses a non-finite tick, and the constructor a NaN or negative snapshot
+  spacing. The seek test proves its own guard by the parameter name; the run-frame test proves its guard by a later
+  seek reaching its tick (without it the bad frame is recorded before the host refuses it, and the replay meets it
+  again). With the host's guard gone as well, the infinite cases run `int.MaxValue` ticks before failing.
+  - *Read from the disassembly* (round 6, after Fable called the filing a false deferral): `svc_ServerInfo`'s tick
+    interval. `CBaseClientState::ProcessServerInfo` (engine.dll `0x18006ad70`) refuses one below 0.001 or above 0.1
+    (`MINIMUM_TICK_INTERVAL`, `MAXIMUM_TICK_INTERVAL`, `const.h:32-33`) with "Interval_per_tick %f out of range [%f to
+    %f]", after setting the player slot. We took any interval above zero; `DemoHost.AcceptsTickInterval` now takes the
+    engine's range. **A NaN depends on the build** (round 7): the analysed build branches `jc` to the refusal
+    (`0x18006aee6`), which an unordered compare takes, so it refuses a NaN (Sonnet, Fable); the current shipped x64
+    engine.dll tests both edges with `ja` (RVA `0x6bc00`, `0x6bc0a`; round 7 gave the `comisd` addresses less their `66` prefix,
+    corrected in round 8), which an unordered compare does not take, so it
+    lets a NaN through. Ours refuses a NaN: the analysed build's answer, and above the shipped one, since a NaN interval
+    runs no tick and a replay to a tick then never ends. Addresses belong to one build each; GLM's `FUN_180069a70` is a
+    third. The engine's refusal fails the message and the connection; the host
+    keeps its interval and reads on (not ported). Round 7 (Gemini) caught the edges: the constants are **doubles**, and
+    the current x64 engine.dll widens the float (`cvtps2pd`) and compares with `comisd` against 0.001 and 0.1 (`comisd` at RVA
+    `0x6bbfc` and `0x6bc06`, measured on the shipped file's bytes). `0.1f` is 0.10000000149 as a double, so the engine refuses it;
+    round 6's float compare took it. `0.001f` is a hair above 0.001 and is taken either way. The old timeline's two
+    `svc_ServerInfo` readers, which took any interval above zero, take the same range now; round 8 found two more
+    readers that still did (the tick-offset probe and a corpus gesture test) and tested the build's reader; round 9
+    tested the checkpoint walk's clock pass too, through the reach it computes.
+  - *Read from the disassembly* (round 5, after Sonnet found a huge finite frame time still runs `int.MaxValue`
+    ticks): `Host_FilterTime` (`0x1801a1920`; round 6 corrected the name `Host_AccumulateTime`, which finding 31 and
+    the audio code already had right) bounds the time it hands the frame, while keeping the unbounded one apart in
+    `host_frametime_unbounded` (`0x1807571b0`). It holds `host_frametime`
+    as a **float**. In a timedemo, or with the flag at `0x1807571d4`, it starts as one tick interval, and the branches
+    below still apply to it. With `host_framerate` above zero (and cheats or playback) it is that value, or its inverse
+    above one, times the demo player's timescale in playback (`0x1801a1a03-1a15`, round 7). Otherwise, when `host_timescale` is
+    above zero and cheats are on or a demo plays back, it is scaled by `host_timescale` times the demo player's own
+    timescale (player vtable `+0x60`) and, outside `-tools`, capped at a tenth of that scale, with no floor; else,
+    outside `-tools`, it is clamped to [0.001, 0.1]. `AdjustFrameTime` (`0x180165c70`) then adds the clock drift
+    manager's adjustment, which is zero for a demo played back (finding 106). `_Host_RunFrame` (`0x1801a5eb0`) adds it
+    to a **double** remainder (`0x1807575d0`) against the float interval widened to double. So the remainder's type,
+    filed as unread until this round, is the double we hold. The float `host_frametime` is **ported** (round 7). Round
+    6 tried it and `AdvanceTo_TheViewersTicksThenBackToEach_DrawsEachAsPlayingDrewIt` went red (seed 2 drew tick 90.96
+    where playing drew 89.45), so round 6 reverted it and filed it with the clamp, blaming `AdvanceTo`'s exact landing
+    (D270). Fable called that a false deferral, and was right: a float frame lands a hair short of the asked tick, and
+    `AdvanceTo`'s "past the frame before" test was the one strict compare among three that already allow a millionth
+    of a second, so the next pick back kept the later frame. With that tolerance the float passes everything; without
+    it, and the float kept, the same test goes red (control, round 7). What the tolerance accepts (Fable, round 8):
+    asked for a whole tick N, a frame can land a hair short, at tick N - 1 with tick N's packets unread, and count as
+    N, and often: about half of whole-tick asks in Fable's round-9 simulation (interval 0.015, a random remainder,
+    playback ticks 0 to 60,000, asks 1 to 16 ticks ahead), with a double frame time or a float alike (round 8's 19% and
+    45% gave no conditions and were not reproduced). Playing and seeking
+    land on the same frame, so D270 holds; it is what TF2 does with the same float frame time, since only the viewer's
+    clock asks for a whole tick. The record now compares frame times as the float the host adds, so two times with one
+    float no longer discard the frames after them.
+  - The clamp is **not ported**: the host adds the viewer's frame time whole, and `AdvanceTo` hands it up to a quarter
+    second as one frame, where TF2 at timescale one advances at most a tenth. This is a filed divergence; the guard is
+    a floor under it, not the fix. Why not now (round 6 split on it; Fable's reason holds): in step 5 the host draws
+    only doors while the viewer's clock owns the drawn tick and the timeline draws the rest, so a clamp in the host
+    alone makes the doors lag the scene on any frame over a tenth of a second. The clamp belongs where the clock moves
+    to the host, which is step 6's first item, with `AdvanceTo`'s quarter-second rule reworked around it. Until then
+    the host also refuses, above Valve, a finite frame time whose ticks would not fit an int (Grok, round 6), so the
+    saturated `int.MaxValue`-tick frame Sonnet found cannot be reached; `AdvanceTo` itself never sends more than a
+    quarter second. Round 6 checked it in the host against its own remainder and interval, after `DemoPlayback` had
+    already recorded the frame (Gemini, round 7). It is now a constant bound in the shared frame-time check: the
+    ticks fit an int at the shortest interval taken, 0.001, with the largest remainder added, about 2,147,483
+    seconds. So `DemoPlayback`'s `RunFrame` and `Seek` refuse it before recording or replaying anything.
+- **The host's wiring was untested.** Deleting the host's `ProcessOnDataChangedEvents` call or its `cl_interp_all`
+  binding reddened nothing; a host-level test now fails on either.
+
+Filed, not ported: `C_BaseAnimating::UpdateClientSideAnimations` (`cdll_client_int.cpp:2189`, `c_baseanimating.cpp:6368-6380`),
+which for a client-side-animated entity with a sequence latches its animation variables
+(`OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`) and advances its cycle by `FrameAdvance` every frame
+(`c_baseanimating.cpp:5134-5152`). It runs before the frame's `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2189`
+against `:2194`), so its port carries that order. Without it the host holds such a cycle at the value
+`PostDataUpdate` put back. The host's model facts carry no sequence rates yet, and the host draws only doors, none of
+which animate client-side; it lands with step 6's animating entities. Also filed: `MarkMessageReceived`, the second half
+of `OnDataUnchangedInPVS`.
+
+Also corrected: the comment claiming `CStudioHdr::SequencesAvailable` (`studio.cpp:794-808`) is true for any loaded
+header. It is false for a header with include models whose virtual model does not compose. That case is not ported,
+and whether the model cache can fail that way is not read.
+
+Not done in step 5: the background checkpoint pass still binds no player, and the snapshot spacing is a placeholder of
+5 s until the owner settles question 6.
+
+## Not read here
+
+- The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
+  packet. The client half's order is quoted from `cdll_client_int.cpp:2270`; the engine's call sites are not yet read.
+- The player's own state beyond the fields named above. (How `demo_timescale` scales the frame time in
+  `Host_FilterTime` was read in round 5 of the review; see the guard bullet.)

@@ -12194,3 +12194,94 @@ seen; this replaces D263's "Sonnet bounded-task review (Agent tool)" with a `del
 things: which engine function each changed state mirrors, whether the engine holds that state per frame, and that an
 "every X goes through Y" claim is counted, not read.
 
+**Where the rebuild starts.** Several starting points were brainstormed and Fable reviewed them (scratch notes, not a
+decision). Fable's option: extract the read loop out of the timeline builder into a reader that hands over one packet
+at a time to subscribers. The old timeline is subscriber 1, so nothing drawn changes. The new entity list and
+interpolation list, stepped per frame as the engine steps them, are subscriber 2. A test fences the two apart.
+Snapshots and the seek (the engine's `StateCopy`-style copies) come next, then one door end to end. The owner
+(2026-12-08): *"go with fables option"*. It follows because the reader is the engine's own first layer (the demo
+player feeding packets in order), so it is built once, and the old band keeps running beside the new one until each
+consumer moves. Q2 (where above-Valve features that look ahead get their data) and Q6 (which frames a snapshot holds)
+are still the owner's.
+
+**Q2, answered (2026-12-08).** Offered a quick pre-read at load that keeps only the small lists the look-ahead extras
+need (names, event ticks), deciding per feature, or dropping them to act like TF2; the owner picked the **quick
+pre-read** (picked from a menu, so D183 applies: no reasoning of the owner's own was given). Every extra that reads it
+stays, listed in `docs/ABOVE-VALVE.md`.
+
+**Q6, the target (2026-12-08).** Offered a snapshot every 5 seconds, every 30, or none (TF2's reload and skip only). The
+owner answered in their own words: *"Id like it to be up to every second, this question is really all about how much
+memory is available on the PC, we should dynamically pick based on the memory capacity"*; then *"Q6 needs more
+brainstorming, because its a heavy question"*; then, asked to remove it: *"no no, record what i said, but record it as the
+optimal, and what we build to"*. So the design target is a snapshot as often as every second of demo time, the spacing
+chosen at run time from the machine's available memory, and a seek skipping forward from the nearest snapshot as
+`demo_gototick` skips from the start. The details (what a snapshot holds, how memory is measured, how spacing adapts)
+are still being brainstormed with the owner.
+
+## D284 — a jump forward lands from snapshots a background walk builds ahead of playback (2026-12-09)
+
+**What happened.** Gate phase 2 for D283 failed the transport tests (B930): step 5 runs `DemoPlayback.AdvanceTo` on the
+draw thread, and a jump past the frames played has no snapshot to start from, so it replays the whole demo up to the
+target there. That is 35.2 s on `z1800.dem`, and the f12 match took 542 s to play through. The window stops answering,
+and today's instant jump would be lost (D246).
+
+**The owner** (2026-12-09), on the gate failure: *"I'm not home so it can't be a flake from me. Yea the change in seek is
+changing that test, and it's probably failing outright"*. Offered three fixes:
+- snapshots built ahead of playback by a background walk, so any jump replays at most one spacing;
+- the replay run off the draw thread, with the played classes drawn from the timeline until it lands;
+- the jump spread over many drawn frames.
+
+The owner picked the **snapshots ahead**. *Provenance (D183):* picked from my menu, with no reasoning of the owner's own.
+What the menu left out: the engine's own answer, one long frame while `CDemoPlayer::SkipToTick` reads forward (finding
+118), which is the freeze itself; and that the walk holds snapshots for the whole demo while playback holds them only for
+the ground played, which Q6's memory budget (D283) bears on and which nobody has measured.
+
+**How to apply.**
+- The walk is its own host, on its own thread, playing one tick a frame from the start. It snapshots at the playback's
+  spacing.
+- A jump whose target lies past the end of the recorded frames restores the walk's latest snapshot before the target,
+  when that snapshot is past the record's end. It then plays on from there at the viewer's frame time.
+- The ground between the record's end and that snapshot was never drawn, so it has no playthrough to match (D270). The
+  frames played before the jump stay recorded, and a seek back into them still replays what was drawn (D282).
+- A replay that reaches the landing frame by playing, not by restoring it, takes the record from there as the latest
+  playthrough, as a frame that differs does.
+
+**The gap before the walk catches up (2026-12-09).** With the walk in, `Transport_JumpToEnd_MovesTheScrubBar` passed but
+`Transport_JumpBackToTheStart_ShowsIt` still timed out: it jumps to the end about 3 s after the demo opens, before the
+walk has got far, and the rest was still replayed on the window's thread. Offered: the timeline draws the doors until
+the walk catches up; freeze until it does; or replay from the walk's latest snapshot on a worker thread. The owner picked
+**timeline until caught up**. *Provenance (D183):* picked from my menu, no reasoning of the owner's own given. Not
+offered: how long the gap lasts on a long match, which nobody has measured.
+
+So a jump past the frames recorded, while the walk is under way and has not reached the target, does nothing:
+`AdvanceTo` and `Seek` return false and leave the host untouched, and `TimelineMoments.Play` leaves the timeline's door
+props as they are. Each later frame asks again; once the walk passes the target, the jump lands from its snapshot. A
+walk that has ended, or that never started, never makes a jump wait.
+
+**Narrowed after review round 13 (2026-12-09).** Waiting is only for a jump that would otherwise replay farther than a
+seek from a snapshot does:
+- A target within the spacing (or the longest frame played on the spot, if that is longer) of the frame now drawn is
+  played to there, as a hitch or a short skip is. Otherwise a long frame with the walk trailing would freeze the scene.
+- A walk snapshot within that distance of the target lands it at once, without waiting for the walk to pass the target.
+- A second landing at the same frame index replaces the first.
+- A walk that failed has ended, so it never makes a jump wait.
+
+**Drawn segments, after review round 14 (2026-12-09).** Round 14 found three more ways a jump still replayed on the
+window's thread: the first jump before any frame was played; a seek into the ground a jump skipped, which "jump to the
+end, then click the middle" does; and a seek behind two jumps with no frame between. All three came from one "end of the
+record", which a record broken by jumps does not have. By D269 that is a cause, not three bugs, so the method changed:
+- Each landing keeps where the ground drawn before it ended. The ground drawn on from the latest snapshot before a target
+  ends at the next landing's mark, or at the record's end when there is no later landing.
+- A target past that end lies in ground never drawn, so it lands from the walk as a target past the record does.
+- A landing in ground a later jump skipped drops the record from that later landing on, as playing through it would
+  (D282, the latest playthrough is the record).
+- A jump before any frame first runs one frame of the playback's own, so its landing does not share frame 0 with the
+  start snapshot.
+- The walk's progress is read before its snapshots, so a walk that passes the target between the two reads has already
+  listed the snapshot that lands it.
+- A target the landing does not pass restores that landing (round 15): for a seek, the landing's own playback tick;
+  for a drawn tick, its own drawn tick within a millionth of a second (round 16: each compared in its own measure).
+  `before` is strict, so without this the landing is not the latest snapshot before the target, the seek counts as
+  ground the jump skipped, and the record after the landing is dropped. The landing is restored even when the host
+  sits at its frame index on the ground before it (round 16).
+

@@ -28,6 +28,12 @@ internal static class SyntheticProp
     /// <summary>Class id of the prop this fixture networks.</summary>
     public const int PropClassId = 0;
 
+    /// <summary>The prop's server class name, unless a demo names another.</summary>
+    public const string PropClassName = "CDynamicProp";
+
+    /// <summary>The prop's own send table, unless a demo names another.</summary>
+    public const string PropTableName = "DT_DynamicProp";
+
     /// <summary>Entity slot the prop occupies.</summary>
     public const int PropEntityIndex = 9;
 
@@ -240,7 +246,7 @@ internal static class SyntheticProp
     {
         ArgumentNullException.ThrowIfNull(frames);
 
-        DemoSchema schema = Schema(nextBot);
+        DemoSchema schema = Schema(nextBot ? SchemaClasses.NextBotTable : null);
 
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -460,6 +466,23 @@ internal static class SyntheticProp
     public static byte[] DemoWithMotion(params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
         Motion(null, frames);
 
+    /// <summary><see cref="DemoWithMotion"/> with the prop's server class named <paramref name="className"/>.</summary>
+    /// <param name="className">The server class's name.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>'s.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotionAs(
+        string className, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, className: className);
+
+    /// <summary><see cref="DemoWithMotion"/> with the prop's own send table named <paramref name="tableName"/>.</summary>
+    /// <param name="tableName">The table's name, such as <c>DT_BaseViewModel</c>.</param>
+    /// <param name="baseTable">The table's <c>baseclass</c>, empty, or null for none.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>'s.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotionInTable(
+        string tableName, string? baseTable, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, tableName: tableName, baseTable: baseTable);
+
     /// <summary>
     /// <see cref="DemoWithMotion"/> after a signon carrying a <c>net_Tick</c>, stamped as a real recording stamps its
     /// signon: with the server's tick when recording began, not a playback tick (B880 review 11, item 9).
@@ -583,11 +606,14 @@ internal static class SyntheticProp
         Func<int, bool>? clientSide = null,
         IReadOnlyDictionary<int, int>? animTimes = null,
         (int Tick, SetConVarMessage Message)[]? conVars = null,
-        IReadOnlyDictionary<int, float>? cycles = null)
+        IReadOnlyDictionary<int, float>? cycles = null,
+        string className = PropClassName,
+        string tableName = PropTableName,
+        string? baseTable = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
-        DemoSchema schema = Schema();
+        DemoSchema schema = Schema(baseTable, className, tableName);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PropClassId);
 
@@ -751,16 +777,18 @@ internal static class SyntheticProp
         IsReplay: false);
 
     /// <summary>One prop class, with the tables a real <c>CDynamicProp</c> declares.</summary>
-    /// <param name="nextBot">Whether the class's <c>baseclass</c> is <c>DT_NextBot</c>, empty, as <c>NextBot.cpp:72</c>'s is.</param>
-    private static DemoSchema Schema(bool nextBot = false) => new(
+    /// <param name="baseTable">The class's <c>baseclass</c>, empty, or none: <c>DT_NextBot</c> as <c>NextBot.cpp:72</c>'s is.</param>
+    /// <param name="className">The server class's name.</param>
+    /// <param name="tableName">The class's own table's name.</param>
+    private static DemoSchema Schema(string? baseTable = null, string className = PropClassName, string tableName = PropTableName) => new(
         [
             .. PropTables(),
-            .. nextBot ? [new SendTable(SchemaClasses.NextBotTable, NeedsDecoder: false, [])] : Array.Empty<SendTable>(),
-            new SendTable("DT_DynamicProp", NeedsDecoder: true,
+            .. baseTable is null ? Array.Empty<SendTable>() : [new SendTable(baseTable, NeedsDecoder: false, [])],
+            new SendTable(tableName, NeedsDecoder: true,
             [
-                .. nextBot
-                    ? [new SendProperty(SendPropType.DataTable, "baseclass", 0, SchemaClasses.NextBotTable, 0f, 0f, 0, 0)]
-                    : Array.Empty<SendProperty>(),
+                .. baseTable is null
+                    ? Array.Empty<SendProperty>()
+                    : [new SendProperty(SendPropType.DataTable, "baseclass", 0, baseTable, 0f, 0f, 0, 0)],
                 new SendProperty(
                     SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(
@@ -770,7 +798,7 @@ internal static class SyntheticProp
                     0f, 0f, 0, 0),
             ]),
         ],
-        [new ServerClass(PropClassId, "CDynamicProp", "DT_DynamicProp")]);
+        [new ServerClass(PropClassId, className, tableName)]);
 
     /// <summary>The tables below the prop's own.</summary>
     private static SendTable[] PropTables() =>

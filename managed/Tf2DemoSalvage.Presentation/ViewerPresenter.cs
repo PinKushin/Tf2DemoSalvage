@@ -616,6 +616,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // `--windows`: the walk told to stop and every window build cancelled.
         _windowCheck?.Dispose();
         _windowCheck = null;
+        ClosePlayback();
     }
 
     /// <summary>Loads the map a demo was recorded on, if a copy can be found.</summary>
@@ -1652,6 +1653,22 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </summary>
     internal Core.Scene.IModelFacts? DecodedWith { get; private set; }
 
+    /// <summary>The open demo's player as TF2's (D283), which draws the classes it has taken over; null with no demo.</summary>
+    private DemoPlayback? _playback;
+
+    /// <summary>
+    /// Demo seconds between the player's snapshots. A placeholder: the spacing and its memory budget are the owner's call
+    /// (D283 step 4, question 6), and a snapshot's size on a real match is not yet measured.
+    /// </summary>
+    private const double SnapshotSeconds = 5d;
+
+    /// <summary>Lets go of the open demo's player.</summary>
+    private void ClosePlayback()
+    {
+        _playback?.Dispose();
+        _playback = null;
+    }
+
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
     /// <param name="read">Whether the map was already read off-thread, or null to read it here.</param>
@@ -1693,12 +1710,33 @@ public sealed partial class ViewerPresenter : IDisposable
         // variable is the business of whatever owns the process.
         (bool autoPlay, string autoPlayReason) = _view.AutoPlay;
 
+        // **The doors, drawn by the demo player being rebuilt as TF2's** (D283 step 5): it reads the file again, one command
+        // at a time, and runs to the tick each frame draws. The rest of the scene stays on the timeline until step 6.
+        ClosePlayback();
+        _playback = _timeline is null
+            ? null
+            : new DemoPlayback(
+                Tf2DemoSalvage.Core.Container.DemoCommandReader.ReadFile(_demo.Path),
+                (ushort)_demo.NetworkProtocol,
+                _settings.Interp,
+                _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null),
+                SnapshotSeconds);
+
+        // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
+        // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
+        _playback?.WalkAhead().ContinueWith(
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
         _demoSystems.Open(
             _timeline,
             _demo.LastTick,
             _audio,
             autoPlay,
-            autoPlayReason);
+            autoPlayReason,
+            _playback);
 
         _view.DemoOpened();
         _camera.DemoOpened();
@@ -1795,6 +1833,7 @@ public sealed partial class ViewerPresenter : IDisposable
         _emitted = [];
         _windowCheck?.Dispose();
         _windowCheck = null;
+        ClosePlayback();
 
         // **`DemoSystems.Open` with no timeline IS "close the demo", and calling it is what makes
         // this path complete** (B228). It was three hand-written lines — the clock, the transport

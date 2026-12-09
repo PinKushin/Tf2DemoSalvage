@@ -22,6 +22,13 @@ public sealed class PoseLatchConformanceTests
 {
     private const double Lerp = 0.1d;
 
+    /// <summary>
+    /// The hand arithmetic above is exact, the engine's is `float`: `changetime`, `curtime` and the fraction are floats
+    /// (`interpolatedvar.h:265`, `:810`, `:846`), and near 1 s a float's step is 1.2e-7, so a spline over three float times
+    /// lands about 1e-6 from the exact value (D283, `InterpolatedVar`). An echo differs by tenths.
+    /// </summary>
+    private const float FloatTimes = 1e-5f;
+
     [Test]
     public void InterpolateAndLatch_AWireChangeAfterASettledValue_EchoesThroughTheSpline()
     {
@@ -45,9 +52,9 @@ public sealed class PoseLatchConformanceTests
         }
 
         drawn[0].ShouldBe(0.8f);
-        drawn[1].ShouldBe(0.425f, 1e-6f);
-        drawn[2].ShouldBe(0.734375f, 1e-6f);
-        drawn[3].ShouldBe(0.494140625f, 1e-6f);
+        drawn[1].ShouldBe(0.425f, FloatTimes);
+        drawn[2].ShouldBe(0.734375f, FloatTimes);
+        drawn[3].ShouldBe(0.494140625f, FloatTimes);
     }
 
     /// <remarks>
@@ -63,7 +70,7 @@ public sealed class PoseLatchConformanceTests
     {
         List<float> drawn = Run(clientSide: true);
 
-        drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: 1e-6f);
+        drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: FloatTimes);
     }
 
     /// <remarks>
@@ -91,7 +98,7 @@ public sealed class PoseLatchConformanceTests
             }
         }
 
-        drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: 1e-6f);
+        drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: FloatTimes);
     }
 
     [Test]
@@ -131,7 +138,7 @@ public sealed class PoseLatchConformanceTests
             models.LatchAnimationVariables(props, Frame(frame));
         }
 
-        props[0].Pose.PoseParameters[0].ShouldBe(0.716796875f, 1e-6f, "the control: mid-echo");
+        props[0].Pose.PoseParameters[0].ShouldBe(0.716796875f, FloatTimes, "the control: mid-echo");
 
         props[0] = Prop(0.8f);
         models.LatchAnimationVariables(props, Frame(20));
@@ -199,7 +206,7 @@ public sealed class PoseLatchConformanceTests
             drawn.Add(pose.PoseParameters.Count == 0 ? -pose.EyePitch!.Value : pose.PoseParameters[0]);
         }
 
-        drawn.GetRange(10, 4).ShouldBe(expected, tolerance: 1e-6f);
+        drawn.GetRange(10, 4).ShouldBe(expected, tolerance: FloatTimes);
     }
 
     /// <remarks>
@@ -218,7 +225,7 @@ public sealed class PoseLatchConformanceTests
     {
         float[] echo = [0.8f, 0.2f, 0.716796875f, 0.29140625f];
 
-        RunDynamic(className, frame => sequence).ShouldBe(echoes ? echo : [0.8f, 0.8f, 0.8f, 0.8f], tolerance: 1e-6f);
+        RunDynamic(className, frame => sequence).ShouldBe(echoes ? echo : [0.8f, 0.8f, 0.8f, 0.8f], tolerance: FloatTimes);
     }
 
     /// <remarks>
@@ -228,7 +235,7 @@ public sealed class PoseLatchConformanceTests
     [Test]
     public void LatchAnimationVariables_ADynamicPropSwitchedToAStillSequence_StopsLatching()
     {
-        RunDynamic("CDynamicProp", frame => frame >= 27 ? 1 : 0).ShouldBe([0.8f, 0.2f, 0.8f, 0.8f], tolerance: 1e-6f);
+        RunDynamic("CDynamicProp", frame => frame >= 27 ? 1 : 0).ShouldBe([0.8f, 0.2f, 0.8f, 0.8f], tolerance: FloatTimes);
     }
 
     private static List<float> RunDynamic(string className, System.Func<int, int> sequenceAt)
@@ -293,7 +300,7 @@ public sealed class PoseLatchConformanceTests
             drawn.Add(pose.PoseParameters.Count == 0 ? grip : pose.PoseParameters[1]);
         }
 
-        drawn.GetRange(10, 4).ShouldBe(expected, tolerance: 1e-6f);
+        drawn.GetRange(10, 4).ShouldBe(expected, tolerance: FloatTimes);
     }
 
     /// <remarks>
@@ -325,7 +332,7 @@ public sealed class PoseLatchConformanceTests
         // Untouched, the model draws the anim state's written value, 0.5 (`PoseValues` of eye pitch −0.5).
         IReadOnlyList<float> values = props[0].Pose.PoseParameters;
         float value = values.Count == 0 ? 0.5f : values[0];
-        value.ShouldBe(drawn, 1e-6f);
+        value.ShouldBe(drawn, FloatTimes);
     }
 
     private static PropModels.ModelFrames WithBodyPitchAndGrip(PropModels.ModelFrames frames) =>

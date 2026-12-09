@@ -50178,6 +50178,73 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B930 — a jump forward past the frames played replays the demo on the UI thread (2026-12-09) — FIXED 2026-12-09 (D284)
+
+**Fixed** by D284: a background walk snapshots the demo ahead of playback, and a jump past both the frames played and
+the walk's reach waits, drawing the doors from the timeline, until the walk passes it. *Tested*:
+`Seek_PastTheFramesPlayedWithTheWalkDone_LandsFromTheWalksSnapshot`, `Seek_PastTheWalksReach_WaitsThenLandsFromTheWalk`,
+`Seek_BackIntoTheFramesPlayedAfterAJumpPastThem_LandsOnWhatPlayingDrew` and
+`Seek_PastAJumpsLandingAfterPlayingThroughIt_LandsOnTheLatestPlaythrough`. Each went red when its rule was disabled:
+the walk's snapshot never used (the first); the wait removed (the second); the frames played dropped at a jump (the
+first and third); the landing kept when played through (the fourth, which has a control that the two playthroughs
+differ). `TransportUiTests` 5 of 5 after the fix, against 2 failed of 5 before.
+Review round 13 narrowed the wait (D284): a near target plays here, and a walk snapshot near the target lands it.
+*Tested*:
+- `AdvanceTo_AheadOfTheWalk_PlaysHereOnlyWithinASpacing` went red with the near rule disabled.
+- `Seek_JustPastTheFramesPlayedWithNoWalkSnapshotBetween_ReplaysItsOwn` went red with the landing taken from before the
+  record's end.
+- `Seek_AfterTheWalkFailed_ReplaysHere` went red with a failed walk left unended.
+- `WalkFrame_AfterDispose_RunsNone` went red with the dispose check removed.
+- `PropsAt_AJumpPastTheWalksReach_IsDrawnOffTheTimelineUntilTheWalkPassesIt` covers the timeline drawn while waiting.
+
+Review round 14 replaced the single record end with drawn segments (D284). *Tested*, each red with its rule broken:
+- `Seek_PastTheWalksSnapshotsBeforeAnyFrame_LandsFromTheWalk`: the opening frame not run first.
+- `Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk` and `Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk`: the
+  segment lookup disabled.
+- `Seek_BehindTwoJumpsWithNoFrameBetween_LandsFromTheWalk`: the replaced landing's drawn end not carried over.
+- `FlattenedFor_AfterFlattenEveryClass_WritesNothing`: an unknown id cached again.
+
+Review round 15 added, each red with its rule broken: `Seek_ToALandingsOwnTick_LandsOnItAndKeepsTheRecord` (a seek at
+a landing's tick restores it), `Seek_PastTheWalksReachBeforeAnyFrame_Waits` (the wait with nothing played), and two
+more seeks in `Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk` (the record end reset when a landing in skipped ground
+drops a later one).
+
+Review rounds 16 and 17 added `Landing_AtItsTick_IsRestored`. Its seek from the ground before the jump, the only case
+that guards it, went red with the host left on that ground at the landing's frame index. Its case a hundred-thousandth
+of a tick short went red with `AdvanceTo`'s same-frame tolerance removed.
+
+*Not tested*: the walk read before its snapshots (a race between two reads); `WalkFrame` checking dispose before
+building its host, since building a host reads nothing from the demo and the order is not observable from outside; and
+`AdvanceTo` judging a landing by its drawn tick rather than its playback tick. The walk runs one tick a frame, so a
+landing's drawn tick equals its playback tick and those two measures cannot be told apart.
+*Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
+
+**Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`
+(1 of 95; 85 passed, 9 skipped) with a UI Automation `FindFirst` timeout right after the End button. Rerunning
+`TransportUiTests` alone failed it again, along with `Transport_JumpToEnd_MovesTheScrubBar`, with the same timeout: it is
+deterministic, not the owner at the desk ([[a-repeated-ui-failure-is-the-branch]]).
+
+**Why**: D283 step 5 wired `DemoPlayback` into `TimelineMoments.Play`, which calls `AdvanceTo(tick)` on every drawn frame.
+A tick more than a quarter second ahead goes to `Replay`, and past the frames already played there is no snapshot to
+start from, so the replay runs the host frame by frame to the target, on the draw thread. On `z1800.dem` (the UI suite's
+demo) the `playback-doors` probe plays the whole demo in 35.2 s; on f12 `cp_process` it took 542 s (finding 118). A jump
+to the end from the start pays about that, so the window stops answering and UI Automation times out.
+
+**Engine**: `CDemoPlayer::SkipToTick` (`0x180074e10`) sets the skip target and reads forward without waiting (finding
+118), so TF2 also pays a forward skip in the frames it takes. The old timeline's jump is instant, and that is a feature
+the viewer has today: D246 says a parity change must not remove one without the owner's word.
+
+**Options, for the owner** (what the user sees during the jump is his call, D217, and the snapshot memory budget is
+question 6 of D283 step 4):
+- build `DemoPlayback`'s snapshots ahead of playback on a background walk, as the timeline's checkpoint pass does, so any
+  jump replays at most one spacing (one rewind measured 105-160 ms at 5 s, finding 118);
+- run the replay off the draw thread and draw the played classes from the timeline until it lands;
+- bound the replay per drawn frame and let the jump play out over several frames.
+
+**Also seen, not traced**: the same probe run on `z1800.dem` reports 166,217 door poses more than a hundredth apart, the
+worst 332 units (entity 259, tick 36113.90, host z 147.19 against the timeline's 64.00), over doors whose largest vertical
+travel it reports as 0.0. Finding 118 has no `z1800.dem` row; the cause is unknown.
+
 ## B929 — a pruned floor first asked far from its furthest-aiming frame replays every frame between (2026-12-07) — OPEN
 
 **Measured** (`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`, `latch-lead` on `rgl-pug-2026-08-10-pov`,
@@ -52813,8 +52880,8 @@ Addresses belong to that build only.
   FRAME_RENDER_START)` (`FUN_18006f940(5)`) with no skip gate either (*decompile*). `FRAME_RENDER_START` is
   `OnRenderStart` (`cdll_client_int.cpp:2136-2189`): `InterpolateServerEntities` (`:2156`) then
   `UpdateClientSideAnimations` (`:2189`) (*read*).
-- **`Host_AccumulateTime`** (`0x1801a1920`): `host_frametime` is the wall-clock frame time (clamped to 0.001-0.1 s), or
-  one interval under a timedemo or `host_framerate`; **there is no skip branch** (*decompile*).
+- **`Host_FilterTime`** (`0x1801a1920`; named `Host_AccumulateTime` here until 2026-12-09): `host_frametime` is the wall-clock frame time (clamped to 0.001-0.1 s; in demo playback scaled by the timescales and capped at a tenth of their product instead, finding 118), or
+  one interval under a timedemo (which the scaling and clamp then still apply to), or `host_framerate`'s value (its inverse above one, times the demo player's timescale in playback) when that is set, with cheats or in playback; **there is no skip branch** (*decompile*).
 - **So the engine's skip runs whole client frames — one per host frame — each after up to 99 packets (times the frame's
   tick count when a frame spans two or more ticks of wall time); the client's curtime in that frame is the last packet's
   tick.** Every per-frame rule (item 4's latch, item 5(f)'s `FrameAdvance` at the frame's rate) runs at those frames: a

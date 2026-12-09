@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -23,27 +22,17 @@ namespace Tf2DemoSalvage.Scene;
 /// `c_baseanimatingoverlay.cpp:107`, `c_baseflex.cpp:134`), so a third sample more than `0.0001f` older splines
 /// (`interpolatedvar.h:851-859`), and a looping component wraps (`LoopingLerp_Hermite`).
 ///
-/// **Its own list, not Core's <see cref="InterpolatedHistory"/>**: that one keeps a whole recording for scrubbing and
-/// answers by arrival tick; this one is the engine's short list, newest first, pruned as the engine prunes, and a seek
-/// builds a new one. The curve, the respacing and the wrap are Core's (<see cref="ScenePropTrack.Curve"/>,
-/// <see cref="ScenePropTrack.LoopingCurve"/>, <see cref="ScenePropTrack.LoopingLerp"/>, <see cref="InterpolatedHistory.Respace"/>).
+/// **The list is Core's <see cref="InterpolatedVar"/>**, the engine's short list (D283); this type adds the entity's
+/// `m_bNeedsToInterpolate` and `m_flAnimTime` around it. Extrapolation always passes its context check here: every frame's
+/// latch notes the networked value, so no packet can be newer than it.
 /// </remarks>
 public sealed class FrameLatchedArray
 {
-    /// <summary><c>EXTRA_INTERPOLATION_HISTORY_STORED</c>, <c>interpolatedvar.h:41</c>.</summary>
-    private const double ExtraHistory = 0.05d;
-
-    /// <summary><c>cl_extrapolate_amount</c>'s default, 0.25.</summary>
-    private const double ExtrapolateAmount = 0.25d;
-
-    /// <summary>The engine's changetime epsilon, `0.0001f` (`interpolatedvar.h:701`, `:844`).</summary>
-    private const double ChangeEpsilon = 0.0001f;
-
     /// <summary>`FrameAdvance`'s floor: an interval at or below it stamps nothing (`c_baseanimating.cpp:5480-5484`).</summary>
     private const double ShortestFrameAdvance = 0.001d;
 
-    /// <summary>The entries, newest first.</summary>
-    private readonly List<(double ChangeTime, float[] Values)> _history = [];
+    /// <summary>The engine's variable.</summary>
+    private readonly InterpolatedVar _variable;
 
     private bool _needsToInterpolate;
     private double _lastInterpolationTime = double.NegativeInfinity;
@@ -53,18 +42,17 @@ public sealed class FrameLatchedArray
     /// <param name="at">The changetime, and the animation time the entity starts from.</param>
     public FrameLatchedArray(ReadOnlySpan<float> seed, double at)
     {
-        for (int copy = 0; copy < 3; copy++)
-        {
-            _history.Add((at, seed.ToArray()));
-        }
-
+        _variable = new InterpolatedVar(seed.Length);
+        _variable.Reset((float)at, seed);
         AnimTime = at;
     }
 
     /// <summary>A watcher added to a live entity: no history, armed (`AddVar`, `c_baseentity.cpp:6395-6414`).</summary>
     /// <param name="animTime">The entity's `m_flAnimTime`.</param>
-    public FrameLatchedArray(double animTime)
+    /// <param name="width">The floats in one entry.</param>
+    public FrameLatchedArray(double animTime, int width)
     {
+        _variable = new InterpolatedVar(width);
         AnimTime = animTime;
         _needsToInterpolate = true;
     }
@@ -77,7 +65,7 @@ public sealed class FrameLatchedArray
     public double AnimTime { get; private set; }
 
     /// <summary>The entries the list holds, newest first, for a test.</summary>
-    public int Count => _history.Count;
+    public int Count => _variable.Count;
 
     /// <summary>`m_bNeedsToInterpolate`: whether the entity is on the interpolation list for this variable.</summary>
     public bool NeedsToInterpolate => _needsToInterpolate;
@@ -132,18 +120,7 @@ public sealed class FrameLatchedArray
     /// <param name="live">The variable as the frame leaves it.</param>
     public void Latch(double curtime, double interpolation, ReadOnlySpan<float> live)
     {
-        // NoteChanged (interpolatedvar.h:633-667): "differs" against the head, AddToHead with bFlushNewer, then prune.
-        bool differs = _history.Count == 0 || !_history[0].Values.AsSpan().SequenceEqual(live);
-
-        while (_history.Count > 0 && _history[0].ChangeTime + ChangeEpsilon > AnimTime)
-        {
-            _history.RemoveAt(0);
-        }
-
-        _history.Insert(0, (AnimTime, live.ToArray()));
-        RemoveEntriesPreviousTo(curtime - interpolation - ExtraHistory);
-
-        if (differs)
+        if (_variable.NoteChanged((float)curtime, (float)AnimTime, (float)interpolation, live, null))
         {
             _needsToInterpolate = true;
         }
@@ -154,153 +131,9 @@ public sealed class FrameLatchedArray
         }
     }
 
-    /// <summary><c>CInterpolatedVarArrayBase::Interpolate</c> (<c>interpolatedvar.h:967</c>).</summary>
-    /// <returns><c>noMoreChanges</c>.</returns>
     private bool Interpolate(
-        double currentTime, double interpolation, Span<float> live, ReadOnlySpan<bool> looping, ReadOnlySpan<LatchedComponent> kinds)
-    {
-        List<(double ChangeTime, float[] Values)> history = _history;
-        double target = currentTime - interpolation;
-
-        if (!Info(target, out Bracket info))
-        {
-            return false;
-        }
-
-        (int older, int newer, int oldest, bool hermite, float frac, bool noMoreChanges) = info;
-        float[] start = history[older].Values;
-        float[] end = history[newer].Values;
-        int width = Math.Min(live.Length, start.Length);
-
-        if (hermite)
-        {
-            // _Interpolate_Hermite with TimeFixup2_Hermite (interpolatedvar.h:1371-1458).
-            float[] previous = history[oldest].Values;
-            double dt1 = history[newer].ChangeTime - history[older].ChangeTime;
-            double dt2 = history[older].ChangeTime - history[oldest].ChangeTime;
-
-            for (int i = 0; i < width; i++)
-            {
-                bool loops = i < looping.Length && looping[i];
-
-                live[i] = KindOf(kinds, i) switch
-                {
-                    LatchedComponent.Newer => end[i],
-                    LatchedComponent.Linear => start[i] + ((end[i] - start[i]) * frac),
-                    _ when loops => ScenePropTrack.LoopingCurve(
-                        InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
-                    _ => ScenePropTrack.Curve(InterpolatedHistory.Respace(previous[i], start[i], dt1, dt2, loops), start[i], end[i], frac),
-                };
-            }
-        }
-        else if (older == newer && newer + 1 < history.Count && history[newer + 1].ChangeTime > 0d && interpolation > 0.000001d)
-        {
-            // _Extrapolate (interpolatedvar.h:1345), cl_extrapolate_amount 0.25: reached only when a frame is longer than
-            // the interpolation amount — the history's head is always the previous frame.
-            (double oldTime, float[] oldValues) = history[newer + 1];
-            double newTime = history[newer].ChangeTime;
-
-            // A struct (an overlay, which states kinds) takes the template default, the newer entry (`:126-130`).
-            for (int i = 0; i < width && i < end.Length; i++)
-            {
-                live[i] = !kinds.IsEmpty || Math.Abs(oldTime - newTime) < 0.001d || target <= newTime
-                    ? end[i]
-                    : oldValues[i] + ((end[i] - oldValues[i]) *
-                        (float)(1d + (Math.Min(target - newTime, ExtrapolateAmount) / (newTime - oldTime))));
-            }
-        }
-        else
-        {
-            for (int i = 0; i < width; i++)
-            {
-                if (ReferenceEquals(start, end))
-                {
-                    live[i] = end[i];
-                }
-                else
-                {
-                    live[i] = KindOf(kinds, i) switch
-                    {
-                        LatchedComponent.Newer => end[i],
-                        LatchedComponent.Curve when i < looping.Length && looping[i] => ScenePropTrack.LoopingLerp(start[i], end[i], frac),
-                        _ => start[i] + ((end[i] - start[i]) * frac),
-                    };
-                }
-            }
-        }
-
-        RemoveEntriesPreviousTo(target - ExtraHistory);
-        return noMoreChanges;
-    }
-
-    private static LatchedComponent KindOf(ReadOnlySpan<LatchedComponent> kinds, int index) =>
-        index < kinds.Length ? kinds[index] : LatchedComponent.Curve;
-
-    /// <summary>A bracket: <c>CInterpolationInfo</c> and <c>noMoreChanges</c>.</summary>
-    private readonly record struct Bracket(int Older, int Newer, int Oldest, bool Hermite, float Frac, bool NoMoreChanges);
-
-    /// <summary><c>GetInterpolationInfo</c> (<c>interpolatedvar.h:799-888</c>).</summary>
-    /// <returns>False for an empty history.</returns>
-    /// <remarks>`oldest` is set whenever the entry exists (`:849-853`); the spline needs it more than `0.0001f` older.</remarks>
-    private bool Info(double target, out Bracket info)
-    {
-        List<(double ChangeTime, float[] Values)> history = _history;
-        int older = -1, newer = -1;
-
-        for (int index = 0; index < history.Count; index++)
-        {
-            older = index;
-            double olderTime = history[index].ChangeTime;
-
-            if (olderTime <= 0d)
-            {
-                break;
-            }
-
-            if (target < olderTime)
-            {
-                newer = older;
-                continue;
-            }
-
-            if (newer < 0)
-            {
-                info = new Bracket(older, older, -1, false, 0f, true);
-                return true;
-            }
-
-            double dt = history[newer].ChangeTime - olderTime;
-            int oldest = -1;
-            bool hermite = false, noMoreChanges = false;
-            float frac = 0f;
-
-            if (dt > ChangeEpsilon)
-            {
-                frac = (float)Math.Min((target - olderTime) / dt, 2d);
-
-                if (older + 1 < history.Count)
-                {
-                    oldest = older + 1;
-                    hermite = olderTime - history[oldest].ChangeTime > ChangeEpsilon;
-                }
-
-                noMoreChanges = newer == 0 && history[newer].Values.AsSpan().SequenceEqual(history[older].Values) &&
-                    (!hermite || history[newer].Values.AsSpan().SequenceEqual(history[oldest].Values));
-            }
-
-            info = new Bracket(older, newer, oldest, hermite, frac, noMoreChanges);
-            return true;
-        }
-
-        if (newer >= 0)
-        {
-            info = new Bracket(newer, newer, -1, false, 0f, false);
-            return true;
-        }
-
-        info = new Bracket(older, older, -1, false, 0f, false);
-        return older >= 0;
-    }
+        double currentTime, double interpolation, Span<float> live, ReadOnlySpan<bool> looping, ReadOnlySpan<LatchedComponent> kinds) =>
+        _variable.Interpolate((float)currentTime, (float)interpolation, live, looping, kinds, float.NegativeInfinity);
 
     /// <summary>
     /// <c>C_BaseAnimatingOverlay::CheckForLayerChanges</c> for one overlay element (<c>c_baseanimatingoverlay.cpp:207-290</c>),
@@ -324,13 +157,13 @@ public sealed class FrameLatchedArray
     {
         ArgumentNullException.ThrowIfNull(sequenceLoops);
 
-        if (!Info(curtime - interpolation, out Bracket info))
+        if (!_variable.Info((float)(curtime - interpolation), out InterpolationInfo info))
         {
             return false;
         }
 
-        float[] head = _history[info.Newer].Values;
-        float[] previous = _history[info.Older].Values;
+        float[] head = _variable.ValuesAt(info.Newer);
+        float[] previous = _variable.ValuesAt(info.Older);
 
         if ((int)head[LayerSequence] == (int)previous[LayerSequence])
         {
@@ -346,11 +179,11 @@ public sealed class FrameLatchedArray
 
         if (info.Oldest >= 0)
         {
-            float t0 = (float)_history[info.Newer].ChangeTime;
-            float t1 = (float)_history[info.Older].ChangeTime;
-            float t2 = (float)_history[info.Oldest].ChangeTime;
+            float t0 = _variable.ChangeTimeAt(info.Newer);
+            float t1 = _variable.ChangeTimeAt(info.Older);
+            float t2 = _variable.ChangeTimeAt(info.Oldest);
             float num = Math.Abs(t0 - t1) > 0.001f ? (t2 - t1) / (t0 - t1) : 0f;
-            float[] oldest = _history[info.Oldest].Values;
+            float[] oldest = _variable.ValuesAt(info.Oldest);
 
             oldest[LayerSequence] = head[LayerSequence];
             oldest[LayerCycle] = loops
@@ -364,46 +197,13 @@ public sealed class FrameLatchedArray
         return true;
     }
 
-    /// <summary>An overlay element's components, in this order: sequence, cycle, weight, order, prev cycle.</summary>
-    public const int LayerComponents = 5;
+    /// <summary>An overlay element's components, in <see cref="ClientEntity"/>'s layer layout, which the layer clamp reads.</summary>
+    public const int LayerComponents = ClientEntity.LayerFields;
 
     /// <summary>The components' positions.</summary>
-    public const int LayerSequence = 0, LayerCycle = 1, LayerWeight = 2, LayerOrder = 3, LayerPrevCycle = 4;
+    public const int LayerSequence = ClientEntity.LayerSequence, LayerCycle = ClientEntity.LayerCycle,
+        LayerWeight = ClientEntity.LayerWeight, LayerOrder = ClientEntity.LayerOrder, LayerPrevCycle = ClientEntity.LayerPrevCycle;
 
-    /// <summary>
-    /// How a `C_AnimationLayer` blends (`animationlayer.h:111-170`): the sequence, order and prev cycle are the newer's, the
-    /// weight is always a lerp, and the cycle lerps or splines, looping if the element's flag says so.
-    /// </summary>
-    public static ReadOnlySpan<LatchedComponent> LayerKinds =>
-        [LatchedComponent.Newer, LatchedComponent.Curve, LatchedComponent.Linear, LatchedComponent.Newer, LatchedComponent.Newer];
-
-    /// <summary><c>RemoveEntriesPreviousTo</c> (<c>interpolatedvar.h:782-795</c>): keep the first older entry and two more.</summary>
-    private void RemoveEntriesPreviousTo(double time)
-    {
-        for (int index = 0; index < _history.Count; index++)
-        {
-            if (_history[index].ChangeTime < time)
-            {
-                if (index + 3 < _history.Count)
-                {
-                    _history.RemoveRange(index + 3, _history.Count - (index + 3));
-                }
-
-                return;
-            }
-        }
-    }
-}
-
-/// <summary>How one component of a <see cref="FrameLatchedArray"/> blends between two entries.</summary>
-public enum LatchedComponent
-{
-    /// <summary>A lerp, or the spline when there is a third sample; wraps if the component loops (a float's `Lerp_Hermite`).</summary>
-    Curve,
-
-    /// <summary>Always a lerp, never wrapped: an overlay's weight (`animationlayer.h:118`, `:148`, `:164`).</summary>
-    Linear,
-
-    /// <summary>The newer entry's value: an overlay's sequence, order and prev cycle (`animationlayer.h:115-121`).</summary>
-    Newer,
+    /// <summary>How a `C_AnimationLayer` blends (`animationlayer.h:111-170`), <see cref="ClientEntity.LayerKinds"/>.</summary>
+    public static ReadOnlySpan<LatchedComponent> LayerKinds => ClientEntity.LayerKinds;
 }

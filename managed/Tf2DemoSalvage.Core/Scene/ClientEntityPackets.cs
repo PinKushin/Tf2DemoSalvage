@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>
+/// `CL_ProcessPacketEntities` for <see cref="ClientEntityList"/> (D283 subscriber 2): a packet's applied entities written
+/// into the client entities in two phases, every `PreDataUpdate` and receive first, then every `PostDataUpdate`
+/// (`iclientnetworkable.h:68-69`; B873 review 4, item 1).
+/// </summary>
+/// <param name="list">The client entities.</param>
+/// <param name="boneMerged">
+/// `IsEffectActive( EF_BONEMERGE )`: the wire's bit or the class's own `Spawn` (<see cref="EntityState.IsBoneMerged"/>'s
+/// other half), which only the caller's schema can answer.
+/// </param>
+/// <param name="animating">Whether a class is a `C_BaseAnimating`: its send table descends from `DT_BaseAnimating`.</param>
+/// <param name="models">The model precache, which names each `m_nModelIndex`; null for none.</param>
+/// <param name="protocol">The network protocol, which says how a model index is packed (<see cref="ModelPrecache.Unpack"/>).</param>
+/// <param name="player">Whether a class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</param>
+/// <param name="viewModel">
+/// Whether a class is a `C_BaseViewModel`, whose constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE`: its send table descends
+/// from `DT_BaseViewModel`.
+/// </param>
+/// <remarks>
+/// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
+/// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
+/// packet since `svc_ServerInfo` may set it after the list is made.
+/// </remarks>
+public sealed class ClientEntityPackets(
+    ClientEntityList list,
+    Func<EntityState, bool> boneMerged,
+    Func<EntityState, bool>? animating = null,
+    ModelPrecache? models = null,
+    int protocol = 0,
+    Func<EntityState, bool>? player = null,
+    Func<EntityState, bool>? viewModel = null)
+{
+    /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
+    private const int RenderFxRagdoll = 23;
+
+    /// <summary>`MOVETYPE_NONE`.</summary>
+    private const int MoveTypeNone = 0;
+
+    private readonly List<(ClientEntity Entity, bool Created)> _written = [];
+    private readonly HashSet<int> _mentioned = [];
+    private readonly List<(ClientEntity Entity, int? Parent)> _unchanged = [];
+
+    /// <summary>
+    /// The entities this packet holds in view without naming them, each with `m_hNetworkMoveParent.Get()`'s index, in
+    /// index order: `CL_ReadPreserveEnt`'s (`0x1800a4b90`), one per index the delta walk passes over unchanged.
+    /// </summary>
+    private void CollectUnchanged(IReadOnlyList<DecodedEntity> applied, EntityStateTable table)
+    {
+        _mentioned.Clear();
+        _unchanged.Clear();
+        foreach (DecodedEntity decoded in applied)
+        {
+            _mentioned.Add(decoded.EntityIndex);
+        }
+
+        foreach (ClientEntity entity in list.All)
+        {
+            // A dormant entity left the PVS: the frame the read deltas from does not hold it, so no index preserves it.
+            if (!entity.IsDormant && !_mentioned.Contains(entity.Index) &&
+                table.TryGet(entity.Index, out EntityState? state) && state.IsVisible)
+            {
+                _unchanged.Add((entity, table.Resolve(state.MoveParent())));
+            }
+        }
+
+        _unchanged.Sort((a, b) => a.Entity.Index.CompareTo(b.Entity.Index));
+    }
+
+    /// <summary>
+    /// `CL_ReadPreserveEnt` (`0x1800a4b90`) → `CL_PreserveExistingEntity` (`0x180089510`) → `OnDataUnchangedInPVS`
+    /// (vtable `+0x68`) for each unchanged entity below an index: the read walks indices in order, so an unchanged child
+    /// links to a parent held from an earlier packet, or entered in this one at a lower index (D283 review round 3).
+    /// </summary>
+    /// <param name="next">The first unchanged entity not yet preserved.</param>
+    /// <param name="index">The index the walk has reached.</param>
+    /// <returns>The first unchanged entity not yet preserved after this.</returns>
+    /// <remarks>
+    /// ponytail: a parent slot whose serial changes this packet still holds the old entity until its enter, which the
+    /// engine's handle refuses by serial and this links; that enter's `Create` removes the old entity and unlinks the
+    /// child before any `PostDataUpdate`, so the packet ends as the engine's does. A serial on the client entity would
+    /// close the window.
+    /// </remarks>
+    private int PreserveBelow(int next, int index)
+    {
+        for (; next < _unchanged.Count && _unchanged[next].Entity.Index < index; next++)
+        {
+            (ClientEntity entity, int? parent) = _unchanged[next];
+            list.OnDataUnchangedInPVS(entity, parent);
+        }
+
+        return next;
+    }
+
+    /// <summary>Applies one packet's entities, after the table has applied them.</summary>
+    /// <param name="applied">What the table applied, in its order: a full packet's releases first.</param>
+    /// <param name="table">The table holding each entity's received state.</param>
+    /// <param name="clock">The clocks a latch reads.</param>
+    /// <remarks>
+    /// A `Leave` runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`),
+    /// so it writes nothing here; a `Delete` destroys the entity. A new object is the table's
+    /// <see cref="EntityState.JustCreated"/>: a new serial, or any `Enter` of a full packet (`CL_CopyNewEntity`,
+    /// `0x180088f40`).
+    /// </remarks>
+    public void Apply(IReadOnlyList<DecodedEntity> applied, EntityStateTable table, ClientFrameClock clock)
+    {
+        ArgumentNullException.ThrowIfNull(applied);
+        ArgumentNullException.ThrowIfNull(table);
+        _written.Clear();
+        CollectUnchanged(applied, table);
+        int preserved = 0;
+
+        foreach (DecodedEntity decoded in applied)
+        {
+            int index = decoded.EntityIndex;
+            preserved = PreserveBelow(preserved, index);
+            if (decoded.UpdateType == EntityUpdateType.Delete)
+            {
+                list.Remove(index);
+                continue;
+            }
+
+            if (decoded.UpdateType == EntityUpdateType.Leave || !table.TryGet(index, out EntityState? state))
+            {
+                continue;
+            }
+
+            ClientEntity? held = list.Get(index);
+            bool created = state.JustCreated || held is null;
+            ClientEntity entity = created ? list.Create(index, animating?.Invoke(state) ?? false) : held!;
+            if (created)
+            {
+                entity.IsPlayer = player?.Invoke(state) ?? false;
+                entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
+                entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
+            }
+
+            ClientEntityList.PreDataUpdate(entity, created);
+            Receive(entity, state, table);
+            if (entity.IsAnimating)
+            {
+                ReceiveAnimating(entity, state, created ? AnimationSent.Everything : EntityState.AnimationSentBy(decoded));
+            }
+
+            _written.Add((entity, created));
+        }
+
+        // ponytail: an explicit delete (`ReadDeletions`) sits last in the list, so an unchanged entity above its index is
+        // preserved after the remove where the engine preserves first; the remove unlinks either way, so the end state
+        // matches. Ordering the explicit deletes after this flush would close it.
+        PreserveBelow(preserved, int.MaxValue);
+
+        foreach ((ClientEntity entity, bool created) in _written)
+        {
+            list.PostDataUpdate(entity, created, clock);
+        }
+
+        // Then the walk over the entity list (engine.dll `CL_ProcessPacketEntities`, `0x180089550`, after every
+        // `PostDataUpdate`): `SHOULDTRANSMIT_END` for an awake entity the frame no longer holds, `SHOULDTRANSMIT_START` for a
+        // dormant one it holds.
+        foreach (ClientEntity entity in list.All)
+        {
+            bool held = table.TryGet(entity.Index, out EntityState? state) && state.IsVisible;
+            if (held == entity.IsDormant)
+            {
+                ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
+            }
+        }
+    }
+
+    /// <summary>The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields.</summary>
+    private void Receive(ClientEntity entity, EntityState state, EntityStateTable table)
+    {
+        (float x, float y, float z) = state.Origin() ?? default;
+        entity.NetworkOrigin[0] = x;
+        entity.NetworkOrigin[1] = y;
+        entity.NetworkOrigin[2] = z;
+
+        (float pitch, float yaw, float roll) = state.Angles() ?? default;
+        entity.NetworkAngles[0] = pitch;
+        entity.NetworkAngles[1] = yaw;
+        entity.NetworkAngles[2] = roll;
+
+        // `RecvProxy_SimulationTime` (`:344-370`) stores a time; an entity never sent one holds the zeroed field.
+        float interval = table.Clock.IntervalPerTick;
+        entity.SimulationTime = (state.SimulatedAtTick ?? 0) * interval;
+        entity.AnimTime = (state.AnimatedAtTick ?? 0) * interval;
+
+        // `RecvProxy_IntToMoveParent` turns the wire's invalid handle into `INVALID_EHANDLE_INDEX`, the default's value.
+        int? parent = state.MoveParent();
+        entity.NetworkMoveParent = parent is null || parent == EntityState.NoHandle ? ClientEntity.NoParent : parent.Value;
+        entity.ResolvedMoveParent = table.Resolve(parent);
+        entity.ParentAttachment = state.ParentAttachment() ?? 0;
+        entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
+        entity.IsRagdollRenderFx = state.RenderFx() == RenderFxRagdoll;
+
+        // `IsFollowingEntity` (`:3176-3179`) asks the move parent itself when called.
+        entity.BoneMergedWithoutMoveType = boneMerged(state) && (state.MoveType ?? MoveTypeNone) == MoveTypeNone;
+
+        entity.ModelPath = state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+
+        // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
+        // `UpdateVisibility` sees this update's render mode.
+        entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
+        ClientEntityList.SetEffects(entity, state.Effects());
+    }
+
+    /// <summary>
+    /// `DT_BaseAnimating`'s receive. The interpolated arrays take only the elements the update carried: `PreDataUpdate`
+    /// restored the last networked values and the unpack writes exactly what the delta names (`c_baseentity.cpp:2164-2167`),
+    /// so a field sent without an animation time keeps its old value on the next update. The rest are plain fields.
+    /// </summary>
+    private static void ReceiveAnimating(ClientEntity entity, EntityState state, AnimationSent sent)
+    {
+        if (sent.Cycle)
+        {
+            entity.Cycle[0] = state.Cycle() ?? 0f;
+        }
+
+        IReadOnlyList<float> poses = state.PoseParameters();
+        for (int i = 0; i < Math.Min(poses.Count, ClientEntity.MaxPoseParameters); i++)
+        {
+            if (sent.PoseParameter(i))
+            {
+                entity.PoseParameters[i] = poses[i];
+            }
+        }
+
+        IReadOnlyList<float> controllers = state.BoneControllers();
+        for (int i = 0; i < Math.Min(controllers.Count, ClientEntity.MaxBoneControllers); i++)
+        {
+            if (sent.Controller(i))
+            {
+                entity.EncodedControllers[i] = controllers[i];
+            }
+        }
+
+        // `DT_OverlayVars`: the length proxy resizes before the elements' fields are written (`c_baseanimatingoverlay.cpp:114-119`).
+        IReadOnlyList<SceneAnimationLayer> layers = state.AnimationLayerElements();
+        ClientEntityList.ResizeLayers(entity, layers.Count);
+        for (int element = 0; element < layers.Count; element++)
+        {
+            SceneAnimationLayer layer = layers[element];
+            float[] live = entity.Layers[element].Data;
+            WriteIfSent(live, ClientEntity.LayerSequence, layer.Sequence, sent.Layer(element, 0));
+            WriteIfSent(live, ClientEntity.LayerCycle, layer.Cycle, sent.Layer(element, 1));
+            WriteIfSent(live, ClientEntity.LayerPrevCycle, layer.PrevCycle, sent.Layer(element, 2));
+            WriteIfSent(live, ClientEntity.LayerWeight, layer.Weight, sent.Layer(element, 3));
+            WriteIfSent(live, ClientEntity.LayerOrder, layer.Order, sent.Layer(element, 4));
+        }
+
+        // `RecvProxy_Sequence` marks the sequence received (`c_baseanimating.cpp:6540-6543`).
+        if (state.AnimationSequence() is { } sequence)
+        {
+            entity.Sequence = sequence;
+            entity.ReceivedSequence = true;
+        }
+
+        entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
+        entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
+    }
+
+    /// <summary>One field of a layer, written only when the update carried it (<see cref="AnimationSent"/>'s field order).</summary>
+    private static void WriteIfSent(float[] live, int field, float value, bool sent)
+    {
+        if (sent)
+        {
+            live[field] = value;
+        }
+    }
+}

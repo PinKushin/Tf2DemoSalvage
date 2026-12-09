@@ -608,7 +608,7 @@ public sealed class CorpusPlayerGestureTests
 
                 switch (message)
                 {
-                    case ServerInfoMessage info when info.IntervalPerTick > 0f:
+                    case ServerInfoMessage info when DemoHost.AcceptsTickInterval(info.IntervalPerTick):
                         interval = info.IntervalPerTick;
                         break;
 

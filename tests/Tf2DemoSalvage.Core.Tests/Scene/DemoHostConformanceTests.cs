@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.TestSupport;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// The host frame (finding 118): each whole tick advances the client tick and reads the packets the playback tick has
+/// reached (`_Host_RunFrame`, `0x1801a5eb0`; `CL_ReadPackets`, `0x18008e4f0`); a frame with no whole tick reads nothing
+/// outside a timedemo or a skip (`0x180073d40`, `0x180073d90`); `net_Tick` slams the client tick only past the drift
+/// limit (`0x180165fa0`); and the render interpolates once at the client tick plus the remainder (`0x1800a4320`).
+/// </summary>
+public sealed class DemoHostConformanceTests
+{
+    private const int Prop = SyntheticProp.PropEntityIndex;
+
+    /// <summary>
+    /// `cl_interp 0`, `cl_interp_ratio 1`, `cl_updaterate 66`: one update, 1/66 s, which `GetInterpolationAmount` rounds to
+    /// one tick and adds one (`c_baseentity.cpp:5938`), so two ticks behind.
+    /// </summary>
+    private static readonly ClientInterp TwoTicks = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
+
+    private static DemoHost Host(byte[] demo, ClientInterp client, IModelFacts? models = null)
+    {
+        ReadOnlyMemory<byte> file = demo;
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        return new DemoHost(
+            commands,
+            SyntheticDemo.DefaultProtocol,
+            client,
+            _ => new ClientEntityList(_ => false, models is null ? null : models.FactsOf));
+    }
+
+    /// <summary>A prop stepping ten units a tick, each packet on its own server tick and simulation time.</summary>
+    private static byte[] Stepping(int count, int serverStart = 1001)
+    {
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames = new (int, int, int?, float?, bool)[count];
+        for (int index = 0; index < count; index++)
+        {
+            frames[index] = (index + 1, serverStart + index, serverStart + index, index * 10f, true);
+        }
+
+        return SyntheticProp.DemoWithMotion(frames);
+    }
+
+    [Test]
+    public void RunFrame_OneTickAFrame_DrawsEachPacketTwoTicksLate()
+    {
+        using DemoHost host = Host(Stepping(5), TwoTicks);
+        List<float> drawn = [];
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            drawn.Add(host.Entities!.Get(Prop)!.Origin[0]);
+        }
+
+        drawn.ShouldBe([0f, 0f, 0f, 10f, 20f], tolerance: 0.01f);
+    }
+
+    /// <summary>
+    /// `OnRenderStart` empties the data-change queue after the interpolation (`cdll_client_int.cpp:2194`), and every
+    /// `BaseInterpolatePart1` reads the watcher's `cl_interp_all` (`c_baseentity.cpp:2869`): a frame's packets leave no
+    /// event queued, and the list holds the setting the host was given.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_AFrameWithAPacket_EmptiesTheDataChangeQueueAndHoldsInterpAll(bool all)
+    {
+        using DemoHost host = Host(Stepping(2), TwoTicks with { All = all });
+
+        host.RunFrame(host.IntervalPerTick);
+
+        (host.Entities!.Get(Prop)!.DataChangeEventQueued, host.Entities.InterpolateAll).ShouldBe((false, all));
+    }
+
+    /// <summary>
+    /// `C_BaseViewModel`'s constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` (`baseviewmodel_shared.cpp:44`): the host
+    /// marks an entity of a class whose table is, or descends from (TF2's `DT_TFViewModel`), `DT_BaseViewModel`, and no
+    /// other.
+    /// </summary>
+    [TestCase("DT_BaseViewModel", null, true)]
+    [TestCase("DT_TFViewModel", "DT_BaseViewModel", true)]
+    [TestCase(SyntheticProp.PropTableName, null, false)]
+    public void RunFrame_AnEnterOfAViewModelTable_SetsAlwaysInterpolate(string table, string? baseTable, bool always)
+    {
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionInTable(table, baseTable, (1, 1001, 1001, 0f, true)), TwoTicks);
+
+        host.RunFrame(host.IntervalPerTick);
+
+        host.Entities!.Get(Prop)!.AlwaysInterpolate.ShouldBe(always);
+    }
+
+    /// <summary>The host is where a frame's time is added: NaN, infinite and negative are refused there, before any tick.</summary>
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    [TestCase(-1d)]
+    [TestCase(1e300)]
+    [TestCase(1e8)]
+    public void RunFrame_ANonFiniteNegativeOrSaturatingFrameTime_Throws(double frameTime)
+    {
+        using DemoHost host = Host(Stepping(2), TwoTicks);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => host.RunFrame(frameTime));
+    }
+
+    /// <summary>
+    /// `ProcessServerInfo` (engine.dll `0x18006ad70`) takes an interval in [`MINIMUM_TICK_INTERVAL`,
+    /// `MAXIMUM_TICK_INTERVAL`] (`const.h:32-33`), compared as doubles: the float widened (`cvtps2pd`) against 0.001 and
+    /// 0.1 (`comisd` at current x64 engine.dll RVA `0x6bbfc` and `0x6bc06`, each followed by a `ja`). So `0.001f`, a hair above 0.001, is taken, and `0.1f`, a hair
+    /// above 0.1, is refused. A NaN is refused, as the analysed build does (finding 118: the shipped build lets it through).
+    /// </summary>
+    [TestCase(0.0009f, false)]
+    [TestCase(0.001f, true)]
+    [TestCase(0.015f, true)]
+    [TestCase(0.099999994f, true)]
+    [TestCase(0.1f, false)]
+    [TestCase(0.1001f, false)]
+    [TestCase(0f, false)]
+    [TestCase(float.NaN, false)]
+    [TestCase(float.Epsilon, false)]
+    public void AcceptsTickInterval_AnInterval_IsTheEnginesRange(float interval, bool accepted) =>
+        DemoHost.AcceptsTickInterval(interval).ShouldBe(accepted);
+
+    /// <summary>
+    /// The bound is `int.MaxValue` ticks at the shortest interval taken (0.001) less the largest remainder (0.1): about
+    /// 2,147,483.547 seconds. Checked directly, so a wrong bound reddens at once rather than after the tick loop runs out.
+    /// </summary>
+    [TestCase(2147483.54, false)]
+    [TestCase(2147483.55, true)]
+    [TestCase(0d, false)]
+    public void RequireFrameTime_AFrameTimeAtTheBound_ThrowsOnlyPastIt(double frameTime, bool throws)
+    {
+        Action require = () => DemoHost.RequireFrameTime(frameTime, nameof(frameTime));
+
+        if (throws)
+        {
+            Should.Throw<ArgumentOutOfRangeException>(require);
+        }
+        else
+        {
+            Should.NotThrow(require);
+        }
+    }
+
+    /// <summary>`svc_ServerInfo`'s interval reaches the host only when the engine's range takes it; refused, the host keeps its own.</summary>
+    [TestCase(0.05f, 0.05f)]
+    [TestCase(0.1f, (float)ScenePropTrack.Tf2TickInterval)]
+    [TestCase(0.0009f, (float)ScenePropTrack.Tf2TickInterval)]
+    public void RunFrame_AServerInfoInterval_IsTakenOnlyInTheEnginesRange(float interval, float expected)
+    {
+        using DemoHost host = Host(SyntheticPlayer.DemoOfInterpolationFrames(interval, new SyntheticPlayer.InterpolationSnapshot(1001, Updated: true, NoInterp: 0)), TwoTicks);
+
+        host.RunFrame(ScenePropTrack.Tf2TickInterval);
+        host.RunFrame(ScenePropTrack.Tf2TickInterval);
+
+        host.IntervalPerTick.ShouldBe(expected);
+    }
+
+    [Test]
+    public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
+    {
+        using DemoHost host = Host(Stepping(2), TwoTicks);
+
+        host.RunFrame(host.IntervalPerTick);
+
+        host.ClientTick.ShouldBe(1001);
+        host.ServerTick.ShouldBe(1001);
+    }
+
+    [TestCase(10, 1003)]
+    [TestCase(11, 1014)]
+    public void RunFrame_AServerTickAhead_SlamsOnlyPastTheDriftLimit(int jump, int clientTick)
+    {
+        // The third packet's net_Tick runs `jump` ticks ahead of the client's 1003; the limit is
+        // (int)(0.15 / interval + 0.5), 10 at 66.67 a second.
+        (int, int, int?, float?, bool)[] frames =
+        [
+            (1, 1001, 1001, 0f, true),
+            (2, 1002, 1002, 10f, true),
+            (3, 1003 + jump, 1003, 20f, true),
+        ];
+        using DemoHost host = Host(SyntheticProp.DemoWithMotion(frames), TwoTicks);
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.ClientTick.ShouldBe(clientTick);
+    }
+
+    [Test]
+    public void RunFrame_ShorterThanATick_ReadsNothingAndDrawsBetweenTwoPackets()
+    {
+        // Five packets, so playback is still running (no `dem_stop` read) when the short frame comes.
+        using DemoHost host = Host(Stepping(5), TwoTicks);
+        host.RunFrame(host.IntervalPerTick);
+        host.RunFrame(host.IntervalPerTick);
+        host.RunFrame(host.IntervalPerTick);
+        host.Stopped.ShouldBeFalse();
+        int clientTick = host.ClientTick;
+
+        host.RunFrame(host.IntervalPerTick / 2);
+
+        // Client tick 1003 and a half, two ticks behind: between the packets of 1001 (0) and 1002 (10).
+        host.ClientTick.ShouldBe(clientTick);
+        host.Entities!.Get(Prop)!.Origin[0].ShouldBeInRange(0.01f, 9.99f);
+    }
+
+    /// <summary>
+    /// **The fence** (D283 step 3e): one frame a tick, the host draws what the old timeline draws at the same demo tick,
+    /// on a prop that moves, holds, skips packets and moves again, at Valve's default delay of eight ticks (0.1 s at
+    /// 66.67 a second, `GetInterpolationAmount`, <see cref="ScenePropTrack.DelayTicksFor"/>).
+    /// </summary>
+    [Test]
+    public void RunFrame_OneTickAFrame_DrawsWhatTheTimelineDraws()
+    {
+        List<(int, int, int?, float?, bool)> frames = [];
+        float x = 0f;
+        for (int tick = 1; tick <= 60; tick++)
+        {
+            bool listed = tick is < 25 or > 32 && tick % 3 != 0;
+            x += tick is > 12 and < 20 ? 0f : 5f;
+            frames.Add((tick, 1000 + tick, listed ? 1000 + tick : null, listed ? x : null, listed));
+        }
+
+        byte[] demo = SyntheticProp.DemoWithMotion([.. frames]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, new ClientInterp());
+        List<SceneProp> drawn = [];
+        List<string> differ = [];
+        int compared = 0;
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            if (host.Entities?.Get(Prop) is not { } entity)
+            {
+                continue;
+            }
+
+            timeline.PropsAt(host.PlaybackTick, drawn);
+            float expected = drawn.Single(prop => prop.EntityIndex == Prop).Pose.X;
+            compared++;
+            if (Math.Abs(entity.Origin[0] - expected) > 0.001f)
+            {
+                differ.Add($"tick {host.PlaybackTick}: host {entity.Origin[0]} timeline {expected}");
+            }
+        }
+
+        compared.ShouldBeGreaterThan(50);
+        differ.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **The fence against the engine model** (D283 step 3e): the sweep's generated demos (clock steps inside and past the
+    /// drift limit, `sv_client_*_interp_ratio` changes, re-sends stamped below their predecessor, listings every 2, 4 or
+    /// 12 ticks), one frame a tick at Valve's default `cl_interp`, the origin the host draws against
+    /// <see cref="EngineInterpolationModel"/>'s on every frame both have it. The host runs in float seconds and the model
+    /// on a tick axis, so a ten-thousandth is the tolerance.
+    /// </summary>
+    /// <remarks>
+    /// Step 3e left 15 frames on seed 10 apart: the model's entity stayed on the interpolation list by its cycle and bone
+    /// controller, so a clock set back re-armed its settled origin (`Interp_Interpolate`, `c_baseentity.cpp:861-893`)
+    /// while the host, watching only origin and angles, had left the list. Step 3f's `C_BaseAnimating` watchers close it.
+    /// </remarks>
+    [Test]
+    public void RunFrame_GeneratedSeeds_DrawTheEngineModelsOrigin()
+    {
+        int compared = 0;
+        List<string> unexplained = [];
+
+        for (int seed = 0; seed < 40; seed++)
+        {
+            byte[] demo = CheckpointWindowSweepConformanceTests.Generate(
+                new Random(seed), extended: false, out int last, out Dictionary<int, int> packets);
+            ScenePropTrack track = CheckpointWindowSweepConformanceTests.Prop(
+                DemoTimeline.Build(demo, models: CheckpointWindowSweepConformanceTests.Facts));
+            EngineInterpolationModel.Result model = EngineInterpolationModel.Run(track, packets, last);
+            using DemoHost host = Host(demo, new ClientInterp(), CheckpointWindowSweepConformanceTests.Facts);
+
+            while (!host.Stopped)
+            {
+                host.RunFrame(host.IntervalPerTick);
+                int tick = host.PlaybackTick;
+                if (host.Entities?.Get(SyntheticAnimatingProp.EntityIndex) is not { } entity ||
+                    tick > last || model.Drawn["origin"][tick] is not { } expected)
+                {
+                    continue;
+                }
+
+                // The renderer's bone setup for the drawn prop (`MaintainSequenceTransitions`, `c_baseanimating.cpp:1835`).
+                entity.MaintainSequenceTransitions();
+
+                compared++;
+                if (Math.Abs(entity.Origin[0] - expected[0]) > 0.0001f)
+                {
+                    unexplained.Add($"seed {seed} tick {tick}: host {entity.Origin[0]} model {expected[0]}");
+                }
+
+                foreach ((string name, float drawn) in (ReadOnlySpan<(string, float)>)[("cycle", entity.Cycle[0]), ("controller", entity.EncodedControllers[0])])
+                {
+                    if (model.Drawn[name][tick] is { } value && Math.Abs(drawn - value[0]) > 0.0001f)
+                    {
+                        unexplained.Add($"seed {seed} tick {tick}: {name} host {drawn} model {value[0]}");
+                    }
+                }
+            }
+        }
+
+        compared.ShouldBeGreaterThan(8000);
+        unexplained.ShouldBeEmpty();
+    }
+}

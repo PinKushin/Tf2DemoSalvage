@@ -631,7 +631,7 @@ public sealed partial class EntityModelSet
             }
             else
             {
-                histories[element] = new FrameLatchedArray(animTime);
+                histories[element] = new FrameLatchedArray(animTime, FrameLatchedArray.LayerComponents);
                 live[element] = Components(stated[element]);
                 before[element] = stated[element];
             }
@@ -641,8 +641,16 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>An overlay element as <see cref="FrameLatchedArray.LayerComponents"/> floats.</summary>
-    private static float[] Components(SceneAnimationLayer layer) =>
-        [layer.Sequence, layer.Cycle, layer.Weight, layer.Order, layer.PrevCycle];
+    private static float[] Components(SceneAnimationLayer layer)
+    {
+        float[] element = new float[FrameLatchedArray.LayerComponents];
+        element[FrameLatchedArray.LayerSequence] = layer.Sequence;
+        element[FrameLatchedArray.LayerCycle] = layer.Cycle;
+        element[FrameLatchedArray.LayerWeight] = layer.Weight;
+        element[FrameLatchedArray.LayerOrder] = layer.Order;
+        element[FrameLatchedArray.LayerPrevCycle] = layer.PrevCycle;
+        return element;
+    }
 
     /// <summary>Whether `UpdateClientSideAnimation` latches this entity this frame.</summary>
     private bool LatchesEveryFrame(SceneProp prop, double seconds)

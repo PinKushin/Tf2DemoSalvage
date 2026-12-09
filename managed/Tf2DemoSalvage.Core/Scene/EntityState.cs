@@ -243,7 +243,7 @@ public sealed partial class EntityState
     private const int InvalidHandle = (1 << (EdictBits + SerialBits)) - 1;
 
     /// <summary>Only things that animate carry the six below.</summary>
-    private const string AnimatingTable = "DT_BaseAnimating";
+    internal const string AnimatingTable = "DT_BaseAnimating";
 
     /// <summary>The areaportal window's own send table (B358).</summary>
     private const string AreaPortalWindowTable = "DT_FuncAreaPortalWindow";
@@ -337,7 +337,7 @@ public sealed partial class EntityState
     /// accessors on the same entity disagreed about where a player's own state lives, which is what
     /// a constant is for.
     /// </remarks>
-    private const string BasePlayerTable = "DT_BasePlayer";
+    internal const string BasePlayerTable = "DT_BasePlayer";
 
     /// <summary>Which soundscape this player is standing in, or <c>null</c> when unsent.</summary>
     /// <returns>The index into the client's soundscape list, or <c>null</c>.</returns>
@@ -1517,7 +1517,7 @@ public sealed partial class EntityState
     /// one. The mistake was invisible because the reader looked in <c>DT_BaseEntity</c> and got
     /// null, which means "draw it" — see <see cref="Effects"/>.
     /// </remarks>
-    private const string ViewModelTable = "DT_BaseViewModel";
+    internal const string ViewModelTable = "DT_BaseViewModel";
 
     /// <summary>The model a viewmodel is showing, or <c>null</c> when this is not one.</summary>
     /// <remarks>

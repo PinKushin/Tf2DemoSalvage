@@ -16,3 +16,9 @@ owner does not know how to carry them out any better than the assistant, so fili
 own sound log against the viewer's (start and stop ticks), not by ear; a look by a paired golden screenshot
 ([[take-the-golden-shot-dont-ask]]); a missing specimen by recording one ([[record-specimens-with-the-tf2-mcp]]). Only a
 judgement of taste, or something needing his account or hardware, is his.
+
+**2026-12-08, said again, more sharply.** Asked whether to accept D283 step 5's doors without a TF2 comparison, the owner
+answered *"open tf2 and compare damnit"* and *"that shouldnt have been a question really"*, then *"open shit when you need
+it, shut it down when you are done"*. So: a comparison TF2 can make is never put to him as a question. Launch TF2, do it,
+and quit it when finished. If TF2 cannot make it (a demo the live client refuses, a camera a demo cannot place), say so
+in the report and rest the claim on the engine source instead.

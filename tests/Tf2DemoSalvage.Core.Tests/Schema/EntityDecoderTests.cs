@@ -496,8 +496,8 @@ public sealed class EntityDecoderTests
     }
 
     /// <remarks>
-    /// **After FlattenEveryClass the cache is only read** (D217 step 3: every window shares it): two classes flattened,
-    /// and asking for each again adds nothing to what the decoder shares.
+    /// **After FlattenEveryClass the cache is only read** (D217 step 3: every window shares it, and D284's walk): two
+    /// classes flattened, and asking for each again, or for an id the schema lacks, adds nothing to what the decoder shares.
     /// </remarks>
     [Test]
     public void FlattenedFor_AfterFlattenEveryClass_WritesNothing()
@@ -512,6 +512,8 @@ public sealed class EntityDecoderTests
         decoder.FlattenedFor(0);
         decoder.FlattenedFor(1);
         decoder.KeysFor(0);
+        decoder.FlattenedFor(2).ShouldBeEmpty("an id the schema has none of");
+        decoder.KeysFor(3).ShouldBeEmpty("an id the schema has none of");
 
         shared.Length.ShouldBe(7, "the two caches and the class map, and one list and one key array per class");
         decoder.SchemaDerived().ShouldBe(shared);

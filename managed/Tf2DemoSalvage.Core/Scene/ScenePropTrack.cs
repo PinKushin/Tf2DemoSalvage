@@ -1343,17 +1343,17 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// client's own and constant for a networked layer, so `NoteChanged`'s `memcmp` of the whole struct
     /// (<c>interpolatedvar.h:636</c>) is a compare of these.
     /// </remarks>
-    private const int LayerComponents = 5;
+    private const int LayerComponents = ClientEntity.LayerFields;
 
-    private const int LayerSequence = 0;
+    private const int LayerSequence = ClientEntity.LayerSequence;
 
-    private const int LayerCycle = 1;
+    private const int LayerCycle = ClientEntity.LayerCycle;
 
-    private const int LayerPrevCycle = 2;
+    private const int LayerPrevCycle = ClientEntity.LayerPrevCycle;
 
-    private const int LayerWeight = 3;
+    private const int LayerWeight = ClientEntity.LayerWeight;
 
-    private const int LayerOrder = 4;
+    private const int LayerOrder = ClientEntity.LayerOrder;
 
     /// <summary>One element's `CInterpolatedVar&lt; C_AnimationLayer &gt;` from the update that made it (B876).</summary>
     private sealed class LayerLife(int from)

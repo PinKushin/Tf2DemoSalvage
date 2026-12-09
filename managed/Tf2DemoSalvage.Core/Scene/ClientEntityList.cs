@@ -1,0 +1,729 @@
+using System;
+using System.Collections.Generic;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>The clocks one client frame reads.</summary>
+/// <param name="CurTime">`gpGlobals->curtime`: the frame's interpolation time and the prune's clock.</param>
+/// <param name="Interpolation">`GetInterpolationAmount` (`c_baseentity.cpp:5916`), the same for every variable here.</param>
+/// <param name="LastTimeStamp">
+/// `engine->GetLastTimeStamp()`, the last server tick received, in seconds. `g_flLastPacketTimestamp` is the same value
+/// kept so the engine is not asked again (`interpolatedvar.h:46`).
+/// </param>
+public readonly record struct ClientFrameClock(float CurTime, float Interpolation, float LastTimeStamp);
+
+/// <summary>
+/// The client's entity list and the two lists `C_BaseEntity` keeps for interpolation, `g_InterpolationList` and
+/// `g_TeleportList` (`c_baseentity.cpp:6282-6313`): what a packet's entity update does to an entity's history, and what
+/// a drawn frame does to every entity on the list (D283 subscriber 2).
+/// </summary>
+/// <remarks>
+/// A packet calls <see cref="PreDataUpdate"/> for an entity, writes the wire's fields into it, then calls
+/// <see cref="PostDataUpdate"/>, in that order (`CL_PreprocessEntities`, `CL_PostReadMessages`). A frame calls
+/// <see cref="InterpolateServerEntities"/> once, then <see cref="ProcessOnDataChangedEvents"/>.
+/// </remarks>
+/// <param name="alwaysInterpolates">
+/// More entities `ShouldInterpolate()` answers true for before its base clauses; false for none. The engine's own, the
+/// view entity and the overrides, are the list's (<see cref="ShouldInterpolate"/>): a test states a listing with this.
+/// </param>
+/// <param name="modelFacts">
+/// A model's studio header, which `OnNewModel` reads (`c_baseanimating.cpp:1021-1189`); null for a path with none, and for
+/// every path when no install is given, which is the engine's `GetModelPtr()` null.
+/// </param>
+public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates, Func<string, ModelFacts?>? modelFacts = null)
+{
+    private readonly Dictionary<int, ClientEntity> _entities = [];
+
+    // ponytail: List.Remove is linear in the list's length; the engine's CUtlLinkedList removes in constant time. A
+    // match holds a few hundred interpolating entities, so a linked list waits until a measurement shows the cost.
+    private readonly List<ClientEntity> _interpolationList = [];
+    private readonly List<ClientEntity> _teleportList = [];
+
+    /// <summary>`g_InterpolationList`, in its order.</summary>
+    public IReadOnlyList<ClientEntity> InterpolationList => _interpolationList;
+
+    /// <summary>`g_TeleportList`, in its order.</summary>
+    public IReadOnlyList<ClientEntity> TeleportList => _teleportList;
+
+    /// <summary>The entity at an index, or null.</summary>
+    /// <param name="index">The entity index.</param>
+    /// <returns>The entity.</returns>
+    public ClientEntity? Get(int index) => _entities.GetValueOrDefault(index);
+
+    /// <summary>`render->GetViewEntity()`: the player slot's entity from `svc_ServerInfo`, then each `svc_SetView`'s.</summary>
+    public int ViewEntity { get; set; }
+
+    /// <summary>`cl_interp_all` (`c_baseentity.cpp:62-77`), the watcher's: an entity done interpolating stays listed.</summary>
+    public bool InterpolateAll { get; set; }
+
+    /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
+    public int LocalPlayer { get; set; }
+
+    /// <summary>Every entity held.</summary>
+    internal IEnumerable<ClientEntity> All => _entities.Values;
+
+    /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
+    /// <param name="index">The entity index.</param>
+    /// <param name="animating">Whether the class is a `C_BaseAnimating`.</param>
+    /// <returns>The entity, to be passed to <see cref="PreDataUpdate"/> with created set.</returns>
+    public ClientEntity Create(int index, bool animating = false)
+    {
+        Remove(index);
+        ClientEntity entity = new(index, animating);
+        _entities[index] = entity;
+        return entity;
+    }
+
+    /// <summary>
+    /// Deletes an entity: `Release` unlinks it from the hierarchy (`c_baseentity.cpp:1254-1259`), then it leaves both lists
+    /// (`~C_BaseEntity`, `UpdateOnRemove`).
+    /// </summary>
+    /// <param name="index">The entity index.</param>
+    public void Remove(int index)
+    {
+        if (_entities.Remove(index, out ClientEntity? entity))
+        {
+            UnlinkFromHierarchy(entity);
+            RemoveFromInterpolationList(entity);
+            RemoveFromTeleportList(entity);
+        }
+    }
+
+    /// <summary>`PreDataUpdate` (`c_baseentity.cpp:2149-2200`), with `OnPreDataChanged` (`:3303-3307`).</summary>
+    /// <param name="entity">The entity about to be written.</param>
+    /// <param name="created">`DATA_UPDATE_CREATED`.</param>
+    public static void PreDataUpdate(ClientEntity entity, bool created)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        // `C_BaseAnimating::PreDataUpdate` keeps the cycle before the base restores it (`c_baseanimating.cpp:4644-4664`).
+        entity.OldCycle = entity.Cycle[0];
+
+        // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
+        // and only a queuing call runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`).
+        if (!entity.DataChangeEventQueued)
+        {
+            entity.DataChangeEventQueued = true;
+            entity.OldMoveParent = entity.NetworkMoveParent;
+            entity.OldParentAttachment = entity.ParentAttachment;
+        }
+
+        if (!created)
+        {
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Watcher.RestoreToLastNetworked(entry.Data);
+            }
+        }
+
+        entity.NetworkOrigin.CopyTo(entity.OldOrigin, 0);
+        entity.NetworkAngles.CopyTo(entity.OldAngles, 0);
+        entity.OldAnimTime = entity.AnimTime;
+        entity.OldSimulationTime = entity.SimulationTime;
+        entity.OldInterpolationFrame = entity.InterpolationFrame;
+        entity.OldShouldDraw = entity.ShouldDraw;
+    }
+
+    /// <summary>
+    /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`), from `OnRenderStart` (`:2194`): the queue empties,
+    /// so each entity's next packet runs `OnPreDataChanged` again. `OnDataChanged` itself is not ported here.
+    /// </summary>
+    public void ProcessOnDataChangedEvents()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            entity.DataChangeEventQueued = false;
+        }
+    }
+
+    /// <summary>
+    /// `OnDataUnchangedInPVS` (`c_baseentity.cpp:2662-2668`), for an entity a packet holds but did not change:
+    /// `HierarchySetParent( m_hNetworkMoveParent )`, so a parent that resolves since the entity's last delta links now.
+    /// `MarkMessageReceived` is not ported.
+    /// </summary>
+    /// <param name="entity">The unchanged entity.</param>
+    /// <param name="parent">`m_hNetworkMoveParent.Get()` now, an index, or null.</param>
+    public void OnDataUnchangedInPVS(ClientEntity entity, int? parent)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        entity.ResolvedMoveParent = parent;
+        HierarchySetParent(entity, parent is { } index ? Get(index) : null);
+    }
+
+    /// <summary>`PostDataUpdate` (`c_baseentity.cpp:2538-2657`), the interpolation half.</summary>
+    /// <param name="entity">The entity the wire just wrote.</param>
+    /// <param name="created">`DATA_UPDATE_CREATED`.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    public void PostDataUpdate(ClientEntity entity, bool created, ClientFrameClock clock)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        entity.MoveToLastReceivedPosition(created && entity.IsRagdollRenderFx);
+
+#pragma warning disable S1244 // Valve's own exact compares (`:2570-2573`): any change at all is a change.
+        bool animTimeChanged = entity.AnimTime != entity.OldAnimTime;
+        bool simTimeChanged = entity.SimulationTime != entity.OldSimulationTime;
+#pragma warning restore S1244
+        bool originChanged = !entity.OldOrigin.AsSpan().SequenceEqual(entity.Origin);
+        bool anglesChanged = !entity.OldAngles.AsSpan().SequenceEqual(entity.Angles);
+
+        if (animTimeChanged)
+        {
+            OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
+        }
+
+        if (originChanged || anglesChanged || simTimeChanged)
+        {
+            OnLatchInterpolatedVariables(entity, ClientEntity.LatchSimulationVar, clock);
+        }
+
+        // `HierarchySetParent( m_hNetworkMoveParent )` (`:2604`), after the latch: the latch saw the previous links.
+        HierarchySetParent(entity, entity.ResolvedMoveParent is { } parent ? Get(parent) : null);
+
+        // `ValidateModelIndex` (`:2609`): `SetModelPointer` runs `OnNewModel`, then `UpdateVisibility`, when the model changes
+        // (`:1782-1792`).
+        if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
+        {
+            OnNewModel(entity, clock.CurTime);
+            UpdateVisibility(entity);
+        }
+
+        if (created)
+        {
+            ResetLatched(entity, clock.CurTime);
+        }
+
+        if (entity.Teleported || entity.IsNoInterpolationFrame)
+        {
+            AddToTeleportList(entity);
+        }
+
+        // "if we changed parents" and "if ShouldDraw state changes, recalculate visibility" (`:2646-2656`).
+        if (entity.OldMoveParent != entity.NetworkMoveParent || entity.OldShouldDraw != entity.ShouldDraw)
+        {
+            UpdateVisibility(entity);
+        }
+
+        if (entity.IsAnimating)
+        {
+            AnimatingPostDataUpdate(entity, clock.CurTime);
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::OnNewModel`'s interpolation half (`c_baseanimating.cpp:1021-1189`). With no studio header it
+    /// returns before any of it (`:1042-1043`, `:1070-1072`); with one it ends in `UpdateRelevantInterpolatedVars` (`:1186`).
+    /// </summary>
+    /// <remarks>
+    /// Not ported: `SetSequence`'s check against the model's sequence count (`:1172-1175`), which the facts do not carry.
+    /// </remarks>
+    private void OnNewModel(ClientEntity entity, float curtime)
+    {
+        entity.LoadedModelPath = entity.ModelPath;
+        entity.Model = entity.ModelPath is { } path ? modelFacts?.Invoke(path) : null;
+
+        // `C_BaseAnimatingOverlay::OnNewModel` after the base, header or not: "Clear out animation layers", the live
+        // values only (`c_baseanimatingoverlay.cpp:554-566`, `C_AnimationLayer::Reset`, `client/animationlayer.h:64-76`).
+        foreach (VarMapEntry layer in entity.Layers)
+        {
+            Array.Clear(layer.Data);
+            layer.Data[ClientEntity.LayerOrder] = SceneAnimationLayers.MaximumOverlays;
+        }
+
+        if (!entity.IsAnimating || entity.Model is not { } model)
+        {
+            return;
+        }
+
+        // `m_iv_flPoseParameter.SetMaxCount( numposeparams )` and each one's loop (`:1124-1138`); a server entity's
+        // parameters are not zeroed (`IsServerEntity`, `:1134`).
+        InterpolatedVar poses = entity.WatcherOf(entity.PoseParameters)!;
+        poses.SetMaxCount(model.PoseParameterLoops.Count, curtime, entity.PoseParameters);
+        for (int i = 0; i < Math.Min(model.PoseParameterLoops.Count, poses.MaxCount); i++)
+        {
+            poses.SetLooping(model.PoseParameterLoops[i], i);
+        }
+
+        // The controllers: `SetMaxCount`, each one's loop by its rotation, then `SetBoneController( i, 0.0 )` writes the
+        // live value only (`:1140-1149`).
+        int controllers = Math.Min(model.BoneControllers.Count, ClientEntity.MaxBoneControllers);
+        InterpolatedVar encoded = entity.WatcherOf(entity.EncodedControllers)!;
+        encoded.SetMaxCount(controllers, curtime, entity.EncodedControllers);
+        for (int i = 0; i < controllers; i++)
+        {
+            encoded.SetLooping(model.BoneControllers[i].Rotates, i);
+            entity.EncodedControllers[i] = ModelBoneController.EncodedZero(model.BoneControllers, i);
+        }
+
+        // "If we didn't have a model before, then we might need to go in the interpolation list now." (`:1156-1158`)
+        if (ShouldInterpolate(entity))
+        {
+            AddToInterpolationList(entity);
+        }
+
+        // `ShouldResetSequenceOnNewModel` (`:6548-6551`), then `SetSequence` (`:1170-1178`).
+        if (!entity.ReceivedSequence)
+        {
+            entity.Sequence = 0;
+        }
+
+        UpdateRelevantInterpolatedVars(entity);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::UpdateRelevantInterpolatedVars` (`c_baseanimating.cpp:872-884`): with a studio header the
+    /// animating variables are added, the cycle excluded from automatic interpolation for client-side animation; without
+    /// one they are removed. `CStudioHdr::SequencesAvailable` (`studio.cpp:794-808`, called at `c_baseanimating.cpp:876`)
+    /// is false only for a header with include models whose virtual model does not compose; that case is not ported, and
+    /// whether the model cache ever fails to compose one is not read. A demo plays no predicted or client-created entity,
+    /// and one marked for deletion is not updated.
+    /// </summary>
+    private static void UpdateRelevantInterpolatedVars(ClientEntity entity)
+    {
+        if (entity.Model is not null)
+        {
+            entity.AddBaseAnimatingInterpolatedVars();
+        }
+        else
+        {
+            entity.RemoveBaseAnimatingInterpolatedVars();
+        }
+    }
+
+    /// <summary>`C_BaseAnimating::PostDataUpdate` after the base (`c_baseanimating.cpp:4685-4750`), its interpolation half.</summary>
+    private static void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
+    {
+        // `AddToClientSideAnimationList` and `RemoveFromClientSideAnimationList` (`:6316-6364`) each act only on a
+        // change of membership, then `UpdateRelevantInterpolatedVars`.
+        if (entity.ClientSideAnimation)
+        {
+            entity.Cycle[0] = entity.OldCycle;
+            if (!entity.IsOnClientSideAnimationList)
+            {
+                entity.IsOnClientSideAnimationList = true;
+                UpdateRelevantInterpolatedVars(entity);
+            }
+        }
+        else if (entity.IsOnClientSideAnimationList)
+        {
+            entity.IsOnClientSideAnimationList = false;
+            UpdateRelevantInterpolatedVars(entity);
+        }
+
+        // "reset prev cycle if new sequence", unless the model is a static prop or there is no header (`:4737-4749`).
+        if (entity.NewSequenceParity != entity.PrevNewSequenceParity && entity.Model is { StaticProp: false })
+        {
+            entity.WatcherOf(entity.Cycle)!.Reset(curtime, entity.Cycle);
+        }
+    }
+
+    /// <summary>
+    /// `InterpolateServerEntities` (`c_baseentity.cpp:3219-3265`): the teleport list, then every entity on the
+    /// interpolation list.
+    /// </summary>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="interpolate">`s_bInterpolate`: `cl_interpolate`, not a timedemo, not paused.</param>
+    /// <param name="extrapolate">`cl_extrapolate` and not paused.</param>
+    public void InterpolateServerEntities(ClientFrameClock clock, bool interpolate, bool extrapolate)
+    {
+        float? lastTimeStamp = extrapolate ? clock.LastTimeStamp : null;
+        ProcessTeleportList(clock.CurTime);
+
+        // ProcessInterpolatedList (`:3123-3136`): an entity can leave the list while it is walked, so walk a copy.
+        foreach (ClientEntity entity in _interpolationList.ToArray())
+        {
+            Interpolate(entity, clock, interpolate, lastTimeStamp);
+        }
+    }
+
+    /// <summary>
+    /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`), the `m_AnimOverlay` length proxy, which the
+    /// unpack runs before the elements' fields: every layer variable removed, the vectors grown or cut at the tail, then
+    /// every element re-added at the head with `m_bNeedsToInterpolate` set. A new element is a constructed
+    /// `C_AnimationLayer` (zeros; the order, which its constructor leaves unset, as unused) with a new, empty watcher.
+    /// </summary>
+    /// <param name="entity">The entity being written.</param>
+    /// <param name="length">The vector's new length.</param>
+    internal static void ResizeLayers(ClientEntity entity, int length)
+    {
+        List<VarMapEntry> layers = entity.Layers;
+        if (length == layers.Count)
+        {
+            return;
+        }
+
+        foreach (VarMapEntry layer in layers)
+        {
+            entity.RemoveVar(layer.Data);
+        }
+
+        if (length < layers.Count)
+        {
+            layers.RemoveRange(length, layers.Count - length);
+        }
+
+        List<VarMapEntry> readded = [];
+        for (int element = 0; element < length; element++)
+        {
+            float[] data = element < layers.Count ? layers[element].Data : new float[ClientEntity.LayerFields];
+            if (element >= layers.Count)
+            {
+                data[ClientEntity.LayerOrder] = SceneAnimationLayers.MaximumOverlays;
+            }
+
+            InterpolatedVar watcher = element < layers.Count ? layers[element].Watcher : new InterpolatedVar(ClientEntity.LayerFields);
+            readded.Add(entity.AddVar(watcher, data, ClientEntity.LatchAnimationVar, ClientEntity.LayerKindArray));
+        }
+
+        layers.Clear();
+        layers.AddRange(readded);
+    }
+
+    /// <summary>
+    /// `SimulateEntities` (`cdll_client_int.cpp:2000-2016`), after the interpolation in `OnRenderStart` (`:2156`, `:2207`):
+    /// each entity's `Simulate`, its interpolation half. `C_BaseAnimating::Simulate` (`c_baseanimating.cpp:5160-5172`) runs
+    /// `DoAnimationEvents` when the frame has time, whose overlay half checks the layers (`c_baseanimatingoverlay.cpp:428-441`),
+    /// then resets the history of a no-interpolation frame.
+    /// </summary>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    public void Simulate(ClientFrameClock clock, float frameTime)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (!entity.IsAnimating)
+            {
+                continue;
+            }
+
+            // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).
+            if (frameTime != 0f && entity.Model is { } model)
+            {
+                CheckForLayerChanges(entity, model, clock);
+            }
+
+            if (entity.IsNoInterpolationFrame)
+            {
+                ResetLatched(entity, clock.CurTime);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `CheckForLayerChanges` (`c_baseanimatingoverlay.cpp:207-290`): where the bracket's head and the entry before it play
+    /// different sequences, the two older entries are rewritten in place to the head's sequence ("fake up previous cycle
+    /// values"), the element loops as the head's sequence does, and it is interpolated again at once. Bone setup calls it
+    /// again (`:325`); with the entries already rewritten, that second call finds nothing.
+    /// </summary>
+    private static void CheckForLayerChanges(ClientEntity entity, ModelFacts model, ClientFrameClock clock)
+    {
+        foreach (VarMapEntry layer in entity.Layers)
+        {
+            InterpolatedVar watcher = layer.Watcher;
+
+            // `GetInterpolationInfo( currentTime, &iHead, &iPrev1, &iPrev2 )` with the watcher's own amount (`:892-905`).
+            if (!watcher.Info(clock.CurTime - clock.Interpolation, out InterpolationInfo info) ||
+                info.Older < 0 || info.Newer < 0)
+            {
+                continue;
+            }
+
+            float[] head = watcher.ValuesAt(info.Newer);
+            float[] previous = watcher.ValuesAt(info.Older);
+            if ((int)head[ClientEntity.LayerSequence] == (int)previous[ClientEntity.LayerSequence])
+            {
+                continue;
+            }
+
+            int sequence = (int)head[ClientEntity.LayerSequence];
+            bool loops = model.SequenceLooping?.Invoke(sequence) ?? false;
+
+            previous[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
+            previous[ClientEntity.LayerCycle] = head[ClientEntity.LayerPrevCycle];
+            previous[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];
+
+            if (info.Oldest >= 0)
+            {
+                float t0 = watcher.ChangeTimeAt(info.Newer);
+                float t1 = watcher.ChangeTimeAt(info.Older);
+                float t2 = watcher.ChangeTimeAt(info.Oldest);
+                float num = Math.Abs(t0 - t1) > 0.001f ? (t2 - t1) / (t0 - t1) : 0f;
+                float from = head[ClientEntity.LayerPrevCycle];
+                float to = head[ClientEntity.LayerCycle];
+
+                float[] oldest = watcher.ValuesAt(info.Oldest);
+                oldest[ClientEntity.LayerSequence] = head[ClientEntity.LayerSequence];
+                oldest[ClientEntity.LayerCycle] = loops ? ScenePropTrack.LoopingLerp(from, to, num) : from + ((to - from) * num);
+                oldest[ClientEntity.LayerWeight] = head[ClientEntity.LayerWeight];
+            }
+
+            // `SetLooping` sets the struct's one flag, which only the cycle's blend reads.
+            watcher.SetLooping(loops, ClientEntity.LayerCycle);
+            watcher.Interpolate(clock.CurTime, clock.Interpolation, layer.Data, watcher.Looping, layer.Kinds.Span, extrapolation: null);
+        }
+    }
+
+    /// <summary>`OnLatchInterpolatedVariables` (`c_baseentity.cpp:2806-2836`) with `GetLastChangeTime` (`:5964-5992`).</summary>
+    private void OnLatchInterpolatedVariables(ClientEntity entity, int flags, ClientFrameClock clock)
+    {
+        float changeTime = entity.SimulationTime;
+#pragma warning disable S1244 // Valve's own exact compare: `if ( st == 0.0f )` (`:5982`).
+        if (changeTime == 0f)
+#pragma warning restore S1244
+        {
+            changeTime = clock.CurTime;
+        }
+
+        if ((flags & ClientEntity.LatchAnimationVar) != 0)
+        {
+            changeTime = entity.AnimTime;
+        }
+
+        foreach (VarMapEntry entry in entity.Vars)
+        {
+            if ((entry.Type & flags) != 0
+                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, clock.Interpolation, entry.Data, clock.LastTimeStamp))
+            {
+                entry.NeedsToInterpolate = true;
+            }
+        }
+
+        if (ShouldInterpolate(entity))
+        {
+            AddToInterpolationList(entity);
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::ShouldInterpolate` (`c_baseentity.cpp:3029-3053`): an override or the view entity; else nothing
+    /// without an index or a model; else a render handle; else a move child that should.
+    /// </summary>
+    /// <param name="entity">The entity asked about.</param>
+    /// <returns>Whether a latch lists it.</returns>
+    /// <remarks>
+    /// Walked with a visited set rather than the engine's recursion: `SetParent` refuses a cycle and a demo's parent
+    /// handles do not have to, so a cycle here is an answer, not a hang.
+    /// </remarks>
+    internal bool ShouldInterpolate(ClientEntity entity)
+    {
+        HashSet<ClientEntity> asked = new(ReferenceEqualityComparer.Instance);
+        Stack<ClientEntity> pending = new([entity]);
+        while (pending.TryPop(out ClientEntity? next))
+        {
+            if (!asked.Add(next))
+            {
+                continue;
+            }
+
+            // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
+            // HLTV camera man clause is not ported, as the timeline does not port it), and `C_SpotlightEnd`'s.
+            if (alwaysInterpolates(next)
+                || (next.IsPlayer && next.Index == LocalPlayer)
+                || next.IsSpotlightEnd
+                || next.Index == ViewEntity)
+            {
+                return true;
+            }
+
+            if (next.Index == 0 || string.IsNullOrEmpty(next.LoadedModelPath))
+            {
+                continue;
+            }
+
+            if (next.HasRenderHandle)
+            {
+                return true;
+            }
+
+            foreach (ClientEntity child in next.MoveChildren)
+            {
+                pending.Push(child);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>`UpdateVisibility` (`c_baseentity.cpp:1422-1431`): a render handle exactly while drawn and awake.</summary>
+    private static void UpdateVisibility(ClientEntity entity) => entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+
+    /// <summary>`SetEffects` (`baseentity_shared.cpp:198-227`), which `RecvProxy_EffectFlags` calls (`c_baseentity.cpp:417-420`).</summary>
+    /// <param name="entity">The entity being written.</param>
+    /// <param name="effects">`m_fEffects`.</param>
+    public static void SetEffects(ClientEntity entity, int effects)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (effects != entity.Effects)
+        {
+            entity.Effects = effects;
+            UpdateVisibility(entity);
+        }
+    }
+
+    /// <summary>
+    /// `NotifyShouldTransmit` (`c_baseentity.cpp:2073-2134`): `SHOULDTRANSMIT_START` wakes the entity, `SHOULDTRANSMIT_END`
+    /// unlinks it from the hierarchy and makes it dormant; `SetDormant` recomputes the handle (`:4015-4024`).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="transmit">True for `SHOULDTRANSMIT_START`.</param>
+    public static void NotifyShouldTransmit(ClientEntity entity, bool transmit)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (!transmit)
+        {
+            UnlinkFromHierarchy(entity);
+        }
+
+        entity.IsDormant = !transmit;
+        UpdateVisibility(entity);
+    }
+
+    /// <summary>`HierarchySetParent` (`c_baseentity.cpp:2385-2408`): unlinked from the old parent, linked under the new.</summary>
+    private static void HierarchySetParent(ClientEntity entity, ClientEntity? parent)
+    {
+        if (ReferenceEquals(parent, entity.MoveParent))
+        {
+            return;
+        }
+
+        entity.MoveParent?.MoveChildren.Remove(entity);
+        entity.MoveParent = parent;
+        parent?.MoveChildren.Add(entity);
+    }
+
+    /// <summary>`UnlinkFromHierarchy` (`c_baseentity.cpp:2460-2488`): off its parent, and every child off it, recursively.</summary>
+    private static void UnlinkFromHierarchy(ClientEntity entity)
+    {
+        HierarchySetParent(entity, null);
+        while (entity.MoveChildren.Count > 0)
+        {
+            UnlinkFromHierarchy(entity.MoveChildren[0]);
+        }
+    }
+
+    /// <summary>`ResetLatched` (`:5879-5885`) through `Interp_Reset` (`:5866-5877`).</summary>
+    private static void ResetLatched(ClientEntity entity, float curtime)
+    {
+        foreach (VarMapEntry entry in entity.Vars)
+        {
+            entry.Watcher.Reset(curtime, entry.Data);
+        }
+    }
+
+    /// <summary>
+    /// `ProcessTeleportList` (`:3056-3082`). An entity flagged no-interpolation stays on the list and is reset every frame
+    /// until the next packet's `PreDataUpdate` copies the frame counter.
+    /// </summary>
+    private void ProcessTeleportList(float curtime)
+    {
+        foreach (ClientEntity entity in _teleportList.ToArray())
+        {
+            if (entity.Teleported || entity.IsNoInterpolationFrame)
+            {
+                entity.OldMoveParent = entity.NetworkMoveParent;
+                entity.OldParentAttachment = entity.ParentAttachment;
+                entity.MoveToLastReceivedPosition(true);
+                ResetLatched(entity, curtime);
+            }
+            else
+            {
+                RemoveFromTeleportList(entity);
+            }
+        }
+    }
+
+    /// <summary>`C_BaseEntity::Interpolate` (`:2914-2938`) through `BaseInterpolatePart1` (`:2838-2872`).</summary>
+    private void Interpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
+    {
+        if (entity.IsFollowingEntity || !interpolate)
+        {
+            entity.MoveToLastReceivedPosition(false);
+            RemoveFromInterpolationList(entity);
+            return;
+        }
+
+        // `C_BaseAnimating::Interpolate` (`c_baseanimating.cpp:4457-4493`): the cycle loops as its sequence does. Its
+        // `m_pRagdoll` return is for a client-side ragdoll, which this list does not hold.
+        if (entity.IsAnimating && !entity.ClientSideAnimation)
+        {
+            entity.WatcherOf(entity.Cycle)!.SetLooping(entity.Model?.SequenceLoops?.Invoke(entity.Sequence) ?? false, 0);
+        }
+
+        // `cl_interp_all` keeps it listed (`:2869-2870`).
+        if (InterpInterpolate(entity, clock, lastTimeStamp) && !InterpolateAll && !entity.AlwaysInterpolate)
+        {
+            RemoveFromInterpolationList(entity);
+        }
+    }
+
+    /// <summary>`Interp_Interpolate` (`c_baseentity.cpp:861-893`).</summary>
+    private static bool InterpInterpolate(ClientEntity entity, ClientFrameClock clock, float? lastTimeStamp)
+    {
+        bool noMoreChanges = true;
+        if (clock.CurTime < entity.LastInterpolationTime)
+        {
+            for (int i = 0; i < entity.InterpolatedEntries; i++)
+            {
+                entity.Vars[i].NeedsToInterpolate = true;
+            }
+        }
+
+        entity.LastInterpolationTime = clock.CurTime;
+
+        for (int i = 0; i < entity.InterpolatedEntries; i++)
+        {
+            VarMapEntry entry = entity.Vars[i];
+            if (!entry.NeedsToInterpolate)
+            {
+                continue;
+            }
+
+            if (entry.Watcher.Interpolate(
+                clock.CurTime, clock.Interpolation, entry.Data, entry.Watcher.Looping, entry.Kinds.Span, lastTimeStamp))
+            {
+                entry.NeedsToInterpolate = false;
+            }
+            else
+            {
+                noMoreChanges = false;
+            }
+        }
+
+        return noMoreChanges;
+    }
+
+    private void AddToInterpolationList(ClientEntity entity)
+    {
+        if (!entity.IsOnInterpolationList)
+        {
+            _interpolationList.Add(entity);
+            entity.IsOnInterpolationList = true;
+        }
+    }
+
+    private void RemoveFromInterpolationList(ClientEntity entity)
+    {
+        if (entity.IsOnInterpolationList)
+        {
+            _interpolationList.Remove(entity);
+            entity.IsOnInterpolationList = false;
+        }
+    }
+
+    private void AddToTeleportList(ClientEntity entity)
+    {
+        if (!entity.IsOnTeleportList)
+        {
+            _teleportList.Add(entity);
+            entity.IsOnTeleportList = true;
+        }
+    }
+
+    private void RemoveFromTeleportList(ClientEntity entity)
+    {
+        if (entity.IsOnTeleportList)
+        {
+            _teleportList.Remove(entity);
+            entity.IsOnTeleportList = false;
+        }
+    }
+}

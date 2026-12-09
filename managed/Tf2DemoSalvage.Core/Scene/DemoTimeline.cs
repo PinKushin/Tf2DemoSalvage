@@ -1340,7 +1340,7 @@ public sealed class DemoTimeline
 
     /// <summary>The network class of `C_SpotlightEnd`, whose `ShouldInterpolate` is always true (B891 round 21).
     /// </summary>
-    private const string SpotlightEndClass = "CSpotlightEnd";
+    internal const string SpotlightEndClass = "CSpotlightEnd";
 
     /// <summary>The corpse entity, which is a separate entity from the player who died.</summary>
     /// <remarks>
@@ -3744,7 +3744,7 @@ public sealed class DemoTimeline
                 {
                     switch (message)
                     {
-                        case ServerInfoMessage { IntervalPerTick: > 0f } info:
+                        case ServerInfoMessage info when DemoHost.AcceptsTickInterval(info.IntervalPerTick):
                             interval = info.IntervalPerTick;
                             table.Clock.IntervalPerTick = interval;
                             break;
@@ -4631,7 +4631,10 @@ public sealed class DemoTimeline
         /// <param name="batch">The next commands of the demo, in order.</param>
         public void Run(IEnumerable<DemoCommand> batch)
         {
-        foreach (DemoCommand read in batch)
+        // **Read as the demo player reads** (D283 step 2): this whole-recording pass reads through the same
+        // `DemoPacketReader` rules as the host, reading ahead as the sign-on phase does. The host reads the file a
+        // second time on its own clock until step 6 removes this pass.
+        foreach (DemoCommand read in DemoPacketReader.ReadAhead(batch))
         {
             // **Every reader at the playback tick the engine reads the command on** (B880 review 13b, item 4;
             // `EntityStateTable.ReadAt`): through the first full snapshot, frame 0. A signon keeps its block tick, which
@@ -4756,9 +4759,13 @@ public sealed class DemoTimeline
                     // **The server's own tick rate, not a constant.** Early servers ran 33 tick,
                     // and a demo replayed at the wrong rate looks like a slow or fast server
                     // rather than like a defect.
-                    case ServerInfoMessage server when server.IntervalPerTick > 0f:
-                        interval = server.IntervalPerTick;
-                        entities.Clock.IntervalPerTick = interval;
+                    case ServerInfoMessage server:
+                        // `ProcessServerInfo`'s range (`DemoHost.AcceptsTickInterval`); the rest is read either way.
+                        if (DemoHost.AcceptsTickInterval(server.IntervalPerTick))
+                        {
+                            interval = server.IntervalPerTick;
+                            entities.Clock.IntervalPerTick = interval;
+                        }
 
                         // **Which map, and WHICH VERSION of it.** The name alone does not identify
                         // a map — `cp_badlands` in 2017 is not `cp_badlands` in 2026 — and the CRC
