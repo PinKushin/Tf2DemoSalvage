@@ -50178,6 +50178,34 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B930 — a jump forward past the frames played replays the demo on the UI thread (2026-12-09) — OPEN, blocks the D283 merge
+
+**Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`
+(1 of 95; 85 passed, 9 skipped) with a UI Automation `FindFirst` timeout right after the End button. Rerunning
+`TransportUiTests` alone failed it again, along with `Transport_JumpToEnd_MovesTheScrubBar`, with the same timeout: it is
+deterministic, not the owner at the desk ([[a-repeated-ui-failure-is-the-branch]]).
+
+**Why**: D283 step 5 wired `DemoPlayback` into `TimelineMoments.Play`, which calls `AdvanceTo(tick)` on every drawn frame.
+A tick more than a quarter second ahead goes to `Replay`, and past the frames already played there is no snapshot to
+start from, so the replay runs the host frame by frame to the target, on the draw thread. On `z1800.dem` (the UI suite's
+demo) the `playback-doors` probe plays the whole demo in 35.2 s; on f12 `cp_process` it took 542 s (finding 118). A jump
+to the end from the start pays about that, so the window stops answering and UI Automation times out.
+
+**Engine**: `CDemoPlayer::SkipToTick` (`0x180074e10`) sets the skip target and reads forward without waiting (finding
+118), so TF2 also pays a forward skip in the frames it takes. The old timeline's jump is instant, and that is a feature
+the viewer has today: D246 says a parity change must not remove one without the owner's word.
+
+**Options, for the owner** (what the user sees during the jump is his call, D217, and the snapshot memory budget is
+question 6 of D283 step 4):
+- build `DemoPlayback`'s snapshots ahead of playback on a background walk, as the timeline's checkpoint pass does, so any
+  jump replays at most one spacing (one rewind measured 105-160 ms at 5 s, finding 118);
+- run the replay off the draw thread and draw the played classes from the timeline until it lands;
+- bound the replay per drawn frame and let the jump play out over several frames.
+
+**Also seen, not traced**: the same probe run on `z1800.dem` reports 166,217 door poses more than a hundredth apart, the
+worst 332 units (entity 259, tick 36113.90, host z 147.19 against the timeline's 64.00), over doors whose largest vertical
+travel it reports as 0.0. Finding 118 has no `z1800.dem` row; the cause is unknown.
+
 ## B929 — a pruned floor first asked far from its furthest-aiming frame replays every frame between (2026-12-07) — OPEN
 
 **Measured** (`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`, `latch-lead` on `rgl-pug-2026-08-10-pov`,
