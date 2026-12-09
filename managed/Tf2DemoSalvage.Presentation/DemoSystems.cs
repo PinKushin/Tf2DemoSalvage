@@ -229,6 +229,7 @@ public sealed class DemoSystems
     /// <param name="audio">The output to silence, or null when the machine has no device.</param>
     /// <param name="autoPlay">Whether playback starts as soon as the clock exists.</param>
     /// <param name="autoPlayReason">What asked for it, for the log.</param>
+    /// <param name="playback">The demo player being rebuilt as TF2's (D283), owned by the caller; null for none.</param>
     /// <returns>The playback clock, or null when there is no timeline to run one over.</returns>
     /// <remarks>
     /// **Every source is set on BOTH paths, including the null one.** A demo whose schema failed to
@@ -240,7 +241,7 @@ public sealed class DemoSystems
     /// updated; carrying one across a load indexes the previous demo's sounds.
     /// </remarks>
     public void Open(
-        DemoTimeline? timeline, int lastTick, AudioOutput? audio, bool autoPlay, string autoPlayReason)
+        DemoTimeline? timeline, int lastTick, AudioOutput? audio, bool autoPlay, string autoPlayReason, DemoPlayback? playback = null)
     {
         // **Silenced BEFORE the schedule changes.** Loops in flight belong to the demo being closed;
         // replacing the schedule first leaves them playing over the new one with no owner.
@@ -252,7 +253,7 @@ public sealed class DemoSystems
         _spectator.Eyes = timeline is { } eyes && player is not null ? new TimelineEyes(eyes, player) : null;
         _spectator.SecondsPerTick =
             timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        Bind(_moment, _moments, _appearances, timeline, player);
+        Bind(_moment, _moments, _appearances, timeline, player, playback);
         _sound.Schedule = timeline is { } withSound ? new SoundSchedule(withSound.Sounds) : null;
 
         _audioLog.LogInformation(
@@ -273,12 +274,22 @@ public sealed class DemoSystems
     /// <param name="appearances">The appearance, whose demo half this sets.</param>
     /// <param name="timeline">The demo, or null for none.</param>
     /// <param name="player">The demo player over <paramref name="timeline"/>, or null.</param>
+    /// <param name="playback">
+    /// The demo player being rebuilt as TF2's (D283), which draws the classes it has taken over; null draws all of them off
+    /// <paramref name="timeline"/>, as the background checkpoint pass does until step 6.
+    /// </param>
     /// <remarks>
     /// The source's delegates read this instance's level and install halves (<see cref="World"/>, <see cref="GroundSurface"/>,
     /// the corpses') as the window's does: reads of a loaded map's and an install's tables, which nothing writes after their
     /// load. The moment it names for the appearance and the cull's answer is <paramref name="moment"/>, never the window's.
     /// </remarks>
-    public void Bind(MomentScene moment, MomentPresenter moments, PlayerAppearances appearances, DemoTimeline? timeline, DemoPlayer? player)
+    public void Bind(
+        MomentScene moment,
+        MomentPresenter moments,
+        PlayerAppearances appearances,
+        DemoTimeline? timeline,
+        DemoPlayer? player,
+        DemoPlayback? playback = null)
     {
         ArgumentNullException.ThrowIfNull(moment);
         ArgumentNullException.ThrowIfNull(moments);
@@ -295,6 +306,7 @@ public sealed class DemoSystems
             ? new TimelineMoments(recording)
             {
                 Player = player,
+                Playback = playback,
 
                 // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame.
                 Prediction = new RecorderPrediction(recording, () => World?.Invoke())

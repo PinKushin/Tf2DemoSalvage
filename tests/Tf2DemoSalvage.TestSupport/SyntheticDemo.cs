@@ -506,4 +506,17 @@ internal static class SyntheticDemo
 
         return messages;
     }
+
+    /// <summary>A demo's commands with the `dem_synctick` a real recording carries after its sign-on.</summary>
+    /// <param name="demo">A demo's bytes, which this fixture writes without one.</param>
+    /// <returns>The commands, in file order.</returns>
+    public static List<DemoCommand> Synced(byte[] demo)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes))];
+        int signedOn = commands.FindLastIndex(command => command.Type == DemoCommandType.Signon) + 1;
+        commands.Insert(signedOn, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
+        return commands;
+    }
 }

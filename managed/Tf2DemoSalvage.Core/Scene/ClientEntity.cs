@@ -105,6 +105,12 @@ public sealed class ClientEntity
     /// <summary>`m_angRotation`.</summary>
     internal float[] Angles { get; } = new float[3];
 
+    /// <summary>A pose moved to where this entity is drawn: its interpolated origin and angles.</summary>
+    /// <param name="pose">The pose, whose other fields are kept.</param>
+    /// <returns>The pose at <see cref="Origin"/> and <see cref="Angles"/>.</returns>
+    public ScenePose Placed(ScenePose pose) =>
+        pose with { X = Origin[0], Y = Origin[1], Z = Origin[2], Pitch = Angles[0], Yaw = Angles[1], Roll = Angles[2] };
+
     /// <summary>`m_vecNetworkOrigin`: what the wire wrote (`RecvPropVector( RECVINFO_NAME( m_vecNetworkOrigin, m_vecOrigin ) )`).</summary>
     internal float[] NetworkOrigin { get; } = new float[3];
 

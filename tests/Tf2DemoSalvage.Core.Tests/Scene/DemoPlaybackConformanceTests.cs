@@ -16,21 +16,13 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 public sealed class DemoPlaybackConformanceTests
 {
-    private static DemoPlayback Playback(byte[] demo, double snapshotSeconds)
-    {
-        ReadOnlyMemory<byte> file = demo;
-        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
-
-        // A real recording carries one `dem_synctick` after its sign-on, which the generator does not write.
-        int signedOn = commands.FindLastIndex(command => command.Type == DemoCommandType.Signon) + 1;
-        commands.Insert(signedOn, new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty));
-        return new DemoPlayback(
-            commands,
+    private static DemoPlayback Playback(byte[] demo, double snapshotSeconds) =>
+        new(
+            SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
             _ => new ClientEntityList(_ => true, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
             snapshotSeconds);
-    }
 
     private static byte[] Demo(int seed) =>
         CheckpointWindowSweepConformanceTests.Generate(new Random(seed), extended: false, out _, out _);
@@ -134,5 +126,108 @@ public sealed class DemoPlaybackConformanceTests
         }
 
         Digest(sought).ShouldBe(Digest(straight));
+    }
+
+    /// <summary>The viewer's clock, a fractional tick each frame: steps of a third of a tick to two ticks from tick 1.</summary>
+    private static List<double> ViewerTicks(Random random, double last)
+    {
+        List<double> ticks = [];
+        for (double tick = 1d; tick < last; tick += 0.3 + (1.9 * random.NextDouble()))
+        {
+            ticks.Add(tick);
+        }
+
+        return ticks;
+    }
+
+    /// <summary>
+    /// The viewer drives the host by the tick it draws (D283 step 5): each frame draws that tick, fraction and all, and a
+    /// tick drawn before is drawn again by replaying the playthrough (D270), to the very state playing there reached.
+    /// </summary>
+    [Test]
+    public void AdvanceTo_TheViewersTicksThenBackToEach_DrawsEachAsPlayingDrewIt()
+    {
+        int compared = 0;
+        for (int seed = 0; seed < 4; seed++)
+        {
+            using DemoPlayback playback = Playback(Demo(seed), snapshotSeconds: 0.25);
+            List<(double Tick, double Drawn, string Digest)> drawn = [];
+            foreach (double tick in ViewerTicks(new Random(seed), 150d))
+            {
+                playback.AdvanceTo(tick);
+                if (playback.Host.Stopped)
+                {
+                    break;
+                }
+
+                playback.Host.DrawnTick.ShouldBe(tick, 0.000001, $"seed {seed}");
+                drawn.Add((tick, playback.Host.DrawnTick, Digest(playback)));
+            }
+
+            Random pick = new(seed + 100);
+            foreach (int index in Enumerable.Range(0, 8).Select(_ => pick.Next(drawn.Count)).OrderDescending())
+            {
+                (double tick, double at, string digest) = drawn[index];
+                playback.AdvanceTo(tick);
+
+                (playback.Host.DrawnTick, Digest(playback)).ShouldBe((at, digest), $"seed {seed}, tick {tick}");
+                compared++;
+            }
+        }
+
+        compared.ShouldBe(32);
+    }
+
+    /// <summary>
+    /// **The fence at a fraction** (D283 step 5): driven by the viewer's fractional ticks, the host draws the prop where the
+    /// old timeline draws it at the same tick, at Valve's default `cl_interp`, as step 3e's fence showed at whole ticks.
+    /// </summary>
+    /// <remarks>
+    /// The first packet is at tick 0, as a real recording's is after its `dem_synctick` (`tf2-2007-build3258-spec-pov`:
+    /// `dem_synctick tick 0`, then `dem_packet tick 0`). Before the client is fully connected the player reads a packet
+    /// without waiting for its tick (finding 118), so a first packet at tick 1 is read in the synctick's frame at playback
+    /// tick 0, and every frame after draws a tick ahead of that packet's label.
+    /// </remarks>
+    [Test]
+    public void AdvanceTo_TheViewersTicks_DrawsWhatTheTimelineDraws()
+    {
+        List<(int, int, int?, float?, bool)> frames = [];
+        float x = 0f;
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            bool listed = tick is < 25 or > 32 && tick % 3 != 0;
+            x += tick is > 12 and < 20 ? 0f : 5f;
+            frames.Add((tick, 1000 + tick, listed ? 1000 + tick : null, listed ? x : null, listed));
+        }
+
+        byte[] demo = SyntheticProp.DemoWithMotion([.. frames]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => true), 0.25);
+        List<SceneProp> props = [];
+        List<string> differ = [];
+        int compared = 0;
+
+        foreach (double tick in ViewerTicks(new Random(7), 58d))
+        {
+            playback.AdvanceTo(tick);
+            if (playback.Host.Entities?.Get(SyntheticProp.PropEntityIndex) is not { } entity)
+            {
+                continue;
+            }
+
+            timeline.PropsAt(tick, props);
+            float expected = props.Single(prop => prop.EntityIndex == SyntheticProp.PropEntityIndex).Pose.X;
+            compared++;
+            // A hundredth: the host's render clock is the engine's float seconds at a fraction of a tick, the timeline's a
+            // double, and a float second near 15 s is about a millionth (0.0012 units measured on one frame here).
+            if (Math.Abs(entity.Origin[0] - expected) > 0.01f)
+            {
+                differ.Add($"tick {tick}: host {entity.Origin[0]} timeline {expected}");
+            }
+        }
+
+        compared.ShouldBeGreaterThan(30);
+        differ.ShouldBeEmpty();
     }
 }

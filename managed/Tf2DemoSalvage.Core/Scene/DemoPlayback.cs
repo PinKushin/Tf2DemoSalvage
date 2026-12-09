@@ -23,6 +23,13 @@ public sealed class DemoPlayback : IDisposable
     private readonly List<Snapshot> _snapshots = [];
     private readonly double _snapshotSeconds;
     private int _frame;
+    private double? _frameTime;
+
+    // ponytail: a guess at "the viewer jumped": its frames are milliseconds even at a fast play rate, and a forward click
+    // past a quarter second replays the playthrough rather than drawing one long frame. Replace with the viewer saying it
+    // seeked if a hitch that long is ever drawn as a seek.
+    private const double LongestFrameSeconds = 0.25;
+    private const double SameFrameSeconds = 0.000001;
 
     /// <summary>Starts playback.</summary>
     /// <param name="commands">The demo's commands, in file order.</param>
@@ -42,7 +49,7 @@ public sealed class DemoPlayback : IDisposable
     {
         Host = new DemoHost(commands, protocol, client, entities);
         _snapshotSeconds = snapshotSeconds;
-        _snapshots.Add(new Snapshot(0, 0, Synced: false, Host.Checkpoint()));
+        _snapshots.Add(new Snapshot(0, 0, 0d, Synced: false, Host.Checkpoint()));
     }
 
     /// <summary>The host being drawn; a seek replaces it.</summary>
@@ -71,18 +78,52 @@ public sealed class DemoPlayback : IDisposable
         if (Host.Synced && _frame > last.Frame &&
             (!last.Synced || Host.PlaybackTick >= last.Tick + (_snapshotSeconds / Host.IntervalPerTick)))
         {
-            _snapshots.Add(new Snapshot(_frame, Host.PlaybackTick, Synced: true, Host.Checkpoint()));
+            _snapshots.Add(new Snapshot(_frame, Host.PlaybackTick, Host.DrawnTick, Synced: true, Host.Checkpoint()));
         }
     }
 
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
     /// <param name="viewerFrameTime">The frame time past the frames played.</param>
-    public void Seek(int tick, double viewerFrameTime)
+    public void Seek(int tick, double viewerFrameTime) =>
+        Replay(snapshot => snapshot.Tick < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
+
+    /// <summary>
+    /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a frame of the time to it, or, behind
+    /// the tick drawn, before `dem_synctick` or more than <see cref="LongestFrameSeconds"/> ahead, a replay to the first
+    /// frame drawing it or later (D270; at it exactly when playing drew it, since the replay runs that playthrough's
+    /// frames).
+    /// </summary>
+    /// <param name="tick">The demo tick to draw.</param>
+    public void AdvanceTo(double tick)
+    {
+        // Within a millionth of a second is the tick already drawn: a paused viewer asks again for the tick it reached,
+        // which the host's remainder holds only to the last bit.
+        double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
+        if (Math.Abs(ahead) < SameFrameSeconds)
+        {
+            return;
+        }
+
+        if (Host.Synced && ahead is > 0d and <= LongestFrameSeconds)
+        {
+            _frameTime = ahead;
+            RunFrame(ahead);
+            return;
+        }
+
+        Replay(
+            snapshot => snapshot.Drawn < tick,
+            host => (tick - host.DrawnTick) * host.IntervalPerTick < SameFrameSeconds,
+            _frameTime ?? Host.IntervalPerTick);
+    }
+
+    /// <summary>Restores the latest snapshot the target is not yet reached at, then plays to the target.</summary>
+    private void Replay(Func<Snapshot, bool> before, Func<DemoHost, bool> reached, double viewerFrameTime)
     {
         // The latest start the landing frame comes after: a snapshot before the target, or the frame now drawn.
-        Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || snapshot.Tick < tick)!;
-        bool currentBefore = !Host.Stopped && !(Host.Synced && Host.PlaybackTick >= tick);
+        Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot))!;
+        bool currentBefore = !Host.Stopped && !(Host.Synced && reached(Host));
         if (!currentBefore || start.Frame > _frame)
         {
             Host.Dispose();
@@ -90,7 +131,7 @@ public sealed class DemoPlayback : IDisposable
             _frame = start.Frame;
         }
 
-        while (!Host.Stopped && !(Host.Synced && Host.PlaybackTick >= tick))
+        while (!Host.Stopped && !(Host.Synced && reached(Host)))
         {
             RunFrame(_frame < _frames.Count ? _frames[_frame] : viewerFrameTime);
         }
@@ -102,7 +143,8 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The host as it stood after a frame.</summary>
     /// <param name="Frame">Frames run before it.</param>
     /// <param name="Tick">Its playback tick.</param>
+    /// <param name="Drawn">Its drawn tick (<see cref="DemoHost.DrawnTick"/>).</param>
     /// <param name="Synced">Whether `dem_synctick` was read; the start's snapshot is not.</param>
     /// <param name="Host">The copy, never played.</param>
-    private sealed record Snapshot(int Frame, int Tick, bool Synced, DemoHost Host);
+    private sealed record Snapshot(int Frame, int Tick, double Drawn, bool Synced, DemoHost Host);
 }

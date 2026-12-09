@@ -96,6 +96,30 @@ public static class DemoCommandReader
         return ReadStream(stream, onTruncated);
     }
 
+    /// <summary>A demo file's commands, read off the file afresh on each enumeration, one command at a time (B449).</summary>
+    /// <param name="path">The demo file.</param>
+    /// <returns>A sequence that opens the file when enumerated and closes it when the enumeration ends.</returns>
+    /// <remarks>
+    /// For a reader that is reopened rather than held: a demo player's snapshot resumes by enumerating again (D283 step 4),
+    /// and holding the bytes instead is the whole file for the demo's life. A tail cut off mid-command ends it, as
+    /// <see cref="Read(Stream, Action{ReadOnlyMemory{byte}, string})"/> does.
+    /// </remarks>
+    public static IEnumerable<DemoCommand> ReadFile(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return ReadFileCore(path);
+    }
+
+    private static IEnumerable<DemoCommand> ReadFileCore(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        stream.Seek(DemoHeader.SizeBytes, SeekOrigin.Begin);
+        foreach (DemoCommand command in ReadStream(stream, null))
+        {
+            yield return command;
+        }
+    }
+
     /// <summary>Reads every whole command, and keeps the bytes after the last one (B448).</summary>
     /// <param name="data">The demo after its header.</param>
     /// <param name="onTruncated">Called with the explanation if the file stops inside a command.</param>

@@ -212,6 +212,44 @@ Not settled yet: the spacing policy. Owner Q6 says snapshots as often as every s
 chosen at run time from available memory. How memory is measured and how the spacing adapts are still being
 brainstormed. For now the spacing is a parameter. A copy's size on a real match is not measured yet.
 
+## One door end to end (step 5)
+
+The viewer now draws every `CBaseDoor` where the demo player's host draws it. Everything else is still drawn off the old
+timeline. `TimelineMoments.PropsAt` calls `DemoPlayback.AdvanceTo` with the tick the frame draws, then moves each door's
+pose to the host entity's interpolated origin and angles. The player reads the file again, one command at a time
+(`DemoCommandReader.ReadFile`), so a snapshot's resume reopens it and nothing holds the whole file. A paused frame keeps
+the timeline's pose, because the host does not yet model B399's paused sample.
+
+**The viewer's tick is the host's drawn tick**: `PlaybackTick` plus the frame's remainder in ticks, the fraction the
+render clock adds to the client tick. `AdvanceTo` runs one frame of the time to the asked tick. It replays instead when
+the tick is behind, when it is more than a quarter second ahead, or before `dem_synctick`. A replay runs the
+playthrough's recorded frames to the first frame that drew the tick, so a rewind to a tick playing drew lands on that
+frame's state exactly (D270). The quarter second is a guess at "the viewer jumped", marked in the code.
+
+**A wrong turn, kept because it looked like a defect.** The first fractional fence had the host one tick ahead of the
+timeline at every frame. The cause was the fixture. Its packets began at tick 1, and before the client is fully
+connected the player reads a packet without waiting for its tick. So packet 1 was read in the synctick's frame, at
+playback tick 0. A real recording's first packet after its synctick is at tick 0
+(`tf2-2007-build3258-spec-pov-cp_granary`: `dem_synctick tick 0`, then `dem_packet tick 0`). With the fixture starting
+at tick 0, the host and the timeline agree at every fractional tick. The largest difference was 0.0012 units, which is
+the host's float render clock against the timeline's double.
+
+*Measured on a real match* (`20130518_0313_cp_granary_blu_blu`, `playback-doors` probe, viewer-like steps of a third of
+a tick to two ticks):
+- **Compared:** 167,012 door poses over 20 doors. The largest vertical travel was 133.5 units.
+- **Disagreements:** 4,401 poses are more than a hundredth apart, in 2,205 runs.
+- **Where they fall:** nearly all at the frame a door starts or stops. There one answer holds the door at an end of its
+  travel (−478 or −352) while the other already has it moving.
+- **Worst:** 75 units on one frame (entity 184, tick 37373), and 71 on two frames (entity 52, tick 72868).
+- **Cost:** playing the match took 38 s. One rewind to mid-match took 105 ms at 5 s between snapshots.
+
+**Which answer TF2 draws at those frames is not established.** Both claim the engine's interpolation. The host is fenced
+against the engine model on generated demos. The timeline has its own record of start and stop errors (the B-entries
+on the door scheduler). The deciding measurement is TF2 itself at entity 184, tick 37373, and it has not been taken.
+
+Not done in step 5: the background checkpoint pass still binds no player, the host's `ShouldInterpolate` answers yes
+for everything, and the snapshot spacing is a placeholder of 5 s until the owner settles question 6.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

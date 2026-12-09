@@ -383,6 +383,37 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </remarks>
     public DemoPlayer? Player { get; init; }
 
+    /// <summary>
+    /// The demo player being rebuilt as TF2's (D283), whose host draws the classes in <see cref="PlayedClasses"/>; null
+    /// draws every class off the timeline.
+    /// </summary>
+    public DemoPlayback? Playback { get; init; }
+
+    /// <summary>The classes <see cref="Playback"/> draws: doors first (D283 step 5); the rest move over in step 6.</summary>
+    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal) { SolidBrushEntities.DoorClass };
+
+    /// <summary>
+    /// Runs <see cref="Playback"/> to the drawn tick and moves each played class's prop to where its host entity is drawn.
+    /// A paused frame keeps the timeline's: it draws the last received position (B399), which the host does not model yet.
+    /// </summary>
+    private void Play(double tick, ICollection<SceneProp> into, bool interpolating)
+    {
+        if (!interpolating || Playback is not { } playback || into is not IList<SceneProp> drawn)
+        {
+            return;
+        }
+
+        playback.AdvanceTo(tick);
+        for (int index = 0; index < drawn.Count; index++)
+        {
+            SceneProp prop = drawn[index];
+            if (PlayedClasses.Contains(prop.ClassName) && playback.Host.Entities?.Get(prop.EntityIndex) is { } entity)
+            {
+                drawn[index] = prop with { Pose = entity.Placed(prop.Pose) };
+            }
+        }
+    }
+
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
 
@@ -458,6 +489,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         ArgumentNullException.ThrowIfNull(into);
 
         timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
+        Play(tick, into, interpolating);
         InformOccupants(tick, into);
 
         // **A rewind forgets every corpse's timer**, for the reason `DemoTimeline.PropsAt`

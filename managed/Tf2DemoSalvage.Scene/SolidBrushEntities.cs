@@ -25,7 +25,7 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 /// </remarks>
 public sealed class SolidBrushEntities
 {
-    private const string DoorClass = "CBaseDoor";
+    internal const string DoorClass = "CBaseDoor";
 
     private readonly (ScenePropTrack Track, int HeadNode)[] _brushes;
 

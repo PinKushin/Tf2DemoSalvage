@@ -99,6 +99,12 @@ public sealed class DemoHost : IDisposable
     /// <summary>The demo tick being played (`GetPlaybackTick`, `0x180073230`).</summary>
     public int PlaybackTick => _reader.PlaybackTick(HostTickCount);
 
+    /// <summary>
+    /// The demo tick the render interpolates at: the playback tick plus the frame's remainder in ticks, the same fraction
+    /// <see cref="RunFrame"/>'s render clock adds to the client tick (`0x1800a4320`).
+    /// </summary>
+    public double DrawnTick => PlaybackTick + (_remainder / IntervalPerTick);
+
     /// <summary>Whether `dem_stop` was read.</summary>
     public bool Stopped => _reader.Stopped;
 
