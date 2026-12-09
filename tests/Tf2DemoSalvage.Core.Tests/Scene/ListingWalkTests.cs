@@ -63,9 +63,43 @@ public sealed class ListingWalkTests
                 .ShouldBe(plain.LastEntityListedFrameBefore(frame, ScheduleAt(plain, frame)), $"frame {frame}");
         }
 
-        // The control: classifying asked every client-side stretch, which a walk to the last frame asks 370 of.
-        ahead.ShouldBeGreaterThanOrEqualTo(370);
+        // The control: classifying asked every client-side stretch, the 370 a walk through the last frame asks, since the
+        // fixture's last stretch runs on to the end.
+        ahead.ShouldBe(370);
         steps.ShouldBe(ahead);
+    }
+
+    /// <summary>
+    /// A timeline's classification stops between tracks once cancelled (B932: a demo switch cancels it), and otherwise
+    /// classifies every track.
+    /// </summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void ClassifyListings_WithOrWithoutACancel_ClassifiesEveryTrackOrNone(bool cancelled, bool classified)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/door.mdl"],
+            (0, 1, [0.2f], null, null),
+            (10, 1, [0.6f], null, null)));
+        ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
+        tracks.ShouldNotBeEmpty();
+
+        timeline.ClassifyListings(new System.Threading.CancellationToken(cancelled));
+
+        tracks.ShouldAllBe(track => track.ListingsClassified == classified);
+    }
+
+    /// <summary>A track never sealed is never classified: it walks back at every ask instead.</summary>
+    [Test]
+    public void ClassifyAllListings_AnUnsealedTrack_LeavesItUnclassified()
+    {
+        int steps = 0;
+        ScenePropTrack plain = Refused(() => steps++);
+
+        plain.ClassifyAllListings();
+
+        plain.ListingsClassified.ShouldBeFalse();
+        steps.ShouldBe(0);
     }
 
     /// <summary>The sealed track's answers are the unsealed one's, whatever order the frames are asked in.</summary>

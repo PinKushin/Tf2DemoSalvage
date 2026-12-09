@@ -1662,12 +1662,21 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </summary>
     private const double SnapshotSeconds = 5d;
 
-    /// <summary>Lets go of the open demo's player.</summary>
+    /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>
     private void ClosePlayback()
     {
         _playback?.Dispose();
         _playback = null;
+        _classifying?.Cancel();
+        _classifying?.Dispose();
+        _classifying = null;
     }
+
+    /// <summary>Cancels the open demo's classification (B932) on a demo change, and on shutdown through <see cref="_shutdown"/>.</summary>
+    private CancellationTokenSource? _classifying;
+
+    /// <summary>The open demo's classification of its timeline off the window thread (B932), for a test to wait on; null with none.</summary>
+    internal Task? Classifying { get; private set; }
 
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
@@ -1726,6 +1735,16 @@ public sealed partial class ViewerPresenter : IDisposable
         // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
         _playback?.WalkAhead().ContinueWith(
             ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
+        // The timeline's listings classified off this thread (B932), map or none: left lazy, the first jump far ahead
+        // classified every track here, 3 to 7 s on z1800. A failure is logged; a frame then classifies what it asks.
+        _classifying = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
+        Classifying = _timeline?.ClassifyListingsAhead(_classifying.Token);
+        Classifying?.ContinueWith(
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);

@@ -9,8 +9,8 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// What the old timeline's <c>PropsAt</c> costs on a jump, as the transport's End button asks it: one sample at the
-/// first tick, then each target in turn, timed alone (B932).
+/// What the old timeline's <c>PropsAt</c> costs on a jump, as the transport's End button asks it: each target in turn,
+/// timed alone (B932). Nothing is sampled before the first target.
 /// </summary>
 /// <remarks>
 /// **Its control**: the same target asked twice in a row, which samples nothing new, so a slow first ask and a fast
@@ -42,9 +42,16 @@ public sealed class JumpCostProbe : IProbe
         double last = double.NaN;
         for (int index = 1; index < arguments.Count; index++)
         {
-            last = string.Equals(arguments[index], "end", StringComparison.Ordinal)
-                ? timeline.LastTick
-                : double.Parse(arguments[index], CultureInfo.InvariantCulture);
+            if (string.Equals(arguments[index], "end", StringComparison.Ordinal))
+            {
+                last = timeline.LastTick;
+            }
+            else if (!double.TryParse(arguments[index], NumberStyles.Float, CultureInfo.InvariantCulture, out last))
+            {
+                output.WriteLine($"'{arguments[index]}' is not a tick.");
+                return;
+            }
+
             Time(output, timeline, props, last, "jump");
         }
 

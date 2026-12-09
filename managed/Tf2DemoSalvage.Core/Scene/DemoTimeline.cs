@@ -9340,9 +9340,27 @@ public sealed class DemoTimeline
     }
 
     /// <summary>
+    /// Starts <see cref="ClassifyListings"/> on a thread of its own at below-normal priority (B932), as the walk ahead of
+    /// playback runs: the viewer starts it at every load, map or none.
+    /// </summary>
+    /// <param name="cancel">Stops it between tracks.</param>
+    /// <returns>The classification, done when every track is classified or once cancelled.</returns>
+    public System.Threading.Tasks.Task ClassifyListingsAhead(System.Threading.CancellationToken cancel) =>
+        System.Threading.Tasks.Task.Factory.StartNew(
+            () =>
+            {
+                System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal;
+                ClassifyListings(cancel);
+            },
+            System.Threading.CancellationToken.None,
+            System.Threading.Tasks.TaskCreationOptions.LongRunning,
+            System.Threading.Tasks.TaskScheduler.Default);
+
+    /// <summary>
     /// Classifies every track's listings to the end, a track at a time under the sampling lock, until cancelled (B932):
     /// left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on z1800, and the window
-    /// stopped answering. A background thread calls it, so a sample waits at most one track's classification.
+    /// stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), a frame waits on the track
+    /// being classified, if any; a frame that asks a track not yet reached classifies it itself.
     /// </summary>
     /// <param name="cancel">Stops it between tracks.</param>
     public void ClassifyListings(System.Threading.CancellationToken cancel)

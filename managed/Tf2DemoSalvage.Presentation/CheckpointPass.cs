@@ -147,10 +147,6 @@ public sealed class CheckpointPass : IDisposable
 
         try
         {
-            // The window's timeline first (B932): its first jump far ahead otherwise classifies every track's listings on
-            // the window thread.
-            Serves.ClassifyListings(token);
-
             if (_open(token) is not { } posing)
             {
                 return;
