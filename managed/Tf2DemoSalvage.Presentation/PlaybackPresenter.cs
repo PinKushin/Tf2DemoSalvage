@@ -32,9 +32,9 @@ public sealed class PlaybackPresenter
 {
     /// <summary>Longest step handed to the clock in one frame.</summary>
     /// <remarks>
-    /// 100 ms, matching what the form used. The number is a judgement rather than a measurement:
-    /// long enough that no real frame reaches it, short enough that a hitch becomes a slowdown
-    /// rather than a jump.
+    /// 100 ms, the engine's: `Host_FilterTime` (engine.dll x64 `0x1801a1920`) caps a demo playback
+    /// frame at a tenth of a second times the timescales, which is this cap applied before the
+    /// speed for any speed above zero (B931). A hitch becomes a slowdown rather than a jump.
     /// </remarks>
     public const double MaximumFrameSeconds = 0.1;
 

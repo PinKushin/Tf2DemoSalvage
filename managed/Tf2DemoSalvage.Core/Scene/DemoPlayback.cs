@@ -62,11 +62,9 @@ public sealed class DemoPlayback : IDisposable
     // The drawn tick before the frame now drawn ran, or NaN when that frame started unsynced or the host was replaced.
     private double _previousDrawn = double.NaN;
 
-    // ponytail: a guess at "the viewer jumped": its frames are milliseconds even at a fast play rate, and a forward click
-    // past a quarter second replays the playthrough rather than drawing one long frame. Replace with the viewer saying it
-    // seeked if a hitch that long is ever drawn as a seek. The engine caps a playback frame at a tenth of a second times
-    // the timescale (`Host_FilterTime`, finding 118); porting that cap reworks this rule.
-    private const double LongestFrameSeconds = 0.25;
+    // The least distance a jump past the walk plays here rather than waiting, when snapshots are closer than it (D284,
+    // above Valve). A judgement, not the engine's: a quarter second, short enough to play on the spot.
+    private const double NearJumpSeconds = 0.25;
     private const double SameFrameSeconds = 0.000001;
     private const double ShortestReplayFrameSeconds = 0.001;
 
@@ -186,22 +184,22 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>
     /// Whether a replay from a drawn tick to the target runs no farther than a seek from a snapshot can: one spacing, or
-    /// <see cref="LongestFrameSeconds"/> when snapshots are closer than that.
+    /// <see cref="NearJumpSeconds"/> when snapshots are closer than that.
     /// </summary>
     private bool Near(double from, double target) =>
-        (target - from) * Host.IntervalPerTick <= Math.Max(_snapshotSeconds, LongestFrameSeconds);
+        (target - from) * Host.IntervalPerTick <= Math.Max(_snapshotSeconds, NearJumpSeconds);
 
     /// <summary>
-    /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a frame of the time to it, or, behind
-    /// the tick drawn, before `dem_synctick` or more than <see cref="LongestFrameSeconds"/> ahead, a replay to the first
-    /// frame drawing it or later (D270; at it exactly when playing drew it, since the replay runs that playthrough's
-    /// frames).
+    /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a played frame of the time to it, or,
+    /// after a jump, behind the tick drawn or before `dem_synctick`, a replay to the first frame drawing it or later (D270;
+    /// at it exactly when playing drew it, since the replay runs that playthrough's frames).
     /// </summary>
     /// <param name="tick">The demo tick to draw: finite.</param>
+    /// <param name="jumped">Whether the viewer jumped to it (a seek, a scrub, a load) rather than played to it.</param>
     /// <returns>
     /// Whether the host draws it; false, with the host untouched, while the walk has yet to reach a jump's target (D284).
     /// </returns>
-    public bool AdvanceTo(double tick)
+    public bool AdvanceTo(double tick, bool jumped)
     {
         // A non-finite tick reaches no frame, so its replay would play to `dem_stop`.
         if (!double.IsFinite(tick))
@@ -225,7 +223,10 @@ public sealed class DemoPlayback : IDisposable
             return true;
         }
 
-        if (Host.Synced && ahead is > 0d and <= LongestFrameSeconds)
+        // A played frame is one frame however long it runs (B931): `Host_FilterTime` (engine.dll `0x1801a1920`) caps it at a
+        // tenth of a second times the timescale, which the viewer's clock does (`PlaybackPresenter.MaximumFrameSeconds`),
+        // and the engine skips only on `demo_gototick`.
+        if (!jumped && Host.Synced && ahead > 0d)
         {
             _frameTime = ahead;
             RunFrame(ahead);
@@ -280,7 +281,8 @@ public sealed class DemoPlayback : IDisposable
         Snapshot? ahead = pastDrawn ? Ahead(before) : null;
         ahead = ahead is not null && ahead.Tick > drawnEnd.Tick ? ahead : null;
 
-        // A target within a spacing of the host now drawn is played to here, as a hitch or a short skip is: a jump
+        // A target within a spacing of the host now drawn is played to here, as a short skip is (a hitch is a played frame
+        // and never reaches this, B931): a jump
         // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does.
         bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target);
 

@@ -30,12 +30,13 @@ public sealed class TimelineMomentsPlaybackTests
         return SyntheticProp.DemoWithMotion(frames);
     }
 
-    private static (TimelineMoments Moments, DemoPlayback Playback) Moments(IReadOnlySet<string> played, byte[]? hosted = null)
+    private static (TimelineMoments Moments, DemoPlayback Playback) Moments(
+        IReadOnlySet<string> played, byte[]? hosted = null, Func<int>? jumps = null)
     {
         byte[] demo = Stepping();
         DemoPlayback playback = new(
             SyntheticDemo.Synced(hosted ?? demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
-        return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, PlayedClasses = played }, playback);
+        return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, PlayedClasses = played, Jumps = jumps }, playback);
     }
 
     private static bool Drawn(TimelineMoments moments, double tick)
@@ -134,12 +135,19 @@ public sealed class TimelineMomentsPlaybackTests
 
     /// <summary>
     /// D284: a jump the walk ahead has yet to reach draws the timeline's prop until the walk passes it, then the host's.
-    /// The two differ by sixty units here (the control above), so each answer is told apart.
+    /// The two differ by sixty units here (the control above), so each answer is told apart. B931: the same distance
+    /// played, with no jump, is one frame, drawn by the host at once. The jump is kept until it lands, through a frame
+    /// that waits and through a paused frame (which runs no playback), and taken once: the next frame, five ticks on, is
+    /// one played frame, where a replay would run five (B931 review 1).
     /// </summary>
-    [Test]
-    public void PropsAt_AJumpPastTheWalksReach_IsDrawnOffTheTimelineUntilTheWalkPassesIt()
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump(bool jump, bool jumpWhilePaused)
     {
-        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        int jumps = 0;
+        (TimelineMoments moments, DemoPlayback playback) =
+            Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" }, jumps: () => jumps);
         using (playback)
         {
             List<SceneProp> props = [];
@@ -147,8 +155,24 @@ public sealed class TimelineMomentsPlaybackTests
             float timeline = props.Single(prop => prop.EntityIndex == Prop).Pose.X;
             DrawnX(moments, 5d);
             playback.WalkFrame().ShouldBeTrue();
+            jumps += jump ? 1 : 0;
 
+            if (!jump)
+            {
+                DrawnX(moments, 30d).ShouldBe(playback.Host.Entities!.Get(Prop)!.Origin[0]);
+                DrawnX(moments, 30d).ShouldNotBe(timeline);
+                return;
+            }
+
+            if (jumpWhilePaused)
+            {
+                DrawnX(moments, 30d, interpolating: false);
+            }
+
+            int waiting = playback.RecordedFrames;
             DrawnX(moments, 30d).ShouldBe(timeline);
+            DrawnX(moments, 30d).ShouldBe(timeline, "still waiting: the jump is kept until it lands");
+            playback.RecordedFrames.ShouldBe(waiting, "a waiting jump runs no frame");
 
             while (playback.WalkFrame())
             {
@@ -157,6 +181,10 @@ public sealed class TimelineMomentsPlaybackTests
 
             DrawnX(moments, 30d).ShouldBe(playback.Host.Entities!.Get(Prop)!.Origin[0]);
             DrawnX(moments, 30d).ShouldNotBe(timeline);
+
+            int landed = playback.RecordedFrames;
+            DrawnX(moments, 35d);
+            playback.RecordedFrames.ShouldBe(landed + 1, "the jump is taken once: the next frame is played");
         }
     }
 

@@ -35,7 +35,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </para>
 /// <para>
 /// Not ported, because nothing here needs it yet: demo pause and timescale, the threaded host, sound, and every client
-/// system but entity interpolation. `Host_FilterTime`'s frame-time clamp is a filed divergence (finding 118).
+/// system but entity interpolation. `Host_FilterTime`'s frame-time cap is the viewer clock's
+/// (`PlaybackPresenter.MaximumFrameSeconds`, B931), so a frame time reaching here is already capped.
 /// </para>
 /// </remarks>
 public sealed class DemoHost : IDisposable
@@ -140,8 +141,9 @@ public sealed class DemoHost : IDisposable
     /// <param name="frameTime">The frame time.</param>
     /// <param name="name">The caller's parameter.</param>
     /// <remarks>
-    /// The upper bound is above Valve until `Host_FilterTime`'s clamp is ported (finding 118). It is a constant, not the
-    /// host's remainder and interval, so every entry point refuses before it records or replays anything.
+    /// The upper bound is a guard, not `Host_FilterTime`'s cap, which the viewer clock applies before a frame time gets
+    /// here (`PlaybackPresenter.MaximumFrameSeconds`, B931). It is a constant, not the host's remainder and interval, so
+    /// every entry point refuses before it records or replays anything.
     /// </remarks>
     internal static void RequireFrameTime(double frameTime, string name)
     {
@@ -179,7 +181,7 @@ public sealed class DemoHost : IDisposable
         // a bound read by this frame's packets applies from the next frame.
         _interpolation = InterpolationAmountNow();
         // `Host_FilterTime` (`0x1801a1920`) holds `host_frametime` as a float; `_Host_RunFrame` (`0x1801a5eb0`) widens it
-        // into the double remainder. Its clamp is not ported (finding 118).
+        // into the double remainder. Its cap is the viewer clock's (`PlaybackPresenter.MaximumFrameSeconds`, B931).
         _remainder += (float)frameTime;
 
         int ticks = 0;
