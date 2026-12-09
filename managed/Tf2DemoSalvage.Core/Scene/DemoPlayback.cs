@@ -181,7 +181,7 @@ public sealed class DemoPlayback : IDisposable
     public bool Seek(int tick, double viewerFrameTime)
     {
         DemoHost.RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
-        return Replay(tick, (at, _) => at < tick, host => host.PlaybackTick >= tick, viewerFrameTime);
+        return Replay(tick, (at, _) => at < tick, (at, _) => at <= tick, host => host.PlaybackTick >= tick, viewerFrameTime);
     }
 
     /// <summary>
@@ -235,6 +235,7 @@ public sealed class DemoPlayback : IDisposable
         return Replay(
             tick,
             (_, drawn) => drawn < tick,
+            (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds,
             host => (tick - host.DrawnTick) * host.IntervalPerTick < SameFrameSeconds,
             _frameTime ?? Host.IntervalPerTick);
     }
@@ -245,19 +246,26 @@ public sealed class DemoPlayback : IDisposable
     /// </summary>
     /// <param name="target">The target tick, to judge how far a replay would run.</param>
     /// <param name="before">Whether a playback tick and drawn tick come before the target.</param>
+    /// <param name="notPast">Whether a playback tick and drawn tick are not past the target, as a landing's own frame.</param>
     /// <param name="reached">Whether a host has reached the target.</param>
     /// <param name="viewerFrameTime">The frame time past the frames recorded.</param>
     /// <returns>Whether it landed; false while a walk under way has yet to reach a target in ground never drawn.</returns>
-    private bool Replay(double target, Func<int, double, bool> before, Func<DemoHost, bool> reached, double viewerFrameTime)
+    private bool Replay(
+        double target,
+        Func<int, double, bool> before,
+        Func<int, double, bool> notPast,
+        Func<DemoHost, bool> reached,
+        double viewerFrameTime)
     {
         // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
         // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
         Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
         int? skipped = NextLanding(start);
 
-        // A target at the next landing's own tick is the landing's frame, and the record goes on from it: before is
-        // strict, so the landing alone is not the latest snapshot before the target.
-        if (skipped is { } at && _landings[at].Snapshot.Tick <= target)
+        // A target the next landing does not pass is the landing's frame, and the record goes on from it: before is
+        // strict, so the landing alone is not the latest snapshot before the target. For a seek that is the landing's
+        // own playback tick; for a drawn tick, its own drawn tick.
+        if (skipped is { } at && notPast(_landings[at].Snapshot.Tick, _landings[at].Snapshot.Drawn))
         {
             start = _landings[at].Snapshot;
             skipped = NextLanding(start);
@@ -289,9 +297,12 @@ public sealed class DemoPlayback : IDisposable
         }
         else
         {
-            // The latest start the landing frame comes after: that snapshot, or the frame now drawn.
+            // The latest start the landing frame comes after: that snapshot, or the frame now drawn. A landing at the
+            // frame now drawn but not restored is another segment's ground, so the host there is not on it.
             bool currentBefore = !Host.Stopped && !(Host.Synced && reached(Host));
-            if (!currentBefore || start.Frame > _frame)
+            bool otherSegment = start.Frame == _frame && !ReferenceEquals(start, _restoredFrom) &&
+                _landings.TryGetValue(_frame, out Landing? here) && ReferenceEquals(here.Snapshot, start);
+            if (!currentBefore || start.Frame > _frame || otherSegment)
             {
                 Restore(start);
             }

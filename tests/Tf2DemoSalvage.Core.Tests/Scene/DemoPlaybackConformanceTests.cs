@@ -413,6 +413,50 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// D284: a drawn tick the landing is the first to draw restores the landing too, and so does a seek to it from the
+    /// ground before the jump, with the host at the landing's frame index (round 16).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Landing_AtItsDrawnTick_IsRestored(bool fromTheGroundBefore)
+    {
+        byte[] demo = Demo(2);
+        double viewer = 0.7 * ScenePropTrack.Tf2TickInterval;
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        await sought.WalkAhead().ConfigureAwait(false);
+        Opening(sought, new Random(2));
+        double openingEnd = sought.Host.DrawnTick;
+        int jump = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        int landed;
+        string drawn;
+        using (DemoHost walk = Host(demo))
+        {
+            (landed, drawn) = (walk.PlaybackTick, walk.Digest());
+            while (!(walk.Synced && walk.PlaybackTick >= jump))
+            {
+                (landed, drawn) = (walk.PlaybackTick, walk.Digest());
+                walk.RunFrame(walk.IntervalPerTick);
+            }
+        }
+
+        sought.Seek(jump, viewer).ShouldBeTrue();
+        int frames = sought.RecordedFrames;
+        if (fromTheGroundBefore)
+        {
+            sought.AdvanceTo(openingEnd).ShouldBeTrue();
+            sought.RecordedFrames.ShouldBe(frames, "back on the ground before the jump, nothing forgotten");
+            sought.Seek(landed, viewer).ShouldBeTrue();
+        }
+        else
+        {
+            sought.AdvanceTo(WalkDrawn(demo, landed)).ShouldBeTrue();
+        }
+
+        Digest(sought).ShouldBe(drawn);
+        sought.RecordedFrames.ShouldBe(frames, "the record after the landing is kept");
+    }
+
+    /// <summary>
     /// D284: the ground a jump skipped was never drawn, so a seek into it lands from the walk as a seek past the frames
     /// recorded does, even after frames were played on from the jump; what was drawn after the jump is dropped. The
     /// control: replaying it here at the viewer's frame time lands elsewhere.

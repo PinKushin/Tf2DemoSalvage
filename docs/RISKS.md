@@ -50209,8 +50209,12 @@ a landing's tick restores it), `Seek_PastTheWalksReachBeforeAnyFrame_Waits` (the
 more seeks in `Seek_IntoTheGroundAJumpSkipped_LandsFromTheWalk` (the record end reset when a landing in skipped ground
 drops a later one).
 
-*Not tested*: the walk read before its snapshots (a race between two reads), and `WalkFrame` checking dispose before
-building its host. Building a host reads nothing from the demo, so the order is not observable from outside.
+Review round 16 added `Landing_AtItsDrawnTick_IsRestored`: its seek from the ground before the jump went red with the
+host left on that ground at the landing's frame index.
+
+*Not tested*: the walk read before its snapshots (a race between two reads); `WalkFrame` checking dispose before
+building its host; and `AdvanceTo` judging a landing by its drawn tick rather than its playback tick. The walk runs one
+tick a frame, so a landing's drawn tick equals its playback tick and the two measures cannot be told apart. Building a host reads nothing from the demo, so the order is not observable from outside.
 *Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
 
 **Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`
