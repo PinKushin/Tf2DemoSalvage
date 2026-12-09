@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Diagnostics;
@@ -9336,6 +9337,40 @@ public sealed class DemoTimeline
         lock (_sampling)
         {
             Sample(tick, into, viewEntity, interpolating, setups);
+        }
+    }
+
+    /// <summary>
+    /// Starts <see cref="ClassifyListings"/> on a thread of its own (B932): the viewer starts it at every load, map or none.
+    /// At normal priority, unlike the walk ahead of playback: it holds the sampling lock a frame takes, and a below-normal
+    /// holder starved by the load's other threads would stall the frame waiting on it (review round 2, Fable).
+    /// </summary>
+    /// <param name="cancel">Stops it between tracks.</param>
+    /// <returns>The classification, done when every track is classified or once cancelled.</returns>
+    public Task ClassifyListingsAhead(CancellationToken cancel) =>
+        Task.Factory.StartNew(() => ClassifyListings(cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    /// <summary>
+    /// Classifies every track's listings to the end, a track at a time under the sampling lock, until cancelled (B932):
+    /// left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on z1800, and the window
+    /// stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), a frame waits for the lock
+    /// while a track is classified; a frame that asks a track not yet reached classifies it itself, through the frame it
+    /// asks.
+    /// </summary>
+    /// <param name="cancel">Stops it between tracks.</param>
+    public void ClassifyListings(CancellationToken cancel)
+    {
+        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        {
+            if (cancel.IsCancellationRequested)
+            {
+                return;
+            }
+
+            lock (_sampling)
+            {
+                track.ClassifyAllListings();
+            }
         }
     }
 

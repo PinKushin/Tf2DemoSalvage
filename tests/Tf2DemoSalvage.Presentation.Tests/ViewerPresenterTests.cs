@@ -11,6 +11,8 @@ using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Tests.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Diagnostics;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -221,6 +223,58 @@ public sealed class ViewerPresenterTests
             view.Names.ShouldNotContain(nameof(ILoadView.MapRead));
             view.Names.ShouldContain(nameof(ILoadView.ClearWorld), "the old map goes whether or not a new one comes");
         }
+    }
+
+    /// <summary>
+    /// A load classifies its timeline's listings off the window thread, map or none (B932): left to the first jump far
+    /// ahead, every track was classified on the window thread, 3 to 7 s on z1800.
+    /// </summary>
+    [Test]
+    public void LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack()
+    {
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            // A player with a viewmodel, so there are tracks to classify; its map is nowhere.
+            string path = Path.Combine(_folder, "classified.dem");
+            File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
+            loader.LoadDemo(path).Loaded.ShouldBeTrue();
+            DemoTimeline timeline = loader.Timeline.ShouldNotBeNull();
+            ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
+            tracks.ShouldNotBeEmpty();
+
+            loader.Classifying.ShouldNotBeNull().Wait(TimeSpan.FromMinutes(1)).ShouldBeTrue();
+            tracks.ShouldAllBe(track => track.ListingsClassified);
+        }
+    }
+
+    /// <summary>
+    /// The next demo cancels the last one's classification, and closing the viewer cancels the open one's (B932): left
+    /// running, a classification would hold the sampling lock of a timeline nobody draws.
+    /// </summary>
+    [Test]
+    public void LoadDemo_ANextDemoThenDispose_CancelsEachClassification()
+    {
+        (ViewerPresenter loader, _, _) = Loader();
+        string path = Path.Combine(_folder, "cancelled.dem");
+        File.WriteAllBytes(path, SyntheticPlayer.DemoWithViewmodel(owner: null));
+        CancellationToken second;
+
+        using (loader)
+        {
+            loader.LoadDemo(path).Loaded.ShouldBeTrue();
+            CancellationToken first = loader.ClassifyingCancel;
+            first.IsCancellationRequested.ShouldBeFalse();
+
+            loader.LoadDemo(path).Loaded.ShouldBeTrue();
+            second = loader.ClassifyingCancel;
+
+            first.IsCancellationRequested.ShouldBeTrue();
+            second.IsCancellationRequested.ShouldBeFalse();
+        }
+
+        second.IsCancellationRequested.ShouldBeTrue();
     }
 
     /// <remarks>
