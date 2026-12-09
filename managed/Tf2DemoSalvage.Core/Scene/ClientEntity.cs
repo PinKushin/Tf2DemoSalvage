@@ -138,6 +138,52 @@ public sealed class ClientEntity
     /// <summary>`IsFollowingEntity()` (`:3176-3179`): bone-merged, `MOVETYPE_NONE`, with a move parent.</summary>
     public bool IsFollowingEntity { get; set; }
 
+    /// <summary>Whether the client class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</summary>
+    public bool IsPlayer { get; internal set; }
+
+    /// <summary>
+    /// Whether the client class is `C_SpotlightEnd`, whose `ShouldInterpolate` is always true because it has no model
+    /// (`c_spotlight_end.cpp:81-90`).
+    /// </summary>
+    public bool IsSpotlightEnd { get; internal set; }
+
+    /// <summary>`EF_NODRAW` (`const.h`).</summary>
+    public const int NoDrawEffect = 0x020;
+
+    /// <summary>`m_nRenderMode`; `SetRenderMode` only stores it (`c_baseentity.cpp:5651-5654`).</summary>
+    public int RenderMode { get; set; }
+
+    /// <summary>`m_fEffects`, written through <see cref="ClientEntityList.SetEffects"/>.</summary>
+    public int Effects { get; internal set; }
+
+    /// <summary>`m_bDormant`: true from the constructor (`c_baseentity.cpp:996`) until `SHOULDTRANSMIT_START`.</summary>
+    public bool IsDormant { get; internal set; } = true;
+
+    /// <summary>`IsVisible()`: `m_hRender != INVALID_CLIENT_RENDER_HANDLE`, which `UpdateVisibility` sets (`:1422-1431`).</summary>
+    public bool HasRenderHandle { get; internal set; }
+
+    /// <summary>`m_bOldShouldDraw`, kept by `PreDataUpdate` (`:2199`).</summary>
+    internal bool OldShouldDraw { get; set; }
+
+    /// <summary>
+    /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
+    /// `SetModelPointer` took, not the wire's index.
+    /// </summary>
+    public bool ShouldDraw =>
+        RenderMode != RenderModes.None && !string.IsNullOrEmpty(LoadedModelPath) && (Effects & NoDrawEffect) == 0 && Index != 0;
+
+    /// <summary>
+    /// `m_hNetworkMoveParent.Get()`: the slot <see cref="NetworkMoveParent"/>'s handle resolves to, serial checked, or null
+    /// for none, as the receive resolves it against the entity table.
+    /// </summary>
+    public int? ResolvedMoveParent { get; set; }
+
+    /// <summary>`m_pMoveParent`: the entity `HierarchySetParent` linked this one under (`:2385-2408`).</summary>
+    public ClientEntity? MoveParent { get; internal set; }
+
+    /// <summary>The move children, `FirstMoveChild` then each `NextMovePeer`.</summary>
+    internal List<ClientEntity> MoveChildren { get; } = [];
+
     /// <summary>Whether the entity is on `g_InterpolationList` (`m_InterpolationListEntry != 0xFFFF`).</summary>
     public bool IsOnInterpolationList { get; internal set; }
 

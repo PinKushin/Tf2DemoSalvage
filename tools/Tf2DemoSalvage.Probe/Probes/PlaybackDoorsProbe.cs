@@ -59,7 +59,7 @@ public sealed class PlaybackDoorsProbe : IProbe
             DemoCommandReader.ReadFile(path),
             (ushort)header.NetworkProtocol,
             ProbeInstall.Interp(),
-            _ => new ClientEntityList(_ => true, facts.FactsOf),
+            _ => new ClientEntityList(_ => false, facts.FactsOf),
             snapshotSeconds);
 
         // Frames of a third of a tick to two ticks, stepped by the golden ratio so they spread without a generator.
@@ -94,7 +94,9 @@ public sealed class PlaybackDoorsProbe : IProbe
                         $"  trace {tick:0.000} host class {(playback.Host.Table?.TryGet(at.Entity, out EntityState? held) == true ? held.ClassName : "none")} " +
                         $"at x {host.X:0.0} y {host.Y:0.0} host z {host.Z:0.00} timeline z {prop.Pose.Z:0.00} network z {entity.NetworkOrigin[2]:0.00} " +
                         $"sim {entity.SimulationTime:0.000} listed {entity.IsOnInterpolationList} interp frame {entity.InterpolationFrame} " +
-                        $"no-interp {entity.IsNoInterpolationFrame} client tick {playback.Host.ClientTick} server tick {playback.Host.ServerTick}");
+                        $"no-interp {entity.IsNoInterpolationFrame} dormant {entity.IsDormant} handle {entity.HasRenderHandle} " +
+                        $"should draw {entity.ShouldDraw} render mode {entity.RenderMode} effects 0x{entity.Effects:x} model {entity.ModelPath} children [{string.Join(", ", playback.Host.Entities.All.Where(other => other.MoveParent == entity).Select(other => $"{other.Index} handle {other.HasRenderHandle} parent {other.ResolvedMoveParent}"))}] " +
+                        $"pointing here [{string.Join(", ", playback.Host.Entities.All.Where(other => other.ResolvedMoveParent == entity.Index).Select(other => $"{other.Index} dormant {other.IsDormant} handle {other.HasRenderHandle} linked {other.MoveParent?.Index}"))}] client tick {playback.Host.ClientTick} server tick {playback.Host.ServerTick}");
                     InterpolatedVar origin = entity.WatcherOf(entity.Origin) ?? throw new InvalidOperationException("no origin watcher");
                     double render = ((playback.Host.ClientTick + playback.Host.DrawnTick - playback.Host.PlaybackTick) * playback.Host.IntervalPerTick)
                         - playback.Host.InterpolationAmount;

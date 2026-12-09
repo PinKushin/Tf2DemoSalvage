@@ -253,7 +253,8 @@ a tick to two ticks):
   update's `MoveToLastReceivedPosition` (`c_baseentity.cpp:2551`, `:3020-3027`) puts it back at −352. The timeline
   holds −352 on both frames.
 
-**Whether TF2 draws that one-frame overshoot is still not established.** It turns on `ShouldInterpolate()`
+**Whether TF2 draws that one-frame overshoot is still not established** (answered by porting `ShouldInterpolate`,
+below: it does not). It turns on `ShouldInterpolate()`
 (`c_baseentity.cpp:3029-3049`). That function answers yes for the view entity, or for a visible entity with a model.
 The host still answers yes for everything. A door that has just come back into view may not yet be visible in the leaf
 system that frame. The 5 to 16 unit runs at door starts and stops have not been traced. The deciding measurement is
@@ -283,7 +284,8 @@ that index, TF2 has no door to draw. `Play` now drops such a prop rather than pl
 `PropsAt_APlayedClassTheHostDoesNotHoldAtItsIndex_IsNotDrawn` covers both cases: a different class at the index, and
 nothing at it. Each case was reddened by its own sabotage.
 
-**Every other large run is 12 units, which is two ticks of door travel. The host's answer is Valve's.** The probe traced
+**Every other large run is 12 units, which is two ticks of door travel. The host's answer is Valve's** (wrong; see
+below). The probe traced
 door 254 at ticks 24330 to 24345:
 - The door moves 6 units a tick.
 - The host draws the value from 2 ticks before the newest. Example: at 24340.005 it draws 762 while the network value is
@@ -299,8 +301,53 @@ door 254 at ticks 24330 to 24345:
 a position during playback: `spec_goto` is a server command and does nothing in a demo
 (`docs/memory/driving-tf2-demo-playback.md`). A 12-unit difference needs a fixed camera to see.
 
-Not done in step 5: the background checkpoint pass still binds no player, the host's `ShouldInterpolate` answers yes
-for everything, and the snapshot spacing is a placeholder of 5 s until the owner settles question 6.
+**That conclusion was wrong, and the stub was the cause.** The paragraph above is kept because its reasoning was sound
+for the host as it then was: `ShouldInterpolate` answered yes for every entity. Once it was ported (next section), the
+same trace showed door 254 at render mode 10, `kRenderNone`, with no move children and nothing pointing at it as a
+parent. `ShouldDraw` is then false at its first test (`c_baseentity.cpp:1444`), so the door never gets a render handle,
+`IsVisible()` is false, and no child can stand in for it. TF2 does not interpolate this door at all. It draws nothing
+for it either; the moving thing a player sees there is some other entity. The timeline already answered that way
+(B385, `RenderModes`), which is why it drew the newest network value. The host now agrees with it.
+
+### `ShouldInterpolate` ported (2026-12-09)
+
+The host now answers `ShouldInterpolate` as `C_BaseEntity::ShouldInterpolate` does (`c_baseentity.cpp:3029-3053`):
+- **Yes** for the view entity, and for the local player (`c_baseplayer.cpp:1426-1437`) and every `C_SpotlightEnd`
+  (`c_spotlight_end.cpp:87-90`), which override it.
+- **No** for index 0 or an entity with no model.
+- **Yes** for an entity with a render handle; otherwise yes if any move child would answer yes.
+
+The render handle follows `UpdateVisibility` (`:1422-1431`): `ShouldDraw() && !IsDormant()`. It is refreshed where the
+engine refreshes it: an `m_fEffects` change (`baseentity_shared.cpp:198-227`), a new model (`:1782-1792`), a dormancy
+change (`:4015-4024`), and the end of `PostDataUpdate` when the parent or `ShouldDraw` changed (`:2646-2656`).
+Dormancy follows `CL_ProcessPacketEntities`: after every `PostDataUpdate`, an awake entity the frame no longer holds
+ends (unlinked from the hierarchy, made dormant, `:2116-2122`), and a dormant one it holds starts.
+
+*Measured, `playback-doors`, the same two demos:*
+
+| demo | poses apart, before | now | worst run, before | now |
+|---|---|---|---|---|
+| `20130518_0313_cp_granary_blu_blu` | 4,401 | 4,330 | 75 units, door 184 | 7.9 units, door 149 |
+| `demostf-cp_process_f12-2026-08-08-2207` | 10,924 | 9,125 | 12 units, many doors | 5.8 units, door 341 |
+
+(f12's 2,400 units on door 428 is still counted, because the probe reads the host directly rather than through
+`TimelineMoments.Play`, which drops that prop since the last change.)
+
+- **Door 184's 75-unit overshoot is gone.** On the frame it comes back into view it has just started, and the trace
+  shows it is not on the list, so nothing extrapolates it. The question left open above is answered by the port rather
+  than by TF2.
+- **Door 149's 7.9 units is still the engine's extrapolation.** The recording skips six ticks there (the server tick
+  holds at 78866 while the client tick advances), and the door, listed and moving at 300 units a second, is carried
+  0.026 s past its newest entry: 300 × 0.026 = 7.87. The timeline does not extrapolate.
+- **The rest of f12 is at most 0.14 units.** Those are listed, moving doors, a fiftieth of a tick of door travel apart.
+  Not traced; the float render clock against the timeline's double is the first suspect, since it measured 0.0012 on
+  the fixture.
+
+Not ported: the HLTV camera man clause of the player's override; a player's class model
+(`C_TFPlayer::ValidateModelIndex`), since players are not played yet; and `ShouldDraw` overrides in derived classes.
+
+Not done in step 5: the background checkpoint pass still binds no player, and the snapshot spacing is a placeholder of
+5 s until the owner settles question 6.
 
 ## Not read here
 

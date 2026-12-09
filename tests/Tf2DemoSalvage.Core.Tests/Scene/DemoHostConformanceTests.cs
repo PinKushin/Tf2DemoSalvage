@@ -32,7 +32,7 @@ public sealed class DemoHostConformanceTests
             commands,
             SyntheticDemo.DefaultProtocol,
             client,
-            _ => new ClientEntityList(_ => true, models is null ? null : models.FactsOf));
+            _ => new ClientEntityList(_ => false, models is null ? null : models.FactsOf));
     }
 
     /// <summary>A prop stepping ten units a tick, each packet on its own server tick and simulation time.</summary>

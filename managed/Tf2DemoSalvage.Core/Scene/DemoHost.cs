@@ -59,6 +59,8 @@ public sealed class DemoHost : IDisposable
     private ClientEntityPackets? _packets;
     private double _remainder;
     private bool _fullyConnected;
+    private int _playerSlot;
+    private int _viewEntity;
     private float _interpolation;
 
     /// <summary>Starts playback of a demo's commands.</summary>
@@ -243,7 +245,21 @@ public sealed class DemoHost : IDisposable
 
         switch (message)
         {
-            case ServerInfoMessage { IntervalPerTick: > 0f } info:
+            case ServerInfoMessage info:
+                // `CClientState::ProcessServerInfo`: the player slot, and the view entity from it until `svc_SetView`.
+                _playerSlot = info.PlayerSlot;
+                _viewEntity = info.PlayerSlot + 1;
+                if (Entities is not null)
+                {
+                    Entities.LocalPlayer = _playerSlot + 1;
+                    Entities.ViewEntity = _viewEntity;
+                }
+
+                if (info.IntervalPerTick <= 0f)
+                {
+                    break;
+                }
+
                 IntervalPerTick = info.IntervalPerTick;
                 if (_table is not null)
                 {
@@ -251,6 +267,15 @@ public sealed class DemoHost : IDisposable
                 }
 
                 return;
+
+            case SetViewMessage view:
+                _viewEntity = view.EntityIndex;
+                if (Entities is not null)
+                {
+                    Entities.ViewEntity = _viewEntity;
+                }
+
+                break;
 
             case NetTickMessage netTick:
                 SetServerTick(netTick.Tick);
@@ -329,6 +354,7 @@ public sealed class DemoHost : IDisposable
 
         HashSet<int> mergesItself = [];
         HashSet<int> animating = [];
+        HashSet<int> players = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -341,6 +367,11 @@ public sealed class DemoHost : IDisposable
             {
                 animating.Add(serverClass.Id);
             }
+
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.BasePlayerTable))
+            {
+                players.Add(serverClass.Id);
+            }
         }
 
         // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them (as the timeline
@@ -352,12 +383,15 @@ public sealed class DemoHost : IDisposable
 
         // The callbacks hold nothing of the host's, which a copy would share and so read the original's.
         Entities = _entities(schema);
+        Entities.LocalPlayer = _playerSlot + 1;
+        Entities.ViewEntity = _viewEntity;
         _packets = new ClientEntityPackets(
             Entities,
             state => state.IsBoneMerged || mergesItself.Contains(state.ClassId),
             state => animating.Contains(state.ClassId),
             _precache,
-            _state.NetworkProtocol);
+            _state.NetworkProtocol,
+            state => players.Contains(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

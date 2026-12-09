@@ -1719,7 +1719,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 Tf2DemoSalvage.Core.Container.DemoCommandReader.ReadFile(_demo.Path),
                 (ushort)_demo.NetworkProtocol,
                 _settings.Interp,
-                _ => new ClientEntityList(_ => true, DecodedWith is { } models ? models.FactsOf : null),
+                _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null),
                 SnapshotSeconds);
 
         _demoSystems.Open(

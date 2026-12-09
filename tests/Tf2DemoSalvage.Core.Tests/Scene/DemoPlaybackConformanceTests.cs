@@ -21,7 +21,7 @@ public sealed class DemoPlaybackConformanceTests
             SyntheticDemo.Synced(demo),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
-            _ => new ClientEntityList(_ => true, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
             snapshotSeconds);
 
     private static byte[] Demo(int seed) =>
@@ -203,7 +203,7 @@ public sealed class DemoPlaybackConformanceTests
         byte[] demo = SyntheticProp.DemoWithMotion([.. frames]);
         DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoPlayback playback = new(
-            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => true), 0.25);
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
         List<SceneProp> props = [];
         List<string> differ = [];
         int compared = 0;

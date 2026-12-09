@@ -22,15 +22,15 @@ public readonly record struct ClientFrameClock(float CurTime, float Interpolatio
 /// <see cref="PostDataUpdate"/>, in that order (`CL_PreprocessEntities`, `CL_PostReadMessages`). A frame calls
 /// <see cref="InterpolateServerEntities"/> once.
 /// </remarks>
-/// <param name="shouldInterpolate">
-/// `ShouldInterpolate()` (`c_baseentity.cpp:3029-3053`): the view entity, or a visible entity with a model, or one with a
-/// child that should. It reads the renderer's visibility, so the caller answers it.
+/// <param name="alwaysInterpolates">
+/// More entities `ShouldInterpolate()` answers true for before its base clauses; false for none. The engine's own, the
+/// view entity and the overrides, are the list's (<see cref="ShouldInterpolate"/>): a test states a listing with this.
 /// </param>
 /// <param name="modelFacts">
 /// A model's studio header, which `OnNewModel` reads (`c_baseanimating.cpp:1021-1189`); null for a path with none, and for
 /// every path when no install is given, which is the engine's `GetModelPtr()` null.
 /// </param>
-public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate, Func<string, ModelFacts?>? modelFacts = null)
+public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates, Func<string, ModelFacts?>? modelFacts = null)
 {
     private readonly Dictionary<int, ClientEntity> _entities = [];
 
@@ -50,6 +50,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
     /// <returns>The entity.</returns>
     public ClientEntity? Get(int index) => _entities.GetValueOrDefault(index);
 
+    /// <summary>`render->GetViewEntity()`: the player slot's entity from `svc_ServerInfo`, then each `svc_SetView`'s.</summary>
+    public int ViewEntity { get; set; }
+
+    /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
+    public int LocalPlayer { get; set; }
+
+    /// <summary>Every entity held.</summary>
+    internal IEnumerable<ClientEntity> All => _entities.Values;
+
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
     /// <param name="animating">Whether the class is a `C_BaseAnimating`.</param>
@@ -62,12 +71,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
         return entity;
     }
 
-    /// <summary>Deletes an entity, taking it off both lists (`~C_BaseEntity`, `UpdateOnRemove`).</summary>
+    /// <summary>
+    /// Deletes an entity: `Release` unlinks it from the hierarchy (`c_baseentity.cpp:1254-1259`), then it leaves both lists
+    /// (`~C_BaseEntity`, `UpdateOnRemove`).
+    /// </summary>
     /// <param name="index">The entity index.</param>
     public void Remove(int index)
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
+            UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
         }
@@ -98,6 +111,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
         entity.OldAnimTime = entity.AnimTime;
         entity.OldSimulationTime = entity.SimulationTime;
         entity.OldInterpolationFrame = entity.InterpolationFrame;
+        entity.OldShouldDraw = entity.ShouldDraw;
     }
 
     /// <summary>`PostDataUpdate` (`c_baseentity.cpp:2538-2657`), the interpolation half.</summary>
@@ -126,10 +140,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
             OnLatchInterpolatedVariables(entity, ClientEntity.LatchSimulationVar, clock);
         }
 
-        // `ValidateModelIndex` (`:2609`): `SetModelPointer` runs `OnNewModel` when the model changes.
+        // `HierarchySetParent( m_hNetworkMoveParent )` (`:2604`), after the latch: the latch saw the previous links.
+        HierarchySetParent(entity, entity.ResolvedMoveParent is { } parent ? Get(parent) : null);
+
+        // `ValidateModelIndex` (`:2609`): `SetModelPointer` runs `OnNewModel`, then `UpdateVisibility`, when the model changes
+        // (`:1782-1792`).
         if (!string.Equals(entity.ModelPath, entity.LoadedModelPath, StringComparison.Ordinal))
         {
             OnNewModel(entity, clock.CurTime);
+            UpdateVisibility(entity);
         }
 
         if (created)
@@ -140,6 +159,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
         if (entity.Teleported || entity.IsNoInterpolationFrame)
         {
             AddToTeleportList(entity);
+        }
+
+        // "if we changed parents" and "if ShouldDraw state changes, recalculate visibility" (`:2646-2656`).
+        if (entity.OldMoveParent != entity.NetworkMoveParent || entity.OldShouldDraw != entity.ShouldDraw)
+        {
+            UpdateVisibility(entity);
         }
 
         if (entity.IsAnimating)
@@ -195,7 +220,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
         }
 
         // "If we didn't have a model before, then we might need to go in the interpolation list now." (`:1156-1158`)
-        if (shouldInterpolate(entity))
+        if (ShouldInterpolate(entity))
         {
             AddToInterpolationList(entity);
         }
@@ -395,9 +420,116 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> shouldInterpolate,
             }
         }
 
-        if (shouldInterpolate(entity))
+        if (ShouldInterpolate(entity))
         {
             AddToInterpolationList(entity);
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::ShouldInterpolate` (`c_baseentity.cpp:3029-3053`): an override or the view entity; else nothing
+    /// without an index or a model; else a render handle; else a move child that should.
+    /// </summary>
+    /// <param name="entity">The entity asked about.</param>
+    /// <returns>Whether a latch lists it.</returns>
+    /// <remarks>
+    /// Walked with a visited set rather than the engine's recursion: `SetParent` refuses a cycle and a demo's parent
+    /// handles do not have to, so a cycle here is an answer, not a hang.
+    /// </remarks>
+    internal bool ShouldInterpolate(ClientEntity entity)
+    {
+        HashSet<ClientEntity> asked = new(ReferenceEqualityComparer.Instance);
+        Stack<ClientEntity> pending = new([entity]);
+        while (pending.TryPop(out ClientEntity? next))
+        {
+            if (!asked.Add(next))
+            {
+                continue;
+            }
+
+            // The overrides first, then the base's view clause: the local player's (`c_baseplayer.cpp:1426-1437`; its
+            // HLTV camera man clause is not ported, as the timeline does not port it), and `C_SpotlightEnd`'s.
+            if (alwaysInterpolates(next)
+                || (next.IsPlayer && next.Index == LocalPlayer)
+                || next.IsSpotlightEnd
+                || next.Index == ViewEntity)
+            {
+                return true;
+            }
+
+            if (next.Index == 0 || string.IsNullOrEmpty(next.LoadedModelPath))
+            {
+                continue;
+            }
+
+            if (next.HasRenderHandle)
+            {
+                return true;
+            }
+
+            foreach (ClientEntity child in next.MoveChildren)
+            {
+                pending.Push(child);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>`UpdateVisibility` (`c_baseentity.cpp:1422-1431`): a render handle exactly while drawn and awake.</summary>
+    private static void UpdateVisibility(ClientEntity entity) => entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+
+    /// <summary>`SetEffects` (`baseentity_shared.cpp:198-227`), which `RecvProxy_EffectFlags` calls (`c_baseentity.cpp:417-420`).</summary>
+    /// <param name="entity">The entity being written.</param>
+    /// <param name="effects">`m_fEffects`.</param>
+    public static void SetEffects(ClientEntity entity, int effects)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (effects != entity.Effects)
+        {
+            entity.Effects = effects;
+            UpdateVisibility(entity);
+        }
+    }
+
+    /// <summary>
+    /// `NotifyShouldTransmit` (`c_baseentity.cpp:2073-2134`): `SHOULDTRANSMIT_START` wakes the entity, `SHOULDTRANSMIT_END`
+    /// unlinks it from the hierarchy and makes it dormant; `SetDormant` recomputes the handle (`:4015-4024`).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="transmit">True for `SHOULDTRANSMIT_START`.</param>
+    public static void NotifyShouldTransmit(ClientEntity entity, bool transmit)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (!transmit)
+        {
+            UnlinkFromHierarchy(entity);
+        }
+
+        entity.IsDormant = !transmit;
+        UpdateVisibility(entity);
+    }
+
+    /// <summary>`HierarchySetParent` (`c_baseentity.cpp:2385-2408`): unlinked from the old parent, linked under the new.</summary>
+    private static void HierarchySetParent(ClientEntity entity, ClientEntity? parent)
+    {
+        if (ReferenceEquals(parent, entity.MoveParent))
+        {
+            return;
+        }
+
+        entity.MoveParent?.MoveChildren.Remove(entity);
+        entity.MoveParent = parent;
+        parent?.MoveChildren.Add(entity);
+    }
+
+    /// <summary>`UnlinkFromHierarchy` (`c_baseentity.cpp:2460-2488`): off its parent, and every child off it, recursively.</summary>
+    private static void UnlinkFromHierarchy(ClientEntity entity)
+    {
+        HierarchySetParent(entity, null);
+        while (entity.MoveChildren.Count > 0)
+        {
+            UnlinkFromHierarchy(entity.MoveChildren[0]);
         }
     }
 

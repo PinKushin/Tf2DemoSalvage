@@ -17,6 +17,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="animating">Whether a class is a `C_BaseAnimating`: its send table descends from `DT_BaseAnimating`.</param>
 /// <param name="models">The model precache, which names each `m_nModelIndex`; null for none.</param>
 /// <param name="protocol">The network protocol, which says how a model index is packed (<see cref="ModelPrecache.Unpack"/>).</param>
+/// <param name="player">Whether a class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -27,7 +28,8 @@ public sealed class ClientEntityPackets(
     Func<EntityState, bool> boneMerged,
     Func<EntityState, bool>? animating = null,
     ModelPrecache? models = null,
-    int protocol = 0)
+    int protocol = 0,
+    Func<EntityState, bool>? player = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -70,6 +72,12 @@ public sealed class ClientEntityPackets(
             ClientEntity? held = list.Get(index);
             bool created = state.JustCreated || held is null;
             ClientEntity entity = created ? list.Create(index, animating?.Invoke(state) ?? false) : held!;
+            if (created)
+            {
+                entity.IsPlayer = player?.Invoke(state) ?? false;
+                entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
+            }
+
             ClientEntityList.PreDataUpdate(entity, created);
             Receive(entity, state, table);
             if (entity.IsAnimating)
@@ -83,6 +91,18 @@ public sealed class ClientEntityPackets(
         foreach ((ClientEntity entity, bool created) in _written)
         {
             list.PostDataUpdate(entity, created, clock);
+        }
+
+        // Then the walk over the entity list (engine.dll `CL_ProcessPacketEntities`, `0x180089550`, after every
+        // `PostDataUpdate`): `SHOULDTRANSMIT_END` for an awake entity the frame no longer holds, `SHOULDTRANSMIT_START` for a
+        // dormant one it holds.
+        foreach (ClientEntity entity in list.All)
+        {
+            bool held = table.TryGet(entity.Index, out EntityState? state) && state.IsVisible;
+            if (held == entity.IsDormant)
+            {
+                ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
+            }
         }
     }
 
@@ -107,6 +127,7 @@ public sealed class ClientEntityPackets(
         // `RecvProxy_IntToMoveParent` turns the wire's invalid handle into `INVALID_EHANDLE_INDEX`, the default's value.
         int? parent = state.MoveParent();
         entity.NetworkMoveParent = parent is null || parent == EntityState.NoHandle ? ClientEntity.NoParent : parent.Value;
+        entity.ResolvedMoveParent = table.Resolve(parent);
         entity.ParentAttachment = state.ParentAttachment() ?? 0;
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
         entity.IsRagdollRenderFx = state.RenderFx() == RenderFxRagdoll;
@@ -117,6 +138,11 @@ public sealed class ClientEntityPackets(
             && table.Resolve(parent) is not null;
 
         entity.ModelPath = state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+
+        // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
+        // `UpdateVisibility` sees this update's render mode.
+        entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
+        ClientEntityList.SetEffects(entity, state.Effects());
     }
 
     /// <summary>

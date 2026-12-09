@@ -1340,7 +1340,7 @@ public sealed class DemoTimeline
 
     /// <summary>The network class of `C_SpotlightEnd`, whose `ShouldInterpolate` is always true (B891 round 21).
     /// </summary>
-    private const string SpotlightEndClass = "CSpotlightEnd";
+    internal const string SpotlightEndClass = "CSpotlightEnd";
 
     /// <summary>The corpse entity, which is a separate entity from the player who died.</summary>
     /// <remarks>

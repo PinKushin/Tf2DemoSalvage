@@ -337,7 +337,7 @@ public sealed partial class EntityState
     /// accessors on the same entity disagreed about where a player's own state lives, which is what
     /// a constant is for.
     /// </remarks>
-    private const string BasePlayerTable = "DT_BasePlayer";
+    internal const string BasePlayerTable = "DT_BasePlayer";
 
     /// <summary>Which soundscape this player is standing in, or <c>null</c> when unsent.</summary>
     /// <returns>The index into the client's soundscape list, or <c>null</c>.</returns>

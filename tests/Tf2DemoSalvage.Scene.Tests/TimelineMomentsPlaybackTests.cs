@@ -34,7 +34,7 @@ public sealed class TimelineMomentsPlaybackTests
     {
         byte[] demo = Stepping();
         DemoPlayback playback = new(
-            SyntheticDemo.Synced(hosted ?? demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => true), 0.25);
+            SyntheticDemo.Synced(hosted ?? demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
         return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, PlayedClasses = played }, playback);
     }
 
