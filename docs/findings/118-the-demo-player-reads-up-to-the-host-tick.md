@@ -243,9 +243,21 @@ a tick to two ticks):
 - **Worst:** 75 units on one frame (entity 184, tick 37373), and 71 on two frames (entity 52, tick 72868).
 - **Cost:** playing the match took 38 s. One rewind to mid-match took 105 ms at 5 s between snapshots.
 
-**Which answer TF2 draws at those frames is not established.** Both claim the engine's interpolation. The host is fenced
-against the engine model on generated demos. The timeline has its own record of start and stop errors (the B-entries
-on the door scheduler). The deciding measurement is TF2 itself at entity 184, tick 37373, and it has not been taken.
+**The worst frame is Valve's extrapolation, which the timeline does not run.** The `playback-doors` probe traced door
+184 at tick 37373.33, the frame it comes back into view.
+- **Its origin history** is z −419.5 at 1329.105 s, then −415 at 1329.120 s, then −352 at 1329.330 s. Its last motion
+  was 300 units a second upward. Between the last two entries it was out of view.
+- **The render time** is 1329.725 s, past the newest entry. So `_Interpolate`'s newer-equals-older branch extrapolates
+  along the last velocity, capped at `cl_extrapolate_amount`, 0.25 s.
+- **The arithmetic:** 0.25 × 300 = 75 units, and −352 + 75 = −277, the value the host drew. On the next frame the next
+  update's `MoveToLastReceivedPosition` (`c_baseentity.cpp:2551`, `:3020-3027`) puts it back at −352. The timeline
+  holds −352 on both frames.
+
+**Whether TF2 draws that one-frame overshoot is still not established.** It turns on `ShouldInterpolate()`
+(`c_baseentity.cpp:3029-3049`). That function answers yes for the view entity, or for a visible entity with a model.
+The host still answers yes for everything. A door that has just come back into view may not yet be visible in the leaf
+system that frame. The 5 to 16 unit runs at door starts and stops have not been traced. The deciding measurement is
+still TF2 itself.
 
 Not done in step 5: the background checkpoint pass still binds no player, the host's `ShouldInterpolate` answers yes
 for everything, and the snapshot spacing is a placeholder of 5 s until the owner settles question 6.

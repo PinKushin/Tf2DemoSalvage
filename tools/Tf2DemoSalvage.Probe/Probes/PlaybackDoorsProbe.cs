@@ -29,7 +29,7 @@ public sealed class PlaybackDoorsProbe : IProbe
 
     /// <inheritdoc/>
     public string Summary =>
-        "where the demo player draws each door against the old timeline, at fractional ticks, and one rewind's cost: playback-doors <demo> [snapshot seconds]";
+        "where the demo player draws each door against the old timeline, at fractional ticks, and one rewind's cost: playback-doors <demo> [snapshot seconds [entity from-tick to-tick]]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -44,6 +44,11 @@ public sealed class PlaybackDoorsProbe : IProbe
         }
 
         double snapshotSeconds = arguments.Count > 1 ? double.Parse(arguments[1], CultureInfo.InvariantCulture) : 5d;
+        (int Entity, double From, double To)? trace = arguments.Count > 4
+            ? (int.Parse(arguments[2], CultureInfo.InvariantCulture),
+                double.Parse(arguments[3], CultureInfo.InvariantCulture),
+                double.Parse(arguments[4], CultureInfo.InvariantCulture))
+            : null;
         byte[] file = File.ReadAllBytes(path);
         GameContent game = ProbeInstall.Game(output);
         DemoTimeline timeline = ProbeInstall.Timeline(file, game);
@@ -83,6 +88,24 @@ public sealed class PlaybackDoorsProbe : IProbe
                 }
 
                 ScenePose host = entity.Placed(prop.Pose);
+                if (trace is { } at && prop.EntityIndex == at.Entity && tick >= at.From && tick <= at.To)
+                {
+                    output.WriteLine(
+                        $"  trace {tick:0.000} host z {host.Z:0.00} timeline z {prop.Pose.Z:0.00} network z {entity.NetworkOrigin[2]:0.00} " +
+                        $"sim {entity.SimulationTime:0.000} listed {entity.IsOnInterpolationList} interp frame {entity.InterpolationFrame} " +
+                        $"no-interp {entity.IsNoInterpolationFrame} client tick {playback.Host.ClientTick} server tick {playback.Host.ServerTick}");
+                    InterpolatedVar origin = entity.WatcherOf(entity.Origin) ?? throw new InvalidOperationException("no origin watcher");
+                    double render = ((playback.Host.ClientTick + playback.Host.DrawnTick - playback.Host.PlaybackTick) * playback.Host.IntervalPerTick)
+                        - playback.Host.InterpolationAmount;
+                    output.Write($"    render time {render:0.000}, origin history:");
+                    for (int entry = 0; entry < origin.Count; entry++)
+                    {
+                        output.Write($" ({origin.ChangeTimeAt(entry):0.000}, z {origin.ValuesAt(entry)[2]:0.00})");
+                    }
+
+                    output.WriteLine();
+                }
+
                 double delta = Math.Sqrt(
                     Math.Pow(host.X - prop.Pose.X, 2) + Math.Pow(host.Y - prop.Pose.Y, 2) + Math.Pow(host.Z - prop.Pose.Z, 2));
                 compared++;
