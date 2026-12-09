@@ -410,15 +410,17 @@ frame-time bound were seen red in round 6 (the bound's cases red only after the 
     %f]", after setting the player slot. We took any interval above zero; `DemoHost.AcceptsTickInterval` now takes the
     engine's range. **A NaN depends on the build** (round 7): the analysed build branches `jc` to the refusal
     (`0x18006aee6`), which an unordered compare takes, so it refuses a NaN (Sonnet, Fable); the current shipped x64
-    engine.dll tests both edges with `ja` (RVA `0x6bbfd`, `0x6bc07`), which an unordered compare does not take, so it
+    engine.dll tests both edges with `ja` (RVA `0x6bc00`, `0x6bc0a`; round 7 gave the `comisd` addresses less their `66` prefix,
+    corrected in round 8), which an unordered compare does not take, so it
     lets a NaN through. Ours refuses a NaN: the analysed build's answer, and above the shipped one, since a NaN interval
     runs no tick and a replay to a tick then never ends. Addresses belong to one build each; GLM's `FUN_180069a70` is a
     third. The engine's refusal fails the message and the connection; the host
     keeps its interval and reads on (not ported). Round 7 (Gemini) caught the edges: the constants are **doubles**, and
-    the current x64 engine.dll widens the float (`cvtps2pd`) and compares with `comisd` against 0.001 and 0.1 (RVA
-    `0x6bbfd`, measured on the shipped file's bytes). `0.1f` is 0.10000000149 as a double, so the engine refuses it;
+    the current x64 engine.dll widens the float (`cvtps2pd`) and compares with `comisd` against 0.001 and 0.1 (`comisd` at RVA
+    `0x6bbfc` and `0x6bc06`, measured on the shipped file's bytes). `0.1f` is 0.10000000149 as a double, so the engine refuses it;
     round 6's float compare took it. `0.001f` is a hair above 0.001 and is taken either way. The old timeline's two
-    `svc_ServerInfo` readers, which took any interval above zero, take the same range now.
+    `svc_ServerInfo` readers, which took any interval above zero, take the same range now; round 8 found two more
+    readers that still did (the tick-offset probe and a corpus gesture test) and tested the timeline's.
   - *Read from the disassembly* (round 5, after Sonnet found a huge finite frame time still runs `int.MaxValue`
     ticks): `Host_FilterTime` (`0x1801a1920`; round 6 corrected the name `Host_AccumulateTime`, which finding 31 and
     the audio code already had right) bounds the time it hands the frame, while keeping the unbounded one apart in
@@ -437,7 +439,12 @@ frame-time bound were seen red in round 6 (the bound's cases red only after the 
     (D270). Fable called that a false deferral, and was right: a float frame lands a hair short of the asked tick, and
     `AdvanceTo`'s "past the frame before" test was the one strict compare among three that already allow a millionth
     of a second, so the next pick back kept the later frame. With that tolerance the float passes everything; without
-    it, and the float kept, the same test goes red (control, round 7).
+    it, and the float kept, the same test goes red (control, round 7). What the tolerance accepts (Fable, round 8):
+    asked for a whole tick N, a frame can land a hair short, at tick N - 1 with tick N's packets unread, and count as
+    N. Fable simulated it at 19% of whole-tick asks with a double frame time and 45% with a float. Playing and seeking
+    land on the same frame, so D270 holds; it is what TF2 does with the same float frame time, since only the viewer's
+    clock asks for a whole tick. The record now compares frame times as the float the host adds, so two times with one
+    float no longer discard the frames after them.
   - The clamp is **not ported**: the host adds the viewer's frame time whole, and `AdvanceTo` hands it up to a quarter
     second as one frame, where TF2 at timescale one advances at most a tenth. This is a filed divergence; the guard is
     a floor under it, not the fix. Why not now (round 6 split on it; Fable's reason holds): in step 5 the host draws

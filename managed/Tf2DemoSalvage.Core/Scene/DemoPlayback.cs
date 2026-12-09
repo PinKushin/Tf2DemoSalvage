@@ -67,7 +67,7 @@ public sealed class DemoPlayback : IDisposable
     public DemoHost Host { get; private set; }
 
     /// <summary>Runs one frame and records it.</summary>
-    /// <param name="frameTime">The frame's time in seconds: finite, not negative.</param>
+    /// <param name="frameTime">The frame's time in seconds, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
     public void RunFrame(double frameTime)
     {
         DemoHost.RequireFrameTime(frameTime, nameof(frameTime));
@@ -80,8 +80,10 @@ public sealed class DemoPlayback : IDisposable
 
         _previousDrawn = Host.Synced ? Host.DrawnTick : double.NaN;
 
-        // Bit for bit: a frame a hair longer runs the host to another state.
-        if (_frame < _frames.Count && BitConverter.DoubleToInt64Bits(_frames[_frame]) != BitConverter.DoubleToInt64Bits(frameTime))
+        // Bit for bit, as the host sees it (the float `host_frametime`): a frame a hair longer runs the host to another
+        // state, and two times with one float run it to the same one.
+        if (_frame < _frames.Count &&
+            BitConverter.SingleToInt32Bits((float)_frames[_frame]) != BitConverter.SingleToInt32Bits((float)frameTime))
         {
             _frames.RemoveRange(_frame, _frames.Count - _frame);
             _snapshots.RemoveAll(snapshot => snapshot.Frame > _frame);
@@ -105,7 +107,7 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
-    /// <param name="viewerFrameTime">The frame time past the frames played: finite, not negative.</param>
+    /// <param name="viewerFrameTime">The frame time past the frames played, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
     public void Seek(int tick, double viewerFrameTime)
     {
         DemoHost.RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));

@@ -146,15 +146,16 @@ public sealed class DemoHost : IDisposable
     {
         if (frameTime is not (>= 0d and <= LongestFrameTime))
         {
-            throw new ArgumentOutOfRangeException(name, frameTime, "A frame time is a number from 0 to LongestFrameTime.");
+            throw new ArgumentOutOfRangeException(name, frameTime, $"A frame time is a number from 0 to {LongestFrameTime} seconds.");
         }
     }
 
     /// <summary>
     /// Whether `svc_ServerInfo`'s tick interval is one the client takes: `CBaseClientState::ProcessServerInfo`
     /// (engine.dll `0x18006ad70`) refuses one below `MINIMUM_TICK_INTERVAL` or above `MAXIMUM_TICK_INTERVAL`
-    /// (`const.h:32-33`) with "Interval_per_tick %f out of range". The constants are doubles and the float is widened
-    /// before the compare (`cvtps2pd`, `comisd`, current x64 engine.dll RVA `0x6bbfd`), so `0.1f` is refused.
+    /// (`const.h:32-33`) with "Interval_per_tick %f out of range [%f to %f]". The constants are doubles and the float is
+    /// widened before the compare (`cvtps2pd`, `comisd`, `ja` at current x64 engine.dll RVA `0x6bc00` and `0x6bc0a`), so
+    /// `0.1f` is refused.
     /// </summary>
     /// <param name="interval">The interval the message states.</param>
     /// <returns>Whether the host adopts it.</returns>
@@ -166,7 +167,7 @@ public sealed class DemoHost : IDisposable
     internal static bool AcceptsTickInterval(float interval) => (double)interval is >= MinimumTickInterval and <= MaximumTickInterval;
 
     /// <summary>One host frame (`_Host_RunFrame`).</summary>
-    /// <param name="frameTime">The frame's time in seconds: finite, not negative.</param>
+    /// <param name="frameTime">The frame's time in seconds, as <see cref="RequireFrameTime"/> takes it.</param>
     public void RunFrame(double frameTime)
     {
         RequireFrameTime(frameTime, nameof(frameTime));

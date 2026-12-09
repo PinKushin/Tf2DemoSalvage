@@ -94,7 +94,7 @@ public sealed class TickOffsetProbe : IProbe
                     // full snapshot; without it every command read at 0 and the clock showed one change (B880 review 13c).
                     table.NoteClock(message, command.Type, command.Tick);
 
-                    if (message is ServerInfoMessage { IntervalPerTick: > 0f } info)
+                    if (message is ServerInfoMessage info && DemoHost.AcceptsTickInterval(info.IntervalPerTick))
                     {
                         clock.IntervalPerTick = info.IntervalPerTick;
                     }
