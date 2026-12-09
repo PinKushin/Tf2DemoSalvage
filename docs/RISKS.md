@@ -50188,6 +50188,17 @@ the walk's reach waits, drawing the doors from the timeline, until the walk pass
 the walk's snapshot never used (the first); the wait removed (the second); the frames played dropped at a jump (the
 first and third); the landing kept when played through (the fourth, which has a control that the two playthroughs
 differ). `TransportUiTests` 5 of 5 after the fix, against 2 failed of 5 before.
+Review round 13 narrowed the wait (D284): a near target plays here, and a walk snapshot near the target lands it.
+*Tested*:
+- `AdvanceTo_AheadOfTheWalk_PlaysHereOnlyWithinASpacing` went red with the near rule disabled.
+- `Seek_JustPastTheFramesPlayedWithNoWalkSnapshotBetween_ReplaysItsOwn` went red with the landing taken from before the
+  record's end.
+- `Seek_AfterTheWalkFailed_ReplaysHere` went red with a failed walk left unended.
+- `WalkFrame_AfterDispose_RunsNone` went red with the dispose check removed.
+- `PropsAt_AJumpPastTheWalksReach_IsDrawnOffTheTimelineUntilTheWalkPassesIt` covers the timeline drawn while waiting.
+
+*Not tested*: the opening landing nothing at frame 0, the replaced landing, and `EntityDecoder` no longer caching an
+id unknown to the schema (the race between the walk and the playback that round 13 found).
 *Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
 
 **Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`

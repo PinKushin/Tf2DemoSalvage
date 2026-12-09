@@ -1723,9 +1723,9 @@ public sealed partial class ViewerPresenter : IDisposable
                 SnapshotSeconds);
 
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
-        // it on this thread. A failure is logged; jumps then replay as before.
+        // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
         _playback?.WalkAhead().ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump replays up to its target"),
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);

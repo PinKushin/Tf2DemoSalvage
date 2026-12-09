@@ -132,6 +132,34 @@ public sealed class TimelineMomentsPlaybackTests
         }
     }
 
+    /// <summary>
+    /// D284: a jump the walk ahead has yet to reach draws the timeline's prop until the walk passes it, then the host's.
+    /// The two differ by sixty units here (the control above), so each answer is told apart.
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpPastTheWalksReach_IsDrawnOffTheTimelineUntilTheWalkPassesIt()
+    {
+        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        using (playback)
+        {
+            List<SceneProp> props = [];
+            DemoTimeline.Build(Stepping()).PropsAt(30d, props);
+            float timeline = props.Single(prop => prop.EntityIndex == Prop).Pose.X;
+            DrawnX(moments, 5d);
+            playback.WalkFrame().ShouldBeTrue();
+
+            DrawnX(moments, 30d).ShouldBe(timeline);
+
+            while (playback.WalkFrame())
+            {
+                // The walk, stepped to `dem_stop`.
+            }
+
+            DrawnX(moments, 30d).ShouldBe(playback.Host.Entities!.Get(Prop)!.Origin[0]);
+            DrawnX(moments, 30d).ShouldNotBe(timeline);
+        }
+    }
+
     /// <summary>A paused frame draws the last received position (B399), which the host does not model: the timeline's.</summary>
     [Test]
     public void PropsAt_APausedFrame_IsDrawnOffTheTimeline()

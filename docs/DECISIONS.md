@@ -12258,3 +12258,13 @@ So a jump past the frames recorded, while the walk is under way and has not reac
 props as they are. Each later frame asks again; once the walk passes the target, the jump lands from its snapshot. A
 walk that has ended, or that never started, never makes a jump wait.
 
+**Narrowed after review round 13 (2026-12-09).** Waiting is only for a jump that would otherwise replay farther than a
+seek from a snapshot does:
+- A target within the spacing (or the longest frame played on the spot, if that is longer) of the frame now drawn is
+  played to there, as a hitch or a short skip is. Otherwise a long frame with the walk trailing would freeze the scene.
+- A walk snapshot within that distance of the target lands it at once, without waiting for the walk to pass the target.
+- Before any frame is recorded, the opening is the playback's own to play: a landing there would share the start
+  snapshot's frame.
+- A second landing at the same frame index replaces the first.
+- A walk that failed has ended, so it never makes a jump wait.
+

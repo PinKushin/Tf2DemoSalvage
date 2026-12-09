@@ -1179,10 +1179,14 @@ public sealed class EntityDecoder : IEntityBaselines
             return cached;
         }
 
-        IReadOnlyList<FlatProperty> flat = _classesById.TryGetValue(classId, out ServerClass found)
-            ? SchemaFlattener.Flatten(_schema, found)
-            : [];
+        // An id the schema has none of is not cached: the cache is filled for every known id before a copy shares it
+        // (`FlattenEveryClass`), so a write here would race a decode on another thread holding the same cache (D284).
+        if (!_classesById.TryGetValue(classId, out ServerClass found))
+        {
+            return [];
+        }
 
+        IReadOnlyList<FlatProperty> flat = SchemaFlattener.Flatten(_schema, found);
         _flattened[classId] = flat;
         return flat;
     }
@@ -1202,6 +1206,12 @@ public sealed class EntityDecoder : IEntityBaselines
         if (_keys.TryGetValue(classId, out string[]? cached))
         {
             return cached;
+        }
+
+        // Not cached for an unknown id, as `FlattenedFor` is not.
+        if (!_classesById.ContainsKey(classId))
+        {
+            return [];
         }
 
         IReadOnlyList<FlatProperty> flat = FlattenedFor(classId);
