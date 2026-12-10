@@ -152,7 +152,11 @@ public sealed class ClientEntityPackets(
             }
 
             ClientEntityList.PreDataUpdate(entity, created);
-            AnimationSent sent = created ? AnimationSent.Everything : EntityState.AnimationSentBy(decoded);
+            // A new object writes everything over its constructor's values. A kept one takes only what its buffers name: a
+            // re-entry its baseline overlaid by its wire (`CL_CopyNewEntity`, `0x180088f40`), a delta its wire.
+            IReadOnlyList<DecodedProperty> received =
+                decoded.UpdateType == EntityUpdateType.Enter && !created ? table.Received(decoded) : decoded.Properties;
+            AnimationSent sent = created ? AnimationSent.Everything : EntityState.AnimationSentBy(received);
             Receive(entity, state, table, sent);
             if (entity.IsAnimating)
             {
@@ -231,7 +235,13 @@ public sealed class ClientEntityPackets(
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
-        ClientEntityList.SetEffects(entity, state.Effects());
+
+        // `RecvProxy_EffectFlags` (`:417-420`) likewise runs only when the update carries the field, so a flag the client set
+        // itself survives until the server next sends `m_fEffects`.
+        if (sent.Effects)
+        {
+            ClientEntityList.SetEffects(entity, state.Effects());
+        }
     }
 
     /// <summary>

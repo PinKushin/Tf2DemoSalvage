@@ -43,9 +43,15 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// <summary>Whether <c>m_flAnimTime</c> was carried (review 2): only then does its receive proxy run.</summary>
     public bool AnimationTime { get; init; }
 
+    /// <summary>
+    /// Whether <c>m_fEffects</c> was carried: only then does <c>RecvProxy_EffectFlags</c> run (<c>c_baseentity.cpp:417-420</c>),
+    /// so a flag the client set itself survives an update without it.
+    /// </summary>
+    public bool Effects { get; init; }
+
     /// <summary>Every field sent: a creation, a re-entry, or a pose that states them all.</summary>
     public static AnimationSent Everything { get; } =
-        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true };
+        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>
     public bool Controller(int element) => (Controllers & (1 << element)) != 0;

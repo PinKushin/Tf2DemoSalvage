@@ -902,13 +902,18 @@ public sealed partial class EntityState
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        if (entity.UpdateType == EntityUpdateType.Enter)
-        {
-            return AnimationSent.Everything;
-        }
+        return entity.UpdateType == EntityUpdateType.Enter ? AnimationSent.Everything : AnimationSentBy(entity.Properties);
+    }
 
+    /// <summary>Which of the fields <see cref="AnimationSent"/> tracks a list of received properties names.</summary>
+    /// <param name="properties">What the unpack wrote: a delta's wire, or a re-entry's baseline overlaid by its wire
+    /// (<see cref="EntityStateTable.Received"/>), since a kept object takes only what its buffers name
+    /// (`CL_CopyNewEntity`, `0x180088f40`; `RecvTable_Decode`, `0x18018b740`).</param>
+    /// <returns>The fields named.</returns>
+    public static AnimationSent AnimationSentBy(IReadOnlyList<DecodedProperty> properties)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
         AnimationSent sent = default;
-        IReadOnlyList<DecodedProperty> properties = entity.Properties;
 
         if (properties is DecodedProperties decoded)
         {
@@ -960,6 +965,13 @@ public sealed partial class EntityState
         if (key.Equals(AnimTimeKey, StringComparison.Ordinal))
         {
             return sent with { AnimationTime = true };
+        }
+
+        // Either table `Effects()` reads: a viewmodel declares its own copy.
+        if (key.Equals($"{BaseEntityTable}.{EffectsProperty}", StringComparison.Ordinal) ||
+            key.Equals($"{ViewModelTable}.{EffectsProperty}", StringComparison.Ordinal))
+        {
+            return sent with { Effects = true };
         }
 
         if (PathTail(key, "m_AnimOverlay") is not { } tail)

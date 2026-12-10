@@ -73,20 +73,62 @@ public sealed class ClientEntityPacketsConformanceTests
 
     /// <summary>
     /// `RecvProxy_AnimTime` runs only for an update that carries `m_flAnimTime` (`c_baseentity.cpp:316-341`), so a client-side
-    /// entity keeps the stamp its `FrameAdvance` left (`c_baseanimating.cpp:5525`); a new object writes every field.
+    /// entity keeps the stamp its `FrameAdvance` left (`c_baseanimating.cpp:5525`); a new object writes every field. A
+    /// same-serial re-entry keeps the object and writes only what its baseline and wire name (`CL_CopyNewEntity`,
+    /// `0x180088f40`; `RecvTable_Decode`, `0x18018b740`), and neither names the field here.
     /// </summary>
-    [TestCase(false, 3f)]
-    [TestCase(true, 0f)]
-    public void Apply_AnUpdateWithoutAnimTime_KeepsTheClientsStamp(bool newObject, float expected)
+    [TestCase(null, 3f)]
+    [TestCase(3, 3f)]
+    [TestCase(4, 0f)]
+    public void Apply_AnUpdateWithoutAnimTime_KeepsTheClientsStamp(int? enterSerial, float expected)
     {
         (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
         Send(packets, table, Enter(3, Origin(7f)));
         ClientEntity entity = list.Get(Prop)!;
         entity.AnimTime = 3f;
 
-        Send(packets, table, newObject ? Enter(4, Origin(9f)) : Delta(Origin(9f)));
+        SendUpdate(packets, table, enterSerial, Origin(9f));
 
         list.Get(Prop)!.AnimTime.ShouldBe(expected);
+    }
+
+    /// <summary>A delta when <paramref name="enterSerial"/> is null, else a leave and an enter at that serial.</summary>
+    private static void SendUpdate(
+        ClientEntityPackets packets,
+        EntityStateTable table,
+        int? enterSerial,
+        params DecodedProperty[] properties)
+    {
+        if (enterSerial is not { } serial)
+        {
+            Send(packets, table, Delta(properties));
+            return;
+        }
+
+        Send(packets, table, new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Leave, []));
+        Send(packets, table, Enter(serial, properties));
+    }
+
+    /// <summary>
+    /// `RecvProxy_EffectFlags` (`c_baseentity.cpp:417-420`, `:454`) runs only for an update that carries `m_fEffects`, so a
+    /// flag the client set itself (an arrow's dormant think, `c_tf_projectile_arrow.cpp:135-139`) survives an update that does
+    /// not carry the field, a same-serial re-entry included. A carried field, or a new object, writes it.
+    /// </summary>
+    [TestCase(false, null, ClientEntity.NoDrawEffect)]
+    [TestCase(true, null, 0)]
+    [TestCase(false, 3, ClientEntity.NoDrawEffect)]
+    [TestCase(true, 3, 0)]
+    [TestCase(false, 4, 0)]
+    public void Apply_AnUpdateWithoutEffects_KeepsTheClientsFlags(bool carriesEffects, int? enterSerial, int expected)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        DecodedProperty effects = Property(2, "m_fEffects", PropertyValue.FromInt(0));
+        Send(packets, table, Enter(3, Origin(7f), effects));
+        ClientEntityList.SetEffects(list.Get(Prop)!, ClientEntity.NoDrawEffect);
+
+        SendUpdate(packets, table, enterSerial, carriesEffects ? [Origin(9f), effects] : [Origin(9f)]);
+
+        list.Get(Prop)!.Effects.ShouldBe(expected);
     }
 
     [TestCase(3, false)]
