@@ -54,6 +54,8 @@ public sealed class DemoHost : IDisposable
     private readonly Func<DemoSchema, ClientEntityList> _entities;
     private readonly List<INetMessage> _earlyBaselines = [];
     private readonly ModelPrecache _precache = new();
+    private readonly ClientEvents _events = new();
+    private readonly Dictionary<int, string> _classNames = [];
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -218,6 +220,20 @@ public sealed class DemoHost : IDisposable
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).
         Entities?.PerformThinkFunctions(frame.CurTime);
         Entities?.Simulate(frame, (float)frameTime);
+
+        // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
+        // simulation. Only the player animation event has a receiver here yet.
+        _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect) => host.Fire(effect));
+    }
+
+    /// <summary>A due event's `PostDataUpdate`: only the player animation event has a receiver here yet.</summary>
+    private void Fire(DecodedTempEntity effect)
+    {
+        if (Entities is not null && _table is not null && _classNames.TryGetValue(effect.ClassId, out string? name) &&
+            name == PlayerGestureFeed.EventClassName)
+        {
+            Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar));
+        }
     }
 
     /// <summary>
@@ -350,6 +366,11 @@ public sealed class DemoHost : IDisposable
                 _conVars.Apply(conVars);
                 break;
 
+            // `CL_QueueEvent` for each, on the whole tick: the client is in simulation while it reads packets.
+            case TempEntitiesMessage effects when effects.BodyBits > 0 && _decoder is not null:
+                QueueEvents(effects);
+                break;
+
             // The model each `m_nModelIndex` names, in both tables (`ModelPrecache.Path`).
             case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
                 _precache.Replace(models.Entries);
@@ -395,6 +416,31 @@ public sealed class DemoHost : IDisposable
         _fullyConnected |= !snapshot.IsDelta;
     }
 
+    /// <summary>`CClientState::ProcessTempEntities` to `CL_QueueEvent`: each event, an interpolation window late.</summary>
+    /// <remarks>
+    /// A body that fails to decode is skipped whole, as the timeline skips it: the rest of the packet does not depend on it.
+    /// </remarks>
+    private void QueueEvents(TempEntitiesMessage message)
+    {
+        IReadOnlyList<DecodedTempEntity> decoded;
+        try
+        {
+            decoded = _decoder!.DecodeTempEntities(message.Body.Span, message.Count, message.BodyBits);
+        }
+        catch (Exception error) when (error is System.IO.InvalidDataException or System.IO.EndOfStreamException)
+        {
+            // Skipped, not thrown: a malformed effects body costs only its effects (the timeline's `RecordEffects`).
+            return;
+        }
+
+        float now = ClientTick * IntervalPerTick;
+        float interpolation = (float)_client.Amount(_conVars);
+        foreach (DecodedTempEntity effect in decoded)
+        {
+            _events.Queue(effect, now, interpolation);
+        }
+    }
+
     /// <summary>`CClockDriftMgr::SetServerTick` (`0x180165fa0`) with clock correction on.</summary>
     private void SetServerTick(int tick)
     {
@@ -426,6 +472,7 @@ public sealed class DemoHost : IDisposable
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
+            _classNames[serverClass.Id] = serverClass.ClassName;
             if (SchemaClasses.BoneMergesItself(schema, serverClass.TableName))
             {
                 mergesItself.Add(serverClass.Id);

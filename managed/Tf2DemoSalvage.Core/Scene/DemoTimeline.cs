@@ -1330,6 +1330,16 @@ public readonly record struct SceneCarriedItem(
 /// </remarks>
 public sealed class DemoTimeline
 {
+    /// <summary>What `DoAnimationEvent` reads off the player a gesture event names, as it fires (B437); the host's too.</summary>
+    /// <param name="effect">The `CTEPlayerAnimEvent`.</param>
+    /// <param name="entities">The entity table as the client holds it when it fires.</param>
+    /// <param name="alwaysLoser">`tf_always_loser.GetBool()`.</param>
+    /// <param name="classes">The class scripts and models, or null.</param>
+    /// <returns>The context, or the default when the player is not held.</returns>
+    internal static GestureContext GestureContextOf(
+        DecodedTempEntity effect, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes) =>
+        Builder.PostureOf(effect, entities, alwaysLoser, classes);
+
     /// <summary>The entity that carries every player's team and class.</summary>
     /// <remarks>
     /// **Class does not travel on the player entity; team does, and the entity's is the one the engine
@@ -7065,7 +7075,7 @@ public sealed class DemoTimeline
     /// state, the winning team and the match group; the player gives his own team and class, conditions, disguise
     /// team and stun. The rule is <see cref="LoserState.IsLoser"/>, which the HUD asks too.
     /// </remarks>
-    private static GestureContext PostureOf(
+    internal static GestureContext PostureOf(
         DecodedTempEntity effect, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes)
     {
         int player = 0;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -64,6 +65,33 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// for no install, when no player is named a model (`C_TFPlayer::ValidateModelIndex`).
     /// </summary>
     public Func<int, string?>? ClassModel { get; init; }
+
+    /// <summary>The install's class scripts, asked per event as <see cref="ClassModel"/> is; null for none.</summary>
+    public Func<IClassAnimationScripts?>? ClassScripts { get; init; }
+
+    /// <summary>Every player's anim state memory that `DoAnimationEvent` writes: the jump, the air walk, the gestures.</summary>
+    public PlayerGestureFeed Gestures { get; } = new();
+
+    /// <summary>
+    /// `C_TEPlayerAnimEvent::PostDataUpdate` (`c_tf_player.cpp`), as `CL_FireEvents` runs it: `DoAnimationEvent` for a TF
+    /// player who is not dormant, except the stun, pass-time and CYOA PDA events, which the client plays itself.
+    /// </summary>
+    /// <param name="effect">The decoded `CTEPlayerAnimEvent`.</param>
+    /// <param name="table">The entity state as received, which `DoAnimationEvent` reads off the player.</param>
+    /// <param name="curTime">`gpGlobals->curtime` as it fires.</param>
+    /// <param name="alwaysLoser">The server's `tf_always_loser.GetBool()`, which `IsLoser()` reads.</param>
+    internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser)
+    {
+        (int? player, int? anEvent, _) = PlayerGestureFeed.Fields(effect);
+        if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } ||
+            anEvent is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
+        {
+            return;
+        }
+
+        GestureContext context = DemoTimeline.GestureContextOf(effect, table, alwaysLoser, ClassScripts?.Invoke());
+        Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context, curTime);
+    }
 
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }

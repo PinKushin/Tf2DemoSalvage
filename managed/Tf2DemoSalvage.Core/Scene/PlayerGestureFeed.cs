@@ -234,6 +234,23 @@ public sealed class PlayerGestureFeed
             return false;
         }
 
+        (int? player, int? anEvent, int data) = Fields(effect);
+
+        if (player is not { } who || anEvent is not { } which || who <= 0)
+        {
+            return false;
+        }
+
+        AnyRecorded = true;
+        return DoAnimationEvent(who, which, data, seconds, context, curSeconds);
+    }
+
+    /// <summary>A `CTEPlayerAnimEvent`'s player, event and data word, either spelling of the player.</summary>
+    /// <param name="effect">The decoded event.</param>
+    /// <returns>The player and the event, each null when absent, and the data, 0 when absent.</returns>
+    internal static (int? Player, int? Event, int Data) Fields(DecodedTempEntity effect)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
         int? player = null;
         int? anEvent = null;
         int data = 0;
@@ -261,13 +278,12 @@ public sealed class PlayerGestureFeed
             }
         }
 
-        if (player is not { } who || anEvent is not { } which || who <= 0)
-        {
-            return false;
-        }
+        return (player, anEvent, data);
+    }
 
-        AnyRecorded = true;
-
+    /// <summary>`DoAnimationEvent( event, nData )` for one player: what <see cref="Record"/> does once the event is read.</summary>
+    private bool DoAnimationEvent(int who, int which, int data, double seconds, GestureContext context, double? curSeconds)
+    {
         // **The latch is read before the event writes anything**, as the reload cases read it
         // (`tf_playeranimstate.cpp:1141`, `:1154`, `:1167`) — and it is the value the last step left, because
         // `DoAnimationEvent` runs before that frame's `HandleJumping` (B112).
