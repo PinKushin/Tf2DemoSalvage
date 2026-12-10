@@ -12315,8 +12315,8 @@ can merge and release them, but do not let this refactor out of its cage till it
 **Narrowed, the same evening:** *"i also dont think releaseing bug fixes for code we are pulling out is good time
 management. and i want this refactor done since its huge, and a major problem. unless you thnink starting from scratch
 is better, but i think, if the archetecture we built was actually SOLID, that it should be modular enough to not need a
-full restart from the parser up"*. So no release of fixes to code D283 removes (the timeline core, its samplers and
-the checkpoint trim carries).
+full restart from the parser up"*. So no release of fixes to code D283 removes (D283's rip-out list: the timeline core,
+its samplers and the checkpoint trim carries).
 
 **What follows, the lead's reading.** Main already carries step 5 (doors drawn by the demo player), so any tag from
 main reaches a part-way player. A cage would be work on code D283 replaces, which the lead takes the narrowing's
