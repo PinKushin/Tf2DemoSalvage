@@ -372,7 +372,8 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         // **Into a buffer this output keeps** (finding 80): OpenAL copies on `BufferData`, so the interleaved samples are
         // scratch, and a new array per sound started was 90 MB of short[] per 20 s of f12. Grown, never shrunk; `Play`
         // is not reentrant, as the voices list beside it already requires.
-        // **Before a dynamic channel is taken**, so a sound with nothing to play steals no one's channel.
+        // **Before a channel is taken** (a dynamic pick, or a soundscape's own stopped), so a sound with nothing to play
+        // steals no one's channel.
         if (_stereo.Length < sample.FrameCount * 2)
         {
             _stereo = new short[sample.FrameCount * 2];

@@ -39,9 +39,18 @@ UI gate phase 2 on B932 (`eea5381a4`), the failing run's viewer log (`viewer-202
 18:46:36.508 WARN [render] SLOW FRAME 2132 ms: sound 1611.7, camera 7.4, project 0, advance 512.9, capture 0, hud 0.2, draw 0
 ```
 
-From the second end jump (`seek to 57551`, 18:46:34.886) to the log's end: 6,722 `sound start tick` lines (each a start
-that reached the sink), 5,838 `sound started no voice (NoStaticChannel)`, 8,057 `sound stop tick`. Counted with `grep -c`
-over the log from that line. Earlier logs the same day, 16:07 to 17:09, each show one `SLOW SOUND` of 1874 to 3663 ms.
+From the second end jump (`seek to 57551`, 18:46:34.886) to the log's end (18:46:44): 6,722 `sound start tick` lines
+(each a start that reached the sink), 5,838 `sound started no voice (NoStaticChannel)`, 749 `sound started no voice
+(NoSource)`, 8,057 `sound stop tick`. Counted with `grep -c` over the log from that line. The starts fall between
+18:46:34.905 and 18:46:36.508. The log has eight `SLOW SOUND` lines in all; the two above are the end jumps' (the
+others include 782 ms at 18:37:09, not an end jump).
+
+Earlier logs the same day, 16:07 to 17:09 (`viewer-20261209-160754-30980`, `-161247-21992`, `-161752-42552`,
+`-162232-2900`, `-165835-27232`, `-170110-34636`, `-170357-3052`, `-170636-4532`): each shows one `SLOW SOUND` of 1874 to
+3663 ms over a thousand, and each follows a `seek to 57551` (checked by Sonnet, review round 2).
+
+The gate's summary line for that run: `Failed!  - Failed: 1, Passed: 85, Skipped: 9, Total: 95`, the failure
+`Transport_JumpToEnd_MovesTheScrubBar`, `COMException : Operation timed out` at `TransportUiTests.cs:164`.
 
 ## Verdict
 
