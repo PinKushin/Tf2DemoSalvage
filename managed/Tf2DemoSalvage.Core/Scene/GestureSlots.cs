@@ -105,6 +105,37 @@ public sealed class GestureSlots
         }
     }
 
+    /// <summary>`ResetGestureSlot( slot )`.</summary>
+    /// <param name="slot">The slot.</param>
+    public void Reset(GestureSlot slot) => Reset((int)slot);
+
+    /// <summary>
+    /// `AddVCDSequenceToGestureSlot`'s client half (`multiplayer_animstate.cpp:693-728`): a scene's sequence at a cycle, under
+    /// the activity `ACT_MP_VCD`; no `VerifyAnimLayerInSlot` abandonment, since every slot here holds its layer.
+    /// </summary>
+    /// <param name="slot">The slot.</param>
+    /// <param name="sequence">The sequence.</param>
+    /// <param name="cycle">The cycle to start at.</param>
+    /// <param name="autoKill">Whether it removes itself at its end.</param>
+    /// <remarks>Not ported: `m_flOverlayPrevEventCycle`, read only by the overlay animation events.</remarks>
+    public void AddVcd(GestureSlot slot, int sequence, float cycle, bool autoKill)
+    {
+        int index = (int)slot;
+        _slots[index] = (true, VcdActivity, autoKill);
+        AnimationLayer layer = _layers[index];
+        layer.Sequence = sequence;
+        layer.Order = index;
+        layer.Weight = 1f;
+        layer.PlaybackRate = 1f;
+        layer.Cycle = cycle;
+        layer.PrevCycle = 0f;
+        layer.LayerAnimtime = 0f;
+        layer.LayerFadeOuttime = 0f;
+    }
+
+    /// <summary>`ACT_MP_VCD`, the activity a scene's gesture is filed under.</summary>
+    public const string VcdActivity = "ACT_MP_VCD";
+
     /// <summary>`ResetGestureSlot`'s client half (`:448-478`): the slot cleared, its layer unused and reset.</summary>
     private void Reset(int slot)
     {

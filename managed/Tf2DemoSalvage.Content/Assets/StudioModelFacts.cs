@@ -107,6 +107,8 @@ public sealed class StudioModelFacts(
             SelectWeightedSequence = rates.SelectWeightedSequence,
             DeclaresActivity = activity => rates.ForActivity(activity) >= 0,
             SequenceGroundSpeed = rates.GroundSpeed,
+            LookupSequence = rates.Find,
+            SequenceDuration = rates.SequenceDuration,
         };
     }
 

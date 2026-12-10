@@ -2207,59 +2207,6 @@ public static class PropModels
             return built;
         }
 
-        /// <summary>The merged sequence number whose label contains a name.</summary>
-        /// <param name="name">Part of a sequence label, matched case-insensitively.</param>
-        /// <returns>The sequence number, or −1 when this model has no such sequence.</returns>
-        /// <remarks>
-        /// **By name because that is what a sequence IS to anyone reading a model.** TF2's own
-        /// naming is descriptive - run_PRIMARY, AttackStand_PRIMARY, PRIMARY_airwalk_reload_start -
-        /// and the numbers differ per class, so a number hardcoded for the scout means something
-        /// else on the heavy.
-        ///
-        /// Answers −1 rather than a fallback: a class that genuinely lacks a sequence should be
-        /// visibly missing it, not quietly playing a different one.
-        /// </remarks>
-        public int Find(string name)
-        {
-            for (int sequence = 0; sequence < Sequences.Count; sequence++)
-            {
-                // Stryker disable all : a mutant that empties the guard body leaves 'where'
-                // unassigned below (CS0170 on its 'Group'/'Local' fields), and Safe Mode then
-                // drops every mutation in this method — B410.
-                if (Sequences.At(sequence) is not { } where ||
-                    where.Group >= Groups.Count ||
-                    where.Local >= Groups[where.Group].Sequences.Count)
-                {
-                    continue;
-                }
-
-                // Stryker restore all
-                // **Exact, which is what the engine does and what this got wrong.**
-                // Studio_LookupSequence compares labels with stricmp. Matching on Contains instead
-                // takes the first LONGER label that happens to embed the wanted one, and TF2 has
-                // several: asking a scout for "Stand_PRIMARY" returned sequence 9,
-                // "AttackStand_PRIMARY", while the real "stand_PRIMARY" sits at 175 and was never
-                // reached.
-                //
-                // The consequence was not a slightly wrong animation. An attack sequence is an
-                // upper-body layer meant to be added onto a base pose, so playing one on its own as
-                // an absolute pose leaves the skeleton near its reference — which for a TF2 player
-                // is lying on its back. Every player in the viewer was posed that way: the shape
-                // differed from rest, so the animation was demonstrably being applied, and the
-                // model still never stood up. Measured, scout: this sequence poses to a Z span of
-                // 23 where "stand_PRIMARY" gives 59 and "run_PRIMARY" gives 68.
-                if (string.Equals(
-                    Groups[where.Group].Sequences[where.Local].Label,
-                    name,
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    return sequence;
-                }
-            }
-
-            return -1;
-        }
-
         /// <summary>"Does this model declare the activity", as one delegate per model rather than a closure per frame.</summary>
         /// <remarks>
         /// The main-sequence pass asks it every frame for every player, and a fresh lambda was its only allocation (88

@@ -738,6 +738,98 @@ then the main sequence, then the gestures with step 3, then step 4. Each is comp
 fractional tick, with a probe beside `playback-animated`. The known differences are B928's: a state the timeline steps per
 tick and the host per frame differs within a tick, and the difference is the host's to keep.
 
+### Group A, players: steps 2 to 4 landed (2026-12-10)
+
+**What the host's anim state runs now.**
+- `CTFPlayerAnimState::Update`, in the engine's order, per drawn frame. It covers the main sequence, the gesture slots,
+  the weapon's player pose parameters, move yaw, and aim pitch and yaw.
+- **The control stun reads `m_iStunIndex`.** On the client, `IsControlStunned` needs `GetActiveStunInfo()`, which is
+  non-null only for `m_iStunIndex >= 0` (`tf_player_shared.cpp:7474-7475`, `:9952-9961`). The client's default is -1.
+- **The taunt and kart overrides force the aim yaw** (`tf_playeranimstate.cpp:425-500`).
+  - Taunting puts the eye yaw on the received `m_flTauntYaw`.
+  - **A forced yaw snaps the feet, and the first version did not.** It passed an infinite speed, which sets the goal and
+    then converges at 720 degrees a second. A test caught it: the kart case read 91.8 where the engine gives 100.
+- **`C_TFPlayer::OnNewModel`** (`c_tf_player.cpp:5343-5361`) runs after the base half on a model change.
+  - `InitializePoseParams` sets each pose parameter to 0.0.
+  - `m_PlayerAnimState->OnNewModel()` runs `MultiPlayerPoseData_t::Init`. Its `m_flLastAimTurnTime = 0` lets the next
+    standing update plant the feet under the eyes.
+  - Then it runs `ClearAnimationState`.
+- **Step 4: the scene draws the host's pose.**
+  - `CTFPlayer` is in `PlayedClasses`.
+  - `TimelineMoments.PlayPlayers` hands each player the host posed a `HostPlayerPose`: model, sequence, cycle, pose
+    parameters, layers and the render yaw.
+  - `PlayerProps` draws it in place of the scene's own roll, latch and gesture clocks, and only when the host's model is
+    the one the scene would draw.
+  - Two kinds of player stayed on the timeline: a taunting player, since the scene's VCD sequence was not on the host,
+    and a custom model, since its render angles are not. The taunt moved to the host later the same day (below).
+
+**The recorder animates on his `pl.v_angle`, not on his received eye angles.**
+- `C_TFPlayer::UpdateClientSideAnimation` runs the local player's anim state on `EyeAngles()` (`c_tf_player.cpp:4279-4284`).
+- Outside a kill cam that is `pl.v_angle` (`:7280-7290`, `baseplayer_shared.cpp:303-311`). `g_nKillCamMode` is never
+  assigned on the client.
+- `InterpolateViewpoint`'s `SetLocalViewAngles` writes it every rendered frame, as above.
+- So the host now holds its own `DemoPlayer`, as the engine's `CDemoPlayer` is per client. It interpolates the viewpoint
+  at the drawn tick before `OnRenderStart`.
+- A checkpoint shares the player's construction-time arrays and copies the rest, so a seek replays the same view.
+
+**Read, and left alone.** `C_BasePlayer::PostDataUpdate` also sets the local player's `m_angRotation` from the engine's
+view angles (`c_baseplayer.cpp:865-883`). Nothing that reaches a pose reads it:
+- only `EstimateYaw`'s standing branch reads it;
+- move yaw writes zeros whenever the player stands (speed at most 0.5);
+- any velocity replaces the estimate outright.
+
+*Arithmetic.*
+
+**Measured on f12, through the production path** (`playback-players`, the presenter's list, fractional steps). Before the
+recorder was hosted:
+- **Coverage:** 925,717 of 925,717 eligible poses carried the host's pose.
+- **The model "mismatch" was a control, not a fault.** The first run reported 20%. All of it was dead players, who are not
+  drawn. Among the living, 80 poses sit at class changes on another model, and those are drawn off the timeline.
+- **The host's yaw against the timeline's, over 742,155 living poses:** mean 0.11 degrees, max 177.92.
+- **Eye yaw:** mean 0.07 degrees, 808 poses over 5 degrees.
+- **The outlier is open: entity 5 at ticks 10624 to 10631.** The host's interpolated eye yaw swings in from 179.8 just
+  before a teleport.
+- **Main activity:** 5.8% of poses disagree, mostly JumpStart or Jump on one side against Airwalk on the other. Both
+  sides take the same flags and differ in velocity: the timeline differences positions per tick, and the host runs
+  `EstimateAbsVelocity` per frame.
+
+### Group A, players: the taunt on the host (2026-12-10)
+
+**A taunting player now draws the host's pose.** Two engine pieces were missing, and both are ported.
+
+**The scene entity, `C_SceneEntity`, runs on the host** (`ClientScene`). *Read from published source*, quoted in full in
+the engine read for this step:
+- `PreDataUpdate` keeps `m_bWasPlaying`. `PostDataUpdate` loads the scene on creation and strips every event except
+  flex, expression, gesture, sequence, speak and loop (`c_sceneentity.cpp`).
+- A change of playback clears each actor's scene events and resets the simulation.
+- `DoThink` runs in `ClientThink`, inside `PerformThinkFunctions`, after `UpdateClientSideAnimations`. It wipes the queue
+  when not playing, retries queued starts, skips when paused, runs `CChoreoScene::Think` at the entity's own clock, and
+  then advances that clock by the frame time.
+- The entity's clock is zeroed at construction and is never reset by a restart.
+- `CChoreoScene::Think` handles the first loop that fires, then runs every event at the scene's previous time, in
+  `EventLess` order.
+- A gesture or sequence event on a TF player starts `StartGestureSceneEvent`: the VCD gesture slot is reset, then the
+  sequence is added at weight 1 with autokill. A non-looping sequence starts at `(scene time − event start) / duration`
+  into it.
+- The slot is reset on stop only when the scene contains a loop.
+
+**One wrong expectation, recorded because it is easy to repeat.** The loop test first expected a fold back to 0.25 to
+re-add the gesture. It does not: events run at the scene's *previous* time, so a fold to 0.25 is not earlier than the last
+process. The code was right; the test's expectation was changed.
+
+**The taunt's `move_x` and `move_y` run on the host** (`Taunt_ComputePoseParam_MoveX/MoveY`,
+`tf_playeranimstate.cpp:821-901`). *Read from published source*:
+- `move_y` steps toward the sign of `m_flTauntYaw − m_flPrevTauntYaw` by `frametime / m_flTauntTurnAccelerationTime`, or
+  by 1 when that is 0, and decays back to 0 while the yaw holds.
+- `m_flPrevTauntYaw` is taken in `OnPreDataChanged` (`c_tf_player.cpp:4390`), so the difference holds between packets.
+- The acceleration is the taunt item's `taunt turn acceleration time`. `UpdateTauntItem` parses it when the taunt slot or
+  item definition changes, on any update but the creation (`c_tf_player.cpp:4455-4458`, `:4899-4926`).
+- `move_x` steps on `m_nButtons`. A demo plays without prediction, so the buttons stay 0 and `move_x` never leaves 0.
+- **A trap that cost one run:** the engine's `Sign` is 1 at zero (`mathlib.h:736-739`). `MathF.Sign` is 0 there, which
+  makes the decay step 0 whenever the yaw holds and an acceleration is set. The conformance test caught it.
+
+Not ported: `CanMoveDuringTaunt`'s competitive-mode refusals, which read the game rules.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

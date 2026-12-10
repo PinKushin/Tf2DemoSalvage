@@ -321,6 +321,24 @@ public sealed class ClientEntity
     /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
     public float TauntYaw { get; set; }
 
+    /// <summary>`m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`).</summary>
+    public float PrevTauntYaw { get; internal set; }
+
+    /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
+    public bool AllowMoveDuringTaunt { get; set; }
+
+    /// <summary>`m_nActiveTauntSlot`, 0 when unsent.</summary>
+    public int ActiveTauntSlot { get; set; }
+
+    /// <summary>`m_iTauntItemDefIndex`, 0 when unsent.</summary>
+    public int TauntItemDefIndex { get; set; }
+
+    /// <summary>`m_nPrevTauntSlot` and `m_iPrevTauntItemDefIndex`, taken in `OnPreDataChanged` (`c_tf_player.cpp:4392-4393`).</summary>
+    internal (int Slot, int Definition) PrevTauntItem { get; set; }
+
+    /// <summary>`m_flTauntTurnAccelerationTime`, parsed off the taunt item by `UpdateTauntItem`; 0 until it is.</summary>
+    public float TauntTurnAccelerationTime { get; internal set; }
+
     /// <summary>The player's anim state, made with the entity for a player (<see cref="AddPlayerVars"/>); null otherwise.</summary>
     public PlayerAnimState? AnimState { get; private set; }
 
@@ -395,6 +413,12 @@ public sealed class ClientEntity
     /// (`c_spotlight_end.cpp:81-90`).
     /// </summary>
     public bool IsSpotlightEnd { get; internal set; }
+
+    /// <summary>The scene a `C_SceneEntity` plays, set on creation; null for every other class.</summary>
+    public ClientScene? Scene { get; internal set; }
+
+    /// <summary>`C_BaseFlex::m_SceneEvents`: each scene event started on this actor, by scene and event.</summary>
+    internal List<(ClientScene Scene, int Event)> SceneEvents { get; } = [];
 
     /// <summary>The TF2 projectile base the client class descends from, set on creation.</summary>
     public ProjectileKind Projectile { get; internal set; }

@@ -24,6 +24,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </param>
 /// <param name="projectile">Which TF2 projectile base a class descends from (<see cref="ProjectileKind"/>).</param>
 /// <param name="arrow">Which arrow class a class descends from (<see cref="ArrowFamily"/>).</param>
+/// <param name="scenes">The <c>Scenes</c> table, which names a scene entity's file.</param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -38,7 +39,8 @@ public sealed class ClientEntityPackets(
     Func<EntityState, bool>? player = null,
     Func<EntityState, bool>? viewModel = null,
     Func<EntityState, ProjectileKind>? projectile = null,
-    Func<EntityState, ArrowFamily>? arrow = null)
+    Func<EntityState, ArrowFamily>? arrow = null,
+    ScenePrecache? scenes = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -150,6 +152,9 @@ public sealed class ClientEntityPackets(
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
                 entity.Arrow = arrow?.Invoke(state) ?? ArrowFamily.None;
                 entity.HasDynamicPropFlags = state.ClassName is { } className && ScenePropTrack.HasDynamicPropFlags(className);
+                entity.Scene = string.Equals(state.ClassName, DemoTimeline.SceneEntityClass, StringComparison.Ordinal)
+                    ? new ClientScene()
+                    : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
                 // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
@@ -207,6 +212,15 @@ public sealed class ClientEntityPackets(
     /// <summary>The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields.</summary>
     private void Receive(ClientEntity entity, EntityState state, EntityStateTable table, AnimationSent sent)
     {
+        // `DT_SceneEntity` (`c_sceneentity.cpp:44-54`); the name is `GetSceneFileName()`'s table lookup, read on creation.
+        if (entity.Scene is { } scene)
+        {
+            scene.FileName = state.SceneStringIndex() is { } sceneIndex ? scenes?.Path(sceneIndex) : null;
+            scene.IsPlayingBack = state.ScenePlayingBack() ?? false;
+            scene.Paused = state.ScenePaused() ?? false;
+            scene.Actors = state.SceneActors();
+        }
+
         (float x, float y, float z) = state.Origin() ?? default;
         entity.NetworkOrigin[0] = x;
         entity.NetworkOrigin[1] = y;
@@ -285,6 +299,9 @@ public sealed class ClientEntityPackets(
         entity.StunFlags = state.StunFlags() ?? 0;
         entity.StunIndex = state.StunIndex() ?? -1;
         entity.TauntYaw = state.TauntYaw() ?? 0f;
+        entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
+        entity.ActiveTauntSlot = state.ActiveTauntSlot() ?? 0;
+        entity.TauntItemDefIndex = state.TauntItemDefIndex() ?? 0;
         entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();

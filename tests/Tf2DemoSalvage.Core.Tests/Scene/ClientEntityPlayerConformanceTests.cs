@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -363,6 +364,75 @@ public sealed class ClientEntityPlayerConformanceTests
         HostPlayerPose pose = entity.PlayerPose().ShouldNotBeNull();
         (pose.ModelPath, pose.Sequence, pose.Cycle, string.Join(' ', pose.PoseParameters), pose.Layers.Count, pose.Yaw)
             .ShouldBe(("class8.mdl", entity.Sequence, entity.Cycle[0], "0.25", GestureSlots.Count, 90f));
+    }
+
+    /// <summary>
+    /// `Taunt_ComputePoseParam_MoveX/MoveY` (`tf_playeranimstate.cpp:821-901`). `move_y` steps toward the sign of
+    /// `m_flTauntYaw - m_flPrevTauntYaw` by `frametime / GetTauntTurnAccelerationTime()` (1 when that is 0), and back toward 0
+    /// once the yaw holds; the prev is taken in `OnPreDataChanged` (`c_tf_player.cpp:4390`), so it holds between packets. The
+    /// acceleration is the taunt item's `taunt turn acceleration time` (`tf_player_shared.cpp:13176-13181`), parsed by
+    /// `UpdateTauntItem` when `m_iTauntItemDefIndex` changes (`c_tf_player.cpp:4455-4458`, `:4899-4926`). Drawn as
+    /// `Sign * SimpleSpline(|v|)` on −1..1: 0.2 is 0.552, 0.4 is 0.676. `move_x` reads `m_nButtons`, which the demo does not
+    /// carry, so it stays 0 (0.5). A taunt that cannot move zeroes both.
+    /// </summary>
+    [TestCase(1, 0.5f, 0.552f, 0.676f, 0.552f)]
+    [TestCase(1, 0f, 1f, 1f, 0.5f)]
+    [TestCase(0, 0.5f, 0.5f, 0.5f, 0.5f)]
+    public void UpdateClientSideAnimations_ATauntTurning_StepsMoveYByTheItemsTurnAcceleration(
+        int allowMove, float acceleration, float first, float second, float held)
+    {
+        const int Taunt = 1196;
+        ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
+        {
+            PoseParameters = [new("move_x", -1f, 1f, 0f), new("move_y", -1f, 1f, 0f)],
+        };
+        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null)
+        {
+            ClassModel = c => $"class{c}.mdl",
+            ItemDefinitionAttribute = (definition, name) =>
+                definition == Taunt && name == "taunt turn acceleration time" ? BitConverter.SingleToInt32Bits(acceleration) : null,
+        };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedProperty Yaw(float yaw) => Property(4, "DT_TFPlayer", "m_flTauntYaw", PropertyValue.FromFloat(yaw), SendPropType.Float);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(3, "DT_TFPlayerShared", "m_nPlayerCond", PropertyValue.FromInt(1 << PlayerConditions.Taunting)),
+                    Yaw(30f),
+                    Property(5, "DT_TFPlayer", "m_bAllowMoveDuringTaunt", PropertyValue.FromInt(allowMove)),
+                    Property(6, "DT_TFPlayer", "m_nActiveTauntSlot", PropertyValue.FromInt(-1)),
+                    Property(7, "DT_TFPlayer", "m_iTauntItemDefIndex", PropertyValue.FromInt(65535)),
+                ]));
+        list.ProcessOnDataChangedEvents(1f);
+        ClientEntity entity = list.Get(Player)!;
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, [Yaw(40f), Property(7, "DT_TFPlayer", "m_iTauntItemDefIndex", PropertyValue.FromInt(Taunt))]));
+        list.ProcessOnDataChangedEvents(1f);
+        entity.PoseParameters[0] = 0.9f;
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.1f);
+        (float X, float Y) one = (entity.PoseParameters[0], entity.PoseParameters[1]);
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.1f);
+        float two = entity.PoseParameters[1];
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, [Yaw(40f)]));
+        list.ProcessOnDataChangedEvents(1f);
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.1f);
+
+        one.X.ShouldBe(0.5f);
+        new[] { one.Y, two, entity.PoseParameters[1] }.ShouldBe([first, second, held], tolerance: 0.00001f);
     }
 
     /// <summary>

@@ -54,6 +54,7 @@ public sealed class DemoHost : IDisposable
     private readonly Func<DemoSchema, ClientEntityList> _entities;
     private readonly List<INetMessage> _earlyBaselines = [];
     private readonly ModelPrecache _precache = new();
+    private readonly ScenePrecache _scenes = new();
     private readonly ClientEvents _events = new();
     private readonly Dictionary<int, string> _classNames = [];
     private readonly DemoPlayer? _view;
@@ -232,7 +233,7 @@ public sealed class DemoHost : IDisposable
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).
-        Entities?.PerformThinkFunctions(frame.CurTime);
+        Entities?.PerformThinkFunctions(frame.CurTime, (float)frameTime);
         Entities?.Simulate(frame, (float)frameTime);
 
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
@@ -411,6 +412,15 @@ public sealed class DemoHost : IDisposable
                 _precache.ApplyDynamic(update.Entries);
                 break;
 
+            // The scene each `m_nSceneStringIndex` names (`C_SceneEntity::GetSceneFileName`, `c_sceneentity.cpp:78-81`).
+            case CreateStringTableMessage { Name: ScenePrecache.TableName } scenes:
+                _scenes.Replace(scenes.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == ScenePrecache.TableName:
+                _scenes.Apply(update.Entries);
+                break;
+
             default:
                 break;
         }
@@ -557,7 +567,8 @@ public sealed class DemoHost : IDisposable
             state => players.Contains(state.ClassId),
             state => viewModels.Contains(state.ClassId),
             state => projectiles.GetValueOrDefault(state.ClassId),
-            state => arrows.GetValueOrDefault(state.ClassId));
+            state => arrows.GetValueOrDefault(state.ClassId),
+            _scenes);
 
         foreach (INetMessage early in _earlyBaselines)
         {

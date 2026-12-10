@@ -172,6 +172,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
+            // `~C_SceneEntity` → `UnloadScene` (`c_sceneentity.cpp:64-68`): the actors' events of it cleared.
+            entity.Scene?.Unload(this);
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
@@ -220,6 +222,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
             entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
+
+            // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
+            entity.PrevTauntYaw = entity.TauntYaw;
+            entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
         }
 
         // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
@@ -239,6 +245,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         entity.OldSimulationTime = entity.SimulationTime;
         entity.OldInterpolationFrame = entity.InterpolationFrame;
         entity.OldShouldDraw = entity.ShouldDraw;
+
+        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`).
+        entity.Scene?.PreDataUpdate();
     }
 
     /// <summary>
@@ -279,6 +288,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 AnimatingOnDataChanged(entity, created, curtime);
             }
 
+            // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
+            if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
+            {
+                UpdateTauntItem(entity);
+            }
+
             if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
             {
                 // `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`): the origin only.
@@ -297,12 +312,33 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
+    /// `C_TFPlayer::UpdateTauntItem` (`c_tf_player.cpp:4899-4926`) with `ParseSharedTauntDataFromEconItemView`'s turn
+    /// acceleration (`tf_player_shared.cpp:13176-13181`), the one value the anim state reads: a view `Init` from
+    /// `m_iTauntItemDefIndex` while `m_nActiveTauntSlot` is `LOADOUT_POSITION_INVALID`, an absent attribute reading 0. A
+    /// loadout slot names the GC inventory's item, which no demo carries, and an invalidated view parses nothing: both keep
+    /// the previous value, as a view left as it was re-parses to the same one.
+    /// </summary>
+    /// <param name="player">The player whose taunt item changed.</param>
+    private void UpdateTauntItem(ClientEntity player)
+    {
+        const int LoadoutPositionInvalid = -1;
+        const int InvalidItemDefIndex = 65535;
+
+        if (player.ActiveTauntSlot == LoadoutPositionInvalid && player.TauntItemDefIndex != InvalidItemDefIndex)
+        {
+            int raw = ItemDefinitionAttribute?.Invoke(player.TauntItemDefIndex, "taunt turn acceleration time") ?? 0;
+            player.TauntTurnAccelerationTime = BitConverter.Int32BitsToSingle(raw);
+        }
+    }
+
+    /// <summary>
     /// `CClientThinkList::PerformThinkFunctions`, from `SimulateEntities` before any `Simulate` (`cdll_client_int.cpp:2005`):
     /// every entity at `CLIENT_THINK_ALWAYS`, dormant or not (`client_thinklist.cpp:186-220`, `:266-300`). The only thinkers
     /// ported are the arrows; the grappling hook's think is its rope (`c_tf_projectile_arrow.cpp:273-276`), not drawn here.
     /// </summary>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
-    public void PerformThinkFunctions(float curtime)
+    /// <param name="frameTime">The frame's `gpGlobals->frametime`, which a scene's clock advances by.</param>
+    public void PerformThinkFunctions(float curtime, float frameTime = 0f)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -310,8 +346,20 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             {
                 ArrowThink(entity, curtime);
             }
+
+            // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
+            entity.Scene?.DoThink(this, frameTime);
         }
     }
+
+    /// <summary>What each scene file holds, by the name the `Scenes` table gives it; null when the scenes cannot be read.</summary>
+    public Func<string, SceneTaunt?>? ScenePlans { get; init; }
+
+    /// <summary>
+    /// `CEconItemView::FindAttribute` on a view `Init` from a definition alone: the named attribute's 32 raw bits, or null when
+    /// the definition does not carry it or no item schema is loaded.
+    /// </summary>
+    public Func<int, string, int?>? ItemDefinitionAttribute { get; init; }
 
     /// <summary>`NEAR_MISS_THRESHOLD` (`c_tf_projectile_arrow.cpp:36`).</summary>
     private const float NearMissThreshold = 120f;
@@ -542,6 +590,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         {
             SeedSpawnHistory(entity, clock.CurTime, rotation: true);
         }
+
+        // `C_SceneEntity::PostDataUpdate`, after the base (`c_sceneentity.cpp:260-361`).
+        entity.Scene?.PostDataUpdate(this, created, ScenePlans);
     }
 
     /// <summary>

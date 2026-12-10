@@ -68,6 +68,12 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     /// units a second; zero when nothing in the blend travels.
     /// </summary>
     public Func<int, IReadOnlyList<float>, float>? SequenceGroundSpeed { get; init; }
+
+    /// <summary>`LookupSequence( label )` (`Studio_LookupSequence`, labels compared without case): −1 for none.</summary>
+    public Func<string, int>? LookupSequence { get; init; }
+
+    /// <summary>`SequenceDuration( sequence )` with the pose parameters given, normalised: 0.1 for none, 0 for a cps of 0.</summary>
+    public Func<int, IReadOnlyList<float>, float>? SequenceDuration { get; init; }
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>

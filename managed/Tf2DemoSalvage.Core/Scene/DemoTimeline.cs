@@ -1389,7 +1389,7 @@ public sealed class DemoTimeline
     private const string FogControllerClass = "CFogController";
 
     /// <summary>The entity a choreographed scene arrives on (B351).</summary>
-    private const string SceneEntityClass = "CSceneEntity";
+    internal const string SceneEntityClass = "CSceneEntity";
 
     /// <summary>The table that declares <c>m_iState</c>, so a class reaching it is a weapon.</summary>
     /// <remarks>

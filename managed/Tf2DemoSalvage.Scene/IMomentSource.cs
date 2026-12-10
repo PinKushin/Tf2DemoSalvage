@@ -500,8 +500,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>
     /// Gives each player the host can pose (D283 step 6, group A players, step 4) the pose it left him in.
-    /// <b>Not yet</b>, so drawn off the timeline: a taunting player (the scene's VCD sequence is not ported to the host), a
-    /// custom model (its render angles are not). The recorder of a point-of-view demo is posed on his `pl.v_angle`, which
+    /// <b>Not yet</b>, so drawn off the timeline: a custom model (its render angles are not ported to the host). The recorder of a point-of-view demo is posed on his `pl.v_angle`, which
     /// the host's own demo player hands him (finding 68).
     /// </summary>
     private void PlayPlayers(double tick, ICollection<ScenePlayer> into, bool interpolating)
@@ -515,7 +514,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         for (int index = 0; index < drawn.Count; index++)
         {
             ScenePlayer player = drawn[index];
-            if (player.Conditions.Has(PlayerConditions.Taunting) || player.CustomModel is not null)
+            if (player.CustomModel is not null)
             {
                 continue;
             }

@@ -79,6 +79,9 @@ public sealed class PlaybackPlayersProbe : IProbe
                 ClassScripts = () => game.ClassAnimation,
                 TranslateActivity = (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, appearance, declared),
                 WeaponPoseParameters = holder => PlayerProps.WeaponPoseParameters(holder, appearance),
+                ScenePlans = appearance.TauntForScene,
+                ItemDefinitionAttribute = (definition, name) =>
+                    game.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
             },
             snapshotSeconds: 5d,
             view: () => new DemoPlayer(timeline));
@@ -86,6 +89,9 @@ public sealed class PlaybackPlayersProbe : IProbe
         // The production path: the viewer's source, which advances the host and hands each player its pose (step 4).
         TimelineMoments moments = new(timeline) { Playback = playback };
         (int Hosted, int Eligible, int ModelMismatch, double YawSum, float YawMax, int YawShown, double EyeSum, int Alive, int EyeOver5) hosting = default;
+        (int Poses, double YawSum, float YawMax, double EyeSum) recorder = default;
+        (int Compared, double Sum, float Max, int Over1, int Shown) origin = default;
+        (int Poses, int VcdActive, int Shown) taunts = default;
 
         double phase = 0d;
         List<ScenePlayer> props = [];
@@ -107,8 +113,7 @@ public sealed class PlaybackPlayersProbe : IProbe
             foreach (ScenePlayer prop in props)
             {
                 controls.Props++;
-                if (!prop.Conditions.Has(PlayerConditions.Taunting) && prop.CustomModel is null &&
-                    prop.EntityIndex != timeline.RecorderEntityIndex)
+                if (prop.CustomModel is null)
                 {
                     hosting.Eligible++;
                 }
@@ -137,6 +142,29 @@ public sealed class PlaybackPlayersProbe : IProbe
                     hosting.EyeSum += eye;
                     hosting.Alive++;
                     hosting.EyeOver5 += eye > 5f ? 1 : 0;
+                    if (prop.EntityIndex == timeline.RecorderEntityIndex)
+                    {
+                        recorder.Poses++;
+                        recorder.YawSum += yaw;
+                        recorder.YawMax = MathF.Max(recorder.YawMax, yaw);
+                        recorder.EyeSum += eye;
+                    }
+
+                    // The origin the host interpolated against the timeline's, both at this drawn tick.
+                    if (playback.Host.Entities?.Get(prop.EntityIndex) is { } placed)
+                    {
+                        float dx = placed.Origin[0] - prop.X, dy = placed.Origin[1] - prop.Y, dz = placed.Origin[2] - prop.Z;
+                        float apart = MathF.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
+                        origin.Compared++;
+                        origin.Sum += apart;
+                        origin.Max = MathF.Max(origin.Max, apart);
+                        origin.Over1 += apart > 1f ? 1 : 0;
+                        if (apart > 1f && origin.Shown++ < shown)
+                        {
+                            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                                $"  origin: tick {tick:0.00} entity {prop.EntityIndex} host ({placed.Origin[0]:0.0} {placed.Origin[1]:0.0} {placed.Origin[2]:0.0}) timeline ({prop.X:0.0} {prop.Y:0.0} {prop.Z:0.0}) apart {apart:0.00}"));
+                        }
+                    }
                     if (yaw > 30f && tick > 5000d && hosting.YawShown++ < shown)
                     {
                         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
@@ -161,6 +189,7 @@ public sealed class PlaybackPlayersProbe : IProbe
                 // `ShouldUpdateAnimState`: a dead, dormant or undrawn player keeps his last activity, so says nothing now.
                 if (entity.LifeState != 0 || entity.IsDormant || (entity.Effects & 0x020) != 0)
                 {
+
                     controls.NotUpdated++;
                     continue;
                 }
@@ -169,6 +198,20 @@ public sealed class PlaybackPlayersProbe : IProbe
                 {
                     seen.NoState++;
                     continue;
+                }
+
+                // The taunt's scene on the host (`C_SceneEntity`): its VCD layer, beside the timeline's taunting condition.
+                if (prop.Conditions.Has(PlayerConditions.Taunting))
+                {
+                    taunts.Poses++;
+                    AnimationLayer vcd = state.Slots.Layers[(int)GestureSlot.Vcd];
+                    bool active = state.Slots.IsActive(GestureSlot.Vcd);
+                    taunts.VcdActive += active ? 1 : 0;
+                    if (taunts.Shown++ < shown)
+                    {
+                        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"  taunt: tick {tick:0.00} entity {prop.EntityIndex} vcd active {active} sequence {vcd.Sequence} cycle {vcd.Cycle:0.000}"));
+                    }
                 }
 
                 // `DesiredSequence`'s own arguments (`EntityModels.Sequences.cs`), alive because the dead are not drawn.
@@ -213,6 +256,14 @@ public sealed class PlaybackPlayersProbe : IProbe
             $"  hosted (step 4): {hosting.Hosted} of {hosting.Eligible} eligible poses carry the host's pose; {hosting.ModelMismatch} on another model " +
             $"(alive, drawn off the timeline); over {hosting.Alive} alive: host yaw against timeline yaw mean {(hosting.Alive == 0 ? 0d : hosting.YawSum / hosting.Alive):0.00}, " +
             $"max {hosting.YawMax:0.00} degrees; eye yaw mean {(hosting.Alive == 0 ? 0d : hosting.EyeSum / hosting.Alive):0.00}, {hosting.EyeOver5} over 5 degrees"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  recorder {timeline.RecorderEntityIndex}: {recorder.Poses} alive poses, yaw mean {(recorder.Poses == 0 ? 0d : recorder.YawSum / recorder.Poses):0.00} " +
+            $"max {recorder.YawMax:0.00}, eye yaw mean {(recorder.Poses == 0 ? 0d : recorder.EyeSum / recorder.Poses):0.00}"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  origin: {origin.Compared} alive hosted poses, host against timeline mean {(origin.Compared == 0 ? 0d : origin.Sum / origin.Compared):0.000} " +
+            $"max {origin.Max:0.00} units, {origin.Over1} over 1 unit"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  taunts: {taunts.Poses} updated taunting poses, {taunts.VcdActive} with the host's VCD layer active"));
         output.WriteLine("  host activities: " + Counts(hostActivities));
         output.WriteLine("  timeline activities: " + Counts(timelineActivities));
         output.WriteLine("  disagreements (host/timeline): " + string.Join(' ',

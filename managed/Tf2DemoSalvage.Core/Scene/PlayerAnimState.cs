@@ -11,9 +11,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </summary>
 /// <remarks>
 /// **Ported so far**: `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:325-501`) with `ComputeSequences`, the weapon's
-/// player pose parameters, the feet, aim and movement pose parameters, the taunt's and the kart's forced aim yaw, and
-/// `ShouldUpdateAnimState`.
-/// **Not yet**: the taunt's and the kart's own pose parameters and the kart's render angles (`:425-486`), the
+/// player pose parameters, the feet, aim and movement pose parameters, the taunt's and the kart's forced aim yaw, the taunt's
+/// `move_x`/`move_y`, and `ShouldUpdateAnimState`.
+/// **Not yet**: the kart's own pose parameters and render angles (`:437-486`), the
 /// match-summary stage's forced yaw (`:487-491`), and the "robot2" sequence key that makes the legs eight-way
 /// (`multiplayer_animstate.cpp:1537-1551`).
 /// </remarks>
@@ -42,6 +42,9 @@ public sealed class PlayerAnimState
 
     /// <summary>`m_bForceAimYaw`.</summary>
     private bool _forceAimYaw;
+
+    /// <summary>`m_flTauntMoveY`.</summary>
+    private float _tauntMoveY;
 
     /// <summary>`m_PoseParameterData`'s indices, looked up once (`SetupPoseParameters`, `multiplayer_animstate.cpp:1400-1442`).</summary>
     private (int MoveX, int MoveY, int AimPitch, int AimYaw)? _indices;
@@ -230,12 +233,14 @@ public sealed class PlayerAnimState
             ComputePoseParamMoveYaw(player, model, velocity, frameTime, moveX, moveY);
         }
 
-        // `:425-491`. Not ported: the taunt's move_x/move_y (`Taunt_ComputePoseParam_MoveX/MoveY`, `:821-901`), the kart's
-        // move_y, lean and ground-traced render angles (`:440-468`, `:904-934`), and the match-summary stage's forced yaw.
+        // `:425-491`. Not ported: the kart's move_y, lean and ground-traced render angles (`:440-468`, `:904-934`), and the
+        // match-summary stage's forced yaw.
         if (taunting)
         {
             _forceAimYaw = true;
             EyeYaw = player.TauntYaw;
+
+            TauntComputePoseParamMove(player, model, frameTime, moveX, moveY, inKart);
         }
         else if (inKart)
         {
@@ -439,6 +444,45 @@ public sealed class PlayerAnimState
     }
 
     /// <summary>`C_BaseAnimating::SetPoseParameter( hdr, index, value )` (`c_baseanimating.cpp:5849-5865`).</summary>
+    /// <summary>
+    /// `Taunt_ComputePoseParam_MoveX` and `MoveY` (`tf_playeranimstate.cpp:821-901`), inside a taunt. `CanMoveDuringTaunt`
+    /// (`tf_player_shared.cpp:13097-13125`) is a kart or `m_bAllowMoveDuringTaunt`; its competitive-mode refusals read the
+    /// game rules, which the host does not hold. `move_x` steps on `m_nButtons`' forward and back, which the client fills only
+    /// by predicting and a demo plays without prediction, so `m_flTauntMoveX` never leaves 0.
+    /// </summary>
+    private void TauntComputePoseParamMove(ClientEntity player, ModelFacts model, float frameTime, int moveX, int moveY, bool inKart)
+    {
+        if (inKart || player.AllowMoveDuringTaunt)
+        {
+            float diff = player.TauntYaw - player.PrevTauntYaw;
+            float step = player.TauntTurnAccelerationTime > 0f ? Sign(diff) * (frameTime / player.TauntTurnAccelerationTime) : 1f;
+
+            if (diff != 0f)
+            {
+                _tauntMoveY = Math.Clamp(_tauntMoveY + step, -1f, 1f);
+            }
+            else if (_tauntMoveY < 0f)
+            {
+                _tauntMoveY = Math.Clamp(_tauntMoveY + MathF.Abs(step), -1f, 0f);
+            }
+            else if (_tauntMoveY > 0f)
+            {
+                _tauntMoveY = Math.Clamp(_tauntMoveY - MathF.Abs(step), 0f, 1f);
+            }
+        }
+        else
+        {
+            _tauntMoveY = 0f;
+        }
+
+        SetPoseParameter(player, model, moveX, 0f);
+        float magnitude = MathF.Abs(_tauntMoveY);
+        SetPoseParameter(player, model, moveY, Sign(_tauntMoveY) * magnitude * magnitude * (3f - (2f * magnitude)));
+    }
+
+    /// <summary>`Sign` (`mathlib.h:736-739`): 1 at zero, unlike <see cref="MathF.Sign(float)"/>.</summary>
+    private static float Sign(float x) => x < 0f ? -1f : 1f;
+
     private static void SetPoseParameter(ClientEntity player, ModelFacts model, int index, float value)
     {
         if (index < 0 || index >= model.PoseParameters.Count || index >= player.PoseParameters.Length)

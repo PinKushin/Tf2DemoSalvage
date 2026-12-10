@@ -2077,6 +2077,15 @@ public sealed partial class EntityState
     /// <summary><c>m_flTauntYaw</c> (<c>tf_player.cpp:810</c>, sent to everyone): the eye yaw a taunting player's anim state takes.</summary>
     public float? TauntYaw() => Number($"{TfPlayerTable}.m_flTauntYaw");
 
+    /// <summary><c>m_bAllowMoveDuringTaunt</c>, which <c>CanMoveDuringTaunt</c> reads (<c>tf_player_shared.cpp:13097-13125</c>).</summary>
+    public bool AllowMoveDuringTaunt() => Integer($"{TfPlayerTable}.m_bAllowMoveDuringTaunt") is > 0;
+
+    /// <summary><c>m_nActiveTauntSlot</c>: <c>LOADOUT_POSITION_INVALID</c> (−1) when the taunt names an item definition.</summary>
+    public int? ActiveTauntSlot() => Integer($"{TfPlayerTable}.m_nActiveTauntSlot");
+
+    /// <summary><c>m_iTauntItemDefIndex</c>: the taunt's item definition, 65535 for none.</summary>
+    public int? TauntItemDefIndex() => Integer($"{TfPlayerTable}.m_iTauntItemDefIndex");
+
     /// <summary>Where a TF player's class — and a custom model in its place — lives on the wire.</summary>
     private const string PlayerClassTable = "DT_TFPlayerClassShared";
 

@@ -1740,6 +1740,9 @@ public sealed partial class ViewerPresenter : IDisposable
                     TranslateActivity = (holder, activity, declared) =>
                         PlayerProps.TranslateActivity(holder, activity, _moment.Appearance, declared),
                     WeaponPoseParameters = holder => PlayerProps.WeaponPoseParameters(holder, _moment.Appearance),
+                    ScenePlans = scene => _moment.Appearance.TauntForScene(scene),
+                    ItemDefinitionAttribute = (definition, name) =>
+                        _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
                 },
                 SnapshotSeconds,
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });

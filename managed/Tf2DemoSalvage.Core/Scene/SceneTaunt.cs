@@ -10,6 +10,39 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </param>
 public readonly record struct SceneTauntGesture(float At, string Sequence);
 
+/// <summary>
+/// One <c>GESTURE</c>, <c>SEQUENCE</c> or <c>LOOP</c> event as <c>CChoreoScene::m_Events</c> holds it: the events that reach a
+/// player's body, which the client's scene plays on its own clock (D283).
+/// </summary>
+/// <param name="Type"><c>CChoreoEvent::EVENTTYPE</c>: <see cref="Gesture"/>, <see cref="Sequence"/> or <see cref="Loop"/>.</param>
+/// <param name="Name"><c>GetName()</c>; one named <c>NULL</c> is ignored (<c>c_sceneentity.cpp:463</c>, <c>:903</c>).</param>
+/// <param name="Start"><c>GetStartTime()</c>.</param>
+/// <param name="End"><c>GetEndTime()</c>, −1 for none.</param>
+/// <param name="Parameters">A gesture's sequence name, or a loop's time to fold back to.</param>
+/// <param name="Actor">The actor's index in the scene (<c>FindActorIndex</c>), −1 for none.</param>
+/// <param name="Channel">The channel's index among every actor's channels, −1 for none.</param>
+/// <param name="LoopCount">A loop's <c>GetLoopCount()</c>, −1 for ever.</param>
+public readonly record struct SceneChoreoEvent(
+    byte Type, string Name, float Start, float End, string Parameters, int Actor, int Channel, int LoopCount)
+{
+    /// <summary><c>CChoreoEvent::GESTURE</c>.</summary>
+    public const byte Gesture = 6;
+
+    /// <summary><c>CChoreoEvent::SEQUENCE</c>.</summary>
+    public const byte Sequence = 7;
+
+    /// <summary><c>CChoreoEvent::LOOP</c>.</summary>
+    public const byte Loop = 12;
+
+    /// <summary><c>HasEndTime()</c>: <c>m_flEndTime != -1.0f</c>, an exact sentinel compare.</summary>
+#pragma warning disable S1244 // the engine's own sentinel test, exact by design
+    public bool HasEndTime => End != -1f;
+#pragma warning restore S1244
+
+    /// <summary>Whether <c>C_SceneEntity</c> ignores it by name.</summary>
+    public bool IsNull => string.Equals(Name, "NULL", System.StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>One ramp sample: <c>GetFloat</c> time, <c>GetUnsignedChar</c> / 255 value (<c>choreoevent.cpp:4385</c>).</summary>
 /// <param name="Time">Seconds into the event.</param>
 /// <param name="Value">0 to 1.</param>
@@ -114,6 +147,15 @@ public sealed record SceneTaunt(
 
     /// <summary>The scene's own ramp, <c>m_SceneRamp</c>; empty is a constant 1.</summary>
     public IReadOnlyList<SceneCurveSample> SceneRamp { get; init; } = [];
+
+    /// <summary>The scene's gesture, sequence and loop events in <c>m_Events</c> order, the file's, for the client scene (D283).</summary>
+    public IReadOnlyList<SceneChoreoEvent> Events { get; init; } = [];
+
+    /// <summary>
+    /// `FindAdjustedStartTime` (`choreoscene.cpp:2216-2243`) over every event, the speak latency 0 since the client never
+    /// sets it: where `ResetSimulation` puts the scene's clock, 0 unless an event starts before it.
+    /// </summary>
+    public float EarliestTime { get; init; }
 
     /// <summary>The scene's duration — the latest event end — which the scene ramp closes at.</summary>
     public float Duration { get; init; }
