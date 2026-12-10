@@ -967,6 +967,11 @@ public sealed partial class EntityState
             return sent with { AnimationTime = true };
         }
 
+        if (key.Equals(NewSequenceParityKey, StringComparison.Ordinal))
+        {
+            return sent with { NewSequenceParity = true };
+        }
+
         // Either table `Effects()` reads: a viewmodel declares its own copy.
         if (key.Equals($"{BaseEntityTable}.{EffectsProperty}", StringComparison.Ordinal) ||
             key.Equals($"{ViewModelTable}.{EffectsProperty}", StringComparison.Ordinal))
@@ -1849,7 +1854,10 @@ public sealed partial class EntityState
     /// only the counter says the second one began.
     /// </remarks>
     public int? NewSequenceParity() =>
-        Integer($"{AnimatingTable}.m_nNewSequenceParity");
+        Integer(NewSequenceParityKey);
+
+    /// <summary>`DT_BaseAnimating.m_nNewSequenceParity`'s key.</summary>
+    private const string NewSequenceParityKey = $"{AnimatingTable}.m_nNewSequenceParity";
 
     /// <summary>The counter that says this entity JUMPED — <c>m_ubInterpolationFrame</c>.</summary>
     /// <remarks>

@@ -382,7 +382,10 @@ public sealed class ClientEntityPackets(
 
         // `m_flPlaybackRate`, 1 from the constructor until sent (`c_baseanimating.cpp:706`).
         entity.PlaybackRate = state.PlaybackRate() ?? 1f;
-        entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
+        if (sent.NewSequenceParity)
+        {
+            entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
+        }
         entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
         entity.ClientSideFrameReset = state.ClientSideFrameReset() is { } frameReset && frameReset != 0;
     }

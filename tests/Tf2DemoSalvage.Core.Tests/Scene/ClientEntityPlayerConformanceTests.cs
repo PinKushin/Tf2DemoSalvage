@@ -95,6 +95,28 @@ public sealed class ClientEntityPlayerConformanceTests
             .ShouldBe((3, 2, 6, (int?)Weapon, new PlayerConditions(1 << 7, 0, 0, 1 << 18, 0)));
     }
 
+    /// <summary>
+    /// The unpack writes only the properties an update carries (`c_baseentity.cpp:2164-2167`), so the parity the client's own
+    /// `ResetSequenceInfo` bumped (`c_baseanimating.cpp:5574`) survives an update without `m_nNewSequenceParity`, and one
+    /// that carries it overwrites the bump.
+    /// </summary>
+    [TestCase(false, 5)]
+    [TestCase(true, 6)]
+    public void Apply_AClientBumpedParity_SurvivesUnlessTheUpdateCarriesOne(bool carried, int expected)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture(player: true);
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [Parity(4)]));
+        list.Get(Player)!.NewSequenceParity = 5;
+
+        DecodedProperty team = Property(1, "DT_BaseEntity", "m_iTeamNum", PropertyValue.FromInt(2));
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, carried ? [Parity(6), team] : [team]));
+
+        list.Get(Player)!.NewSequenceParity.ShouldBe(expected);
+    }
+
+    private static DecodedProperty Parity(int parity) =>
+        Property(0, "DT_BaseAnimating", "m_nNewSequenceParity", PropertyValue.FromInt(parity));
+
     private static DecodedProperty LocalVelocity(int index, float x) =>
         Property(index, "DT_LocalPlayerExclusive", $"m_vecVelocity[{index - 20}]", PropertyValue.FromFloat(x), SendPropType.Float);
 

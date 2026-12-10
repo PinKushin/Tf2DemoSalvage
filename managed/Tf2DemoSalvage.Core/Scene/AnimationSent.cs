@@ -49,9 +49,15 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// </summary>
     public bool Effects { get; init; }
 
+    /// <summary>
+    /// Whether <c>m_nNewSequenceParity</c> was carried: only then is it written, so a parity the client's own
+    /// <c>ResetSequenceInfo</c> bumped (<c>c_baseanimating.cpp:5574</c>) survives an update without it (D283 step 6).
+    /// </summary>
+    public bool NewSequenceParity { get; init; }
+
     /// <summary>Every field sent: a creation, a re-entry, or a pose that states them all.</summary>
     public static AnimationSent Everything { get; } =
-        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true };
+        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>
     public bool Controller(int element) => (Controllers & (1 << element)) != 0;
