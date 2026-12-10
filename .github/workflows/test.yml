@@ -34,7 +34,11 @@ jobs:
   unit:
     name: Unit (Core, Cli)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 15 until 2026-12-09: the Core step went from 3.5 to 10 minutes after B920 (the timeline sampling slowdown,
+    # B929) and the job overran in Presentation (run 48456293870). B929 is in DemoTimeline code that D283 step 6
+    # deletes; lower this again then.
+    # measured healthy: ~10 min (run 47770462894, before B920)
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

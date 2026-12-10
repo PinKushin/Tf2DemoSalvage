@@ -217,7 +217,7 @@ comes back missing too, the instrument is broken, not the subject.
 
 ## Public beta: user docs ship with every release
 
-Beta per user-visible merge (D206). Each release updates README, RELEASE-NOTES (changes, known gaps, requirements,
+Beta per user-visible merge (D206), suspended: no release of any kind until D283 is done (D285). Each release updates README, RELEASE-NOTES (changes, known gaps, requirements,
 verified list), user guide, `--help` for what changed — not just the changes section. Owner, 2026-10-04: *"docs
 should probably be kept super updated now that we have a public beta"*. Doc passes go to a sonnet bounded-task
 after the implementer, never opus.
