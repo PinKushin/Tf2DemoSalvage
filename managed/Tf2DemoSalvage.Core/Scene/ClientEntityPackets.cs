@@ -140,6 +140,11 @@ public sealed class ClientEntityPackets(
             if (created)
             {
                 entity.IsPlayer = player?.Invoke(state) ?? false;
+                if (entity.IsPlayer)
+                {
+                    entity.AddPlayerVars();
+                }
+
                 entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -176,6 +181,13 @@ public sealed class ClientEntityPackets(
 
         foreach ((ClientEntity entity, bool created) in _written)
         {
+            // `C_TFPlayer::ValidateModelIndex` runs inside `PostDataUpdate` (`c_baseentity.cpp:2609`), after every entity's
+            // receive, so the local player's team it compares against is this packet's.
+            if (entity.IsPlayer)
+            {
+                entity.ModelPath = PlayerModel(entity);
+            }
+
             list.PostDataUpdate(entity, created, clock);
         }
 
@@ -248,7 +260,73 @@ public sealed class ClientEntityPackets(
         {
             ClientEntityList.SetEffects(entity, state.Effects());
         }
+
+        if (entity.IsPlayer)
+        {
+            ReceivePlayer(entity, state, table);
+        }
     }
+
+    /// <summary>
+    /// `DT_TFPlayer`'s fields the anim state reads. Plain fields the client never writes itself, so the held value is the
+    /// received one; the eye angles are interpolated, and `PreDataUpdate` restored their last networked values first, so the
+    /// held value is again what the unpack would leave.
+    /// </summary>
+    private static void ReceivePlayer(ClientEntity entity, EntityState state, EntityStateTable table)
+    {
+        (float eyePitch, float eyeYaw) = state.EyeAngles() ?? default;
+        entity.EyeAngles[0] = eyePitch;
+        entity.EyeAngles[1] = eyeYaw;
+        entity.Flags = state.Flags() ?? 0;
+        entity.WaterLevel = state.WaterLevel() ?? 0;
+        entity.PlayerClass = state.PlayerClass() ?? 0;
+        entity.ActiveWeapon = table.Resolve(state.ActiveWeaponHandle());
+        entity.Conditions = state.Conditions();
+        entity.StunFlags = state.StunFlags() ?? 0;
+        entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
+        entity.DisguiseClass = state.DisguiseClass() ?? 0;
+        entity.CustomModel = state.CustomModel();
+    }
+
+    /// <summary>`C_TFPlayer::ValidateModelIndex`'s model (`c_tf_player.cpp:8988-9022`); null when the install names none.</summary>
+    /// <remarks>
+    /// Not ported: the spy mask's bodygroup (`:9024-9037`), and the vision filters' model overrides in the base
+    /// (`c_baseentity.cpp:2494-2530`). The engine also runs this from `DrawModel` (`c_baseanimating.cpp:3195`), so a local
+    /// team that changes between this player's packets changes his model at the next draw; here it waits for his next packet.
+    /// </remarks>
+    private string? PlayerModel(ClientEntity entity)
+    {
+        bool enemy = IsEnemyPlayer(entity);
+        if (ScenePlayer.IsDrawnAsDispenser(entity.Conditions, enemy, entity.Flags, entity.GroundEntity))
+        {
+            return ScenePlayer.DispenserModel;
+        }
+
+        if (entity.Conditions.Has(PlayerConditions.Disguised) && enemy)
+        {
+            return list.ClassModel?.Invoke(entity.DisguiseClass);
+        }
+
+        if (entity.Conditions.Has(PlayerConditions.HalloweenGhostMode))
+        {
+            return entity.Team == SceneTeams.Blu ? ScenePlayer.GhostBlu : ScenePlayer.GhostRed;
+        }
+
+        // `pClass->GetModelName()`: the custom model when one is set (`tf_playerclass_shared.cpp:136`).
+        return entity.CustomModel ?? list.ClassModel?.Invoke(entity.PlayerClass);
+    }
+
+    /// <summary>
+    /// `C_TFPlayer::IsEnemyPlayer` (`c_tf_player.cpp:5384`): RED against BLU and BLU against RED, by the local player's
+    /// `GetTeamNumber()`; false for any other local team. The coaching substitution (`:5391-5397`) is not ported.
+    /// </summary>
+    private bool IsEnemyPlayer(ClientEntity entity) =>
+        list.Get(list.LocalPlayer)?.Team switch
+        {
+            SceneTeams.Red => entity.Team == SceneTeams.Blu,
+            SceneTeams.Blu => entity.Team == SceneTeams.Red,
+            _ => false,
+        };
 
     /// <summary>
     /// `DT_BaseAnimating`'s receive. The interpolated arrays take only the elements the update carried: `PreDataUpdate`

@@ -239,6 +239,51 @@ public sealed class ClientEntity
             : placed;
     }
 
+    /// <summary>
+    /// `C_TFPlayer::m_angEyeAngles`, written by the receive and then by `m_iv_angEyeAngles`, which the constructor adds as a
+    /// `LATCH_SIMULATION_VAR` (`c_tf_player.cpp:3864`, `:3874`; <see cref="AddPlayerVars"/>). Zero for an entity that is no player.
+    /// </summary>
+    internal float[] EyeAngles { get; } = new float[3];
+
+    /// <summary>`C_TFPlayer`'s constructor half of the var map: `m_iv_angEyeAngles` (`c_tf_player.cpp:3874`).</summary>
+    internal void AddPlayerVars()
+    {
+        AddVar(new InterpolatedVar(3) { Angles = true }, EyeAngles, LatchSimulationVar);
+
+        // `m_PlayerAnimState = CreateTFPlayerAnimState( this )` in the constructor (`c_tf_player.cpp`).
+        AnimState = new PlayerAnimState();
+    }
+
+    /// <summary>`m_fFlags` (`DT_BasePlayer`).</summary>
+    public int Flags { get; set; }
+
+    /// <summary>`m_nWaterLevel` (`DT_TFPlayer`).</summary>
+    public int WaterLevel { get; set; }
+
+    /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
+    public int PlayerClass { get; set; }
+
+    /// <summary>`m_hActiveWeapon.Get()`'s index; null for an invalid handle or an entity the client does not hold.</summary>
+    public int? ActiveWeapon { get; set; }
+
+    /// <summary>`m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>).</summary>
+    public PlayerConditions Conditions { get; set; }
+
+    /// <summary>`m_Shared.m_iStunFlags`, 0 when unsent.</summary>
+    public int StunFlags { get; set; }
+
+    /// <summary>The player's anim state, made with the entity for a player (<see cref="AddPlayerVars"/>); null otherwise.</summary>
+    public PlayerAnimState? AnimState { get; private set; }
+
+    /// <summary>`GetGroundEntity()`'s index: `m_hGroundEntity`, sent only to the local player; null for none.</summary>
+    public int? GroundEntity { get; set; }
+
+    /// <summary>`m_Shared.GetDisguiseClass()` (<see cref="EntityState.DisguiseClass"/>), 0 when unsent.</summary>
+    public int DisguiseClass { get; set; }
+
+    /// <summary>`m_PlayerClass.m_iszCustomModel`, or null for none.</summary>
+    public string? CustomModel { get; set; }
+
     /// <summary>`m_vecNetworkOrigin`: what the wire wrote (`RecvPropVector( RECVINFO_NAME( m_vecNetworkOrigin, m_vecOrigin ) )`).</summary>
     internal float[] NetworkOrigin { get; } = new float[3];
 

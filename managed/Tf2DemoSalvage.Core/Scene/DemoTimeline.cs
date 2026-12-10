@@ -683,6 +683,15 @@ public readonly record struct ScenePlayer(
     /// <returns>Whether `FL_DUCKING` is set.</returns>
     public static bool IsDucking(int? flags) => flags is { } ducking && (ducking & PlayerActivityState.Ducking) != 0;
 
+    /// <summary>The model a dispenser-disguised enemy is drawn as (`c_tf_player.cpp:8992`).</summary>
+    public const string DispenserModel = "models/buildables/dispenser_light.mdl";
+
+    /// <summary>A BLU ghost's model (`c_tf_player.cpp:9008`).</summary>
+    public const string GhostBlu = "models/props_halloween/ghost_no_hat.mdl";
+
+    /// <summary>Every other team's ghost (`:9012`).</summary>
+    public const string GhostRed = "models/props_halloween/ghost_no_hat_red.mdl";
+
     /// <summary>`ValidateModelIndex`'s and `GetSkin`'s first branch: whether he is drawn as a dispenser (B767).</summary>
     /// <param name="conditions">His conditions.</param>
     /// <param name="enemy">`IsEnemyPlayer()`, against the local player.</param>

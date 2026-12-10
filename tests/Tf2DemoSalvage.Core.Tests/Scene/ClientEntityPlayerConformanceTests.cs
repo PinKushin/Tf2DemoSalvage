@@ -1,0 +1,149 @@
+using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// What a player's receive leaves for its anim state (D283 step 6, group A players, step 1): `C_TFPlayer`'s constructor adds
+/// `m_angEyeAngles` with `m_iv_angEyeAngles` as a `LATCH_SIMULATION_VAR` (`c_tf_player.cpp:3864`, `:3874`), and the inputs
+/// `CTFPlayerAnimState::Update` reads are the received fields: `m_fFlags`, `m_nWaterLevel`, `m_iClass`, `m_hActiveWeapon`
+/// and the conditions.
+/// </summary>
+public sealed class ClientEntityPlayerConformanceTests
+{
+    private const int Player = 3;
+    private const int Weapon = 70;
+    private const int Serial = 5;
+    private static readonly ClientFrameClock Clock = new(1f, 0.1f, 1f);
+
+    private static DecodedProperty Property(int index, string table, string name, PropertyValue value, SendPropType type = SendPropType.Int) =>
+        new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), value);
+
+    private static DecodedProperty EyeYaw(float yaw) =>
+        Property(0, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(yaw), SendPropType.Float);
+
+    private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Fixture(bool player)
+    {
+        ClientEntityList list = new(_ => true);
+        return (list, new ClientEntityPackets(list, _ => false, animating: _ => true, player: _ => player), new EntityStateTable(EntityBaselines.None));
+    }
+
+    private static void Send(ClientEntityPackets packets, EntityStateTable table, ClientFrameClock clock, params DecodedEntity[] entities)
+    {
+        foreach (DecodedEntity entity in entities)
+        {
+            table.Apply(entity);
+        }
+
+        packets.Apply(entities, table, clock);
+    }
+
+    [Test]
+    public void Apply_APlayersEyeAngles_LatchIntoTheirOwnHistory()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture(player: true);
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [EyeYaw(10f)]));
+        ClientEntity entity = list.Get(Player)!;
+
+        // A simulation var latches only when the origin, the angles or the simulation time moved (`c_baseentity.cpp`
+        // `PostDataUpdate`), so the eyes turn as the player steps.
+        DecodedProperty moved = Property(1, "DT_BaseEntity", "m_vecOrigin", PropertyValue.FromVector(1f, 0f, 0f), SendPropType.Vector);
+        Send(packets, table, Clock with { CurTime = 2f }, new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, [EyeYaw(20f), moved]));
+
+        InterpolatedVar watcher = entity.WatcherOf(entity.EyeAngles).ShouldNotBeNull();
+        (watcher.Angles, watcher.Count, watcher.ValuesAt(0)[1], watcher.ValuesAt(1)[1]).ShouldBe((true, 4, 20f, 10f));
+    }
+
+    [Test]
+    public void Apply_AnEntityThatIsNoPlayer_HasNoEyeAngleHistory()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture(player: false);
+
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [EyeYaw(10f)]));
+
+        ClientEntity entity = list.Get(Player)!;
+        entity.WatcherOf(entity.EyeAngles).ShouldBeNull();
+    }
+
+    [Test]
+    public void Apply_APlayer_TakesTheAnimStatesInputs()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture(player: true);
+        Send(packets, table, Clock, new DecodedEntity(Weapon, 1, Serial, EntityUpdateType.Enter, []));
+
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Property(0, "DT_BasePlayer", "m_fFlags", PropertyValue.FromInt(3)),
+                    Property(1, "DT_TFPlayer", "m_nWaterLevel", PropertyValue.FromInt(2)),
+                    Property(2, "DT_TFPlayerClassShared", "m_iClass", PropertyValue.FromInt(6)),
+                    Property(3, "DT_BaseCombatCharacter", "m_hActiveWeapon", PropertyValue.FromInt(Weapon | (Serial << 11))),
+                    Property(4, "DT_TFPlayerShared", "m_nPlayerCond", PropertyValue.FromInt(1 << 7)),
+                    Property(5, "DT_TFPlayerShared", "m_nPlayerCondEx3", PropertyValue.FromInt(1 << 18)),
+                ]));
+
+        ClientEntity entity = list.Get(Player)!;
+        (entity.Flags, entity.WaterLevel, entity.PlayerClass, entity.ActiveWeapon, entity.Conditions)
+            .ShouldBe((3, 2, 6, (int?)Weapon, new PlayerConditions(1 << 7, 0, 0, 1 << 18, 0)));
+    }
+
+    private const int Local = 1;
+    private const int Red = 2;
+    private const int Blu = 3;
+    private const int Spy = 8;
+    private const int Pyro = 7;
+
+    private static DecodedProperty Team(int team) => Property(10, "DT_BaseEntity", "m_iTeamNum", PropertyValue.FromInt(team));
+
+    private static DecodedProperty Class(int playerClass) =>
+        Property(11, "DT_TFPlayerClassShared", "m_iClass", PropertyValue.FromInt(playerClass));
+
+    /// <summary>
+    /// `C_TFPlayer::ValidateModelIndex` (`c_tf_player.cpp:8988-9040`), from `PostDataUpdate` (`c_baseentity.cpp:2609`):
+    /// `m_nModelIndex` is excluded from the player's table (`tf_player.cpp:775`), so the client names the model. A disguised
+    /// spy is his disguise's class only to an enemy of the local player (`IsEnemyPlayer`, `:5384`), whose team is read
+    /// after the whole packet's receive; a ghost is drawn by team; otherwise the class's `GetModelName()`, which is the custom
+    /// model when one is set (`tf_playerclass_shared.cpp:136`).
+    /// </summary>
+    [TestCase(Red, 3, 0, null, "class7.mdl")]
+    [TestCase(Blu, 3, 0, null, "class8.mdl")]
+    [TestCase(Red, 0, 0, null, "class8.mdl")]
+    [TestCase(Red, 0, 1 << 13, null, "models/props_halloween/ghost_no_hat.mdl")]
+    [TestCase(Blu, 0, 0, "models/bots/spy.mdl", "models/bots/spy.mdl")]
+    public void Apply_APlayer_TakesTheModelValidateModelIndexNames(int localTeam, int cond, int condEx2, string? custom, string expected)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClassModel = c => $"class{c}.mdl" };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        List<DecodedProperty> spy =
+        [
+            Team(Blu),
+            Class(Spy),
+            Property(12, "DT_TFPlayerShared", "m_nPlayerCond", PropertyValue.FromInt(cond == 0 ? 0 : 1 << cond)),
+            Property(13, "DT_TFPlayerShared", "m_nPlayerCondEx2", PropertyValue.FromInt(condEx2)),
+            Property(14, "DT_TFPlayerShared", "m_nDisguiseClass", PropertyValue.FromInt(Pyro)),
+        ];
+        if (custom is not null)
+        {
+            spy.Add(Property(15, "DT_TFPlayerClassShared", "m_iszCustomModel", PropertyValue.FromString(custom), SendPropType.String));
+        }
+
+        // The spy is read before the local player, so only a team read after the whole receive can decide it.
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, spy),
+            new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Team(localTeam), Class(Pyro)]));
+
+        list.Get(Player)!.ModelPath.ShouldBe(expected);
+    }
+}

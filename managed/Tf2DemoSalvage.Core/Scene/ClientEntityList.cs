@@ -59,6 +59,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`cl_interp_all` (`c_baseentity.cpp:62-77`), the watcher's: an entity done interpolating stays listed.</summary>
     public bool InterpolateAll { get; set; }
 
+    /// <summary>
+    /// A player class's `GetPlayerClassData( iClass )->GetModelName()`, which only the install's class scripts answer; null
+    /// for no install, when no player is named a model (`C_TFPlayer::ValidateModelIndex`).
+    /// </summary>
+    public Func<int, string?>? ClassModel { get; init; }
+
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 

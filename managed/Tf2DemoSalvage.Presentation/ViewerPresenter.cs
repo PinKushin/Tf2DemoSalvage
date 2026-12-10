@@ -1732,7 +1732,11 @@ public sealed partial class ViewerPresenter : IDisposable
                 Tf2DemoSalvage.Core.Container.DemoCommandReader.ReadFile(_demo.Path),
                 (ushort)_demo.NetworkProtocol,
                 _settings.Interp,
-                _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null),
+                _ => new ClientEntityList(_ => false, DecodedWith is { } models ? models.FactsOf : null)
+                {
+                    // Asked per player, not captured: the install can arrive after the demo (as `CorpseModels`).
+                    ClassModel = playerClass => _game?.Classes?.Model(playerClass),
+                },
                 SnapshotSeconds);
 
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to

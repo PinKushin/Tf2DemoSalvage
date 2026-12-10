@@ -338,10 +338,10 @@ public static class PlayerProps
     }
 
     /// <summary>A BLU ghost's model (`c_tf_player.cpp:9008`).</summary>
-    public const string GhostBlu = "models/props_halloween/ghost_no_hat.mdl";
+    public const string GhostBlu = ScenePlayer.GhostBlu;
 
     /// <summary>Every other team's ghost (`:9012`).</summary>
-    public const string GhostRed = "models/props_halloween/ghost_no_hat_red.mdl";
+    public const string GhostRed = ScenePlayer.GhostRed;
 
     /// <summary>`ValidateModelIndex`' ghost by team (`:9006-9013`).</summary>
     /// <param name="team">`GetTeamNumber()`.</param>
