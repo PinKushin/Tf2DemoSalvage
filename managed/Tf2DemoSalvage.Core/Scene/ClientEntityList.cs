@@ -802,7 +802,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                         ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
                         : null;
                 (float Pitch, float Yaw) eyes = entity.Index == LocalPlayer ? LocalViewAngles : (entity.EyeAngles[0], entity.EyeAngles[1]);
-                animState.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, eyes, frame);
+                animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
             }
 
             if (entity.Sequence != -1)

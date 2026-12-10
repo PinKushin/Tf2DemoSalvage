@@ -279,7 +279,7 @@ public sealed class ClientEntity
         }
 
         return new HostPlayerPose(
-            path, Sequence, Cycle[0], PoseParameters[..Math.Min(model.PoseParameters.Count, MaxPoseParameters)], layers, state.RenderYaw);
+            path, Sequence, Cycle[0], PoseParameters[..Math.Min(model.PoseParameters.Count, MaxPoseParameters)], layers, state.RenderAngles);
     }
 
     /// <summary>
@@ -320,6 +320,24 @@ public sealed class ClientEntity
 
     /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
     public float TauntYaw { get; set; }
+
+    /// <summary>`m_bUseClassAnimations`, false when unsent.</summary>
+    public bool CustomModelUsesClassAnimations { get; set; }
+
+    /// <summary>`m_bCustomModelRotates`: true when unsent, as `Reset` sets it (`tf_playerclass_shared.cpp:84`).</summary>
+    public bool CustomModelRotates { get; set; } = true;
+
+    /// <summary>`m_bCustomModelRotationSet`, false when unsent.</summary>
+    public bool CustomModelRotationSet { get; set; }
+
+    /// <summary>`m_angCustomModelRotation`, zero when unsent.</summary>
+    public (float Pitch, float Yaw, float Roll) CustomModelRotation { get; set; }
+
+    /// <summary>`m_iClassModelParity`, 0 when unsent.</summary>
+    public int ClassModelParity { get; set; }
+
+    /// <summary>`m_iOldClassModelParity`, which `CustomModelHasChanged` moves up to <see cref="ClassModelParity"/>.</summary>
+    internal int OldClassModelParity { get; set; }
 
     /// <summary>`m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`).</summary>
     public float PrevTauntYaw { get; internal set; }

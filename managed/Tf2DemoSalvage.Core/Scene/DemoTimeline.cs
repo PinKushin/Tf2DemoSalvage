@@ -7267,8 +7267,7 @@ public sealed class DemoTimeline
             FiringHeavy: state.PlayerClass() == HeavyClass && state.Conditions().Has(PlayerConditions.Aiming),
             Grappling: entities.Resolve(state.GrapplingHookTarget()) is not null,
             Script: classes?.ScriptOf(state.PlayerClass()) ?? default,
-            CrouchWalks: crouchWalks,
-            CustomWithoutClassAnimations: state.CustomModelWithoutClassAnimations());
+            CrouchWalks: crouchWalks);
     }
     }
 

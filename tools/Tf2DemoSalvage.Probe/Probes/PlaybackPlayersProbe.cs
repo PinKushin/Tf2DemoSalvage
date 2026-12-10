@@ -113,10 +113,7 @@ public sealed class PlaybackPlayersProbe : IProbe
             foreach (ScenePlayer prop in props)
             {
                 controls.Props++;
-                if (prop.CustomModel is null)
-                {
-                    hosting.Eligible++;
-                }
+                hosting.Eligible++;
 
                 if (prop.HostPose is { } hostPose)
                 {

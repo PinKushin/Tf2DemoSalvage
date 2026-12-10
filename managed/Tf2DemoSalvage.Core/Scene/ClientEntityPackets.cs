@@ -299,6 +299,11 @@ public sealed class ClientEntityPackets(
         entity.StunFlags = state.StunFlags() ?? 0;
         entity.StunIndex = state.StunIndex() ?? -1;
         entity.TauntYaw = state.TauntYaw() ?? 0f;
+        entity.CustomModelUsesClassAnimations = state.CustomModelUsesClassAnimations();
+        entity.CustomModelRotates = state.CustomModelRotates();
+        entity.CustomModelRotationSet = state.CustomModelRotationSet();
+        entity.CustomModelRotation = state.CustomModelRotation() ?? default;
+        entity.ClassModelParity = state.ClassModelParity() ?? 0;
         entity.AllowMoveDuringTaunt = state.AllowMoveDuringTaunt();
         entity.ActiveTauntSlot = state.ActiveTauntSlot() ?? 0;
         entity.TauntItemDefIndex = state.TauntItemDefIndex() ?? 0;

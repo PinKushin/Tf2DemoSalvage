@@ -830,6 +830,27 @@ process. The code was right; the test's expectation was changed.
 
 Not ported: `CanMoveDuringTaunt`'s competitive-mode refusals, which read the game rules.
 
+**A custom model without the class's animations now turns on the host too** (`tf_playeranimstate.cpp:340-366`), so no
+player is left on the timeline. *Read from published source*:
+- `m_angRender` is the set `m_angCustomModelRotation` whole, or the eye yaw with zero pitch and roll when no rotation is
+  set. A model that does not rotate leaves it as it stood.
+- `CustomModelHasChanged` compares the networked `m_iClassModelParity` with the client's old copy
+  (`tf_playerclass_shared.cpp:122-130`). A change runs `RestartMainSequence`: cycle 0 at `m_flAnimTime = curtime`.
+- The test is on the entity's own fields rather than the timeline's body, as the engine reads them, so the branch runs
+  even when no frame inputs are handed in. The host's pose now carries pitch and roll as well as yaw.
+
+**Measured on the POV demo `rgl-pug-2026-08-10-pov.dem`**, before the taunt and custom-model ports, through the same
+probe as f12. *Measured on the corpus.* The POV demo is much further apart than f12:
+- **Coverage:** 1,058,613 of 1,058,613 eligible poses carried the host's pose.
+- **Yaw, over 851,861 living poses:** mean 1.93 degrees, max 179.48. **Eye yaw:** mean 1.35, 39,809 over 5 degrees.
+  On f12 these were 0.11 and 0.07.
+- **The recorder (entity 8), 100,322 poses:** yaw mean 10.64, eye yaw mean 10.88. At a respawn (tick 5079) the host's
+  eyes are already at −35 while the timeline's stay at 88 until tick 5086. That is about 6.6 ticks, which is
+  `cl_interp` 0.1. **Open:** which side is right needs TF2's own picture of the recorder; the host takes `pl.v_angle`
+  from the viewpoint, which is not delayed by the interpolation amount.
+- **Main activity:** 14.3% of poses disagree, against 5.8% on f12. The largest pair is host StandIdle against timeline
+  Run (65,464). **Open:** not yet traced.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

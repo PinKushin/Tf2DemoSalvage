@@ -2041,9 +2041,13 @@ public sealed partial class EntityState
     /// On the client a custom model is present when <c>m_iszCustomModel</c> is not empty
     /// (<c>tf_playerclass_shared.h:46</c>); an absent <c>m_bUseClassAnimations</c> is its default, false.
     /// </remarks>
-    public bool CustomModelWithoutClassAnimations() =>
-        CustomModel() is not null &&
-        Integer($"{PlayerClassTable}.m_bUseClassAnimations") is null or 0;
+    public bool CustomModelWithoutClassAnimations() => CustomModel() is not null && !CustomModelUsesClassAnimations();
+
+    /// <summary><c>m_bUseClassAnimations</c>; false when unsent.</summary>
+    public bool CustomModelUsesClassAnimations() => Integer($"{PlayerClassTable}.m_bUseClassAnimations") is > 0;
+
+    /// <summary><c>m_iClassModelParity</c>, which <c>CustomModelHasChanged</c> compares (<c>tf_playerclass_shared.cpp:122-130</c>).</summary>
+    public int? ClassModelParity() => Integer($"{PlayerClassTable}.m_iClassModelParity");
 
     /// <summary>
     /// <c>m_iszCustomModel</c>, which <c>GetModelName()</c> returns in place of the class's model when it is not empty

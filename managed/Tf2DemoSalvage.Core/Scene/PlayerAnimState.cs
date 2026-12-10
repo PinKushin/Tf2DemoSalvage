@@ -37,8 +37,11 @@ public sealed class PlayerAnimState
     /// <summary>`m_PoseParameterData.m_flEstimateYaw`.</summary>
     public float EstimateYaw { get; private set; }
 
+    /// <summary>`m_angRender`: zero when the anim state is made (`multiplayer_animstate.cpp:56`).</summary>
+    public (float Pitch, float Yaw, float Roll) RenderAngles { get; private set; }
+
     /// <summary>`m_angRender[YAW]`: the yaw the body is drawn at.</summary>
-    public float RenderYaw { get; private set; }
+    public float RenderYaw => RenderAngles.Yaw;
 
     /// <summary>`m_bForceAimYaw`.</summary>
     private bool _forceAimYaw;
@@ -164,13 +167,18 @@ public sealed class PlayerAnimState
     /// <summary>`CTFPlayerAnimState::Update( eyeYaw, eyePitch )` as far as it is ported.</summary>
     /// <param name="player">The player, received and interpolated this frame.</param>
     /// <param name="velocity">`EstimateAbsVelocity`, which `GetOuterAbsVelocity` reads on the client (`:1837-1844`).</param>
-    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <param name="globals">`gpGlobals->frametime` and `gpGlobals->curtime`.</param>
     /// <param name="eyes">The eye angles the caller hands it: the received ones for everyone but the local player.</param>
     /// <param name="frame">What the main sequence reads beyond the player; null runs the pose parameters alone.</param>
     public void Update(
-        ClientEntity player, (float X, float Y, float Z) velocity, float frameTime, (float Pitch, float Yaw) eyes, AnimStateFrame? frame = null)
+        ClientEntity player,
+        (float X, float Y, float Z) velocity,
+        (float FrameTime, float CurTime) globals,
+        (float Pitch, float Yaw) eyes,
+        AnimStateFrame? frame = null)
     {
         ArgumentNullException.ThrowIfNull(player);
+        float frameTime = globals.FrameTime;
 
         // `GetModelPtr()`: no studio header, no update (`tf_playeranimstate.cpp:336-338`).
         if (player.Model is not { } model)
@@ -178,11 +186,25 @@ public sealed class PlayerAnimState
             return;
         }
 
-        // A custom model without the class's animations clears the state and returns (`:340-366`). Not ported: its
-        // `m_angRender`, and the `RestartMainSequence` on a changed custom model.
-        if (frame is { Body.CustomWithoutClassAnimations: true } custom)
+        // A custom model without the class's animations turns `m_angRender`, restarts the main sequence on a changed model,
+        // clears the state and returns (`:340-366`). `HasCustomModel` is a non-empty `m_iszCustomModel`
+        // (`tf_playerclass_shared.h:46`).
+        if (player.CustomModel is not null && !player.CustomModelUsesClassAnimations)
         {
-            ClearAnimationState(player, custom.Gestures);
+            if (player.CustomModelRotates)
+            {
+                RenderAngles = player.CustomModelRotationSet ? player.CustomModelRotation : (0f, AngleNormalize(eyes.Yaw), 0f);
+            }
+
+            // `CustomModelHasChanged` (`tf_playerclass_shared.cpp:122-130`), then `RestartMainSequence` (`:787-795`).
+            if (player.ClassModelParity != player.OldClassModelParity)
+            {
+                player.OldClassModelParity = player.ClassModelParity;
+                player.AnimTime = globals.CurTime;
+                player.Cycle[0] = 0f;
+            }
+
+            ClearAnimationState(player, frame?.Gestures);
             return;
         }
 
@@ -438,7 +460,7 @@ public sealed class PlayerAnimState
         FeetYaw feet = Feet;
         feet.Advance(EyeYaw, speed, frameTime, _forceAimYaw);
         Feet = feet;
-        RenderYaw = feet.Current;
+        RenderAngles = (RenderAngles.Pitch, feet.Current, RenderAngles.Roll);
         SetPoseParameter(player, model, aimYaw, feet.AimYaw(EyeYaw));
         _forceAimYaw = false;
     }
@@ -565,12 +587,10 @@ public readonly record struct AnimStateFrame(
 /// <param name="Grappling">`GetGrapplingHookTarget() != NULL`.</param>
 /// <param name="Script">The player's class script.</param>
 /// <param name="CrouchWalks">Whether his class model has the translated crouch walk.</param>
-/// <param name="CustomWithoutClassAnimations">A custom model that does not use the class's animations (`:340-342`).</param>
 public readonly record struct PlayerBody(
     GestureContext Context,
     TfPosture Posture,
     bool FiringHeavy,
     bool Grappling,
     ClassAnimationScript Script,
-    bool CrouchWalks,
-    bool CustomWithoutClassAnimations);
+    bool CrouchWalks);

@@ -50,7 +50,7 @@ public sealed class PlayerPropsTests
         List<SceneProp> drawn = [];
         List<SceneProp> timeline = [];
         SceneAnimationLayer layer = new(1, 9, 0.5f, 1f, PrevCycle: 0.25f);
-        HostPlayerPose host = new(hostModel, 7, 0.25f, [0.5f, 0.75f], [layer], 123f);
+        HostPlayerPose host = new(hostModel, 7, 0.25f, [0.5f, 0.75f], [layer], (10f, 123f, 30f));
         ScenePlayer moving = Soldier() with
         {
             Speed = 200f,
@@ -64,12 +64,12 @@ public sealed class PlayerPropsTests
         SceneProp prop = drawn.ShouldHaveSingleItem();
         SceneProp own = timeline.ShouldHaveSingleItem();
         (prop.Pose.Sequence, prop.Pose.Cycle, string.Join(' ', prop.Pose.PoseParameters), string.Join(' ', prop.Pose.Layers),
-                prop.Pose.Yaw, prop.Pose.Speed, prop.Pose.Gestures?.Count ?? 0, prop.ClientSideAnimated)
+                (prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll), prop.Pose.Speed, prop.Pose.Gestures?.Count ?? 0, prop.ClientSideAnimated)
             .ShouldBe(
                 taken
-                    ? (7, 0.25f, "0.5 0.75", layer.ToString(), 123f, null, 0, false)
+                    ? (7, 0.25f, "0.5 0.75", layer.ToString(), (10f, 123f, 30f), null, 0, false)
                     : (own.Pose.Sequence, own.Pose.Cycle, string.Join(' ', own.Pose.PoseParameters),
-                        string.Join(' ', own.Pose.Layers), 45f, 200f, 1, own.ClientSideAnimated));
+                        string.Join(' ', own.Pose.Layers), (own.Pose.Pitch, 45f, own.Pose.Roll), 200f, 1, own.ClientSideAnimated));
     }
 
     /// <remarks>

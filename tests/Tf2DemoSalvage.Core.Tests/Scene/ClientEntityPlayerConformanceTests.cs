@@ -436,6 +436,68 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
+    /// `CTFPlayerAnimState::Update` for a custom model without the class's animations (`tf_playeranimstate.cpp:340-366`):
+    /// `m_angRender` is the set rotation whole, or the eye yaw alone when no rotation is set, or left as it stood (the
+    /// class's feet at 90) when the model does not rotate. A changed `m_iClassModelParity` (`CustomModelHasChanged`,
+    /// `tf_playerclass_shared.cpp:122-130`) runs `RestartMainSequence`: cycle 0 at `m_flAnimTime = curtime`
+    /// (`multiplayer_animstate.cpp:787-795`).
+    /// </summary>
+    [TestCase(1, 1, 10f, 20f, 30f)]
+    [TestCase(1, 0, 0f, -170f, 0f)]
+    [TestCase(0, 1, 0f, 90f, 0f)]
+    public void UpdateClientSideAnimations_ACustomModelWithoutClassAnimations_DrawsItsOwnRenderAngles(
+        int rotates, int rotationSet, float pitch, float yaw, float roll)
+    {
+        ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null);
+        ClientEntityList list = new(_ => true, _ => facts) { ClassModel = c => $"class{c}.mdl" };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float),
+                ]));
+        list.ProcessOnDataChangedEvents(1f);
+        ClientEntity entity = list.Get(Player)!;
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                0,
+                EntityUpdateType.Delta,
+                [
+                    Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(190f), SendPropType.Float),
+                    Property(15, "DT_TFPlayerClassShared", "m_iszCustomModel", PropertyValue.FromString("models/bots/skeleton.mdl"), SendPropType.String),
+                    Property(16, "DT_TFPlayerClassShared", "m_bCustomModelRotates", PropertyValue.FromInt(rotates)),
+                    Property(17, "DT_TFPlayerClassShared", "m_bCustomModelRotationSet", PropertyValue.FromInt(rotationSet)),
+                    Property(18, "DT_TFPlayerClassShared", "m_angCustomModelRotation", PropertyValue.FromVector(10f, 20f, 30f), SendPropType.Vector),
+                    Property(19, "DT_TFPlayerClassShared", "m_iClassModelParity", PropertyValue.FromInt(1)),
+                ]));
+        list.ProcessOnDataChangedEvents(1f);
+        entity.Cycle[0] = 0.5f;
+
+        list.UpdateClientSideAnimations(Clock with { CurTime = 1.5f }, frameTime: 0.015f);
+        float restarted = entity.Cycle[0];
+        entity.Cycle[0] = 0.5f;
+        list.UpdateClientSideAnimations(Clock with { CurTime = 1.515f }, frameTime: 0.015f);
+
+        (entity.AnimState!.RenderAngles, restarted, entity.Cycle[0] > 0f).ShouldBe(((pitch, yaw, roll), 0f, true));
+    }
+
+    /// <summary>
     /// `C_TFPlayer::OnNewModel` (`c_tf_player.cpp:5343-5361`): `InitializePoseParams` sets each pose parameter to 0.0
     /// (`:8947-8966`), so `body_pitch` on −90..90 is 0.5 until the next update; then the anim state's `OnNewModel`
     /// (`multiplayer_animstate.cpp:2146-2151`) runs `m_PoseParameterData.Init()`, whose `m_flLastAimTurnTime = 0` makes the
