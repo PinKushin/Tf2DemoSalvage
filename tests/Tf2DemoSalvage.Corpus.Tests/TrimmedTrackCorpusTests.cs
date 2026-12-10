@@ -31,6 +31,7 @@ public sealed class TrimmedTrackCorpusTests
     private const double AnsweredSeconds = 1d;
 
     [Test]
+    [Explicit("Walks all of z1800 into checkpoints: past CI's 45-minute corpus job since B920, and unfinished after 21 minutes and 17 GB locally (2026-12-09). Guards TimelineWindows, which D283 step 6 deletes.")]
     public void Window_ACheckpointCutAcrossARealMatch_AnswersAsTheWholeTimeline()
     {
         string path = Corpus.Demo("z1800");
