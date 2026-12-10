@@ -52,8 +52,8 @@ drawn at once and corrected a moment later, when the pass gets there. A seek als
 loops.
 
 A jump forward past the part already played, such as the End button, lands from a snapshot that a second background
-walk takes ahead of playback, so the window keeps answering. If the walk has not yet reached the target, the jump waits
-and lands when it does; how long that takes on a full match has not been measured. While paused, nothing drawn moves,
+walk takes ahead of playback. If the walk has not yet reached the target, the jump waits and lands when it does; how
+long that takes on a full match has not been measured. A jump to a near target replays on the window's thread. While paused, nothing drawn moves,
 jiggle bones, the HUD's clock and the water's scrolling included.
 
 ## Cameras
