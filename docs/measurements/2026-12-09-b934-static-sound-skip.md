@@ -46,8 +46,10 @@ From the second end jump (`seek to 57551`, 18:46:34.886) to the log's end (18:46
 others include 782 ms at 18:37:09, not an end jump).
 
 Earlier logs the same day, 16:07 to 17:09 (`viewer-20261209-160754-30980`, `-161247-21992`, `-161752-42552`,
-`-162232-2900`, `-165835-27232`, `-170110-34636`, `-170357-3052`, `-170636-4532`): each shows one `SLOW SOUND` of 1874 to
-3663 ms over a thousand, and each follows a `seek to 57551` (checked by Sonnet, review round 2).
+`-162232-2900`, `-165835-27232`, `-170110-34636`, `-170357-3052`, `-170636-4532`): each has three `SLOW SOUND` lines, of
+which one is over 1,000 ms (1874 to 3663 ms) and follows a `seek to 57551` (checked by Sonnet, review round 2). The
+three other logs in that span (`-161036-27516`, `-162017-39984`, `-162457-40836`) never seek to 57551; their largest
+`SLOW SOUND` is 706, 667 and 673 ms (Fable, review round 3).
 
 The gate's summary line for that run: `Failed!  - Failed: 1, Passed: 85, Skipped: 9, Total: 95`, the failure
 `Transport_JumpToEnd_MovesTheScrubBar`, `COMException : Operation timed out` at `TransportUiTests.cs:164`.

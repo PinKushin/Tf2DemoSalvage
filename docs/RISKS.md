@@ -50181,10 +50181,11 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — OPEN
 
 **Seen** in the same log as B934 (measurements/2026-12-09-b934-static-sound-skip.md): from the end jump to the end of the
-log, 749 starts were refused `NoSource`, against 6,722 that reached the sink and 5,838 refused for a static channel, which
-leaves 135 that played (*measured*, `grep -c`; arithmetic). `AudioOutput.Play` says 64 dynamic and 64 static voices, two
-sources each, hold 256 sources at most, "what any device gives"; a `NoSource` refusal says either the device gives fewer
-or voices hold sources past their channel. Each such start converts its wave twice and asks for two sources before the
+log, 6,722 starts reached the sink: 5,838 refused for a static channel, 749 refused `NoSource`, so 135 played (*measured*,
+`grep -c`; arithmetic). The first end jump in the same log had 1,278 `NoSource` refusals (*measured*, Sonnet, review
+round 3 of B934). `AudioOutput.Play` says 64 dynamic and 64 static voices, two sources each, hold 256 sources at most,
+"what any device gives"; a `NoSource` refusal says the device gives fewer, or voices hold sources past their channel, or
+sources are held outside the 128 voices (none traced). Each such start converts its wave twice and asks for two sources before the
 refusal (review round 2 of B934, Fable). *Not traced*: which of the two; next step is logging the device's source count
 and `Playing` at the first `NoSource`.
 
@@ -50194,8 +50195,9 @@ Every measured figure in this entry is in measurements/2026-12-09-b934-static-so
 
 **Seen at B932's gate**: phase 2 failed `Transport_JumpToEnd_MovesTheScrubBar` (1 of 95, the gate's own summary line), a
 UI Automation `FindFirst` timeout read right after the End jump on `z1800.dem`. Its viewer log has one slow frame of 2,132 ms (measurements/2026-12-09-b934-static-sound-skip.md),
-1,612 of it sound; the earlier end jump took 1,912 ms of sound (measurements/2026-12-09-b934-static-sound-skip.md). Each viewer log of the same
-day from 16:07 to 17:09, before B932's code, shows one such `SLOW SOUND`, after a seek to 57551, so it predates B932.
+1,612 of it sound; the earlier end jump took 1,912 ms of sound (measurements/2026-12-09-b934-static-sound-skip.md). Each of the eight viewer logs of the
+same day from 16:07 to 17:09 that jumped to the end (seek to 57551), before B932's code, shows one such `SLOW SOUND`
+after it, so it predates B932; the other three logs in that span never jumped there.
 
 **Why**: a skip ahead dispatches every `CHAN_STATIC` sound and every stop in the ticks it skips, which is the engine's
 rule (`CL_DispatchSound`, FUN_18008caf0, B550) and stays. From that end jump to the end of the log the log counts 6,722
