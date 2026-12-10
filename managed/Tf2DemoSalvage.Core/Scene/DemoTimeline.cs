@@ -1340,6 +1340,15 @@ public sealed class DemoTimeline
         DecodedTempEntity effect, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes) =>
         Builder.PostureOf(effect, entities, alwaysLoser, classes);
 
+    /// <summary>What the host's anim state reads off a player beyond his own fields (D283 step 6), by the timeline's rule.</summary>
+    /// <param name="player">The player's entity index.</param>
+    /// <param name="entities">The entity table as the client holds it this frame.</param>
+    /// <param name="alwaysLoser">`tf_always_loser.GetBool()`.</param>
+    /// <param name="classes">The class scripts and models, or null.</param>
+    /// <returns>The inputs, or null when the player is not held.</returns>
+    internal static PlayerBody? BodyOf(int player, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes) =>
+        Builder.PlayerBodyOf(player, entities, alwaysLoser, classes);
+
     /// <summary>The entity that carries every player's team and class.</summary>
     /// <remarks>
     /// **Class does not travel on the player entity; team does, and the entity's is the one the engine
@@ -7092,6 +7101,17 @@ public sealed class DemoTimeline
             }
         }
 
+        return ContextOf(player, entities, alwaysLoser, classes);
+    }
+
+    /// <summary><see cref="PostureOf"/> for a player by entity index.</summary>
+    /// <param name="player">The player's entity index.</param>
+    /// <param name="entities">The entity table.</param>
+    /// <param name="alwaysLoser">`tf_always_loser.GetBool()`.</param>
+    /// <param name="classes">The class scripts and models, or null.</param>
+    /// <returns>The context, or the default when the player is not held.</returns>
+    internal static GestureContext ContextOf(int player, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes)
+    {
         if (player <= 0 || !entities.TryGet(player, out EntityState? state))
         {
             return default;
@@ -7205,6 +7225,44 @@ public sealed class DemoTimeline
         }
 
         return conditions.Has(PlayerConditions.Aiming) && player.PlayerClass() != SoldierClass;
+    }
+
+    /// <summary>
+    /// What `CalcMainActivity` and `HandleJumping` read off a player beyond his flags, speed and water (B437): the inputs the
+    /// timeline's body loop gathers, asked by the host's anim state (D283 step 6) so the two read one rule.
+    /// </summary>
+    /// <param name="player">The player's entity index.</param>
+    /// <param name="entities">The entity table.</param>
+    /// <param name="alwaysLoser">`tf_always_loser.GetBool()`.</param>
+    /// <param name="classes">The class scripts and models, or null.</param>
+    /// <returns>The inputs, or null when the player is not held.</returns>
+    internal static PlayerBody? PlayerBodyOf(int player, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes)
+    {
+        if (player <= 0 || !entities.TryGet(player, out EntityState? state))
+        {
+            return null;
+        }
+
+        EntityState? rules = entities.OfClass(GameRulesClass).FirstOrDefault();
+        PlayerActivityOverride table = ActivityTableOf(state, rules, alwaysLoser);
+        string? weapon = entities.Resolve(state.ActiveWeaponHandle()) is { } held && entities.TryGet(held, out EntityState? inHand)
+            ? inHand.ClassName
+            : null;
+        bool crouchWalks = ModelCrouchWalks(state, entities, classes, table);
+
+        return new PlayerBody(
+            ContextOf(player, entities, alwaysLoser, classes),
+            new TfPosture(
+                IsLoser: IsLoser(state, rules, alwaysLoser),
+                IsAiming: IsAiming(state, weapon),
+                AimsMinigun: string.Equals(weapon, MinigunClass, StringComparison.Ordinal),
+                AirDashing: (state.Integer(AirDashProperty) ?? state.Integer(LaunchAirDashProperty) ?? 0) > 0,
+                LacksCrouchWalk: !crouchWalks),
+            FiringHeavy: state.PlayerClass() == HeavyClass && state.Conditions().Has(PlayerConditions.Aiming),
+            Grappling: entities.Resolve(state.GrapplingHookTarget()) is not null,
+            Script: classes?.ScriptOf(state.PlayerClass()) ?? default,
+            CrouchWalks: crouchWalks,
+            CustomWithoutClassAnimations: state.CustomModelWithoutClassAnimations());
     }
     }
 

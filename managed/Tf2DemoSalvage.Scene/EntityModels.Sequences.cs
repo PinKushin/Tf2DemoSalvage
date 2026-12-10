@@ -448,34 +448,13 @@ public sealed partial class EntityModelSet
         sequence == desired ||
         (wanted.Length > 0 && string.Equals(skinned.ActivityOf(sequence), wanted, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The roll for a player entering an activity: the engine's `RandomInt`, reproducible per demo (D233).</summary>
+    /// <summary>The roll for a player entering an activity (D233), <see cref="PlayerAnimState.ActivityPickSeed"/>: one rule for the timeline and the host.</summary>
     /// <param name="entity">The player's entity index.</param>
-    /// <param name="activity">The activity entered, compared ignoring case as the activity map does.</param>
-    /// <param name="tick">The demo tick the activity began.</param>
+    /// <param name="activity">The activity entered.</param>
+    /// <param name="tick">The demo tick the activity began, recovered by <see cref="ActivityBegan"/> on a seek.</param>
     /// <returns>A 64-bit value; <see cref="StudioMergedModel.SelectWeightedSequence"/> reduces it by the total weight.</returns>
-    /// <remarks>
-    /// **The one addition over the engine**, whose `RandomInt` differs every client run. A viewer seeks and replays, and
-    /// an unseeded roll would re-pick on every seek; a hash of (entity, activity, tick) makes the same moment show the
-    /// same variant. It decides which value comes up, never how often each comes up — the distribution test holds that.
-    /// No separate per-demo seed is mixed in (RISKS B584). A seek into an activity keys on the tick it began, recovered
-    /// by <see cref="ActivityBegan"/>, so it matches playing through. SplitMix64's finaliser over an
-    /// FNV-1a of the upper-cased name: allocation-free and stable across runs, which `HashCode` is not.
-    /// </remarks>
-    internal static ulong ActivityPickSeed(int entity, string activity, long tick)
-    {
-        ulong name = 14695981039346656037UL;
-
-        foreach (char c in activity)
-        {
-            name = (name ^ char.ToUpperInvariant(c)) * 1099511628211UL;
-        }
-
-        ulong z = name ^ ((ulong)(uint)entity << 32) ^ (ulong)tick;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-        z ^= z >> 31;
-        return z;
-    }
+    /// <remarks>No separate per-demo seed is mixed in (RISKS B584).</remarks>
+    internal static ulong ActivityPickSeed(int entity, string activity, long tick) => PlayerAnimState.ActivityPickSeed(entity, activity, tick);
 
     /// <summary>
     /// Whether this build is a seek's decal replay — a players-only show at a tick it jumps to, no frame the engine renders

@@ -173,6 +173,61 @@ public sealed class ClientEntityPlayerConformanceTests
         list.Get(Player)!.PoseParameters[1].ShouldBe(0.25f);
     }
 
+    /// <summary>
+    /// `ComputeMainSequence` (`multiplayer_animstate.cpp:1124-1203`): a player standing on the ground is `ACT_MP_STAND_IDLE`
+    /// (`CalcMainActivity`), translated by `TranslateActivity`, and `ResetSequence` (`c_baseanimating.h:708-712`) takes the
+    /// sequence and steps the parity (`c_baseanimating.cpp:5574`). The next frame finds the same activity and returns
+    /// before resetting, so the parity steps once.
+    /// </summary>
+    [TestCase(false, 1)]
+    [TestCase(true, 2)]
+    public void UpdateClientSideAnimations_APlayerStanding_ResetsToTheTranslatedActivityOnce(bool translate, int expected)
+    {
+        ModelFacts facts = new([], StaticProp: false, SequenceLoops: null)
+        {
+            // Sequence 0, where `OnNewModel` leaves him (`c_baseanimating.cpp:1170-1178`), is another activity.
+            SequenceCount = 3,
+            SequenceActivity = sequence => sequence switch
+            {
+                0 => "ACT_MP_RUN_PRIMARY",
+                1 => "ACT_MP_STAND_IDLE",
+                2 => "ACT_MP_STAND_PRIMARY",
+                _ => string.Empty,
+            },
+            SelectWeightedSequence = (activity, _, _) => activity switch { "ACT_MP_STAND_IDLE" => 1, "ACT_MP_STAND_PRIMARY" => 2, _ => -1 },
+        };
+        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null)
+        {
+            LocalPlayer = Local,
+            ClassModel = c => $"class{c}.mdl",
+            TranslateActivity = translate ? (_, activity, _) => activity == PlayerActivity.StandIdle ? "ACT_MP_STAND_PRIMARY" : "?" : null,
+        };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(2, "DT_BasePlayer", "m_fFlags", PropertyValue.FromInt(PlayerActivityState.OnGround)),
+                ]));
+        ClientEntity entity = list.Get(Player)!;
+        int parity = entity.NewSequenceParity;
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f, tick: 10, entities: table);
+        list.UpdateClientSideAnimations(Clock with { CurTime = 1.015f }, frameTime: 0.015f, tick: 10, entities: table);
+
+        (entity.Sequence, entity.NewSequenceParity, entity.AnimState!.CurrentMainSequenceActivity)
+            .ShouldBe((expected, parity + 1, PlayerActivity.StandIdle));
+    }
+
     private const int Local = 1;
     private const int Red = 2;
     private const int Blu = 3;

@@ -1736,7 +1736,9 @@ public sealed partial class ViewerPresenter : IDisposable
                 {
                     // Asked per player, not captured: the install can arrive after the demo (as `CorpseModels`).
                     ClassModel = playerClass => _game?.Classes?.Model(playerClass),
-                ClassScripts = () => _game?.ClassAnimation,
+                    ClassScripts = () => _game?.ClassAnimation,
+                    TranslateActivity = (holder, activity, declared) =>
+                        PlayerProps.TranslateActivity(holder, activity, _moment.Appearance, declared),
                 },
                 SnapshotSeconds);
 

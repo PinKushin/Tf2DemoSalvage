@@ -605,6 +605,28 @@ public static class PlayerProps
             holder.CompetitiveWinner ? holder.PlayerClass : null,
             holder.WeaponClass is null ? null : appearance.ItemActivities(holder.WeaponItem, holder.Team ?? 0));
 
+    /// <summary>`CTFPlayerAnimState::TranslateActivity` for a holder, by the body's own route: the host's anim state asks it (D283 step 6).</summary>
+    /// <param name="holder">What the player holds and is.</param>
+    /// <param name="activity">`CalcMainActivity`'s answer.</param>
+    /// <param name="appearance">The game's scripts and item schema.</param>
+    /// <param name="declared">Whether the player's model declares a name, or null for no model.</param>
+    /// <returns>The name the model is asked for.</returns>
+    public static string TranslateActivity(
+        GestureHolder holder, PlayerActivity activity, IPlayerAppearance appearance, Func<string, bool>? declared)
+    {
+        ArgumentNullException.ThrowIfNull(appearance);
+        GestureTranslation translation = Translate(holder, appearance);
+
+        // The primary forms when nothing resolved the weapon's table, as the timeline's body asks (`DesiredSequence`).
+        return PlayerAnimation.Translate(
+            activity,
+            translation.Slot ?? "PRIMARY",
+            translation.ActivityOverride,
+            translation.CompetitiveWinnerClass,
+            translation.ItemActivities,
+            declared);
+    }
+
     /// <summary>The gestures with their taunts and their start-time translations resolved, once per list (B351, B619).</summary>
     /// <param name="gestures">The gestures the timeline collected, or null.</param>
     /// <param name="appearance">What the installed game says.</param>

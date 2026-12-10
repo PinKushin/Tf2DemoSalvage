@@ -45,12 +45,17 @@ public sealed class PlayerAnimState
     /// <summary>`m_PoseParameterData`'s indices, looked up once (`SetupPoseParameters`, `multiplayer_animstate.cpp:1400-1442`).</summary>
     private (int MoveX, int MoveY, int AimPitch, int AimYaw)? _indices;
 
+    /// <summary>`m_eCurrentMainSequenceActivity`: what `CalcMainActivity` last answered.</summary>
+    public PlayerActivity CurrentMainSequenceActivity { get; private set; }
+
     /// <summary>`CTFPlayerAnimState::Update( eyeYaw, eyePitch )` as far as it is ported.</summary>
     /// <param name="player">The player, received and interpolated this frame.</param>
     /// <param name="velocity">`EstimateAbsVelocity`, which `GetOuterAbsVelocity` reads on the client (`:1837-1844`).</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
     /// <param name="eyes">The eye angles the caller hands it: the received ones for everyone but the local player.</param>
-    public void Update(ClientEntity player, (float X, float Y, float Z) velocity, float frameTime, (float Pitch, float Yaw) eyes)
+    /// <param name="frame">What the main sequence reads beyond the player; null runs the pose parameters alone.</param>
+    public void Update(
+        ClientEntity player, (float X, float Y, float Z) velocity, float frameTime, (float Pitch, float Yaw) eyes, AnimStateFrame? frame = null)
     {
         ArgumentNullException.ThrowIfNull(player);
 
@@ -60,13 +65,29 @@ public sealed class PlayerAnimState
             return;
         }
 
+        // A custom model without the class's animations clears the state and returns (`:340-366`). Not ported: its
+        // `m_angRender`, and the `RestartMainSequence` on a changed custom model.
+        if (frame is { Body.CustomWithoutClassAnimations: true } custom)
+        {
+            custom.Gestures.ClearAnimationState(player.Index);
+            return;
+        }
+
         if (!ShouldUpdateAnimState(player))
         {
+            frame?.Gestures.ClearAnimationState(player.Index);
             return;
         }
 
         EyeYaw = AngleNormalize(eyes.Yaw);
         EyePitch = AngleNormalize(eyes.Pitch);
+
+        // `ComputeSequences`: the main sequence (`multiplayer_animstate.cpp:1107-1117`). Not ported: `UpdateInterpolators`
+        // and `ComputeGestureSequence`.
+        if (frame is { } inputs)
+        {
+            ComputeMainSequence(player, model, velocity, inputs);
+        }
 
         _indices ??= (
             LookupPoseParameter(model, "move_x"),
@@ -88,6 +109,98 @@ public sealed class PlayerAnimState
             SetPoseParameter(player, model, aimPitch, -EyePitch);
             ComputePoseParamAimYaw(player, model, velocity, frameTime, aimYaw);
         }
+    }
+
+    /// <summary>`CMultiPlayerAnimState::ComputeMainSequence` (`multiplayer_animstate.cpp:1124-1203`).</summary>
+    /// <remarks>
+    /// `CalcMainActivity` is the timeline's port (`PlayerActivityState.For`, the feed's `HandleJumping`, `HandleSwimming` and
+    /// `HandleMoving`'s cancel), stepped here once a frame as the engine steps it. Its `RestartMainSequence` calls
+    /// (`:787-795`) set the cycle at once (<see cref="ClientEntityList.ApplyMainRestarts"/>).
+    /// **Not ported:** the stun, passtime and CYOA checks before the base (`tf_playeranimstate.cpp:722`),
+    /// `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
+    /// **Above Valve (D233):** the engine's `RandomInt` is keyed on (entity, activity, tick) so a seek shows what playing
+    /// through showed; it decides which variant comes up, never how often.
+    /// </remarks>
+    private void ComputeMainSequence(ClientEntity player, ModelFacts model, (float X, float Y, float Z) velocity, AnimStateFrame frame)
+    {
+        PlayerGestureFeed gestures = frame.Gestures;
+        PlayerBody body = frame.Body;
+        int index = player.Index;
+        int restarts = gestures.MainRestarts(index);
+
+        // `GetOuterXYSpeed()` and `GetOuterAbsVelocity().z`, both `EstimateAbsVelocity` on the client.
+        float speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y));
+        bool waistDeep = player.WaterLevel >= PlayerActivityState.WaistDeepWaterLevel;
+
+        PlayerActivity? jumping = gestures.HandleJumping(
+            index, velocity.Z, player.Flags, waistDeep, body.Grappling, body.FiringHeavy, frame.CurTime, body.Script, body.CrouchWalks);
+        PlayerActivity reached = PlayerActivityState.For(player.Flags, speed, waistDeep, alive: true, jumping, body.Posture);
+
+        // `HandleSwimming` only when the jump and the duck did not answer (`multiplayer_animstate.cpp:955-958`), and moving
+        // cancels the deployed hold only when `HandleMoving` is reached (`tf_playeranimstate.cpp:1301-1305`).
+        if (jumping is null && !PlayerActivityState.Ducks(player.Flags, speed, body.Posture))
+        {
+            gestures.HandleSwimming(index, waistDeep);
+        }
+
+        if (jumping is null && PlayerActivityState.IsMoving(reached))
+        {
+            gestures.StepMoving(index, speed);
+        }
+
+        PlayerActivity ideal = PlayerActivityState.For(
+            player.Flags,
+            speed,
+            waistDeep,
+            alive: true,
+            jumping,
+            body.Posture with { HoldsDeployedPose = gestures.HoldsDeployedPose(index, frame.CurTime) });
+        ClientEntityList.ApplyMainRestarts(player, gestures, restarts, frame.CurTime);
+        CurrentMainSequenceActivity = ideal;
+
+        string activity = frame.Translate is { } translate && body.Context.Holder is { } holder
+            ? translate(holder, ideal, model.DeclaresActivity)
+            : PlayerActivityState.IdealName(ideal);
+        int desired = model.SelectWeightedSequence?.Invoke(activity, player.Sequence, ActivityPickSeed(index, activity, frame.Tick)) ?? -1;
+
+        // `GetSequenceActivity( GetSequence() ) == GetSequenceActivity( animDesired )`: activity-less and out-of-range
+        // sequences are all `ACT_INVALID`, so equal to one another.
+        if (string.Equals(SequenceActivity(model, player.Sequence), SequenceActivity(model, desired), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        player.ResetSequence(Math.Max(0, desired));
+    }
+
+    /// <summary>`GetSequenceActivity`'s name, empty for `ACT_INVALID`.</summary>
+    private static string SequenceActivity(ModelFacts model, int sequence) => model.SequenceActivity?.Invoke(sequence) ?? string.Empty;
+
+    /// <summary>The roll for a player entering an activity: the engine's `RandomInt`, reproducible per demo (D233).</summary>
+    /// <param name="entity">The player's entity index.</param>
+    /// <param name="activity">The activity entered, compared ignoring case as the activity map does.</param>
+    /// <param name="tick">The tick the activity began.</param>
+    /// <returns>A 64-bit value; `SelectWeightedSequence` reduces it by the total weight.</returns>
+    /// <remarks>
+    /// **The one addition over the engine**, whose `RandomInt` differs every client run. A viewer seeks and replays, and an
+    /// unseeded roll would re-pick on every seek. SplitMix64's finaliser over an FNV-1a of the upper-cased name:
+    /// allocation-free and stable across runs, which `HashCode` is not.
+    /// </remarks>
+    public static ulong ActivityPickSeed(int entity, string activity, long tick)
+    {
+        ArgumentNullException.ThrowIfNull(activity);
+        ulong name = 14695981039346656037UL;
+
+        foreach (char c in activity)
+        {
+            name = (name ^ char.ToUpperInvariant(c)) * 1099511628211UL;
+        }
+
+        ulong z = name ^ ((ulong)(uint)entity << 32) ^ (ulong)tick;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+        z ^= z >> 31;
+        return z;
     }
 
     /// <summary>`CTFPlayerAnimState::ShouldUpdateAnimState` with its base (`tf_playeranimstate.cpp:274-285`, `multiplayer_animstate.cpp:1381-1395`).</summary>
@@ -241,3 +354,36 @@ public sealed class PlayerAnimState
         return angle;
     }
 }
+
+/// <summary>What one frame hands one player's anim state beyond the player (D283 step 6).</summary>
+/// <param name="Body">What `CalcMainActivity` reads off the player and his weapon (<see cref="DemoTimeline.BodyOf"/>).</param>
+/// <param name="Gestures">The anim states' jump, swim, deployed-hold and gesture memory, shared with `DoAnimationEvent`.</param>
+/// <param name="CurTime">`gpGlobals->curtime`.</param>
+/// <param name="Tick">The whole tick the frame is on, which keys the variant roll (D233).</param>
+/// <param name="Translate">
+/// `CTFPlayerAnimState::TranslateActivity` (`tf_playeranimstate.cpp:124-153`), answered by the install: the holder, the
+/// activity, and whether the model declares a name; null asks the model for the untranslated activity.
+/// </param>
+public readonly record struct AnimStateFrame(
+    PlayerBody Body,
+    PlayerGestureFeed Gestures,
+    float CurTime,
+    long Tick,
+    Func<GestureHolder, PlayerActivity, Func<string, bool>?, string>? Translate);
+
+/// <summary>What `CalcMainActivity` and `HandleJumping` read off a player beyond his flags, speed and water (B437).</summary>
+/// <param name="Context">The gesture context: the duck, the swim, `IsLoser`, the weapon, the holder.</param>
+/// <param name="Posture">TF's `HandleDucking` and `HandleMoving` inputs, the deployed hold not yet stepped.</param>
+/// <param name="FiringHeavy">A heavy under `TF_COND_AIMING`, for whom `HandleJumping` returns first.</param>
+/// <param name="Grappling">`GetGrapplingHookTarget() != NULL`.</param>
+/// <param name="Script">The player's class script.</param>
+/// <param name="CrouchWalks">Whether his class model has the translated crouch walk.</param>
+/// <param name="CustomWithoutClassAnimations">A custom model that does not use the class's animations (`:340-342`).</param>
+public readonly record struct PlayerBody(
+    GestureContext Context,
+    TfPosture Posture,
+    bool FiringHeavy,
+    bool Grappling,
+    ClassAnimationScript Script,
+    bool CrouchWalks,
+    bool CustomWithoutClassAnimations);

@@ -58,6 +58,12 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     public Func<string, int, ulong, int>? SelectWeightedSequence { get; init; }
 
     /// <summary>
+    /// Whether the merged model declares an activity name, which registers it when the model loads: what
+    /// `TranslateActivity` asks of an item's `animation_replacement` outside the shared list (`econ_item_schema.cpp:3582-3590`).
+    /// </summary>
+    public Func<string, bool>? DeclaresActivity { get; init; }
+
+    /// <summary>
     /// `GetSequenceGroundSpeed( sequence )` with the pose parameters given (`Studio_SeqMovement`, `bone_setup.cpp:5738`), in
     /// units a second; zero when nothing in the blend travels.
     /// </summary>

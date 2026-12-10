@@ -83,15 +83,41 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser)
     {
         (int? player, int? anEvent, _) = PlayerGestureFeed.Fields(effect);
-        if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } ||
+        if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } target ||
             anEvent is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;
         }
 
         GestureContext context = DemoTimeline.GestureContextOf(effect, table, alwaysLoser, ClassScripts?.Invoke());
+        int restarts = Gestures.MainRestarts(index);
         Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context, curTime);
+        ApplyMainRestarts(target, Gestures, restarts, curTime);
     }
+
+    /// <summary>
+    /// `CMultiPlayerAnimState::RestartMainSequence` (`multiplayer_animstate.cpp:787-795`) for each call the feed counted since
+    /// <paramref name="before"/>: `m_flAnimTime = gpGlobals->curtime`, `SetCycle( 0 )`. The feed counts the calls, so the
+    /// timeline can restart a drawn cycle; the host restarts the player's own, as the engine does, the moment it is called.
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="gestures">The feed that counted.</param>
+    /// <param name="before">The count before the anim state's call.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    internal static void ApplyMainRestarts(ClientEntity player, PlayerGestureFeed gestures, int before, float curTime)
+    {
+        if (gestures.MainRestarts(player.Index) != before)
+        {
+            player.AnimTime = curTime;
+            player.Cycle[0] = 0f;
+        }
+    }
+
+    /// <summary>
+    /// `CTFPlayerAnimState::TranslateActivity` (`tf_playeranimstate.cpp:124-153`), answered by the install: the holder, the
+    /// activity, and whether the player's model declares a name. Null asks the model for the untranslated activity.
+    /// </summary>
+    public Func<GestureHolder, PlayerActivity, Func<string, bool>?, string>? TranslateActivity { get; init; }
 
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
@@ -670,7 +696,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
-    public void UpdateClientSideAnimations(ClientFrameClock clock, float frameTime)
+    /// <param name="tick">The whole tick the frame is on, which keys a player's variant roll (D233).</param>
+    /// <param name="entities">The entity table, which a player's main sequence reads; null runs his pose parameters alone.</param>
+    /// <param name="alwaysLoser">The server's `tf_always_loser.GetBool()`.</param>
+    public void UpdateClientSideAnimations(
+        ClientFrameClock clock, float frameTime, long tick = 0, EntityStateTable? entities = null, bool alwaysLoser = false)
     {
         foreach (ClientEntity entity in _clientSideAnimationList)
         {
@@ -679,7 +709,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 continue;
             }
 
-            entity.AnimState?.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, (entity.EyeAngles[0], entity.EyeAngles[1]));
+            if (entity.AnimState is { } animState)
+            {
+                AnimStateFrame? frame = entities is not null &&
+                    DemoTimeline.BodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
+                        ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity)
+                        : null;
+                animState.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, (entity.EyeAngles[0], entity.EyeAngles[1]), frame);
+            }
 
             if (entity.Sequence != -1)
             {

@@ -206,6 +206,25 @@ public sealed class ClientEntity
     /// </summary>
     public void MaintainSequenceTransitions() => PrevNewSequenceParity = NewSequenceParity;
 
+    /// <summary>`EF_PARITY_MASK` (`const.h`): `( 1 &lt;&lt; EF_PARITY_BITS ) - 1`, three bits.</summary>
+    private const int ParityMask = (1 << 3) - 1;
+
+    /// <summary>
+    /// `C_BaseAnimating::ResetSequence` (`c_baseanimating.h:708-712`): `SetSequence`, then `ResetSequenceInfo`
+    /// (`c_baseanimating.cpp:5552-5582`) — a −1 becomes 0, the playback rate 1, and the new-sequence parity steps.
+    /// </summary>
+    /// <param name="sequence">The sequence.</param>
+    /// <remarks>
+    /// Not held here and so not reset: `m_flGroundSpeed`, `m_bSequenceLoops` (the cycle's looping is asked of the model per
+    /// frame), `m_bSequenceFinished`, `m_flLastEventCheck`, `m_nResetEventsParity` and the event index.
+    /// </remarks>
+    internal void ResetSequence(int sequence)
+    {
+        Sequence = sequence == -1 ? 0 : sequence;
+        PlaybackRate = 1f;
+        NewSequenceParity = (NewSequenceParity + 1) & ParityMask;
+    }
+
     /// <summary>`m_vecOrigin`: what is drawn, written by interpolation.</summary>
     internal float[] Origin { get; } = new float[3];
 
