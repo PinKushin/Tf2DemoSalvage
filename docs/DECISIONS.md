@@ -12305,7 +12305,8 @@ can merge and release them, but do not let this refactor out of its cage till it
 **Decision.**
 - A rebuild stays caged until it is done: no user of a release reaches D283's demo player until every class is moved
   to it (step 6), the door disagreement is traced and fixed, and playback is at parity with what beta.71 users have.
-- Real fixes to code users already run, and will keep running, may merge and release meanwhile.
+- Real fixes to code users already run, and will keep running, may merge and release meanwhile (narrowed below: not
+  fixes to code D283 removes).
 - A release is never worse than the one before it. A known regression against the last release blocks the tag; it is
   not listed as a known gap and shipped.
 - A remark about how long it has been since a release is an observation and a push to work faster and longer, not an
@@ -12314,13 +12315,16 @@ can merge and release them, but do not let this refactor out of its cage till it
 **Narrowed, the same evening:** *"i also dont think releaseing bug fixes for code we are pulling out is good time
 management. and i want this refactor done since its huge, and a major problem. unless you thnink starting from scratch
 is better, but i think, if the archetecture we built was actually SOLID, that it should be modular enough to not need a
-full restart from the parser up"*. So no interim release and no cage work: the next release is D283 finished. No
-restart: the decode layers below the timeline stay, D283's player reads through the same packet reader, and the
-renderer already asks `IMomentSource`, which the player sits behind. Step 6 starts with an inventory of every reader
-of the timeline, to find any that bypass that interface; one that needs whole-demo knowledge is where a restart case
-would come from, and none has been found yet.
+full restart from the parser up"*. So no release of fixes to code D283 removes (the timeline and everything that
+samples it), and no work to cage a part-way player: the next release that touches playback is D283 finished. A fix to
+code that stays may still release; that is the owner's first allowance, not withdrawn. D206's beta per user-visible
+merge holds only for such fixes until D283 step 6 is done. No
+restart, the lead's assessment that the owner's conditional left to it: the decode layers below the timeline stay,
+and D283's player reads through the same packet reader. The view does NOT all go through `IMomentSource` yet (D283's
+census: 13 files use it, 82 name `DemoTimeline`), so step 6 starts with an inventory of every reader of the timeline;
+one that needs whole-demo knowledge is where a restart case would come from.
 
 **State left behind.** `Directory.Build.props` reads `0.1.0-beta.72` and `RELEASE-NOTES.md` carries a reviewed beta.72
-block on main, untagged, that describes the demo player and its walk as shipped. Before any tag the player is caged
-(not reached by a release build's playback) and the notes say only what a beta.71 user then sees change.
+block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 step 6 is done;
+the block is rewritten then to say what a beta.71 user sees change.
 
