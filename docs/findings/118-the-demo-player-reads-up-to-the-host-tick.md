@@ -686,6 +686,58 @@ A played prop reaches the renderer as received, so the renderer advances nothing
 for a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), which `FrameAdvance` would then read. Nobody has looked
 at the props in the viewer yet.
 
+### Group A, players: the design (2026-12-10)
+
+**The engine runs the whole anim state once per drawn frame.** `OnRenderStart`'s `UpdateClientSideAnimations`
+(`cdll_client_int.cpp:2189`) reaches `C_TFPlayer::UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`). That calls
+`m_PlayerAnimState->Update( yaw, pitch )`, with the local player's own `EyeAngles()` and everyone else's received
+`m_angEyeAngles`, then the active weapon's addons, then `C_BaseAnimating::UpdateClientSideAnimation`, which is the
+`FrameAdvance` already ported. `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:325` on) runs in this order:
+1. A custom model that does not use class animations sets its render angles and clears the state.
+2. `ShouldUpdateAnimState` gives false for `EF_NODRAW`, a dormant player, or a dead one not dying
+   (`multiplayer_animstate.cpp`, after `:1370`). Then the state is cleared.
+3. The eye angles are stored, normalised.
+4. `ComputeSequences`: the main activity and its sequence, then the gesture layers.
+5. `SetupPoseParameters`. Then the weapon's player pose parameters, move yaw unless taunting or stunned, the taunt and
+   kart overrides, and aim pitch and yaw.
+Animation events reach it as `DoAnimationEvent`, from the `CTEPlayerAnimEvent` temp entity as each message is read.
+
+**Ours is split.** Read by an Explore pass:
+- **Per demo tick, inside the timeline build.** The activity and gesture state machine: `PlayerGestureFeed`
+  (`HandleJumping`, `HandleSwimming`, `StepMoving`, `RestartMainSequence`, the recorded events), and
+  `PlayerActivityState.For`. Both are called from `DemoTimeline.cs` around `:5675-5736`.
+- **Per drawn frame, in Core.** The feet, `PlayerFeet.Advance` with `FeetYaw.AimYaw`.
+- **Per drawn frame, in Scene.**
+  - The main-sequence roll, `EntityModels.Sequences.cs` `DesiredSequence` and `MainSequence`, cached and rederived after a
+    jump.
+  - The pose-parameter latch, `EntityModels.Layers.cs` `LatchPlayerPose` over `PoseValues`.
+  - The gesture layers and their clocks, `LayersFor` and `StepGestureClocks`.
+
+So the state machine that the engine steps per frame is a function of the tick here. That is B928's shape, and
+`a-state-machine-is-ported-as-a-state-machine` is the rule.
+
+**The design.** A player is played when the host holds its anim state:
+1. **The receive fills the player's inputs on its `ClientEntity`.** These are the eye angles, flags, ground entity, water
+   level, conditions, class, active weapon and custom model. Velocity is `EstimateAbsVelocity`, from the interpolated
+   origin. Every field is written only when its buffer names it, as everything since the effects fix is.
+2. **A per-player anim state, held by the entity and so checkpointed by `StateCopy`.** It is stepped in
+   `UpdateClientSideAnimations` for each player, in the engine's order above, before its `FrameAdvance`. The existing
+   logic moves rather than being rewritten. `PlayerActivityState`, `PlayerGestureFeed`'s handlers and `PlayerFeet` /
+   `FeetYaw` take the host's per-frame values where they take per-tick ones today. The main-sequence choice moves out of
+   Scene with them. It needs the model's activity-to-sequence table, which the install answers, as it answers
+   `ModelFacts`.
+3. **The temp entity's events are read by the host as each message is read.** This is group C's route, entered early for
+   this one event.
+4. **`CTFPlayer` joins `PlayedClasses`.** The drawn pose is then the host's: sequence, cycle, pose parameters and
+   layers. Scene's roll, latch and gesture clocks come out for a played player, and the timeline's player build stays
+   only as the control until group A ends.
+5. **`IEyeSource` and `IViewmodelSource` move to the host after that**, since both read the player.
+
+**Order and control.** Steps 1, 2 (feet and aim pose parameters first, the smallest piece with the clearest control),
+then the main sequence, then the gestures with step 3, then step 4. Each is compared with the timeline's pose at the same
+fractional tick, with a probe beside `playback-animated`. The known differences are B928's: a state the timeline steps per
+tick and the host per frame differs within a tick, and the difference is the host's to keep.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
