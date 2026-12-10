@@ -430,6 +430,28 @@ public sealed class AudioOutputDelayConformanceTests
         output.StartsAt(voice).ShouldBe(hours + 4410);
     }
 
+    /// <remarks>
+    /// A start on any channel but CHAN_STATIC runs the mix only after its wave is found playable, as before B934 (review
+    /// round 2, Fable): an unplayable one leaves a voice whose wait is over still waiting. The control is a playable start,
+    /// whose mix begins it.
+    /// </remarks>
+    [Test]
+    public void Play_AnUnplayableDynamicSoundWithAVoiceDue_LeavesItWaiting()
+    {
+        using AudioOutput output = Open();
+        int voice = output.Play(Tone(), 1f, 1f, entity: 1, channel: Body, place: Delayed(0.1f));
+        output.SkipRendered(44100);
+        // One sample over two channels is no whole frame: past the empty check, refused by the wave conversion.
+        SoundSample empty = new(44100, 2, new float[] { 0.5f }) { Key = "empty" };
+
+        output.Play(empty, 1f, 1f, entity: 2, channel: Body).ShouldBe(0);
+        output.Refusal.ShouldBe(StartRefusal.Unplayable);
+        output.StartsAt(voice).ShouldNotBeNull("an unplayable start returns before the mix");
+
+        output.Play(Tone(), 1f, 1f, entity: 3, channel: Body).ShouldNotBe(0);
+        output.StartsAt(voice).ShouldBeNull("the control: a playable start's mix begins it");
+    }
+
     [Test]
     public void OffsetOf_AVoiceGone_IsNull()
     {

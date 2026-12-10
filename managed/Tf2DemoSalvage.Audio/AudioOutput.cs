@@ -352,10 +352,28 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         // carries the sound's left channel (a mono sound's only one) with silence on the right, the right source the
         // reverse, and each ear's speaker volume is that source's gain, live: a new pan is a new pair of gains, where a pan
         // baked into the samples could not move (B169).
+        int slot = -1;
+        bool dynamic = IsDynamic(entity, channel);
+
+        // **A CHAN_STATIC start takes its channel before its wave** (B934): `S_StartStaticSound` (FUN_18002f4c0) scans from
+        // 0x40 and returns at 0x80 with none free before it loads the sound (`FUN_18002c9a0`; read from the disassembly in
+        // B934's review). Refused here before the wave is converted, which a skip's thousands of static starts paid for every
+        // one the cap refused. The mix runs first, as below, so what it would have freed by now is free.
+        if (channel == StaticChannel)
+        {
+            Mix();
+
+            if (StaticChannelsFull())
+            {
+                return Refuse(StartRefusal.NoStaticChannel);
+            }
+        }
+
         // **Into a buffer this output keeps** (finding 80): OpenAL copies on `BufferData`, so the interleaved samples are
         // scratch, and a new array per sound started was 90 MB of short[] per 20 s of f12. Grown, never shrunk; `Play`
         // is not reentrant, as the voices list beside it already requires.
-        // **Before a channel is taken**, so a sound with nothing to play steals no one's channel.
+        // **Before a channel is taken** (a dynamic pick, or a soundscape's own stopped), so a sound with nothing to play
+        // steals no one's channel.
         if (_stereo.Length < sample.FrameCount * 2)
         {
             _stereo = new short[sample.FrameCount * 2];
@@ -367,10 +385,11 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         }
 
         // The mix has run up to now: what it would have freed or begun by now, it has (B732).
-        Mix();
+        if (channel != StaticChannel)
+        {
+            Mix();
+        }
 
-        int slot = -1;
-        bool dynamic = IsDynamic(entity, channel);
         float delay = place.Delay;
 
         if (dynamic)
@@ -399,13 +418,13 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         }
         else
         {
-            // A soundscape loop is keyed by its own channel, which it replaces.
+            // A soundscape loop is keyed by its own channel, which it replaces; a CHAN_STATIC start was asked above.
             if (channel != StaticChannel)
             {
                 Stop(entity, channel);
             }
 
-            if (StaticVoices() >= StaticChannels)
+            if (channel != StaticChannel && StaticChannelsFull())
             {
                 // **Sixty-four static channels, and a start with none free plays nothing** (B550). `S_StartStaticSound`
                 // (engine.dll FUN_18002f4c0) takes the first channel from 0x40 whose sfx is null, else grows
@@ -1014,9 +1033,28 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         return null;
     }
 
-    /// <summary>How many static channels are taken: <c>CHAN_STATIC</c> and soundscape voices that have not ended.</summary>
-    private int StaticVoices()
+    /// <summary>Whether every static channel is taken: by <c>CHAN_STATIC</c> and soundscape voices that have not ended.</summary>
+    /// <remarks>
+    /// The library is asked whether each has ended only when there are enough to fill them (B934): fewer held cannot be all
+    /// sixty-four whatever has ended, and a skip's thousands of static starts asked it of every voice, every start.
+    /// </remarks>
+    private bool StaticChannelsFull()
     {
+        int held = 0;
+
+        foreach (Voice voice in _playing)
+        {
+            if (!IsDynamic(voice.Entity, voice.Channel))
+            {
+                held++;
+            }
+        }
+
+        if (held < StaticChannels)
+        {
+            return false;
+        }
+
         int taken = 0;
 
         foreach (Voice voice in _playing)
@@ -1027,7 +1065,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             }
         }
 
-        return taken;
+        return taken >= StaticChannels;
     }
 
     /// <summary>Whether a voice is still a channel: playing, paused or not yet started. Only a stopped source has ended.</summary>

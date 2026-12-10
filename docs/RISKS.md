@@ -50178,6 +50178,51 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — OPEN
+
+**Seen** in the same log as B934 (measurements/2026-12-09-b934-static-sound-skip.md): from the end jump to the end of the
+log, 6,722 starts reached the sink: 5,838 refused for a static channel, 749 refused `NoSource`, so 135 played (*measured*,
+`grep -c`; arithmetic). The first end jump in the same log had 1,278 `NoSource` refusals (*measured*, Sonnet, review
+round 3 of B934). `AudioOutput.Play` says 64 dynamic and 64 static voices, two sources each, hold 256 sources at most,
+"what any device gives"; a `NoSource` refusal says the device gives fewer, or voices hold sources past their channel, or
+sources are held outside the 128 voices (none traced). Each such start converts its wave twice and asks for two sources before the
+refusal (review round 2 of B934, Fable). *Not traced*: which of the three; next step is logging the device's source count
+and `Playing` at the first `NoSource`.
+
+## B934 — a skip's static sounds stall the frame they land in (2026-12-09) — FIXED (phase 2 86 passed, 0 failed, 9 skipped of 95 on `a0b0111c5`, `Transport_JumpToEnd_MovesTheScrubBar` passing)
+
+Every measured figure in this entry is in measurements/2026-12-09-b934-static-sound-skip.md, with the log it came from.
+
+**Seen at B932's gate**: phase 2 failed `Transport_JumpToEnd_MovesTheScrubBar` (1 of 95, the gate's own summary line), a
+UI Automation `FindFirst` timeout read right after the End jump on `z1800.dem`. Its viewer log has one slow frame of 2,132 ms (measurements/2026-12-09-b934-static-sound-skip.md),
+1,612 of it sound; the earlier end jump took 1,912 ms of sound (measurements/2026-12-09-b934-static-sound-skip.md). Each of the eight viewer logs of the
+same day from 16:07 to 17:09 that jumped to the end (seek to 57551), before B932's code, shows one such `SLOW SOUND`
+after it, so it predates B932; the other three logs in that span never jumped there.
+
+**Why**: a skip ahead dispatches every `CHAN_STATIC` sound and every stop in the ticks it skips, which is the engine's
+rule (`CL_DispatchSound`, FUN_18008caf0, B550) and stays. From that end jump to the end of the log the log counts 6,722
+starts reaching the sink, 5,838 of them refused because all 64 static channels were taken, 749 refused for want of an
+OpenAL source (B935), and 8,057 stops (*measured*, from the log; the measurement file). A trace of the viewer opened at
+tick 57500 (the opening skip does the same) put 93% of the time under `SoundPresenter.Update` in `AudioOutput.Play`. Every start, refused or not, converted its whole wave
+(`ToStereo16`) before asking for a channel, and the channel check asked OpenAL whether each held static voice had ended,
+every start.
+
+**Fixed in code**: a `CHAN_STATIC` start asks for its channel before its wave is converted, the engine's order:
+`S_StartStaticSound` (FUN_18002f4c0) scans from 0x40 and returns at 0x80 before it loads the sound (`FUN_18002c9a0`;
+*read from the disassembly*, by Fable and Sonnet in review round 1). The check (`StaticChannelsFull`) asks the library
+about each voice only when enough are held to fill the 64; fewer cannot be full whatever has ended. A start on another
+channel runs the mix after its wave is checked, as before. *Tested*:
+`Play_AnUnplayableStaticSoundWithAllSixtyFourTaken_IsRefusedForTheChannel` went red before the fix, refused as
+unplayable; `Play_OnTheStaticChannelAfterAllSixtyFourEnded_Starts` went red with the held count taken as the answer;
+`Play_AnUnplayableDynamicSoundWithAVoiceDue_LeavesItWaiting` went red with the mix run before every wave check.
+*Measured*, the same trace after: the opening skip's logged `SLOW SOUND` fell from 2,726 to 409 ms (measurements/2026-12-09-b934-static-sound-skip.md).
+
+**Still open**: with the 64 full, every refused start still asks the library about each held voice (measurements/2026-12-09-b934-static-sound-skip.md):
+231 of the 581 ms under `SoundPresenter.Update` in the traced run after (measurements/2026-12-09-b934-static-sound-skip.md), the largest single item. Fixing that needs the engine's own rule for when a static channel is freed (at the
+paint, per `MIX_MixChannelsToPaintbuffer`, FUN_180040ae0, or by an asynchronous mixer), which is not read. A
+zero-sample static sound is still refused as unplayable before the channel check. The phase 2 UI test has not been run
+on this fix; this heading says FIXED only after it passes.
+
 ## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — OPEN
 
 **Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
