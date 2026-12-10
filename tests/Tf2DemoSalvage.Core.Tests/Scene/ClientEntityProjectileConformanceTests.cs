@@ -20,11 +20,14 @@ public sealed class ClientEntityProjectileConformanceTests
     private static readonly float[] Position = [100f, 200f, 50f];
     private static readonly float[] Facing = [10f, 90f, 0f];
 
-    /// <summary>A projectile the wire has just created: received, then <see cref="ClientEntityList.PostDataUpdate"/>.</summary>
+    /// <summary>
+    /// A projectile the wire has just created: received, then <see cref="ClientEntityList.PostDataUpdate"/>. Every one is a
+    /// `C_BaseAnimating` (`baseprojectile.h:35-39`).
+    /// </summary>
     private static (ClientEntityList List, ClientEntity Entity) Created(ProjectileKind kind, float curtime = 10f)
     {
         ClientEntityList list = new(_ => true);
-        ClientEntity entity = list.Create(Index);
+        ClientEntity entity = list.Create(Index, animating: true);
         entity.Projectile = kind;
         entity.ProjectileSpawnTime = kind is ProjectileKind.Rocket or ProjectileKind.BaseProjectile ? curtime : null;
         ClientEntityList.PreDataUpdate(entity, created: true);
@@ -87,6 +90,25 @@ public sealed class ClientEntityProjectileConformanceTests
         origin.ValuesAt(0).ShouldBe(Position);
         origin.ValuesAt(1).ShouldBe(Behind());
         entity.WatcherOf(entity.Angles)!.Count.ShouldBe(3);
+    }
+
+    /// <summary>
+    /// A rocket's `OnDataChanged` reaches `C_BaseAnimating`'s with no override between (`tf_weaponbase_rocket.cpp:222-224`,
+    /// `baseprojectile.h:35-39`), whose `ResetLatched` on creation (`c_baseanimating.cpp:5004-5006`) replaces the spawn
+    /// history with three entries of the origin as drawn, at the frame's curtime (`interpolatedvar.h` `Reset`).
+    /// </summary>
+    [TestCase(ProjectileKind.Rocket)]
+    [TestCase(ProjectileKind.BaseProjectile)]
+    public void ProcessOnDataChangedEvents_ACreatedRocket_ResetsTheSpawnHistoryAtTheFrame(ProjectileKind kind)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(kind);
+
+        list.ProcessOnDataChangedEvents(11f);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.Count, origin.ChangeTimeAt(0), origin.ChangeTimeAt(2)).ShouldBe((3, 11f, 11f));
+        origin.ValuesAt(2).ShouldBe(entity.Origin);
+        entity.WatcherOf(entity.Angles)!.ChangeTimeAt(0).ShouldBe(11f);
     }
 
     /// <summary>`OnDataChanged( DATA_UPDATE_DATATABLE_CHANGED )` is not a creation: the history the packet latched stays.</summary>

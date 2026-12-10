@@ -158,6 +158,36 @@ public sealed class ClientEntity
     /// <summary>`m_bClientSideAnimation`.</summary>
     public bool ClientSideAnimation { get; set; }
 
+    /// <summary>`m_bClientSideFrameReset`, whose flip resets a client-side cycle (`c_baseanimating.cpp:5022-5029`).</summary>
+    public bool ClientSideFrameReset { get; set; }
+
+    /// <summary>`m_bLastClientSideFrameReset`, kept by `OnPreDataChanged` (`c_baseanimating.cpp:4760`).</summary>
+    internal bool LastClientSideFrameReset { get; set; }
+
+    /// <summary>`m_flPlaybackRate`, which `FrameAdvance` multiplies each frame's advance by (`c_baseanimating.cpp:5493`).</summary>
+    public float PlaybackRate { get; set; } = 1f;
+
+    /// <summary>
+    /// Whether the class's `ComputeClientSideAnimationFlags` is `C_DynamicProp`'s (`c_props.cpp:104-117`), which drops
+    /// `FCLIENTANIM_SEQUENCE_CYCLE` for no sequence or a zero cycle rate (<see cref="ScenePropTrack.HasDynamicPropFlags"/>).
+    /// </summary>
+    public bool HasDynamicPropFlags { get; set; }
+
+    /// <summary>
+    /// The list entry's `FCLIENTANIM_SEQUENCE_CYCLE`, as `ClientSideAnimationChanged` last computed it
+    /// (`c_baseanimating.cpp:5110-5127`).
+    /// </summary>
+    internal bool AdvancesSequenceCycle { get; set; }
+
+    /// <summary>`m_nOldSequence`, kept by `C_BaseAnimating::PreDataUpdate` before the restore (`c_baseanimating.cpp:4649`).</summary>
+    internal int OldSequence { get; set; }
+
+    /// <summary>`m_flOldPoseParameters`, kept with <see cref="OldSequence"/> (`:4657-4660`).</summary>
+    internal float[] OldPoseParameters { get; } = new float[MaxPoseParameters];
+
+    /// <summary>`m_flOldEncodedController`, kept with <see cref="OldSequence"/> (`:4652-4655`).</summary>
+    internal float[] OldEncodedControllers { get; } = new float[MaxBoneControllers];
+
     /// <summary>`m_flOldCycle`, kept by `PreDataUpdate` before the restore (`c_baseanimating.cpp:4648`).</summary>
     internal float OldCycle { get; set; }
 
@@ -182,11 +212,32 @@ public sealed class ClientEntity
     /// <summary>`m_angRotation`.</summary>
     internal float[] Angles { get; } = new float[3];
 
-    /// <summary>A pose moved to where this entity is drawn: its interpolated origin and angles.</summary>
+    /// <summary>
+    /// A pose moved to where this entity is drawn, its interpolated origin and angles, and for an animating entity posed as
+    /// it is drawn: the sequence, the cycle `FrameAdvance` or the interpolation left, the pose parameters and controllers,
+    /// and the rate, at the pose's own counts.
+    /// </summary>
     /// <param name="pose">The pose, whose other fields are kept.</param>
     /// <returns>The pose at <see cref="Origin"/> and <see cref="Angles"/>.</returns>
-    public ScenePose Placed(ScenePose pose) =>
-        pose with { X = Origin[0], Y = Origin[1], Z = Origin[2], Pitch = Angles[0], Yaw = Angles[1], Roll = Angles[2] };
+    public ScenePose Placed(ScenePose pose)
+    {
+        ScenePose placed = pose with
+        {
+            X = Origin[0], Y = Origin[1], Z = Origin[2], Pitch = Angles[0], Yaw = Angles[1], Roll = Angles[2],
+        };
+
+        // ponytail: two copies a drawn prop a frame; a pooled pose waits until a measurement shows the cost.
+        return IsAnimating
+            ? placed with
+            {
+                Sequence = Sequence,
+                Cycle = Cycle[0],
+                PoseParameters = PoseParameters[..Math.Min(pose.PoseParameters.Count, MaxPoseParameters)],
+                BoneControllers = EncodedControllers[..Math.Min(pose.BoneControllers.Count, MaxBoneControllers)],
+                PlaybackRate = PlaybackRate,
+            }
+            : placed;
+    }
 
     /// <summary>`m_vecNetworkOrigin`: what the wire wrote (`RecvPropVector( RECVINFO_NAME( m_vecNetworkOrigin, m_vecOrigin ) )`).</summary>
     internal float[] NetworkOrigin { get; } = new float[3];

@@ -207,11 +207,12 @@ public sealed class DemoHost : IDisposable
             RunFrameClient();
         }
 
-        // `OnRenderStart`: the interpolation, the data-change events, then `SimulateEntities` (`cdll_client_int.cpp:2156`,
-        // `:2194`, `:2207`).
+        // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
+        // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
+        Entities?.UpdateClientSideAnimations(frame);
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
         Entities?.Simulate(frame, (float)frameTime);
     }

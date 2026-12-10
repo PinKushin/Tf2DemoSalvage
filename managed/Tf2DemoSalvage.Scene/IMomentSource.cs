@@ -401,13 +401,17 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>
     /// The classes <see cref="Playback"/> draws: doors first (D283 step 5), then the projectiles whose client code is their
-    /// base's spawn rules alone (step 6, group A). Not yet: the arrows, whose `ClientThink` sets `EF_NODRAW`
+    /// base's spawn rules alone (step 6, group A), then the dynamic props, whose client code is `C_BaseAnimating`'s
+    /// per-frame `FrameAdvance` under `C_DynamicProp`'s list flags (`c_props.cpp:104-117`; `C_BasePropDoor::OnDataChanged`
+    /// moves only its physics shadow, `:150-163`). Not yet: the arrows, whose `ClientThink` sets `EF_NODRAW`
     /// (`c_tf_projectile_arrow.cpp:98-140`), and the fireball, energy ring and arm orb, whose client `Spawn` sets the render
     /// mode (`tf_projectile_dragons_fury.cpp`, `tf_projectile_energy_ring.cpp`, `tf_weapon_mechanical_arm.cpp`).
     /// </summary>
     public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal)
     {
         SolidBrushEntities.DoorClass,
+        "CDynamicProp",
+        "CBasePropDoor",
         "CTFProjectile_Rocket",
         "CTFProjectile_SentryRocket",
         "CTFProjectile_Flare",
@@ -459,7 +463,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 playback.Host.Entities?.Get(prop.EntityIndex) is { } entity &&
                 !entity.HidesItsModel(playback.Host.CurTime))
             {
-                drawn[index] = prop with { Pose = entity.Placed(prop.Pose) };
+                // The host ran this frame's `FrameAdvance` (`ClientEntityList.UpdateClientSideAnimations`), so the renderer
+                // takes the cycle as drawn and advances nothing more.
+                drawn[index] = prop with { Pose = entity.Placed(prop.Pose), ClientSideAnimated = false };
             }
             else
             {

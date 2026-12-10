@@ -71,6 +71,24 @@ public sealed class ClientEntityPacketsConformanceTests
         entity.WatcherOf(entity.Origin)!.Count.ShouldBe(4);
     }
 
+    /// <summary>
+    /// `RecvProxy_AnimTime` runs only for an update that carries `m_flAnimTime` (`c_baseentity.cpp:316-341`), so a client-side
+    /// entity keeps the stamp its `FrameAdvance` left (`c_baseanimating.cpp:5525`); a new object writes every field.
+    /// </summary>
+    [TestCase(false, 3f)]
+    [TestCase(true, 0f)]
+    public void Apply_AnUpdateWithoutAnimTime_KeepsTheClientsStamp(bool newObject, float expected)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f)));
+        ClientEntity entity = list.Get(Prop)!;
+        entity.AnimTime = 3f;
+
+        Send(packets, table, newObject ? Enter(4, Origin(9f)) : Delta(Origin(9f)));
+
+        list.Get(Prop)!.AnimTime.ShouldBe(expected);
+    }
+
     [TestCase(3, false)]
     [TestCase(4, true)]
     public void Apply_AnEnterAfterALeave_IsANewObjectOnlyOnANewSerial(int serial, bool created)

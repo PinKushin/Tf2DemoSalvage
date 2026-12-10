@@ -141,6 +141,7 @@ public sealed class ClientEntityPackets(
                 entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
+                entity.HasDynamicPropFlags = state.ClassName is { } className && ScenePropTrack.HasDynamicPropFlags(className);
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
                 // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
@@ -151,10 +152,11 @@ public sealed class ClientEntityPackets(
             }
 
             ClientEntityList.PreDataUpdate(entity, created);
-            Receive(entity, state, table);
+            AnimationSent sent = created ? AnimationSent.Everything : EntityState.AnimationSentBy(decoded);
+            Receive(entity, state, table, sent);
             if (entity.IsAnimating)
             {
-                ReceiveAnimating(entity, state, created ? AnimationSent.Everything : EntityState.AnimationSentBy(decoded));
+                ReceiveAnimating(entity, state, sent);
             }
 
             _written.Add((entity, created));
@@ -184,7 +186,7 @@ public sealed class ClientEntityPackets(
     }
 
     /// <summary>The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields.</summary>
-    private void Receive(ClientEntity entity, EntityState state, EntityStateTable table)
+    private void Receive(ClientEntity entity, EntityState state, EntityStateTable table, AnimationSent sent)
     {
         (float x, float y, float z) = state.Origin() ?? default;
         entity.NetworkOrigin[0] = x;
@@ -199,7 +201,13 @@ public sealed class ClientEntityPackets(
         // `RecvProxy_SimulationTime` (`:344-370`) stores a time; an entity never sent one holds the zeroed field.
         float interval = table.Clock.IntervalPerTick;
         entity.SimulationTime = (state.SimulatedAtTick ?? 0) * interval;
-        entity.AnimTime = (state.AnimatedAtTick ?? 0) * interval;
+
+        // `RecvProxy_AnimTime` (`:316-342`) runs only for an update that carries the field, so a client-side entity keeps the
+        // time its `FrameAdvance` stamped (`c_baseanimating.cpp:5525`).
+        if (sent.AnimationTime)
+        {
+            entity.AnimTime = (state.AnimatedAtTick ?? 0) * interval;
+        }
 
         // `RecvProxy_IntToMoveParent` turns the wire's invalid handle into `INVALID_EHANDLE_INDEX`, the default's value.
         int? parent = state.MoveParent();
@@ -277,8 +285,11 @@ public sealed class ClientEntityPackets(
             entity.ReceivedSequence = true;
         }
 
+        // `m_flPlaybackRate`, 1 from the constructor until sent (`c_baseanimating.cpp:706`).
+        entity.PlaybackRate = state.PlaybackRate() ?? 1f;
         entity.NewSequenceParity = state.NewSequenceParity() ?? 0;
         entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
+        entity.ClientSideFrameReset = state.ClientSideFrameReset() is { } frameReset && frameReset != 0;
     }
 
     /// <summary>One field of a layer, written only when the update carried it (<see cref="AnimationSent"/>'s field order).</summary>

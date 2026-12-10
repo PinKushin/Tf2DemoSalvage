@@ -39,6 +39,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private readonly List<ClientEntity> _interpolationList = [];
     private readonly List<ClientEntity> _teleportList = [];
 
+    /// <summary>`g_ClientSideAnimationList`, in its order (`c_baseanimating.cpp:149`).</summary>
+    private readonly List<ClientEntity> _clientSideAnimationList = [];
+
     /// <summary>`g_InterpolationList`, in its order.</summary>
     public IReadOnlyList<ClientEntity> InterpolationList => _interpolationList;
 
@@ -86,7 +89,25 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             UnlinkFromHierarchy(entity);
             RemoveFromInterpolationList(entity);
             RemoveFromTeleportList(entity);
+            RemoveFromClientSideAnimationList(entity);
         }
+    }
+
+    /// <summary>
+    /// `RemoveFromClientSideAnimationList`'s list half (`c_baseanimating.cpp:6329-6357`): the last entry moves into the
+    /// removed one's slot (`FastRemove`).
+    /// </summary>
+    private void RemoveFromClientSideAnimationList(ClientEntity entity)
+    {
+        if (!entity.IsOnClientSideAnimationList)
+        {
+            return;
+        }
+
+        entity.IsOnClientSideAnimationList = false;
+        int slot = _clientSideAnimationList.IndexOf(entity);
+        _clientSideAnimationList[slot] = _clientSideAnimationList[^1];
+        _clientSideAnimationList.RemoveAt(_clientSideAnimationList.Count - 1);
     }
 
     /// <summary>`PreDataUpdate` (`c_baseentity.cpp:2149-2200`), with `OnPreDataChanged` (`:3303-3307`).</summary>
@@ -96,8 +117,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        // `C_BaseAnimating::PreDataUpdate` keeps the cycle before the base restores it (`c_baseanimating.cpp:4644-4664`).
+        // `C_BaseAnimating::PreDataUpdate` keeps the cycle, sequence, controllers and pose parameters before the base restores
+        // them (`c_baseanimating.cpp:4644-4664`).
         entity.OldCycle = entity.Cycle[0];
+        entity.OldSequence = entity.Sequence;
+        entity.EncodedControllers.CopyTo(entity.OldEncodedControllers, 0);
+        entity.PoseParameters.CopyTo(entity.OldPoseParameters, 0);
 
         // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
         // and only a queuing call runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`).
@@ -106,6 +131,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.DataChangeEventQueued = true;
             entity.OldMoveParent = entity.NetworkMoveParent;
             entity.OldParentAttachment = entity.ParentAttachment;
+
+            // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
+            entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
         }
 
         // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
@@ -129,16 +157,33 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`), from `OnRenderStart` (`:2194`): the queue empties,
-    /// so each entity's next packet runs `OnPreDataChanged` again. Of `OnDataChanged`, only a grenade's creation half is
-    /// ported (<see cref="ProjectileKind.Grenade"/>).
+    /// so each entity's next packet runs `OnPreDataChanged` again. Of `OnDataChanged`: the base's visibility on creation,
+    /// `C_BaseAnimating`'s interpolation half, and a grenade's creation half after it (<see cref="ProjectileKind.Grenade"/>).
     /// </summary>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     public void ProcessOnDataChangedEvents(float curtime)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
-            if (entity.DataChangeEventQueued && entity.DataChangeEventCreated &&
-                entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
+            if (!entity.DataChangeEventQueued)
+            {
+                continue;
+            }
+
+            bool created = entity.DataChangeEventCreated;
+
+            // `C_BaseEntity::OnDataChanged` (`c_baseentity.cpp`, after `CreateShadow`): `UpdateVisibility` on creation.
+            if (created)
+            {
+                UpdateVisibility(entity);
+            }
+
+            if (entity.IsAnimating)
+            {
+                AnimatingOnDataChanged(entity, created, curtime);
+            }
+
+            if (created && entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
             {
                 // `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`): the origin only.
                 SeedSpawnHistory(entity, curtime, rotation: false);
@@ -152,6 +197,25 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             entity.DataChangeEventQueued = false;
             entity.DataChangeEventCreated = false;
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::OnDataChanged` (`c_baseanimating.cpp:4968-5060`), its interpolation half: `ResetLatched` on creation
+    /// (`:5004-5006`; the model-changed half never fires, `ValidateModelIndex` having already set the model), then a
+    /// client-side entity's flipped `m_bClientSideFrameReset` runs `ResetClientsideFrame`, `SetCycle( 0 )` (`:5022-5029`,
+    /// `c_baseanimating.h:348`). Not ported: the ragdoll and restored-sequence branches, whose entities the client builds.
+    /// </summary>
+    private static void AnimatingOnDataChanged(ClientEntity entity, bool created, float curtime)
+    {
+        if (created)
+        {
+            ResetLatched(entity, curtime);
+        }
+
+        if (entity.ClientSideAnimation && entity.ClientSideFrameReset != entity.LastClientSideFrameReset)
+        {
+            entity.Cycle[0] = 0f;
         }
     }
 
@@ -359,23 +423,37 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>`C_BaseAnimating::PostDataUpdate` after the base (`c_baseanimating.cpp:4685-4750`), its interpolation half.</summary>
-    private static void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
+    private void AnimatingPostDataUpdate(ClientEntity entity, float curtime)
     {
         // `AddToClientSideAnimationList` and `RemoveFromClientSideAnimationList` (`:6316-6364`) each act only on a
-        // change of membership, then `UpdateRelevantInterpolatedVars`.
+        // change of membership; a join computes the entry's flags, then each runs `UpdateRelevantInterpolatedVars`.
         if (entity.ClientSideAnimation)
         {
             entity.Cycle[0] = entity.OldCycle;
             if (!entity.IsOnClientSideAnimationList)
             {
                 entity.IsOnClientSideAnimationList = true;
+                _clientSideAnimationList.Add(entity);
+                ClientSideAnimationChanged(entity);
                 UpdateRelevantInterpolatedVars(entity);
             }
         }
         else if (entity.IsOnClientSideAnimationList)
         {
-            entity.IsOnClientSideAnimationList = false;
+            RemoveFromClientSideAnimationList(entity);
             UpdateRelevantInterpolatedVars(entity);
+        }
+
+        // "Cycle change? Then re-render" (`:4697-4735`): the flags again when the sequence, a pose parameter or a
+        // controller differs from what `PreDataUpdate` kept.
+#pragma warning disable S1244 // Valve's own exact compares (`:4701`, `:4711`, `:4721`).
+        bool animationChanged = entity.OldCycle != entity.Cycle[0] ||
+            !entity.OldEncodedControllers.AsSpan().SequenceEqual(entity.EncodedControllers) ||
+            !entity.OldPoseParameters.AsSpan().SequenceEqual(entity.PoseParameters);
+#pragma warning restore S1244
+        if ((animationChanged || entity.OldSequence != entity.Sequence) && entity.ClientSideAnimation)
+        {
+            ClientSideAnimationChanged(entity);
         }
 
         // "reset prev cycle if new sequence", unless the model is a static prop or there is no header (`:4737-4749`).
@@ -403,6 +481,74 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             Interpolate(entity, clock, interpolate, lastTimeStamp);
         }
     }
+
+    /// <summary>
+    /// `C_BaseAnimating::UpdateClientSideAnimations` (`c_baseanimating.cpp:6368-6381`), which `OnRenderStart` runs after
+    /// `InterpolateServerEntities` (`cdll_client_int.cpp:2156`, `:2189`): each list entry whose flags hold
+    /// `FCLIENTANIM_SEQUENCE_CYCLE` runs `UpdateClientSideAnimation` (`:5134-5146`), which for a sequence other than −1
+    /// latches the animation variables, then `FrameAdvance( 0.0f )`. Not ported: the player's override
+    /// (`c_tf_player.cpp:4275-4303`), which runs its anim state first.
+    /// </summary>
+    /// <param name="clock">The frame's clocks.</param>
+    public void UpdateClientSideAnimations(ClientFrameClock clock)
+    {
+        foreach (ClientEntity entity in _clientSideAnimationList)
+        {
+            if (entity.AdvancesSequenceCycle && entity.Sequence != -1)
+            {
+                OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
+                FrameAdvance(entity, clock.CurTime);
+            }
+        }
+    }
+
+    /// <summary>`C_BaseAnimating::FrameAdvance( 0.0f )` (`c_baseanimating.cpp:5464-5549`).</summary>
+    /// <remarks>`GetServerIntendedCycle` is −1 on every client class (`c_baseanimating.h:430-431`), so its branch never runs.</remarks>
+    private static void FrameAdvance(ClientEntity entity, float curtime)
+    {
+        if (entity.Model is not { } model)
+        {
+            return;
+        }
+
+        float interval = curtime - entity.AnimTime;
+        if (interval <= 0.001f)
+        {
+            return;
+        }
+
+#pragma warning disable S1244 // Valve's own test of the float as a bool: `if ( !m_flAnimTime )` (`:5487`).
+        if (entity.AnimTime == 0f)
+#pragma warning restore S1244
+        {
+            interval = 0f;
+        }
+
+        float cycle = entity.Cycle[0] + (interval * SequenceCycleRate(entity) * entity.PlaybackRate);
+        entity.AnimTime = curtime;
+        entity.Cycle[0] = ScenePropTrack.FrameAdvanceCycle(cycle, model.SequenceLooping?.Invoke(entity.Sequence) ?? false);
+    }
+
+    /// <summary>
+    /// `GetSequenceCycleRate( GetModelPtr(), GetSequence() )` on the live pose parameters (`c_baseanimating.cpp:5258-5267`):
+    /// with no header `SequenceDuration` is 0.1 s (`:5590-5594`), so 10 cycles a second; the same where the facts cannot say.
+    /// </summary>
+    private static float SequenceCycleRate(ClientEntity entity) =>
+        entity.Model?.SequenceCycleRate?.Invoke(entity.Sequence, entity.PoseParameters) ?? NoHeaderCycleRate;
+
+    /// <summary>`1 / SequenceDuration` with no studio header, whose duration is 0.1 s (`c_baseanimating.cpp:5590-5594`).</summary>
+    private const float NoHeaderCycleRate = 10f;
+
+    /// <summary>
+    /// `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`): the list entry's flags from
+    /// `ComputeClientSideAnimationFlags`, `C_DynamicProp`'s where the class has it (`c_props.cpp:104-117`). The sequence
+    /// transitioner's half is not ported here.
+    /// </summary>
+#pragma warning disable S1244 // Valve's own exact compare: `GetSequenceCycleRate(...) != 0.0f` (`c_props.cpp:109`).
+    private static void ClientSideAnimationChanged(ClientEntity entity) =>
+        entity.AdvancesSequenceCycle =
+            !entity.HasDynamicPropFlags || (entity.Sequence != -1 && SequenceCycleRate(entity) != 0f);
+#pragma warning restore S1244
 
     /// <summary>
     /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`), the `m_AnimOverlay` length proxy, which the

@@ -534,7 +534,8 @@ found one comment (`ParticleEffects.cs:499`). The engine's (read from the SDK, e
 projectile classes, by an engine-reader pass):
 
 - `C_TFBaseRocket::PostDataUpdate` (`tf_weaponbase_rocket.cpp:187-216`), copied into `C_TFBaseProjectile`
-  (`tf_projectile_base.cpp:257-286`): on creation it clears the origin and rotation histories. It then adds an origin one
+  (`tf_projectile_base.cpp:257-286`): on creation it clears the origin and rotation histories. (`C_BaseAnimating::OnDataChanged`
+  replaces what follows one render later; see the dynamic props below.) It then adds an origin one
   second back, the received origin minus `m_vInitialVelocity`, and then the current origin. The angles go in twice, both
   stamped a second back: the second `AddToHead` is `flChangeTime - 1.0`, not `flChangeTime`. Ported as written.
 - `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`) does the origin half only. It does
@@ -580,6 +581,56 @@ ornament. **Not yet**, with their engine read done (on the same branch next):
 - Bone attachment is client-created arrows only: `AttachEntityToBone` callers are `MoveBoneAttachments`
   (`c_baseanimating.cpp:6705-6720`), the bow HUD (`tf_hud_bowcharge.cpp:186`) and `c_tf_player.cpp:10240`. So a networked
   arrow never takes the `m_pAttachedTo` branch.
+
+### Group A, dynamic props (2026-12-10)
+
+**The player had no client-side animation.** It interpolated the cycle, pose parameters and layers, but nothing advanced a
+cycle per frame. The old timeline rebuilt that clock as a function of the tick and the renderer patched it frame by frame
+(the B876 machinery). The engine's, read from the SDK:
+
+- `OnRenderStart` runs `InterpolateServerEntities`, then `C_BaseAnimating::UpdateClientSideAnimations`, then
+  `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2156`, `:2189`, `:2194`). The walk (`c_baseanimating.cpp:6368-6381`)
+  skips an entry whose flags lack `FCLIENTANIM_SEQUENCE_CYCLE`. `UpdateClientSideAnimation` (`:5134-5146`) latches the
+  animation variables and then runs `FrameAdvance( 0.0f )`, for a sequence other than −1.
+- `FrameAdvance` (`:5464-5549`) returns with no studio header, and returns without restamping when `curtime − m_flAnimTime`
+  is at most 0.001. A zero `m_flAnimTime` advances nothing. Otherwise it adds `interval × GetSequenceCycleRate ×
+  m_flPlaybackRate`, stamps `m_flAnimTime = curtime`, and wraps a looping sequence by `−= (int)` or clamps the rest to 0 or 1.
+  `GetServerIntendedCycle` is −1 on every client class (`c_baseanimating.h:430-431`), so its correction never runs.
+- `C_DynamicProp::ComputeClientSideAnimationFlags` drops the flag for no sequence or a zero cycle rate (`c_props.cpp:104-117`).
+  The flags are computed when the entity joins the list (`:6324`), and again in `PostDataUpdate` when the sequence, a pose
+  parameter or a controller differs from what `PreDataUpdate` kept (`:4644-4664`, `:4697-4735`).
+- `RecvProxy_AnimTime` runs only for an update that carries `m_flAnimTime` (`c_baseentity.cpp:316-342`). **The player's
+  receive wrote it from the held state on every update.** A client-side entity is never sent one, so every packet would
+  have zeroed `FrameAdvance`'s stamp. It now writes only what the update carried.
+- `C_BaseAnimating::OnDataChanged` (`:4968-5060`) runs `ResetLatched` on creation (`:5004-5006`). It also runs
+  `ResetClientsideFrame` (`SetCycle( 0 )`, `c_baseanimating.h:348`) when a client-side entity's `m_bClientSideFrameReset`
+  differs from the value `OnPreDataChanged` kept (`:4760`, `:5022-5029`). The player had neither.
+
+**The creation reset corrects the projectile port above.** A rocket's `OnDataChanged` reaches `C_BaseAnimating`'s with no
+override between (`tf_weaponbase_rocket.cpp:222-224`; `C_TFBaseRocket` → `C_BaseProjectile` → `C_BaseAnimating`,
+`baseprojectile.h:35-39`). So one render after `PostDataUpdate` seeds the spawn history, `ResetLatched` replaces it with
+three entries of the origin as that frame drew it, at the frame's curtime. The seed shapes only that first frame's
+interpolation, and `DrawModel` hides it. A grenade seeds after calling its base (`tf_weaponbase_grenadeproj.cpp:181`),
+so its seed survives. The projectile tests now build projectiles as the animating entities they are. Rerun after the
+port, `playback-projectiles z1800` printed the figures above unchanged, digit for digit. That is what the arithmetic
+predicts rather than a dead instrument: the reset's entries sit at the creating frame's curtime, so only a render time
+before it reads the back-dated seed. A rocket is drawn from 0.2 s after `Spawn`, by which time the render time
+(curtime less an interpolation of at most 0.1 s) is already past the reset.
+
+**Measured on `z1800`** (`playback-animated z1800`). The control: 184,160 poses of the seven `CDynamicProp`s, all
+client-side animated, positions and sequences agreeing exactly, and four of the seven advanced by the host. The other
+three never change cycle. Without the frame reset, 20,549 cycles were more than a thousandth from the timeline's
+closed form, the worst exactly 1.0: a resupply locker the host held finished while the timeline restarted it. With it,
+19,676 differ, at worst 0.033 cycles. **That residue is the probe's frame step, not the host.** The host reads each reset
+in the first drawn frame at or after the timeline's reset tick: 0.11 to 1.5 ticks later in the twelve traced. The cycle
+then starts from that frame's curtime, as the engine's does. The probe steps 0.3 to 2.2 ticks a frame, and 1.034 cycles a
+second × two ticks is 0.031.
+
+**Played now**: `CDynamicProp` and `CBasePropDoor` (whose `OnDataChanged` moves only its physics shadow, `c_props.cpp:150-163`).
+A played prop reaches the renderer as received, so the renderer advances nothing more. Not ported: the player's own
+`UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`, its anim state first), and the bone setup's `SetSequence( 0 )`
+for a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), which `FrameAdvance` would then read. Nobody has looked
+at the props in the viewer yet.
 
 ## Not read here
 
