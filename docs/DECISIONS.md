@@ -12311,6 +12311,15 @@ can merge and release them, but do not let this refactor out of its cage till it
 - A remark about how long it has been since a release is an observation and a push to work faster and longer, not an
   instruction to cut one (see [[owner-narration-is-not-an-instruction]]).
 
+**Narrowed, the same evening:** *"i also dont think releaseing bug fixes for code we are pulling out is good time
+management. and i want this refactor done since its huge, and a major problem. unless you thnink starting from scratch
+is better, but i think, if the archetecture we built was actually SOLID, that it should be modular enough to not need a
+full restart from the parser up"*. So no interim release and no cage work: the next release is D283 finished. No
+restart: the decode layers below the timeline stay, D283's player reads through the same packet reader, and the
+renderer already asks `IMomentSource`, which the player sits behind. Step 6 starts with an inventory of every reader
+of the timeline, to find any that bypass that interface; one that needs whole-demo knowledge is where a restart case
+would come from, and none has been found yet.
+
 **State left behind.** `Directory.Build.props` reads `0.1.0-beta.72` and `RELEASE-NOTES.md` carries a reviewed beta.72
 block on main, untagged, that describes the demo player and its walk as shipped. Before any tag the player is caged
 (not reached by a release build's playback) and the notes say only what a beta.71 user then sees change.
