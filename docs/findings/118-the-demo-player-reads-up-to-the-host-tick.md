@@ -497,6 +497,36 @@ step 5's untraced disagreement. None of them is the host's.
 The probe line now reads: 368,320 compared, 99,230 slot-reused, 65,264 extrapolated or held, and 1,723 inside the
 history. Both timeline faults go when step 6 deletes it.
 
+## Step 6, the plan (2026-12-10)
+
+**The inventory** (an Explore pass over `main` at `b37add1ed`, by LSP references plus line reads). About 51 production
+files read `DemoTimeline`: Core 5, Scene 14, Presentation 32. About 45 hold it and call it directly. Only the
+`MomentScene` / `SceneCheckpoints` / `MomentPresenter` family goes through `IMomentSource`. Four sites name the concrete
+`TimelineMoments`: `ViewerPresenter.cs:1543` and `SoundPresenter.ClientSounds.cs:479` cast to it, and
+`EffectEntities.cs:669` and `LoadedMap.cs:279` call its statics. About 20 need the whole demo. Probes add about 150
+files. So step 6 is a migration of consumers, not a swap of the source behind one interface.
+
+**Grouped by how the engine answers each question.** Each group's engine route is *read* where cited, and *to be
+read* before its group is moved:
+
+| group | today | the engine's route |
+|---|---|---|
+| A. interface consumers (moment scene, eyes, viewmodels) | `IMomentSource`, `IEyeSource`, `IViewmodelSource` over the timeline | the client entity list at the drawn frame; the player implements the three interfaces |
+| B. per-frame state read around the interface (HUD, camera, id targets, sound origins, effect entities, shadows, light styles) | `PlayersAt`, `RoundStateAt`, `RulesAt`, `FogAt`, … | the same entity list and string tables: player resource, game rules, fog and tonemap controllers are entities. *To be read*: each HUD element's source entity |
+| C. event streams (game events, user messages, sounds, temp entities: explosions, dispatches, shots, decals, heal beams, muzzle flashes, blood, sparks) | whole lists, windowed by tick | fired as each message is read: `svc_GameEvent`, `svc_UserMessage`, `svc_Sound`, `svc_TempEntities`. *To be read*: what a demo skip suppresses |
+| D. load-time precache (models, weapon models, sounds, appearance, voice plan, the map's shot traces) | a scan of every frame | the precache string tables as entries arrive. Materials and particle systems: `OnMaterialStringTableChanged` / `OnParticleSystemStringTableChanged` (`cdll_client_int.cpp:1843-1859`, installed `:1889-1944`). Models and sounds: the engine's own table callbacks, *to be read* (closed) |
+| E. recorder prediction | `UserCommands`, `PacketAcknowledgements` lists | `dem_usercmd` and each packet's acknowledgement, as read |
+| F. corpses | `timeline.Corpses` | client ragdolls the entity list creates |
+| G. seek (`CheckpointPass`, `WindowCache`, `TimelineWindows`, `FramePresenter.Seek`) | whole-demo checkpoint walk | D284's snapshots; deleted with the timeline |
+| H. probes | about 150 files | moved to the player as each group lands, or deleted with what they measure |
+
+**Order.** G last, since it is the timeline's own machinery. A and B before C and D. Within A, one class at a time
+through `PlayedClasses`, as step 5 did doors, each with the timeline as the control. The control is corrected for the
+timeline's known faults: the three door classes above. Then C, D, E and F by group, each starting with its engine read.
+A group that turns out to need whole-demo knowledge the engine does not have is where a restart case would come from
+(D285). None has so far: every whole-demo reader in the inventory answers a question the engine answers from what it has
+read.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
