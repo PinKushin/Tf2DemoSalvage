@@ -23,6 +23,54 @@ public sealed class InterpolatedVarConformanceTests
         return variable;
     }
 
+    /// <summary>
+    /// `GetDerivative_SmoothVelocity` (`interpolatedvar.h:1081-1147`) with three entries spaced a second apart, read half way
+    /// between the newer two: `_Derivative_Hermite_SmoothVelocity` (`:1491-1506`) lerps the two segments' slopes, 10 and 20.
+    /// Its `TimeFixup_Hermite` result is never read, so the oldest entry's raw time is the one divided by.
+    /// </summary>
+    [Test]
+    public void SmoothVelocity_BetweenThreeEntries_LerpsTheTwoSegmentSlopes()
+    {
+        InterpolatedVar variable = Noted((1f, 0f), (2f, 10f), (3f, 30f));
+        float[] velocity = [-1f];
+
+        variable.SmoothVelocity(2.75f, 0.25f, velocity, extrapolation: 0f);
+
+        velocity[0].ShouldBe(15f);
+    }
+
+    /// <summary>`_Derivative_Linear` (`:1509-1530`) when only two entries bracket the target.</summary>
+    [Test]
+    public void SmoothVelocity_BetweenTwoEntries_IsTheSegmentSlope()
+    {
+        InterpolatedVar variable = Noted((1f, 0f), (3f, 10f));
+        float[] velocity = [-1f];
+
+        variable.SmoothVelocity(2.75f, 0.25f, velocity, extrapolation: 0f);
+
+        velocity[0].ShouldBe(5f);
+    }
+
+    /// <summary>
+    /// Past the newest entry with extrapolation allowed: the last segment's slope, ramped linearly to zero between one and
+    /// two `cl_extrapolate_amount`s past the newest entry (`:1124-1141`). Without extrapolation, `_Derivative_Linear` of an
+    /// entry with itself is zero.
+    /// </summary>
+    [TestCase(2.25f, 0f, 10f)]
+    [TestCase(2.625f, 0f, 5f)]
+    [TestCase(3.25f, 0f, 0f)]
+    [TestCase(2.25f, null, 0f)]
+    [TestCase(2.25f, 2.1f, 0f)]
+    public void SmoothVelocity_PastTheNewestEntry_ExtrapolatesTheLastSlopeAndRampsIt(float currentTime, float? lastTimeStamp, float expected)
+    {
+        InterpolatedVar variable = Noted((1f, 0f), (2f, 10f));
+        float[] velocity = [-1f];
+
+        variable.SmoothVelocity(currentTime, 0.25f, velocity, lastTimeStamp);
+
+        velocity[0].ShouldBe(expected);
+    }
+
     [Test]
     public void NoteChanged_AnEarlierChangeTime_FlushesEveryNewerEntry()
     {

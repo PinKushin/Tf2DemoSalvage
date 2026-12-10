@@ -286,6 +286,7 @@ public sealed class ClientEntityPackets(
         entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();
+        (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
     }
 
     /// <summary>`C_TFPlayer::ValidateModelIndex`'s model (`c_tf_player.cpp:8988-9022`); null when the install names none.</summary>

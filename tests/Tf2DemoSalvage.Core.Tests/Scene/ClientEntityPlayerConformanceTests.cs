@@ -95,6 +95,26 @@ public sealed class ClientEntityPlayerConformanceTests
             .ShouldBe((3, 2, 6, (int?)Weapon, new PlayerConditions(1 << 7, 0, 0, 1 << 18, 0)));
     }
 
+    private static DecodedProperty LocalVelocity(int index, float x) =>
+        Property(index, "DT_LocalPlayerExclusive", $"m_vecVelocity[{index - 20}]", PropertyValue.FromFloat(x), SendPropType.Float);
+
+    /// <summary>
+    /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's is `GetAbsVelocity()`, the
+    /// networked `m_vecVelocity` (`c_baseplayer.cpp:242-244`); anyone else's is the origin history's smooth derivative,
+    /// which for a player that never moved is zero whatever velocity the wire carried for him.
+    /// </summary>
+    [TestCase(Local, 3f, 4f)]
+    [TestCase(Player, 0f, 0f)]
+    public void EstimateAbsVelocity_TheLocalPlayerAndAnother_ReceivedOrDerived(int index, float x, float y)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(packets, table, Clock, new DecodedEntity(index, 1, Serial, EntityUpdateType.Enter, [LocalVelocity(20, 3f), LocalVelocity(21, 4f)]));
+
+        list.EstimateAbsVelocity(list.Get(index)!, Clock).ShouldBe((x, y, 0f));
+    }
+
     private const int Local = 1;
     private const int Red = 2;
     private const int Blu = 3;

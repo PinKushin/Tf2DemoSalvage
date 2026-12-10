@@ -263,6 +263,93 @@ public sealed class InterpolatedVar(int width)
         return noMoreChanges;
     }
 
+    /// <summary>
+    /// `GetDerivative_SmoothVelocity` (`interpolatedvar.h:1081-1147`): the rate of change at the frame's interpolation time.
+    /// Between three entries, `_Derivative_Hermite_SmoothVelocity` (`:1491-1506`) lerps the two segments' slopes; it builds
+    /// a `TimeFixup_Hermite` entry and never reads it, so the raw oldest entry is used. Out of data with extrapolation
+    /// allowed and no packet for a whole interpolation amount, the last segment's slope, ramped to zero between one and two
+    /// `cl_extrapolate_amount`s; otherwise `_Derivative_Linear` (`:1509-1530`), zero across under 0.0001 seconds.
+    /// </summary>
+    /// <param name="currentTime">The frame's time, `gpGlobals->curtime`.</param>
+    /// <param name="interpolation">`m_InterpolationAmount`.</param>
+    /// <param name="into">The velocity, one float per element.</param>
+    /// <param name="extrapolation">`GetLastTimeStamp()` when the context allows extrapolation; null when it does not.</param>
+    /// <remarks>
+    /// An empty history leaves the engine's output unwritten, which its callers' uninitialized `Vector` then holds; here it
+    /// is zero. A var with a reset history is never empty.
+    /// </remarks>
+    public void SmoothVelocity(float currentTime, float interpolation, Span<float> into, float? extrapolation)
+    {
+        int count = Math.Min(into.Length, MaxCount);
+        into[..count].Clear();
+        float target = currentTime - interpolation;
+        if (!Info(target, out InterpolationInfo info))
+        {
+            return;
+        }
+
+        List<(float ChangeTime, float[] Values)> history = _history;
+        if (info.Hermite)
+        {
+            (float oldestTime, float[] b) = history[info.Oldest];
+            (float olderTime, float[] c) = history[info.Older];
+            (float newerTime, float[] d) = history[info.Newer];
+            for (int i = 0; i < count; i++)
+            {
+                float previous = (c[i] - b[i]) / (olderTime - oldestTime);
+                float current = (d[i] - c[i]) / (newerTime - olderTime);
+                into[i] = previous + ((current - previous) * info.Frac);
+            }
+
+            return;
+        }
+
+        int realOlder = info.Newer + 1;
+        bool extrapolate = info.Newer == info.Older &&
+            extrapolation is { } lastTimeStamp &&
+            realOlder < history.Count &&
+            history[realOlder].ChangeTime != 0f &&
+            interpolation > 0.000001f &&
+            lastTimeStamp <= target;
+
+        if (!extrapolate)
+        {
+            DerivativeLinear(history[info.Older], history[info.Newer], into[..count]);
+            return;
+        }
+
+        DerivativeLinear(history[realOlder], history[info.Newer], into[..count]);
+        float diff = Math.Clamp(target - history[info.Newer].ChangeTime, 0f, ExtrapolateAmount * 2);
+        if (diff > ExtrapolateAmount)
+        {
+            float scale = 1 - ((diff - ExtrapolateAmount) / ExtrapolateAmount);
+            for (int i = 0; i < count; i++)
+            {
+                into[i] *= scale;
+            }
+        }
+    }
+
+    /// <summary>`_Derivative_Linear` (`interpolatedvar.h:1509-1530`).</summary>
+    private static void DerivativeLinear((float ChangeTime, float[] Values) start, (float ChangeTime, float[] Values) end, Span<float> into)
+    {
+        if (Math.Abs(start.ChangeTime - end.ChangeTime) < ChangeEpsilon)
+        {
+            for (int i = 0; i < into.Length; i++)
+            {
+                into[i] = start.Values[i] * 0;
+            }
+
+            return;
+        }
+
+        float divisor = 1f / (end.ChangeTime - start.ChangeTime);
+        for (int i = 0; i < into.Length; i++)
+        {
+            into[i] = (end.Values[i] - start.Values[i]) * divisor;
+        }
+    }
+
     /// <summary>`Copy` (`interpolatedvar.h:1157-1197`): the entries and the last networked time, for a snapshot.</summary>
     /// <returns>An independent copy.</returns>
     public InterpolatedVar Copy()

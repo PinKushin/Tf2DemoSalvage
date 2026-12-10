@@ -6075,11 +6075,7 @@ public sealed class DemoTimeline
                     }),
 
                     // Inline, not in the shared half: on a SourceTV demo they change almost every tick (D217).
-                    Velocity = player.Number("DT_LocalPlayerExclusive.m_vecVelocity[0]") is { } velocityX
-                        ? (velocityX,
-                            player.Number("DT_LocalPlayerExclusive.m_vecVelocity[1]") ?? 0f,
-                            player.Number("DT_LocalPlayerExclusive.m_vecVelocity[2]") ?? 0f)
-                        : null,
+                    Velocity = player.LocalVelocity(),
                     GroundEntity = entities.Resolve(player.GroundEntityHandle()),
                     Movement = LocalMovement(player),
                 });

@@ -36,7 +36,7 @@ public sealed class ClientEntity
         IsAnimating = animating;
 
         // `c_baseentity.cpp:905-906`: the origin, then the angles, each to the head.
-        AddVar(new InterpolatedVar(3), Origin, LatchSimulationVar);
+        AddVar(OriginWatcher, Origin, LatchSimulationVar);
         AddVar(new InterpolatedVar(3) { Angles = true }, Angles, LatchSimulationVar);
 
         if (animating)
@@ -352,6 +352,12 @@ public sealed class ClientEntity
 
     /// <summary>`m_vInitialVelocity`, received from <see cref="ProjectileKinds.VelocityTable"/>.</summary>
     internal float[] InitialVelocity { get; } = new float[3];
+
+    /// <summary>`m_iv_vecOrigin`, which `EstimateAbsVelocity` differentiates (`c_baseentity.cpp:5863`).</summary>
+    internal InterpolatedVar OriginWatcher { get; } = new(3);
+
+    /// <summary>`m_vecVelocity`, which only the local player receives (`c_baseplayer.cpp:242-244`); zero for the rest.</summary>
+    internal float[] Velocity { get; } = new float[3];
 
     /// <summary>
     /// The class's own `m_flSpawnTime`, `Spawn`'s curtime, for a rocket or a base projectile (`tf_weaponbase_rocket.cpp:144`,

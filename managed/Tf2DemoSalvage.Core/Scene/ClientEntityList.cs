@@ -605,6 +605,30 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
+    /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's networked velocity, anyone
+    /// else's origin history differentiated at the frame's time. Its own `CInterpolationContext` allows extrapolation, and
+    /// its last timestamp is the one the context stack restored: `InterpolateServerEntities`' context is gone by then and
+    /// no other is open (`cdll_client_int.cpp:2154-2189`), so it is the initial 0 (`interpolatedvar.cpp:24`).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <returns>The velocity.</returns>
+    /// <remarks>
+    /// Not ported: `GetAbsVelocity()` rotating a parented local player's velocity into the world (`CalcAbsoluteVelocity`).
+    /// </remarks>
+    internal (float X, float Y, float Z) EstimateAbsVelocity(ClientEntity entity, ClientFrameClock clock)
+    {
+        if (entity.Index == LocalPlayer)
+        {
+            return (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]);
+        }
+
+        Span<float> velocity = stackalloc float[3];
+        entity.OriginWatcher.SmoothVelocity(clock.CurTime, clock.Interpolation, velocity, extrapolation: 0f);
+        return (velocity[0], velocity[1], velocity[2]);
+    }
+
+    /// <summary>
     /// `C_BaseAnimating::UpdateClientSideAnimations` (`c_baseanimating.cpp:6368-6381`), which `OnRenderStart` runs after
     /// `InterpolateServerEntities` (`cdll_client_int.cpp:2156`, `:2189`): each list entry whose flags hold
     /// `FCLIENTANIM_SEQUENCE_CYCLE` runs `UpdateClientSideAnimation` (`:5134-5146`), which for a sequence other than −1

@@ -3411,6 +3411,16 @@ public sealed partial class EntityState
         return pitch is null && yaw is null ? null : (pitch ?? 0f, yaw ?? 0f);
     }
 
+    /// <summary>
+    /// `m_vecVelocity` (`DT_LocalPlayerExclusive`, `c_baseplayer.cpp:242-244`), which only the local player receives;
+    /// null when the x component was never written.
+    /// </summary>
+    /// <returns>The velocity, an unwritten y or z reading 0.</returns>
+    public (float X, float Y, float Z)? LocalVelocity() =>
+        Number("DT_LocalPlayerExclusive.m_vecVelocity[0]") is { } x
+            ? (x, Number("DT_LocalPlayerExclusive.m_vecVelocity[1]") ?? 0f, Number("DT_LocalPlayerExclusive.m_vecVelocity[2]") ?? 0f)
+            : null;
+
     /// <summary>Whichever of two keys was written last, as one member written by two receive tables holds.</summary>
     private float? LastWritten((string Local, string NonLocal) keys) =>
         Number(Sequence(keys.Local) > Sequence(keys.NonLocal) ? keys.Local : keys.NonLocal);
