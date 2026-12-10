@@ -21,10 +21,10 @@ half done (new player drawing doors only, doors off the timeline by up to 332 un
 **How to apply:**
 - No release of any kind until D283 is done: main carries step 5, so every tag reaches the part-way player, and no
   cage is built (work on replaced code). Fixes to code that stays merge and ship with D283.
-- A fix to code D283 removes (timeline core, samplers, checkpoint trim carries) is not polished; it goes with step 6.
+- A fix to code D283 removes (timeline core, samplers, checkpoint trim carries) is not released; it goes with step 6.
 - Before tagging, ask: does a release build reach anything part-way, and is anything worse than the last release?
   Either one blocks it. A regression is fixed, never shipped as a known gap.
 - An owner remark about release cadence means work faster and longer, not cut a release.
-- beta.72's notes and version bump sit untagged on main (`b37add1ed`); rewrite the block when step 6 is done.
+- beta.72's notes and version bump sit untagged on main (`b37add1ed`); rewrite the block when D283 is done.
 
 Related: [[the-lead-publishes-releases]], [[owner-narration-is-not-an-instruction]], [[playback-at-100-before-anything-else]].

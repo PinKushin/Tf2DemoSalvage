@@ -50586,7 +50586,7 @@ only `DropReceivedBefore` pays it. *Tested* (`TrimmedLatestChangeConformanceTest
   Sabotaged: the prime keyed 1,000 ticks off gave 72 again; ignoring the carried held time gave 30, and reddened
   `LatestChange_AfterTrimsThatDropTheChange_AnswersTheDroppedChange` (16 for 10). Every drawn value of that fixture is
   10 either way, so the frame comparisons passed before the fix too (*measured*).
-- Round 4, item 2 (`[Explicit]` since 2026-12-09: it does not finish on CI; D285): `TrimmedTrackCorpusTests` compares every answer a window gives in the second after two checkpoints
+- Round 4, item 2 (`[Explicit]` since 2026-12-09: it does not finish on CI; D283 step 6 deletes it): `TrimmedTrackCorpusTests` compares every answer a window gives in the second after two checkpoints
   of z1800 (a real match: players running and resting, props at rest) with the whole timeline's, at every tick and
   half tick (*measured*). It is a guard: it passed before the carry and with the prime sabotaged, and reddened (the
   players, at 19182) only when the simulation history kept no tail before the cut. **A regression guard only**
