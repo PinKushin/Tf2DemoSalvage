@@ -1338,7 +1338,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   how long a far jump waits for the walk, and how much memory the walk holds, on a full match have not been measured (D284);
   sampling a range of a point-of-view match got slower in this release, 368-399 ms against 210-281 ms on the one range measured, because a pruned history is first asked far from where it aims (B929, docs/measurements/2026-12-07-b920-port-linear-floor-memo.md);
   a map the viewer fetches is now downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
-  `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851).
+  `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851);
+  a scene track takes each update's packet tick as its arrival, which a signon or a packet whose tick goes backwards breaks (B881).
 - **Animation and interpolation (beta.72), open:**
   the recorder's predicted entities in a point-of-view demo are interpolated from the network history at the network's time, where TF2 uses prediction's history at the predicted time (B862);
   a bone-merged follower's variables are interpolated, where TF2 interpolates none of them (B863);
