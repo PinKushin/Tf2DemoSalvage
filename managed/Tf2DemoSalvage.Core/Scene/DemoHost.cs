@@ -232,7 +232,7 @@ public sealed class DemoHost : IDisposable
         if (Entities is not null && _table is not null && _classNames.TryGetValue(effect.ClassId, out string? name) &&
             name == PlayerGestureFeed.EventClassName)
         {
-            Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar));
+            Entities.PlayerAnimEvent(effect, _table, CurTime, _conVars.GetBool(LoserState.AlwaysLoserConVar), ClientTick);
         }
     }
 

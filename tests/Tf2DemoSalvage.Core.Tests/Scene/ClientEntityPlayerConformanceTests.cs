@@ -200,7 +200,7 @@ public sealed class ClientEntityPlayerConformanceTests
         {
             LocalPlayer = Local,
             ClassModel = c => $"class{c}.mdl",
-            TranslateActivity = translate ? (_, activity, _) => activity == PlayerActivity.StandIdle ? "ACT_MP_STAND_PRIMARY" : "?" : null,
+            TranslateActivity = translate ? (_, activity, _) => activity == "ACT_MP_STAND_IDLE" ? "ACT_MP_STAND_PRIMARY" : "?" : null,
         };
         ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
         EntityStateTable table = new(EntityBaselines.None);

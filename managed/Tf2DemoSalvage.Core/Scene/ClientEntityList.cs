@@ -80,19 +80,36 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="table">The entity state as received, which `DoAnimationEvent` reads off the player.</param>
     /// <param name="curTime">`gpGlobals->curtime` as it fires.</param>
     /// <param name="alwaysLoser">The server's `tf_always_loser.GetBool()`, which `IsLoser()` reads.</param>
-    internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser)
+    /// <param name="tick">The client tick it fires on, which keys a gesture's variant roll (D233).</param>
+    internal void PlayerAnimEvent(DecodedTempEntity effect, EntityStateTable table, float curTime, bool alwaysLoser, long tick = 0)
     {
-        (int? player, int? anEvent, _) = PlayerGestureFeed.Fields(effect);
+        (int? player, int? anEvent, int data) = PlayerGestureFeed.Fields(effect);
         if (player is not { } index || Get(index) is not { IsPlayer: true, IsDormant: false } target ||
-            anEvent is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
+            anEvent is not { } which || which is >= (int)Scene.PlayerAnimEvent.StunBegin and <= (int)Scene.PlayerAnimEvent.CyoaPdaEnd)
         {
             return;
         }
 
         GestureContext context = DemoTimeline.GestureContextOf(effect, table, alwaysLoser, ClassScripts?.Invoke());
         int restarts = Gestures.MainRestarts(index);
+
+        // The air walk as the event reads it, before the event writes anything (`tf_playeranimstate.cpp:1141`).
+        GestureContext posture = context with { InAirWalk = Gestures.InAirWalk(index) };
         Gestures.Record(PlayerGestureFeed.EventClassName, effect, curTime, context, curTime);
         ApplyMainRestarts(target, Gestures, restarts, curTime);
+
+        if (target.AnimState is { } animState)
+        {
+            Func<string, bool>? declared = target.Model?.DeclaresActivity;
+            animState.DoAnimationEvent(
+                target,
+                (Scene.PlayerAnimEvent)which,
+                posture with { NData = data },
+                activity => TranslateActivity is { } translate && context.Holder is { } holder
+                    ? translate(holder, activity, declared)
+                    : activity,
+                tick);
+        }
     }
 
     /// <summary>
@@ -117,7 +134,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// `CTFPlayerAnimState::TranslateActivity` (`tf_playeranimstate.cpp:124-153`), answered by the install: the holder, the
     /// activity, and whether the player's model declares a name. Null asks the model for the untranslated activity.
     /// </summary>
-    public Func<GestureHolder, PlayerActivity, Func<string, bool>?, string>? TranslateActivity { get; init; }
+    public Func<GestureHolder, string, Func<string, bool>?, string>? TranslateActivity { get; init; }
 
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }

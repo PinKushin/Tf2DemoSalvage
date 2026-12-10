@@ -607,18 +607,18 @@ public static class PlayerProps
 
     /// <summary>`CTFPlayerAnimState::TranslateActivity` for a holder, by the body's own route: the host's anim state asks it (D283 step 6).</summary>
     /// <param name="holder">What the player holds and is.</param>
-    /// <param name="activity">`CalcMainActivity`'s answer.</param>
+    /// <param name="activity">The activity's name: `CalcMainActivity`'s answer, or a gesture's.</param>
     /// <param name="appearance">The game's scripts and item schema.</param>
     /// <param name="declared">Whether the player's model declares a name, or null for no model.</param>
     /// <returns>The name the model is asked for.</returns>
     public static string TranslateActivity(
-        GestureHolder holder, PlayerActivity activity, IPlayerAppearance appearance, Func<string, bool>? declared)
+        GestureHolder holder, string activity, IPlayerAppearance appearance, Func<string, bool>? declared)
     {
         ArgumentNullException.ThrowIfNull(appearance);
         GestureTranslation translation = Translate(holder, appearance);
 
         // The primary forms when nothing resolved the weapon's table, as the timeline's body asks (`DesiredSequence`).
-        return PlayerAnimation.Translate(
+        return PlayerActivityTable.Translate(
             activity,
             translation.Slot ?? "PRIMARY",
             translation.ActivityOverride,

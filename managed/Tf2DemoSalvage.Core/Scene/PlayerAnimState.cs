@@ -48,6 +48,90 @@ public sealed class PlayerAnimState
     /// <summary>`m_eCurrentMainSequenceActivity`: what `CalcMainActivity` last answered.</summary>
     public PlayerActivity CurrentMainSequenceActivity { get; private set; }
 
+    /// <summary>`m_aGestureSlots` over the player's overlays.</summary>
+    public GestureSlots Slots { get; } = new();
+
+    /// <summary>`ACT_MP_GESTURE_FLINCH_CHEST`, which `PlayFlinchGesture` falls back to.</summary>
+    private const string FlinchChest = "ACT_MP_GESTURE_FLINCH_CHEST";
+
+    /// <summary>
+    /// `CTFPlayerAnimState::DoAnimationEvent`'s gestures (`tf_playeranimstate.cpp:968-1259`) over the base's
+    /// (`multiplayer_animstate.cpp:152-385`): the activity <see cref="PlayerGestureEvent.Map"/> picks, restarted under the
+    /// event's own guard — a minigun's fire only when its slot is not already playing it, a voice command only into an idle
+    /// slot, a flinch only into an idle slot and as the chest when the model lacks the part's.
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="anEvent">The event.</param>
+    /// <param name="context">The posture the event reads, its air walk the anim state's.</param>
+    /// <param name="translate">`TranslateActivity`.</param>
+    /// <param name="tick">The tick the event fires on, which keys the variant roll (D233).</param>
+    /// <remarks>
+    /// **Not ported:** an activity carried as a private number (the custom and voice gestures' unnamed ordinals); the
+    /// reload's attribute playback rate (`:189-205`), which is 1 without attributes; the base reload's raw `FL_DUCKING`,
+    /// which differs from TF's `bInDuck` only on a model without the crouch walk; and `m_bInSwim`, read here as the water
+    /// level `HandleSwimming` stores it from.
+    /// </remarks>
+    public void DoAnimationEvent(ClientEntity player, PlayerAnimEvent anEvent, GestureContext context, Func<string, string> translate, long tick)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(translate);
+
+        // "Player has respawned. Clear flags." (`multiplayer_animstate.cpp:310-313`); the feed clears its half as it records.
+        if (anEvent == PlayerAnimEvent.Spawn)
+        {
+            Slots.ResetAll();
+            return;
+        }
+
+        if (PlayerGestureEvent.Map(anEvent, context) is not { ActivityName: { Length: > 0 } activity } trigger)
+        {
+            return;
+        }
+
+        // `C_BaseAnimating::SelectWeightedSequence`, with the main sequence as the current one; 0 with no header.
+        int Select(string name) =>
+            player.Model?.SelectWeightedSequence?.Invoke(name, player.Sequence, ActivityPickSeed(player.Index, name, tick)) ?? 0;
+
+        switch (anEvent)
+        {
+            case PlayerAnimEvent.AttackPrimary when context.IsMinigun:
+                if (Slots.IsPlaying(trigger.Slot, translate(activity)))
+                {
+                    return;
+                }
+
+                break;
+
+            case PlayerAnimEvent.VoiceCommandGesture when Slots.IsActive(GestureSlot.AttackAndReload):
+                return;
+
+            case >= PlayerAnimEvent.FlinchChest and <= PlayerAnimEvent.FlinchRightLeg:
+                if (Slots.IsActive(GestureSlot.Flinch))
+                {
+                    return;
+                }
+
+                if (!string.Equals(activity, FlinchChest, StringComparison.Ordinal) && Select(activity) == -1)
+                {
+                    activity = FlinchChest;
+                }
+
+                break;
+
+            default:
+                break;
+        }
+
+        Slots.Restart(trigger.Slot, activity, trigger.AutoKill, translate, Select);
+    }
+
+    /// <summary>`ClearAnimationState` (`tf_playeranimstate.cpp:112-117` over `multiplayer_animstate.cpp:136-146`).</summary>
+    private void ClearAnimationState(ClientEntity player, PlayerGestureFeed? gestures)
+    {
+        gestures?.ClearAnimationState(player.Index);
+        Slots.ResetAll();
+    }
+
     /// <summary>`CTFPlayerAnimState::Update( eyeYaw, eyePitch )` as far as it is ported.</summary>
     /// <param name="player">The player, received and interpolated this frame.</param>
     /// <param name="velocity">`EstimateAbsVelocity`, which `GetOuterAbsVelocity` reads on the client (`:1837-1844`).</param>
@@ -69,25 +153,30 @@ public sealed class PlayerAnimState
         // `m_angRender`, and the `RestartMainSequence` on a changed custom model.
         if (frame is { Body.CustomWithoutClassAnimations: true } custom)
         {
-            custom.Gestures.ClearAnimationState(player.Index);
+            ClearAnimationState(player, custom.Gestures);
             return;
         }
 
         if (!ShouldUpdateAnimState(player))
         {
-            frame?.Gestures.ClearAnimationState(player.Index);
+            ClearAnimationState(player, frame?.Gestures);
             return;
         }
 
         EyeYaw = AngleNormalize(eyes.Yaw);
         EyePitch = AngleNormalize(eyes.Pitch);
 
-        // `ComputeSequences`: the main sequence (`multiplayer_animstate.cpp:1107-1117`). Not ported: `UpdateInterpolators`
-        // and `ComputeGestureSequence`.
+        // `ComputeSequences` (`multiplayer_animstate.cpp:1107-1117`): the main sequence, then the gestures. Not ported:
+        // `UpdateInterpolators`, whose ground speed TF does not read.
         if (frame is { } inputs)
         {
             ComputeMainSequence(player, model, velocity, inputs);
         }
+
+        // `GetGesturePlaybackRate()` is the player's `mult_gesture_time` (`tf_playeranimstate.cpp:1414-1422`); attributes
+        // are not ported, so it is the base's 1.
+        Slots.Update(
+            frameTime, 1f, sequence => model.SequenceCycleRate?.Invoke(sequence, player.PoseParameters) ?? 0f);
 
         _indices ??= (
             LookupPoseParameter(model, "move_x"),
@@ -159,7 +248,7 @@ public sealed class PlayerAnimState
         CurrentMainSequenceActivity = ideal;
 
         string activity = frame.Translate is { } translate && body.Context.Holder is { } holder
-            ? translate(holder, ideal, model.DeclaresActivity)
+            ? translate(holder, PlayerActivityState.IdealName(ideal), model.DeclaresActivity)
             : PlayerActivityState.IdealName(ideal);
         int desired = model.SelectWeightedSequence?.Invoke(activity, player.Sequence, ActivityPickSeed(index, activity, frame.Tick)) ?? -1;
 
@@ -369,7 +458,7 @@ public readonly record struct AnimStateFrame(
     PlayerGestureFeed Gestures,
     float CurTime,
     long Tick,
-    Func<GestureHolder, PlayerActivity, Func<string, bool>?, string>? Translate);
+    Func<GestureHolder, string, Func<string, bool>?, string>? Translate);
 
 /// <summary>What `CalcMainActivity` and `HandleJumping` read off a player beyond his flags, speed and water (B437).</summary>
 /// <param name="Context">The gesture context: the duck, the swim, `IsLoser`, the weapon, the holder.</param>
