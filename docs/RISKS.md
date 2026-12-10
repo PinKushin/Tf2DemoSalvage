@@ -50178,6 +50178,33 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B934 — a skip's static sounds stall the frame they land in (2026-12-09) — FIXED 2026-12-09
+
+**Seen at B932's gate**: phase 2 failed `Transport_JumpToEnd_MovesTheScrubBar` (1 of 95), a UI Automation `FindFirst`
+timeout read right after the End jump on `z1800.dem`. Its viewer log has one `SLOW FRAME` of 2,132 ms, 1,611 of it
+`SLOW SOUND` "starting"; the earlier end jump in the same run took 1,912 ms. *Measured*, viewer logs of the same day from
+16:07 to 17:09, before B932's code: every end jump logged a `SLOW SOUND` of 1.9 to 3.7 s, so it predates B932.
+
+**Why**: a skip ahead dispatches every `CHAN_STATIC` sound and every stop in the ticks it skips, which is the engine's
+rule (`CL_DispatchSound`, FUN_18008caf0, B550) and stays. From the start to the end of z1800 that is about 16,000 starts
+in one frame, 5,838 of them refused because all 64 static channels are taken. *Measured*, a `dotnet-trace` of the
+viewer opened at tick 57500 (the opening skip does the same): `SLOW SOUND 2726 ms`, 93% of it in `AudioOutput.Play`.
+Every start, refused or not, converted its whole wave (`ToStereo16`) before asking for a channel, and the channel check
+asked OpenAL whether each of up to 128 voices had ended, every start.
+
+**Fixed**: a `CHAN_STATIC` start asks for its channel before its wave is converted, the engine's order:
+`S_StartStaticSound` (FUN_18002f4c0) picks from 0x40 and returns with none free before the sound's data is loaded. The
+check (`StaticChannelsFull`) asks the library about each voice only when enough are held to fill the 64; fewer cannot
+be full whatever has ended. *Tested*: `Play_AnUnplayableStaticSoundWithAllSixtyFourTaken_IsRefusedForTheChannel` went
+red before the fix, refused as unplayable; `Play_OnTheStaticChannelAfterAllSixtyFourEnded_Starts` went red with the
+held count taken as the answer. *Measured* after (measurements/2026-12-09-b934-static-sound-skip.md): 409 ms, 401
+starting. That file has every figure in this entry.
+
+**Still open**: with the 64 full, every refused start still asks the library about each held voice: 231 ms of the
+traced run's sound time. Fixing that needs the engine's own rule for when a static channel is freed (at the paint, per
+`MIX_MixChannelsToPaintbuffer`, FUN_180040ae0, or by an asynchronous mixer), which is not read. The phase 2 UI test has
+not been run on this fix yet.
+
 ## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — OPEN
 
 **Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens

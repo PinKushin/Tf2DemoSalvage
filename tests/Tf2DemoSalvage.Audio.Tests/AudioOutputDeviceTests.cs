@@ -276,6 +276,51 @@ public sealed class AudioOutputDeviceTests
         output.Play(loop, leftPan: 1f, rightPan: 1f, entity: 99, channel: 6).ShouldNotBe(0, "the stop freed a slot");
     }
 
+    /// <remarks>
+    /// **The channel before the wave** (B934): `S_StartStaticSound` (engine.dll FUN_18002f4c0) picks its channel from 0x40
+    /// and returns with none free before the sound's data is loaded, so with every static channel taken a start is refused
+    /// for want of a channel, whatever its wave holds. The wave here is one sample of a two-channel sound, no frame at all,
+    /// which a start with a channel free refuses as unplayable (the control).
+    /// </remarks>
+    [Test]
+    public void Play_AnUnplayableStaticSoundWithAllSixtyFourTaken_IsRefusedForTheChannel()
+    {
+        using AudioOutput output = OpenLoopback();
+        SoundSample empty = new(44100, 2, new float[] { 0.5f }) { Key = "empty" };
+
+        output.Play(empty, 1f, 1f, entity: 99, channel: 6).ShouldBe(0);
+        output.Refusal.ShouldBe(StartRefusal.Unplayable, "the control: a channel is free, the wave is what fails");
+
+        for (int slot = 0; slot < AudioOutput.StaticChannels; slot++)
+        {
+            output.Play(Tone(frames: 44100 * 4), 1f, 1f, entity: slot, channel: 6).ShouldNotBe(0);
+        }
+
+        output.Play(empty, 1f, 1f, entity: 99, channel: 6).ShouldBe(0);
+        output.Refusal.ShouldBe(StartRefusal.NoStaticChannel);
+    }
+
+    /// <remarks>
+    /// A static channel is free once its sound has ended (B550, B934): the sixty-four held by sounds that have played out
+    /// take nothing from the next start, with no reclaim between. The control is the same start while they still play.
+    /// </remarks>
+    [Test]
+    public void Play_OnTheStaticChannelAfterAllSixtyFourEnded_Starts()
+    {
+        using AudioOutput output = OpenLoopback();
+
+        for (int slot = 0; slot < AudioOutput.StaticChannels; slot++)
+        {
+            output.Play(Tone(frames: 441), 1f, 1f, entity: slot, channel: 6).ShouldNotBe(0);
+        }
+
+        output.Play(Tone(), 1f, 1f, entity: 99, channel: 6).ShouldBe(0, "the control: all sixty-four still play");
+
+        _ = output.Render(4410);
+
+        output.Play(Tone(), 1f, 1f, entity: 99, channel: 6).ShouldNotBe(0, "every one has ended");
+    }
+
     [Test]
     public void Play_TwiceOnDifferentEntities_LayersRatherThanReplaces()
     {
