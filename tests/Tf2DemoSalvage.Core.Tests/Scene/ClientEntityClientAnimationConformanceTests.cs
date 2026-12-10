@@ -56,7 +56,7 @@ public sealed class ClientEntityClientAnimationConformanceTests
     {
         foreach (float curtime in curtimes)
         {
-            list.UpdateClientSideAnimations(At(curtime));
+            list.UpdateClientSideAnimations(At(curtime), frameTime: 0f);
         }
     }
 

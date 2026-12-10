@@ -177,18 +177,23 @@ public static class StudioMotion
         ReadOnlyMemory<byte> file, IReadOnlyList<(int Animation, float Weight)> blend) =>
         GroundSpeed(
             blend,
-            animation => StudioAnimation.CyclesPerSecond(file, animation),
-            animation => Position(file, animation, 1f));
+            file,
+            static (bytes, animation) => StudioAnimation.CyclesPerSecond(bytes, animation),
+            static (bytes, animation) => Position(bytes, animation, 1f));
 
     /// <summary>The same sum over animations whose rate and travel were read once, for a holder that keeps no bytes.</summary>
+    /// <remarks>The state travels beside two static lambdas, so a per-frame call allocates no closure.</remarks>
+    /// <typeparam name="TState">What the two readers read from.</typeparam>
     /// <param name="blend">Each animation of the blend and its weight.</param>
+    /// <param name="state">What <paramref name="cyclesPerSecond"/> and <paramref name="position"/> read.</param>
     /// <param name="cyclesPerSecond">An animation's <see cref="StudioAnimation.CyclesPerSecond"/>.</param>
     /// <param name="position">An animation's <see cref="Position"/> at cycle one.</param>
     /// <returns>The ground speed, or zero when nothing in the blend moves.</returns>
-    public static float GroundSpeed(
+    public static float GroundSpeed<TState>(
         IReadOnlyList<(int Animation, float Weight)> blend,
-        Func<int, float> cyclesPerSecond,
-        Func<int, (float X, float Y, float Z, float Yaw)?> position)
+        TState state,
+        Func<TState, int, float> cyclesPerSecond,
+        Func<TState, int, (float X, float Y, float Z, float Yaw)?> position)
     {
         ArgumentNullException.ThrowIfNull(blend);
         ArgumentNullException.ThrowIfNull(cyclesPerSecond);
@@ -208,12 +213,12 @@ public static class StudioMotion
             // animation of one frame, and Position returns null for one that does not travel, so a
             // blend of a run and a stationary idle contributes the run's distance and both of their
             // rates exactly as the engine does.
-            rate += cyclesPerSecond(animation) * weight;
+            rate += cyclesPerSecond(state, animation) * weight;
 
             // Stryker disable once : a mutant that empties the guard body leaves 'moved's fields
             // unassigned at their later use below (CS0170), and Safe Mode then drops every mutation
             // in this method — B410.
-            if (position(animation) is not { } moved)
+            if (position(state, animation) is not { } moved)
             {
                 continue;
             }

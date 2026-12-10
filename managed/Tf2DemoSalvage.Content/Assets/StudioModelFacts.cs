@@ -150,8 +150,9 @@ public sealed class StudioModelFacts(
         protected override float BlendGroundSpeed(int group, IReadOnlyList<(int Animation, float Weight)> blend) =>
             StudioMotion.GroundSpeed(
                 blend,
-                animation => AnimationCyclesPerSecond(group, animation),
-                animation => animation >= 0 && animation < _travel[group].Length ? _travel[group][animation] : null);
+                (Rates: _rates[group], Travel: _travel[group]),
+                static (held, animation) => animation >= 0 && animation < held.Rates.Length ? held.Rates[animation] : 0f,
+                static (held, animation) => animation >= 0 && animation < held.Travel.Length ? held.Travel[animation] : null);
     }
 
     /// <summary>`IsSequenceLooping( hdr, sequence )` as written: false out of range (`game/shared/animation.cpp:572-580`, B876).</summary>

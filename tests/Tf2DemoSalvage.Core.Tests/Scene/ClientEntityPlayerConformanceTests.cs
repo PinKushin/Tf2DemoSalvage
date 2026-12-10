@@ -115,6 +115,42 @@ public sealed class ClientEntityPlayerConformanceTests
         list.EstimateAbsVelocity(list.Get(index)!, Clock).ShouldBe((x, y, 0f));
     }
 
+    /// <summary>
+    /// `C_TFPlayer::UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`) runs the anim state before the base's latch and
+    /// `FrameAdvance`, and for a player who is not the local one with his received `m_angEyeAngles`: `ComputePoseParam_AimPitch`
+    /// sets `body_pitch` to minus the eye pitch (`multiplayer_animstate.cpp:1689-1697`), stored normalized over its range, so
+    /// 45 degrees on −90..90 is 0.25. It runs with no sequence: the base's −1 check gates only the latch and the advance.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_APlayer_RunsTheAnimStateWithHisEyes()
+    {
+        ModelFacts facts = new([false, false], StaticProp: false, SequenceLoops: null)
+        {
+            PoseParameters = [new("move_x", -1f, 1f, 0f), new("body_pitch", -90f, 90f, 0f)],
+        };
+        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null) { LocalPlayer = Local, ClassModel = c => $"class{c}.mdl" };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(2, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[0]", PropertyValue.FromFloat(45f), SendPropType.Float),
+                ]));
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        list.Get(Player)!.PoseParameters[1].ShouldBe(0.25f);
+    }
+
     private const int Local = 1;
     private const int Red = 2;
     private const int Blu = 3;

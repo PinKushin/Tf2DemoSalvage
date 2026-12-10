@@ -212,7 +212,7 @@ public sealed class DemoHost : IDisposable
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
-        Entities?.UpdateClientSideAnimations(frame);
+        Entities?.UpdateClientSideAnimations(frame, (float)frameTime);
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).

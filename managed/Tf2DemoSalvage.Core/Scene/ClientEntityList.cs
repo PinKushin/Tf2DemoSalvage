@@ -632,15 +632,28 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// `C_BaseAnimating::UpdateClientSideAnimations` (`c_baseanimating.cpp:6368-6381`), which `OnRenderStart` runs after
     /// `InterpolateServerEntities` (`cdll_client_int.cpp:2156`, `:2189`): each list entry whose flags hold
     /// `FCLIENTANIM_SEQUENCE_CYCLE` runs `UpdateClientSideAnimation` (`:5134-5146`), which for a sequence other than −1
-    /// latches the animation variables, then `FrameAdvance( 0.0f )`. Not ported: the player's override
-    /// (`c_tf_player.cpp:4275-4303`), which runs its anim state first.
+    /// latches the animation variables, then `FrameAdvance( 0.0f )`. A player's override (`c_tf_player.cpp:4275-4303`) runs
+    /// his anim state first, whatever his sequence, with his received `m_angEyeAngles`.
     /// </summary>
+    /// <remarks>
+    /// Not ported: the local player's `EyeAngles()`, his `pl.v_angle` (`baseplayer_shared.cpp:303-321`), which he takes in
+    /// place of the received angles outside a kill cam (`c_tf_player.cpp:7280-7290`); and the active weapon's
+    /// `UpdateAllViewmodelAddons`.
+    /// </remarks>
     /// <param name="clock">The frame's clocks.</param>
-    public void UpdateClientSideAnimations(ClientFrameClock clock)
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    public void UpdateClientSideAnimations(ClientFrameClock clock, float frameTime)
     {
         foreach (ClientEntity entity in _clientSideAnimationList)
         {
-            if (entity.AdvancesSequenceCycle && entity.Sequence != -1)
+            if (!entity.AdvancesSequenceCycle)
+            {
+                continue;
+            }
+
+            entity.AnimState?.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, (entity.EyeAngles[0], entity.EyeAngles[1]));
+
+            if (entity.Sequence != -1)
             {
                 OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
                 FrameAdvance(entity, clock.CurTime);
