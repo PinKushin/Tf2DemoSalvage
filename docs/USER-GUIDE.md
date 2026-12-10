@@ -51,10 +51,16 @@ to three minutes and holds up to 2 GB more memory, released when it ends. A seek
 drawn at once and corrected a moment later, when the pass gets there. A seek also silences every sound except the
 loops.
 
+A jump forward past the part already played, such as the End button, lands from a snapshot that a second background
+walk takes ahead of playback, so the window keeps answering. If the walk has not yet reached the target, the jump waits
+and lands when it does; how long that takes on a full match has not been measured. While paused, nothing drawn moves,
+jiggle bones, the HUD's clock and the water's scrolling included.
+
 ## Cameras
 
 - **Space** switches camera mode.
-- **Mouse1** and **Mouse2** select the next and previous player.
+- **Mouse1** and **Mouse2** select the next and previous player. As in TF2, this is any key whose whole binding is
+  exactly `+attack` or `+attack2` (`+jump` switches camera mode); a key bound to anything longer, or an alias, only sets the button.
 - **Ctrl+E** is first person. **Ctrl+B** is third person, the chase camera. **Ctrl+R** resets the camera.
 - **W, A, S, D** fly the free camera. **`'`** moves it up and **`/`** moves it down. **Shift** slows it.
 - **Tab** shows the scoreboard while held.
@@ -118,7 +124,8 @@ alike, as in TF2.
 
 `wait` works as in TF2: the commands after it in the same line, bind or alias wait one console run (`wait 3`, three),
 and the console runs once a frame, plus once for each tick of a playing demo. A demo whose server set
-`sv_allow_wait_command 0` turns `wait` off, as joining that server would. The console holds 8192 bytes of commands
+`sv_allow_wait_command 0` turns `wait` off, as joining that server would. A command `wait` put off runs at its tick,
+a one-shot such as `wait; screenshot` in a config included. The console holds 8192 bytes of commands
 waiting to run, as TF2's does: text that does not fit is refused with `Cbuf_AddText: buffer overflow`, with the rest of
 its line.
 
