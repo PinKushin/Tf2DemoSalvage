@@ -403,9 +403,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// The classes <see cref="Playback"/> draws: doors first (D283 step 5), then the projectiles whose client code is their
     /// base's spawn rules alone (step 6, group A), then the dynamic props, whose client code is `C_BaseAnimating`'s
     /// per-frame `FrameAdvance` under `C_DynamicProp`'s list flags (`c_props.cpp:104-117`; `C_BasePropDoor::OnDataChanged`
-    /// moves only its physics shadow, `:150-163`). Not yet: the arrows, whose `ClientThink` sets `EF_NODRAW`
-    /// (`c_tf_projectile_arrow.cpp:98-140`), and the fireball, energy ring and arm orb, whose client `Spawn` sets the render
-    /// mode (`tf_projectile_dragons_fury.cpp`, `tf_projectile_energy_ring.cpp`, `tf_weapon_mechanical_arm.cpp`).
+    /// moves only its physics shadow, `:150-163`), then the arrow family, whose `ClientThink` hides a dormant arrow
+    /// (`c_tf_projectile_arrow.cpp:98-140`; the grappling hook's rope is not drawn). Not yet: the fireball, energy ring and
+    /// arm orb, whose client `Spawn` sets the render mode (`tf_projectile_dragons_fury.cpp`, `tf_projectile_energy_ring.cpp`,
+    /// `tf_weapon_mechanical_arm.cpp`).
     /// </summary>
     public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -423,6 +424,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         "CTFProjectile_Cleaver",
         "CTFStunBall",
         "CTFBall_Ornament",
+        "CTFProjectile_Arrow",
+        "CTFProjectile_HealingBolt",
+        "CTFProjectile_GrapplingHook",
     };
 
     /// <summary>
@@ -457,10 +461,11 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
             // The host is the client's entity list: no entity of the prop's class at its index is nothing for TF2 to draw,
             // whatever the timeline's track holds (f12 `cp_process`: door 428's index taken by a `CSceneEntity` at 34486).
-            // A projectile's `DrawModel` draws nothing for its first moments (`ClientEntity.HidesItsModel`).
+            // Only an entity `UpdateVisibility` put in the render list is drawn (`c_baseentity.cpp:1370`): an arrow's think
+            // hides it client-side. A projectile's `DrawModel` draws nothing for its first moments (`ClientEntity.HidesItsModel`).
             if (playback.Host.Table?.TryGet(prop.EntityIndex, out EntityState? state) == true &&
                 string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal) &&
-                playback.Host.Entities?.Get(prop.EntityIndex) is { } entity &&
+                playback.Host.Entities?.Get(prop.EntityIndex) is { HasRenderHandle: true } entity &&
                 !entity.HidesItsModel(playback.Host.CurTime))
             {
                 // The host ran this frame's `FrameAdvance` (`ClientEntityList.UpdateClientSideAnimations`), so the renderer

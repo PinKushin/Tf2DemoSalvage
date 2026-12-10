@@ -214,6 +214,9 @@ public sealed class DemoHost : IDisposable
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
         Entities?.UpdateClientSideAnimations(frame);
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
+
+        // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).
+        Entities?.PerformThinkFunctions(frame.CurTime);
         Entities?.Simulate(frame, (float)frameTime);
     }
 
@@ -419,6 +422,7 @@ public sealed class DemoHost : IDisposable
         HashSet<int> players = [];
         HashSet<int> viewModels = [];
         Dictionary<int, ProjectileKind> projectiles = [];
+        Dictionary<int, ArrowFamily> arrows = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -451,6 +455,15 @@ public sealed class DemoHost : IDisposable
                     break;
                 }
             }
+
+            foreach ((string table, ArrowFamily family) in ProjectileKinds.ArrowTables)
+            {
+                if (SchemaClasses.Inherits(schema, serverClass.TableName, table))
+                {
+                    arrows[serverClass.Id] = family;
+                    break;
+                }
+            }
         }
 
         // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them (as the timeline
@@ -473,7 +486,8 @@ public sealed class DemoHost : IDisposable
             _state.NetworkProtocol,
             state => players.Contains(state.ClassId),
             state => viewModels.Contains(state.ClassId),
-            state => projectiles.GetValueOrDefault(state.ClassId));
+            state => projectiles.GetValueOrDefault(state.ClassId),
+            state => arrows.GetValueOrDefault(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

@@ -26,6 +26,22 @@ public enum ProjectileKind
     Pipebomb,
 }
 
+/// <summary>
+/// The arrow family, whose `OnDataChanged` replaces the rocket's without calling a base and which thinks on the client
+/// (`c_tf_projectile_arrow.cpp:63-140`). Every member is also a <see cref="ProjectileKind.Rocket"/>.
+/// </summary>
+public enum ArrowFamily
+{
+    /// <summary>Not an arrow.</summary>
+    None,
+
+    /// <summary>`C_TFProjectile_Arrow` and the healing bolt (`DT_TFProjectile_Arrow`): its think hides it while dormant.</summary>
+    Arrow,
+
+    /// <summary>`C_TFProjectile_GrapplingHook` (`DT_TFProjectile_GrapplingHook`): its think is its rope only (`:273-276`).</summary>
+    GrapplingHook,
+}
+
 /// <summary>The send tables that name each <see cref="ProjectileKind"/>.</summary>
 public static class ProjectileKinds
 {
@@ -48,6 +64,13 @@ public static class ProjectileKinds
         (GrenadeTable, ProjectileKind.Grenade),
         (RocketTable, ProjectileKind.Rocket),
         (BaseProjectileTable, ProjectileKind.BaseProjectile),
+    ];
+
+    /// <summary>Each <see cref="ArrowFamily"/>'s table, the most derived first.</summary>
+    public static IReadOnlyList<(string Table, ArrowFamily Family)> ArrowTables { get; } =
+    [
+        ("DT_TFProjectile_GrapplingHook", ArrowFamily.GrapplingHook),
+        ("DT_TFProjectile_Arrow", ArrowFamily.Arrow),
     ];
 
     /// <summary>The table that declares a kind's `m_vInitialVelocity`, or null for none.</summary>

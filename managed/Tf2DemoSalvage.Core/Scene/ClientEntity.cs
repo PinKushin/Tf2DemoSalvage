@@ -245,6 +245,27 @@ public sealed class ClientEntity
     /// <summary>`m_angNetworkAngles`.</summary>
     internal float[] NetworkAngles { get; } = new float[3];
 
+    /// <summary>`m_iTeamNum`.</summary>
+    public int Team { get; set; }
+
+    /// <summary>`m_lifeState`; `LIFE_ALIVE` is 0, which `C_BasePlayer::IsAlive` asks for.</summary>
+    public int LifeState { get; set; }
+
+    /// <summary>`m_MoveType`; `MOVETYPE_NONE`, 0, until one is received (`c_baseentity.cpp:1023`).</summary>
+    public int MoveType { get; set; }
+
+    /// <summary>Which arrow class this is, if any (<see cref="ArrowFamily"/>).</summary>
+    public ArrowFamily Arrow { get; set; }
+
+    /// <summary>On the client think list at `CLIENT_THINK_ALWAYS`, as the arrow's creating `OnDataChanged` puts it.</summary>
+    internal bool ThinksAlways { get; set; }
+
+    /// <summary>The arrow's `m_bNearMiss`: the near-miss check is settled.</summary>
+    internal bool NearMiss { get; set; }
+
+    /// <summary>The arrow's `m_nextNearMissCheck`.</summary>
+    internal float NextNearMissCheck { get; set; }
+
     /// <summary>`m_flSimulationTime`, in seconds (`RecvProxy_SimulationTime`, `c_baseentity.cpp:344-370`).</summary>
     public float SimulationTime { get; set; }
 

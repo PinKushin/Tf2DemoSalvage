@@ -575,12 +575,36 @@ ornament. **Not yet**, with their engine read done (on the same branch next):
   wakes with unchanged effects therefore stays hidden. The player's receive, by contrast, writes `m_fEffects` from the
   held state on every update, so a port needs the receive to write only what the update carried.
 - The think also ends early: `CheckNearMiss` sets `CLIENT_THINK_NEVER` when `UTIL_BPerformNearMiss` returns true
-  (`c_tf_projectile_arrow.cpp:146-158`, `cdll_util.cpp:1327-1378`). That happens when the arrow points away from the local
-  player, or passes within the threshold of them and its 400-unit trace hits. An arrow whose think stopped is never hidden.
-  So the port needs the local player, both teams, the arrow's facing and a trace through the map and hitboxes.
+  (`c_tf_projectile_arrow.cpp:146-158`, `cdll_util.cpp:1327-1378`). An arrow whose think stopped is never hidden.
+  **This paragraph first said the answer needed a trace through the map and hitboxes, and that was wrong.** Read to the
+  end, `UTIL_BPerformNearMiss` returns true when the arrow points away from an alive enemy local player, and true for any
+  arrow whose 200-unit path passes within `NEAR_MISS_THRESHOLD` (120, `c_tf_projectile_arrow.cpp:36`) of them, whatever its
+  400-unit trace finds. The trace only chooses whether the near-miss sound plays. So the port needs the local player, both
+  teams, his life state and the arrow's movetype and facing, and no trace.
 - Bone attachment is client-created arrows only: `AttachEntityToBone` callers are `MoveBoneAttachments`
   (`c_baseanimating.cpp:6705-6720`), the bow HUD (`tf_hud_bowcharge.cpp:186`) and `c_tf_player.cpp:10240`. So a networked
   arrow never takes the `m_pAttachedTo` branch.
+
+**The arrows, ported (2026-12-10).**
+- **`C_TFProjectile_Arrow::OnDataChanged` calls no base** (`c_tf_projectile_arrow.cpp:63-82`). So an arrow, unlike the
+  rocket it derives from, skips `C_BaseAnimating`'s `ResetLatched` and `C_BaseEntity`'s creation `UpdateVisibility`. It
+  keeps its seeded spawn history, and it joins the render list through `PostDataUpdate`'s should-draw change
+  (`c_baseentity.cpp:2649-2655`). The healing bolt calls it after its trail, and the grappling hook before its rope (`:209`, `:215`).
+- **The grappling hook's `ClientThink` is its rope alone and calls no base** (`:273-276`), so a hook is never hidden. The
+  server parents only the hook (`tf_projectile_arrow.cpp:1436`), so a thinking arrow's origin is its abs origin.
+- **The receive wrote `m_fEffects` on every update, and a same-serial re-entry wrote everything.** Both would undo the
+  think's `EF_NODRAW`. Both were fixed first: a field is written only when its buffer names it. A re-entry's buffer is its
+  baseline overlaid by its wire (`CL_CopyNewEntity`, `0x180088f40`). The second fix also stopped a re-entry from erasing a
+  client-side `FrameAdvance` stamp.
+- `SimulateEntities` now runs the think list before each `Simulate` (`cdll_client_int.cpp:2005-2014`). The demo player
+  draws a played class only while its entity is in the render list.
+
+**Measured on `z1800`** (`playback-handles`, which counts timeline-drawn props whose host entity has no render handle).
+Every played class had its handle on every frame compared: 368,320 door frames, 184,160 dynamic-prop frames, 1,095
+arrow and 1,438 healing-bolt frames among them. So on this demo the new filter removes nothing the timeline drew. Three
+unplayed classes would lose frames, and they are for later groups: `CBaseEntity` (92,080, render mode none),
+`CTFWearable` (919,993 of 2,999,010 with no model loaded) and `CTFWearableRobotArm` (all 16,364 with no model loaded).
+Nobody has looked at arrows in the viewer.
 
 ### Group A, dynamic props (2026-12-10)
 

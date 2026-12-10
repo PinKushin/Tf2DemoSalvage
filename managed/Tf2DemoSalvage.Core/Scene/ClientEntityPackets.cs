@@ -23,6 +23,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// from `DT_BaseViewModel`.
 /// </param>
 /// <param name="projectile">Which TF2 projectile base a class descends from (<see cref="ProjectileKind"/>).</param>
+/// <param name="arrow">Which arrow class a class descends from (<see cref="ArrowFamily"/>).</param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -36,7 +37,8 @@ public sealed class ClientEntityPackets(
     int protocol = 0,
     Func<EntityState, bool>? player = null,
     Func<EntityState, bool>? viewModel = null,
-    Func<EntityState, ProjectileKind>? projectile = null)
+    Func<EntityState, ProjectileKind>? projectile = null,
+    Func<EntityState, ArrowFamily>? arrow = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -141,6 +143,7 @@ public sealed class ClientEntityPackets(
                 entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
+                entity.Arrow = arrow?.Invoke(state) ?? ArrowFamily.None;
                 entity.HasDynamicPropFlags = state.ClassName is { } className && ScenePropTrack.HasDynamicPropFlags(className);
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
@@ -224,6 +227,9 @@ public sealed class ClientEntityPackets(
             (entity.InitialVelocity[0], entity.InitialVelocity[1], entity.InitialVelocity[2]) = velocity;
         }
 
+        entity.Team = state.Team() ?? 0;
+        entity.LifeState = state.LifeState() ?? 0;
+        entity.MoveType = state.MoveType ?? MoveTypeNone;
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
         entity.IsRagdollRenderFx = state.RenderFx() == RenderFxRagdoll;
 

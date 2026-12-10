@@ -172,6 +172,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             bool created = entity.DataChangeEventCreated;
 
+            // `C_TFProjectile_Arrow::OnDataChanged` replaces the rocket's and calls no base: on creation it only joins the
+            // think list (`c_tf_projectile_arrow.cpp:63-70`); the healing bolt's and the grappling hook's call it (`:209`, `:215`).
+            if (entity.Arrow != ArrowFamily.None)
+            {
+                entity.ThinksAlways |= created;
+                entity.DataChangeEventQueued = false;
+                entity.DataChangeEventCreated = false;
+                continue;
+            }
+
             // `C_BaseEntity::OnDataChanged` (`c_baseentity.cpp`, after `CreateShadow`): `UpdateVisibility` on creation.
             if (created)
             {
@@ -198,6 +208,112 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.DataChangeEventQueued = false;
             entity.DataChangeEventCreated = false;
         }
+    }
+
+    /// <summary>
+    /// `CClientThinkList::PerformThinkFunctions`, from `SimulateEntities` before any `Simulate` (`cdll_client_int.cpp:2005`):
+    /// every entity at `CLIENT_THINK_ALWAYS`, dormant or not (`client_thinklist.cpp:186-220`, `:266-300`). The only thinkers
+    /// ported are the arrows; the grappling hook's think is its rope (`c_tf_projectile_arrow.cpp:273-276`), not drawn here.
+    /// </summary>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    public void PerformThinkFunctions(float curtime)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.ThinksAlways && entity.Arrow == ArrowFamily.Arrow)
+            {
+                ArrowThink(entity, curtime);
+            }
+        }
+    }
+
+    /// <summary>`NEAR_MISS_THRESHOLD` (`c_tf_projectile_arrow.cpp:36`).</summary>
+    private const float NearMissThreshold = 120f;
+
+    /// <summary>
+    /// `C_TFProjectile_Arrow::ClientThink` (`c_tf_projectile_arrow.cpp:98-140`) for a networked arrow, which is never bone
+    /// attached (`AttachEntityToBone`'s callers are client-created arrows only), so the `m_pAttachedTo` branch never runs.
+    /// Not ported: the crit trail's particles. A stopped think still finishes this call, as the engine's does.
+    /// </summary>
+    private void ArrowThink(ClientEntity arrow, float curtime)
+    {
+        if (!arrow.NearMiss && curtime > arrow.NextNearMissCheck)
+        {
+            CheckNearMiss(arrow);
+            arrow.NextNearMissCheck = curtime + 0.05f;
+        }
+
+        if (arrow.IsDormant && (arrow.Effects & ClientEntity.NoDrawEffect) == 0)
+        {
+            SetEffects(arrow, arrow.Effects | ClientEntity.NoDrawEffect);
+        }
+    }
+
+    /// <summary>`CheckNearMiss` (`:146-158`): a stationary arrow settles the check; a near miss also stops the think.</summary>
+    private void CheckNearMiss(ClientEntity arrow)
+    {
+        if (arrow.MoveType == MoveTypeNone)
+        {
+            arrow.NearMiss = true;
+            return;
+        }
+
+        if (PerformNearMiss(arrow))
+        {
+            arrow.ThinksAlways = false;
+            arrow.NearMiss = true;
+        }
+    }
+
+    /// <summary>`MOVETYPE_NONE`.</summary>
+    private const int MoveTypeNone = 0;
+
+    /// <summary>
+    /// `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`), its answer: both outcomes of its trace return true, so the trace
+    /// only chooses whether the near-miss sound plays, which is not ported. A networked arrow is never parented (the server
+    /// parents only the grappling hook, `tf_projectile_arrow.cpp:1436`), nor is a player, so each origin is its abs origin.
+    /// </summary>
+    private bool PerformNearMiss(ClientEntity arrow)
+    {
+        // `!pLocalPlayer || !pLocalPlayer->IsAlive()`; `IsAlive` is `m_lifeState == LIFE_ALIVE`.
+        if (Get(LocalPlayer) is not { IsPlayer: true } local || local.LifeState != 0 || local.Team == arrow.Team)
+        {
+            return false;
+        }
+
+        // `AngleVectors( GetAbsAngles(), &forward )` (`mathlib_base.cpp`), and the point 200 units ahead.
+        float pitch = float.DegreesToRadians(arrow.Angles[0]);
+        float yaw = float.DegreesToRadians(arrow.Angles[1]);
+        (float sp, float cp) = MathF.SinCos(pitch);
+        (float sy, float cy) = MathF.SinCos(yaw);
+        float[] forward = [cp * cy, cp * sy, -sp];
+        float[] from = arrow.Origin;
+        float[] player = local.Origin;
+        float[] to = [from[0] + (forward[0] * 200f), from[1] + (forward[1] * 200f), from[2] + (forward[2] * 200f)];
+
+        // Moving away: stop checking.
+        if (DistanceSquared(to, player) > DistanceSquared(from, player))
+        {
+            return true;
+        }
+
+        // `CalcClosestPointOnLineSegment` (`mathlib_base.cpp`): `CalcClosestPointToLineT`, clamped to the segment.
+        float[] direction = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        float divisor = Dot(direction, direction);
+        float t = divisor < 0.00001f ? 0f : (Dot(direction, player) - Dot(direction, from)) / divisor;
+        t = Math.Clamp(t, 0f, 1f);
+        float[] closest = [from[0] + (direction[0] * t), from[1] + (direction[1] * t), from[2] + (direction[2] * t)];
+        return MathF.Sqrt(DistanceSquared(player, closest)) <= NearMissThreshold;
+    }
+
+    private static float Dot(float[] a, float[] b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);
+
+    private static float DistanceSquared(float[] a, float[] b)
+    {
+        float x = a[0] - b[0];
+        float y = a[1] - b[1];
+        float z = a[2] - b[2];
+        return (x * x) + (y * y) + (z * z);
     }
 
     /// <summary>

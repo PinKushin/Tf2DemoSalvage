@@ -119,6 +119,27 @@ public sealed class TimelineMomentsPlaybackTests
         }
     }
 
+    /// <summary>
+    /// Only an entity in the render list is drawn (`UpdateVisibility`, `c_baseentity.cpp:1370`): one the host has taken out,
+    /// here by making it dormant (`SetDormant`, `:4015-4024`), is not, though the timeline's track still holds it.
+    /// </summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void PropsAt_APlayedEntityOutOfTheRenderList_IsNotDrawn(bool dormant, bool drawn)
+    {
+        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        using (playback)
+        {
+            Drawn(moments, 12d).ShouldBeTrue();
+            if (dormant)
+            {
+                ClientEntityList.NotifyShouldTransmit(playback.Host.Entities!.Get(Prop)!, transmit: false);
+            }
+
+            Drawn(moments, 12.6d).ShouldBe(drawn);
+        }
+    }
+
     [Test]
     public void PropsAt_AClassNotPlayed_IsDrawnOffTheTimeline()
     {
