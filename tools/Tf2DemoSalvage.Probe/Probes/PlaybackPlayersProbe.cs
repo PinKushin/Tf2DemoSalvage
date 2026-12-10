@@ -31,6 +31,13 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// activity. The largest pair, host jump against timeline air walk, is the air walk's rise test (`vecVelocity.z &gt; 300`)
 /// read on `EstimateAbsVelocity` by the host and on differenced positions by the timeline: an input difference, not a
 /// rule difference. A dead, dormant or undrawn player is skipped, because `ShouldUpdateAnimState` leaves his activity stale.
+///
+/// **Step 4 reading, same demo, through `TimelineMoments.PlayersAt`**: every eligible pose carries the host's pose
+/// (925,717). Of 742,155 alive, the host's render yaw is 0.11 degrees from the timeline's feet on the mean and its eye yaw
+/// 0.07, with 808 eye yaws over 5 degrees: the worst a run of seven ticks before a teleport where the host's interpolated
+/// eyes swing in from 179.8 while the timeline's sit near zero (entity 5 at 10624; not yet explained). 80 alive poses are on
+/// another model than the scene draws, each at a class change, and are drawn off the timeline. The first run read 20% "on
+/// another model": every one was a dead player, whom the scene does not draw, so the dead are left out of both counts.
 /// </remarks>
 public sealed class PlaybackPlayersProbe : IProbe
 {
@@ -75,6 +82,10 @@ public sealed class PlaybackPlayersProbe : IProbe
             },
             snapshotSeconds: 5d);
 
+        // The production path: the viewer's source, which advances the host and hands each player its pose (step 4).
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        (int Hosted, int Eligible, int ModelMismatch, double YawSum, float YawMax, int YawShown, double EyeSum, int Alive, int EyeOver5) hosting = default;
+
         double phase = 0d;
         List<ScenePlayer> props = [];
         (int Compared, int Differ, int NoState) seen = default;
@@ -89,12 +100,49 @@ public sealed class PlaybackPlayersProbe : IProbe
         {
             phase = (phase + 0.6180339887) % 1d;
             controls.Steps++;
-            playback.AdvanceTo(tick, jumped: false);
-            timeline.PlayersAt(tick, props);
+            props.Clear();
+            moments.PlayersAt(tick, props);
 
             foreach (ScenePlayer prop in props)
             {
                 controls.Props++;
+                if (!prop.Conditions.Has(PlayerConditions.Taunting) && prop.CustomModel is null &&
+                    prop.EntityIndex != timeline.RecorderEntityIndex)
+                {
+                    hosting.Eligible++;
+                }
+
+                if (prop.HostPose is { } hostPose)
+                {
+                    hosting.Hosted++;
+                    string? drawnModel = PlayerProps.ModelFor(prop, appearance);
+                    if (prop.IsAlive && !string.Equals(drawnModel, hostPose.ModelPath, StringComparison.OrdinalIgnoreCase) &&
+                        hosting.ModelMismatch++ < shown)
+                    {
+                        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"  model: tick {tick:0.00} entity {prop.EntityIndex} drawn {drawnModel} host {hostPose.ModelPath} alive {prop.IsAlive} class {prop.PlayerClass}"));
+                    }
+
+                    if (!prop.IsAlive)
+                    {
+                        continue;
+                    }
+
+                    float yaw = MathF.Abs(((((hostPose.Yaw - prop.Yaw) % 360f) + 540f) % 360f) - 180f);
+                    float hostEye = playback.Host.Entities?.Get(prop.EntityIndex)?.AnimState?.EyeYaw ?? 0f;
+                    float eye = MathF.Abs(((((hostEye - (prop.EyeYaw ?? 0f)) % 360f) + 540f) % 360f) - 180f);
+                    hosting.YawSum += yaw;
+                    hosting.YawMax = MathF.Max(hosting.YawMax, yaw);
+                    hosting.EyeSum += eye;
+                    hosting.Alive++;
+                    hosting.EyeOver5 += eye > 5f ? 1 : 0;
+                    if (yaw > 30f && tick > 5000d && hosting.YawShown++ < shown)
+                    {
+                        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"  yaw: tick {tick:0.00} entity {prop.EntityIndex} host {hostPose.Yaw:0.0} timeline {prop.Yaw:0.0} eye {prop.EyeYaw:0.0} speed {prop.Speed:0.0} hostEye {playback.Host.Entities?.Get(prop.EntityIndex)?.AnimState?.EyeYaw:0.0}"));
+                    }
+                }
+
                 float speed = prop.Speed;
                 controls.WithSpeed++;
                 if (playback.Host.Entities?.Get(prop.EntityIndex) is not { } held)
@@ -160,6 +208,10 @@ public sealed class PlaybackPlayersProbe : IProbe
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  controls: {controls.Steps} steps to tick {timeline.LastTick} (host stopped {playback.Host.Stopped}), {controls.Props} props, " +
             $"{controls.WithSpeed} with a speed, {controls.Unheld} not held by the host, {controls.NotPlayer} held but no player, {controls.NotUpdated} not updated (dead, dormant, undrawn)"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  hosted (step 4): {hosting.Hosted} of {hosting.Eligible} eligible poses carry the host's pose; {hosting.ModelMismatch} on another model " +
+            $"(alive, drawn off the timeline); over {hosting.Alive} alive: host yaw against timeline yaw mean {(hosting.Alive == 0 ? 0d : hosting.YawSum / hosting.Alive):0.00}, " +
+            $"max {hosting.YawMax:0.00} degrees; eye yaw mean {(hosting.Alive == 0 ? 0d : hosting.EyeSum / hosting.Alive):0.00}, {hosting.EyeOver5} over 5 degrees"));
         output.WriteLine("  host activities: " + Counts(hostActivities));
         output.WriteLine("  timeline activities: " + Counts(timelineActivities));
         output.WriteLine("  disagreements (host/timeline): " + string.Join(' ',

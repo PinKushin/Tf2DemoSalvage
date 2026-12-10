@@ -346,6 +346,25 @@ public sealed class ClientEntityPlayerConformanceTests
         list.Get(Player)!.PoseParameters[0].ShouldBe(0.25f);
     }
 
+    /// <summary>
+    /// What bone setup reads off the player after `UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`): his model, his
+    /// sequence and cycle, his pose parameters at the model's count (`body_pitch` 0.25 for 45 down), his seven overlays, and
+    /// `m_angRender[YAW]` (90, planted under his eyes).
+    /// </summary>
+    [Test]
+    public void PlayerPose_AfterTheUpdate_IsWhatTheAnimStateLeft()
+    {
+        (ClientEntityList list, _, _) = AnimatedSpy(
+            Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float));
+        ClientEntity entity = list.Get(Player)!;
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        HostPlayerPose pose = entity.PlayerPose().ShouldNotBeNull();
+        (pose.ModelPath, pose.Sequence, pose.Cycle, string.Join(' ', pose.PoseParameters), pose.Layers.Count, pose.Yaw)
+            .ShouldBe(("class8.mdl", entity.Sequence, entity.Cycle[0], "0.25", GestureSlots.Count, 90f));
+    }
+
     /// <summary>A spy with a `body_pitch` pose, client-animated, looking 45 down, entered with the given extra properties.</summary>
     private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) AnimatedSpy(params DecodedProperty[] extra)
     {

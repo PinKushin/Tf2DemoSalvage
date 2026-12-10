@@ -431,7 +431,7 @@ public static class PlayerProps
                     player.Team),
                 appearance);
 
-            into.Add(new SceneProp(
+            SceneProp prop = new(
                 player.EntityIndex,
                 model,
                 SceneModelKind.Studio,
@@ -550,9 +550,33 @@ public static class PlayerProps
                 Collision: PlayerHull.Collision(player.Flags),
 
                 // A newcomer in the player's slot is a new C_TFPlayer, with none of the last one's state (B727).
-                SerialNumber: player.SerialNumber));
+                SerialNumber: player.SerialNumber);
+
+            into.Add(player.HostPose is { } host && string.Equals(host.ModelPath, model, StringComparison.OrdinalIgnoreCase)
+                ? Hosted(prop, host)
+                : prop);
         }
     }
+
+    /// <summary>
+    /// A player the D283 host posed (step 6, group A players, step 4), drawn as `C_TFPlayer::UpdateClientSideAnimation`
+    /// left him (`c_tf_player.cpp:4275-4303`): the frame derives nothing again, so no speed for the scene's activity and
+    /// pose latch, no gestures besides the anim state's overlays, and no client animation of the scene's own.
+    /// </summary>
+    private static SceneProp Hosted(SceneProp prop, HostPlayerPose host) => prop with
+    {
+        Pose = prop.Pose with
+        {
+            Sequence = host.Sequence,
+            Cycle = host.Cycle,
+            PoseParameters = host.PoseParameters,
+            Layers = host.Layers,
+            Yaw = host.Yaw,
+            Speed = null,
+            Gestures = null,
+        },
+        ClientSideAnimated = false,
+    };
 
     /// <summary>
     /// The active weapon's `GetPlayerPoseParamList` (`tf_playeranimstate.cpp:392-412`), which the anim state sets on the

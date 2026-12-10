@@ -222,6 +222,12 @@ public readonly record struct ScenePlayer(
     public TfPosture Posture { get => D.Posture; init => _detail = ScenePlayerDetail.Normal(D with { Posture = value }); }
 
     /// <summary>
+    /// How the D283 host posed him this frame, which the scene draws in place of everything it would derive from the
+    /// rest of this record; null off the host, and never stored on the timeline.
+    /// </summary>
+    public HostPlayerPose? HostPose { get => D.HostPose; init => _detail = ScenePlayerDetail.Normal(D with { HostPose = value }); }
+
+    /// <summary>
     /// How many times the player's anim state has called `RestartMainSequence` (`multiplayer_animstate.cpp:787-795`) by
     /// this tick: a jump's event, first frame and landing, an air walk's end, a swim's first frame (B876 part 2).
     /// </summary>

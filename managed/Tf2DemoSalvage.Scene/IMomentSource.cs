@@ -407,10 +407,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// (`c_tf_projectile_arrow.cpp:98-140`; the grappling hook's rope is not drawn), then the fireball, energy ring and arm
     /// orb, whose drawn state is the server's render mode and model as received (`tf_projectile_dragons_fury.cpp:65-70`,
     /// `tf_projectile_energy_ring.cpp:182-189`, `tf_weapon_mechanical_arm.cpp:586-596`). Their client-made temp entities,
-    /// particles and the fireball's dynamic light are not drawn here.
+    /// particles and the fireball's dynamic light are not drawn here. Then the players, posed by the host's anim state
+    /// (`PlayPlayers`, which names the players still drawn off the timeline).
     /// </summary>
     public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal)
     {
+        PlayerClass,
         SolidBrushEntities.DoorClass,
         "CDynamicProp",
         "CBasePropDoor",
@@ -439,21 +441,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// </summary>
     private void Play(double tick, ICollection<SceneProp> into, bool interpolating)
     {
-        if (!interpolating || Playback is not { } playback || into is not IList<SceneProp> drawn)
+        if (into is not IList<SceneProp> drawn || !Advance(tick, interpolating) || Playback is not { } playback)
         {
             return;
         }
-
-        // A jump (a seek, a scrub, a load) since the frame that last landed replays; a played frame is one frame (B931). A
-        // jump the walk ahead has yet to reach keeps the timeline's props until it does (D284), and stays a jump until then:
-        // taken as landed while waiting, the next frame would run the whole distance as one frame (B931 review 1).
-        int jumps = Jumps?.Invoke() ?? 0;
-        if (!playback.AdvanceTo(tick, jumps != _jumps))
-        {
-            return;
-        }
-
-        _jumps = jumps;
 
         for (int index = drawn.Count - 1; index >= 0; index--)
         {
@@ -483,6 +474,63 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         }
     }
 
+    /// <summary>
+    /// Runs <see cref="Playback"/> to the drawn tick, for <see cref="PlayersAt"/> and <see cref="PropsAt"/> both: whether it
+    /// landed there. The second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing.
+    /// </summary>
+    private bool Advance(double tick, bool interpolating)
+    {
+        if (!interpolating || Playback is not { } playback)
+        {
+            return false;
+        }
+
+        // A jump (a seek, a scrub, a load) since the frame that last landed replays; a played frame is one frame (B931). A
+        // jump the walk ahead has yet to reach keeps the timeline's props until it does (D284), and stays a jump until then:
+        // taken as landed while waiting, the next frame would run the whole distance as one frame (B931 review 1).
+        int jumps = Jumps?.Invoke() ?? 0;
+        if (!playback.AdvanceTo(tick, jumps != _jumps))
+        {
+            return false;
+        }
+
+        _jumps = jumps;
+        return true;
+    }
+
+    /// <summary>
+    /// Gives each player the host can pose (D283 step 6, group A players, step 4) the pose it left him in.
+    /// <b>Not yet</b>, so drawn off the timeline: a taunting player (the scene's VCD sequence is not ported to the host), a
+    /// custom model (its render angles are not), and the recorder of a point-of-view demo (his own eye angles are not).
+    /// </summary>
+    private void PlayPlayers(double tick, ICollection<ScenePlayer> into, bool interpolating)
+    {
+        if (!PlayedClasses.Contains(PlayerClass) || into is not IList<ScenePlayer> drawn || !Advance(tick, interpolating) ||
+            Playback is not { } playback)
+        {
+            return;
+        }
+
+        for (int index = 0; index < drawn.Count; index++)
+        {
+            ScenePlayer player = drawn[index];
+            if (player.Conditions.Has(PlayerConditions.Taunting) || player.CustomModel is not null ||
+                player.EntityIndex == timeline.RecorderEntityIndex)
+            {
+                continue;
+            }
+
+            if (playback.Host.Table?.TryGet(player.EntityIndex, out EntityState? state) == true &&
+                string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal) &&
+                playback.Host.Entities?.Get(player.EntityIndex)?.PlayerPose() is { } pose)
+            {
+                drawn[index] = player with { HostPose = pose };
+            }
+        }
+    }
+
+    private const string PlayerClass = "CTFPlayer";
+
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
 
@@ -493,10 +541,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public Prediction.RecorderPrediction? Prediction { get; init; }
 
     /// <inheritdoc />
-    public void PlayersAt(
-        double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
+    public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
+    {
         timeline.PlayersAt(
             tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick), Clock);
+        PlayPlayers(tick, into, interpolating);
+    }
 
     /// <inheritdoc />
     /// <remarks>

@@ -37,6 +37,41 @@ public sealed class PlayerPropsTests
         drawn[0].Kind.ShouldBe(SceneModelKind.Studio);
     }
 
+    /// <summary>
+    /// A player the host posed this frame (D283 step 6, group A players, step 4) is drawn as `C_TFPlayer` left him after
+    /// `UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`): his sequence, cycle, pose parameters, the anim state's
+    /// overlays and `m_angRender[YAW]`, with nothing for the frame to derive again, so no speed, no gestures and no client
+    /// animation of its own. A host pose of another model is not his and is not taken: its sequences number another file.
+    /// </summary>
+    [TestCase("models/player/soldier.mdl", true)]
+    [TestCase("models/player/medic.mdl", false)]
+    public void Add_APlayerTheHostPosed_IsDrawnAsTheHostPosedHimOnHisOwnModel(string hostModel, bool taken)
+    {
+        List<SceneProp> drawn = [];
+        List<SceneProp> timeline = [];
+        SceneAnimationLayer layer = new(1, 9, 0.5f, 1f, PrevCycle: 0.25f);
+        HostPlayerPose host = new(hostModel, 7, 0.25f, [0.5f, 0.75f], [layer], 123f);
+        ScenePlayer moving = Soldier() with
+        {
+            Speed = 200f,
+            Yaw = 45f,
+            Gestures = [new SceneGesture(GestureSlot.AttackAndReload, "ACT_MP_ATTACK_STAND_PRIMARY", null, true, 0)],
+        };
+
+        PlayerProps.Add([moving with { HostPose = host }], drawn, new Appearance(), NoParts);
+        PlayerProps.Add([moving], timeline, new Appearance(), NoParts);
+
+        SceneProp prop = drawn.ShouldHaveSingleItem();
+        SceneProp own = timeline.ShouldHaveSingleItem();
+        (prop.Pose.Sequence, prop.Pose.Cycle, string.Join(' ', prop.Pose.PoseParameters), string.Join(' ', prop.Pose.Layers),
+                prop.Pose.Yaw, prop.Pose.Speed, prop.Pose.Gestures?.Count ?? 0, prop.ClientSideAnimated)
+            .ShouldBe(
+                taken
+                    ? (7, 0.25f, "0.5 0.75", layer.ToString(), 123f, null, 0, false)
+                    : (own.Pose.Sequence, own.Pose.Cycle, string.Join(' ', own.Pose.PoseParameters),
+                        string.Join(' ', own.Pose.Layers), 45f, 200f, 1, own.ClientSideAnimated));
+    }
+
     /// <remarks>
     /// **A custom model is drawn in place of the class's** (B763): `ValidateModelIndex`'s last branch takes
     /// `pClass->GetModelName()` (`c_tf_player.cpp:9015-9021`), which returns `m_iszCustomModel` when set

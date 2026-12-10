@@ -259,6 +259,30 @@ public sealed class ClientEntity
     }
 
     /// <summary>
+    /// A player as `UpdateClientSideAnimation` left him (`c_tf_player.cpp:4275-4303`): his sequence, cycle, pose parameters at
+    /// the model's count, the anim state's overlays and the render yaw. Null without an anim state or a loaded model.
+    /// </summary>
+    /// <returns>The pose, or null.</returns>
+    public HostPlayerPose? PlayerPose()
+    {
+        if (AnimState is not { } state || LoadedModelPath is not { } path || Model is not { } model)
+        {
+            return null;
+        }
+
+        // ponytail: two arrays a drawn player a frame; pool them when a measurement shows the cost.
+        SceneAnimationLayer[] layers = new SceneAnimationLayer[state.Slots.Layers.Count];
+        for (int index = 0; index < layers.Length; index++)
+        {
+            AnimationLayer layer = state.Slots.Layers[index];
+            layers[index] = new SceneAnimationLayer(layer.Order, layer.Sequence, layer.Cycle, layer.Weight, PrevCycle: layer.PrevCycle);
+        }
+
+        return new HostPlayerPose(
+            path, Sequence, Cycle[0], PoseParameters[..Math.Min(model.PoseParameters.Count, MaxPoseParameters)], layers, state.RenderYaw);
+    }
+
+    /// <summary>
     /// `C_TFPlayer::m_angEyeAngles`, written by the receive and then by `m_iv_angEyeAngles`, which the constructor adds as a
     /// `LATCH_SIMULATION_VAR` (`c_tf_player.cpp:3864`, `:3874`; <see cref="AddPlayerVars"/>). Zero for an entity that is no player.
     /// </summary>
