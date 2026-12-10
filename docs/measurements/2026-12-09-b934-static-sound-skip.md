@@ -42,7 +42,9 @@ UI gate phase 2 on B932 (`eea5381a4`), the failing run's viewer log (`viewer-202
 From the second end jump (`seek to 57551`, 18:46:34.886) to the log's end (18:46:44): 6,722 `sound start tick` lines
 (each a start that reached the sink), 5,838 `sound started no voice (NoStaticChannel)`, 749 `sound started no voice
 (NoSource)`, 8,057 `sound stop tick`. Counted with `grep -c` over the log from that line. The starts fall between
-18:46:34.905 and 18:46:36.508. The log has eight `SLOW SOUND` lines in all; the two above are the end jumps' (the
+18:46:34.905 and 18:46:36.508. The first end jump, log lines 619858 to 650983, counted the same way: 6,723
+`sound start tick`, 5,308 `NoStaticChannel`, 1,278 `NoSource` (each phrase matched whole; the bare word also matches
+the separate `a sound was not started` line). The log has eight `SLOW SOUND` lines in all; the two above are the end jumps' (the
 others include 782 ms at 18:37:09, not an end jump).
 
 Earlier logs the same day, 16:07 to 17:09 (`viewer-20261209-160754-30980`, `-161247-21992`, `-161752-42552`,

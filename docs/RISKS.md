@@ -50186,7 +50186,7 @@ log, 6,722 starts reached the sink: 5,838 refused for a static channel, 749 refu
 round 3 of B934). `AudioOutput.Play` says 64 dynamic and 64 static voices, two sources each, hold 256 sources at most,
 "what any device gives"; a `NoSource` refusal says the device gives fewer, or voices hold sources past their channel, or
 sources are held outside the 128 voices (none traced). Each such start converts its wave twice and asks for two sources before the
-refusal (review round 2 of B934, Fable). *Not traced*: which of the two; next step is logging the device's source count
+refusal (review round 2 of B934, Fable). *Not traced*: which of the three; next step is logging the device's source count
 and `Playing` at the first `NoSource`.
 
 ## B934 — a skip's static sounds stall the frame they land in (2026-12-09) — IN REVIEW (fixed in code, phase 2 not run)
