@@ -156,6 +156,9 @@ public sealed class DemoPlayer
         _serverTimed = ServerTimed(_commands, ServerTimedWindowPackets, PlacementChanges);
     }
 
+    /// <summary>What construction fixed and nothing writes after: a checkpoint of a host holding this player shares them.</summary>
+    internal IEnumerable<object> Inputs => [_commands, _stamped, _serverTimed, _latestPacketTick, PlacementChanges];
+
     /// <summary>Where the placement this player reads changed its delay, recorded as it was built: an instrument for the probe.</summary>
     /// <remarks>Two small lists per player, filled once at construction (16 and 252 entries on rgl).</remarks>
     internal ServerTimedChanges PlacementChanges { get; } = new();

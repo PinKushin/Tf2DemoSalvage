@@ -1726,7 +1726,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **The doors, drawn by the demo player being rebuilt as TF2's** (D283 step 5): it reads the file again, one command
         // at a time, and runs to the tick each frame draws. The rest of the scene stays on the timeline until step 6.
         ClosePlayback();
-        _playback = _timeline is null
+        _playback = _timeline is not { } played
             ? null
             : new DemoPlayback(
                 Tf2DemoSalvage.Core.Container.DemoCommandReader.ReadFile(_demo.Path),
@@ -1741,7 +1741,8 @@ public sealed partial class ViewerPresenter : IDisposable
                         PlayerProps.TranslateActivity(holder, activity, _moment.Appearance, declared),
                     WeaponPoseParameters = holder => PlayerProps.WeaponPoseParameters(holder, _moment.Appearance),
                 },
-                SnapshotSeconds);
+                SnapshotSeconds,
+                () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });
 
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
         // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.

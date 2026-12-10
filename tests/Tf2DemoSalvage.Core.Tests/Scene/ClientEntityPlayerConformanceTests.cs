@@ -387,6 +387,41 @@ public sealed class ClientEntityPlayerConformanceTests
         (entity.LoadedModelPath, pitch, entity.AnimState!.RenderYaw).ShouldBe(("class7.mdl", 0.5f, 100f));
     }
 
+    /// <summary>
+    /// `C_TFPlayer::UpdateClientSideAnimation` (`c_tf_player.cpp:4279-4284`) runs the local player's anim state on
+    /// `EyeAngles()`, which outside a kill cam is `pl.v_angle` (`:7280-7290`, `baseplayer_shared.cpp:303-311`) — what
+    /// `InterpolateViewpoint` hands `SetLocalViewAngles` (finding 68) — not his received `m_angEyeAngles`: looking level
+    /// (`body_pitch` 0.5) at yaw 30, where his received eyes are 45 down at 90. Anyone else keeps the received angles.
+    /// </summary>
+    [TestCase(Local, 0.5f, 30f)]
+    [TestCase(Player, 0.25f, 90f)]
+    public void UpdateClientSideAnimations_TheLocalPlayer_AnimatesOnHisLocalViewAngles(int index, float pitch, float yaw)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = AnimatedSpy(
+            Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float));
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Local,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(2, "DT_TFLocalPlayerExclusive", "m_angEyeAngles[0]", PropertyValue.FromFloat(45f), SendPropType.Float),
+                    Property(3, "DT_TFLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float),
+                ]));
+        list.LocalViewAngles = (0f, 30f);
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        ClientEntity entity = list.Get(index)!;
+        (entity.PoseParameters[0], entity.AnimState!.RenderYaw).ShouldBe((pitch, yaw));
+    }
+
     /// <summary>A spy with a `body_pitch` pose, client-animated, looking 45 down, entered with the given extra properties.</summary>
     private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) AnimatedSpy(params DecodedProperty[] extra)
     {

@@ -33,6 +33,7 @@ public sealed class DemoPlayback : IDisposable
     private readonly ushort _protocol;
     private readonly ClientInterp _client;
     private readonly Func<DemoSchema, ClientEntityList> _entities;
+    private readonly Func<DemoPlayer>? _view;
 
     // The walk's snapshots, added by its thread and read by a seek's; `_aheadLock` guards the list.
     private readonly List<Snapshot> _ahead = [];
@@ -77,12 +78,14 @@ public sealed class DemoPlayback : IDisposable
     /// Demo seconds between snapshots after the first frame past `dem_synctick`, which is always one; 0 snapshots every
     /// frame, infinity the start and that frame alone.
     /// </param>
+    /// <param name="view">Makes each host its own view half of `CDemoPlayer` (<see cref="DemoHost"/>); null for none.</param>
     public DemoPlayback(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
         ClientInterp client,
         Func<DemoSchema, ClientEntityList> entities,
-        double snapshotSeconds)
+        double snapshotSeconds,
+        Func<DemoPlayer>? view = null)
     {
         // Not a spacing: a NaN compares false, so it would silently act as infinity.
         if (double.IsNaN(snapshotSeconds) || snapshotSeconds < 0d)
@@ -94,7 +97,8 @@ public sealed class DemoPlayback : IDisposable
         _protocol = protocol;
         _client = client;
         _entities = entities;
-        Host = new DemoHost(commands, protocol, client, entities);
+        _view = view;
+        Host = new DemoHost(commands, protocol, client, entities, view?.Invoke());
         _snapshotSeconds = snapshotSeconds;
         _snapshots.Add(new Snapshot(0, 0, 0d, Synced: false, Host.Checkpoint()));
         _recordEnd = (Host.PlaybackTick, Host.DrawnTick);
@@ -422,7 +426,7 @@ public sealed class DemoPlayback : IDisposable
     /// <returns>Whether it ran a frame; false at `dem_stop` or once disposed, when the walk has ended.</returns>
     internal bool WalkFrame()
     {
-        if (_disposed || (_walker ??= new DemoHost(_commands, _protocol, _client, _entities)).Stopped)
+        if (_disposed || (_walker ??= new DemoHost(_commands, _protocol, _client, _entities, _view?.Invoke())).Stopped)
         {
             _walkEnded = true;
             return false;

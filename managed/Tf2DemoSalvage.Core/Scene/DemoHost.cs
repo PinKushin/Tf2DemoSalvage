@@ -56,6 +56,7 @@ public sealed class DemoHost : IDisposable
     private readonly ModelPrecache _precache = new();
     private readonly ClientEvents _events = new();
     private readonly Dictionary<int, string> _classNames = [];
+    private readonly DemoPlayer? _view;
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -75,16 +76,22 @@ public sealed class DemoHost : IDisposable
     /// Makes the client entity list once `dem_datatables` is read: its `ShouldInterpolate` reads the renderer's visibility,
     /// which only the caller knows.
     /// </param>
+    /// <param name="view">
+    /// `CDemoPlayer`'s view half over the same demo, this host's own: what `SCR_UpdateScreen` interpolates each frame
+    /// (finding 68). Null hands the local player no view angles.
+    /// </param>
     public DemoHost(
         IEnumerable<DemoCommand> commands,
         ushort protocol,
         ClientInterp client,
-        Func<DemoSchema, ClientEntityList> entities)
+        Func<DemoSchema, ClientEntityList> entities,
+        DemoPlayer? view = null)
     {
         _reader = new DemoPacketReader(commands);
         _state = new NetDecodeState { NetworkProtocol = protocol };
         _client = client;
         _entities = entities;
+        _view = view;
     }
 
     /// <summary>The interpolation amount this frame runs under, in seconds (<see cref="RunFrame"/>).</summary>
@@ -209,6 +216,13 @@ public sealed class DemoHost : IDisposable
             RunFrameClient();
         }
 
+        // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68); its `SetLocalViewAngles`
+        // is the local player's `pl.v_angle`. While it answers nothing the engine sets nothing.
+        if (_view?.InterpolateViewpoint(DrawnTick) is { } viewpoint && Entities is { } list)
+        {
+            list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw);
+        }
+
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
@@ -259,8 +273,17 @@ public sealed class DemoHost : IDisposable
     /// <inheritdoc/>
     public void Dispose() => _reader.Dispose();
 
-    /// <summary>What a copy shares: the schema's graph once read, the commands, and the callbacks' owners.</summary>
-    private HashSet<object> Shared() => new(_shared, ReferenceEqualityComparer.Instance) { _shared, _reader.Source, _entities };
+    /// <summary>What a copy shares: the schema's graph once read, the commands, the callbacks' owners, and the view's inputs.</summary>
+    private HashSet<object> Shared()
+    {
+        HashSet<object> shared = new(_shared, ReferenceEqualityComparer.Instance) { _shared, _reader.Source, _entities };
+        if (_view is not null)
+        {
+            shared.UnionWith(_view.Inputs);
+        }
+
+        return shared;
+    }
 
     /// <summary>
     /// `GetInterpolationAmount`'s branch for a demo not recorded locally (`c_baseentity.cpp:5916-5938`):

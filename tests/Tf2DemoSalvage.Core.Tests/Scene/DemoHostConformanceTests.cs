@@ -316,4 +316,43 @@ public sealed class DemoHostConformanceTests
         compared.ShouldBeGreaterThan(8000);
         unexplained.ShouldBeEmpty();
     }
+
+    /// <summary>
+    /// `SCR_UpdateScreen` runs `CDemoPlayer::InterpolateViewpoint` every rendered frame before `FRAME_RENDER_START`, and
+    /// its `SetLocalViewAngles` is the local player's `pl.v_angle` (finding 68), which his anim state reads: each frame's
+    /// `LocalViewAngles` are what a demo player asked at that frame's drawn tick answered, held where it answers nothing.
+    /// The recorded yaw turns two degrees a tick and the frames are two thirds of a tick, so the answers move between
+    /// packets.
+    /// </summary>
+    [Test]
+    public void RunFrame_APovDemo_HandsTheLocalPlayerTheInterpolatedViewpoint()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            new DemoPlayer(timeline));
+        DemoPlayer control = new(timeline);
+        List<float> seen = [];
+        List<float> expected = [];
+        float held = 0f;
+
+        // The packets are ticks 100 to 110, so 180 frames of two thirds of a tick play past them.
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            held = control.InterpolateViewpoint(host.DrawnTick)?.LocalAngles.Yaw ?? held;
+            if (host.Entities is { } list)
+            {
+                expected.Add(held);
+                seen.Add(list.LocalViewAngles.Yaw);
+            }
+        }
+
+        (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true), string.Join(' ', seen));
+    }
 }

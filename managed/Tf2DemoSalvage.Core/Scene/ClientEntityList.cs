@@ -142,6 +142,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 
+    /// <summary>
+    /// The local player's `pl.v_angle`, pitch and yaw: what `CDemoPlayer::InterpolateViewpoint` last handed
+    /// `SetLocalViewAngles` (finding 68), which his anim state reads in place of his received eye angles.
+    /// </summary>
+    public (float Pitch, float Yaw) LocalViewAngles { get; set; }
+
     /// <summary>Every entity held.</summary>
     internal IEnumerable<ClientEntity> All => _entities.Values;
 
@@ -718,9 +724,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// his anim state first, whatever his sequence, with his received `m_angEyeAngles`.
     /// </summary>
     /// <remarks>
-    /// Not ported: the local player's `EyeAngles()`, his `pl.v_angle` (`baseplayer_shared.cpp:303-321`), which he takes in
-    /// place of the received angles outside a kill cam (`c_tf_player.cpp:7280-7290`); and the active weapon's
-    /// `UpdateAllViewmodelAddons`.
+    /// The local player's are his `EyeAngles()` instead (`:4279-4284`): `pl.v_angle` outside a kill cam
+    /// (`c_tf_player.cpp:7280-7290`, `baseplayer_shared.cpp:303-311`; `g_nKillCamMode` is never assigned on the client),
+    /// <see cref="LocalViewAngles"/>. Not ported: a parented local player's eyes rotated into the world (`:312-321`), and
+    /// the active weapon's `UpdateAllViewmodelAddons`.
     /// </remarks>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
@@ -743,7 +750,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     DemoTimeline.BodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
                         ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
                         : null;
-                animState.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, (entity.EyeAngles[0], entity.EyeAngles[1]), frame);
+                (float Pitch, float Yaw) eyes = entity.Index == LocalPlayer ? LocalViewAngles : (entity.EyeAngles[0], entity.EyeAngles[1]);
+                animState.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, eyes, frame);
             }
 
             if (entity.Sequence != -1)

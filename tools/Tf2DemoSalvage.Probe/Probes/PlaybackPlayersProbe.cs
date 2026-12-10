@@ -80,7 +80,8 @@ public sealed class PlaybackPlayersProbe : IProbe
                 TranslateActivity = (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, appearance, declared),
                 WeaponPoseParameters = holder => PlayerProps.WeaponPoseParameters(holder, appearance),
             },
-            snapshotSeconds: 5d);
+            snapshotSeconds: 5d,
+            view: () => new DemoPlayer(timeline));
 
         // The production path: the viewer's source, which advances the host and hands each player its pose (step 4).
         TimelineMoments moments = new(timeline) { Playback = playback };
