@@ -566,19 +566,26 @@ public static class PlayerProps
     /// every other weapon takes `CTFWeaponBase`'s, the item's `player_poseparam` for the owner's team
     /// (`tf_weaponbase.cpp:748-759`).
     /// </remarks>
-    internal static IReadOnlyList<(string Name, float Value)> WeaponPoseParameters(ScenePlayer player, IPlayerAppearance appearance)
+    internal static IReadOnlyList<(string Name, float Value)> WeaponPoseParameters(ScenePlayer player, IPlayerAppearance appearance) =>
+        player.ActiveWeapon is null ? [] : WeaponPoseParameters(player.WeaponClass, player.PlayerClass, player.WeaponItem, player.Team, appearance);
+
+    /// <summary>The active weapon's `GetPlayerPoseParamList` for a holder: the host's anim state asks it (D283 step 6).</summary>
+    /// <param name="holder">What the player holds and is; no weapon class is no active weapon.</param>
+    /// <param name="appearance">The item schema's reader.</param>
+    /// <returns>Each name and raw value, in the list's order.</returns>
+    public static IReadOnlyList<(string Name, float Value)> WeaponPoseParameters(GestureHolder holder, IPlayerAppearance appearance) =>
+        holder.WeaponClass is null ? [] : WeaponPoseParameters(holder.WeaponClass, holder.PlayerClass, holder.WeaponItem, holder.Team, appearance);
+
+    private static IReadOnlyList<(string Name, float Value)> WeaponPoseParameters(
+        string? weaponClass, int? playerClass, int? weaponItem, int? team, IPlayerAppearance appearance)
     {
-        if (player.ActiveWeapon is null)
+        ArgumentNullException.ThrowIfNull(appearance);
+        if (weaponClass == "CTFGrapplingHook")
         {
-            return [];
+            return playerClass == EngineerClass ? GrapplingHookEngineer : GrapplingHookNormal;
         }
 
-        if (player.WeaponClass == "CTFGrapplingHook")
-        {
-            return player.PlayerClass == EngineerClass ? GrapplingHookEngineer : GrapplingHookNormal;
-        }
-
-        return appearance.ItemPlayerPoseParameters(player.WeaponItem, player.Team ?? 0);
+        return appearance.ItemPlayerPoseParameters(weaponItem, team ?? 0);
     }
 
     /// <summary>`TF_CLASS_ENGINEER` (`tf_shareddefs.h`).</summary>

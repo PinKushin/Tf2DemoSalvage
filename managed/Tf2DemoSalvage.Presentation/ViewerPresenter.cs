@@ -1739,6 +1739,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     ClassScripts = () => _game?.ClassAnimation,
                     TranslateActivity = (holder, activity, declared) =>
                         PlayerProps.TranslateActivity(holder, activity, _moment.Appearance, declared),
+                    WeaponPoseParameters = holder => PlayerProps.WeaponPoseParameters(holder, _moment.Appearance),
                 },
                 SnapshotSeconds);
 

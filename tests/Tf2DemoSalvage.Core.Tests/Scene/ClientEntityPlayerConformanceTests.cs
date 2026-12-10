@@ -228,6 +228,82 @@ public sealed class ClientEntityPlayerConformanceTests
             .ShouldBe((expected, parity + 1, PlayerActivity.StandIdle));
     }
 
+    /// <summary>
+    /// The active weapon's `m_PlayerPoseParams` are set on the player each update by name (`tf_playeranimstate.cpp:392-417`):
+    /// `r_arm` 2 on 0..4 is stored as 0.5, and a name the model lacks (`LookupPoseParameter` −1) is ignored.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_AWeaponPoseList_SetsTheNamedParameters()
+    {
+        ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
+        {
+            PoseParameters = [new("r_arm", 0f, 4f, 0f)],
+        };
+        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null)
+        {
+            LocalPlayer = Local,
+            ClassModel = c => $"class{c}.mdl",
+            WeaponPoseParameters = _ => [("missing", 9f), ("R_ARM", 2f)],
+        };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [Class(Spy), Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1))]));
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f, tick: 10, entities: table);
+
+        list.Get(Player)!.PoseParameters[0].ShouldBe(0.5f);
+    }
+
+    /// <summary>
+    /// `IsControlStunned` (`tf_player_shared.cpp:9952-9961`) needs `GetActiveStunInfo()`, which on the client is non-null only
+    /// for `m_iStunIndex >= 0` (`:7474-7475`): stunned with `TF_STUN_CONTROLS` but index −1 is not immobilized, so the aim
+    /// pitch is written (45 on −90..90 is 0.25); at index 0 he is, and the aim is left alone.
+    /// </summary>
+    [TestCase(-1, true)]
+    [TestCase(0, false)]
+    public void UpdateClientSideAnimations_AControlStun_ImmobilizesOnlyWithAStunIndex(int stunIndex, bool aims)
+    {
+        ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
+        {
+            PoseParameters = [new("body_pitch", -90f, 90f, 0f)],
+        };
+        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null) { LocalPlayer = Local, ClassModel = c => $"class{c}.mdl" };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(2, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[0]", PropertyValue.FromFloat(45f), SendPropType.Float),
+                    Property(3, "DT_TFPlayerShared", "m_nPlayerCond", PropertyValue.FromInt(1 << PlayerConditions.Stunned)),
+                    Property(4, "DT_TFPlayerShared", "m_iStunFlags", PropertyValue.FromInt(1 << 1)),
+                    Property(5, "DT_TFPlayerShared", "m_iStunIndex", PropertyValue.FromInt(stunIndex)),
+                ]));
+        ClientEntity entity = list.Get(Player)!;
+        float before = entity.PoseParameters[0];
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        (entity.StunIndex, entity.PoseParameters[0]).ShouldBe((stunIndex, aims ? 0.25f : before));
+    }
+
     private const int Local = 1;
     private const int Red = 2;
     private const int Blu = 3;

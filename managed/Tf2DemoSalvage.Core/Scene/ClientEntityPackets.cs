@@ -283,6 +283,7 @@ public sealed class ClientEntityPackets(
         entity.ActiveWeapon = table.Resolve(state.ActiveWeaponHandle());
         entity.Conditions = state.Conditions();
         entity.StunFlags = state.StunFlags() ?? 0;
+        entity.StunIndex = state.StunIndex() ?? -1;
         entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();

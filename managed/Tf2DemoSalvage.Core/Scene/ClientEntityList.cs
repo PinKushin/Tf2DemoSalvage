@@ -136,6 +136,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public Func<GestureHolder, string, Func<string, bool>?, string>? TranslateActivity { get; init; }
 
+    /// <summary>The active weapon's `GetPlayerPoseParamList` (`tf_weaponbase.cpp:748-759`), answered by the install; null for none.</summary>
+    public Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters { get; init; }
+
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 
@@ -730,7 +733,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             {
                 AnimStateFrame? frame = entities is not null &&
                     DemoTimeline.BodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
-                        ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity)
+                        ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
                         : null;
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), frameTime, (entity.EyeAngles[0], entity.EyeAngles[1]), frame);
             }

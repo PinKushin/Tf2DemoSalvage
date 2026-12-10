@@ -185,6 +185,16 @@ public sealed class PlayerAnimState
             LookupPoseParameter(model, "body_yaw"));
         (int moveX, int moveY, int aimPitch, int aimYaw) = _indices.Value;
 
+        // The active weapon's `m_PlayerPoseParams`, whatever the stun (`tf_playeranimstate.cpp:392-417`). Not ported: the
+        // engine looks the indices up when the weapon changes, so a model changed under the same weapon keeps the old ones.
+        if (frame is { WeaponPoseParameters: { } weaponPoses, Body.Context.Holder: { } holding })
+        {
+            foreach ((string name, float value) in weaponPoses(holding))
+            {
+                SetPoseParameter(player, model, LookupPoseParameter(model, name), value);
+            }
+        }
+
         bool taunting = player.Conditions.Has(PlayerConditions.Taunting);
         bool immobilized = taunting || IsControlStunned(player);
 
@@ -297,9 +307,12 @@ public sealed class PlayerAnimState
     private static bool ShouldUpdateAnimState(ClientEntity player) =>
         (player.Effects & NoDraw) == 0 && !player.IsDormant && player.LifeState == 0;
 
-    /// <summary>`m_Shared.IsControlStunned()`: `TF_COND_STUNNED` with `TF_STUN_CONTROLS` (`tf_player_shared.cpp`).</summary>
+    /// <summary>
+    /// `m_Shared.IsControlStunned()` (`tf_player_shared.cpp:9952-9961`): an active stun (`GetActiveStunInfo`, on the client
+    /// `m_iStunIndex &gt;= 0`, `:7474-7475`), `TF_COND_STUNNED`, and `TF_STUN_CONTROLS`.
+    /// </summary>
     private static bool IsControlStunned(ClientEntity player) =>
-        player.Conditions.Has(PlayerConditions.Stunned) && (player.StunFlags & StunControls) != 0;
+        player.StunIndex >= 0 && player.Conditions.Has(PlayerConditions.Stunned) && (player.StunFlags & StunControls) != 0;
 
     /// <summary>`TF_STUN_CONTROLS` (`tf_shareddefs.h`).</summary>
     private const int StunControls = 1 << 1;
@@ -453,12 +466,14 @@ public sealed class PlayerAnimState
 /// `CTFPlayerAnimState::TranslateActivity` (`tf_playeranimstate.cpp:124-153`), answered by the install: the holder, the
 /// activity, and whether the model declares a name; null asks the model for the untranslated activity.
 /// </param>
+/// <param name="WeaponPoseParameters">The active weapon's `GetPlayerPoseParamList`, answered by the install; null for none.</param>
 public readonly record struct AnimStateFrame(
     PlayerBody Body,
     PlayerGestureFeed Gestures,
     float CurTime,
     long Tick,
-    Func<GestureHolder, string, Func<string, bool>?, string>? Translate);
+    Func<GestureHolder, string, Func<string, bool>?, string>? Translate,
+    Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters = null);
 
 /// <summary>What `CalcMainActivity` and `HandleJumping` read off a player beyond his flags, speed and water (B437).</summary>
 /// <param name="Context">The gesture context: the duck, the swim, `IsLoser`, the weapon, the holder.</param>

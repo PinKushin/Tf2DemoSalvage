@@ -71,6 +71,7 @@ public sealed class PlaybackPlayersProbe : IProbe
                 ClassModel = playerClass => game.Classes?.Model(playerClass),
                 ClassScripts = () => game.ClassAnimation,
                 TranslateActivity = (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, appearance, declared),
+                WeaponPoseParameters = holder => PlayerProps.WeaponPoseParameters(holder, appearance),
             },
             snapshotSeconds: 5d);
 
