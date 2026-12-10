@@ -4,7 +4,7 @@
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs.
 - [[a-reentry-keeps-what-its-buffer-omits]] (B895, B896 closed) — forget only for a new object or a full packet.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
-- [[handoff-2026-12-09]] — D283/D284 + B931 merged main `5bfeeb836`, unpushed; B932 in review; step 6 list.
+- [[handoff-2026-12-09]] — D283/D284, B931, B932 merged main `f9856409c`, unpushed; B934 in review; B933/B935 open; step 6 list.
 - Older handoffs, newest first: [[handoff-2026-12-02]] [[handoff-2026-11-30]] [[handoff-2026-11-29]] [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-24]] (beta.71) [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57) [[handoff-2026-10-21-batch-18]].
 - [[an-above-valve-rule-holds-on-every-path]] (D268) — playback, seek replay, skip, rewind at once.
 - [[a-coverage-gap-found-is-tested-before-merge]]; [[an-open-list-is-not-a-stopping-point]] (D249); [[a-filed-part-is-not-split-off-to-merge]] (D261); [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — hook `tf2-merge-closes-its-bug` refuses.
