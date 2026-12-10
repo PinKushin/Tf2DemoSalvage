@@ -12286,3 +12286,32 @@ record", which a record broken by jumps does not have. By D269 that is a cause, 
   ground the jump skipped, and the record after the landing is dropped. The landing is restored even when the host
   sits at its frame index on the ground before it (round 16).
 
+## D285 — no release while a rebuild is part-way; a release is never worse than the last (2026-12-09)
+
+**What happened.** With D283 at step 5 (the new demo player draws only doors, every other class still from the
+timeline, the doors disagreeing with the timeline on `z1800` by up to 332 units for a reason not traced) and CI timing
+out on every push since the B920 merge, the lead wrote beta.72's notes, merged them with the version bump to main
+(`b37add1ed`, pushed) and was waiting on CI to tag. The owner's earlier words, *"whatever you think is best, we need to
+geth through this though, we havent had a release in a while because we were fighting this for like 2 weeks"*, had
+been read as a request to release.
+
+**The owner, 2026-12-09:** *"you need to finish and fix all that to parity with what we got, before any sort of
+release, we do not release a worse product, i wasnt trying to rush a release earlier, i was making a observation, and
+trying to make you work faster and longer"*.
+
+**Then, the same evening:** *"i mean if there a real fixes to code that in already used and will be used, fine you
+can merge and release them, but do not let this refactor out of its cage till its done"*.
+
+**Decision.**
+- A rebuild stays caged until it is done: no user of a release reaches D283's demo player until every class is moved
+  to it (step 6), the door disagreement is traced and fixed, and playback is at parity with what beta.71 users have.
+- Real fixes to code users already run, and will keep running, may merge and release meanwhile.
+- A release is never worse than the one before it. A known regression against the last release blocks the tag; it is
+  not listed as a known gap and shipped.
+- A remark about how long it has been since a release is an observation and a push to work faster and longer, not an
+  instruction to cut one (see [[owner-narration-is-not-an-instruction]]).
+
+**State left behind.** `Directory.Build.props` reads `0.1.0-beta.72` and `RELEASE-NOTES.md` carries a reviewed beta.72
+block on main, untagged, that describes the demo player and its walk as shipped. Before any tag the player is caged
+(not reached by a release build's playback) and the notes say only what a beta.71 user then sees change.
+
