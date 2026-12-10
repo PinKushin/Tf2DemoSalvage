@@ -12286,7 +12286,7 @@ record", which a record broken by jumps does not have. By D269 that is a cause, 
   ground the jump skipped, and the record after the landing is dropped. The landing is restored even when the host
   sits at its frame index on the ground before it (round 16).
 
-## D285 — no release while a rebuild is part-way; a release is never worse than the last (2026-12-09)
+## D285 — no release reaches a part-way rebuild; a release is never worse than the last (2026-12-09)
 
 **What happened.** With D283 at step 5 (the new demo player draws only doors, every other class still from the
 timeline, the doors disagreeing with the timeline on `z1800` by up to 332 units for a reason not traced) and CI timing
@@ -12303,10 +12303,10 @@ trying to make you work faster and longer"*.
 can merge and release them, but do not let this refactor out of its cage till its done"*.
 
 **Decision.**
-- A rebuild stays caged until it is done: no user of a release reaches D283's demo player until every class is moved
-  to it (step 6), the door disagreement is traced and fixed, and playback is at parity with what beta.71 users have.
-- Real fixes to code users already run, and will keep running, may merge and release meanwhile (narrowed below: not
-  fixes to code D283 removes).
+- No user of a release reaches D283's demo player until every class is moved to it (step 6), the door disagreement is
+  traced and fixed, and playback is at parity with what beta.71 users have.
+- Real fixes to code users already run, and will keep running, may merge and release meanwhile (in practice none
+  can release; see below).
 - A release is never worse than the one before it. A known regression against the last release blocks the tag; it is
   not listed as a known gap and shipped.
 - A remark about how long it has been since a release is an observation and a push to work faster and longer, not an
@@ -12315,16 +12315,21 @@ can merge and release them, but do not let this refactor out of its cage till it
 **Narrowed, the same evening:** *"i also dont think releaseing bug fixes for code we are pulling out is good time
 management. and i want this refactor done since its huge, and a major problem. unless you thnink starting from scratch
 is better, but i think, if the archetecture we built was actually SOLID, that it should be modular enough to not need a
-full restart from the parser up"*. So no release of fixes to code D283 removes (the timeline and everything that
-samples it), and no work to cage a part-way player: the next release that touches playback is D283 finished. A fix to
-code that stays may still release; that is the owner's first allowance, not withdrawn. D206's beta per user-visible
-merge holds only for such fixes until D283 step 6 is done. No
-restart, the lead's assessment that the owner's conditional left to it: the decode layers below the timeline stay,
-and D283's player reads through the same packet reader. The view does NOT all go through `IMomentSource` yet (D283's
+full restart from the parser up"*. So no release of fixes to code D283 removes (the timeline core, its samplers and
+the checkpoint trim carries).
+
+**What follows, the lead's reading.** Main already carries step 5 (doors drawn by the demo player), so any tag from
+main reaches a part-way player. A cage would be work on code D283 replaces, which the narrowing calls poor use of
+time, so none is built. The owner's first allowance therefore has nothing it can release: **no release of any kind
+until D283 is done** (the first bullet's three conditions), and D206's beta per user-visible merge is suspended until
+then. A fix to code that stays still merges; it ships with D283.
+
+No restart: also the lead's assessment, since the owner's *"unless you thnink starting from scratch is better"* left
+it to the lead. The decode layers below the timeline stay, and D283's player reads through the same packet reader. Not every consumer goes through `IMomentSource` (D283's
 census: 13 files use it, 82 name `DemoTimeline`), so step 6 starts with an inventory of every reader of the timeline;
 one that needs whole-demo knowledge is where a restart case would come from.
 
 **State left behind.** `Directory.Build.props` reads `0.1.0-beta.72` and `RELEASE-NOTES.md` carries a reviewed beta.72
-block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 step 6 is done;
-the block is rewritten then to say what a beta.71 user sees change.
+block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 is done; the block
+is rewritten then to say what a beta.71 user sees change.
 

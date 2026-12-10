@@ -4,7 +4,7 @@
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs.
 - [[a-reentry-keeps-what-its-buffer-omits]] (B895, B896 closed) — forget only for a new object or a full packet.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
-- [[never-release-a-worse-product]] (D285) — no playback release till D283 done; fixes to code that stays may release, not to code D283 removes; nothing worse than beta.71; release talk = work longer.
+- [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
 - [[handoff-2026-12-09]] — B934 merged, main `b37add1ed` pushed with beta.72 notes UNTAGGED (D285); CI times out since B920; B933/B935, door 332 units, step 6 open.
 - Older handoffs, newest first: [[handoff-2026-12-02]] [[handoff-2026-11-30]] [[handoff-2026-11-29]] [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-24]] (beta.71) [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57) [[handoff-2026-10-21-batch-18]].
 - [[an-above-valve-rule-holds-on-every-path]] (D268) — playback, seek replay, skip, rewind at once.

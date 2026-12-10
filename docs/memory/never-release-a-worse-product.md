@@ -1,6 +1,6 @@
 ---
 name: never-release-a-worse-product
-description: "D285: no release that touches playback until D283 is finished; fixes to code that stays may release, fixes to code D283 removes may not; a known regression blocks the tag. 'We haven't had a release in a while' is an observation, not a release order."
+description: "D285: no release of any kind until D283 is done (main carries the part-way player, no cage); fixes to code that stays merge and ship with it; a known regression blocks the tag. 'We haven't had a release in a while' is an observation, not a release order."
 metadata:
   type: feedback
 ---
@@ -13,15 +13,15 @@ Then: *"i mean if there a real fixes to code that in already used and will be us
 them, but do not let this refactor out of its cage till its done"*.
 
 Then, narrowing it: *"i also dont think releaseing bug fixes for code we are pulling out is good time management. and
-i want this refactor done since its huge, and a major problem"*.
+i want this refactor done since its huge, and a major problem…"*.
 
 **Why:** the lead read *"we havent had a release in a while"* as an order, wrote and merged beta.72's notes with D283
 half done (new player drawing doors only, doors off the timeline by up to 332 units, untraced) and CI timing out.
 
 **How to apply:**
-- The next release that touches playback is D283 finished. Do not build a cage for a part-way player; finish it.
-- A fix to code that stays may release meanwhile. A fix to code D283 removes (the timeline and its samplers) does not
-  get released or polished; it goes away with step 6.
+- No release of any kind until D283 is done: main carries step 5, so every tag reaches the part-way player, and no
+  cage is built (work on replaced code). Fixes to code that stays merge and ship with D283.
+- A fix to code D283 removes (timeline core, samplers, checkpoint trim carries) is not polished; it goes with step 6.
 - Before tagging, ask: does a release build reach anything part-way, and is anything worse than the last release?
   Either one blocks it. A regression is fixed, never shipped as a known gap.
 - An owner remark about release cadence means work faster and longer, not cut a release.
