@@ -71,6 +71,11 @@ public sealed class PlaybackDoorsProbe : IProbe
         Dictionary<int, (float Low, float High)> travel = [];
         int compared = 0;
         int differ = 0;
+        int otherClass = 0;
+        int pastNewest = 0;
+        int insideShown = 0;
+        double worstInside = 0d;
+        HashSet<(int, string)> otherClassSeen = [];
         (double Delta, double Tick, int Entity) worst = (0d, 0d, 0);
         System.Diagnostics.Stopwatch played = System.Diagnostics.Stopwatch.StartNew();
 
@@ -87,12 +92,34 @@ public sealed class PlaybackDoorsProbe : IProbe
                     continue;
                 }
 
+                // An index is not an identity: the player's slot may hold another class by now. Compared, such a pair
+                // reads as a door hundreds of units off; it is counted apart, with where the player's door of that
+                // model sits, if it has one.
+                string hostClass = playback.Host.Table?.TryGet(prop.EntityIndex, out EntityState? state) == true
+                    ? state?.ClassName ?? "none"
+                    : "none";
+                if (!string.Equals(hostClass, Door, StringComparison.Ordinal))
+                {
+                    otherClass++;
+                    if (otherClassSeen.Add((prop.EntityIndex, hostClass)))
+                    {
+                        ClientEntity? twin = playback.Host.Entities.All.FirstOrDefault(other =>
+                            string.Equals(other.ModelPath, prop.ModelPath, StringComparison.Ordinal) && other.Index != prop.EntityIndex);
+                        output.WriteLine(
+                            $"  slot {prop.EntityIndex} from tick {tick:0.00}: timeline door {prop.ModelPath} at z {prop.Pose.Z:0.00}, " +
+                            $"player holds {hostClass}; player's {prop.ModelPath} is " +
+                            (twin is null ? "nowhere" : $"entity {twin.Index} at z {twin.NetworkOrigin[2]:0.00}"));
+                    }
+
+                    continue;
+                }
+
                 ScenePose host = entity.Placed(prop.Pose);
                 if (trace is { } at && prop.EntityIndex == at.Entity && tick >= at.From && tick <= at.To)
                 {
                     output.WriteLine(
                         $"  trace {tick:0.000} host class {(playback.Host.Table?.TryGet(at.Entity, out EntityState? held) == true ? held.ClassName : "none")} " +
-                        $"at x {host.X:0.0} y {host.Y:0.0} host z {host.Z:0.00} timeline z {prop.Pose.Z:0.00} network z {entity.NetworkOrigin[2]:0.00} " +
+                        $"at x {host.X:0.0} y {host.Y:0.0} host z {host.Z:0.00} timeline x {prop.Pose.X:0.0} y {prop.Pose.Y:0.0} z {prop.Pose.Z:0.00} network z {entity.NetworkOrigin[2]:0.00} " +
                         $"sim {entity.SimulationTime:0.000} listed {entity.IsOnInterpolationList} interp frame {entity.InterpolationFrame} " +
                         $"no-interp {entity.IsNoInterpolationFrame} dormant {entity.IsDormant} handle {entity.HasRenderHandle} " +
                         $"should draw {entity.ShouldDraw} render mode {entity.RenderMode} effects 0x{entity.Effects:x} model {entity.ModelPath} children [{string.Join(", ", playback.Host.Entities.All.Where(other => other.MoveParent == entity).Select(other => $"{other.Index} handle {other.HasRenderHandle} parent {other.ResolvedMoveParent}"))}] " +
@@ -103,7 +130,8 @@ public sealed class PlaybackDoorsProbe : IProbe
                     output.Write($"    render time {render:0.000}, origin history:");
                     for (int entry = 0; entry < origin.Count; entry++)
                     {
-                        output.Write($" ({origin.ChangeTimeAt(entry):0.000}, z {origin.ValuesAt(entry)[2]:0.00})");
+                        output.Write(
+                            $" ({origin.ChangeTimeAt(entry):0.000}, {origin.ValuesAt(entry)[0]:0.0} {origin.ValuesAt(entry)[1]:0.0} {origin.ValuesAt(entry)[2]:0.0})");
                     }
 
                     output.WriteLine();
@@ -113,6 +141,25 @@ public sealed class PlaybackDoorsProbe : IProbe
                     Math.Pow(host.X - prop.Pose.X, 2) + Math.Pow(host.Y - prop.Pose.Y, 2) + Math.Pow(host.Z - prop.Pose.Z, 2));
                 compared++;
                 differ += delta > 0.01 ? 1 : 0;
+
+                // Where the player's door has run past its newest sample, the engine extrapolates and then holds
+                // (`interpolatedvar.h:997-1025`, `noMoreChanges`); the old timeline never does. Counted, so a
+                // disagreement outside that region stands out.
+                if (delta > 0.01 && entity.WatcherOf(entity.Origin) is { Count: > 0 } watched)
+                {
+                    double renderTime = ((playback.Host.ClientTick + playback.Host.DrawnTick - playback.Host.PlaybackTick)
+                        * playback.Host.IntervalPerTick) - playback.Host.InterpolationAmount;
+                    if (renderTime > watched.ChangeTimeAt(0) || !entity.IsOnInterpolationList)
+                    {
+                        pastNewest++;
+                    }
+                    else if (insideShown++ < 8 || delta > worstInside)
+                    {
+                        worstInside = Math.Max(worstInside, delta);
+                        output.WriteLine(
+                            $"  inside the history: entity {prop.EntityIndex} tick {tick:0.000} delta {delta:0.000} render {renderTime:0.000} newest {watched.ChangeTimeAt(0):0.000}");
+                    }
+                }
                 if (delta > 0.01)
                 {
                     // A run is one door's consecutive disagreeing frames, carried with the worst frame's two answers.
@@ -150,7 +197,9 @@ public sealed class PlaybackDoorsProbe : IProbe
         output.WriteLine(
             $"{Path.GetFileName(path)}: {compared} door poses over {travel.Count} doors, largest vertical travel {moved:0.0}; " +
             $"{differ} apart by more than a hundredth, worst {worst.Delta:0.000} at tick {worst.Tick:0.00} entity {worst.Entity}; " +
-            $"played in {played.Elapsed.TotalSeconds:0.0} s");
+            $"played in {played.Elapsed.TotalSeconds:0.0} s; {otherClass} timeline doors whose slot the player holds as another class (not compared); " +
+            $"{pastNewest} of the disagreements past the newest sample or off the interpolation list (extrapolated and held), " +
+            $"{insideShown} inside the history (worst {worstInside:0.000})");
         output.WriteLine($"{closed.Count} runs; the worst twelve (entity, ticks, frames' worst: host z, timeline z):");
         foreach (Disagreement run in closed.OrderByDescending(run => run.Worst).Take(12))
         {

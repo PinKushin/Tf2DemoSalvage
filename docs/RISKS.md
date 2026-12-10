@@ -50365,9 +50365,29 @@ question 6 of D283 step 4):
 - run the replay off the draw thread and draw the played classes from the timeline until it lands;
 - bound the replay per drawn frame and let the jump play out over several frames.
 
-**Also seen, not traced**: the same probe run on `z1800.dem` reports 166,217 door poses more than a hundredth apart, the
-worst 332 units (entity 259, tick 36113.90, host z 147.19 against the timeline's 64.00), over doors whose largest vertical
-travel it reports as 0.0. Finding 118 has no `z1800.dem` row; the cause is unknown.
+**Also seen, traced 2026-12-10: the demo player is right and the timeline is not.** The same probe on `z1800.dem`
+reported 166,217 door poses more than a hundredth apart, the worst 332 units (entity 259, tick 36113.90, host z 147.19
+against the timeline's 64.00). Its "largest vertical travel 0.0" was true and misleading: these doors slide in y. Traced
+with `playback-doors z1800 5 <entity> <from> <to>` (*measured*):
+- **The 332 units were an instrument fault.** The probe compared a timeline door with whatever the player held in the
+  same slot. After the round restart near tick 15822 (and again at 36113) the player's slots 248-250 and 258-260 hold a
+  `CLightGlow` (z 147.19), and the doors of the same models are entities 252-264 at z 64.00. The timeline still draws a
+  door in each old slot: 99,230 poses over six slots, each the duplicate of a live door at the same spot. The probe now
+  checks the player's class and counts these apart.
+- **65,264 of the 66,987 remaining disagreements are the engine's extrapolation, which the timeline never does.** With
+  `cl_extrapolate` set and the game not paused, `C_BaseEntity::InterpolateServerEntities` allows extrapolation
+  (`c_baseentity.cpp:3254-3260`). Past the newest sample, `Interpolate` extrapolates when the packet that brought the
+  sample is the newest one (`GetLastTimeStamp() <= m_LastNetworkedTime`). The bound is `cl_extrapolate_amount`
+  (`interpolatedvar.h:997-1025`, `_Extrapolate` `:1345-1368`). It then returns `noMoreChanges`, so the entity leaves the
+  interpolation list and holds the overshoot until its next update. Worked case, entity 260 at tick 37190.42: the door's
+  last two samples are y 1935.5 at 748.695 and 1940.0 at 748.710. The packet at server tick 49917 brings the second. The
+  render time is 748.746, so the player draws 1940.0 + 0.036 × 300 = 1950.8 and holds it (measured 1950.9; the
+  timeline holds 1940.0). The worst such run is 10.9 units over 95 ticks. `InterpolatedVar.Interpolate` ports the
+  branch line for line (`:204-239`).
+- **The other 1,723 lie inside the history, the worst 0.043 units**: the float clock against the timeline's double.
+
+So the step-6 control for doors is not "agrees with the timeline". It is "agrees with the timeline except for these
+three classes". A class moved later is checked the same way.
 
 ## B929 — a pruned floor first asked far from its furthest-aiming frame replays every frame between (2026-12-07) — OPEN
 

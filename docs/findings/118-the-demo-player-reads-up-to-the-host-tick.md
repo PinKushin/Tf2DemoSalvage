@@ -479,6 +479,24 @@ and whether the model cache can fail that way is not read.
 Not done in step 5: the background checkpoint pass still binds no player, and the snapshot spacing is a placeholder of
 5 s until the owner settles question 6.
 
+### The `z1800` doors, traced (2026-12-10)
+
+*Measured, `playback-doors z1800`:* 166,217 door poses more than a hundredth apart, the worst 332 units. These stood as
+step 5's untraced disagreement. None of them is the host's.
+- **The 332 units were the probe's, not either answer's.** The probe paired a timeline door with whatever the host held in
+  the same slot. After a round restart the server reuses six door slots for `CLightGlow`, and the doors come back at
+  new indices. The host follows the server. The timeline keeps the old door tracks alive, drawing each door twice at
+  one spot for the rest of the match (99,230 poses). The probe now names the class it compares and counts these apart.
+  This is the second instrument this year to trip on an index that does not name an entity
+  (`docs/memory/an-entity-index-does-not-name-a-track.md`).
+- **65,264 are the extrapolation above**, at its other trigger: not a door coming back into view, but a door's last
+  sample arriving in the newest packet while the render time is already past it. The engine extrapolates once and
+  holds, worst 10.9 units for 95 ticks (entity 260 at 37190.42: 1940.0 + 0.036 × 300 = 1950.8, drawn 1950.9).
+- **1,723 lie inside the history**, worst 0.043 units: the float render clock again.
+
+The probe line now reads: 368,320 compared, 99,230 slot-reused, 65,264 extrapolated or held, and 1,723 inside the
+history. Both timeline faults go when step 6 deletes it.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
