@@ -50189,7 +50189,7 @@ sources are held outside the 128 voices (none traced). Each such start converts 
 refusal (review round 2 of B934, Fable). *Not traced*: which of the three; next step is logging the device's source count
 and `Playing` at the first `NoSource`.
 
-## B934 — a skip's static sounds stall the frame they land in (2026-12-09) — IN REVIEW (fixed in code, phase 2 not run)
+## B934 — a skip's static sounds stall the frame they land in (2026-12-09) — FIXED (phase 2 86 passed, 0 failed, 9 skipped of 95 on `a0b0111c5`, `Transport_JumpToEnd_MovesTheScrubBar` passing)
 
 Every measured figure in this entry is in measurements/2026-12-09-b934-static-sound-skip.md, with the log it came from.
 
