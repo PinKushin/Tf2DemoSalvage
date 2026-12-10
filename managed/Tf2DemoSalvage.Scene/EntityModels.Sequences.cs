@@ -452,7 +452,7 @@ public sealed partial class EntityModelSet
     /// <param name="entity">The player's entity index.</param>
     /// <param name="activity">The activity entered, compared ignoring case as the activity map does.</param>
     /// <param name="tick">The demo tick the activity began.</param>
-    /// <returns>A 64-bit value; <see cref="PropModels.SkinnedModel.SelectWeightedSequence"/> reduces it by the total weight.</returns>
+    /// <returns>A 64-bit value; <see cref="StudioMergedModel.SelectWeightedSequence"/> reduces it by the total weight.</returns>
     /// <remarks>
     /// **The one addition over the engine**, whose `RandomInt` differs every client run. A viewer seeks and replays, and
     /// an unseeded roll would re-pick on every seek; a hash of (entity, activity, tick) makes the same moment show the

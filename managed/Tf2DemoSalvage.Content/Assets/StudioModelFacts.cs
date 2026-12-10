@@ -101,6 +101,11 @@ public sealed class StudioModelFacts(
             ],
             SequenceLooping = AsWritten(looping),
             SequenceCycleRate = rates.SequenceCycleRate,
+            PoseParameters = [.. pose.Select(parameter => new ModelPoseParameter(parameter.Name, parameter.Start, parameter.End, parameter.Loop))],
+            SequenceCount = table.Count,
+            SequenceActivity = rates.ActivityOf,
+            SelectWeightedSequence = rates.SelectWeightedSequence,
+            SequenceGroundSpeed = rates.GroundSpeed,
         };
     }
 
@@ -114,22 +119,39 @@ public sealed class StudioModelFacts(
     {
         private readonly float[][] _rates;
 
+        /// <summary>Each animation's travel over one whole cycle, read once, for <see cref="BlendGroundSpeed"/>.</summary>
+        private readonly (float X, float Y, float Z, float Yaw)?[][] _travel;
+
         public StudioRates(
             List<byte[]> files,
             StudioSequenceTable table,
             List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups,
             IReadOnlyList<StudioPoseParameter> pose,
             IReadOnlyList<IReadOnlyList<int>> masterPose)
-            : base([.. files.Select(_ => Array.Empty<byte>())], table, groups, pose, masterPose) =>
+            : base([.. files.Select(_ => Array.Empty<byte>())], table, groups, pose, masterPose)
+        {
             _rates =
             [
                 .. files.Select(file => Enumerable.Range(0, StudioAnimation.Count(file))
                     .Select(animation => StudioAnimation.CyclesPerSecond(file, animation))
                     .ToArray()),
             ];
+            _travel =
+            [
+                .. files.Select(file => Enumerable.Range(0, StudioAnimation.Count(file))
+                    .Select(animation => StudioMotion.Position(file, animation, 1f))
+                    .ToArray()),
+            ];
+        }
 
         protected override float AnimationCyclesPerSecond(int group, int animation) =>
             animation >= 0 && animation < _rates[group].Length ? _rates[group][animation] : 0f;
+
+        protected override float BlendGroundSpeed(int group, IReadOnlyList<(int Animation, float Weight)> blend) =>
+            StudioMotion.GroundSpeed(
+                blend,
+                animation => AnimationCyclesPerSecond(group, animation),
+                animation => animation >= 0 && animation < _travel[group].Length ? _travel[group][animation] : null);
     }
 
     /// <summary>`IsSequenceLooping( hdr, sequence )` as written: false out of range (`game/shared/animation.cpp:572-580`, B876).</summary>

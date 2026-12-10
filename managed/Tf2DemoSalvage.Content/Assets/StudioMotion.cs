@@ -85,7 +85,7 @@ public static class StudioMotion
     /// CHECKED rather than assumed.** The claim used to read "every caller here asks for one whole
     /// cycle", which is a statement about this repository that nobody had verified — the same shape
     /// as the assumption about TF2's blend grids that turned out false in 886 sequences (B310).
-    /// Grepped: <see cref="Position"/>'s only production caller is <see cref="GroundSpeed"/>, which
+    /// Grepped: <see cref="Position"/>'s only production caller is <see cref="GroundSpeed(ReadOnlyMemory{byte}, IReadOnlyList{ValueTuple{int, float}})"/>, which
     /// passes <c>1f</c>, and nothing else in the solution names it. The branch is unreachable.
     /// </remarks>
     public static (float X, float Y, float Z, float Yaw)? Position(
@@ -174,9 +174,25 @@ public static class StudioMotion
     /// The cycle range is zero to one, because ground speed is a property of the whole animation.
     /// </remarks>
     public static float GroundSpeed(
-        ReadOnlyMemory<byte> file, IReadOnlyList<(int Animation, float Weight)> blend)
+        ReadOnlyMemory<byte> file, IReadOnlyList<(int Animation, float Weight)> blend) =>
+        GroundSpeed(
+            blend,
+            animation => StudioAnimation.CyclesPerSecond(file, animation),
+            animation => Position(file, animation, 1f));
+
+    /// <summary>The same sum over animations whose rate and travel were read once, for a holder that keeps no bytes.</summary>
+    /// <param name="blend">Each animation of the blend and its weight.</param>
+    /// <param name="cyclesPerSecond">An animation's <see cref="StudioAnimation.CyclesPerSecond"/>.</param>
+    /// <param name="position">An animation's <see cref="Position"/> at cycle one.</param>
+    /// <returns>The ground speed, or zero when nothing in the blend moves.</returns>
+    public static float GroundSpeed(
+        IReadOnlyList<(int Animation, float Weight)> blend,
+        Func<int, float> cyclesPerSecond,
+        Func<int, (float X, float Y, float Z, float Yaw)?> position)
     {
         ArgumentNullException.ThrowIfNull(blend);
+        ArgumentNullException.ThrowIfNull(cyclesPerSecond);
+        ArgumentNullException.ThrowIfNull(position);
 
         (float X, float Y, float Z) travelled = (0f, 0f, 0f);
         float rate = 0f;
@@ -192,12 +208,12 @@ public static class StudioMotion
             // animation of one frame, and Position returns null for one that does not travel, so a
             // blend of a run and a stationary idle contributes the run's distance and both of their
             // rates exactly as the engine does.
-            rate += StudioAnimation.CyclesPerSecond(file, animation) * weight;
+            rate += cyclesPerSecond(animation) * weight;
 
             // Stryker disable once : a mutant that empties the guard body leaves 'moved's fields
             // unassigned at their later use below (CS0170), and Safe Mode then drops every mutation
             // in this method — B410.
-            if (Position(file, animation, 1f) is not { } moved)
+            if (position(animation) is not { } moved)
             {
                 continue;
             }

@@ -4,7 +4,7 @@ using System.Linq;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// B584: <see cref="PropModels.SkinnedModel.ForActivity"/> answers from a map built once, and must
+/// B584: <see cref="Tf2DemoSalvage.Content.Assets.StudioMergedModel.ForActivity"/> answers from a map built once, and must
 /// answer exactly what the per-call scan it replaced answered.
 /// </summary>
 /// <remarks>
