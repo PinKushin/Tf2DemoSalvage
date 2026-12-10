@@ -10,11 +10,12 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `C_TFPlayer::UpdateClientSideAnimation` runs it (`c_tf_player.cpp:4275-4303`).
 /// </summary>
 /// <remarks>
-/// **Ported so far**: the feet, aim and movement pose parameters of `CTFPlayerAnimState::Update`
-/// (`tf_playeranimstate.cpp:325-501`) for a player neither taunting nor in a kart, and `ShouldUpdateAnimState`.
-/// **Not yet**: `ComputeSequences` (the main sequence and the gestures), the weapon's player pose parameters
-/// (`:392-417`), the taunt's and the kart's pose parameters (`:425-486`), the match-summary stage's forced yaw (`:487-491`),
-/// and the "robot2" sequence key that makes the legs eight-way (`multiplayer_animstate.cpp:1537-1551`).
+/// **Ported so far**: `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:325-501`) with `ComputeSequences`, the weapon's
+/// player pose parameters, the feet, aim and movement pose parameters, the taunt's and the kart's forced aim yaw, and
+/// `ShouldUpdateAnimState`.
+/// **Not yet**: the taunt's and the kart's own pose parameters and the kart's render angles (`:425-486`), the
+/// match-summary stage's forced yaw (`:487-491`), and the "robot2" sequence key that makes the legs eight-way
+/// (`multiplayer_animstate.cpp:1537-1551`).
 /// </remarks>
 public sealed class PlayerAnimState
 {
@@ -196,6 +197,7 @@ public sealed class PlayerAnimState
         }
 
         bool taunting = player.Conditions.Has(PlayerConditions.Taunting);
+        bool inKart = player.Conditions.Has(PlayerConditions.HalloweenKart);
         bool immobilized = taunting || IsControlStunned(player);
 
         if (!immobilized)
@@ -203,7 +205,19 @@ public sealed class PlayerAnimState
             ComputePoseParamMoveYaw(player, model, velocity, frameTime, moveX, moveY);
         }
 
-        if (!immobilized || taunting)
+        // `:425-491`. Not ported: the taunt's move_x/move_y (`Taunt_ComputePoseParam_MoveX/MoveY`, `:821-901`), the kart's
+        // move_y, lean and ground-traced render angles (`:440-468`, `:904-934`), and the match-summary stage's forced yaw.
+        if (taunting)
+        {
+            _forceAimYaw = true;
+            EyeYaw = player.TauntYaw;
+        }
+        else if (inKart)
+        {
+            _forceAimYaw = true;
+        }
+
+        if (!immobilized || taunting || inKart)
         {
             SetPoseParameter(player, model, aimPitch, -EyePitch);
             ComputePoseParamAimYaw(player, model, velocity, frameTime, aimYaw);
@@ -392,7 +406,7 @@ public sealed class PlayerAnimState
     {
         float speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y) + (velocity.Z * velocity.Z));
         FeetYaw feet = Feet;
-        feet.Advance(EyeYaw, _forceAimYaw ? float.PositiveInfinity : speed, frameTime);
+        feet.Advance(EyeYaw, speed, frameTime, _forceAimYaw);
         Feet = feet;
         RenderYaw = feet.Current;
         SetPoseParameter(player, model, aimYaw, feet.AimYaw(EyeYaw));

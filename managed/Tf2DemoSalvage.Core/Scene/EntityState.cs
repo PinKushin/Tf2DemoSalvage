@@ -2074,6 +2074,9 @@ public sealed partial class EntityState
     /// </remarks>
     public int? GrapplingHookTarget() => Integer($"{TfPlayerTable}.m_hGrapplingHookTarget");
 
+    /// <summary><c>m_flTauntYaw</c> (<c>tf_player.cpp:810</c>, sent to everyone): the eye yaw a taunting player's anim state takes.</summary>
+    public float? TauntYaw() => Number($"{TfPlayerTable}.m_flTauntYaw");
+
     /// <summary>Where a TF player's class — and a custom model in its place — lives on the wire.</summary>
     private const string PlayerClassTable = "DT_TFPlayerClassShared";
 

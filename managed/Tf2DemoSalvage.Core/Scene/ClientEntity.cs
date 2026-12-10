@@ -294,6 +294,9 @@ public sealed class ClientEntity
     /// <summary>`m_Shared.m_iStunIndex`: −1 until sent (`tf_player_shared.cpp:1025`); `GetActiveStunInfo()` is non-null at zero or above.</summary>
     public int StunIndex { get; set; } = -1;
 
+    /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
+    public float TauntYaw { get; set; }
+
     /// <summary>The player's anim state, made with the entity for a player (<see cref="AddPlayerVars"/>); null otherwise.</summary>
     public PlayerAnimState? AnimState { get; private set; }
 

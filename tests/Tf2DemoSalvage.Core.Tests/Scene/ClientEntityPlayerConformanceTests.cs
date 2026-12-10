@@ -304,6 +304,76 @@ public sealed class ClientEntityPlayerConformanceTests
         (entity.StunIndex, entity.PoseParameters[0]).ShouldBe((stunIndex, aims ? 0.25f : before));
     }
 
+    /// <summary>
+    /// `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:425-486`): taunting forces the aim yaw and puts the eye yaw on
+    /// `m_flTauntYaw`; a kart forces it but keeps the eyes. A forced aim yaw snaps the feet to the eye yaw
+    /// (`multiplayer_animstate.cpp:1737-1741`), so the body is drawn at it; unforced and standing, a turn of the eyes inside
+    /// 45 degrees leaves the feet where the first update planted them.
+    /// </summary>
+    [TestCase("m_nPlayerCond", 0, 90f)]
+    [TestCase("m_nPlayerCond", 1 << PlayerConditions.Taunting, 30f)]
+    [TestCase("m_nPlayerCondEx2", 1 << (PlayerConditions.HalloweenKart - 64), 100f)]
+    public void UpdateClientSideAnimations_ATauntOrAKart_ForcesTheAimYaw(string word, int bits, float renderYaw)
+    {
+        (ClientEntityList list, _, _) = AnimatedSpy(
+            Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float),
+            Property(4, "DT_TFPlayer", "m_flTauntYaw", PropertyValue.FromFloat(30f), SendPropType.Float),
+            Property(5, "DT_TFPlayerShared", word, PropertyValue.FromInt(bits)));
+        ClientEntity entity = list.Get(Player)!;
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+        entity.EyeAngles[1] = 100f;
+
+        list.UpdateClientSideAnimations(Clock with { CurTime = 1.015f }, frameTime: 0.015f);
+
+        entity.AnimState!.RenderYaw.ShouldBe(renderYaw);
+    }
+
+    /// <summary>
+    /// The aim runs when not immobilized, taunting, or in a kart (`tf_playeranimstate.cpp:493-500`): a control-stunned
+    /// player in a kart still aims his pitch, so 45 on −90..90 is 0.25.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_AControlStunInAKart_StillAims()
+    {
+        (ClientEntityList list, _, _) = AnimatedSpy(
+            Property(3, "DT_TFPlayerShared", "m_nPlayerCond", PropertyValue.FromInt(1 << PlayerConditions.Stunned)),
+            Property(4, "DT_TFPlayerShared", "m_nPlayerCondEx2", PropertyValue.FromInt(1 << (PlayerConditions.HalloweenKart - 64))),
+            Property(5, "DT_TFPlayerShared", "m_iStunFlags", PropertyValue.FromInt(1 << 1)),
+            Property(6, "DT_TFPlayerShared", "m_iStunIndex", PropertyValue.FromInt(0)));
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        list.Get(Player)!.PoseParameters[0].ShouldBe(0.25f);
+    }
+
+    /// <summary>A spy with a `body_pitch` pose, client-animated, looking 45 down, entered with the given extra properties.</summary>
+    private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) AnimatedSpy(params DecodedProperty[] extra)
+    {
+        ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
+        {
+            PoseParameters = [new("body_pitch", -90f, 90f, 0f)],
+        };
+        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null) { LocalPlayer = Local, ClassModel = c => $"class{c}.mdl" };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        Send(
+            packets,
+            table,
+            Clock,
+            new DecodedEntity(
+                Player,
+                1,
+                Serial,
+                EntityUpdateType.Enter,
+                [
+                    Class(Spy),
+                    Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                    Property(2, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[0]", PropertyValue.FromFloat(45f), SendPropType.Float),
+                    .. extra,
+                ]));
+        return (list, packets, table);
+    }
+
     private const int Local = 1;
     private const int Red = 2;
     private const int Blu = 3;

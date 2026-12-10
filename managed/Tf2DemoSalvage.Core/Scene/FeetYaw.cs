@@ -68,12 +68,22 @@ public record struct FeetYaw
     /// <param name="eyeYaw">Where the player is looking, in degrees.</param>
     /// <param name="speed">How fast they are moving, in units a second, in three dimensions.</param>
     /// <param name="deltaSeconds">How long since the last step.</param>
+    /// <param name="force">`m_bForceAimYaw`: the goal is the eyes and the feet jump to it (`multiplayer_animstate.cpp:1716-1720`, `:1751-1754`).</param>
     /// <remarks>
     /// The order is the engine's: choose a goal, normalise it, converge toward it, and only then
     /// read the aim yaw off the difference.
     /// </remarks>
-    public void Advance(float eyeYaw, float speed, float deltaSeconds)
+    public void Advance(float eyeYaw, float speed, float deltaSeconds, bool force = false)
     {
+        // The forced branch leaves `m_flLastAimTurnTime` alone, so unstarted feet still plant at the next standing update.
+        if (force)
+        {
+            Goal = Normalize(eyeYaw);
+            Current = Goal;
+
+            return;
+        }
+
         if (!_started)
         {
             // `if ( m_PoseParameterData.m_flLastAimTurnTime <= 0.0f )` — the feet start under the
