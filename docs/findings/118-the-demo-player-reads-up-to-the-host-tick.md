@@ -565,6 +565,22 @@ ornament. **Not yet**, with their engine read done (on the same branch next):
 - The fireball, energy ring and arm orb. Their client `Spawn` sets the render mode.
 - A rocket's `mini_rockets` model swap in `Spawn` (`tf_weaponbase_rocket.cpp:192-200`), which neither implementation has.
 
+**The arrow, read further (2026-12-10).**
+- Its creating `OnDataChanged` sets `CLIENT_THINK_ALWAYS` (`c_tf_projectile_arrow.cpp:63-70`).
+- `CClientThinkList::PerformThinkFunctions` runs from `SimulateEntities` (`cdll_client_int.cpp:2005`) with no dormancy test
+  (`client_thinklist.cpp:186-220`, `:266-300`). So a dormant arrow still thinks, and its think sets `EF_NODRAW`
+  (`c_tf_projectile_arrow.cpp:135-139`).
+- Only `RecvProxy_EffectFlags` clears that flag again, and it runs only when an update carries `m_fEffects`. An arrow that
+  wakes with unchanged effects therefore stays hidden. The player's receive, by contrast, writes `m_fEffects` from the
+  held state on every update, so a port needs the receive to write only what the update carried.
+- The think also ends early: `CheckNearMiss` sets `CLIENT_THINK_NEVER` when `UTIL_BPerformNearMiss` returns true
+  (`c_tf_projectile_arrow.cpp:146-158`, `cdll_util.cpp:1327-1378`). That happens when the arrow points away from the local
+  player, or passes within the threshold of them and its 400-unit trace hits. An arrow whose think stopped is never hidden.
+  So the port needs the local player, both teams, the arrow's facing and a trace through the map and hitboxes.
+- Bone attachment is client-created arrows only: `AttachEntityToBone` callers are `MoveBoneAttachments`
+  (`c_baseanimating.cpp:6705-6720`), the bow HUD (`tf_hud_bowcharge.cpp:186`) and `c_tf_player.cpp:10240`. So a networked
+  arrow never takes the `m_pAttachedTo` branch.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
