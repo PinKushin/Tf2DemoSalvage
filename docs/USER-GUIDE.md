@@ -51,9 +51,11 @@ to three minutes and holds up to 2 GB more memory, released when it ends. A seek
 drawn at once and corrected a moment later, when the pass gets there. A seek also silences every sound except the
 loops.
 
-A jump forward past the part already played, such as the End button, lands from a snapshot that a second background
-walk takes ahead of playback. If the walk has not yet reached the target, the jump waits and lands when it does; how
-long that takes on a full match has not been measured. A jump to a near target replays on the window's thread. While paused, nothing drawn moves,
+Doors are drawn by a new player that reads the demo as TF2's does; everything else is drawn as before. A jump forward
+past the part already played, such as the End button, lands the doors from a snapshot that a second background walk
+takes ahead of playback. If the walk has not yet reached the target, the doors stay as the whole-demo timeline draws
+them until it does, while everything else jumps at once; how long that takes on a full match has not been measured. A
+jump to a near target replays the doors on the window's thread. While paused, nothing drawn moves,
 jiggle bones, the HUD's clock and the water's scrolling included.
 
 ## Cameras
