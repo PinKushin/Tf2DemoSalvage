@@ -839,6 +839,15 @@ player is left on the timeline. *Read from published source*:
 - The test is on the entity's own fields rather than the timeline's body, as the engine reads them, so the branch runs
   even when no frame inputs are handed in. The host's pose now carries pitch and roll as well as yaw.
 
+**Measured on f12 after both ports**, same probe. *Measured on the corpus.*
+- **Coverage:** 927,386 of 1,004,689 poses carried the host's pose. Every pose is now eligible, and the 77,303 without
+  one are the dead, dormant or undrawn players the host does not update.
+- **Taunts:** 1,669 updated taunting poses, 1,580 of them with the host's VCD layer active. **Open:** the other 89 are not
+  yet explained; a scene that has not reached its gesture's start time is one candidate.
+- **Yaw:** mean 0.15 degrees (was 0.11), max 177.92. **Eye yaw:** mean 0.09 (was 0.07), 1,478 over 5 degrees (was 808).
+  The growth comes with the taunting players added to the comparison. **Open:** whether the timeline or the host is
+  right for a taunting player's yaw.
+
 **Measured on the POV demo `rgl-pug-2026-08-10-pov.dem`**, before the taunt and custom-model ports, through the same
 probe as f12. *Measured on the corpus.* The POV demo is much further apart than f12:
 - **Coverage:** 1,058,613 of 1,058,613 eligible poses carried the host's pose.
