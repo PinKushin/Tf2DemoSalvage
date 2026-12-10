@@ -315,6 +315,7 @@ public sealed class AudioOutputDeviceTests
         }
 
         output.Play(Tone(), 1f, 1f, entity: 99, channel: 6).ShouldBe(0, "the control: all sixty-four still play");
+        output.Refusal.ShouldBe(StartRefusal.NoStaticChannel);
 
         _ = output.Render(4410);
 

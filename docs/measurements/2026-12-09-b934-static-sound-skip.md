@@ -2,7 +2,7 @@
 
 ## Environment
 
-- Commit: `f9856409c` (main after B932) for "before"; the B934 working tree on top of it for "after".
+- Commit: `f9856409c` (main after B932) for "before"; the working tree that became `643a842b3` for "after". One run each.
 - Viewer: Debug build, `tf2demoview.exe tools/corpus/demos/z1800.dem --tick 57500 --measure 2 +fps_max 0`,
   `TF2VIEW_AUTOPLAY=1`, under `run-exclusive.ps1`, sampled by `dotnet-trace collect --profile dotnet-sampled-thread-time`.
 - The trace slows the run; numbers are comparable to each other, not to an untraced run.
@@ -28,11 +28,20 @@ Viewer log, after (`viewer-20261209-190359-10248.log`):
 ```
 
 Trace, after: total 581.0 ms under `SoundPresenter.Update`; `AudioOutput.Play` 378.2, `StaticChannelsFull` 231.1,
-`IsPlaying` 62.0, `Source` 59.6, `ToStereo16` 58.3.
+`IsPlaying` 62.0, `Source` 59.6, `ToStereo16` 58.3. Inclusive times, so `IsPlaying` is counted inside
+`StaticChannelsFull` where it is called from there (and from `Reclaim` otherwise).
 
-UI gate phase 2 on B932 (`eea5381a4`), the failing run's viewer log (`viewer-20261209-183448-32840.log`): `SLOW SOUND
-1912 ms` and `SLOW SOUND 1612 ms` at the two end jumps; 5,838 `NoStaticChannel` refusals after the second. Earlier logs
-the same day, 16:07 to 17:09, each show one `SLOW SOUND` of 1874 to 3663 ms.
+UI gate phase 2 on B932 (`eea5381a4`), the failing run's viewer log (`viewer-20261209-183448-32840.log`):
+
+```
+18:46:32.579 WARN [audio] SLOW SOUND 1912 ms: advance 1.1, reclaim 0, loops 0, soundscape 0, starting 1910.7, voice 0
+18:46:36.508 WARN [audio] SLOW SOUND 1612 ms: advance 0.7, reclaim 0, loops 0, soundscape 0, starting 1610.9, voice 0
+18:46:36.508 WARN [render] SLOW FRAME 2132 ms: sound 1611.7, camera 7.4, project 0, advance 512.9, capture 0, hud 0.2, draw 0
+```
+
+From the second end jump (`seek to 57551`, 18:46:34.886) to the log's end: 6,722 `sound start tick` lines (each a start
+that reached the sink), 5,838 `sound started no voice (NoStaticChannel)`, 8,057 `sound stop tick`. Counted with `grep -c`
+over the log from that line. Earlier logs the same day, 16:07 to 17:09, each show one `SLOW SOUND` of 1874 to 3663 ms.
 
 ## Verdict
 

@@ -352,24 +352,27 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         // carries the sound's left channel (a mono sound's only one) with silence on the right, the right source the
         // reverse, and each ear's speaker volume is that source's gain, live: a new pan is a new pair of gains, where a pan
         // baked into the samples could not move (B169).
-        // **Into a buffer this output keeps** (finding 80): OpenAL copies on `BufferData`, so the interleaved samples are
-        // scratch, and a new array per sound started was 90 MB of short[] per 20 s of f12. Grown, never shrunk; `Play`
-        // is not reentrant, as the voices list beside it already requires.
-        // **Before a channel is taken**, so a sound with nothing to play steals no one's channel.
-        // The mix has run up to now: what it would have freed or begun by now, it has (B732).
-        Mix();
-
         int slot = -1;
         bool dynamic = IsDynamic(entity, channel);
 
-        // **A CHAN_STATIC start takes its channel before its wave** (B934): `S_StartStaticSound` (FUN_18002f4c0) picks from
-        // 0x40 and returns with none free before the sound's data is loaded. Refused here before the wave is converted, which
-        // a skip's thousands of static starts paid for every one the cap refused.
-        if (channel == StaticChannel && StaticChannelsFull())
+        // **A CHAN_STATIC start takes its channel before its wave** (B934): `S_StartStaticSound` (FUN_18002f4c0) scans from
+        // 0x40 and returns at 0x80 with none free before it loads the sound (`FUN_18002c9a0`; read from the disassembly in
+        // B934's review). Refused here before the wave is converted, which a skip's thousands of static starts paid for every
+        // one the cap refused. The mix runs first, as below, so what it would have freed by now is free.
+        if (channel == StaticChannel)
         {
-            return Refuse(StartRefusal.NoStaticChannel);
+            Mix();
+
+            if (StaticChannelsFull())
+            {
+                return Refuse(StartRefusal.NoStaticChannel);
+            }
         }
 
+        // **Into a buffer this output keeps** (finding 80): OpenAL copies on `BufferData`, so the interleaved samples are
+        // scratch, and a new array per sound started was 90 MB of short[] per 20 s of f12. Grown, never shrunk; `Play`
+        // is not reentrant, as the voices list beside it already requires.
+        // **Before a dynamic channel is taken**, so a sound with nothing to play steals no one's channel.
         if (_stereo.Length < sample.FrameCount * 2)
         {
             _stereo = new short[sample.FrameCount * 2];
@@ -379,6 +382,13 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         {
             return Refuse(StartRefusal.Unplayable);
         }
+
+        // The mix has run up to now: what it would have freed or begun by now, it has (B732).
+        if (channel != StaticChannel)
+        {
+            Mix();
+        }
+
         float delay = place.Delay;
 
         if (dynamic)
