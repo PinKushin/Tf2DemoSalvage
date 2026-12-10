@@ -52,11 +52,11 @@ drawn at once and corrected a moment later, when the pass gets there. A seek als
 loops.
 
 While a demo plays, doors are drawn by a new player that reads the demo as TF2's does; everything else, and a paused
-frame, is drawn as before. A far jump forward past the part already played, such as the End button, lands the doors from a snapshot that a second background walk
-takes ahead of playback. If the walk has not yet reached the target, the doors stay as the whole-demo timeline draws
-them until it does, while everything else jumps at once; how long that takes on a full match has not been measured. A
-jump to a near target replays the doors on the window's thread. While paused, nothing drawn moves,
-jiggle bones, the HUD's clock and the water's scrolling included.
+frame, is drawn as before. A far jump forward past the part already played, such as the End button, lands the doors
+from a snapshot that a second background walk takes ahead of playback. If the walk has not yet reached the target, the
+doors stay as the whole-demo timeline draws them until it does, while everything else jumps at once; how long that
+takes on a full match has not been measured. A jump to a near target replays the doors on the window's thread. While
+paused, nothing drawn moves, jiggle bones, the HUD's clock and the water's scrolling included.
 
 ## Cameras
 
