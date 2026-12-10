@@ -606,6 +606,36 @@ unplayed classes would lose frames, and they are for later groups: `CBaseEntity`
 `CTFWearable` (919,993 of 2,999,010 with no model loaded) and `CTFWearableRobotArm` (all 16,364 with no model loaded).
 Nobody has looked at arrows in the viewer.
 
+**On two 2026 pub matches** (`tf2-2026-pub-pov-clean` and `-cheater`, the same probe), the filter does change frames:
+- **`CBaseDoor`, 61,669 and 74,452 frames with render mode none.** These are invisible `func_door` blockers. The renderer
+  already skips a render-none prop in every pass (`EntityModels.Instances.cs:377`), so dropping them earlier changes
+  nothing drawn. The same holds for `CTFProjectile_BallOfFire` (202 frames, render mode none from the server's `Spawn`).
+- **Healing bolts: 43 frames with `EF_NODRAW` set by the think, 40 of them dormant.** The other three are bolts that came
+  back into view with the flag still set, which the engine keeps hidden until the server sends `m_fEffects`. The timeline
+  drew them, so this one is visible, and it is the engine's answer.
+- **Dormant at the drawn frame, drawn by the timeline**: 9 and 6 rocket frames and 17 and 9 pipebomb frames. The host
+  decides dormancy at the frame it draws, from the packets it has read; the timeline decides by tick.
+
+### Group A, the rest of the projectiles (2026-12-10)
+
+- **The fireball, energy ring and arm orb need no client code to draw.** The server sets their render state in `Spawn`
+  and the wire carries it. The fireball sets render mode none (`tf_projectile_dragons_fury.cpp:65-70`, `GAME_DLL`). The
+  energy ring sets it in its shared `Spawn` (`tf_projectile_energy_ring.cpp:182-189`), which the client also runs and the
+  received value then matches. The orb sets `kRenderTransAlpha` at alpha 1 (`tf_weapon_mechanical_arm.cpp:586-596`). What
+  they add on the client is other systems, not ported here: the fireball's client temp entity with its particle and its
+  dynamic light for the local owner (`:483-530`), the ring's trail particle (`:338-352`), and the orb's particles
+  (`:898-934`). All three are played. On `pub-pov-clean`, 202 fireball frames (all render none) and 248 orb frames, none
+  without a handle.
+- **The rocket's `mini_rockets` swap never runs on the client.** `C_TFBaseRocket::Spawn` asks `GetLauncher()`
+  (`tf_weaponbase_rocket.cpp:131-139`), but client `Spawn` runs inside `PreDataUpdate` on creation, before the receive
+  writes `m_hLauncher` (`:46`), so the launcher is null then. The mini model reaches the client as the server's model
+  index. Nothing to port.
+- **The bone setup's `SetSequence( 0 )` is not a group A item.** `StandardBlendingRules` writes `m_nSequence = 0` for a
+  sequence that is −1 or past the model's count (`c_baseanimating.cpp:1967-1970`), and through `SetSequence` recomputes
+  the client-side animation flags. It runs only for an entity whose bones are set up, which the renderer decides. So it
+  belongs with `MaintainSequenceTransitions`' parity copy (`ClientEntity.MaintainSequenceTransitions`, which nothing calls
+  yet), as one piece that feeds bone setup back to the host. The model facts also need the sequence count for it.
+
 ### Group A, dynamic props (2026-12-10)
 
 **The player had no client-side animation.** It interpolated the cycle, pose parameters and layers, but nothing advanced a

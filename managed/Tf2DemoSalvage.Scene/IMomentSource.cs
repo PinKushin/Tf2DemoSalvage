@@ -404,9 +404,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// base's spawn rules alone (step 6, group A), then the dynamic props, whose client code is `C_BaseAnimating`'s
     /// per-frame `FrameAdvance` under `C_DynamicProp`'s list flags (`c_props.cpp:104-117`; `C_BasePropDoor::OnDataChanged`
     /// moves only its physics shadow, `:150-163`), then the arrow family, whose `ClientThink` hides a dormant arrow
-    /// (`c_tf_projectile_arrow.cpp:98-140`; the grappling hook's rope is not drawn). Not yet: the fireball, energy ring and
-    /// arm orb, whose client `Spawn` sets the render mode (`tf_projectile_dragons_fury.cpp`, `tf_projectile_energy_ring.cpp`,
-    /// `tf_weapon_mechanical_arm.cpp`).
+    /// (`c_tf_projectile_arrow.cpp:98-140`; the grappling hook's rope is not drawn), then the fireball, energy ring and arm
+    /// orb, whose drawn state is the server's render mode and model as received (`tf_projectile_dragons_fury.cpp:65-70`,
+    /// `tf_projectile_energy_ring.cpp:182-189`, `tf_weapon_mechanical_arm.cpp:586-596`). Their client-made temp entities,
+    /// particles and the fireball's dynamic light are not drawn here.
     /// </summary>
     public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -427,6 +428,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         "CTFProjectile_Arrow",
         "CTFProjectile_HealingBolt",
         "CTFProjectile_GrapplingHook",
+        "CTFProjectile_BallOfFire",
+        "CTFProjectile_EnergyRing",
+        "CTFProjectile_MechanicalArmOrb",
     };
 
     /// <summary>
