@@ -126,6 +126,31 @@ public sealed class PlayerAnimState
         Slots.Restart(trigger.Slot, activity, trigger.AutoKill, translate, Select);
     }
 
+    /// <summary>
+    /// `C_TFPlayer::OnNewModel`'s player half, after the base (`c_tf_player.cpp:5343-5361`): `InitializePoseParams` sets each
+    /// of the model's pose parameters to 0.0 (`:8947-8966`), then the anim state's `OnNewModel`
+    /// (`multiplayer_animstate.cpp:2146-2151`): `m_PoseParameterData.Init()` (`multiplayer_animstate.h:122-133`) forgets the
+    /// indices, the estimate yaw and the last aim turn time, and `ClearAnimationState` runs.
+    /// </summary>
+    /// <param name="player">The player, holding his new model.</param>
+    /// <param name="gestures">The anim states' shared jump and gesture memory.</param>
+    public void OnNewModel(ClientEntity player, PlayerGestureFeed? gestures)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        if (player.Model is { } model)
+        {
+            for (int i = 0; i < model.PoseParameters.Count; i++)
+            {
+                SetPoseParameter(player, model, i, 0f);
+            }
+        }
+
+        _indices = null;
+        EstimateYaw = 0f;
+        Feet = Feet.Unstarted();
+        ClearAnimationState(player, gestures);
+    }
+
     /// <summary>`ClearAnimationState` (`tf_playeranimstate.cpp:112-117` over `multiplayer_animstate.cpp:136-146`).</summary>
     private void ClearAnimationState(ClientEntity player, PlayerGestureFeed? gestures)
     {

@@ -365,6 +365,28 @@ public sealed class ClientEntityPlayerConformanceTests
             .ShouldBe(("class8.mdl", entity.Sequence, entity.Cycle[0], "0.25", GestureSlots.Count, 90f));
     }
 
+    /// <summary>
+    /// `C_TFPlayer::OnNewModel` (`c_tf_player.cpp:5343-5361`): `InitializePoseParams` sets each pose parameter to 0.0
+    /// (`:8947-8966`), so `body_pitch` on −90..90 is 0.5 until the next update; then the anim state's `OnNewModel`
+    /// (`multiplayer_animstate.cpp:2146-2151`) runs `m_PoseParameterData.Init()`, whose `m_flLastAimTurnTime = 0` makes the
+    /// next standing update plant the feet under the eyes (100) where planted feet would stay at 90 inside 45 degrees.
+    /// </summary>
+    [Test]
+    public void Apply_ANewModel_ResetsThePoseAndTheAnimState()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = AnimatedSpy(
+            Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float));
+        ClientEntity entity = list.Get(Player)!;
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        Send(packets, table, Clock, new DecodedEntity(Player, 1, 0, EntityUpdateType.Delta, [Class(Pyro)]));
+        float pitch = entity.PoseParameters[0];
+        entity.EyeAngles[1] = 100f;
+        list.UpdateClientSideAnimations(Clock with { CurTime = 1.015f }, frameTime: 0.015f);
+
+        (entity.LoadedModelPath, pitch, entity.AnimState!.RenderYaw).ShouldBe(("class7.mdl", 0.5f, 100f));
+    }
+
     /// <summary>A spy with a `body_pitch` pose, client-animated, looking 45 down, entered with the given extra properties.</summary>
     private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) AnimatedSpy(params DecodedProperty[] extra)
     {
@@ -372,7 +394,11 @@ public sealed class ClientEntityPlayerConformanceTests
         {
             PoseParameters = [new("body_pitch", -90f, 90f, 0f)],
         };
-        ClientEntityList list = new(_ => true, path => path == "class8.mdl" ? facts : null) { LocalPlayer = Local, ClassModel = c => $"class{c}.mdl" };
+        ClientEntityList list = new(_ => true, path => path is "class8.mdl" or "class7.mdl" ? facts : null)
+        {
+            LocalPlayer = Local,
+            ClassModel = c => $"class{c}.mdl",
+        };
         ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
         EntityStateTable table = new(EntityBaselines.None);
         Send(

@@ -547,6 +547,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     private void OnNewModel(ClientEntity entity, float curtime)
     {
+        AnimatingOnNewModel(entity, curtime);
+
+        // `C_TFPlayer::OnNewModel` after `BaseClass::OnNewModel()` (`c_tf_player.cpp:5345-5361`).
+        entity.AnimState?.OnNewModel(entity, Gestures);
+    }
+
+    private void AnimatingOnNewModel(ClientEntity entity, float curtime)
+    {
         entity.LoadedModelPath = entity.ModelPath;
         entity.Model = entity.ModelPath is { } path ? modelFacts?.Invoke(path) : null;
 

@@ -64,6 +64,10 @@ public record struct FeetYaw
     /// <returns>Feet whose goal and current yaw are both <paramref name="yaw"/>.</returns>
     public static FeetYaw Planted(float yaw) => new() { _started = true, Goal = yaw, Current = yaw };
 
+    /// <summary>These feet with `m_flLastAimTurnTime = 0` (`MultiPlayerPoseData_t::Init`), so the next update plants them.</summary>
+    /// <returns>The same yaws, unstarted.</returns>
+    public readonly FeetYaw Unstarted() => this with { _started = false };
+
     /// <summary>Advances the feet one step.</summary>
     /// <param name="eyeYaw">Where the player is looking, in degrees.</param>
     /// <param name="speed">How fast they are moving, in units a second, in three dimensions.</param>

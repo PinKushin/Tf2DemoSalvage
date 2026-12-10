@@ -22,3 +22,7 @@ answered *"open tf2 and compare damnit"* and *"that shouldnt have been a questio
 it, shut it down when you are done"*. So: a comparison TF2 can make is never put to him as a question. Launch TF2, do it,
 and quit it when finished. If TF2 cannot make it (a demo the live client refuses, a camera a demo cannot place), say so
 in the report and rest the claim on the engine source instead.
+
+**2026-12-10, a third time.** D283 step 4's screenshot was reported with "does he look like that in TF2 at 3:25?". Owner:
+*"thats not somethign you ask thats something you do"*. The report's closing line is where it slips in: a sentence ending
+in a question to him about TF2 is the tell. Take TF2's shot at the same tick before reporting, or say it was not taken.
