@@ -345,8 +345,14 @@ public sealed class InterpolatedVar(int width)
         return older >= 0;
     }
 
+    /// <summary>`ClearHistory` (`interpolatedvar.h:688-696`).</summary>
+    internal void ClearHistory() => _history.Clear();
+
     /// <summary>`AddToHead` (`interpolatedvar.h:699-737`).</summary>
-    private void AddToHead(float changeTime, ReadOnlySpan<float> values, bool flushNewer)
+    /// <param name="changeTime">The entry's changetime.</param>
+    /// <param name="values">The entry's values.</param>
+    /// <param name="flushNewer">Drop every entry stamped after this one first; else insert in changetime order.</param>
+    internal void AddToHead(float changeTime, ReadOnlySpan<float> values, bool flushNewer)
     {
         int slot = 0;
 

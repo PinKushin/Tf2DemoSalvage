@@ -230,6 +230,34 @@ public sealed class ClientEntity
     /// </summary>
     public bool IsSpotlightEnd { get; internal set; }
 
+    /// <summary>The TF2 projectile base the client class descends from, set on creation.</summary>
+    public ProjectileKind Projectile { get; internal set; }
+
+    /// <summary>`m_vInitialVelocity`, received from <see cref="ProjectileKinds.VelocityTable"/>.</summary>
+    internal float[] InitialVelocity { get; } = new float[3];
+
+    /// <summary>
+    /// The class's own `m_flSpawnTime`, `Spawn`'s curtime, for a rocket or a base projectile (`tf_weaponbase_rocket.cpp:144`,
+    /// `tf_projectile_base.cpp:102`); a pipebomb's `m_flCreationTime`, its creating `OnDataChanged`'s curtime
+    /// (`tf_weapon_grenade_pipebomb.cpp:246`), null until then.
+    /// </summary>
+    internal float? ProjectileSpawnTime { get; set; }
+
+    /// <summary>
+    /// Whether the class's `DrawModel` returns 0 at <paramref name="curtime"/>: a rocket's first 0.2 s
+    /// (`tf_weaponbase_rocket.cpp:237-244`), a base projectile's first 0.1 s (`tf_projectile_base.cpp:292-299`, whose comment
+    /// says 0.2), a pipebomb's first 0.1 s against a double (`tf_weapon_grenade_pipebomb.cpp:379-385`).
+    /// </summary>
+    /// <param name="curtime">The drawn frame's `gpGlobals->curtime`.</param>
+    /// <returns>Whether nothing is drawn.</returns>
+    public bool HidesItsModel(float curtime) => (Projectile, ProjectileSpawnTime) switch
+    {
+        (ProjectileKind.Rocket, { } spawn) => curtime - spawn < 0.2f,
+        (ProjectileKind.BaseProjectile, { } spawn) => curtime - spawn < 0.1f,
+        (ProjectileKind.Pipebomb, { } created) => curtime < created + 0.1,
+        _ => false,
+    };
+
     /// <summary>`EF_NODRAW` (`const.h`).</summary>
     public const int NoDrawEffect = 0x020;
 
@@ -333,6 +361,9 @@ public sealed class ClientEntity
 
     /// <summary>`m_DataChangeEventRef` is set: an event is queued and `OnPreDataChanged` has run this frame.</summary>
     internal bool DataChangeEventQueued { get; set; }
+
+    /// <summary>The queued event's `m_UpdateType` is `DATA_UPDATE_CREATED`, which overrides a change (`cdll_client_int.cpp:2028-2030`).</summary>
+    internal bool DataChangeEventCreated { get; set; }
 
     internal int OldMoveParent { get; set; } = NoParent;
 

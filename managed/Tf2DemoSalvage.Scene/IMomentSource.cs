@@ -399,8 +399,27 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>The jump count when the last frame landed: a jump that waits on the walk is not taken until it lands.</summary>
     private int _jumps;
 
-    /// <summary>The classes <see cref="Playback"/> draws: doors first (D283 step 5); the rest move over in step 6.</summary>
-    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal) { SolidBrushEntities.DoorClass };
+    /// <summary>
+    /// The classes <see cref="Playback"/> draws: doors first (D283 step 5), then the projectiles whose client code is their
+    /// base's spawn rules alone (step 6, group A). Not yet: the arrows, whose `ClientThink` sets `EF_NODRAW`
+    /// (`c_tf_projectile_arrow.cpp:98-140`), and the fireball, energy ring and arm orb, whose client `Spawn` sets the render
+    /// mode (`tf_projectile_dragons_fury.cpp`, `tf_projectile_energy_ring.cpp`, `tf_weapon_mechanical_arm.cpp`).
+    /// </summary>
+    public IReadOnlySet<string> PlayedClasses { get; init; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        SolidBrushEntities.DoorClass,
+        "CTFProjectile_Rocket",
+        "CTFProjectile_SentryRocket",
+        "CTFProjectile_Flare",
+        "CTFProjectile_EnergyBall",
+        "CTFGrenadePipebombProjectile",
+        "CTFProjectile_Jar",
+        "CTFProjectile_JarMilk",
+        "CTFProjectile_JarGas",
+        "CTFProjectile_Cleaver",
+        "CTFStunBall",
+        "CTFBall_Ornament",
+    };
 
     /// <summary>
     /// Runs <see cref="Playback"/> to the drawn tick and moves each played class's prop to where its host entity is drawn.
@@ -434,9 +453,11 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
             // The host is the client's entity list: no entity of the prop's class at its index is nothing for TF2 to draw,
             // whatever the timeline's track holds (f12 `cp_process`: door 428's index taken by a `CSceneEntity` at 34486).
+            // A projectile's `DrawModel` draws nothing for its first moments (`ClientEntity.HidesItsModel`).
             if (playback.Host.Table?.TryGet(prop.EntityIndex, out EntityState? state) == true &&
                 string.Equals(state.ClassName, prop.ClassName, StringComparison.Ordinal) &&
-                playback.Host.Entities?.Get(prop.EntityIndex) is { } entity)
+                playback.Host.Entities?.Get(prop.EntityIndex) is { } entity &&
+                !entity.HidesItsModel(playback.Host.CurTime))
             {
                 drawn[index] = prop with { Pose = entity.Placed(prop.Pose) };
             }

@@ -97,6 +97,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>The client tick (`cl+0x1b4`, `0x180538a14`).</summary>
     public int ClientTick { get; private set; }
 
+    /// <summary>The last frame's `gpGlobals->curtime`, which its render draws at (`OnRenderStart`).</summary>
+    public float CurTime { get; private set; }
+
     /// <summary>The last `net_Tick`'s tick.</summary>
     public int ServerTick { get; private set; }
 
@@ -207,8 +210,9 @@ public sealed class DemoHost : IDisposable
         // `OnRenderStart`: the interpolation, the data-change events, then `SimulateEntities` (`cdll_client_int.cpp:2156`,
         // `:2194`, `:2207`).
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
+        CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
-        Entities?.ProcessOnDataChangedEvents();
+        Entities?.ProcessOnDataChangedEvents(frame.CurTime);
         Entities?.Simulate(frame, (float)frameTime);
     }
 
@@ -413,6 +417,7 @@ public sealed class DemoHost : IDisposable
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];
+        Dictionary<int, ProjectileKind> projectiles = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
@@ -435,6 +440,16 @@ public sealed class DemoHost : IDisposable
             {
                 viewModels.Add(serverClass.Id);
             }
+
+            // The pipebomb's table descends from the grenade's, so the more derived is asked first.
+            foreach ((string table, ProjectileKind kind) in ProjectileKinds.Tables)
+            {
+                if (SchemaClasses.Inherits(schema, serverClass.TableName, table))
+                {
+                    projectiles[serverClass.Id] = kind;
+                    break;
+                }
+            }
         }
 
         // Every copy shares the schema and the decoder's caches of it, filled now so no copy writes them (as the timeline
@@ -456,7 +471,8 @@ public sealed class DemoHost : IDisposable
             _precache,
             _state.NetworkProtocol,
             state => players.Contains(state.ClassId),
-            state => viewModels.Contains(state.ClassId));
+            state => viewModels.Contains(state.ClassId),
+            state => projectiles.GetValueOrDefault(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

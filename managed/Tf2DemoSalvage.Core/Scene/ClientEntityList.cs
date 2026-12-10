@@ -108,6 +108,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.OldParentAttachment = entity.ParentAttachment;
         }
 
+        // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
+        entity.DataChangeEventCreated |= created;
+
         if (!created)
         {
             foreach (VarMapEntry entry in entity.Vars)
@@ -126,14 +129,74 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`), from `OnRenderStart` (`:2194`): the queue empties,
-    /// so each entity's next packet runs `OnPreDataChanged` again. `OnDataChanged` itself is not ported here.
+    /// so each entity's next packet runs `OnPreDataChanged` again. Of `OnDataChanged`, only a grenade's creation half is
+    /// ported (<see cref="ProjectileKind.Grenade"/>).
     /// </summary>
-    public void ProcessOnDataChangedEvents()
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    public void ProcessOnDataChangedEvents(float curtime)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
+            if (entity.DataChangeEventQueued && entity.DataChangeEventCreated &&
+                entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb)
+            {
+                // `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`): the origin only.
+                SeedSpawnHistory(entity, curtime, rotation: false);
+
+                // `C_TFGrenadePipebombProjectile::OnDataChanged`, after the base (`tf_weapon_grenade_pipebomb.cpp:246`).
+                if (entity.Projectile == ProjectileKind.Pipebomb)
+                {
+                    entity.ProjectileSpawnTime = curtime;
+                }
+            }
+
             entity.DataChangeEventQueued = false;
+            entity.DataChangeEventCreated = false;
         }
+    }
+
+    /// <summary>
+    /// The creation half of `C_TFBaseRocket::PostDataUpdate` (`tf_weaponbase_rocket.cpp:187-216`), the same in
+    /// `C_TFBaseProjectile` (`tf_projectile_base.cpp:257-286`), and of `C_TFWeaponBaseGrenadeProj::OnDataChanged` without the
+    /// rotation: the histories cleared, an origin a second back by `m_vInitialVelocity`, then the current one. The rotation
+    /// takes the current angles twice, both stamped a second back (`:263`, `:269`).
+    /// </summary>
+    private static void SeedSpawnHistory(ClientEntity entity, float curtime, bool rotation)
+    {
+        float changeTime = LastSimulationChangeTime(entity, curtime);
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        InterpolatedVar angles = entity.WatcherOf(entity.Angles)!;
+        origin.ClearHistory();
+        if (rotation)
+        {
+            angles.ClearHistory();
+        }
+
+        float[] behind = new float[3];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            behind[axis] = entity.Origin[axis] - entity.InitialVelocity[axis];
+        }
+
+        origin.AddToHead(changeTime - 1f, behind, flushNewer: false);
+        if (rotation)
+        {
+            angles.AddToHead(changeTime - 1f, entity.Angles, flushNewer: false);
+        }
+
+        origin.AddToHead(changeTime, entity.Origin, flushNewer: false);
+        if (rotation)
+        {
+            angles.AddToHead(changeTime - 1f, entity.Angles, flushNewer: false);
+        }
+    }
+
+    /// <summary>`GetLastChangeTime( LATCH_SIMULATION_VAR )` (`c_baseentity.cpp:5964-5992`): the simulation time, or curtime for none.</summary>
+    private static float LastSimulationChangeTime(ClientEntity entity, float curtime)
+    {
+#pragma warning disable S1244 // Valve's own exact compare: `if ( st == 0.0f )` (`:5982`).
+        return entity.SimulationTime == 0f ? curtime : entity.SimulationTime;
+#pragma warning restore S1244
     }
 
     /// <summary>
@@ -206,6 +269,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         if (entity.IsAnimating)
         {
             AnimatingPostDataUpdate(entity, clock.CurTime);
+        }
+
+        // The rocket's and base projectile's own `PostDataUpdate`, after `BaseClass::PostDataUpdate` (`:189`, `:259`).
+        if (created && entity.Projectile is ProjectileKind.Rocket or ProjectileKind.BaseProjectile)
+        {
+            SeedSpawnHistory(entity, clock.CurTime, rotation: true);
         }
     }
 
@@ -465,14 +534,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`OnLatchInterpolatedVariables` (`c_baseentity.cpp:2806-2836`) with `GetLastChangeTime` (`:5964-5992`).</summary>
     private void OnLatchInterpolatedVariables(ClientEntity entity, int flags, ClientFrameClock clock)
     {
-        float changeTime = entity.SimulationTime;
-#pragma warning disable S1244 // Valve's own exact compare: `if ( st == 0.0f )` (`:5982`).
-        if (changeTime == 0f)
-#pragma warning restore S1244
-        {
-            changeTime = clock.CurTime;
-        }
-
+        float changeTime = LastSimulationChangeTime(entity, clock.CurTime);
         if ((flags & ClientEntity.LatchAnimationVar) != 0)
         {
             changeTime = entity.AnimTime;

@@ -22,6 +22,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// Whether a class is a `C_BaseViewModel`, whose constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE`: its send table descends
 /// from `DT_BaseViewModel`.
 /// </param>
+/// <param name="projectile">Which TF2 projectile base a class descends from (<see cref="ProjectileKind"/>).</param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -34,7 +35,8 @@ public sealed class ClientEntityPackets(
     ModelPrecache? models = null,
     int protocol = 0,
     Func<EntityState, bool>? player = null,
-    Func<EntityState, bool>? viewModel = null)
+    Func<EntityState, bool>? viewModel = null,
+    Func<EntityState, ProjectileKind>? projectile = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -138,6 +140,14 @@ public sealed class ClientEntityPackets(
                 entity.IsPlayer = player?.Invoke(state) ?? false;
                 entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
+                entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
+
+                // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
+                // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
+                if (entity.Projectile is ProjectileKind.Rocket or ProjectileKind.BaseProjectile)
+                {
+                    entity.ProjectileSpawnTime = clock.CurTime;
+                }
             }
 
             ClientEntityList.PreDataUpdate(entity, created);
@@ -196,6 +206,12 @@ public sealed class ClientEntityPackets(
         entity.NetworkMoveParent = parent is null || parent == EntityState.NoHandle ? ClientEntity.NoParent : parent.Value;
         entity.ResolvedMoveParent = table.Resolve(parent);
         entity.ParentAttachment = state.ParentAttachment() ?? 0;
+        if (ProjectileKinds.VelocityTable(entity.Projectile) is { } velocityTable &&
+            state.Vector($"{velocityTable}.m_vInitialVelocity") is { } velocity)
+        {
+            (entity.InitialVelocity[0], entity.InitialVelocity[1], entity.InitialVelocity[2]) = velocity;
+        }
+
         entity.InterpolationFrame = (byte)state.HeldNoInterpolationParity;
         entity.IsRagdollRenderFx = state.RenderFx() == RenderFxRagdoll;
 

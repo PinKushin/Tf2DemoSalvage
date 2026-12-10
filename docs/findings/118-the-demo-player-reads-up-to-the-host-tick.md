@@ -527,6 +527,44 @@ A group that turns out to need whole-demo knowledge the engine does not have is 
 (D285). None has so far: every whole-demo reader in the inventory answers a question the engine answers from what it has
 read.
 
+### Group A, projectiles (2026-12-10)
+
+**Neither implementation had TF2's projectile spawn rules.** A `git grep` for `m_vInitialVelocity` and `m_flSpawnTime`
+found one comment (`ParticleEffects.cs:499`). The engine's (read from the SDK, every client override of the TF2
+projectile classes, by an engine-reader pass):
+
+- `C_TFBaseRocket::PostDataUpdate` (`tf_weaponbase_rocket.cpp:187-216`), copied into `C_TFBaseProjectile`
+  (`tf_projectile_base.cpp:257-286`): on creation it clears the origin and rotation histories. It then adds an origin one
+  second back, the received origin minus `m_vInitialVelocity`, and then the current origin. The angles go in twice, both
+  stamped a second back: the second `AddToHead` is `flChangeTime - 1.0`, not `flChangeTime`. Ported as written.
+- `C_TFWeaponBaseGrenadeProj::OnDataChanged` (`tf_weaponbase_grenadeproj.cpp:179-199`) does the origin half only. It does
+  this a render later, in `ProcessOnDataChangedEvents`, which `OnRenderStart` runs *after* `InterpolateServerEntities`
+  (`cdll_client_int.cpp:2156`, `:2194`). So a grenade's first frame draws the reset's received origin, and its
+  `GetLocalOrigin()` is the interpolated one.
+- `DrawModel` returns 0 for a rocket's first 0.2 s from client `Spawn` (`tf_weaponbase_rocket.cpp:144`, `:237-244`), for
+  a base projectile's first 0.1 s (`tf_projectile_base.cpp:292-299`, whose comment says 0.2), and for a pipebomb's first
+  0.1 s from its creating `OnDataChanged`, compared against a double (`tf_weapon_grenade_pipebomb.cpp:246`, `:379-385`).
+  The plain grenade base has no delay. Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`),
+  under the packet's curtime.
+
+The family comes from the demo's own schema: the class's table descends from `DT_TFProjectile_Pipebomb`,
+`DT_TFWeaponBaseGrenadeProj`, `DT_TFBaseRocket` or `DT_TFBaseProjectile`, the most derived first.
+
+**Measured on `z1800`** (`playback-projectiles`). The control: all 1,604 projectiles received a non-zero
+`m_vInitialVelocity`, so the key reads. The kinds: `CTFGrenadePipebombProjectile`, `CTFProjectile_Jar`, `_JarMilk` and
+`CTFBall_Ornament` read as pipebombs; rockets, sentry rockets, flares, arrows and healing bolts read as rockets. 115,710
+poses were compared, and 12,288 frames were hidden by `DrawModel`. Within a projectile's first second, 30,904 of 42,082
+poses differ by up to 70.8 units, which is the spawn history the timeline lacks. After the first second, 7,536 of 73,628
+differ. Of those, 7,148 are past the newest sample or off the interpolation list, which is the extrapolate-and-hold the
+doors showed. The other 388 are at most 0.27 units, all landed stickies.
+
+**Played now**: rocket, sentry rocket, flare, energy ball, pipebomb, jar, jar milk, jar gas, cleaver, stun ball and
+ornament. **Not yet**, with their engine read done (on the same branch next):
+- The arrow family (arrow, healing bolt, grappling hook). Its `ClientThink` sets `EF_NODRAW` on a dormant arrow and follows
+  a bone-attached one's target (`c_tf_projectile_arrow.cpp:98-140`).
+- The fireball, energy ring and arm orb. Their client `Spawn` sets the render mode.
+- A rocket's `mini_rockets` model swap in `Spawn` (`tf_weaponbase_rocket.cpp:192-200`), which neither implementation has.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

@@ -42,14 +42,14 @@ public sealed class ClientEntityListConformanceTests
     public void PreDataUpdate_ASecondPacketInAFrame_KeepsTheFramesOldParent(bool frameBetween, int expected, bool teleported)
     {
         (ClientEntityList list, ClientEntity entity) = Created();
-        list.ProcessOnDataChangedEvents();
+        list.ProcessOnDataChangedEvents(Start.CurTime);
         ClientEntityList.PreDataUpdate(entity, created: false);
         entity.NetworkMoveParent = 7;
         list.PostDataUpdate(entity, created: false, Start);
 
         if (frameBetween)
         {
-            list.ProcessOnDataChangedEvents();
+            list.ProcessOnDataChangedEvents(Start.CurTime);
         }
 
         ClientEntityList.PreDataUpdate(entity, created: false);
