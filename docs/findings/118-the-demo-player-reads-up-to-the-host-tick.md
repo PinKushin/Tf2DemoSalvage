@@ -854,11 +854,28 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
 - **Yaw, over 851,861 living poses:** mean 1.93 degrees, max 179.48. **Eye yaw:** mean 1.35, 39,809 over 5 degrees.
   On f12 these were 0.11 and 0.07.
 - **The recorder (entity 8), 100,322 poses:** yaw mean 10.64, eye yaw mean 10.88. At a respawn (tick 5079) the host's
-  eyes are already at −35 while the timeline's stay at 88 until tick 5086. That is about 6.6 ticks, which is
-  `cl_interp` 0.1. **Open:** which side is right needs TF2's own picture of the recorder; the host takes `pl.v_angle`
-  from the viewpoint, which is not delayed by the interpolation amount.
+  eyes are already at −35 while the timeline's stay at 88 until tick 5086, about 6.6 ticks, which is `cl_interp` 0.1.
+- **That recorder gap was the instrument, not either side.** The probe built its `TimelineMoments` without the `Player`
+  and `Prediction` that `DemoSystems.Open` gives the viewer's. Without a demo player the timeline cannot run
+  `LocalPlayer`, so its recorder fell back to his received, interpolated eye angles, 6.6 ticks late. Wired as production
+  wires it, the recorder agrees: **yaw mean 0.22 degrees (max 41.81), eye yaw mean 0.00.** Over every living pose the yaw
+  mean falls from 1.93 to 0.71 and the eye yaw mean from 1.35 to 0.09. This is the probe rule in `CLAUDE.md` in action:
+  a probe that skips a step production runs measures something production never draws.
 - **Main activity:** 14.3% of poses disagree, against 5.8% on f12. The largest pair is host StandIdle against timeline
-  Run (65,464). **Open:** not yet traced.
+  Run (65,464). **Open:** not yet traced. Sampled past tick 1000, the host's own velocity (carried from the call, B243)
+  is often the timeline's speed in XY with a large fall in Z, for example (301, −15, −272) against 302. That XY speed is
+  far over `MOVING_MINIMUM_SPEED`, so the speed alone does not explain StandIdle. Others are 0 with a history of one to
+  three entries, just after a teleport.
+- **Position:** mean 8.5 units, 105,482 poses over 1 unit. **The recorder carries most of it: mean 51.6 units, 94,239
+  of his 100,322 poses over 1 unit.** The host places him on his interpolated network origin, like everyone else. The
+  timeline places him at the recorded view. **Neither is the engine's:** demo playback runs prediction (D205,
+  `CL_RunPrediction`, engine `0x180092710`), and `CPrediction::FinishMove` writes the local player's origin as well as his
+  velocity. So the recorder's body belongs on the predicted origin. That is the host's next structural piece: prediction
+  run on the host, not in Scene.
+- **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
+  are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
+  them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the
+  engine's teleport list forbids.
 
 ## Not read here
 

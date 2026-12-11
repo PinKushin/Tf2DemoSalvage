@@ -9,7 +9,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Prediction;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -87,10 +89,29 @@ public sealed class PlaybackPlayersProbe : IProbe
             view: () => new DemoPlayer(timeline));
 
         // The production path: the viewer's source, which advances the host and hands each player its pose (step 4).
-        TimelineMoments moments = new(timeline) { Playback = playback };
+        // As `DemoSystems.Open` wires it: the viewpoint and the recorder's prediction, without which a point-of-view
+        // demo's recorder is drawn on his received eyes rather than `pl.v_angle` and the comparison is not production's.
+        LoadedMap? map = timeline.RecorderEntityIndex is not null && ProbeInstall.Map(header.MapName) is { } mapPath
+            ? LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath)
+            : null;
+        AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
+        TimelineMoments moments = new(timeline)
+        {
+            Playback = playback,
+            Player = new DemoPlayer(timeline),
+            Prediction = map is null
+                ? null
+                : new RecorderPrediction(timeline, () => map.Level)
+                {
+                    Hooks = () => hooks,
+                    GroundSurface = trace => map.ImpactDecals is { } decals
+                        ? game.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace))
+                        : null,
+                },
+        };
         (int Hosted, int Eligible, int ModelMismatch, double YawSum, float YawMax, int YawShown, double EyeSum, int Alive, int EyeOver5) hosting = default;
         (int Poses, double YawSum, float YawMax, double EyeSum) recorder = default;
-        (int Compared, double Sum, float Max, int Over1, int Shown) origin = default;
+        (int Compared, double Sum, float Max, int Over1, int Shown, int Over100, double Over100Sum, int FarShown) origin = default;
         (int Poses, int VcdActive, int Shown) taunts = default;
 
         double phase = 0d;
@@ -101,6 +122,8 @@ public sealed class PlaybackPlayersProbe : IProbe
         Dictionary<PlayerActivity, int> timelineActivities = [];
         Dictionary<(PlayerActivity Host, PlayerActivity Timeline), int> pairs = [];
         int printed = 0;
+        int standShown = 0;
+        (int Compared, double Sum, int Over1) recorderOrigin = default;
         (int Props, int WithSpeed, int Unheld, int NotPlayer, int NotUpdated, int Steps) controls = default;
 
         for (double tick = 1d; tick < timeline.LastTick && !playback.Host.Stopped; tick += 0.3 + (1.9 * phase))
@@ -153,10 +176,24 @@ public sealed class PlaybackPlayersProbe : IProbe
                         float dx = placed.Origin[0] - prop.X, dy = placed.Origin[1] - prop.Y, dz = placed.Origin[2] - prop.Z;
                         float apart = MathF.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
                         origin.Compared++;
+                        if (prop.EntityIndex == timeline.RecorderEntityIndex)
+                        {
+                            recorderOrigin.Compared++;
+                            recorderOrigin.Sum += apart;
+                            recorderOrigin.Over1 += apart > 1f ? 1 : 0;
+                        }
+
                         origin.Sum += apart;
                         origin.Max = MathF.Max(origin.Max, apart);
                         origin.Over1 += apart > 1f ? 1 : 0;
-                        if (apart > 1f && origin.Shown++ < shown)
+                        origin.Over100 += apart > 100f ? 1 : 0;
+                        origin.Over100Sum += apart > 100f ? apart : 0d;
+                        if (apart > 100f && origin.FarShown++ < shown)
+                        {
+                            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                                $"  origin far: tick {tick:0.00} entity {prop.EntityIndex} host ({placed.Origin[0]:0.0} {placed.Origin[1]:0.0} {placed.Origin[2]:0.0}) timeline ({prop.X:0.0} {prop.Y:0.0} {prop.Z:0.0}) apart {apart:0.00} alive {prop.IsAlive} teleport-listed {placed.IsOnTeleportList}"));
+                        }
+                        else if (apart > 1f && origin.Shown++ < shown)
                         {
                             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                                 $"  origin: tick {tick:0.00} entity {prop.EntityIndex} host ({placed.Origin[0]:0.0} {placed.Origin[1]:0.0} {placed.Origin[2]:0.0}) timeline ({prop.X:0.0} {prop.Y:0.0} {prop.Z:0.0}) apart {apart:0.00}"));
@@ -234,6 +271,20 @@ public sealed class PlaybackPlayersProbe : IProbe
                 seen.Differ++;
                 pairs[(actual, expected)] = pairs.GetValueOrDefault((actual, expected)) + 1;
 
+                // The largest point-of-view pair, sampled past the opening: what the host's velocity estimate was fed.
+                if (actual == PlayerActivity.StandIdle && expected == PlayerActivity.Run && tick > 1000d && standShown++ < shown)
+                {
+                    // The velocity the anim state was handed this frame, carried from the call rather than recomputed.
+                    (float X, float Y, float Z) fed = state.Velocity;
+                    output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"  stand/run fed: ({fed.X:0.0} {fed.Y:0.0} {fed.Z:0.0}) interp {playback.Host.InterpolationAmount:0.000} history {entity.OriginWatcher.Count} " +
+                        $"flags {entity.Flags} water {entity.WaterLevel} activity now {state.CurrentMainSequenceActivity}"));
+                    output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"  stand/run: tick {tick:0.00} entity {prop.EntityIndex} timeline speed {speed:0.0} at ({prop.X:0.0} {prop.Y:0.0} {prop.Z:0.0}); " +
+                        $"host at ({entity.Origin[0]:0.0} {entity.Origin[1]:0.0} {entity.Origin[2]:0.0}) interpolating {entity.IsOnInterpolationList} " +
+                        $"simtime {entity.SimulationTime:0.000} old {entity.OldSimulationTime:0.000} curtime {playback.Host.CurTime:0.000}"));
+                }
+
                 if (printed++ < shown)
                 {
                     output.WriteLine(string.Create(CultureInfo.InvariantCulture,
@@ -258,7 +309,11 @@ public sealed class PlaybackPlayersProbe : IProbe
             $"max {recorder.YawMax:0.00}, eye yaw mean {(recorder.Poses == 0 ? 0d : recorder.EyeSum / recorder.Poses):0.00}"));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  origin: {origin.Compared} alive hosted poses, host against timeline mean {(origin.Compared == 0 ? 0d : origin.Sum / origin.Compared):0.000} " +
-            $"max {origin.Max:0.00} units, {origin.Over1} over 1 unit"));
+            $"max {origin.Max:0.00} units, {origin.Over1} over 1 unit; {origin.Over100} over 100 units carrying " +
+            $"{(origin.Sum == 0d ? 0d : origin.Over100Sum / origin.Sum):P1} of the sum, mean without them " +
+            $"{(origin.Compared - origin.Over100 == 0 ? 0d : (origin.Sum - origin.Over100Sum) / (origin.Compared - origin.Over100)):0.0000}; " +
+            $"the recorder {recorderOrigin.Compared} poses, mean {(recorderOrigin.Compared == 0 ? 0d : recorderOrigin.Sum / recorderOrigin.Compared):0.000}, " +
+            $"{recorderOrigin.Over1} over 1 unit"));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  taunts: {taunts.Poses} updated taunting poses, {taunts.VcdActive} with the host's VCD layer active"));
         output.WriteLine("  host activities: " + Counts(hostActivities));

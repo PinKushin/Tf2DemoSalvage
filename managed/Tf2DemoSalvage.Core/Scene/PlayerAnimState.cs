@@ -37,6 +37,9 @@ public sealed class PlayerAnimState
     /// <summary>`m_PoseParameterData.m_flEstimateYaw`.</summary>
     public float EstimateYaw { get; private set; }
 
+    /// <summary>The `GetOuterAbsVelocity` the last update was handed, kept for the instruments (B243).</summary>
+    public (float X, float Y, float Z) Velocity { get; private set; }
+
     /// <summary>`m_angRender`: zero when the anim state is made (`multiplayer_animstate.cpp:56`).</summary>
     public (float Pitch, float Yaw, float Roll) RenderAngles { get; private set; }
 
@@ -179,6 +182,7 @@ public sealed class PlayerAnimState
     {
         ArgumentNullException.ThrowIfNull(player);
         float frameTime = globals.FrameTime;
+        Velocity = velocity;
 
         // `GetModelPtr()`: no studio header, no update (`tf_playeranimstate.cpp:336-338`).
         if (player.Model is not { } model)
