@@ -72,8 +72,12 @@ public interface IEyeSource
 /// <summary>A demo timeline, as a source of eyes.</summary>
 /// <param name="timeline">The timeline.</param>
 /// <param name="player">The viewer's demo player, shared with the moment source so both read one viewpoint.</param>
+/// <param name="moments">
+/// The moment source whose host places the players the eyes are borrowed from (D283 step 6, group A players, step 5); null
+/// reads them off the timeline.
+/// </param>
 /// <remarks>The whole adapter, mirroring <see cref="TimelineViewmodels"/>.</remarks>
-public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player) : IEyeSource
+public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player, TimelineMoments? moments = null) : IEyeSource
 {
     /// <inheritdoc />
     public bool HasRecordedView => timeline.HasRecordedView;
@@ -91,8 +95,11 @@ public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player) : IEy
     public IReadOnlyList<ScenePlayer> PlayersAt(int tick) => timeline.PlayersAt(tick);
 
     /// <inheritdoc/>
-    public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
+    public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
+    {
         timeline.PlayersAt(tick, into, interpolating);
+        moments?.PlayPlayers(tick, into, interpolating, posed: false);
+    }
 }
 
 /// <summary>Whose eyes the first-person view is using, and where they are.</summary>

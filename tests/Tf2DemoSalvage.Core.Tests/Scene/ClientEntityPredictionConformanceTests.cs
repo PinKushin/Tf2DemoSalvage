@@ -14,8 +14,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 public sealed class ClientEntityPredictionConformanceTests
 {
-    private const int Local = 2;
-    private const int Other = 3;
+    internal const int Local = 2;
+    internal const int Other = 3;
     private const int Serial = 5;
     private const float Tick = 0.015f;
 
@@ -24,7 +24,7 @@ public sealed class ClientEntityPredictionConformanceTests
             PropertyValue.FromVector(x, 0f, 0f));
 
     /// <summary>A player entered at x = 0 and through his first `OnDataChanged`, with prediction on.</summary>
-    private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Entered(int index, bool predicts = true)
+    internal static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Entered(int index, bool predicts = true)
     {
         ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = predicts, IntervalPerTick = Tick };
         ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);

@@ -499,14 +499,19 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// Gives each player the host can pose (D283 step 6, group A players, step 4) the pose it left him in.
-    /// Every player the host has is posed by it, a custom model included. The recorder of a point-of-view demo is posed on his `pl.v_angle`, which
-    /// the host's own demo player hands him (finding 68).
+    /// Puts each player the host holds where it draws him, with the eyes it sees through (step 5, `ClientEntityList.Placed`),
+    /// and when <paramref name="posed"/> gives him the pose it left him in (D283 step 6, group A players, step 4). Every
+    /// player the host has is posed by it, a custom model included. The recorder of a point-of-view demo is posed on his
+    /// `pl.v_angle`, which the host's own demo player hands him (finding 68).
     /// </summary>
-    private void PlayPlayers(double tick, ICollection<ScenePlayer> into, bool interpolating)
+    /// <param name="tick">The drawn tick.</param>
+    /// <param name="into">The timeline's players, replaced in place.</param>
+    /// <param name="interpolating">False while paused, which keeps the timeline's (B399).</param>
+    /// <param name="posed">Whether to hand over the pose too; the eye view reads none.</param>
+    internal void PlayPlayers(double tick, ICollection<ScenePlayer> into, bool interpolating, bool posed = true)
     {
         if (!PlayedClasses.Contains(PlayerClass) || into is not IList<ScenePlayer> drawn || !Advance(tick, interpolating) ||
-            Playback is not { } playback)
+            Playback is not { Host.Entities: { } list } playback)
         {
             return;
         }
@@ -515,10 +520,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         {
             ScenePlayer player = drawn[index];
             if (playback.Host.Table?.TryGet(player.EntityIndex, out EntityState? state) == true &&
-                string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal) &&
-                playback.Host.Entities?.Get(player.EntityIndex)?.PlayerPose() is { } pose)
+                string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
             {
-                drawn[index] = player with { HostPose = pose };
+                ScenePlayer placed = list.Placed(player);
+                drawn[index] = posed && list.Get(player.EntityIndex)?.PlayerPose() is { } pose ? placed with { HostPose = pose } : placed;
             }
         }
     }

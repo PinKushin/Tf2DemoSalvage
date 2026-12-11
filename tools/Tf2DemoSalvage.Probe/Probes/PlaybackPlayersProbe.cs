@@ -130,6 +130,9 @@ public sealed class PlaybackPlayersProbe : IProbe
         (int Compared, double Sum, int Over1) recorderOrigin = default;
         (double X, double Y, double Z, int Shown) recorderAxes = default;
         (int Props, int WithSpeed, int Unheld, int NotPlayer, int NotUpdated, int Steps) controls = default;
+        TimelineEyes eyes = new(timeline, new DemoPlayer(timeline), moments);
+        List<ScenePlayer> eyePlayers = [];
+        (int Compared, int Off) eyeCheck = default;
 
         for (double tick = 1d; tick < timeline.LastTick && !playback.Host.Stopped; tick += 0.3 + (1.9 * phase))
         {
@@ -137,6 +140,19 @@ public sealed class PlaybackPlayersProbe : IProbe
             controls.Steps++;
             props.Clear();
             moments.PlayersAt(tick, props);
+
+            // The eye view's players, as `DemoSystems.Open` wires them: where the host draws each, which the camera sits on.
+            eyePlayers.Clear();
+            eyes.PlayersAt(tick, eyePlayers);
+            foreach (ScenePlayer eyed in eyePlayers)
+            {
+                if (playback.Host.Table?.TryGet(eyed.EntityIndex, out EntityState? state) == true &&
+                    state.ClassName == "CTFPlayer" && playback.Host.Entities?.Get(eyed.EntityIndex) is { } host)
+                {
+                    eyeCheck.Compared++;
+                    eyeCheck.Off += (host.Origin[0], host.Origin[1], host.Origin[2]) == (eyed.X, eyed.Y, eyed.Z) ? 0 : 1;
+                }
+            }
 
             foreach (ScenePlayer prop in props)
             {
@@ -337,6 +353,8 @@ public sealed class PlaybackPlayersProbe : IProbe
             $"signed z (host minus timeline) {Per(recorderAxes.Z):0.000}"));
 
         double Per(double sum) => recorderOrigin.Compared == 0 ? 0d : sum / recorderOrigin.Compared;
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  eyes (step 5): {eyeCheck.Compared} eye-view players the host holds, {eyeCheck.Off} not at the host's origin"));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  taunts: {taunts.Poses} updated taunting poses, {taunts.VcdActive} with the host's VCD layer active"));
         output.WriteLine("  host activities: " + Counts(hostActivities));

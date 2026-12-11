@@ -166,6 +166,28 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public (float Pitch, float Yaw) LocalViewAngles { get; set; }
 
+    /// <summary>`C_TFPlayer::EyeAngles()` (`c_tf_player.cpp:7280-7290`): the local player's `pl.v_angle` outside a kill cam, anyone else's `m_angEyeAngles`.</summary>
+    private (float Pitch, float Yaw) EyeAnglesOf(ClientEntity entity) =>
+        entity.Index == LocalPlayer ? LocalViewAngles : (entity.EyeAngles[0], entity.EyeAngles[1]);
+
+    /// <summary>
+    /// A player where the host draws him and with the eyes it sees through (D283 step 6, group A players, step 5): his
+    /// interpolated origin, `GetAbsOrigin()`, and <see cref="EyeAnglesOf"/>, which `CalcInEyeCamView` reads
+    /// (`c_baseplayer.cpp:1755-1756`).
+    /// </summary>
+    /// <param name="player">The player, whose other fields are kept.</param>
+    /// <returns>The player placed, or unchanged when the list holds no entity at his index.</returns>
+    public ScenePlayer Placed(ScenePlayer player)
+    {
+        if (Get(player.EntityIndex) is not { } entity)
+        {
+            return player;
+        }
+
+        (float pitch, float yaw) = EyeAnglesOf(entity);
+        return player with { X = entity.Origin[0], Y = entity.Origin[1], Z = entity.Origin[2], EyePitch = pitch, EyeYaw = yaw };
+    }
+
     /// <summary>Every entity held.</summary>
     internal IEnumerable<ClientEntity> All => _entities.Values;
 
@@ -866,7 +888,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     DemoTimeline.BodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
                         ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
                         : null;
-                (float Pitch, float Yaw) eyes = entity.Index == LocalPlayer ? LocalViewAngles : (entity.EyeAngles[0], entity.EyeAngles[1]);
+                (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
             }
 

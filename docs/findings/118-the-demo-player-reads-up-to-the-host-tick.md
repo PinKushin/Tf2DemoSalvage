@@ -913,6 +913,29 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the
   engine's teleport list forbids.
 
+### Group A, players: step 5, the eyes (2026-12-11)
+
+**A player is now drawn, and seen through, where the host has him.** Until this step the host handed a player only his
+pose; his position and eyes stayed the timeline's. *Read from published source:*
+- `CalcInEyeCamView` puts the camera at the target's `GetAbsOrigin()` with his `EyeAngles()` (`c_baseplayer.cpp:1755-1756`).
+- `C_TFPlayer::EyeAngles()` is `pl.v_angle` for the local player outside a kill cam, `m_angEyeAngles` for anyone else
+  (`c_tf_player.cpp:7280-7290`).
+
+`ClientEntityList.Placed` gives a player the host's interpolated origin and those eye angles. `TimelineMoments` places
+every player the host holds as a `CTFPlayer`, and `TimelineEyes` reads the same placement, so the camera and the body
+read one answer.
+
+*Measured, f12, production path (`playback-players`):* 1,004,689 eye-view players the host holds, 0 off the host's
+origin. The probe's host-against-timeline origin and eye-yaw lines now compare the host with itself and read as that
+control; the eye yaw mean fell from 0.07 to 0.02 degrees.
+
+**Still open in step 5:**
+- The eye view's viewpoint is still interpolated by the viewer's demo player, not the host's own. Both read one file at
+  one tick, so the answer agrees; the engine has one `demoplayer`.
+- `IViewmodelSource` stays on the timeline. `C_BaseViewModel::Interpolate` (`c_baseviewmodel.cpp:165-200`) runs the
+  cycle from `m_flAnimTime`, and for a predicted viewmodel from the local player's final predicted time plus the frame's
+  fraction, so it moves with B862's weapons and view models.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

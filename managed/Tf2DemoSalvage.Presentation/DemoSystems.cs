@@ -250,10 +250,14 @@ public sealed class DemoSystems
 
         // **One demo player, shared by the camera and the recorder's body** (B56), as the engine has one `demoplayer`.
         DemoPlayer? player = timeline is { } played ? new DemoPlayer(played) { ConVars = ViewConVars } : null;
-        _spectator.Eyes = timeline is { } eyes && player is not null ? new TimelineEyes(eyes, player) : null;
+        Bind(_moment, _moments, _appearances, timeline, player, playback);
+
+        // The eyes are borrowed from the players the host places (D283 step 6, group A players, step 5).
+        _spectator.Eyes = timeline is { } eyes && player is not null
+            ? new TimelineEyes(eyes, player, _moments.Source as TimelineMoments)
+            : null;
         _spectator.SecondsPerTick =
             timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        Bind(_moment, _moments, _appearances, timeline, player, playback);
         _sound.Schedule = timeline is { } withSound ? new SoundSchedule(withSound.Sounds) : null;
 
         _audioLog.LogInformation(
