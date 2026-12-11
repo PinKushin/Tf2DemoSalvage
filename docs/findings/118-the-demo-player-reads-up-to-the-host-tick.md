@@ -896,8 +896,15 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   100,322 poses are still more than 1 unit off. The timeline puts him at the recorded view less his view offset. The
   recorded view is the recording client's own predicted eye, so it carries live `cl_smooth` error smoothing, which
   playback never applies (`GetPredictionErrorSmoothingVector` returns zero while a demo plays, `c_baseplayer.cpp:2715`).
-  It also carries the live client's own frame fraction. So the timeline is not the oracle here, and which side the
-  remaining 6 units belong to is not established. Not ported, so the host diverges on those frames:
+  It also carries the live client's own frame fraction. So the timeline is not the oracle here.
+  **The residual is horizontal and is one tick of motion.** Per axis over the recorder's poses: mean |x| 3.56, |y| 3.62,
+  signed z −0.09. Twenty samples past tick 1000 at 280 units a second are 4.20 units apart, and the host is ahead along
+  the motion. 280 × 0.015 = 4.20 (arithmetic). The file writes each tick's `dem_usercmd` before its `dem_packet`
+  (measured: ticks 1513-1521 in the listing). So at tick T playback has read command T, and prediction runs through it
+  (D205's "commands read by tick"). The recorded view at T is the live client's last render. *Interpolated, not read:*
+  that render predicted only through T − 1, which puts the timeline one tick behind the engine's playback body, and the
+  host where the engine draws him. TF2 itself has not been asked. A third-person look at the recorder during playback,
+  beside his camera, would settle it. Not ported, so the host diverges on those frames:
   - `CheckError`'s `ResetLatched` (`prediction.cpp:128-200`).
   - `ShutdownPredictables` when `sv_client_predict` goes to 0.
   - Frames the port declines, which latch nothing.

@@ -128,6 +128,7 @@ public sealed class PlaybackPlayersProbe : IProbe
         int printed = 0;
         int standShown = 0;
         (int Compared, double Sum, int Over1) recorderOrigin = default;
+        (double X, double Y, double Z, int Shown) recorderAxes = default;
         (int Props, int WithSpeed, int Unheld, int NotPlayer, int NotUpdated, int Steps) controls = default;
 
         for (double tick = 1d; tick < timeline.LastTick && !playback.Host.Stopped; tick += 0.3 + (1.9 * phase))
@@ -185,6 +186,19 @@ public sealed class PlaybackPlayersProbe : IProbe
                             recorderOrigin.Compared++;
                             recorderOrigin.Sum += apart;
                             recorderOrigin.Over1 += apart > 1f ? 1 : 0;
+                            recorderAxes.X += MathF.Abs(dx);
+                            recorderAxes.Y += MathF.Abs(dy);
+                            recorderAxes.Z += dz;
+
+                            // Past the opening, a middling gap: both places, the host's predicted time and the frame's.
+                            if (tick > 1000d && apart is > 1f and < 100f && recorderAxes.Shown++ < shown)
+                            {
+                                output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                                    $"  recorder at: tick {tick:0.00} host ({placed.Origin[0]:0.0} {placed.Origin[1]:0.0} {placed.Origin[2]:0.0}) " +
+                                    $"timeline ({prop.X:0.0} {prop.Y:0.0} {prop.Z:0.0}) apart {apart:0.00} predicted time " +
+                                    $"{placed.FinalPredictedTime?.ToString("0.000", CultureInfo.InvariantCulture) ?? "none"} curtime {playback.Host.CurTime:0.000} " +
+                                    $"predictable {placed.Predictable} speed {MathF.Sqrt((placed.Velocity[0] * placed.Velocity[0]) + (placed.Velocity[1] * placed.Velocity[1])):0.0}"));
+                            }
                         }
 
                         origin.Sum += apart;
@@ -319,7 +333,10 @@ public sealed class PlaybackPlayersProbe : IProbe
             $"{(origin.Sum == 0d ? 0d : origin.Over100Sum / origin.Sum):P1} of the sum, mean without them " +
             $"{(origin.Compared - origin.Over100 == 0 ? 0d : (origin.Sum - origin.Over100Sum) / (origin.Compared - origin.Over100)):0.0000}; " +
             $"the recorder {recorderOrigin.Compared} poses, mean {(recorderOrigin.Compared == 0 ? 0d : recorderOrigin.Sum / recorderOrigin.Compared):0.000}, " +
-            $"{recorderOrigin.Over1} over 1 unit"));
+            $"{recorderOrigin.Over1} over 1 unit; mean |x| {Per(recorderAxes.X):0.000}, |y| {Per(recorderAxes.Y):0.000}, " +
+            $"signed z (host minus timeline) {Per(recorderAxes.Z):0.000}"));
+
+        double Per(double sum) => recorderOrigin.Compared == 0 ? 0d : sum / recorderOrigin.Compared;
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  taunts: {taunts.Poses} updated taunting poses, {taunts.VcdActive} with the host's VCD layer active"));
         output.WriteLine("  host activities: " + Counts(hostActivities));
