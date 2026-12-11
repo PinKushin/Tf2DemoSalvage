@@ -426,6 +426,33 @@ public sealed class ClientEntity
     /// <summary>Whether the client class is a `C_BasePlayer`: its send table descends from `DT_BasePlayer`.</summary>
     public bool IsPlayer { get; internal set; }
 
+    /// <summary>A `C_BaseViewModel`: the one class whose constructor sets `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` (`baseviewmodel_shared.cpp:44`).</summary>
+    public bool IsViewModel => AlwaysInterpolate;
+
+    /// <summary>`m_nAnimationParity` (`DT_BaseViewModel`, three bits).</summary>
+    public int AnimationParity { get; set; }
+
+    /// <summary>`m_nOldAnimationParity`, caught up by a draw (`C_BaseViewModel::DrawModel`, `c_baseviewmodel.cpp:364-369`).</summary>
+    internal int OldAnimationParity { get; set; }
+
+    /// <summary>A viewmodel's `m_hOwner.Get()`'s index; null for none.</summary>
+    public int? ViewModelOwner { get; set; }
+
+    /// <summary>A viewmodel's `m_nViewModelIndex`: 0 the weapon's hand, 1 the off hand.</summary>
+    public int ViewModelSlot { get; set; }
+
+    /// <summary>A viewmodel's `m_hWeapon.Get()`'s index; null for none.</summary>
+    public int? ViewModelWeapon { get; set; }
+
+    /// <summary>
+    /// `C_BaseViewModel::DrawModel`'s `STUDIO_RENDER` tail (`c_baseviewmodel.cpp:364-369`): a drawn viewmodel's old parity
+    /// catches up, so `UpdateAnimationParity` stops restarting it.
+    /// </summary>
+    public void ViewModelDrawn() => OldAnimationParity = AnimationParity;
+
+    /// <summary>`m_flCycle` as the frame left it.</summary>
+    public float CurrentCycle => Cycle[0];
+
     /// <summary>
     /// Whether the client class is `C_SpotlightEnd`, whose `ShouldInterpolate` is always true because it has no model
     /// (`c_spotlight_end.cpp:81-90`).

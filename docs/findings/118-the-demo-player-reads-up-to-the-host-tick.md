@@ -929,12 +929,40 @@ read one answer.
 origin. The probe's host-against-timeline origin and eye-yaw lines now compare the host with itself and read as that
 control; the eye yaw mean fell from 0.07 to 0.02 degrees.
 
-**Still open in step 5:**
-- The eye view's viewpoint is still interpolated by the viewer's demo player, not the host's own. Both read one file at
-  one tick, so the answer agrees; the engine has one `demoplayer`.
-- `IViewmodelSource` stays on the timeline. `C_BaseViewModel::Interpolate` (`c_baseviewmodel.cpp:165-200`) runs the
-  cycle from `m_flAnimTime`, and for a predicted viewmodel from the local player's final predicted time plus the frame's
-  fraction, so it moves with B862's weapons and view models.
+**One `demoplayer`.** `DemoHost.Viewpoint` keeps what each frame's `InterpolateViewpoint` set, and the eye view and the
+players read it once the host has landed on the drawn tick (`TimelineMoments.ViewpointAt`). The viewer's own demo player
+answers only a frame the host has not landed on: a paused one, or a jump the walk has yet to reach, which are the frames
+every played class already draws off the timeline.
+
+**The viewmodels are the host's.** *Read from published source* (quoted in full for this step):
+- `DT_BaseViewModel` is `NOBASE`; its `RecvProxy_SequenceNum` restarts the animation on a new sequence, `m_flAnimTime =
+  curtime` and `SetCycle( 0 )` (`baseviewmodel_shared.cpp:577-596`, `:622-633`).
+- `C_BaseViewModel::Interpolate` (`c_baseviewmodel.cpp:166-221`) runs `UpdateAnimationParity`, the base, then sets the
+  cycle to `elapsed × GetSequenceCycleRate × GetPlaybackRate`, looped or held at 0.999. Elapsed is curtime less
+  `m_flAnimTime`; for a predicted viewmodel it is the local player's `GetFinalPredictedTime()` plus
+  `interpolation_amount × TICK_INTERVAL` less it.
+- `UpdateAnimationParity` (`:460-477`) restarts a viewmodel that is not predicted at curtime whenever its parity differs
+  from `m_nOldAnimationParity`. Only `DrawModel`'s `STUDIO_RENDER` tail catches that up (`:364-369`), so **an undrawn
+  viewmodel restarts every frame until it is drawn**: a spectated player's weapon animation that changed while he was
+  not watched starts from the frame the watcher switches to him, not from when the server changed it.
+- `C_BaseViewModel::OnDataChanged` makes it eligible, and `CTFViewModel::ShouldPredict` is an owner that is the local
+  player, so the recorder's viewmodel is predicted wherever `cl_predict` is (`c_baseviewmodel.cpp:484`, `tf_viewmodel.h`).
+  `PostDataUpdate` latches its animation variables after the base, predicted or not (`:488-492`).
+- A predictable's interpolation samples at the LOCAL PLAYER's final predicted time (`c_baseentity.cpp:2853-2862`); the
+  host had read the entity's own, which only the player held.
+
+`ClientEntityList.Interpolate` runs the viewmodel's override around the base; `TimelineViewmodels` hands the scene the
+host's sequence, rate and cycle once the host has landed on the tick and holds the same model, and that hand-over is the
+draw that catches the parity up. *Measured, POV, production path:* every one of 114,684 recorder main hands carried the
+host's cycle, 73,788 of them mid-animation. A sample past tick 1000 (sequence 28, not looping) climbs 0.025 a tick and
+holds at 0.999 from tick 1009.5. Its start, extrapolated, is tick 969; the timeline's parity puts it at 977. *Interpolated,
+not read:* the eight ticks are the prediction lead. Elapsed runs on the recorder's tick base, which is ahead of the
+server tick by his latency, while the start is the server tick the sequence arrived on, so the predicted viewmodel plays
+ahead of the server's clock as TF2's does. TF2 has not been asked.
+
+**Not parity, filed under B862:** the predicted viewmodel's animations are started by the weapon's own predicted code
+(`SendViewModelMatchingSequence` inside `RunCommand`), which is not ported, so they start where the server's sequence
+arrives. `engine->IsPaused()` is not ported; the host never pauses.
 
 ## Not read here
 

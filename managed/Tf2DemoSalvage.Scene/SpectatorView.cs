@@ -86,7 +86,7 @@ public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player, Timel
     public RecordedView? RecordedViewAt(int tick) => timeline.RecordedViewAt(tick);
 
     /// <inheritdoc/>
-    public RecordedView? ViewpointAt(double tick) => player.InterpolateViewpoint(tick);
+    public RecordedView? ViewpointAt(double tick) => moments is { } shared ? shared.ViewpointAt(tick) : player.InterpolateViewpoint(tick);
 
     /// <inheritdoc/>
     public int? RecorderEntityIndex => timeline.RecorderEntityIndex;

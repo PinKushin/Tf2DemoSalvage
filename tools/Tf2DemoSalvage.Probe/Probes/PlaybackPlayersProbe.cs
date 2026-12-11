@@ -133,6 +133,8 @@ public sealed class PlaybackPlayersProbe : IProbe
         TimelineEyes eyes = new(timeline, new DemoPlayer(timeline), moments);
         List<ScenePlayer> eyePlayers = [];
         (int Compared, int Off) eyeCheck = default;
+        TimelineViewmodels hands = new(timeline, moments);
+        (int Asked, int Hosted, int Shown, int Moving) viewmodels = default;
 
         for (double tick = 1d; tick < timeline.LastTick && !playback.Host.Stopped; tick += 0.3 + (1.9 * phase))
         {
@@ -140,6 +142,24 @@ public sealed class PlaybackPlayersProbe : IProbe
             controls.Steps++;
             props.Clear();
             moments.PlayersAt(tick, props);
+
+            // The followed player's viewmodels as `DemoSystems.Bind` wires them: how many the host animates, against the
+            // timeline's start (the cycle the scene would run without the host, at two cycles a second as a scale only).
+            if (timeline.RecorderEntityIndex is { } follower && hands.MainHandAt((int)Math.Floor(tick), follower) is { } inHand)
+            {
+                viewmodels.Asked++;
+                if (inHand.HostCycle is { } hostCycle)
+                {
+                    viewmodels.Hosted++;
+                    viewmodels.Moving += hostCycle is > 0f and < 0.999f ? 1 : 0;
+                    if (tick > 1000d && viewmodels.Shown++ < shown)
+                    {
+                        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"  viewmodel: tick {tick:0.00} entity {inHand.EntityIndex} sequence {inHand.Sequence} host cycle {hostCycle:0.000} " +
+                            $"timeline start {inHand.AnimationStartTick} rate {inHand.PlaybackRate:0.00} host tick {playback.Host.PlaybackTick}"));
+                    }
+                }
+            }
 
             // The eye view's players, as `DemoSystems.Open` wires them: where the host draws each, which the camera sits on.
             eyePlayers.Clear();
@@ -355,6 +375,8 @@ public sealed class PlaybackPlayersProbe : IProbe
         double Per(double sum) => recorderOrigin.Compared == 0 ? 0d : sum / recorderOrigin.Compared;
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  eyes (step 5): {eyeCheck.Compared} eye-view players the host holds, {eyeCheck.Off} not at the host's origin"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  viewmodels (step 5): {viewmodels.Hosted} of {viewmodels.Asked} recorder main hands carry the host's cycle, {viewmodels.Moving} of them mid-animation"));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  taunts: {taunts.Poses} updated taunting poses, {taunts.VcdActive} with the host's VCD layer active"));
         output.WriteLine("  host activities: " + Counts(hostActivities));

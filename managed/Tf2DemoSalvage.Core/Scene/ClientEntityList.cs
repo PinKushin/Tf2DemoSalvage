@@ -335,6 +335,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 entity.Predictable = true;
             }
 
+            // `C_BaseViewModel::OnDataChanged` makes it eligible likewise (`c_baseviewmodel.cpp:484`), and `CTFViewModel::ShouldPredict`
+            // is an owner that is the local player (`tf_viewmodel.h`, client half).
+            if (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer && ClientPredicts)
+            {
+                entity.Predictable = true;
+            }
+
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
             if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
             {
@@ -631,6 +638,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         if (entity.IsAnimating)
         {
             AnimatingPostDataUpdate(entity, clock.CurTime);
+        }
+
+        // `C_BaseViewModel::PostDataUpdate` latches its animation variables after the base, predictable or not
+        // (`c_baseviewmodel.cpp:488-492`).
+        if (entity.IsViewModel)
+        {
+            OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
         }
 
         // The rocket's and base projectile's own `PostDataUpdate`, after `BaseClass::PostDataUpdate` (`:189`, `:259`).
@@ -1250,8 +1264,48 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
     }
 
-    /// <summary>`C_BaseEntity::Interpolate` (`:2914-2938`) through `BaseInterpolatePart1` (`:2838-2872`).</summary>
+    /// <summary>
+    /// `C_BaseViewModel::Interpolate` (`c_baseviewmodel.cpp:166-221`) around <see cref="BaseInterpolate"/>: the parity restart
+    /// first, then the cycle extrapolated from `m_flAnimTime` on curtime, or for a predicted viewmodel on the local player's
+    /// final predicted time plus the frame's part of a tick.
+    /// </summary>
+    /// <remarks>Not ported: `engine->IsPaused()`, which the host never is.</remarks>
     private void Interpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
+    {
+        if (!entity.IsViewModel)
+        {
+            BaseInterpolate(entity, clock, interpolate, lastTimeStamp);
+            return;
+        }
+
+        // `UpdateAnimationParity` (`:460-477`): a predicting viewmodel changes its own animations, so only a parity the
+        // server bumped restarts one.
+        if (entity.OldAnimationParity != entity.AnimationParity && !entity.Predictable)
+        {
+            entity.Cycle[0] = 0f;
+            entity.AnimTime = clock.CurTime;
+        }
+
+        BaseInterpolate(entity, clock, interpolate, lastTimeStamp);
+
+        float elapsed = clock.CurTime - entity.AnimTime;
+        if (entity.Predictable)
+        {
+            float curtime = Get(LocalPlayer)?.FinalPredictedTime ?? clock.CurTime;
+            elapsed = curtime - entity.AnimTime + (InterpolationFraction * IntervalPerTick);
+        }
+
+        float cycle = MathF.Max(elapsed, 0f) * SequenceCycleRate(entity) * entity.PlaybackRate;
+        if (cycle >= 1f)
+        {
+            cycle = entity.Model?.SequenceLoops?.Invoke(entity.Sequence) == true ? cycle % 1f : 0.999f;
+        }
+
+        entity.Cycle[0] = cycle;
+    }
+
+    /// <summary>`C_BaseEntity::Interpolate` (`:2914-2938`) through `BaseInterpolatePart1` (`:2838-2872`).</summary>
+    private void BaseInterpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
     {
         if (entity.IsFollowingEntity || !interpolate)
         {
@@ -1267,9 +1321,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.WatcherOf(entity.Cycle)!.SetLooping(entity.Model?.SequenceLoops?.Invoke(entity.Sequence) ?? false, 0);
         }
 
-        // A predictable is sampled at the final predicted time, one tick behind it, with its own one-tick amount
-        // (`:2853-2862`, `:5925-5928`).
-        if (entity.Predictable && entity.FinalPredictedTime is { } final)
+        // A predictable is sampled at the local player's final predicted time, one tick behind it, with its own one-tick
+        // amount (`:2853-2862`, `:5925-5928`).
+        if (entity.Predictable && Get(LocalPlayer)?.FinalPredictedTime is { } final)
         {
             clock = clock with
             {

@@ -355,4 +355,34 @@ public sealed class DemoHostConformanceTests
 
         (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true), string.Join(' ', seen));
     }
+
+    /// <summary>
+    /// The camera reads what the frame's one `InterpolateViewpoint` set (finding 68), the client having one `demoplayer`:
+    /// each frame's <see cref="DemoHost.Viewpoint"/> is a control demo player's answer at that frame's drawn tick.
+    /// </summary>
+    [Test]
+    public void RunFrame_APovDemo_KeepsTheFramesViewpointForTheCamera()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            new DemoPlayer(timeline));
+        DemoPlayer control = new(timeline);
+        List<RecordedView?> seen = [];
+        List<RecordedView?> expected = [];
+
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            expected.Add(control.InterpolateViewpoint(host.DrawnTick));
+            seen.Add(host.Viewpoint);
+        }
+
+        (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true));
+    }
 }

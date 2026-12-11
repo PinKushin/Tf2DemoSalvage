@@ -299,8 +299,6 @@ public sealed class DemoSystems
         ArgumentNullException.ThrowIfNull(moments);
         ArgumentNullException.ThrowIfNull(appearances);
 
-        moment.Viewmodels = timeline is { } weapons ? new TimelineViewmodels(weapons) : null;
-
         // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
         // Null for a protocol the shipped table has no era for, which reads against today's models.
         moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
@@ -347,6 +345,9 @@ public sealed class DemoSystems
                 InView = () => moment.InView,
             }
             : null;
+
+        // The viewmodels the host animates (D283 step 6, group A players, step 5).
+        moment.Viewmodels = timeline is { } weapons ? new TimelineViewmodels(weapons, moments.Source as TimelineMoments) : null;
 
         // **Forgotten rather than rebuilt.** The archives open later than this, so building the
         // appearance now reads nothing and caches that nothing for the life of the demo — the first

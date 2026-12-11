@@ -69,19 +69,26 @@ public interface IViewmodelSource
 
 /// <summary>A demo timeline, as a source of viewmodels.</summary>
 /// <param name="timeline">The timeline.</param>
+/// <param name="moments">
+/// The moment source whose host animates each viewmodel it holds (D283 step 6, group A players, step 5); null reads them off
+/// the timeline.
+/// </param>
 /// <remarks>
 /// The whole adapter. It exists so <see cref="ViewmodelScene"/> can depend on the abstraction while
 /// production still reads the demo — and so the naming difference between the two
 /// (<c>ViewmodelAt</c> against <c>MainHandAt</c>) is resolved in one place rather than at every call.
 /// </remarks>
-public sealed class TimelineViewmodels(DemoTimeline timeline) : IViewmodelSource
+public sealed class TimelineViewmodels(DemoTimeline timeline, TimelineMoments? moments = null) : IViewmodelSource
 {
     /// <inheritdoc/>
-    public SceneViewmodel? MainHandAt(int tick, int player) => timeline.ViewmodelAt(tick, player);
+    public SceneViewmodel? MainHandAt(int tick, int player) => Hosted(timeline.ViewmodelAt(tick, player), tick);
 
     /// <inheritdoc/>
     public SceneViewmodel? OffHandAt(int tick, int player) =>
-        timeline.OffHandViewmodelAt(tick, player);
+        Hosted(timeline.OffHandViewmodelAt(tick, player), tick);
+
+    private SceneViewmodel? Hosted(SceneViewmodel? held, int tick) =>
+        held is { } viewmodel && moments is not null ? moments.HostViewmodel(viewmodel, tick) : held;
 
     /// <inheritdoc/>
     public ClientClock Clock => timeline.Clock;
@@ -139,6 +146,10 @@ public sealed class ViewmodelScene
     public const int AttachmentSequence = 0;
 
     private (string Model, int Demo, int Played) _reported = (string.Empty, -1, -1);
+
+    /// <summary>A viewmodel's pose at the cycle the host's `C_BaseViewModel::Interpolate` left, when it handed one over.</summary>
+    private static ScenePose HostPose(SceneViewmodel viewmodel, ScenePose pose) =>
+        viewmodel.HostCycle is { } cycle ? pose with { Cycle = cycle } : pose;
 
     /// <summary>Builds the first-person scene for one tick.</summary>
     /// <param name="viewmodels">Where the player's two viewmodels come from.</param>
@@ -275,7 +286,7 @@ public sealed class ViewmodelScene
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin, weapon.NewSequenceParity),
+                HostPose(weapon, at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin, weapon.NewSequenceParity)),
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
@@ -287,7 +298,8 @@ public sealed class ViewmodelScene
                 // unconditionally — a different mechanism from `m_bClientSideAnimation`, which a
                 // viewmodel never has, but the same branch of `EntityModelSet.Simulate`. Without
                 // it every viewmodel holds frame zero and no draw, reload or fire ever plays.
-                ClientSideAnimated: true,
+                // The host ran that frame already when it hands a cycle over, so the renderer advances nothing.
+                ClientSideAnimated: weapon.HostCycle is null,
                 FlipViewModel: Flips(weapon),
 
                 // `CBaseViewModel::Spawn`: `SetSize( (-8,-4,-2), (8,4,2) )`, `SOLID_NONE` (`baseviewmodel_shared.cpp:84-87`) —
@@ -397,7 +409,7 @@ public sealed class ViewmodelScene
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin, offHand.NewSequenceParity),
+                HostPose(offHand, at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin, offHand.NewSequenceParity)),
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
@@ -405,7 +417,7 @@ public sealed class ViewmodelScene
 
                 // The off hand takes the same rule as the main hand (B283); a flag set on one
                 // construction site and not the other animates one hand and freezes the other.
-                ClientSideAnimated: true,
+                ClientSideAnimated: offHand.HostCycle is null,
                 FlipViewModel: Flips(offHand)));
         }
 

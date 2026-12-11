@@ -131,6 +131,12 @@ public sealed class DemoHost : IDisposable
     /// <summary>The client entities, once `dem_datatables` is read.</summary>
     public ClientEntityList? Entities { get; private set; }
 
+    /// <summary>
+    /// What this frame's `InterpolateViewpoint` set (finding 68): the view `SCR_UpdateScreen` hands the camera and the local
+    /// player's `pl.v_angle`, one call a rendered frame on the client's one `demoplayer`; null while it sets nothing.
+    /// </summary>
+    public RecordedView? Viewpoint { get; private set; }
+
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
 
@@ -236,11 +242,11 @@ public sealed class DemoHost : IDisposable
 
         // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68); its `SetLocalViewAngles`
         // is the local player's `pl.v_angle`. While it answers nothing the engine sets nothing.
-        if (_view?.InterpolateViewpoint(DrawnTick) is { } viewpoint && Entities is { } list)
+        Viewpoint = _view?.InterpolateViewpoint(DrawnTick);
+        if (Viewpoint is { } viewpoint && Entities is { } list)
         {
             list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw);
         }
-
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
@@ -538,9 +544,11 @@ public sealed class DemoHost : IDisposable
                 players.Add(serverClass.Id);
             }
 
+            // `C_BaseViewModel` is a `C_BaseAnimating` on the client whatever its `NOBASE` table sends.
             if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.ViewModelTable))
             {
                 viewModels.Add(serverClass.Id);
+                animating.Add(serverClass.Id);
             }
 
             // The pipebomb's table descends from the grenade's, so the more derived is asked first.

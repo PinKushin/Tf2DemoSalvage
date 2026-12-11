@@ -176,6 +176,11 @@ public sealed class ClientEntityPackets(
                 ReceiveAnimating(entity, state, sent);
             }
 
+            if (entity.IsViewModel)
+            {
+                ReceiveViewModel(entity, state, clock.CurTime);
+            }
+
             _written.Add((entity, created));
         }
 
@@ -412,6 +417,29 @@ public sealed class ClientEntityPackets(
         }
         entity.ClientSideAnimation = state.ClientSideAnimation() is { } clientSide && clientSide != 0;
         entity.ClientSideFrameReset = state.ClientSideFrameReset() is { } frameReset && frameReset != 0;
+    }
+
+    /// <summary>
+    /// `DT_BaseViewModel`'s receive (`baseviewmodel_shared.cpp:577-596`), a `NOBASE` table, so its model, sequence and rate
+    /// are its own. `RecvProxy_SequenceNum` (`:622-633`) restarts the animation on a new sequence: `m_flAnimTime = curtime`
+    /// and `SetCycle( 0 )`.
+    /// </summary>
+    private void ReceiveViewModel(ClientEntity entity, EntityState state, float curtime)
+    {
+        entity.ModelPath = state.ViewmodelModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+        if (state.ViewmodelSequence() is { } sequence && sequence != entity.Sequence)
+        {
+            entity.Sequence = sequence;
+            entity.AnimTime = curtime;
+            entity.Cycle[0] = 0f;
+        }
+
+        entity.PlaybackRate = state.ViewmodelPlaybackRate() ?? 1f;
+        entity.AnimationParity = state.ViewmodelAnimationParity() ?? 0;
+        entity.NewSequenceParity = state.ViewmodelNewSequenceParity() ?? 0;
+        entity.ViewModelSlot = state.ViewmodelSlot() ?? 0;
+        entity.ViewModelOwner = state.ViewmodelOwner();
+        entity.ViewModelWeapon = state.ViewmodelWeapon();
     }
 
     /// <summary>One field of a layer, written only when the update carried it (<see cref="AnimationSent"/>'s field order).</summary>

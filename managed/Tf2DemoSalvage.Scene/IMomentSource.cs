@@ -530,6 +530,28 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     private const string PlayerClass = "CTFPlayer";
 
+    /// <summary>
+    /// A viewmodel as the host animated it this frame (D283 step 6, group A players, step 5): its sequence, rate and the cycle
+    /// `C_BaseViewModel::Interpolate` left, once the host has landed on <paramref name="tick"/> and holds the same model in
+    /// that slot. Handing it over is its draw, whose `STUDIO_RENDER` tail catches its parity up
+    /// (`c_baseviewmodel.cpp:364-369`).
+    /// </summary>
+    /// <param name="held">The timeline's viewmodel.</param>
+    /// <param name="tick">The drawn tick.</param>
+    /// <returns>The host's, or <paramref name="held"/> where the host has none to give.</returns>
+    internal SceneViewmodel HostViewmodel(SceneViewmodel held, int tick)
+    {
+        if (Playback is not { Host: { Entities: { } list } host } || host.PlaybackTick != tick ||
+            held.EntityIndex is not { } index || list.Get(index) is not { IsViewModel: true } entity ||
+            !string.Equals(entity.ModelPath, held.ModelPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return held;
+        }
+
+        entity.ViewModelDrawn();
+        return held with { Sequence = entity.Sequence, PlaybackRate = entity.PlaybackRate, HostCycle = entity.CurrentCycle };
+    }
+
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
 
@@ -543,9 +565,19 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
         timeline.PlayersAt(
-            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick), Clock);
+            tick, into, interpolating, ViewpointAt(tick, interpolating), _playerFeet, Prediction?.MotionAt(tick), Clock);
         PlayPlayers(tick, into, interpolating);
     }
+
+    /// <summary>
+    /// The frame's `InterpolateViewpoint` answer from the client's one `demoplayer` (finding 68): the host's, once it has
+    /// landed on the drawn tick; <see cref="Player"/>'s while it has not (a paused frame, a jump the walk has yet to reach).
+    /// </summary>
+    /// <param name="tick">The drawn tick.</param>
+    /// <param name="interpolating">False while paused.</param>
+    /// <returns>The viewpoint, or null where the engine sets none.</returns>
+    internal Core.Container.RecordedView? ViewpointAt(double tick, bool interpolating = true) =>
+        Advance(tick, interpolating) && Playback is { } playback ? playback.Host.Viewpoint : Player?.InterpolateViewpoint(tick);
 
     /// <inheritdoc />
     /// <remarks>

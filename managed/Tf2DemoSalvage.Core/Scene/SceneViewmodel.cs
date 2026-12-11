@@ -93,6 +93,12 @@ public readonly record struct SceneViewmodel(
     // (`baseviewmodel_shared.cpp:357-379`, `baseanimating.cpp:1001`) — a re-fire included.
     int NewSequenceParity = 0)
 {
+    /// <summary>
+    /// The cycle the host's `C_BaseViewModel::Interpolate` left this frame (D283 step 6, group A players, step 5), which the
+    /// scene draws as it stands; null runs the cycle from <see cref="AnimationStartTick"/>.
+    /// </summary>
+    public float? HostCycle { get; init; }
+
     /// <summary>The slot TF2 puts the weapon in the player's hands in.</summary>
     public const int MainHand = 0;
 
