@@ -40,6 +40,12 @@ public sealed class PlayerAnimState
     /// <summary>The `GetOuterAbsVelocity` the last update was handed, kept for the instruments (B243).</summary>
     public (float X, float Y, float Z) Velocity { get; private set; }
 
+    /// <summary>Whether the last update reached `ComputeMainSequence`, kept for the instruments (B243).</summary>
+    public bool MainSequenceComputed { get; private set; }
+
+    /// <summary>`HandleJumping`'s answer in the last `ComputeMainSequence`, or null when it returned false; for the instruments.</summary>
+    public PlayerActivity? JumpAnswer { get; private set; }
+
     /// <summary>`m_angRender`: zero when the anim state is made (`multiplayer_animstate.cpp:56`).</summary>
     public (float Pitch, float Yaw, float Roll) RenderAngles { get; private set; }
 
@@ -183,6 +189,7 @@ public sealed class PlayerAnimState
         ArgumentNullException.ThrowIfNull(player);
         float frameTime = globals.FrameTime;
         Velocity = velocity;
+        MainSequenceComputed = false;
 
         // `GetModelPtr()`: no studio header, no update (`tf_playeranimstate.cpp:336-338`).
         if (player.Model is not { } model)
@@ -303,6 +310,8 @@ public sealed class PlayerAnimState
 
         PlayerActivity? jumping = gestures.HandleJumping(
             index, velocity.Z, player.Flags, waistDeep, body.Grappling, body.FiringHeavy, frame.CurTime, body.Script, body.CrouchWalks);
+        MainSequenceComputed = true;
+        JumpAnswer = jumping;
         PlayerActivity reached = PlayerActivityState.For(player.Flags, speed, waistDeep, alive: true, jumping, body.Posture);
 
         // `HandleSwimming` only when the jump and the duck did not answer (`multiplayer_animstate.cpp:955-958`), and moving

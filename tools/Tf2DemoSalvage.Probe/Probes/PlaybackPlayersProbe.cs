@@ -278,7 +278,9 @@ public sealed class PlaybackPlayersProbe : IProbe
                     (float X, float Y, float Z) fed = state.Velocity;
                     output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                         $"  stand/run fed: ({fed.X:0.0} {fed.Y:0.0} {fed.Z:0.0}) interp {playback.Host.InterpolationAmount:0.000} history {entity.OriginWatcher.Count} " +
-                        $"flags {entity.Flags} water {entity.WaterLevel} activity now {state.CurrentMainSequenceActivity}"));
+                        $"flags {entity.Flags} water {entity.WaterLevel} activity now {state.CurrentMainSequenceActivity} " +
+                        $"main computed {state.MainSequenceComputed} jump answer {state.JumpAnswer?.ToString() ?? "none"} " +
+                        $"model {entity.Model is not null} dormant {entity.IsDormant} effects {entity.Effects} life {entity.LifeState}"));
                     output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                         $"  stand/run: tick {tick:0.00} entity {prop.EntityIndex} timeline speed {speed:0.0} at ({prop.X:0.0} {prop.Y:0.0} {prop.Z:0.0}); " +
                         $"host at ({entity.Origin[0]:0.0} {entity.Origin[1]:0.0} {entity.Origin[2]:0.0}) interpolating {entity.IsOnInterpolationList} " +

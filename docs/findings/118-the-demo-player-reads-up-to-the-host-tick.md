@@ -862,10 +862,21 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   mean falls from 1.93 to 0.71 and the eye yaw mean from 1.35 to 0.09. This is the probe rule in `CLAUDE.md` in action:
   a probe that skips a step production runs measures something production never draws.
 - **Main activity:** 14.3% of poses disagree, against 5.8% on f12. The largest pair is host StandIdle against timeline
-  Run (65,464). **Open:** not yet traced. Sampled past tick 1000, the host's own velocity (carried from the call, B243)
-  is often the timeline's speed in XY with a large fall in Z, for example (301, −15, −272) against 302. That XY speed is
-  far over `MOVING_MINIMUM_SPEED`, so the speed alone does not explain StandIdle. Others are 0 with a history of one to
-  three entries, just after a teleport.
+  Run (65,464). Sampled past tick 1000, the host's own velocity (carried from the call, B243) is often the timeline's
+  speed in XY with a large fall in Z, for example (301, −15, −272) against 302. That XY speed is far over
+  `MOVING_MINIMUM_SPEED`, so the speed alone could not explain StandIdle. Two more carried values settled it: whether the
+  update reached `ComputeMainSequence`, and what `HandleJumping` answered there. Of 30 samples, every one reached it.
+  - **8 of 30 are the engine's own landing frame.** `HandleJumping` answered StandIdle, on the ground, with Z between
+    −95 and −1,138. `tf_playeranimstate.cpp:1446-1454` takes the air-walk branch while `m_bInAirWalk` holds, clears it on
+    `FL_ONGROUND`, and leaves `idealActivity` at the `ACT_MP_STAND_IDLE` the caller started with. Then `:1534` returns
+    true because `m_bJumping` is still set: only the jump branch (`:1478-1510`) clears it, and the air walk took that
+    frame. So the engine stands for one frame on landing from an air walk that began as a jump. The host does the same.
+    The timeline has no such frame. Evidence class: read from published source, and measured on the corpus.
+  - **22 of 30 are the timeline's error, not the host's.** The host's velocity is zero with a history of 1-9 entries,
+    and the timeline's speed is that of a lerp across a teleport (6,591 to 132,261 units a second). Or the subject is the
+    recorder (entity 8) at 30-42 units a second, whose body neither side yet puts on the predicted origin (next item).
+  So the pair is no host defect. It is measured, not just argued, only on these 30 samples. The share of the 65,464 in
+  each class is not counted.
 - **Position:** mean 8.5 units, 105,482 poses over 1 unit. **The recorder carries most of it: mean 51.6 units, 94,239
   of his 100,322 poses over 1 unit.** The host places him on his interpolated network origin, like everyone else. The
   timeline places him at the recorded view. **Neither is the engine's:** demo playback runs prediction (D205,
