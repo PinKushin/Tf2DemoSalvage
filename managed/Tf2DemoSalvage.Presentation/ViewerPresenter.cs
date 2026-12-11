@@ -1743,6 +1743,9 @@ public sealed partial class ViewerPresenter : IDisposable
                     ScenePlans = scene => _moment.Appearance.TauntForScene(scene),
                     ItemDefinitionAttribute = (definition, name) =>
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
+
+                    // Read per frame: `Bind` makes the prediction after the playback (B862).
+                    LocalPrediction = tick => _demoSystems.Prediction?.FrameThrough(tick),
                 },
                 SnapshotSeconds,
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });

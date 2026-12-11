@@ -1,0 +1,21 @@
+using System.Collections.Generic;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>One usercmd <c>CPrediction::RunSimulation</c> ran on the local player (<c>prediction.cpp:1195-1282</c>).</summary>
+/// <param name="ChangeTime">
+/// <c>gpGlobals-&gt;curtime</c> as the command ran: <c>m_nTickBase · TICK_INTERVAL</c> before it (<c>:1635</c>), the time
+/// <c>GetLastChangeTime</c> gives a predictable (<c>c_baseentity.cpp:5966-5968</c>) and so the time its latch is noted at.
+/// </param>
+/// <param name="Origin">His <c>m_vecOrigin</c> after the command, which <c>OnLatchInterpolatedVariables</c> latches (<c>:1276</c>).</param>
+public readonly record struct PredictedCommand(float ChangeTime, (float X, float Y, float Z) Origin);
+
+/// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>
+/// <param name="Commands">The commands it ran, oldest first; empty when every command read is already acknowledged.</param>
+/// <param name="FinalPredictedTime">
+/// <c>GetFinalPredictedTime()</c>: <c>m_nFinalPredictedTick · TICK_INTERVAL</c>, his tick base after the last command
+/// (<c>prediction.cpp:1650-1653</c>, <c>c_baseplayer.cpp:2636-2639</c>). Read only when a command ran.
+/// </param>
+/// <param name="Velocity">His <c>m_vecVelocity</c> after the last command (<c>CPrediction::FinishMove</c>).</param>
+public sealed record PredictedFrame(
+    IReadOnlyList<PredictedCommand> Commands, float FinalPredictedTime, (float X, float Y, float Z) Velocity);

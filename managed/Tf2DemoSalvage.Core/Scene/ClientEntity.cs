@@ -450,6 +450,12 @@ public sealed class ClientEntity
     /// <summary>`m_vecVelocity`, which only the local player receives (`c_baseplayer.cpp:242-244`); zero for the rest.</summary>
     internal float[] Velocity { get; } = new float[3];
 
+    /// <summary>`GetPredictable()`: set by `InitPredictable` from `CheckInitPredictable` (`c_baseentity.cpp:2674-2713`).</summary>
+    internal bool Predictable { get; set; }
+
+    /// <summary>`GetFinalPredictedTime()` (`c_baseplayer.cpp:2636-2639`); null until prediction has run a command.</summary>
+    internal float? FinalPredictedTime { get; set; }
+
     /// <summary>
     /// The class's own `m_flSpawnTime`, `Spawn`'s curtime, for a rocket or a base projectile (`tf_weaponbase_rocket.cpp:144`,
     /// `tf_projectile_base.cpp:102`); a pipebomb's `m_flCreationTime`, its creating `OnDataChanged`'s curtime

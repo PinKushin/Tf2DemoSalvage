@@ -883,6 +883,24 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   `CL_RunPrediction`, engine `0x180092710`), and `CPrediction::FinishMove` writes the local player's origin as well as his
   velocity. So the recorder's body belongs on the predicted origin. That is the host's next structural piece: prediction
   run on the host, not in Scene.
+- **Prediction on the host (B862, the player half).** The engine's shape, read: the local player is predictable from his
+  first `OnDataChanged` (`c_baseplayer.cpp:1014-1020`, `CheckInitPredictable` at `c_baseentity.cpp:3312`). `PostDataUpdate`
+  then latches nothing for him (`:2578-2598`). `RunSimulation` latches his variables after every command, at that
+  command's `curtime`, `m_nTickBase · TICK_INTERVAL` before it (`prediction.cpp:1226`, `:1276`, `:1635`). Re-running the
+  same commands each frame replaces those entries, because `AddToHead` flushes anything at or after the new time
+  (`interpolatedvar.h:704-719`). He is drawn at `GetFinalPredictedTime() − TICK_INTERVAL + interpolation_amount ·
+  TICK_INTERVAL`, with the one-tick amount a predictable gets (`c_baseentity.cpp:2853-2862`, `:5925-5928`). The host now
+  does the same: `ClientEntityList.RunPrediction`, fed by `RecorderPrediction.FrameThrough` once a frame after the ticks.
+  Measured on the same demo and sampling: **the recorder's position, host against timeline, falls from a mean of 51.6
+  units to 6.35, and his yaw from 0.22 degrees to 0.00.** Every living pose: 8.5 units to 3.2. **Open:** 88,942 of his
+  100,322 poses are still more than 1 unit off. The timeline puts him at the recorded view less his view offset. The
+  recorded view is the recording client's own predicted eye, so it carries live `cl_smooth` error smoothing, which
+  playback never applies (`GetPredictionErrorSmoothingVector` returns zero while a demo plays, `c_baseplayer.cpp:2715`).
+  It also carries the live client's own frame fraction. So the timeline is not the oracle here, and which side the
+  remaining 6 units belong to is not established. Not ported, so the host diverges on those frames:
+  - `CheckError`'s `ResetLatched` (`prediction.cpp:128-200`).
+  - `ShutdownPredictables` when `sv_client_predict` goes to 0.
+  - Frames the port declines, which latch nothing.
 - **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
   are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the

@@ -57594,6 +57594,17 @@ before the blend with a conformance test predicting a follower's held cycle. *No
 
 ## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — OPEN
 
+**The recorder himself, on the host (D283), 2026-12-11.** `ClientEntityList.RunPrediction` latches each predicted command's
+origin at its `curtime`. `PostDataUpdate` latches nothing for him once he is predictable, and `Interpolate` samples him at
+the final predicted time. Tests: `ClientEntityPredictionConformanceTests`. Measured in finding 118: his position against
+the timeline went from a mean of 51.6 units to 6.35. Still open:
+- His weapons and view models.
+- `CheckError`'s `ResetLatched`.
+- `ShutdownPredictables`.
+- Frames the port declines.
+- Only his origin is set from the command; his other latched variables keep their networked values.
+- The timeline's interim, below, until step 6 retires it.
+
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with
 `localplayer->GetFinalPredictedTime() − TICK_INTERVAL + interpolation_amount × TICK_INTERVAL` (`c_baseentity.cpp:2853-2862`,

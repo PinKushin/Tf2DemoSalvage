@@ -143,6 +143,24 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public int LocalPlayer { get; set; }
 
     /// <summary>
+    /// `cl_predict->GetInt()`: `sv_client_predict` where the server's is not -1, else the client's, which TF2 forces to 1
+    /// (`cdll_bounded_cvars.cpp:36-48`, `cdll_client_int.cpp:1645-1652`), so on wherever the server's is not 0.
+    /// </summary>
+    public bool ClientPredicts { get; set; }
+
+    /// <summary>
+    /// `CPrediction::Update` for the local player (D205, B862): asked once a frame with the tick the demo has read through,
+    /// it answers what prediction ran; null for no prediction (a SourceTV demo, or no map yet).
+    /// </summary>
+    public Func<int, PredictedFrame?>? LocalPrediction { get; init; }
+
+    /// <summary>`gpGlobals->interval_per_tick`.</summary>
+    public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
+
+    /// <summary>`gpGlobals->interpolation_amount`: the fraction of the next tick the frame has reached (finding 118).</summary>
+    public float InterpolationFraction { get; set; }
+
+    /// <summary>
     /// The local player's `pl.v_angle`, pitch and yaw: what `CDemoPlayer::InterpolateViewpoint` last handed
     /// `SetLocalViewAngles` (finding 68), which his anim state reads in place of his received eye angles.
     /// </summary>
@@ -286,6 +304,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (entity.IsAnimating)
             {
                 AnimatingOnDataChanged(entity, created, curtime);
+            }
+
+            // `C_BasePlayer::OnDataChanged` makes the local player eligible before the base (`c_baseplayer.cpp:1014-1020`), whose
+            // `CheckInitPredictable` then inits him (`c_baseentity.cpp:3312`, `:2674-2713`; `ShouldPredict` is `IsLocalPlayer`).
+            if (entity.IsPlayer && entity.Index == LocalPlayer && ClientPredicts)
+            {
+                entity.Predictable = true;
             }
 
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
@@ -543,12 +568,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         bool originChanged = !entity.OldOrigin.AsSpan().SequenceEqual(entity.Origin);
         bool anglesChanged = !entity.OldAngles.AsSpan().SequenceEqual(entity.Angles);
 
-        if (animTimeChanged)
+        // A predictable only stores the last networked value; prediction latches it (`:2578-2598`).
+        if (animTimeChanged && !entity.Predictable)
         {
             OnLatchInterpolatedVariables(entity, ClientEntity.LatchAnimationVar, clock);
         }
 
-        if (originChanged || anglesChanged || simTimeChanged)
+        if ((originChanged || anglesChanged || simTimeChanged) && !entity.Predictable)
         {
             OnLatchInterpolatedVariables(entity, ClientEntity.LatchSimulationVar, clock);
         }
@@ -744,10 +770,49 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
-    /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's networked velocity, anyone
-    /// else's origin history differentiated at the frame's time. Its own `CInterpolationContext` allows extrapolation, and
-    /// its last timestamp is the one the context stack restored: `InterpolateServerEntities`' context is gone by then and
-    /// no other is open (`cdll_client_int.cpp:2154-2189`), so it is the initial 0 (`interpolatedvar.cpp:24`).
+    /// What `CPrediction::Update` leaves on the local player (D205, B862): each command's origin latched at its `curtime`
+    /// as `RunSimulation` latches it (`prediction.cpp:1195-1282`), the final predicted time (`:1650-1653`), and the velocity
+    /// `FinishMove` wrote, which `EstimateAbsVelocity` reads.
+    /// </summary>
+    /// <param name="frame">The frame's prediction; null when the port declines to run it.</param>
+    /// <remarks>
+    /// **Not ported:** `CheckError`'s `ResetLatched` on a prediction error between `MIN_PREDICTION_EPSILON` and
+    /// `MAX_PREDICTION_ERROR` (`prediction.cpp:128-200`, `c_baseplayer.cpp:2641-2660`), `ShutdownPredictables` when
+    /// `cl_predict` goes to 0 (`:203-245`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing
+    /// where the engine would have predicted. Only the origin is set from the command; every other latched variable keeps its
+    /// networked value, as the restore leaves it for what this port does not predict.
+    /// </remarks>
+    public void RunPrediction(PredictedFrame? frame)
+    {
+        if (frame is null || frame.Commands.Count == 0 || Get(LocalPlayer) is not { Predictable: true } local)
+        {
+            return;
+        }
+
+        foreach (PredictedCommand command in frame.Commands)
+        {
+            local.Origin[0] = command.Origin.X;
+            local.Origin[1] = command.Origin.Y;
+            local.Origin[2] = command.Origin.Z;
+            OnLatchInterpolatedVariables(
+                local,
+                ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar,
+                new ClientFrameClock(command.ChangeTime, IntervalPerTick, command.ChangeTime),
+                omitLastNetworked: true);
+        }
+
+        local.FinalPredictedTime = frame.FinalPredictedTime;
+        local.Velocity[0] = frame.Velocity.X;
+        local.Velocity[1] = frame.Velocity.Y;
+        local.Velocity[2] = frame.Velocity.Z;
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
+    /// or what prediction wrote (<see cref="RunPrediction"/>) — anyone else's origin history differentiated at the frame's
+    /// time. Its own `CInterpolationContext` allows extrapolation, and its last timestamp is the one the context stack
+    /// restored: `InterpolateServerEntities`' context is gone by then and no other is open (`cdll_client_int.cpp:2154-2189`),
+    /// so it is the initial 0 (`interpolatedvar.cpp:24`).
     /// </summary>
     /// <param name="entity">The entity.</param>
     /// <param name="clock">The frame's clocks.</param>
@@ -989,7 +1054,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>`OnLatchInterpolatedVariables` (`c_baseentity.cpp:2806-2836`) with `GetLastChangeTime` (`:5964-5992`).</summary>
-    private void OnLatchInterpolatedVariables(ClientEntity entity, int flags, ClientFrameClock clock)
+    /// <param name="entity">The entity.</param>
+    /// <param name="flags">`LATCH_*` flags.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="omitLastNetworked">`INTERPOLATE_OMIT_UPDATE_LAST_NETWORKED`, prediction's latch (`prediction.cpp:1276`).</param>
+    private void OnLatchInterpolatedVariables(ClientEntity entity, int flags, ClientFrameClock clock, bool omitLastNetworked = false)
     {
         float changeTime = LastSimulationChangeTime(entity, clock.CurTime);
         if ((flags & ClientEntity.LatchAnimationVar) != 0)
@@ -997,10 +1066,19 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             changeTime = entity.AnimTime;
         }
 
+        // A predictable's change time is `curtime` (`:5966-5968`), and its amount one tick (`GetInterpolationAmount`, `:5925-5928`).
+        float interpolation = clock.Interpolation;
+        if (entity.Predictable)
+        {
+            changeTime = clock.CurTime;
+            interpolation = IntervalPerTick;
+        }
+
+        float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0
-                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, clock.Interpolation, entry.Data, clock.LastTimeStamp))
+                && entry.Watcher.NoteChanged(clock.CurTime, changeTime, interpolation, entry.Data, lastTimeStamp))
             {
                 entry.NeedsToInterpolate = true;
             }
@@ -1165,6 +1243,17 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         if (entity.IsAnimating && !entity.ClientSideAnimation)
         {
             entity.WatcherOf(entity.Cycle)!.SetLooping(entity.Model?.SequenceLoops?.Invoke(entity.Sequence) ?? false, 0);
+        }
+
+        // A predictable is sampled at the final predicted time, one tick behind it, with its own one-tick amount
+        // (`:2853-2862`, `:5925-5928`).
+        if (entity.Predictable && entity.FinalPredictedTime is { } final)
+        {
+            clock = clock with
+            {
+                CurTime = final - IntervalPerTick + (InterpolationFraction * IntervalPerTick),
+                Interpolation = IntervalPerTick,
+            };
         }
 
         // `cl_interp_all` keeps it listed (`:2869-2870`).

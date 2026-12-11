@@ -300,6 +300,16 @@ public sealed class DemoSystems
         // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
         // Null for a protocol the shipped table has no era for, which reads against today's models.
         moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
+        // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame; the
+        // host predicts its local player with the same one (B862).
+        Prediction = timeline is { } predicted
+            ? new RecorderPrediction(predicted, () => World?.Invoke())
+            {
+                Hooks = RecorderHooks,
+                GroundSurface = trace => GroundSurface?.Invoke(trace),
+            }
+            : null;
+
         // **The corpses need the install half too**, which `_appearances` already carries on its own
         // lifecycle — so the source reads it per call rather than being given a table now (B315).
         moments.Source = timeline is { } recording
@@ -309,12 +319,7 @@ public sealed class DemoSystems
                 Playback = playback,
                 Jumps = () => _playback.Jumps,
 
-                // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame.
-                Prediction = new RecorderPrediction(recording, () => World?.Invoke())
-                {
-                    Hooks = RecorderHooks,
-                    GroundSurface = trace => GroundSurface?.Invoke(trace),
-                },
+                Prediction = Prediction,
                 ClassModels = CorpseModels,
                 Items = CorpseItems,
                 Gibs = Gibs,
@@ -453,6 +458,12 @@ public sealed class DemoSystems
 
     /// <summary>The arrows the loaded map found bolts leaving (B415), set by whoever owns the map; null before one loads.</summary>
     public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
+
+    /// <summary>
+    /// The recorder's prediction <see cref="Bind"/> made (D205), which the host's local player is predicted by too (B862);
+    /// null before a demo is bound or for none.
+    /// </summary>
+    public RecorderPrediction? Prediction { get; private set; }
 
     /// <summary>The loaded map's world, which prediction moves the recorder through (D205); null before a map is read.</summary>
     public Func<MapLevel?>? World { get; set; }

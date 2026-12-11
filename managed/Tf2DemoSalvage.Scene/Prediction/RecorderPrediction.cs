@@ -29,6 +29,9 @@ public sealed class RecorderPrediction
     private readonly DemoTimeline _timeline;
     private readonly Func<MapLevel?> _world;
 
+    /// <summary>Guards the caches below: the host's walk ahead predicts on its own thread (<see cref="FrameThrough"/>).</summary>
+    private readonly System.Threading.Lock _gate = new();
+
     // The movement ConVars as of the tick predicted (B450), rebuilt only when a net_SetConVar has moved them.
     private ServerConVars? _convarsFrom;
     private MovementConVars _convars = MovementConVars.Defaults;
@@ -243,12 +246,40 @@ public sealed class RecorderPrediction
     public (float X, float Y, float Z)? VelocityThrough(int tick) =>
         LastPacket(_timeline.PacketAcknowledgements, tick) is { } packet ? PredictFrom(packet, tick, null)?.Velocity : null;
 
+    /// <summary>
+    /// What prediction leaves on the recorder for the host (B862): every command read by <paramref name="tick"/> past the
+    /// last packet, each with its origin and `curtime`, without touching <see cref="MotionAt"/>'s cache or its landings.
+    /// </summary>
+    /// <param name="tick">The whole tick the demo has read through.</param>
+    /// <returns>
+    /// The frame; one with no command when every command read is acknowledged; null with no packet yet or where the port
+    /// declines, as for <see cref="VelocityAt"/>.
+    /// </returns>
+    /// <remarks>A walk ahead's host asks from its own thread while the frame's asks from the view's, so the prediction is locked.</remarks>
+    public PredictedFrame? FrameThrough(int tick)
+    {
+        if (LastPacket(_timeline.PacketAcknowledgements, tick) is not { } packet)
+        {
+            return null;
+        }
+
+        if (Pending(_timeline.UserCommands, packet.Acknowledged, tick).Count == 0)
+        {
+            return new PredictedFrame([], 0f, default);
+        }
+
+        List<PredictedCommand> commands = [];
+        return PredictFrom(packet, tick, null, commands) is { } motion
+            ? new PredictedFrame(commands, commands[^1].ChangeTime + _timeline.IntervalPerTick, motion.Velocity)
+            : null;
+    }
+
     private PredictedMotion? Predict(int tick)
     {
         return LastPacket(_timeline.PacketAcknowledgements, tick) is { } packet ? PredictFrom(packet, tick, _landings) : null;
     }
 
-    /// <inheritdoc cref="PredictFrom(ValueTuple{int, int}, int, List{PredictedLanding}?)"/>
+    /// <inheritdoc cref="PredictFrom(ValueTuple{int, int}, int, List{PredictedLanding}?, List{PredictedCommand}?)"/>
     public (float X, float Y, float Z)? PredictFrom((int Tick, int Acknowledged) packet, int tick) =>
         PredictFrom(packet, tick, null)?.Velocity;
 
@@ -258,8 +289,12 @@ public sealed class RecorderPrediction
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
     /// <param name="landings">Receives each command's landing; null for none. Also records the newest pending command.</param>
     /// <remarks>Public so the next packet can be compared with it: its state includes exactly these commands.</remarks>
-    private PredictedMotion? PredictFrom((int Tick, int Acknowledged) packet, int tick, List<PredictedLanding>? landings)
+    /// <param name="commands">Receives each command's latch (<see cref="FrameThrough"/>); null for none.</param>
+    private PredictedMotion? PredictFrom(
+        (int Tick, int Acknowledged) packet, int tick, List<PredictedLanding>? landings, List<PredictedCommand>? commands = null)
     {
+        using System.Threading.Lock.Scope held = _gate.EnterScope();
+
         if (_timeline.RecorderEntityIndex is not { } recorderIndex)
         {
             return null;
@@ -382,10 +417,15 @@ public sealed class RecorderPrediction
                 player.LastDeployTime = player.CurTime;
             }
 
+            // `curtime` as the command runs, `m_nTickBase · TICK_INTERVAL` before it (`prediction.cpp:1635`): its latch's time.
+            float changeTime = player.CurTime;
+
             if (!movement.ProcessMovement(ref player, command.Command, _timeline.IntervalPerTick, first, command.Sequence))
             {
                 return null;
             }
+
+            commands?.Add(new PredictedCommand(changeTime, (player.Origin.X, player.Origin.Y, player.Origin.Z)));
 
             if (movement.LandingVolume is { } volume)
             {

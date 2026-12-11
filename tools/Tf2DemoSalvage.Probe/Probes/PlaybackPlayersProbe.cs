@@ -70,7 +70,9 @@ public sealed class PlaybackPlayersProbe : IProbe
         IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance);
         DemoHeader header = DemoHeader.Parse(file);
 
-        // The presenter's list, field for field (`ViewerPresenter`): the class model, the class scripts and the translator.
+        // The presenter's list, field for field (`ViewerPresenter`): the class model, the class scripts and the translator, and
+        // the recorder's prediction, made below as `DemoSystems.Bind` makes it after the playback (B862).
+        RecorderPrediction? prediction = null;
         using DemoPlayback playback = new(
             DemoCommandReader.ReadFile(path),
             (ushort)header.NetworkProtocol,
@@ -84,6 +86,7 @@ public sealed class PlaybackPlayersProbe : IProbe
                 ScenePlans = appearance.TauntForScene,
                 ItemDefinitionAttribute = (definition, name) =>
                     game.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
+                LocalPrediction = tick => prediction?.FrameThrough(tick),
             },
             snapshotSeconds: 5d,
             view: () => new DemoPlayer(timeline));
@@ -95,19 +98,20 @@ public sealed class PlaybackPlayersProbe : IProbe
             ? LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath)
             : null;
         AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
+        prediction = map is null
+            ? null
+            : new RecorderPrediction(timeline, () => map.Level)
+            {
+                Hooks = () => hooks,
+                GroundSurface = trace => map.ImpactDecals is { } decals
+                    ? game.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace))
+                    : null,
+            };
         TimelineMoments moments = new(timeline)
         {
             Playback = playback,
             Player = new DemoPlayer(timeline),
-            Prediction = map is null
-                ? null
-                : new RecorderPrediction(timeline, () => map.Level)
-                {
-                    Hooks = () => hooks,
-                    GroundSurface = trace => map.ImpactDecals is { } decals
-                        ? game.Surfaces.GetSurfaceData(decals.SurfacePropOfTrace(trace))
-                        : null,
-                },
+            Prediction = prediction,
         };
         (int Hosted, int Eligible, int ModelMismatch, double YawSum, float YawMax, int YawShown, double EyeSum, int Alive, int EyeOver5) hosting = default;
         (int Poses, double YawSum, float YawMax, double EyeSum) recorder = default;

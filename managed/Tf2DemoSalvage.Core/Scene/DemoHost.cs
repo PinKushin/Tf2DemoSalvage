@@ -137,6 +137,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>`MINIMUM_TICK_INTERVAL` (`const.h:32`), a double.</summary>
     private const double MinimumTickInterval = 0.001;
 
+    /// <summary>`sv_client_predict`, which `cl_predict` is bounded by (`cdll_bounded_cvars.cpp:36-48`).</summary>
+    private const string ClientPredictConVar = "sv_client_predict";
+
     /// <summary>`MAXIMUM_TICK_INTERVAL` (`const.h:33`), a double.</summary>
     private const double MaximumTickInterval = 0.1;
 
@@ -215,6 +218,20 @@ public sealed class DemoHost : IDisposable
         if (ticks == 0 && _reader.IsSkipping)
         {
             RunFrameClient();
+        }
+
+        // `CL_RunPrediction` after the frame's ticks, skipped only while the demo skips (D205, engine `0x180092710`), then
+        // `interpolation_amount`, the remainder over the interval (finding 118, item 5). `cl_predict` is the server's
+        // `sv_client_predict` unless that is -1, when TF2's client holds 1: on wherever it is not 0.
+        if (Entities is { } predicted)
+        {
+            predicted.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
+            predicted.IntervalPerTick = IntervalPerTick;
+            predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
+            if (!_reader.IsSkipping)
+            {
+                predicted.RunPrediction(predicted.LocalPrediction?.Invoke(PlaybackTick));
+            }
         }
 
         // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68); its `SetLocalViewAngles`
