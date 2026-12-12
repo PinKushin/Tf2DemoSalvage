@@ -177,6 +177,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </remarks>
     private DemoTimeline? _timeline;
 
+    /// <summary>The open demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>), which its models load from with the level (D287).</summary>
+    private IReadOnlySet<(string ClassName, int Item)> _items = new HashSet<(string ClassName, int Item)>();
+
     private LoadedDemo? _demo;
 
     /// <summary>The map, read and ready to draw, or null when none is open.</summary>
@@ -647,7 +650,7 @@ public sealed partial class ViewerPresenter : IDisposable
             {
                 try
                 {
-                    PrecacheTheDemosLevel(timeline);
+                    PrecacheTheDemosLevel(timeline, _items);
                 }
                 catch (Exception failure) when (failure is IOException or InvalidDataException)
                 {
@@ -679,6 +682,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// recorded.
     /// </summary>
     /// <param name="timeline">The open demo.</param>
+    /// <param name="items">The open demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>).</param>
     /// <remarks>
     /// **Run by every load and by the reload after a lost world** (B814): the reload's `ClearMap` shuts the level's
     /// systems down, which resets the packed models (`EntityModelSet` at level shutdown); its map read resets the sound
@@ -689,9 +693,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// the whole level is this viewer's (B819); that Source keeps its precache tables across a device reset is recalled,
     /// *not read*.
     /// </remarks>
-    private void PrecacheTheDemosLevel(DemoTimeline? timeline)
+    private void PrecacheTheDemosLevel(DemoTimeline? timeline, IReadOnlySet<(string ClassName, int Item)> items)
     {
-        DemoModels.Precache(_models, timeline, _game, _renderLog);
+        DemoModels.Precache(_models, timeline, items, _game, _renderLog);
 
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
@@ -879,7 +883,7 @@ public sealed partial class ViewerPresenter : IDisposable
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
     {
         ClearMap();
-        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _timeline);
+        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _timeline, _items);
         return (drawn, said);
     }
 
@@ -972,6 +976,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// opened from the playlist had its map read with the previous demo's timeline, or with none on
     /// the first open, and `MapAssets.Load` was told of no sprites and no worn items.
     /// </remarks>
+    /// <param name="items">The demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>), argued for the same reason as the timeline.</param>
     /// <param name="prepared">
     /// What <see cref="MapProvider.PrepareAsync"/> came back with for this demo, or null on a path that prepared
     /// nothing — the synchronous <see cref="LoadDemo"/> and a reload, which never fetch.
@@ -981,7 +986,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// load's last status names them. Returned rather than kept: the caller hands them to its own `Apply`.
     /// </returns>
     private (bool Drawn, GameContent? Game, IReadOnlyList<string> Said) ReadMapNamed(
-        string mapName, DemoTimeline? timeline, MapFetch? prepared = null)
+        string mapName, DemoTimeline? timeline, IReadOnlySet<(string ClassName, int Item)> items, MapFetch? prepared = null)
     {
         BeginLevelHud();
 
@@ -1025,7 +1030,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _mapLog.LogInformation("{Message}", $"found {path}");
 
-        return (ReadMap(mapName, path, timeline, said), _game, said);
+        return (ReadMap(mapName, path, timeline, items, said), _game, said);
     }
 
     // `DownloadMapAsync` was here until B507: a fetch started after the decode, fire-and-forget, whose map read ran
@@ -1034,7 +1039,8 @@ public sealed partial class ViewerPresenter : IDisposable
     // carried — the recorded version is wanted, from the first source that has it — is in `docs/DECISIONS.md`.
 
     /// <summary>Reads a map file into the viewport's geometry.</summary>
-    private bool ReadMap(string mapName, string path, DemoTimeline? timeline, List<string> said)
+    private bool ReadMap(
+        string mapName, string path, DemoTimeline? timeline, IReadOnlySet<(string ClassName, int Item)> items, List<string> said)
     {
         try
         {
@@ -1072,6 +1078,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 bytes,
                 _game,
                 timeline,
+                items,
                 (int)_settings.TextureQuality,
                 mapName);
 
@@ -1449,7 +1456,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 // statements anyone could reorder into a silent no-op; it is now carried by
                 // `game`, which does not exist until the read has produced it.
                 (bool drawn, GameContent? game, IReadOnlyList<string> said) =
-                    ReadMapNamed(decoded.Demo.MapName, decoded.Timeline, prepared);
+                    ReadMapNamed(decoded.Demo.MapName, decoded.Timeline, decoded.Items, prepared);
 
                 _view.OnUi(() =>
                 {
@@ -1466,7 +1473,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 // a crowd of props came into view — measured 2026-08-24. Inside this Task.Run
                 // and before `_readingMap` is cleared, so it runs on the worker behind the
                 // barrier that already holds the render loop off during a map read (B146).
-                DemoModels.Precache(_models, decoded.Timeline, game, _renderLog);
+                DemoModels.Precache(_models, decoded.Timeline, decoded.Items, game, _renderLog);
 
                 // Same timing, same reason, and the audio path is where the cost actually
                 // landed once the model stalls were gone. **No emitted sounds yet**: those join
@@ -1705,6 +1712,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // The previous demo's effect sounds go with it, until this load schedules its own (B814 review 2, Fable, Gemini).
         _emitted = [];
         _timeline = decoded.Timeline;
+        _items = decoded.Items;
 
         // `--windows` (D217 step 4): the window cache walks beside the whole timeline and is checked on every seek.
         // The last demo's check stops first: its walk and its windows are cancelled.
@@ -1821,7 +1829,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // **Every explosion's sound, which the client emits and no demo carries** (B415), scheduled here by the load alone
         // (B814 review 1): after the map read, because that is what opens the install whose scripts name them.
         _emitted = _demoSystems.AddEffectSounds(_game, DecalEffects.Landings(_loaded, _game, _timeline));
-        PrecacheTheDemosLevel(_timeline);
+        PrecacheTheDemosLevel(_timeline, _items);
 
         // **Where the memory is, once everything is loaded** (B407): the process held ~16 GB after a map load and nobody could say
         // whether that was the managed heap or native memory (textures, the device). The two numbers answer it.
@@ -1875,6 +1883,7 @@ public sealed partial class ViewerPresenter : IDisposable
         _passInputs = null;
         _demo = null;
         _timeline = null;
+        _items = new HashSet<(string ClassName, int Item)>();
         _emitted = [];
         _windowCheck?.Dispose();
         _windowCheck = null;

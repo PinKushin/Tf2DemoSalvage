@@ -66,7 +66,7 @@ public sealed class DemoModelsTests
         RecordingLogger log = new();
 
         DemoModels.Precache(
-            new EntityModelSet(new RecordingLoggerFactory()), timeline: null, game: null, log);
+            new EntityModelSet(new RecordingLoggerFactory()), timeline: null, items: [], game: null, log);
 
         log.Lines.ShouldBeEmpty("nothing was precached, so nothing should be reported");
     }
@@ -80,7 +80,7 @@ public sealed class DemoModelsTests
         GameContent game = GameContent.Open(folder: null, new RecordingLoggerFactory());
 
         DemoModels.Precache(
-            new EntityModelSet(new RecordingLoggerFactory()), timeline: null, game, log);
+            new EntityModelSet(new RecordingLoggerFactory()), timeline: null, items: [], game, log);
 
         log.Lines.ShouldBeEmpty();
     }
@@ -89,7 +89,7 @@ public sealed class DemoModelsTests
     public void Precache_WithoutAModelSet_Refuses()
     {
         Should.Throw<ArgumentNullException>(() => DemoModels.Precache(
-            models: null!, timeline: null, game: null, new RecordingLogger()));
+            models: null!, timeline: null, items: [], game: null, new RecordingLogger()));
     }
 
     [Test]
@@ -99,7 +99,7 @@ public sealed class DemoModelsTests
         // nothing packs, which is correct: there is nothing to pack from.
         GameContent game = GameContent.Open(folder: null, new RecordingLoggerFactory());
 
-        DemoModels.Needed(timeline: null, game).ShouldBeEmpty();
+        DemoModels.Needed(timeline: null, items: [], game).ShouldBeEmpty();
     }
 
     [Test]
@@ -108,7 +108,7 @@ public sealed class DemoModelsTests
         // A demo names models as the server sent them and the archives are case-insensitive, so a
         // set that treated `Models/Player/Scout.mdl` and `models/player/scout.mdl` as two would pack
         // the same geometry twice and grow the vertex buffer for nothing.
-        HashSet<string> needed = DemoModels.Needed(timeline: null, Empty());
+        HashSet<string> needed = DemoModels.Needed(timeline: null, items: [], Empty());
 
         needed.Comparer.ShouldBe(StringComparer.OrdinalIgnoreCase);
     }
@@ -117,20 +117,20 @@ public sealed class DemoModelsTests
     public void Worn_WithNoDemoOpen_IsEmpty()
     {
         // Nothing is worn by nobody. Empty rather than null, so the caller hands it straight on.
-        DemoModels.Worn(timeline: null, Empty()).ShouldBeEmpty();
+        DemoModels.Worn(timeline: null, items: [], Empty()).ShouldBeEmpty();
     }
 
     [Test]
     public void Needed_WithNoInstallSupplied_Refuses()
     {
         // A real object rather than null (D83): the install always answers, even when it is empty.
-        Should.Throw<ArgumentNullException>(() => DemoModels.Needed(timeline: null, game: null!));
+        Should.Throw<ArgumentNullException>(() => DemoModels.Needed(timeline: null, items: [], game: null!));
     }
 
     [Test]
     public void Worn_WithNoInstallSupplied_Refuses()
     {
-        Should.Throw<ArgumentNullException>(() => DemoModels.Worn(timeline: null, game: null!));
+        Should.Throw<ArgumentNullException>(() => DemoModels.Worn(timeline: null, items: [], game: null!));
     }
 
     /// <remarks>
@@ -189,7 +189,7 @@ public sealed class DemoModelsTests
             Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.Build(Core.Tests.SyntheticPlayer.DemoOfACorpse(8, custom));
             string piece = Content.Assets.PhysicsModel.GibPath(@"bots\gibs\spybot_gib_head");
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, game), DemoModels.ToPack(timeline, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game), DemoModels.ToPack(timeline, WeaponModels.ItemsOf(timeline), game)])
             {
                 set.ShouldContain("models/player/spy.mdl", "the control: the roster is read");
                 set.ShouldNotContain(PlayerProps.GhostBlu, "no ghost in the demo, so none loaded (B767)");
@@ -234,7 +234,7 @@ public sealed class DemoModelsTests
             string piece = Content.Assets.PhysicsModel.GibPath(@"props_halloween\ghost_gib");
             string bluPiece = Content.Assets.PhysicsModel.GibPath(@"props_halloween\blu_ghost_gib");
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, game), DemoModels.ToPack(timeline, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game), DemoModels.ToPack(timeline, WeaponModels.ItemsOf(timeline), game)])
             {
                 set.ShouldContain("models/player/soldier.mdl", "the control: the roster is read");
                 (set.Contains(PlayerProps.GhostBlu), set.Contains(PlayerProps.GhostRed), set.Contains(piece), set.Contains(bluPiece))
@@ -273,7 +273,7 @@ public sealed class DemoModelsTests
 
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, game), DemoModels.ToPack(null, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
             {
                 (set.Contains(Disguise.DispenserModel), set.Contains(piece)).ShouldBe((install, install));
             }
@@ -316,12 +316,12 @@ public sealed class DemoModelsTests
                 """);
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, game), DemoModels.ToPack(null, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
             {
                 (set.Contains(doors), set.Contains(lockModel), set.Contains(sign)).ShouldBe((true, true, true));
             }
 
-            HashSet<string> preload = DemoModels.Needed(null, game);
+            HashSet<string> preload = DemoModels.Needed(null, [], game);
             PropModels.ModelFrames frames = new(
                 [[new PropVertex(0f, 0f, 0f, 0f, 0f, MaterialIndex: 1) { Weights = (1f, 0f, 0f), Bones = (0, 0, 0) }]],
                 new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
@@ -402,7 +402,7 @@ public sealed class DemoModelsTests
                 """);
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, game), DemoModels.ToPack(null, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
             {
                 (set.Contains(stock), set.Contains(secondaryOnly), set.Contains(other)).ShouldBe((true, true, false));
             }
@@ -474,15 +474,44 @@ public sealed class DemoModelsTests
             Core.Scene.DemoTimeline timeline = Carrying();
             DemoModels.CarriedWalked(timeline).ShouldBeNull("the control: nothing walked yet");
 
-            HashSet<string> needed = DemoModels.Needed(timeline, game);
+            HashSet<string> needed = DemoModels.Needed(timeline, [], game);
             IReadOnlySet<string> walked = DemoModels.CarriedWalked(timeline).ShouldNotBeNull();
-            HashSet<string> toPack = DemoModels.ToPack(timeline, game);
+            HashSet<string> toPack = DemoModels.ToPack(timeline, [], game);
 
             (needed.Contains(CarriedModel), toPack.Contains(CarriedModel), walked.Contains(CarriedModel)).ShouldBe((true, true, true));
             DemoModels.CarriedWalked(timeline).ShouldBeSameAs(walked);
             DemoModels.CarriedPanelModels(Carrying(), game.Weapons.Items.ShouldNotBeNull())
                 .ShouldNotBeSameAs(walked, "the control: another timeline under the same schema walks again");
             DemoModels.CarriedPanelModels(timeline, CarriedSchema()).ShouldNotBeSameAs(walked, "the control: another schema walks again");
+        }
+        finally
+        {
+            tf.Delete(recursive: true);
+        }
+    }
+
+    /// <remarks>
+    /// **The worn models come from D287's pairs, not the timeline's tracks** (finding 118, group D): a timeline with no item
+    /// track at all, and one pair carrying item 30, whose model no other source names (no frame carries it, so the panel
+    /// walk does not). All three lists hold it. The control: the same timeline with no pairs holds it in none.
+    /// </remarks>
+    [Test]
+    public void NeededToPackAndWorn_APairOnATimelineWithNoItemTrack_HoldTheItemsModel()
+    {
+        DirectoryInfo tf = CarryingInstall(classScripts: false);
+
+        try
+        {
+            GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
+            Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForTracks([], []);
+            (string ClassName, int Item)[] pairs = [("CTFWearable", 30)];
+
+            (DemoModels.Needed(timeline, pairs, game).Contains(CarriedModel),
+                DemoModels.ToPack(timeline, pairs, game).Contains(CarriedModel),
+                DemoModels.Worn(timeline, pairs, game).Contains(CarriedModel)).ShouldBe((true, true, true));
+            (DemoModels.Needed(timeline, [], game).Contains(CarriedModel),
+                DemoModels.ToPack(timeline, [], game).Contains(CarriedModel),
+                DemoModels.Worn(timeline, [], game).Contains(CarriedModel)).ShouldBe((false, false, false), "the control: no pairs");
         }
         finally
         {
@@ -506,7 +535,7 @@ public sealed class DemoModelsTests
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
             Core.Scene.DemoTimeline timeline = Carrying();
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, game), DemoModels.ToPack(timeline, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game), DemoModels.ToPack(timeline, WeaponModels.ItemsOf(timeline), game)])
             {
                 (set.Contains(CarriedModel), set.Contains("models/weapons/c_scattergun.mdl"), set.Contains("models/player/scout.mdl"))
                     .ShouldBe((true, true, false));
@@ -539,13 +568,13 @@ public sealed class DemoModelsTests
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
             game.ChosenHud = null;
-            DemoModels.Needed(null, game).Contains(stockDoors).ShouldBeTrue("the control: no load begun reads the HUD now");
+            DemoModels.Needed(null, [], game).Contains(stockDoors).ShouldBeTrue("the control: no load begun reads the HUD now");
 
             game.ChosenHud = chosen;
             game.BeginLevelLoad();
             game.ChosenHud = null;
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, game), DemoModels.ToPack(null, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
             {
                 (set.Contains(customDoors), set.Contains(stockDoors)).ShouldBe((true, false));
             }
@@ -557,14 +586,14 @@ public sealed class DemoModelsTests
             game.BeginLevelLoad();
             game.ChosenHud = chosen;
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, game), DemoModels.ToPack(null, game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
             {
                 (set.Contains(customDoors), set.Contains(stockDoors)).ShouldBe((false, true), "the next load's HUD");
             }
 
             // **And a load's end lets its view go** (review 23 item 3): outside a load, the HUD as it is now — the custom.
             game.EndLevelLoad();
-            DemoModels.Needed(null, game).Contains(customDoors).ShouldBeTrue("outside a load, the HUD as it is now");
+            DemoModels.Needed(null, [], game).Contains(customDoors).ShouldBeTrue("outside a load, the HUD as it is now");
         }
         finally
         {
@@ -605,9 +634,9 @@ public sealed class DemoModelsTests
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
             game.ChosenHud = chosen;
-            HashSet<string> withChosen = DemoModels.Needed(null, game);
+            HashSet<string> withChosen = DemoModels.Needed(null, [], game);
             game.ChosenHud = null;
-            HashSet<string> stock = DemoModels.Needed(null, game);
+            HashSet<string> stock = DemoModels.Needed(null, [], game);
 
             (withChosen.Contains("models/custom/chosen_doors.mdl"), withChosen.Contains("models/custom/other_doors.mdl"))
                 .ShouldBe((true, false));

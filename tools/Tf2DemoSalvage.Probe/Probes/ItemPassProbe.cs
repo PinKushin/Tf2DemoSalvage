@@ -5,13 +5,12 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// What D287's look-ahead (<see cref="ItemLookAhead.Collect"/>, the production pass) costs over a whole demo, and whether
+/// What D287's look-ahead (<see cref="ItemLookAhead.Collect(ReadOnlyMemory{byte})"/>, the production pass) costs over a whole demo, and whether
 /// it finds every item the timeline finds (finding 118 "Group D, the plan").
 /// </summary>
 /// <remarks>
@@ -74,7 +73,5 @@ public sealed class ItemPassProbe : IProbe
         }
     }
 
-    private static IReadOnlySet<(string ClassName, int Item)> Pass(byte[] file) =>
-        ItemLookAhead.Collect(
-            DemoCommandReader.Read(file.AsMemory(DemoHeader.SizeBytes)), (ushort)DemoHeader.Parse(file).NetworkProtocol);
+    private static IReadOnlySet<(string ClassName, int Item)> Pass(byte[] file) => ItemLookAhead.Collect(file);
 }

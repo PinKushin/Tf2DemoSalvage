@@ -71,7 +71,7 @@ public sealed class FlexExtentProbe : IProbe
         }
 
         IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, timeline, game, NullLogger.Instance);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {

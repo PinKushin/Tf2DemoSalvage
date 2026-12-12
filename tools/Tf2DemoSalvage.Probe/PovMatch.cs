@@ -40,7 +40,7 @@ public sealed record PovMatch(DemoTimeline Timeline, int Recorder, LoadedMap Map
             return Refused(output, "error: the demo's map or the game could not be found.");
         }
 
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)
         {

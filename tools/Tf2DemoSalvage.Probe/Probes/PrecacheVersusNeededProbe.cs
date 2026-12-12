@@ -27,7 +27,7 @@ public sealed class PrecacheVersusNeededProbe : IProbe
     public string Name => "precache-vs-needed";
 
     /// <inheritdoc/>
-    public string Summary => "models the timeline-driven load names vs the precache tables' arrivals: precache-vs-needed <demo>";
+    public string Summary => "models the load names vs the precache tables' arrivals, and its item models from pairs vs the timeline: precache-vs-needed <demo>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -44,8 +44,12 @@ public sealed class PrecacheVersusNeededProbe : IProbe
         byte[] file = File.ReadAllBytes(path);
         GameContent game = ProbeInstall.Game(output);
         DemoTimeline timeline = ProbeInstall.Timeline(file, game);
+        IReadOnlySet<(string ClassName, int Item)> items = ItemLookAhead.Collect(file);
+        HashSet<string> fromPairs = DemoModels.Needed(timeline, items, game);
+        ComparePairsWithTimeline(output, timeline, items, game, fromPairs);
+
         // Slashes normalised on both sides: the engine's model names keep whatever the map or server wrote.
-        HashSet<string> needed = new(DemoModels.Needed(timeline, game).Select(Slashed), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> needed = new(fromPairs.Select(Slashed), StringComparer.OrdinalIgnoreCase);
         HashSet<string> tables = new(Arrivals(file).Select(arrival => Slashed(arrival.Name)), StringComparer.OrdinalIgnoreCase);
 
         bool control = needed.Any(IsClassModel) && tables.Any(IsClassModel);
@@ -58,6 +62,37 @@ public sealed class PrecacheVersusNeededProbe : IProbe
 
         Report(output, "needed only", needed.Where(name => !tables.Contains(name)));
         Report(output, "tables only", tables.Where(name => !needed.Contains(name)));
+    }
+
+    /// <summary>
+    /// D287's consumer held to the timeline: the load lists built from the look-ahead's pairs (production) against the same
+    /// lists built from the timeline's tracks (<see cref="WeaponModels.ItemsOf"/>). Every other source is shared, so any
+    /// difference is the pairs'. Control: the lists hold a worn model at all, or an equality would say nothing.
+    /// </summary>
+    private static void ComparePairsWithTimeline(
+        TextWriter output, DemoTimeline timeline, IReadOnlySet<(string ClassName, int Item)> items, GameContent game, HashSet<string> fromPairs)
+    {
+        List<(string ClassName, int Item)> tracked = [.. WeaponModels.ItemsOf(timeline)];
+        HashSet<string> fromTimeline = DemoModels.Needed(timeline, tracked, game);
+        HashSet<string> wornFromPairs = DemoModels.Worn(timeline, items, game);
+        HashSet<string> wornFromTimeline = DemoModels.Worn(timeline, tracked, game);
+        int itemModels = game.Weapons.AllWornIn(items).Concat(game.Weapons.AllAttachmentsIn(items))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+        output.WriteLine(
+            $"  pairs {items.Count}, timeline pairs {tracked.Distinct().Count()}; item models {itemModels}; " +
+            $"needed from pairs {fromPairs.Count}, from timeline {fromTimeline.Count}; " +
+            $"worn from pairs {wornFromPairs.Count}, from timeline {wornFromTimeline.Count}");
+        Report(output, "needed, pairs only", fromPairs.Where(name => !fromTimeline.Contains(name)));
+        Report(output, "needed, timeline only", fromTimeline.Where(name => !fromPairs.Contains(name)));
+        Report(output, "worn, pairs only", wornFromPairs.Where(name => !wornFromTimeline.Contains(name)));
+        Report(output, "worn, timeline only", wornFromTimeline.Where(name => !wornFromPairs.Contains(name)));
+
+        if (itemModels == 0 || !fromPairs.SetEquals(fromTimeline) || !wornFromPairs.SetEquals(wornFromTimeline))
+        {
+            output.WriteLine("  pairs control FAILED: no item model, or the pairs' lists differ from the timeline's");
+            Environment.ExitCode = 1;
+        }
     }
 
     private static string Slashed(string name) => name.Replace('\\', '/');

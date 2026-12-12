@@ -240,9 +240,10 @@ public static class DemoModels
     /// <summary>Pack every model a demo will show, before anything is drawn.</summary>
     /// <param name="models">Where packed models live.</param>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides, or null when it is not available.</param>
     /// <param name="render">The render log.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="models"/> or <paramref name="render"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="models"/>, <paramref name="items"/> or <paramref name="render"/> is null.</exception>
     /// <remarks>
     /// **This was `MainForm.PrecacheModels`** (B208), and it is the exact twin of
     /// `Presentation.DemoSounds.Precache` — same guards, same narrow catch, same timing line. Its
@@ -274,9 +275,10 @@ public static class DemoModels
     /// that matters, so the narrower list wins at no cost.
     /// </remarks>
     public static void Precache(
-        EntityModelSet models, DemoTimeline? timeline, GameContent? game, ILogger render)
+        EntityModelSet models, DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent? game, ILogger render)
     {
         ArgumentNullException.ThrowIfNull(models);
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(render);
 
         if (timeline is null || game is null)
@@ -288,16 +290,13 @@ public static class DemoModels
         {
             long packedAt = Stopwatch.GetTimestamp();
 
-            HashSet<string> packing = ToPack(timeline, game);
+            HashSet<string> packing = ToPack(timeline, items, game);
 
             // **Said out loud because an attachment that is never packed looks exactly like an
             // attachment the schema does not declare** — both draw nothing. The renderer's own
             // "posed before its geometry was uploaded" names the model but not why, and the two
             // causes are a missing pack and a missing upload.
-            int attachments = timeline is { } withItems
-                ? game.Weapons.AllAttachmentsIn(withItems)
-                    .Distinct(StringComparer.OrdinalIgnoreCase).Count()
-                : 0;
+            int attachments = game.Weapons.AllAttachmentsIn(items).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
             models.Precache(packing);
 
@@ -327,9 +326,10 @@ public static class DemoModels
 
     /// <summary>Every studio model the demo shows, at any tick, from any source.</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
     /// <returns>Distinct model paths, compared without regard to case.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="game"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
     /// <remarks>
     /// **Four sources, and three of them are easy to forget** — each was a real bug:
     ///
@@ -345,8 +345,9 @@ public static class DemoModels
     /// schema.</item>
     /// </list>
     /// </remarks>
-    public static HashSet<string> Needed(DemoTimeline? timeline, GameContent game)
+    public static HashSet<string> Needed(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
     {
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(game);
 
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
@@ -420,7 +421,7 @@ public static class DemoModels
         // silently when the geometry lookup answers nothing — so the count rose, the draw emitted
         // an instance, and the renderer reported "posed before its geometry was uploaded". The
         // asset loader is what actually reads the file, so the path has to be here too.
-        foreach (string attachment in game.Weapons.AllAttachmentsIn(demo))
+        foreach (string attachment in game.Weapons.AllAttachmentsIn(items))
         {
             paths.Add(attachment);
         }
@@ -433,7 +434,7 @@ public static class DemoModels
         // geometry at all were absent from this set and named by no track — every one a
         // `models/player/items/…` cosmetic, thirteen of them undrawn on each frame, while the asset
         // load reported `ASKED FOR 166; HAVE 166; MISSING 0` and was telling the truth.
-        foreach (string worn in game.Weapons.AllWornIn(demo))
+        foreach (string worn in game.Weapons.AllWornIn(items))
         {
             paths.Add(worn);
         }
@@ -443,9 +444,10 @@ public static class DemoModels
 
     /// <summary>Every model to pack before playback, so nothing is read mid-match.</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
     /// <returns>Distinct model paths, compared without regard to case.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="game"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
     /// <remarks>
     /// **This is NOT <see cref="Needed"/>, and the two disagreeing is B195.** This set is what gets
     /// PACKED into the vertex buffer; `Needed` is what gets DECODED by the asset loader. They are
@@ -464,8 +466,9 @@ public static class DemoModels
     /// wire carries it — `CTFPlayerClassShared::GetModelName` resolves it from the class script — so
     /// a player track's own path may not name every model that player will wear.
     /// </remarks>
-    public static HashSet<string> ToPack(DemoTimeline? timeline, GameContent game)
+    public static HashSet<string> ToPack(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
     {
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(game);
 
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
@@ -511,7 +514,7 @@ public static class DemoModels
             AddCustomModels(withItems, game, paths);
             AddGhostModels(withItems, game, paths);
 
-            foreach (string attachment in game.Weapons.AllAttachmentsIn(withItems))
+            foreach (string attachment in game.Weapons.AllAttachmentsIn(items))
             {
                 paths.Add(attachment);
             }
@@ -520,7 +523,7 @@ public static class DemoModels
             // `Needed` disagreeing is a defect in either direction: a path packed and not loaded
             // draws nothing, and one loaded and not packed hitches on first sight. The worn models
             // were in neither.
-            foreach (string worn in game.Weapons.AllWornIn(withItems))
+            foreach (string worn in game.Weapons.AllWornIn(items))
             {
                 paths.Add(worn);
             }
@@ -619,28 +622,31 @@ public static class DemoModels
 
     /// <summary>The models the demo ever hangs off another entity's skeleton.</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
     /// <returns>The worn set, which is empty when no demo is open.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="game"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
     /// <remarks>
     /// The rule itself is <see cref="WornModels.From"/>, which is where its reasoning and its tests
     /// live. This supplies the two sources: the demo's own prop tracks, and the first-person
     /// weapons, which are built by the viewer and appear in no timeline.
     /// </remarks>
-    public static HashSet<string> Worn(DemoTimeline? timeline, GameContent game)
+    public static HashSet<string> Worn(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        return Worn(timeline, game.Weapons);
+        return Worn(timeline, items, game.Weapons);
     }
 
     /// <summary>The worn set, from the install's item resolver alone.</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead.</param>
     /// <param name="weapons">What resolves an item to its model.</param>
     /// <returns>The worn set, which is empty when no demo is open.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="weapons"/> is null.</exception>
-    internal static HashSet<string> Worn(DemoTimeline? timeline, WeaponModels weapons)
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="weapons"/> is null.</exception>
+    internal static HashSet<string> Worn(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, WeaponModels weapons)
     {
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(weapons);
 
         if (timeline is not { } demo)
@@ -654,7 +660,7 @@ public static class DemoModels
         // draw time — the item wins over the wire (`econ_entity.cpp:411`) — so that is the model bone-merged onto the wearer, and
         // one missing here was loaded baked and drawn at the wearer's origin: every item-named cosmetic at the feet, every life.
         // `Needed` already packs these; this is the same walk telling the loader they are worn.
-        foreach (string item in weapons.AllWornIn(demo))
+        foreach (string item in weapons.AllWornIn(items))
         {
             worn.Add(item);
         }
@@ -664,7 +670,7 @@ public static class DemoModels
         // (`econ_entity.cpp:103`), so baking its bones away leaves nothing to hang it from — the
         // rule this set exists to enforce, applied to the one case that reaches the draw by a
         // different route.
-        foreach (string attachment in weapons.AllAttachmentsIn(demo))
+        foreach (string attachment in weapons.AllAttachmentsIn(items))
         {
             worn.Add(attachment);
         }

@@ -28,6 +28,13 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
     /// <remarks>Kept only when asked: the whole file held for the demo's life is the window cache's input, not a default.</remarks>
     public ReadOnlyMemory<byte> Bytes { get; init; }
 
+    /// <summary>
+    /// Every (class name, item definition) the recording's entities ever carry, D287's look-ahead (<see cref="ItemLookAhead"/>):
+    /// what the worn and attachment models are resolved from at level load. Empty when the timeline could not be built.
+    /// </summary>
+    /// <remarks>Above Valve (D287): the client registers an item's models when an entity first carries it; this holds them from level load.</remarks>
+    public IReadOnlySet<(string ClassName, int Item)> Items { get; init; } = new HashSet<(string ClassName, int Item)>();
+
     /// <summary>The class scripts the timeline was built with, which a window walk of the same bytes must use too (B872).</summary>
     public IClassAnimationScripts? Classes { get; init; }
 
@@ -73,6 +80,7 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             (loaded.LengthWasMeasured ? ", length measured (truncated)" : string.Empty));
 
         DemoTimeline? timeline = null;
+        IReadOnlySet<(string ClassName, int Item)> items = new HashSet<(string ClassName, int Item)>();
         byte[] bytes = [];
 
         try
@@ -109,6 +117,15 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
 
             Report(timeline, demo);
 
+            // **D287's one step above Valve, over the bytes the build just read**: the production entity decoder again, no
+            // host frames (finding 118, group D). Timed beside the timeline so its cost is never folded into another line.
+            using (demo.Time("collecting the items worn"))
+            {
+                items = ItemLookAhead.Collect(bytes);
+            }
+
+            demo.LogInformation("{Message}", $"{items.Count} (class, item) pairs carried");
+
             // **A demo with no full snapshot plays nothing, and says so** (B880 review 14, item 7; D224 fail soft): the
             // engine drops every delta while `m_nDeltaTick` is −1 and never reaches signon state 6. Not said of a demo with no
             // schema, which builds no frame at all and has a different reason to draw nothing (B880 review 15, item 13).
@@ -129,12 +146,14 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             // says why rather than being deleted on the strength of a green suite
             // (`docs/memory/most-of-a-decoder-is-untested.md#unreachable-can-be-proved-not-just-observed`).
             timeline = null;
+            items = new HashSet<(string ClassName, int Item)>();
             demo.LogWarning(failure, "{Message}", "building the position timeline");
         }
 
         return new DecodedDemo(loaded, timeline)
         {
             Bytes = keepBytes ? bytes : ReadOnlyMemory<byte>.Empty,
+            Items = items,
             Classes = classes,
             Models = models,
         };

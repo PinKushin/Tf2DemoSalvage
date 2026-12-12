@@ -624,8 +624,8 @@ public sealed class ViewerPresenterTests
                 if (name == "Report: Loading models and sounds")
                 {
                     loader.SetChosenHud(hudB);
-                    HashSet<string> needed = DemoModels.Needed(null, game);
-                    HashSet<string> toPack = DemoModels.ToPack(null, game);
+                    HashSet<string> needed = DemoModels.Needed(null, [], game);
+                    HashSet<string> toPack = DemoModels.ToPack(null, [], game);
                     midLoad = (needed.Contains(DoorsA), needed.Contains(DoorsB), toPack.Contains(DoorsA), toPack.Contains(DoorsB));
                 }
             };
@@ -635,7 +635,7 @@ public sealed class ViewerPresenterTests
 
             midLoad.ShouldBe((true, false, true, false));
             game.ChosenHud.ShouldBe(hudB, "the control: the HUD changed mid-load");
-            DemoModels.Needed(null, game).Contains(DoorsB).ShouldBeTrue("after the load, the HUD as it is now");
+            DemoModels.Needed(null, [], game).Contains(DoorsB).ShouldBeTrue("after the load, the HUD as it is now");
         }
     }
 
@@ -692,7 +692,7 @@ public sealed class ViewerPresenterTests
             {
                 upWhenThrown = loader.ReadingMap;
                 loader.SetChosenHud(hudB);
-                aWhenThrown = DemoModels.Needed(null, loader.Game.ShouldNotBeNull()).Contains(DoorsA);
+                aWhenThrown = DemoModels.Needed(null, [], loader.Game.ShouldNotBeNull()).Contains(DoorsA);
                 throw new InvalidOperationException("a read that fails");
             }
         };
@@ -704,7 +704,7 @@ public sealed class ViewerPresenterTests
 
             (upWhenThrown, aWhenThrown).ShouldBe(((bool?)true, (bool?)true), "the controls");
             loader.ReadingMap.ShouldBeFalse();
-            DemoModels.Needed(null, loader.Game.ShouldNotBeNull()).Contains(DoorsB).ShouldBeTrue("the load let its HUD go");
+            DemoModels.Needed(null, [], loader.Game.ShouldNotBeNull()).Contains(DoorsB).ShouldBeTrue("the load let its HUD go");
         }
     }
 
@@ -1058,7 +1058,7 @@ public sealed class ViewerPresenterTests
                 if (name == nameof(ILoadView.MapRead))
                 {
                     loader.SetChosenHud(hudB);
-                    duringA = DemoModels.Needed(null, game).Contains(DoorsA);
+                    duringA = DemoModels.Needed(null, [], game).Contains(DoorsA);
                 }
             };
 
@@ -1074,7 +1074,7 @@ public sealed class ViewerPresenterTests
             view.Asked = null;
 
             duringA.ShouldBe(true, "the control: during the read, the load's HUD");
-            DemoModels.Needed(null, game).Contains(DoorsB).ShouldBeTrue("after it, the HUD as it is now");
+            DemoModels.Needed(null, [], game).Contains(DoorsB).ShouldBeTrue("after it, the HUD as it is now");
         }
     }
 

@@ -2053,10 +2053,27 @@ Steps 1 and 2 of the port landed (`6249d7554`): `PrecacheArrivals` and `HudHeard
    **Landed (2026-12-12):** the pass is `ItemLookAhead.Collect` in Core (`3ce70f8d6`, the probe now calls it), and
    `WeaponModels.AllWornIn` and `AllAttachmentsIn` take its pairs (`c883fe818`), the timeline overloads projecting their
    tracks into the same pairs so the two routes share one walk. The worn walk now skips repeats by `(class, item)`: the
-   look-ahead's set has no order, and an item on two classes can name two stock models. **Not yet read by production.**
-   The next step is the consumer: `DecodedDemo` carries the pairs, and `DemoModels.Needed`, `ToPack` and `Worn` take
-   them in place of the timeline's items. `LoadedMap.Read` passes them through, which changes a signature with about
-   forty callers, most of them probes.
+   look-ahead's set has no order, and an item on two classes can name two stock models. **Then read by production**
+   (the D287 consumer, on `fix/d283-group-d`): `DecodedDemo.Read` runs the pass over the bytes the timeline build already read, timed in the demo log
+   as "collecting the items worn", and carries the result as `DecodedDemo.Items`; `DemoModels.Needed`, `ToPack`, `Worn`
+   and `Precache`, `LoadedMap.Read` and `LevelSystems.Load` take the pairs, and the viewer hands them through on every
+   load path, the reload after a lost world included. The worn and attachment walks read the pairs alone; everything
+   else in those lists still reads the timeline, which the other groups remove. The timeline overloads of
+   `AllWornIn` and `AllAttachmentsIn` had no production caller left and were deleted (D180); `WeaponModels.ItemsOf` is
+   public for a fixture with a timeline and no bytes, and for the control below.
+
+   **Measured (2026-12-12, the `precache-vs-needed` probe, which now builds the load lists both ways):**
+
+   | demo | pairs | timeline pairs | item models | `Needed` from pairs / timeline | `Worn` from pairs / timeline | differences |
+   |---|---|---|---|---|---|---|
+   | z1800 | 311 | 311 | 638 | 809 / 809 | 660 / 660 | 0 |
+   | `demostf-cp_process_f12-2026-08-08-2207` | 104 | 104 | 322 | 469 / 469 | 328 / 328 | 0 |
+
+   The lists are identical, set for set, on both. The control is the item-model count: an equality over lists that
+   held no worn or attachment model would say nothing, and the probe fails if that count is zero. A synthetic
+   control proves the pairs are what is read: `NeededToPackAndWorn_APairOnATimelineWithNoItemTrack_HoldTheItemsModel`
+   puts one pair on a timeline with no item track. It failed while the lists still read the timeline, and it failed
+   again under a sabotage that handed `Worn` no pairs.
 
 The incremental add that a late `RES_PRELOAD` arrival needs (materials and textures joining a built table, since
 `LoadedMap.cs:396-399` builds once) is the largest piece. With 0 late arrivals measured in 13 demos it is exercised

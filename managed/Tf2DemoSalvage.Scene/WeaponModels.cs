@@ -570,26 +570,16 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return models;
     }
 
-    /// <summary>Every attachment model the demo could ever show, for packing.</summary>
-    /// <param name="timeline">The decoded demo.</param>
-    /// <returns>Distinct model paths.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
-    /// <remarks>
-    /// **Both teams, because a prop's owner can change sides** and geometry is loaded once before
-    /// the first frame — the engine treats a mid-play load as a programming error (D86), so the
-    /// packing set is deliberately wider than any single moment needs.
-    /// </remarks>
-    public IEnumerable<string> AllAttachmentsIn(DemoTimeline timeline)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        return ResolveAttachments(ItemsOf(timeline));
-    }
-
-    /// <summary>Every attachment model the given items could ever show, for packing: <see cref="AllAttachmentsIn(DemoTimeline)"/> over D287's look-ahead.</summary>
+    /// <summary>Every attachment model the given items could ever show, for packing, over D287's look-ahead.</summary>
     /// <param name="items">Each entity class and the item it carried (<c>ItemLookAhead.Collect</c>).</param>
     /// <returns>Model paths, both teams.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
+    /// <remarks>
+    /// **Both teams, because a prop's owner can change sides** and geometry is loaded once before
+    /// the first frame — the engine treats a mid-play load as a programming error (D86), so the
+    /// packing set is deliberately wider than any single moment needs. The timeline overload this replaced was deleted
+    /// once production read the pairs (D180).
+    /// </remarks>
     public IEnumerable<string> AllAttachmentsIn(IEnumerable<(string ClassName, int Item)> items)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -597,8 +587,22 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return ResolveAttachments(items);
     }
 
-    /// <summary>Each prop track's class and item, the pairs the timeline walks resolve.</summary>
-    private static IEnumerable<(string ClassName, int Item)> ItemsOf(DemoTimeline timeline)
+    /// <summary>Each prop track's class and item: the timeline's own reading of what <c>ItemLookAhead.Collect</c> returns.</summary>
+    /// <param name="timeline">The decoded demo.</param>
+    /// <returns>One pair per track carrying an item.</returns>
+    /// <remarks>
+    /// For a caller with a timeline and no bytes (a synthetic fixture), and for the probe that holds the look-ahead to the
+    /// timeline's answer. Production reads the look-ahead (D287).
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
+    public static IEnumerable<(string ClassName, int Item)> ItemsOf(DemoTimeline timeline)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+
+        return Tracked(timeline);
+    }
+
+    private static IEnumerable<(string ClassName, int Item)> Tracked(DemoTimeline timeline)
     {
         foreach (ScenePropTrack track in timeline.Props)
         {
@@ -609,14 +613,14 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         }
     }
 
-    /// <summary>Every model an ITEM names for itself, for packing (B379).</summary>
-    /// <param name="timeline">The decoded demo.</param>
-    /// <returns>Distinct model paths.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
+    /// <summary>Every model an ITEM names for itself, for packing (B379), over D287's look-ahead.</summary>
+    /// <param name="items">Each entity class and the item it carried (<c>ItemLookAhead.Collect</c>).</param>
+    /// <returns>Distinct model paths, every class.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
     /// <remarks>
     /// **The walk that was missing, and it is the one that draws the hats.**
     /// <see cref="AllIn"/> resolves what a player HOLDS, from the active weapon on each frame's
-    /// roster; <see cref="AllAttachmentsIn(DemoTimeline)"/> resolves an item's <c>attached_models</c>. Neither
+    /// roster; <see cref="AllAttachmentsIn"/> resolves an item's <c>attached_models</c>. Neither
     /// resolves an item's own <c>model_player</c> for an entity that is WORN — and
     /// <c>WeaponPropModels.Resolve</c> does exactly that at draw time, for every prop carrying an
     /// item index, overwriting whatever the wire named because
@@ -632,20 +636,9 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// **Every class and both teams, because this is the packing set.** A worn item's model differs
     /// per class (`model_player_per_class`) and the wearer's class is a per-tick fact, so a set
     /// built from who wears what right now is missing whatever they switch to — the same argument
-    /// <see cref="AllAttachmentsIn(DemoTimeline)"/> already makes for teams, one axis wider. Nine classes and two
+    /// <see cref="AllAttachmentsIn"/> already makes for teams, one axis wider. Nine classes and two
     /// teams over the demo's distinct items is a bounded product, resolved once before playback.
     /// </remarks>
-    public IEnumerable<string> AllWornIn(DemoTimeline timeline)
-    {
-        ArgumentNullException.ThrowIfNull(timeline);
-
-        return ResolveWorn(ItemsOf(timeline));
-    }
-
-    /// <summary>Every model the given items name for themselves, for packing: <see cref="AllWornIn(DemoTimeline)"/> over D287's look-ahead.</summary>
-    /// <param name="items">Each entity class and the item it carried (<c>ItemLookAhead.Collect</c>).</param>
-    /// <returns>Distinct model paths, every class.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
     public IEnumerable<string> AllWornIn(IEnumerable<(string ClassName, int Item)> items)
     {
         ArgumentNullException.ThrowIfNull(items);

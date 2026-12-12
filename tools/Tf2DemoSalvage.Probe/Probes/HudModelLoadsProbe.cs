@@ -74,26 +74,27 @@ public sealed class HudModelLoadsProbe : IProbe
         GameArchives archives = game.HudArchives;
         // Built with the install's facts, as the viewer builds it (B873 review 11, item 10): without them the timeline computes
         // no vision flags at all, and every event resolved 0 — the control below caught it.
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), game);
+        byte[] demoBytes = File.ReadAllBytes(arguments[0]);
+        DemoTimeline timeline = ProbeInstall.Timeline(demoBytes, game);
+        IReadOnlySet<(string ClassName, int Item)> pairs = ItemLookAhead.Collect(demoBytes);
 
         // The level's two lists as a load runs them (review 21 item 6, one method): a FRESH timeline each run, so `Needed`
         // walks the carried items as a load's does and `ToPack` takes the held walk; one discarded warm-up, then the median
         // of three of `Needed`, of `ToPack`, and of the two together. The walk alone is timed the same way.
-        HashSet<string> needed = DemoModels.Needed(timeline, game);
-        HashSet<string> toPack = DemoModels.ToPack(timeline, game);
+        HashSet<string> needed = DemoModels.Needed(timeline, pairs, game);
+        HashSet<string> toPack = DemoModels.ToPack(timeline, pairs, game);
         System.Diagnostics.Stopwatch clock = new();
         List<(double Needed, double ToPack, double Walk)> runs = [];
         HashSet<string> carried = new(StringComparer.OrdinalIgnoreCase);
-        byte[] demoBytes = File.ReadAllBytes(arguments[0]);
 
         for (int run = 0; run < 4; run++)
         {
             DemoTimeline fresh = ProbeInstall.Timeline(demoBytes, game);
             clock.Restart();
-            DemoModels.Needed(fresh, game);
+            DemoModels.Needed(fresh, pairs, game);
             double neededRun = clock.Elapsed.TotalMilliseconds;
             clock.Restart();
-            DemoModels.ToPack(fresh, game);
+            DemoModels.ToPack(fresh, pairs, game);
             double toPackRun = clock.Elapsed.TotalMilliseconds;
             carried.Clear();
             clock.Restart();

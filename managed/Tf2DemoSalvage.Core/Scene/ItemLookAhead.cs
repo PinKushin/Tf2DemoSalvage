@@ -20,6 +20,19 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 public static class ItemLookAhead
 {
+    /// <summary>The pairs, over a whole demo file: its header's protocol and every command after it.</summary>
+    /// <param name="file">The demo's bytes, header included.</param>
+    /// <returns>Each distinct pair.</returns>
+    /// <exception cref="System.IO.InvalidDataException">The file is not a demo.</exception>
+    /// <exception cref="System.IO.EndOfStreamException">The file is shorter than a header.</exception>
+    public static IReadOnlySet<(string ClassName, int Item)> Collect(ReadOnlyMemory<byte> file)
+    {
+        // The header first, so a short file throws the header's own exception rather than the slice's.
+        ushort protocol = (ushort)DemoHeader.Parse(file.Span).NetworkProtocol;
+
+        return Collect(DemoCommandReader.Read(file[DemoHeader.SizeBytes..]), protocol);
+    }
+
     /// <summary>The pairs, over every command.</summary>
     /// <param name="commands">The demo's commands, from after its header.</param>
     /// <param name="protocol">The demo's network protocol.</param>

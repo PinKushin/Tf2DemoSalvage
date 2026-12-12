@@ -57,7 +57,7 @@ public sealed class EffectEntityProbe : IProbe
         }
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 256, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
 
         double tick = arguments.Count > 2
             ? double.Parse(arguments[2], CultureInfo.InvariantCulture)

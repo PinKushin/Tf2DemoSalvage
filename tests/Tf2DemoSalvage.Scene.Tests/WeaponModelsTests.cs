@@ -511,7 +511,7 @@ public sealed class WeaponModelsTests
         wearable.Add(0, new ScenePose());
 
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [wearable]))
+            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [wearable])))
             .ShouldContain(RocketLauncherModel);
     }
 
@@ -532,7 +532,7 @@ public sealed class WeaponModelsTests
 
         crate.Add(0, new ScenePose());
 
-        Weapons().AllWornIn(DemoTimeline.ForEverything(props: [crate])).ShouldBeEmpty();
+        Weapons().AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [crate]))).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -553,7 +553,7 @@ public sealed class WeaponModelsTests
 
         hat.Add(0, new ScenePose());
 
-        List<string> worn = [.. Weapons().AllWornIn(DemoTimeline.ForEverything(props: [hat]))];
+        List<string> worn = [.. Weapons().AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [hat])))];
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
@@ -573,7 +573,8 @@ public sealed class WeaponModelsTests
 
         hat.Add(0, new ScenePose());
 
-        HashSet<string> worn = DemoModels.Worn(DemoTimeline.ForEverything(props: [hat]), Weapons());
+        DemoTimeline timeline = DemoTimeline.ForEverything(props: [hat]);
+        HashSet<string> worn = DemoModels.Worn(timeline, WeaponModels.ItemsOf(timeline), Weapons());
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
@@ -599,7 +600,7 @@ public sealed class WeaponModelsTests
         weapon.Add(0, new ScenePose());
 
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [weapon]))
+            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [weapon])))
             .ShouldContain(StockRocketLauncherModel);
     }
 
@@ -622,7 +623,7 @@ public sealed class WeaponModelsTests
         glove.Add(0, new ScenePose());
 
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [glove]))
+            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [glove])))
             .ShouldContain(GloveWorldModel);
     }
 

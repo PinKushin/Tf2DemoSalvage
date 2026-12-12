@@ -86,7 +86,7 @@ public sealed class TimelineHeapProbe : IProbe
             && ProbeInstall.Map(mapName) is { } mapPath
             && !install.Archives.IsEmpty)
         {
-            map = LoadedMap.Read(File.ReadAllBytes(mapPath), install, timeline, 0, NullLoggerFactory.Instance, mapPath);
+            map = LoadedMap.Read(File.ReadAllBytes(mapPath), install, timeline, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
             // What the viewer's "memory after load" line read before D199: the heap as the LAST collection left it, of
             // whatever kind, counting every dead object no full collection had reached. The viewer now collects first.
             GCMemoryInfo asLogged = GC.GetGCMemoryInfo();

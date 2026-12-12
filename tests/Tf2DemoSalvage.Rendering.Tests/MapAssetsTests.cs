@@ -176,7 +176,7 @@ public sealed class MapAssetsTests
 
         // With the models every viewer load carries: their materials are what animate a detail texture on this map.
         MapAssets assets = MapAssets.Load(
-            File.ReadAllBytes(map), SharedGame.Archives, maximumTextureSize: 64, entityModels: DemoModels.Needed(null, SharedGame.Content));
+            File.ReadAllBytes(map), SharedGame.Archives, maximumTextureSize: 64, entityModels: DemoModels.Needed(null, [], SharedGame.Content));
         int animated = assets.AnimatedDetails.Count;
         int cubemaps = assets.Cubemaps.Count;
 
@@ -213,7 +213,7 @@ public sealed class MapAssetsTests
 
         try
         {
-            _ = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64, entityModels: DemoModels.Needed(null, SharedGame.Content));
+            _ = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64, entityModels: DemoModels.Needed(null, [], SharedGame.Content));
         }
         finally
         {
@@ -238,7 +238,7 @@ public sealed class MapAssetsTests
             return;
         }
 
-        string[] models = [.. DemoModels.Needed(null, SharedGame.Content)];
+        string[] models = [.. DemoModels.Needed(null, [], SharedGame.Content)];
         MapAssets own = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64, entityModels: models, shareTextures: false);
         MapAssets shared = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64, entityModels: models);
 
@@ -342,7 +342,7 @@ public sealed class MapAssetsTests
         Core.Scene.DemoTimeline? timeline = TestContext.Parameters.Get("demo") is { Length: > 0 } demo && File.Exists(demo)
             ? Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo))
             : null;
-        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline, SharedGame.Content));
+        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 16, entityModels: DemoModels.Needed(timeline, timeline is null ? [] : WeaponModels.ItemsOf(timeline), SharedGame.Content));
 
         foreach ((string model, PropModels.ModelFrames frames) in assets.EntityModels.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {

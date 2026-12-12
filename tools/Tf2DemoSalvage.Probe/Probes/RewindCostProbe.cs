@@ -76,7 +76,7 @@ public sealed class RewindCostProbe : IProbe
             return;
         }
 
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is null)
         {

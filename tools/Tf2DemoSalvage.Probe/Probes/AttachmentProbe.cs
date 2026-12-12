@@ -78,13 +78,14 @@ public sealed class AttachmentProbe : IProbe
             }
 
             GameContent game = ProbeInstall.Game(output);
-            DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(demo), game);
+            // The production source (D287): the look-ahead's pairs, as `DemoModels` reads them.
+            IReadOnlySet<(string ClassName, int Item)> pairs = ItemLookAhead.Collect(File.ReadAllBytes(demo));
 
-            List<string> attachments = [.. game.Weapons.AllAttachmentsIn(timeline)];
+            List<string> attachments = [.. game.Weapons.AllAttachmentsIn(pairs)];
 
             output.WriteLine(
                 $"PACK {attachments.Count.ToString(CultureInfo.InvariantCulture)} attachment models "
-                + $"from {timeline.Props.Count.ToString(CultureInfo.InvariantCulture)} prop tracks");
+                + $"from {pairs.Count.ToString(CultureInfo.InvariantCulture)} (class, item) pairs");
 
             // **Packing is the hop after the list, and it is where the pilot light was lost.** The
             // list contained it and the draw asked for it, and the renderer still reported

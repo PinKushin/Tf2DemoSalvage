@@ -297,6 +297,7 @@ public sealed class LevelSystems
     /// <param name="bytes">The BSP.</param>
     /// <param name="game">What the install provides.</param>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">How far to downscale textures.</param>
     /// <param name="mapName">The level's name without path or extension — the engine's <c>MapName()</c>.</param>
     /// <returns>The level, for the caller to keep.</returns>
@@ -306,6 +307,7 @@ public sealed class LevelSystems
         ReadOnlyMemory<byte> bytes,
         GameContent game,
         DemoTimeline? timeline,
+        IEnumerable<(string ClassName, int Item)> items,
         int textureQuality,
         string mapName)
     {
@@ -315,7 +317,7 @@ public sealed class LevelSystems
         // **A map load no longer depends on which VIEW is on** (B219). It took a `colourByClass`
         // flag until 2026-08-27, because the category view's colours were baked into the geometry —
         // which is what made switching the view a reload, and what let it throw the models away.
-        LoadedMap map = LoadedMap.Read(bytes, game, timeline, textureQuality, _loggers, mapName);
+        LoadedMap map = LoadedMap.Read(bytes, game, timeline, items, textureQuality, _loggers, mapName);
 
         // **The payload, assigned before the walk.** Valve's hooks take no arguments because a
         // system reads globals; ours are handed their data here and then told the level has begun.

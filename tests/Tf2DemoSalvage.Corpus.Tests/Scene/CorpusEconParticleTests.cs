@@ -111,8 +111,9 @@ public sealed class CorpusEconParticleTests
 
         // With the models the demo shows and the worn ones skinned, as `LoadedMap` loads them: without the lists the map's
         // `Geometry` answers no entity model, so nothing packs, nothing draws, and no bone is ever set up.
+        IReadOnlySet<(string ClassName, int Item)> items = ItemLookAhead.Collect(bytes);
         MapAssets assets = MapAssets.Load(
-            System.IO.File.ReadAllBytes(map), game.Archives, 64, DemoModels.Needed(timeline, game), DemoModels.Worn(timeline, game),
+            System.IO.File.ReadAllBytes(map), game.Archives, 64, DemoModels.Needed(timeline, items, game), DemoModels.Worn(timeline, items, game),
             mapName: map);
 
         EntityModelSet models = new() { Geometry = assets.Geometry };
