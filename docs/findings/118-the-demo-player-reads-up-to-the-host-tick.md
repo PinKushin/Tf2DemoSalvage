@@ -2085,3 +2085,35 @@ today. Load time and memory both rise. That is parity (D89), not a choice, but b
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
 and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.
+
+### Group D, the client's model precaches load nothing the tables do not name (2026-12-12, read)
+
+The last two reads the port waited on.
+
+**`0x1801e6880` is the table's `DeleteAllStrings`.** It frees the string dictionary at `+0x50` and makes a new one
+(`0x50` bytes, vtable `0x1803b3f88`, or a `0x30`-byte one with vtable `0x1803b3f38` when flag `0x10` of `+0x28` is set).
+When the table has a second dictionary at `+0x58`, it remakes that one too and adds `___clientsideitemsplaceholder0___`
+and `___clientsideitemsplaceholder1___` to it. `PrecacheArrivals` already starts a create from an empty table; the two
+placeholders live in the client-side dictionary, which fires no model callback. *Read from the binary.*
+
+**A client `PrecacheModel` is a lookup.** `C_BaseEntity::PrecacheModel` is `return modelinfo->GetModelIndex( name );`
+(`c_baseentity.cpp:4730-4733`), and `W_Precache` only asks for indices too (`c_world.cpp:147-159`). The engine's
+`GetModelIndex` is slot 2 of `IVModelInfo` (`0x1801ca310`, from the vtable at `0x1803af8b8`; `ivmodelinfo.h:111`).
+It returns -1 for a null name. Otherwise it tries the networked tables (vtable `+0x1e0`). On a miss it looks the name up
+in the `DynamicModels` table (`+0x1d8`, then the table's `+0x60` find), retrying without `models/` when the name starts
+with it. A hit there returns the dynamic index `(-1 - i) * 2`. Anything else goes to `+0x198`, slot 51, which is
+`GetModelClientSideIndex` by declaration order (`ivmodelinfo.h:189`; the slot name is *interpolated*, as for `+0x1a0`).
+No branch loads a model. *Read from the binary and from source.*
+
+**So the client's level-init precache adds no model.** What a client precache names must already be in a table, or it
+draws nothing. The models the client loads outside the tables come by other routes:
+
+- the worn items, through `RegisterDynamicModel( name, true )` and the dynamic loader (above; D287 preloads them);
+- models a panel or a client-only entity loads on demand through `FindOrLoadModel` (`ivmodelinfo.h:214`), for example
+  the HUD's model panels (`basemodelpanel.cpp:407`, `mdlpanel.cpp:185`).
+
+**What the port does to the owner's load, beyond D286's hitch.** The tables preload every entry they carry at signon,
+so parity loads them all behind the loading screen: 1013 models on z1800 against 809 today, and 1250 on the 2026 f12
+match against 469 (the `precache-vs-needed` sections above). That makes the level load longer, and it uses more memory,
+on every demo that opens. D286 settled the mid-match hitch, not a longer load, so this goes to the owner before the
+port is built. The panel models stay preloaded either way: no table names them, so the port does not touch them.
