@@ -17,6 +17,13 @@ public sealed class HudStatesTests
         HudStates.From(Player() with { MaxHealthForBuffing = buffing }, 0).MaxBuffedHealth.ShouldBe(expected);
 
     [Test]
+    public void Interval_NoServerInterval_IsTf2sTickInterval() =>
+        HudStates.Interval(0f).ShouldBe((float)ScenePropTrack.Tf2TickInterval);
+
+    [Test]
+    public void Interval_AServerInterval_PassesThrough() => HudStates.Interval(0.03f).ShouldBe(0.03f);
+
+    [Test]
     public void From_TheHealth_IsTheEntitysNotTheResources()
     {
         HudState state = HudStates.From(Player() with { EntityHealth = 88, MaxHealth = 175, HideHud = 8 }, 66);

@@ -39,30 +39,35 @@ public static class HostTicks
             _ => new ClientEntityList(_ => false, facts.FactsOf));
 
         int last = int.MinValue;
+        int lastSeen = int.MinValue;
         int sinceLanded = 0;
         while (!host.Stopped)
         {
             host.RunFrame(host.IntervalPerTick);
             host.RenderView(ViewGates.Drawn);
             int at = host.PlaybackTick;
-            bool landed = at != last;
-            sinceLanded = landed ? 0 : sinceLanded + 1;
+
+            // The stall is counted on every frame, frame state or not, so a walk stuck before its first frame state is caught.
+            sinceLanded = at != lastSeen ? 0 : sinceLanded + 1;
+            lastSeen = at;
             if (sinceLanded > StallFrames)
             {
                 throw new InvalidOperationException($"the walk stalled at tick {at}: {StallFrames} frames without a new tick");
             }
 
-            if (host.Frame is not { } frame)
-            {
-                continue;
-            }
-
+            bool landed = at != last;
             if (landed && last != int.MinValue && at != last + 1)
             {
                 throw new InvalidOperationException($"the walk skipped from tick {last} to {at}, one frame");
             }
 
-            last = landed ? at : last;
+            // Every landed tick moves `last`, frame state or not, so a tick landed without one cannot fake a skip later.
+            last = at;
+            if (host.Frame is not { } frame)
+            {
+                continue;
+            }
+
             yield return (host, frame, landed);
         }
     }

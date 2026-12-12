@@ -140,6 +140,8 @@ one track's):
 dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- same-tick-latch <demo> [demo...]
 ```
 
+(probe deleted in D283 group H; finding 118 says how to restore it)
+
 run over the 15 gcor demos (`tools/corpus/demos/`) and all 146 of lcor (`F:\Tf2DemoSalvage-lcor\*.dem`, the target of the
 main checkout's `tools/corpus/local` junction; its `incoming\` folder is not lcor), under `run-exclusive.ps1`.
 

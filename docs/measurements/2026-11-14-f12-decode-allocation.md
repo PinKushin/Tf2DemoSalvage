@@ -30,7 +30,7 @@ under a quarter of the bytes.
 
 ## Method
 
-The deterministic instrument is the `timeline-cost` probe's `allocated` column (`GC.GetTotalAllocatedBytes(precise:
+The deterministic instrument is the `timeline-cost` probe's (probe deleted in D283 group H; finding 118 says how to restore it) `allocated` column (`GC.GetTotalAllocatedBytes(precise:
 true)` around `DemoTimeline.Build`, carried by the probe itself). Release build, built in the same command by
 `dotnet run`, under the machine-wide lock:
 

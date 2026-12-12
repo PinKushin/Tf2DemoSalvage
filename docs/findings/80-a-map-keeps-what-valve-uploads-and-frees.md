@@ -65,7 +65,8 @@ Valve uploads them (meas).
   by region type.
 - **`\GPU Process Memory(pid_*)` counters** gave dedicated and shared GPU memory.
 - **`dotnet-gcdump`** was taken the moment private bytes passed 6 GB.
-- **Two in-process probes** ran on the same demo: `timeline-heap --map` and `timeline-windows … cost`.
+- **Two in-process probes** ran on the same demo: `timeline-heap --map` and `timeline-windows … cost`. (`timeline-heap`: probe deleted in D283 group H; finding 118 says
+  how to restore it.)
 
 **The control.** At the peak, the walk counted 8,906 MB of committed private memory, against the process's own
 8,972 MB of private bytes (0.7% apart). Every 5-second sample agreed within about 65 MB. The slices below are slices

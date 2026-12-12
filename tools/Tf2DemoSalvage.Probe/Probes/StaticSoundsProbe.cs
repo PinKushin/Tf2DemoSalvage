@@ -99,7 +99,7 @@ public sealed class StaticSoundsProbe : IProbe
     /// **The control is the host's own count of sounds added** (<see cref="HudHeard.SoundsAdded"/>), carried rather than
     /// recounted: a take that misses any — a late signon sound placed at a tick already taken or forgotten, a sound appended
     /// out of tick order below the span, one read on the stopping frame at a tick already taken — leaves the total short,
-    /// and the probe exits 1. A frame whose span the host already forgot (`CoveredAfter` past the last tick taken) is counted.
+    /// and the probe exits 1. So does a demo whose host added no sound at all, where an equal count proves nothing.
     /// </remarks>
     private static List<SceneSound> Heard(string path, GameContent game, TextWriter output, out int ticks)
     {
@@ -107,14 +107,11 @@ public sealed class StaticSoundsProbe : IProbe
         ticks = 0;
         int after = int.MinValue;
         long added = 0;
-        int forgotten = 0;
 
         foreach ((DemoHost host, TimelineFrame _, bool landed) in HostTicks.Frames(path, game))
         {
             ticks += landed ? 1 : 0;
             HudHeard held = host.HudHeard;
-            // The first take has taken nothing before it, so a prune already made is no span lost; the count catches any that is.
-            forgotten += after != int.MinValue && after < held.CoveredAfter ? 1 : 0;
             int tick = host.PlaybackTick;
             (int start, int end) = held.SoundSpan(after, tick);
             for (int index = start; index < end; index++)
@@ -128,10 +125,10 @@ public sealed class StaticSoundsProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"control: {heard.Count} sounds taken of {added} the host added; {forgotten} frames whose span the host had forgotten"));
-        if (heard.Count != added || forgotten > 0)
+            $"control: {heard.Count} sounds taken of {added} the host added"));
+        if (added == 0 || heard.Count != added)
         {
-            output.WriteLine("error: control failed: the frame-by-frame take missed sounds the host read.");
+            output.WriteLine("error: control failed: the host added no sound, or the frame-by-frame take missed sounds it read.");
             Environment.ExitCode = 1;
         }
 

@@ -1776,7 +1776,8 @@ No probe disagrees with its answer before the move.
 **Review round 1 (2026-12-12).** Four seats reviewed the moves. What changed:
 
 - Every control can now fail, and a failure exits 1. `buildings` fails on no building, no builder, or a builder the host
-  does not hold. `round-timer` fails when no timer is read. `autoexposure` fails when the entity table holds an
+  does not hold. `round-timer` fails when no timer is read, or when a timer's name is not found (`found != named`).
+  `autoexposure` fails when the entity table holds an
   `env_tonemap_controller` but the feed read no change.
 - The review asked `buildings` to check the builder against the frame's own player list. That is not possible: the
   host reads its frame state with no players (`DemoHost`, the `ReadFrame` call passes `[]`). The probe checks the
@@ -1786,8 +1787,7 @@ No probe disagrees with its answer before the move.
   `HudHeard.SoundSpan`, which `SoundPresenter.FromHost` now calls too. Its control is the host's own count of sounds
   added, `HudHeard.SoundsAdded`. Three cases would leave that count short: a late signon sound placed by
   `AddInTickOrder` at a tick already taken, a sound appended below the span, and a sound read on a stopping frame that
-  does not move the tick. The control also counts every frame whose span the host had already forgotten, apart from
-  the first take.
+  does not move the tick.
 
 The four probes, rerun after the round on `z1800`:
 
@@ -1796,7 +1796,7 @@ The four probes, rerun after the round on `z1800`:
 | `buildings` | 207,915 of 207,915 builders resolved; buildings on 50,867 of 57,550 landed ticks; the same 4,669 lines |
 | `round-timer` | a timer on 57,550 of 57,550 ticks; the same 94 lines |
 | `autoexposure` | 5 changes; a controller held on 57,550 of 57,550 ticks; the same 5 lines |
-| `static-sounds` | 32,144 sounds taken of 32,144 added; 0 forgotten spans after the first take; every tally the same |
+| `static-sounds` | 32,144 sounds taken of 32,144 added; every tally the same |
 
 Each control was broken once, run, and restored with an inverse edit. Each failure exited 1 for its own reason:
 
@@ -1811,13 +1811,27 @@ Each control was broken once, run, and restored with an inverse edit. Each failu
 
 **References to the deleted probes.** Production counters that only the deleted probes read are removed (D180):
 `ScenePropTrack.UpdatesMovedOrTurned` and `UpdatesHeld` (`latch-drawn`), and `InterpolatedHistory.PruneOnce` and
-`ResetCount` (`same-tick-latch`). Comments that cited a deleted probe as live now say that it was deleted. Every test,
-manifest entry and document that cites a deleted probe as how a number was measured now points here. Those are
-`ControlStunCorpusTests`, `KeptSimulationTimeCorpusTests`, `DemoTimelineSampleOrderTests`, `TimelineBuilderSnapshotTests`,
-`tools/corpus/manifest.json`, the two 2026-12-07 B920 measurement records, the memory entry
-`a-cached-timeline-samples-for-everyone`, `docs/RISKS.md` and `docs/verification/README.md`. The protected hook
-`.claude/hooks/tf2-measurement-gate.ps1` still names deleted probes. It is not edited here, and the lead is telling the
-owner.
+`ResetCount` (`same-tick-latch`). Comments that cited a deleted probe as live now say that it was deleted. The live run
+instructions that name a deleted probe point here: `ControlStunCorpusTests`, `KeptSimulationTimeCorpusTests`,
+`DemoTimelineSampleOrderTests`, `TimelineBuilderSnapshotTests`, `tools/corpus/manifest.json`, the two 2026-12-07 B920
+measurement records, the memory entries `a-cached-timeline-samples-for-everyone` and
+`instrument-bugs-outnumber-decoder-bugs`, `docs/verification/README.md`, the 2026-11-13 B613 load-phases record, the
+two 2026-11-14 F12 records, and findings 55 and 80. `docs/RISKS.md` and `docs/DECISIONS.md` keep their history as
+written.
+
+**Review round 2 (2026-12-12).**
+
+- `HudHeard.SoundSpan` and `SoundsAdded` have synthetic tests in `HudHeardTests`: an after tick equal to a sound's
+  excludes it, a through tick equal to a sound's includes it, an empty span has Start equal to End, an insert below the
+  tail counts, and `Forget` leaves the count alone. `HudStates.Interval` has two tests: 0 falls back to
+  `ScenePropTrack.Tf2TickInterval`, a positive interval passes through. Dropping `AddInTickOrder`'s count failed the
+  insert test; making the span's end `<` failed both bound tests.
+- `static-sounds` also fails when the host added no sound, where an equal count proves nothing. Its count of
+  forgotten spans is gone: on a walk of one tick a frame it cannot fire, and the count check already catches a loss.
+- `HostTicks` counts a stall on every frame, before the check for frame state, so a walk stuck before its first frame
+  state is caught. `last` moves on every landed tick, frame state or not, so a tick landed without frame state cannot
+  fake a skip on the next one. With the stall count never reset, `z1800` threw "the walk stalled at tick 10000";
+  restored, `static-sounds` reads 32,144 of 32,144 again.
 
 **Restoring a deleted probe.** The deletions and the first moves are one commit. Find it with
 `git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs`, then check the file out from its
