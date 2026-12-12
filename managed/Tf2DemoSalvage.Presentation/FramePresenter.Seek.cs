@@ -282,7 +282,7 @@ public sealed partial class FramePresenter
         // **The frame's one skip decision** (D221): the particles and the sound read this, rather than each keeping a
         // cursor of its own that a different call cadence could leave disagreeing. **A skip is a JUMP, not a distance**:
         // the engine skips only on an explicit `demo_gototick`, and a played frame — whose demo time `Host_FilterTime`
-        // (engine.dll FUN_18019ffe0) caps at 0.1 s times the timescale — never is, however many ticks it covers.
+        // (engine.dll x64 `0x1801a1920`) caps at 0.1 s times the timescale — never is, however many ticks it covers.
         bool skipped = from is null || _jumpsNow != _jumpsSkipped;
 
         _jumpsSkipped = _jumpsNow;

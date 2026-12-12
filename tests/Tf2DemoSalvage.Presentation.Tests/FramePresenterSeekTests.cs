@@ -775,7 +775,7 @@ public sealed class FramePresenterSeekTests
 
     /// <remarks>
     /// **A played frame is never a skip, however many ticks it covers** (D221): `Host_FilterTime` (engine.dll
-    /// FUN_18019ffe0) clamps a demo frame's time to 0.1 s times the timescale, and only `demo_gototick` skips. At 8x a
+    /// x64 `0x1801a1920`) clamps a demo frame's time to 0.1 s times the timescale, and only `demo_gototick` skips. At 8x a
     /// slow frame covers many ticks; it plays them.
     /// </remarks>
     [Test]

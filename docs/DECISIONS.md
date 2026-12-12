@@ -10722,7 +10722,8 @@ held to a tick, it stays where the tick left it while the eye and the hands move
   once by the particles and the sound, which kept cursors of their own until now. A frame whose effects do not run —
   no trail definition, every CI run — holds the seek for the first frame whose effects do.
 - **The frame-time clamp is the transport's, and it is the engine's** (*read in disassembly* by the coordinator,
-  engine.dll x64 `Host_FilterTime` = FUN_18019ffe0): playing back with `host_timescale` above 0, the frame time is
+  engine.dll x64 `Host_FilterTime` = FUN_18019ffe0 [another build's address; in the build read for B931, 2026-12-09,
+  it is `0x1801a1920`]): playing back with `host_timescale` above 0, the frame time is
   multiplied by the timescale and clamped to at most timescale × 0.1 s; otherwise to [0.001, 0.1] s; `host_framerate`
   above 0 replaces it with a fixed step times the playback timescale. `PlaybackPresenter.Advance` already hands the
   clock `min( elapsed, 0.1 s )` and the clock multiplies by the timescale, so a demo frame advances at most

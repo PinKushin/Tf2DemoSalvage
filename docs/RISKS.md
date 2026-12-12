@@ -56859,7 +56859,7 @@ test red, restored):
    frame's tick and a forward landing two loops from its position are tested.
 2. **A frame start lives until the NEXT is out of reach, and the reach is a host frame's** (items 2-3, `192f08bf0`):
    `_Host_RunFrame` (FUN_1801a4570) runs one client tick per whole tick of (frame time capped at 0.1 s by `Host_FilterTime`,
-   FUN_18019ffe0) plus a remainder under one tick: at most ⌊0.1 / interval⌋ + 1 loops, seven at 0.015 s, so
+   `0x1801a1920`; `FUN_18019ffe0` here until 2026-12-12 was another build's address) plus a remainder under one tick: at most ⌊0.1 / interval⌋ + 1 loops, seven at 0.015 s, so
    `LocalVisionHistory.HostFrameCommands` is 693 commands (interval from `svc_ServerInfo`). The "last loop" ponytail is
    deleted; `DemoSkip`'s 0.1 s reads the same constant.
 3. **Item 11** (`bccec756b`): `ComputingFrameStartVariant` deleted; `RecordingWeaponFacts` tells a variant's hook by its
