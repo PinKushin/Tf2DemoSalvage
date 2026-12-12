@@ -2215,8 +2215,9 @@ speaking, and the landing diverged from the playthrough.
 `CAudioSourceVoice`, and its rate is `FUN_180058e80`, which is `FUN_18021eaa0(DAT_1804611bc)`. `DAT_1804611bc` is the
 output rate `Voice_Init` (`0x180058700`) set: the init's rate, or 44100 for `steam` with no rate. The port's ring is at
 the codec's rate, fixed once an assignment by its first packet. A channel whose ring still has no rate when its pad
-crosses zero now takes the init's: the init codec's decode rate (Speex 8000, CELT 22050, CELT high 44100), or `steam`'s
-output rate. Tests: `Idle_AChannelStartingOnNothing_HasTheInitsRate` at each codec, and
+crosses zero now takes the init codec's decode rate (Speex 8000, CELT 22050, CELT high 44100), or `steam`'s output
+rate. *Interpolated, and corrected in round 4:* those three codec rates are this port's decoders' rates, not a value
+the engine was read to use. The engine's ring is at `DAT_1804611bc` for every codec. Tests: `Idle_AChannelStartingOnNothing_HasTheInitsRate` at each codec, and
 `PlayStream_AVoiceChannelStartingOnNothing_StartsOnTheDevice` through the loopback device. The second test's control
 is the same empty start at rate 0, which the device refuses.
 
@@ -2246,6 +2247,44 @@ into one device.
 - **"Counted on the played path only" has a test**, `Update_AJumpReplayingRejectedFrames_CountsThemOnlyAsPlayed`. The
   test decoder returned the samples it wrote, where the contract is the frames it rejected
   (`IVoiceStreamDecoder.Decode`). It now returns a set count, 0 by default.
+
+### Group C, voice: step 3 review, round 4 (2026-12-12): the ring's rate, read
+
+The review asked for the ring to be at the init's rate, with each packet resampled from its codec's rate into it. The
+read below shows the engine does not resample from a codec's rate at all. So that port waits on a read of the codec
+plugins, and this round changes no code for it. *Read from the binary* unless marked otherwise:
+
+- **The ring's rate is the init's.** `Voice_Init` (`0x180058700`) sets `DAT_1804611bc` to the init's rate. For `steam`
+  with a rate of 0 it sets 44100 (`0xac44`) instead. `ProcessVoiceInit` (`0x1801fa2b0`) passes the message's field at
+  offset 300 as that rate. For a non-`steam` codec with a rate of 0, `DAT_1804611bc` is 0.
+- **`Voice_AddIncomingData` (`0x180056eb0`) steps through the decoded samples at `r / DAT_1804611bc`.** Here `r` is
+  `DAT_1804611bc`, passed through `FUN_18021eaa0`: `divsd xmm7, xmm0` at `0x18005708b`. So the step is exactly 1, and
+  it is not the codec's rate over the ring's. Each output sample is linear between `s[floor p]` and `s[floor p + 1]`,
+  truncated to a short (`cvttsd2si` at `0x180057117`). The loop runs while `p < n - 1`, a strict `comisd` at
+  `0x18005708f` and `0x180057129`. The fraction left over is carried at record `+0xac60` (`0x18005718c`). With a step of
+  1 and a carry of 0, a packet of `n` samples writes `n - 1`, and its last sample is dropped.
+- **Steam's decompress is asked for the ring's rate.** `DecompressVoice`, vtable `+0x58`, gets `r` as its rate, so
+  Steam resamples SILK and Opus itself. A non-`steam` codec's plugin output (vtable `+0x20`) is taken as if it were at
+  the ring's rate.
+- **`FUN_18021eaa0` makes the rate 11025 when the byte at `DAT_18047c9ed` is set.** That byte is at `+0x13d` of the
+  object at `0x18047c8b0`. `FUN_18021f580` sets it to 1: it opens a file, starts `Voice_RecordStart` (`0x180058b00`) on
+  that path, and calls `FUN_180057960`. `FUN_18021f750` clears it, after `Voice_RecordStop` (`FUN_180058cf0`). So the
+  byte is a client-side voice recording to a file. A demo played back never sets it, so the 11025 branch cannot be
+  reached from the viewer.
+- **With a ring rate of 0** (non-`steam`, no rate in the init), the step is 0/0, a NaN. The loop writes `s[0]`, then
+  `p` is a NaN and every later comparison fails. The carry stored is a NaN too, so later packets write nothing.
+  *Arithmetic*, from the bytes above.
+
+*Open, and the reason this round stops:* what rate the `vaudio_speex` and `vaudio_celt` plugins decode at. This port's
+decoders run at 8000 (Speex) and 22050 (CELT). Our reader leaves a legacy init's rate empty (`NetMessageReader`, its
+comment: "22050 for celt, 11025 otherwise"), where the engine's reader fills it in. If the engine fills in 11025 for
+Speex and the plugin decodes at 8000, the engine plays Speex at 11025. That would be 1.38 times fast, unless the plugin
+itself resamples. Also not read: how a `vaudio_speex` init carrying a Steam payload (B441) reaches Steam's decoder,
+since the non-`steam` path above hands it to the plugin. Both need `vaudio_speex.dll` and `vaudio_celt.dll` read.
+
+**The other fixes:** the rejected-frames test now also asserts the channels' own count after the jump: 4, the
+control that the landing decoded both packets again. `Update_ALandingWithNoHeardListAfterOneWithPackets_ReportsNothing`
+tests the `(0, 0)` branch.
 
 ## Not read here
 

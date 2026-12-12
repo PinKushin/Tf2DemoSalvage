@@ -581,7 +581,23 @@ public sealed class VoicePresenterConformanceTests
 
         presenter.Update(sink, 20, jumped: true, Origin, Ears, 4 * Tick, View, Nowhere, heard: heard);
 
-        (played, presenter.RejectedFrames).ShouldBe((2, 2));
+        // The control: the channels counted the replay's decodes too, so the landing did decode them.
+        (played, presenter.RejectedFrames, presenter.Channels.RejectedFrames).ShouldBe((2, 2, 4));
+    }
+
+    /// <summary>A landing with no heard list reports nothing replayed, not the landing before it.</summary>
+    [Test]
+    public void Update_ALandingWithNoHeardListAfterOneWithPackets_ReportsNothing()
+    {
+        HudHeard heard = Speech(proximity: false);
+        VoicePresenter presenter = Presenter();
+        Recording sink = new();
+        presenter.Update(sink, 20, jumped: true, Origin, Ears, 4 * Tick, View, Nowhere, heard: heard);
+        int before = presenter.LastLanding.Packets;
+
+        presenter.Update(sink, 30, jumped: true, Origin, Ears, 4 * Tick, View, Nowhere, heard: null);
+
+        (before > 0, presenter.LastLanding).ShouldBe((true, (0, TimeSpan.Zero)));
     }
 
     /// <summary>A demo replaced: every voice is silenced and the channels start over.</summary>
