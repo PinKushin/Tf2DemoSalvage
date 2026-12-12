@@ -184,7 +184,7 @@ public static class EngineConVars
         // (FUN_18002b110; ServerSoundClock, B732).
         new("snd_delay_sound_shift", "0.01", Replicated: false, Cheat: false),
 
-        // **The client voice path's own** (`VoicePlan`), read from engine.dll's registrations (VoiceConVarConformanceTests).
+        // **The client voice path's own** (`VoiceChannels` and `VoicePresenter`), read from engine.dll's registrations (VoiceConVarConformanceTests).
         new("voice_enable", "1", Replicated: false, Cheat: false),
         new("voice_maxgain", "10", Replicated: false, Cheat: false),
         new("voice_avggain", "0.5", Replicated: false, Cheat: false),

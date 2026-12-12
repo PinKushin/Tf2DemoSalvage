@@ -175,7 +175,7 @@ public static class VoiceDecoding
     }
 }
 
-/// <summary>A channel's decoder, as <c>VoicePlan.Render</c> uses it.</summary>
+/// <summary>A voice channel's decoder, as <see cref="VoiceChannels.Add"/> uses it.</summary>
 public interface IVoiceStreamDecoder : IDisposable
 {
     /// <summary>Decodes one packet into exactly its framed sample count.</summary>
@@ -185,7 +185,7 @@ public interface IVoiceStreamDecoder : IDisposable
     public int Decode(ReadOnlySpan<byte> body, Span<short> into);
 }
 
-/// <summary>One channel's decoder: made fresh for each start, as <c>Voice_AssignChannel</c> resets the channel's codec.</summary>
+/// <summary>One channel's decoder: made fresh for each assignment, as <c>Voice_AssignChannel</c> resets the channel's codec.</summary>
 /// <param name="kind">The decoder to make.</param>
 public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
 {
@@ -202,7 +202,7 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
         _ => throw new InvalidOperationException("no decoder for " + kind),
     };
 
-    /// <summary>Decodes one packet into a buffer, padding or trimming to its framed length so offsets stay where the plan put them.</summary>
+    /// <summary>Decodes one packet into a buffer, padding or trimming to its framed length, which is what the ring is written.</summary>
     /// <param name="body">The packet.</param>
     /// <param name="into">Exactly the packet's framed sample count.</param>
     /// <returns>How many frames the decoder rejected; their samples are left silent.</returns>

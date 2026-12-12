@@ -84,6 +84,22 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// Where a read crosses into the fade: 160 samples of 1000 at 8 kHz with a fade of 1/64 s, N = 125. The sample read at
+    /// 126 held is whole, the one at 125 (k = 0) is scaled by one, and the next (k = 1) is
+    /// <c>(int)((1 - 1 / 124) × 1000) = 991</c>.
+    /// </summary>
+    [Test]
+    public void Read_AcrossTheFadesFirstSample_ScalesFromTheOneAfterIt()
+    {
+        VoiceChannels channels = Started(new Fake { Value = _ => 1000 });
+        short[] read = new short[Samples];
+
+        channels.Read(0, read, fadeSeconds: 0.015625f);
+
+        (read[34], read[35], read[36]).ShouldBe(((short)1000, (short)1000, (short)991));
+    }
+
+    /// <summary>
     /// What the ring does not hold is silence, and a read that empties the ring starves the channel for `Voice_Idle` to free;
     /// an empty read moves no pointer, so a packet after it is read from its first sample.
     /// </summary>
@@ -118,7 +134,7 @@ public sealed class VoiceChannelsConformanceTests
     {
         VoiceChannels channels = Started(new Fake { Value = index => (short)(index + 1) });
 
-        channels.Add(3, proximity: false, ReadOnlySpan<byte>.Empty, scale: 1f).ShouldBe((0, false));
+        channels.Add(3, proximity: false, ReadOnlyMemory<byte>.Empty, scale: 1f).ShouldBe((0, false));
         short[] read = new short[1];
         channels.Read(0, read, fadeSeconds: 0f);
 
@@ -142,6 +158,63 @@ public sealed class VoiceChannelsConformanceTests
         channels.Read(0, read, fadeSeconds: 0f);
 
         (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((959, 16000, (short)1));
+    }
+
+    /// <summary>
+    /// Deferred, the ring moves by the framing alone, and <see cref="VoiceChannels.Settle"/> decodes only the packets that
+    /// cover what it still holds and the lead before it. Ten packets of 160 written, 1,500 read: 100 left, and a lead of 50
+    /// is covered by the last packet alone, decoded fresh — its samples 10 to 59 the lead and 60 to 159 the ring.
+    /// </summary>
+    [Test]
+    public void Settle_AfterADeferredRun_DecodesOnlyWhatTheRingAndTheLeadHold()
+    {
+        Fake fake = new() { Value = index => (short)(index + 1) };
+        VoiceChannels channels = Speex(fake);
+        channels.Deferred = true;
+        for (int packet = 0; packet < 10; packet++)
+        {
+            Add(channels, 3);
+        }
+
+        channels.Idle(VoiceChannels.PadSeconds);
+        channels.Read(0, new short[1500], fadeSeconds: 0f);
+        channels.Deferred = false;
+
+        short[] lead = channels.Settle(0, 50);
+        short[] ring = new short[1];
+        channels.Read(0, ring, fadeSeconds: 0f);
+
+        (fake.Decodes, lead.Length, lead[0], ring[0], channels.Buffered(0)).ShouldBe((1, 50, (short)11, (short)61, 99));
+    }
+
+    /// <summary>A frame the decoder rejects is left silent and counted, so a silent frame on the played path is visible.</summary>
+    [Test]
+    public void Add_AFrameTheDecoderRejects_IsCounted()
+    {
+        VoiceChannels channels = Speex(new Fake { Rejects = 2 });
+
+        Add(channels, 3);
+        Add(channels, 3);
+
+        channels.RejectedFrames.ShouldBe(4);
+    }
+
+    /// <summary>
+    /// **The ring's ceiling, pinned:** it holds its first packet's rate, and a later packet at another rate is written at it
+    /// unresampled. The engine's ring is at the output rate, each packet resampled into it, so a stream whose codec changed
+    /// mid-run would play it at the wrong speed here. Steam Voice names one codec per payload, and none measured changes it
+    /// within a speaker's run (findings/02). Three SILK frames (960 at 16 kHz), then one Opus packet (480 at 24 kHz).
+    /// </summary>
+    [Test]
+    public void Add_ALaterPacketAtAnotherRate_IsWrittenAtTheRingsRate()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, null));
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(3), scale: 1f);
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
+
+        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((960 + 480, 16000));
     }
 
     /// <summary>
@@ -272,34 +345,6 @@ public sealed class VoiceChannelsConformanceTests
             (false, 3, Samples, 0, true, -1), "the control: a known name, in any case, deinits");
     }
 
-    /// <summary>
-    /// `Voice_Idle` counts `pad -= host_frametime` in floats; the plan's <see cref="VoicePlan.PadTicks"/> must land on the
-    /// same countdown, a pad of a whole number of ticks included, where a quotient's rounding can disagree.
-    /// </summary>
-    /// <param name="interval">Seconds per tick.</param>
-    [TestCase(0.01f)]
-    [TestCase(0.02f)]
-    [TestCase(0.025f)]
-    [TestCase(0.015f)]
-    [TestCase(1f / 66f)]
-    public void PadTicks_AnyInterval_AgreesWithIdle(float interval)
-    {
-        VoiceChannels channels = Speex(new Fake());
-        Add(channels, 3);
-        int countdowns = 1;
-
-        while (channels.Idle(interval).Count == 0)
-        {
-            countdowns++;
-        }
-
-        VoicePlan.PadTicks(interval).ShouldBe(countdowns - 1, "the assigning frame's own countdown is not a tick after it");
-    }
-
-    [Test]
-    public void EngineChannel_ForTheThirdSlot_IsTen() =>
-        VoiceChannels.EngineChannel(2).ShouldBe(10, "VoiceSE_StartChannel: entchannel = index + 8, CHAN_VOICE_BASE");
-
     [TestCase("steam")]
     [TestCase("STEAM")]
     public void OutputRate_SteamWithNoRate_Is44100(string codec) =>
@@ -329,7 +374,13 @@ public sealed class VoiceChannelsConformanceTests
     {
         public Func<int, short> Value { get; init; } = _ => 1000;
 
+        /// <summary>The frames each decode reports it rejected.</summary>
+        public int Rejects { get; init; }
+
         public int Made { get; private set; }
+
+        /// <summary>Packets decoded, by every decoder made.</summary>
+        public int Decodes { get; set; }
 
         public int Disposed { get; private set; }
 
@@ -354,7 +405,8 @@ public sealed class VoiceChannelsConformanceTests
                     into[i] = owner.Value(_index++);
                 }
 
-                return into.Length;
+                owner.Decodes++;
+                return owner.Rejects;
             }
 
             public void Dispose() => owner.Disposed++;

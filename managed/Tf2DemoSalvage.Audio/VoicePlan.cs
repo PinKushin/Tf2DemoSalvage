@@ -12,18 +12,15 @@ namespace Tf2DemoSalvage.Audio;
 /// <param name="Entity">The speaker, <c>client + 1</c>.</param>
 /// <param name="Proximity">Whether it is spatialised from the speaker.</param>
 /// <param name="Framing">Its decoder, rate and sample count.</param>
-/// <param name="Body">The codec payload.</param>
 /// <param name="Init">Which <c>svc_VoiceInit</c> it arrived under; a change between two packets is a <c>Voice_Init</c>.</param>
 /// <param name="OutputRate">The output rate that init set, which sizes the channel buffer.</param>
-public sealed record VoiceArrival(
-    int Tick, int Entity, bool Proximity, VoiceFraming Framing, ReadOnlyMemory<byte> Body, int Init = 0, int OutputRate = 0);
+public sealed record VoiceArrival(int Tick, int Entity, bool Proximity, VoiceFraming Framing, int Init = 0, int OutputRate = 0);
 
 /// <summary>One packet inside a spurt.</summary>
 /// <param name="Tick">The tick it arrived.</param>
 /// <param name="Offset">Its first sample in the spurt.</param>
 /// <param name="Samples">How many samples it holds.</param>
-/// <param name="Body">The codec payload, decoded when the spurt is rendered.</param>
-public sealed record VoiceSpurtPacket(int Tick, int Offset, int Samples, ReadOnlyMemory<byte> Body);
+public sealed record VoiceSpurtPacket(int Tick, int Offset, int Samples);
 
 /// <summary>A run of samples the channel's buffer overwrote before it was played (<c>FUN_180016fd0</c>).</summary>
 /// <param name="Offset">The first lost sample.</param>
@@ -46,7 +43,6 @@ public readonly record struct VoiceCut(int Offset, int Count);
 /// The tick of the next <c>svc_VoiceInit</c> after the one it arrived under, whose <c>Voice_Deinit</c> ends it at once
 /// wherever it is (B549 item 5); null when none follows.
 /// </param>
-/// <param name="OutputRate">The output rate its init set, which sizes the channel's ring; 0 for the codec's own.</param>
 public sealed record VoiceSpurt(
     int Entity,
     bool Proximity,
@@ -56,14 +52,10 @@ public sealed record VoiceSpurt(
     int SampleRate,
     IReadOnlyList<VoiceSpurtPacket> Packets,
     IReadOnlyList<VoiceCut> Cuts,
-    int? EndTick = null,
-    int OutputRate = 0)
+    int? EndTick = null)
 {
     /// <summary>Samples in the whole spurt, cuts included.</summary>
     public int Length => Packets.Count == 0 ? 0 : Packets[^1].Offset + Packets[^1].Samples;
-
-    /// <summary>Ticks from the first packet's arrival to the sound: the pad.</summary>
-    public int PadTicks => StartTick - Packets[0].Tick;
 }
 
 /// <summary>What <see cref="VoicePlan.From"/> made of a demo's voice.</summary>
@@ -176,7 +168,7 @@ public static class VoicePlan
             }
 
             arrivals.Add(new VoiceArrival(
-                packet.Tick, packet.Entity, packet.Proximity, framing, packet.Body, ordinal, VoiceChannels.OutputRate(init, framing.SampleRate)));
+                packet.Tick, packet.Entity, packet.Proximity, framing, ordinal, VoiceChannels.OutputRate(init, framing.SampleRate)));
         }
 
         IReadOnlyList<VoiceSpurt> spurts = Build(arrivals, interval, [.. taken.Select(init => init.Tick)]);
@@ -251,8 +243,7 @@ public static class VoicePlan
                 open.SampleRate,
                 open.Packets,
                 open.Cuts,
-                EndTickOf(open, initTicks),
-                open.InitRate))];
+                EndTickOf(open, initTicks)))];
     }
 
     /// <summary>
@@ -312,8 +303,6 @@ public static class VoicePlan
 
         public int SampleRate { get; } = first.Framing.SampleRate;
 
-        public int InitRate { get; } = first.OutputRate;
-
         public int Channel { get; } = channel;
 
         /// <summary>The init its packets arrived under; one init's change closes every channel, so all share it.</summary>
@@ -346,7 +335,7 @@ public static class VoicePlan
                 _cut += over;
             }
 
-            Packets.Add(new VoiceSpurtPacket(packet.Tick, _total, samples, packet.Body));
+            Packets.Add(new VoiceSpurtPacket(packet.Tick, _total, samples));
             _total += samples;
         }
     }

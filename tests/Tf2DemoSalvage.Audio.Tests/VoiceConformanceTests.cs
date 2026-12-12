@@ -41,9 +41,9 @@ public sealed class VoiceConformanceTests
         VoiceFraming framing = new(VoiceKind.Speex, 8000, 160);
         VoiceArrival[] packets =
         [
-            new(100, 3, false, framing, Array.Empty<byte>(), Init: 0),
-            new(130, 3, false, framing, Array.Empty<byte>(), Init: 1),
-            new(950, 3, false, framing, Array.Empty<byte>(), Init: 2),
+            new(100, 3, false, framing, Init: 0),
+            new(130, 3, false, framing, Init: 1),
+            new(950, 3, false, framing, Init: 2),
         ];
 
         IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build(packets, Interval, [5000, 120, 900]);
@@ -62,9 +62,9 @@ public sealed class VoiceConformanceTests
         VoiceFraming framing = new(VoiceKind.Speex, 8000, 160);
         VoiceArrival[] packets =
         [
-            new(100, 3, false, framing, Array.Empty<byte>(), Init: -1),
-            new(104, 3, false, framing, Array.Empty<byte>(), Init: -1),
-            new(400, 3, false, framing, Array.Empty<byte>(), Init: 0),
+            new(100, 3, false, framing, Init: -1),
+            new(104, 3, false, framing, Init: -1),
+            new(400, 3, false, framing, Init: 0),
         ];
 
         IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build(packets, Interval, [7]);
@@ -334,10 +334,33 @@ public sealed class VoiceConformanceTests
             block.AddRange([1, 2]);
         }
 
+        return SteamPayload(0x04, 16000, block);
+    }
+
+    /// <summary>
+    /// A Steam Voice payload at 24 kHz whose Opus record holds one-byte packets of TOC <c>0xF8</c>: config 31, one 20 ms
+    /// frame, 480 samples each (RFC 6716 §3.1).
+    /// </summary>
+    internal static byte[] SteamOpus(int packets)
+    {
+        List<byte> block = [];
+
+        for (int i = 0; i < packets; i++)
+        {
+            block.AddRange(BitConverter.GetBytes((ushort)1));
+            block.AddRange(BitConverter.GetBytes((ushort)i));
+            block.Add(0xF8);
+        }
+
+        return SteamPayload(0x06, 24000, block);
+    }
+
+    private static byte[] SteamPayload(byte type, ushort rate, List<byte> block)
+    {
         block.AddRange(BitConverter.GetBytes((ushort)0xFFFF));
 
-        List<byte> payload = [.. BitConverter.GetBytes(76561197960265728UL), 0x0B, .. BitConverter.GetBytes((ushort)16000)];
-        payload.Add(0x04);
+        List<byte> payload = [.. BitConverter.GetBytes(76561197960265728UL), 0x0B, .. BitConverter.GetBytes(rate)];
+        payload.Add(type);
         payload.AddRange(BitConverter.GetBytes((ushort)block.Count));
         payload.AddRange(block);
         payload.AddRange(BitConverter.GetBytes(System.IO.Hashing.Crc32.HashToUInt32([.. payload])));
@@ -346,7 +369,7 @@ public sealed class VoiceConformanceTests
     }
 
     private static VoiceArrival Packet(int tick, int entity, int samples) =>
-        new(tick, entity, Proximity: false, new VoiceFraming(VoiceKind.Speex, 8000, samples), Array.Empty<byte>());
+        new(tick, entity, Proximity: false, new VoiceFraming(VoiceKind.Speex, 8000, samples));
 
     private static short[] Constant(int count, short value) => [.. Enumerable.Repeat(value, count)];
 }

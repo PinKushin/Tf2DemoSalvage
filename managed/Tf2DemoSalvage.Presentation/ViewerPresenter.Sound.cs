@@ -198,7 +198,7 @@ public sealed partial class ViewerPresenter
         _voicePlanCancel = null;
     }
 
-    /// <summary>Stops voice work for a closing window: the plan in flight and every decode.</summary>
+    /// <summary>Stops voice work for a closing window: the plan in flight, and the channels with their decoders.</summary>
     private void ReleaseVoice()
     {
         CancelVoicePlan();
@@ -248,10 +248,9 @@ public sealed partial class ViewerPresenter
             {
                 VoicePlanResult plan = laid.Result;
                 _voice.Plan = plan.Spurts;
-                _voice.Interval = _timeline?.IntervalPerTick ?? _voice.Interval;
                 _audioLog.LogInformation(
                     "{Message}",
-                    $"voice: {plan.Spurts.Count} spurts from {_timeline?.Voice.Count ?? 0} packets" +
+                    $"voice: the seek HUD's speaker plan, {plan.Spurts.Count} spurts from {_timeline?.Voice.Count ?? 0} packets" +
                     (plan.Refusal is { } refusal ? "; " + refusal : string.Empty));
             }
             else if (laid.IsFaulted)
@@ -265,6 +264,9 @@ public sealed partial class ViewerPresenter
             return;
         }
 
+        // The demo's own tick, on the played path: the pads and a landing's replay step by it, the plan landed or not. A
+        // demo with no accepted `svc_ServerInfo` keeps the host's `DEFAULT_TICK_INTERVAL` (`const.h:31`), as the clock does.
+        _voice.Interval = timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
@@ -292,10 +294,19 @@ public sealed partial class ViewerPresenter
             _voiceFailure = failure;
             _audioLog.LogWarning("{Message}", "voice: a packet could not be decoded: " + failure);
         }
+
+        if (_voice.RejectedFrames != _voiceRejected)
+        {
+            _voiceRejected = _voice.RejectedFrames;
+            _audioLog.LogWarning("{Message}", $"voice: {_voiceRejected} frames rejected by their decoder so far, each played as silence");
+        }
     }
 
     /// <summary>The last decode failure logged, so each is logged once.</summary>
     private string? _voiceFailure;
+
+    /// <summary>The rejected-frame count last logged.</summary>
+    private int _voiceRejected;
 
     /// <summary>The tick <see cref="SpeakerAt"/> answers for.</summary>
     private int _voiceTick;

@@ -121,13 +121,16 @@ public sealed class VoiceChannels : IDisposable
     }
 
     /// <summary>`Voice_AssignChannel` calls so far, each a fresh ring, pad, gain and decoder state.</summary>
-    public int Assignments { get; private set; }
+    internal int Assignments { get; private set; }
 
     /// <summary>The init whose decoders are in force (the last `Voice_Init` took), or null after a deinit or before any.</summary>
-    public SceneVoiceInit? InForce => _init;
+    internal SceneVoiceInit? InForce => _init;
 
     /// <summary>Why a packet could not be decoded on this machine, or null: a missing native library.</summary>
     public string? Refusal { get; private set; }
+
+    /// <summary>Frames a decoder rejected so far, each left silent as the engine's decompress leaves it.</summary>
+    public int RejectedFrames { get; private set; }
 
     /// <summary>The speaker on a channel, or -1 when free.</summary>
     /// <param name="channel">The channel.</param>
@@ -152,12 +155,12 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>The pad left on a channel, seconds.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The pad.</returns>
-    public float Pad(int channel) => _records[channel].Pad;
+    internal float Pad(int channel) => _records[channel].Pad;
 
     /// <summary>Samples in a channel's ring the mixer has not read.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The count.</returns>
-    public int Buffered(int channel) => _records[channel].Count;
+    internal int Buffered(int channel) => _records[channel].Count;
 
     /// <summary>The codec rate a channel's ring holds, or 0 before its first decoded packet.</summary>
     /// <param name="channel">The channel.</param>
@@ -192,7 +195,7 @@ public sealed class VoiceChannels : IDisposable
     /// <param name="body">The `svc_VoiceData` body.</param>
     /// <param name="scale">`voice_scale`, which an assignment's `CAutoGain` reset reads.</param>
     /// <returns>Its channel, or -1 when dropped; and whether this packet assigned it.</returns>
-    public (int Channel, bool Assigned) Add(int entity, bool proximity, ReadOnlySpan<byte> body, float scale)
+    public (int Channel, bool Assigned) Add(int entity, bool proximity, ReadOnlyMemory<byte> body, float scale)
     {
         int channel = ChannelOf(entity);
         bool assigned = false;
@@ -200,6 +203,9 @@ public sealed class VoiceChannels : IDisposable
         if (channel < 0)
         {
             // The first free record, while an init's decoders are in force; with none, the packet is dropped before any decode.
+            // `Voice_AssignChannel` takes the first free record that HAS a decoder; `Voice_Init` makes one for all five, so
+            // with an init in force every free record has one. Here a record's decoder is made at its first packet instead,
+            // and a decoder that cannot be made is a refusal (`Refusal`), not a record skipped.
             channel = _init is not null ? Array.FindIndex(_records, record => record.Entity < 0) : -1;
 
             if (channel < 0)
@@ -216,7 +222,7 @@ public sealed class VoiceChannels : IDisposable
         Record record = _records[channel];
         record.Starved = false;
 
-        VoiceFraming framing = VoiceDecoding.Frame(_init?.Codec, body);
+        VoiceFraming framing = VoiceDecoding.Frame(_init?.Codec, body.Span);
 
         if (framing.Kind == VoiceKind.None || framing.Samples <= 0)
         {
@@ -236,11 +242,74 @@ public sealed class VoiceChannels : IDisposable
         }
 
         Span<short> decoded = _decoded.AsSpan(0, framing.Samples);
-        record.Decoder(framing.Kind, _decoders).Decode(body, decoded);
-        record.Gain.Process(decoded);
+
+        if (Deferred)
+        {
+            // Counted, not decoded: `Settle` decodes what the ring still holds.
+            decoded.Clear();
+            record.Since.Add((body, framing.Kind, framing.Samples));
+        }
+        else
+        {
+            RejectedFrames += record.Decoder(framing.Kind, _decoders).Decode(body.Span, decoded);
+            record.Gain.Process(decoded);
+        }
+
         record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
 
         return (channel, assigned);
+    }
+
+    /// <summary>
+    /// Whether packets are counted rather than decoded, for a landing's replay: the ring, its pointers, the pads and the
+    /// frees move exactly as decoding them would move them, as all of those read only the framing's sample counts; the
+    /// samples are silence until <see cref="Settle"/> decodes the packets they came from.
+    /// </summary>
+    public bool Deferred { get; set; }
+
+    /// <summary>
+    /// Decodes, through the channel's decoder and gain, the last packets written since its assignment that cover what the
+    /// ring holds and the <paramref name="lead"/> samples read just before it, and puts their samples in the ring.
+    /// </summary>
+    /// <remarks>
+    /// **The ring holds a suffix of what was written since the assignment**: a write appends, a read takes the oldest, and
+    /// an overflow drops the oldest, so the unread samples are the last <c>Count</c> written. A packet before that suffix
+    /// reaches the device only through its decoder's state: the decoder and the gain start fresh at the suffix's first
+    /// packet (*interpolated*: the codecs converge within a frame or two, as at the host's window, group G's open item).
+    /// </remarks>
+    /// <param name="channel">The channel.</param>
+    /// <param name="lead">How many samples read just before the ring's to return, for the sound the device still holds.</param>
+    /// <returns>Those samples, oldest first; fewer when fewer were written.</returns>
+    public short[] Settle(int channel, int lead)
+    {
+        Record record = _records[channel];
+        List<(ReadOnlyMemory<byte> Body, VoiceKind Kind, int Samples)> since = record.Since;
+        int need = record.Count + lead;
+        int from = since.Count;
+        int covered = 0;
+
+        while (from > 0 && covered < need)
+        {
+            from--;
+            covered += since[from].Samples;
+        }
+
+        short[] decoded = new short[covered];
+        int at = 0;
+
+        for (int i = from; i < since.Count; i++)
+        {
+            (ReadOnlyMemory<byte> body, VoiceKind kind, int samples) = since[i];
+            RejectedFrames += record.Decoder(kind, _decoders).Decode(body.Span, decoded.AsSpan(at, samples));
+            at += samples;
+        }
+
+        since.Clear();
+        record.Gain.Process(decoded);
+        int ringFrom = Math.Max(0, covered - record.Count);
+        record.Overwrite(decoded.AsSpan(ringFrom));
+
+        return decoded[Math.Max(0, ringFrom - lead)..ringFrom];
     }
 
     /// <summary>
@@ -267,7 +336,11 @@ public sealed class VoiceChannels : IDisposable
         float step = 1f / (fade - 1);
         int read = Math.Min(record.Count, into.Length);
 
-        for (int i = 0; i < read; i++)
+        // Read whole while the ring holds more than the fade window (k < 0), then sample by sample through it.
+        int whole = Math.Clamp(record.Count - fade, 0, read);
+        record.TakeWhole(into[..whole]);
+
+        for (int i = whole; i < read; i++)
         {
             int k = fade - record.Count;
             short sample = record.Take();
@@ -319,6 +392,10 @@ public sealed class VoiceChannels : IDisposable
 
         return _changes;
     }
+
+    /// <summary>The free (`0x1800578c0`) of one channel, as `CAudioSourceVoice`'s destructor (`0x18005a3d0`) calls it.</summary>
+    /// <param name="channel">The channel.</param>
+    public void Free(int channel) => _records[channel].Free();
 
     /// <summary>Frees every channel; the init in force stays.</summary>
     public void Clear()
@@ -405,6 +482,7 @@ public sealed class VoiceChannels : IDisposable
             }
 
             _decoders.Clear();
+            Since.Clear();
         }
 
         /// <summary>
@@ -422,18 +500,59 @@ public sealed class VoiceChannels : IDisposable
                 Count = 0;
             }
 
-            foreach (short sample in samples)
-            {
-                _ring[(_readAt + Count) % _ring.Length] = sample;
+            int length = _ring.Length;
 
-                if (Count == _ring.Length)
-                {
-                    _readAt = (_readAt + 1) % _ring.Length;
-                }
-                else
-                {
-                    Count++;
-                }
+            if (samples.Length >= length)
+            {
+                // Everything unread and all but the last ring's worth of these are overwritten.
+                samples[^length..].CopyTo(_ring);
+                _readAt = 0;
+                Count = length;
+                return;
+            }
+
+            int over = Count + samples.Length - length;
+
+            if (over > 0)
+            {
+                _readAt = (_readAt + over) % length;
+                Count -= over;
+            }
+
+            int write = (_readAt + Count) % length;
+            int first = Math.Min(samples.Length, length - write);
+            samples[..first].CopyTo(_ring.AsSpan(write));
+            samples[first..].CopyTo(_ring);
+            Count += samples.Length;
+        }
+
+        /// <summary>The next unread samples, as many as <paramref name="into"/> holds; the caller asks no more than <see cref="Count"/>.</summary>
+        public void TakeWhole(Span<short> into)
+        {
+            if (into.IsEmpty)
+            {
+                // A ring that took no packet has no length to wrap by.
+                return;
+            }
+
+            int first = Math.Min(into.Length, _ring.Length - _readAt);
+            _ring.AsSpan(_readAt, first).CopyTo(into);
+            _ring.AsSpan(0, into.Length - first).CopyTo(into[first..]);
+            _readAt = (_readAt + into.Length) % _ring.Length;
+            Count -= into.Length;
+        }
+
+        /// <summary>The packets written while <see cref="Deferred"/>, since the assignment, for <see cref="Settle"/>.</summary>
+        public List<(ReadOnlyMemory<byte> Body, VoiceKind Kind, int Samples)> Since { get; } = [];
+
+        /// <summary>Replaces the last <paramref name="samples"/>.Length unread samples, the pointers unmoved.</summary>
+        public void Overwrite(ReadOnlySpan<short> samples)
+        {
+            int skip = Count - samples.Length;
+
+            for (int i = 0; i < samples.Length; i++)
+            {
+                _ring[(_readAt + skip + i) % _ring.Length] = samples[i];
             }
         }
 

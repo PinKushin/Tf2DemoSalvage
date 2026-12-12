@@ -1947,12 +1947,15 @@ change of its own, and R5's scope was narrower than filed.
   payload. The packet is assigned at 10 and speaking at 16, and nothing plays.
 - **R10: the `_high` mode, on a real frame.** The native build exports CELT's encoder, so `NativeCelt` now binds
   `celt_encoder_create_custom`, `celt_encode` and `celt_encoder_destroy` for the test's use. The viewer itself encodes
-  nothing. The test encodes four 440 Hz frames at entry 4 (44100 Hz, 1024 samples, 128 bytes each) and decodes them on
+  nothing. *Reversed in step 3 (`1d1002e7b`):* the three imports moved to the test project's `CeltEncoder`, and
+  `NativeCelt` binds the decoder alone. The test encodes four 440 Hz frames at entry 4 (44100 Hz, 1024 samples, 128 bytes each) and decodes them on
   the `_high` decoder. *Measured:* the correct mode gives 21 zero crossings at 5513 RMS, against 5657 encoded. Entry 3's
   mode decodes the same frames to 20 crossings at 1778 RMS, so the **level** tells the two modes apart, not the pitch.
   libcelt accepts the 1024-sample frame on either mode. Test: `Decode_AFrameEncodedAtEntry4_IsTheToneItCarried`.
 - **R11: nits.** `VoiceDecoding.Frame` compares names with `OrdinalIgnoreCase`, with no per-packet allocation.
-  `CeltVoiceDecoder.IsAvailable` now includes the `_high` mode's failure. `Idle`'s `now` default is gone.
+  `CeltVoiceDecoder.IsAvailable` now includes the `_high` mode's failure. `Idle`'s `now` default is gone. *Reversed in
+  step 3 (`1d1002e7b`):* `IsAvailable` answers for the shared mode alone, and `_high` is asked per kind through
+  `VoiceDecoding.Unavailable(VoiceKind.CeltHigh)`.
 
 *Evidence classes:* R6 is read from the binary. R10 is a measurement on frames the native encoder wrote, not on demo
 bytes. The rest is conformance on hand-built packets. Nothing was heard.
@@ -2060,6 +2063,56 @@ The design above landed as written, with these details settled in the code:
 3. The steal reads a stream's `SamplesLeft` as fed minus dequeued minus the played part of the current buffer,
    interpolated. `CAudioSourceVoice`'s own count is not read.
 4. The underrun's copy of the last samples read is not ported (step 1, above).
+
+### Group C, voice: step 3 review, round 1 (2026-12-12)
+
+**A stolen voice sound frees its channel.** *Read from the binary* (engine.dll x64). `VoiceSE_StartChannel`'s sound is
+made by `FUN_18005a750`, which builds a `CAudioSourceVoice` (vtable `0x180362a50`, its channel at `+0x78`, a reference
+count at `+0x7c`). Its `ReferenceAdd` (`0x18005a510`) increments the count. Its `ReferenceRemove` (`0x18005a520`)
+decrements it and, at zero, calls the deleting destructor (`0x18005a3d0`). The destructor calls the free
+(`0x1800578c0`) with its channel. The free empties the record, ends the sound through `VoiceSE_EndChannel`
+(`FUN_18005a550`), and reports `VoiceStatus(ent, 0)`. So a steal, which deletes the channel's mixer and releases its
+source, frees the voice channel and ends the speaker's speaking. *Interpolated:* the mixer holds the source's one
+reference, as every other mixer holds its source's; the mixer's own release is not read here. Step 3 had kept the
+stolen channel speaking and unread, pinned by a test with no citation. That was wrong. The presenter now frees the
+channel at the next read, when the sink refuses the feed. Test: `Update_AStolenSound_FreesItsChannel`.
+
+**The other fixes:**
+
+- **The tick interval is the demo's on the played path.** `VoicePresenter.Interval` was set only when the seek HUD's
+  plan landed, so the pads and a landing used 0.015 s until then, and for ever if the plan faulted. The viewer now sets
+  it every pass from the timeline, and the presenter refuses a pass with no interval rather than padding by a default.
+  A demo with no accepted `svc_ServerInfo` passes `DEFAULT_TICK_INTERVAL` (`const.h:31`), the host's own interval until
+  one is accepted, as `PlaybackClock` already does.
+- **A landing replays the mixer by the same floor clock as a pass.** At 22050 Hz a 0.015 s tick is 330.75 samples, and
+  the replay read a whole 330 a frame, so the ring landed fuller than the playthrough's.
+- **A landing takes the start's `snd_mixahead` read on the start's frame**, as playing does, and the stream starts with
+  the last 0.1 s the replay read, which is what the playthrough's device still holds. Nothing more is read, so the ring
+  is the playthrough's. A short spurt now frees on the playthrough's frame.
+- **The inits read by the tick run** even when the host holds nothing before it.
+- **A packet read while `voice_enable` is 0 never plays**: `ProcessVoiceData` drops it, so the span is passed rather
+  than left for a landing to replay.
+- **A rejected frame is counted** (`VoiceChannels.RejectedFrames`) and logged.
+- **The ring's rate ceiling is pinned** by `Add_ALaterPacketAtAnotherRate_IsWrittenAtTheRingsRate`.
+- **The corpus pins the first stream exactly**: z1800's first voice stream is entity 1 at tick 18796, channel 8.
+- **Three tests that could not fail were deleted**: `PadTicks_AnyInterval_AgreesWithIdle` (a tautology),
+  `Construct_ByQuality_TakesThatModeTableEntry` (the tone test already proves the mode), and
+  `EngineChannel_ForTheThirdSlot_IsTen` (the presenter's channel-8 test covers the mapping).
+
+**What a landing costs, measured.** *Measured on the corpus* with the `voice-land` probe on z1800, 20 jumps, warm. A
+landing over the seek HUD's window (800 ticks) took 7.86 ms at worst before this round (measured, `voice-land` probe), and a landing over the whole
+file took 61 to 115 ms (measured, `voice-land` probe). Two changes brought them down:
+
+1. **A landing decodes only what lands.** The replay runs the ring by sample counts and keeps each packet since the
+   assignment. At the tick, `VoiceChannels.Settle` decodes only the last packets that cover what the ring holds plus the
+   start's lead. The ring holds a suffix of everything written since the assignment, so the suffix of the packets fills
+   it. *Interpolated:* the decoder and `CAutoGain` start fresh at that suffix rather than carrying the state of the
+   packets before it, so a sample at the suffix's start can differ from the playthrough's by the decoder's warm-up.
+   Alone this barely helped (worst 3.22 ms on the window, the whole file unchanged; measured, `voice-land` probe).
+2. **The ring writes and takes in block copies**, not sample by sample. The fade scales only samples read while the ring
+   holds `N` or fewer, so a read takes `Count - N` whole and fades the rest.
+
+After both: the window's worst landing is 1.03 ms (0.5 to 0.74 ms typical), and the whole file's is 28.37 ms (measured, `voice-land` probe).
 
 ## Not read here
 

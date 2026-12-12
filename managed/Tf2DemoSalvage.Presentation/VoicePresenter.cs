@@ -73,8 +73,11 @@ public sealed class VoicePresenter : IDisposable
     /// <summary>Makes a channel's decoder; null for the native one, a fake for a test.</summary>
     public Func<VoiceKind, IVoiceStreamDecoder>? Decoders { get; init; }
 
-    /// <summary>Seconds per tick: the 1x frame a landing steps by.</summary>
-    public float Interval { get; set; } = 0.015f;
+    /// <summary>
+    /// The demo's seconds per tick: the pads count down by it and a landing steps by it. No default stands in for it: a
+    /// pass before it is set throws, rather than padding by another demo's tick.
+    /// </summary>
+    public float Interval { get; set; }
 
     /// <summary><c>voice_scale</c>, read as each channel is assigned, as <c>Voice_AssignChannel</c> reads it.</summary>
     public float Scale { get; set; } = EngineConVars.ByName("voice_scale").Number;
@@ -108,11 +111,14 @@ public sealed class VoicePresenter : IDisposable
     /// <summary>Why voice could not be decoded on this machine, for the caller to log; null when nothing was refused.</summary>
     public string? Failure => _channels?.Refusal;
 
+    /// <summary>Frames a decoder rejected so far, each played as silence, for the caller to log.</summary>
+    public int RejectedFrames => _channels?.RejectedFrames ?? 0;
+
     /// <summary>
     /// `IsPlayerSpeaking` by entity: the speakers whose channel has started and is not freed — `Voice_Idle` reports
     /// `VoiceStatus( ent, 1 )` when the pad drains and 0 at the free (engine.dll 11191711 <c>FUN_180059380</c>,
     /// <c>FUN_180058bb0</c>). Not the pad: speaking starts with the sound (B549). A channel whose sound another start stole
-    /// stays speaking, as `Voice_Idle` frees it only when its ring runs dry.
+    /// is freed, and stops speaking.
     /// </summary>
     /// <remarks>The live set, refreshed by each <see cref="Update"/>: a reader holds it for one frame.</remarks>
     public IReadOnlySet<int> Speaking => _speaking;
@@ -161,6 +167,11 @@ public sealed class VoicePresenter : IDisposable
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(speakerAt);
 
+        if (Interval <= 0f)
+        {
+            throw new InvalidOperationException("VoicePresenter.Interval, the demo's seconds per tick, is set before the first pass.");
+        }
+
         double mixedBefore = _mixed;
         double mixedNow = MixerTime(now);
         float fade = Math.Max(1e-3f, EngineConVars.ByName("voice_fadeouttime").Number);
@@ -168,10 +179,12 @@ public sealed class VoicePresenter : IDisposable
 
         if (!Enabled)
         {
-            // `Voice_Idle` ends every channel, and the overdrive is unity.
+            // `Voice_Idle` ends every channel, and the overdrive is unity. `ProcessVoiceData` drops what is read meanwhile,
+            // so the span is passed, not left for a landing to replay.
             SilenceAll(output);
             channels.Clear();
-            _lastTick = null;
+            _lastTick = tick;
+            _covered = true;
             output.VoiceIdle(Overdriving, 0, 0f, enabled: false);
             _speaking.Clear();
             return;
@@ -243,6 +256,41 @@ public sealed class VoicePresenter : IDisposable
             return;
         }
 
+        // Counted, not decoded, until the tick: only what the rings still hold reaches the device (`Settle`). Measured on
+        // z1800 by the `voice-land` probe: decoding every packet in the host's window cost a jump up to 7.86 ms.
+        channels.Deferred = true;
+
+        try
+        {
+            Replay(output, heard, tick, fade);
+        }
+        finally
+        {
+            channels.Deferred = false;
+        }
+
+        // The sounds of the channels sounding at the tick, each starting with what the playthrough's device still holds:
+        // the last `snd_mixahead` the replay read. Nothing more is read, so the ring is the playthrough's.
+        for (int channel = 0; channel < VoiceChannels.Channels; channel++)
+        {
+            if (channels.EntityOf(channel) >= 0)
+            {
+                short[] first = channels.Settle(channel, _leads[channel]);
+
+                if (channels.HasStarted(channel) && first.Length > 0)
+                {
+                    Play(output, channel, first, listener, right, viewEntity, speakerAt);
+                }
+            }
+
+            _leads[channel] = 0;
+        }
+    }
+
+    /// <summary>The landing's replay: the heard packets at 1x from the first the host holds to the tick, heard by nobody.</summary>
+    private void Replay(IAudioSink output, HudHeard heard, int tick, float fade)
+    {
+        VoiceChannels channels = Channels;
         IReadOnlyList<SceneVoice> voice = heard.Voice;
         int next = 0;
         int frame = heard.CoveredAfter;
@@ -259,11 +307,13 @@ public sealed class VoicePresenter : IDisposable
 
             if (frame >= tick)
             {
+                // The inits read by the tick, the frame itself replayed or not.
+                InitsReadBy(output, heard, tick);
                 break;
             }
 
             frame++;
-            ReadSilently(Interval, fade);
+            ReadSilently(frame, fade);
 
             for (; next < voice.Count && voice[next].Tick <= frame; next++)
             {
@@ -275,22 +325,26 @@ public sealed class VoicePresenter : IDisposable
                 InitsReadBy(output, heard, tick);
             }
 
-            // Heard by nobody: a start or a free here has no sound to begin or end.
-            _ = channels.Idle(Interval);
-        }
-
-        // The sounds of the channels sounding at the tick.
-        for (int channel = 0; channel < VoiceChannels.Channels; channel++)
-        {
-            if (channels.HasStarted(channel))
+            // Heard by nobody: a free ends no sound, and a start takes its `snd_mixahead` read on its own frame, as playing
+            // does, so a short spurt starves and frees on the playthrough's frame.
+            foreach (VoiceChannelChange change in channels.Idle(Interval))
             {
-                StartSound(output, channel, fade, listener, right, viewEntity, speakerAt);
+                _leads[change.Channel] = 0;
+
+                if (change.Started)
+                {
+                    int rate = channels.RateOf(change.Channel);
+                    Lead(change.Channel, channels.Read(change.Channel, Scratch((int)(MostMixedPerPass * rate)), fade), rate);
+                }
             }
         }
     }
 
-    /// <summary>One 1x frame of the mixer's read of every started channel, heard by nobody.</summary>
-    private void ReadSilently(float seconds, float fade)
+    /// <summary>
+    /// One replayed frame of the mixer's read of every started channel, heard by nobody: the whole samples a 1x clock of
+    /// <see cref="Interval"/> a frame crosses, as <see cref="Mix"/> reads, so the replay does not drift from the playthrough.
+    /// </summary>
+    private void ReadSilently(int frame, float fade)
     {
         VoiceChannels channels = Channels;
 
@@ -298,10 +352,19 @@ public sealed class VoicePresenter : IDisposable
         {
             if (channels.HasStarted(channel))
             {
-                _ = channels.Read(channel, Scratch((int)(seconds * channels.RateOf(channel))), fade);
+                int rate = channels.RateOf(channel);
+                int read = (int)(Math.Floor((double)frame * Interval * rate) - Math.Floor((double)(frame - 1) * Interval * rate));
+                Lead(channel, channels.Read(channel, Scratch(read), fade), rate);
             }
         }
     }
+
+    /// <summary>How many samples a landing's replay read from each channel since its start, to <c>snd_mixahead</c>'s worth.</summary>
+    private readonly int[] _leads = new int[VoiceChannels.Channels];
+
+    /// <summary>Counts what a replayed read took from a channel, to the last <c>snd_mixahead</c> of it.</summary>
+    private void Lead(int channel, int read, int rate) =>
+        _leads[channel] = Math.Min((int)(MostMixedPerPass * rate), _leads[channel] + read);
 
     /// <summary>
     /// The mixer's read of each channel whose sound plays (`Voice_GetOutputData`): its ring from mixer time
@@ -326,8 +389,11 @@ public sealed class VoicePresenter : IDisposable
 
             if (!output.Feed(sounding.Voice, _read.AsMemory(0, read)) && output.HandsOutVoices)
             {
-                // Its sound was stolen or stopped: nothing reads the channel now.
+                // Its sound was stolen: the steal deletes the channel's mixer, whose release of `CAudioSourceVoice`
+                // (engine.dll x64 `0x18005a520`, the last reference) runs its destructor (`0x18005a3d0`), which frees the
+                // voice channel (`0x1800578c0`). Seen here at the next read rather than at the steal.
                 _sounds[channel] = null;
+                channels.Free(channel);
             }
         }
     }
@@ -361,7 +427,7 @@ public sealed class VoicePresenter : IDisposable
 
         if (!VoiceChannels.Filtered(Filter, packet.Speaker))
         {
-            _ = Channels.Add(packet.Entity, packet.Proximity, packet.Body.Span, Scale);
+            _ = Channels.Add(packet.Entity, packet.Proximity, packet.Body, Scale);
         }
     }
 
@@ -441,6 +507,21 @@ public sealed class VoicePresenter : IDisposable
             return;
         }
 
+        Play(output, slot, _read.AsSpan(0, read).ToArray(), listener, right, viewEntity, speakerAt);
+    }
+
+    /// <summary>The channel's streaming sound, starting with <paramref name="pcm"/>: spatialised and through the steal.</summary>
+    private void Play(
+        IAudioSink output,
+        int slot,
+        short[] pcm,
+        (float X, float Y, float Z) listener,
+        (float X, float Y, float Z) right,
+        int viewEntity,
+        Func<int, (float X, float Y, float Z, float Radius)?> speakerAt)
+    {
+        VoiceChannels channels = Channels;
+        int rate = channels.RateOf(slot);
         bool proximity = channels.ProximityOf(slot);
         int speaker = channels.EntityOf(slot);
 
@@ -473,7 +554,7 @@ public sealed class VoicePresenter : IDisposable
 
         // A voice channel's source is `CAudioSourceVoice`, whose IsVoiceSource is always true (engine.dll 0x180027340): it is
         // what the speech ducker listens for, and it is never ducked itself (B719). Its own copy: the sink matches a stop by it.
-        SoundSample first = new(rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = _read.AsSpan(0, read).ToArray(), IsVoiceSource = true };
+        SoundSample first = new(rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = pcm, IsVoiceSource = true };
 
         // Through the channel steal as any dynamic start (B730): a voice channel is not CHAN_VOICE, so it can be taken,
         // except from the local player by another source.

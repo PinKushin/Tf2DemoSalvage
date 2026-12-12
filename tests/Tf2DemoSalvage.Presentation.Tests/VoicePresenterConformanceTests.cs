@@ -69,6 +69,31 @@ public sealed class VoicePresenterConformanceTests
         (started, sink.Played[0].Sample.FrameCount).ShouldBe((16, FirstRead));
     }
 
+    /// <summary>
+    /// The pad counts down by the demo's own interval: at 1/33 s a tick, 0.1 s crosses zero on the fourth countdown, so a
+    /// channel assigned at tick 10 starts at 13 (at 1/64 s it is 16).
+    /// </summary>
+    [Test]
+    public void Update_AThirtyThreeTickDemo_PadsByItsOwnInterval()
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter(interval: 1f / 33f);
+
+        int started = RunUntil(presenter, sink, Speech(proximity: false), 9, 30, () => sink.Played.Count > 0, perTick: 1d / 33d);
+
+        started.ShouldBe(13);
+    }
+
+    /// <summary>No default interval stands in for the demo's: a pass before one is set is refused, not padded at a guess.</summary>
+    [Test]
+    public void Update_BeforeAnIntervalIsSet_Throws()
+    {
+        VoicePresenter presenter = new() { Decoders = _ => new Writing(_ => 1000) };
+
+        Should.Throw<InvalidOperationException>(() =>
+            presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: Speech(proximity: false)));
+    }
+
     /// <summary>Each pass after the start hands the sound what the mixer read since the last: a tick's 125 samples.</summary>
     [Test]
     public void Update_EachPassAfterTheStart_FeedsTheMixersAdvance()
@@ -205,7 +230,12 @@ public sealed class VoicePresenterConformanceTests
         jumped.Update(sink, 20, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
 
         (playing.Channels.Buffered(0), jumped.Channels.Buffered(0), jumped.Channels.HasStarted(0)).ShouldBe((1900, 1900, true));
-        sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(FirstRead);
+        Recording.Play played = sink.Played.ShouldHaveSingleItem();
+        played.Sample.FrameCount.ShouldBe(FirstRead);
+
+        // What the replay counted is decoded for the device: the start's samples and the ring's next read are speech.
+        jumped.Update(sink, 21, jumped: false, Origin, Ears, Tick, View, Nowhere, heard: heard);
+        (played.Sample.Pcm16.Span.Contains((short)0), sink.Fed.Single().Samples.Span.Contains((short)0)).ShouldBe((false, false));
     }
 
     /// <summary>A jump into the pad starts nothing until the pad drains, on the playthrough's frame.</summary>
@@ -366,22 +396,94 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// A channel whose sound another start took is read by nobody, so it does not starve: it holds its channel and its
-    /// speaker speaks until a packet or an init changes that, as `Voice_Idle` frees only a starved ring.
+    /// A channel whose sound another start took is freed: the steal deletes the channel's mixer, whose release of
+    /// `CAudioSourceVoice` (engine.dll x64 `0x18005a520`, the last reference) runs its destructor (`0x18005a3d0`), which
+    /// calls the free (`0x1800578c0`) on its channel: the record empties and `VoiceStatus` reports 0. Fed once, at 17; the
+    /// sink refuses the feed at 18, and the channel is free from then.
     /// </summary>
     [Test]
-    public void Update_AStolenSound_IsNoLongerReadAndItsChannelSpeaks()
+    public void Update_AStolenSound_FreesItsChannel()
     {
         Recording sink = new();
         VoicePresenter presenter = Presenter();
         HudHeard heard = Speech(proximity: false);
         Run(presenter, sink, heard, 9, 17);
+        bool speakingBefore = presenter.Speaking.Contains(Speaker);
         sink.Keeps = false;
 
-        Run(presenter, sink, heard, 18, 60, from: 9 * Tick);
+        Run(presenter, sink, heard, 18, 18, from: 9 * Tick);
 
-        // Fed once, at 17; read at 18 for the feed the sink refused, then by nobody.
-        (sink.Fed.Count, presenter.Speaking.Contains(Speaker), presenter.Channels.Buffered(0)).ShouldBe((1, true, 3200 - FirstRead - (2 * PerTick)));
+        (speakingBefore, sink.Fed.Count, presenter.Speaking.Contains(Speaker), presenter.Channels.InUse).ShouldBe((true, 1, false, 0));
+    }
+
+    /// <summary>
+    /// **A landing replays the mixer on the playthrough's clock** (D270): at 22050 Hz a tick of 0.015 s is 330.75 samples,
+    /// so a replay reading a whole 330 a frame would leave the ring 18 fuller after 24 frames. The playthrough is the oracle;
+    /// the two mixer clocks start on different samples, so they may differ by the one sample a floor can move.
+    /// </summary>
+    [Test]
+    public void Update_AJumpAt22050Hz_LandsThePlaythroughsRing()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, null));
+        heard.Add(new SceneVoice(10, Speaker - 1, false, new byte[64 * 20], Init: 0));
+        heard.Add(new SceneVoice(11, Speaker - 1, false, new byte[64 * 20], Init: 0));
+        VoicePresenter playing = Presenter(interval: 0.015f);
+        Run(playing, new Recording(), heard, 9, 40, perTick: 0.015d);
+        VoicePresenter jumped = Presenter(interval: 0.015f);
+
+        jumped.Update(new Recording(), 40, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+
+        Math.Abs(jumped.Channels.Buffered(0) - playing.Channels.Buffered(0)).ShouldBeLessThanOrEqualTo(1);
+    }
+
+    /// <summary>
+    /// A landing takes the start's <c>snd_mixahead</c> read on the start's frame, as the playthrough does: one frame of 160
+    /// samples is read whole at 16 and freed at 17, so a jump to 17 lands with nobody speaking, as playing to 17 does.
+    /// </summary>
+    [Test]
+    public void Update_AJumpPastAShortSpurtsStart_LandsItFreed()
+    {
+        HudHeard heard = Heard(new SceneVoice(10, Speaker - 1, false, OneFrame, Init: 0));
+        VoicePresenter playing = Presenter();
+        Run(playing, new Recording(), heard, 9, 17);
+        VoicePresenter jumped = Presenter();
+
+        jumped.Update(new Recording(), 17, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+
+        (playing.Channels.InUse, jumped.Channels.InUse, jumped.Speaking.Count).ShouldBe((0, 0, 0));
+    }
+
+    /// <summary>A landing on a tick the host holds nothing before still runs the inits read by it.</summary>
+    [Test]
+    public void Update_ALandingWithNothingHeldBeforeTheTick_RunsTheInitsReadByIt()
+    {
+        HudHeard heard = Speech(proximity: false);
+        heard.Forget(20);
+        VoicePresenter presenter = Presenter();
+
+        presenter.Update(new Recording(), 20, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+
+        presenter.Channels.InForce.ShouldNotBeNull().Codec.ShouldBe("vaudio_speex");
+    }
+
+    /// <summary>
+    /// `ProcessVoiceData` drops a packet read while `voice_enable` is 0: re-enabled at 11, the packet read at 10 never plays,
+    /// and the one read at 11 assigns on its own frame and starts after its own pad, at 17.
+    /// </summary>
+    [Test]
+    public void Update_APacketReadWhileVoiceIsOff_NeverPlays()
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        HudHeard heard = Speech(proximity: false);
+        presenter.Enabled = false;
+        Run(presenter, sink, heard, 9, 10);
+        presenter.Enabled = true;
+
+        int started = RunUntil(presenter, sink, heard, 11, 30, () => sink.Played.Count > 0, from: 2 * Tick);
+
+        (started, presenter.Channels.Assignments).ShouldBe((17, 1));
     }
 
     /// <summary>
@@ -545,9 +647,9 @@ public sealed class VoicePresenterConformanceTests
     public void SpeakingAt_NearASpurtsEnd_IsThePlaythroughsSpeaker(int tick, bool speaking)
     {
         VoiceSpurt spurt = VoicePlan.Build(
-            [.. Enumerable.Range(0, 2).Select(i => new VoiceArrival(10 + i, Speaker, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600), Array.Empty<byte>()))],
+            [.. Enumerable.Range(0, 2).Select(i => new VoiceArrival(10 + i, Speaker, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600)))],
             0.015f).ShouldHaveSingleItem();
-        VoicePresenter presenter = new() { Plan = [spurt] };
+        VoicePresenter presenter = new() { Plan = [spurt], Interval = 0.015f };
 
         presenter.SpeakingAt(tick).Contains(Speaker).ShouldBe(speaking);
     }
@@ -611,8 +713,8 @@ public sealed class VoicePresenterConformanceTests
     private static (float X, float Y, float Z, float Radius)? Nowhere(int entity) => null;
 
     /// <summary>A presenter on 1/64 s ticks whose decoders write <paramref name="value"/> of a running sample index, 1000 by default.</summary>
-    private static VoicePresenter Presenter(Func<int, short>? value = null) =>
-        new() { Decoders = _ => new Writing(value ?? (_ => 1000)), Interval = Tick, Scale = 1f };
+    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick) =>
+        new() { Decoders = _ => new Writing(value ?? (_ => 1000)), Interval = interval, Scale = 1f };
 
     private sealed class Writing(Func<int, short> value) : IVoiceStreamDecoder
     {

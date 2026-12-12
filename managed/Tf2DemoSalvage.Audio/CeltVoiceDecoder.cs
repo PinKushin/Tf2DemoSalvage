@@ -164,10 +164,10 @@ public sealed class CeltVoiceDecoder : IDisposable
 
     /// <summary>Decodes one CELT frame.</summary>
     /// <param name="frame">
-    /// One frame's bytes — <see cref="CompressedFrameBytes"/> of them. Frames arrive bare and
+    /// One frame's bytes — <see cref="FrameBytes"/> of them. Frames arrive bare and
     /// concatenated with no framing of their own; see <c>findings/02-net-messages.md</c>.
     /// </param>
-    /// <returns>16-bit PCM, one channel, exactly <see cref="NativeCelt.FrameSize"/> samples.</returns>
+    /// <returns>16-bit PCM, one channel, exactly <see cref="FrameSize"/> samples: 512 for `vaudio_celt`, 1024 for `_high`.</returns>
     /// <exception cref="ObjectDisposedException">The decoder has been disposed.</exception>
     /// <exception cref="ArgumentException"><paramref name="frame"/> is empty.</exception>
     /// <exception cref="InvalidOperationException">libcelt rejected the frame.</exception>

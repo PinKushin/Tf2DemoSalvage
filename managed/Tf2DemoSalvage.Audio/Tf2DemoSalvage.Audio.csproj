@@ -56,6 +56,8 @@
     <InternalsVisibleTo Include="Tf2DemoSalvage.Audio.Tests" />
     <!-- `speech-duck` (B719) plays a demo's voice into a loopback output and reads the device's gains back. -->
     <InternalsVisibleTo Include="Tf2DemoSalvage.Probe" />
+    <!-- The voice presenter's tests read the channel records' counts (VoiceChannels.Buffered, Assignments, InForce). -->
+    <InternalsVisibleTo Include="Tf2DemoSalvage.Presentation.Tests" />
   </ItemGroup>
 
   <ItemGroup>
