@@ -79,6 +79,17 @@ public sealed class CommandBufferConformanceTests
     }
 
     /// <summary>
+    /// A slot never written is the zeroed `CUserCmd` the buffer was allocated with (`in_main.cpp:1652`; `Reset`,
+    /// `usercmd.h:41-43`): it answers sequence 0, whose number it holds. The control: 90 shares the slot and is refused.
+    /// </summary>
+    /// <param name="sequence">The sequence asked for.</param>
+    /// <param name="answered">Whether a command is answered.</param>
+    [TestCase(0, true)]
+    [TestCase(90, false)]
+    public void Get_AnUnwrittenSlot_AnswersSequenceZeroAlone(int sequence, bool answered) =>
+        (new CommandBuffer().Get(sequence)?.Command.CommandNumber == 0).ShouldBe(answered);
+
+    /// <summary>
     /// A cache is not state: two buffers that read the same, one of whose lists was asked for, digest alike, and a copy
     /// carries no list (`StateCopy.Digest`, the check that a window left its checkpoint unchanged).
     /// </summary>

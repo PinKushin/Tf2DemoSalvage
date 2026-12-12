@@ -512,6 +512,22 @@ public sealed class RecorderPredictionPendingTests
         RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(expected);
     }
 
+    /// <summary>
+    /// An acknowledgement of -1 asks for command 0 first, which the engine's never-written slot answers with its zeroed
+    /// command (`in_main.cpp:1652`, `prediction.cpp:1623`), so it runs before 1. The control: acknowledged 0, only 1.
+    /// </summary>
+    /// <param name="acknowledged">The packet's acknowledgement.</param>
+    /// <param name="expected">The sequences run.</param>
+    [TestCase(-1, new[] { 0, 1 })]
+    [TestCase(0, new[] { 1 })]
+    public void Pending_AnAcknowledgementBeforeEveryCommand_RunsTheUnwrittenSlotsCommandZero(int acknowledged, int[] expected)
+    {
+        CommandBuffer ring = new();
+        ring.ReadUserCmd(Recorded(100, 1));
+
+        RecorderPrediction.Pending(ring, acknowledged).Select(command => command.Sequence).ShouldBe(expected);
+    }
+
     /// <summary>`if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): at most 89 commands.</summary>
     [Test]
     public void Pending_MoreThanTheBackupPastTheAcknowledgement_Is89Commands()

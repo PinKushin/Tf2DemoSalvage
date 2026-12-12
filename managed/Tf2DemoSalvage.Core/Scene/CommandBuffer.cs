@@ -72,8 +72,23 @@ public sealed class CommandBuffer
     /// </summary>
     /// <param name="sequence">Its sequence.</param>
     /// <returns>The command, or null.</returns>
-    public RecordedUserCommand? Get(int sequence) =>
-        _commands[Slot(sequence)] is { } held && held.Command.CommandNumber == sequence ? held : null;
+    /// <remarks>
+    /// A slot never written is the zeroed `CUserCmd` the buffer was allocated with (`in_main.cpp:1652`, `Reset` in
+    /// `usercmd.h:41-43`): number 0, so it answers sequence 0 and no other.
+    /// </remarks>
+    public RecordedUserCommand? Get(int sequence)
+    {
+        if (_commands[Slot(sequence)] is not { } held)
+        {
+            return sequence == 0 ? Unwritten : null;
+        }
+
+        return held.Command.CommandNumber == sequence ? held : null;
+    }
+
+    /// <summary>`CUserCmd::Reset`'s command: every field zero.</summary>
+    private static readonly RecordedUserCommand Unwritten =
+        new(0, 0, new UserCommand(0, 0, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
 
     /// <summary>
     /// Whether a command in a list held by sequence answers `GetUserCmd` for one: read as that sequence, so it is the one
