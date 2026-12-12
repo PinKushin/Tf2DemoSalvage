@@ -2033,6 +2033,34 @@ silences it. A jump lands on the stepped records. A filter drops before assignme
 `CorpusVoicePlaybackTests` plays z1800 through the host's heard packets, the records and a recording sink, and asserts
 that every stream carries speech.
 
+#### What landed (2026-12-12)
+
+The design above landed as written, with these details settled in the code:
+
+- **The mixer's clock.** Each pass reads `floor(to × rate) − floor(from × rate)` samples of each channel, from mixer
+  time, so no pass drifts. Mixer time is wall time, but it advances at most 0.1 s a pass (`MostMixedPerPass`). A long
+  hitch therefore reads 0.1 s, not the whole gap, and the ring underruns rather than jumping. Below full speed, the
+  channel underruns into silence and is not freed, because each packet clears the starved flag before the next
+  `Voice_Idle`. That is the engine's behaviour, measured by the presenter test that plays at half speed.
+- **The landing replays at 1x.** Frames with no channel in use are skipped to the frame before the next packet. Each
+  replayed frame reads `Interval × rate` samples silently, adds its packets, and runs `Idle`. The streams of the
+  channels started at the tick begin after the replay. A test lands a jump and compares the samples fed to a stream
+  with the playthrough's: they agree (1900 = 1900).
+- **A `cl_voice_filter` change no longer cuts voice.** Only a timeline change withdraws the presenter. A filter change
+  re-plans the seek HUD's speakers and leaves the channels, as the engine's filter acts only on later packets.
+- **OpenAL Soft paints about 64 frames past a starved stream's end.** The stream test reads its waiting level past
+  128 frames for that reason. *Measured* through the loopback device.
+- **A stream that runs dry is kept** and starts again at the next `Feed`, as the engine's voice sound waits on its ring.
+
+**Group G's open items, from this step:**
+
+1. The decoder state is not checkpointable, so a landing resets the decoders and reassigns any channel assigned before
+   the host's window (above).
+2. `SpeakingAt`, for the seek HUD, still reads the plan rather than the stepped records.
+3. The steal reads a stream's `SamplesLeft` as fed minus dequeued minus the played part of the current buffer,
+   interpolated. `CAudioSourceVoice`'s own count is not read.
+4. The underrun's copy of the last samples read is not ported (step 1, above).
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
