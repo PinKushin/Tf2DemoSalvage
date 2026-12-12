@@ -1060,8 +1060,9 @@ POV pug: they differ on 17 of 6,112 ticks with a building. All 17 are sentry 383
 false throughout, which reads as a new sentry at a reused index. The host holds 3337.66 1038.50 480.03 from its first
 frame: a created entity's history starts at its first origin. The timeline's pose starts 13 units away (3350.36 1033.34
 481.82) and slides to the same point by 41633. The wire carried no such positions, so the slide is the timeline's own,
-mechanism not established. It stays the seek's answer until group G replaces it. **Untested by a unit test:** no fixture
-yet re-creates an entity at a reused index, which is the only case that tells the two apart. Owed before the merge.
+mechanism not established. It stays the seek's answer until group G replaces it. The host's side is tested on a sentry
+re-created at a reused index (`BuildingOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt`). That
+fixture's timeline answers the same, so the timeline's 13-unit slide on the real demo is still not reproduced.
 
 **Not moved yet in group B:** the dormant players, whose record carries the overhead icons, a state machine the timeline
 alone keeps (`OverheadEffects`, B765): it moves with the players' overhead port, not before. The camera's fog. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
