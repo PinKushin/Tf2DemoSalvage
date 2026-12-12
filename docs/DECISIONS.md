@@ -12356,3 +12356,34 @@ late entries. How many a real demo carries is measured by the group D probe befo
 - The source of what loads is the engine's precache tables, as the engine reads them, rather than the timeline's
   narrower model list (`DemoModels.cs`). That part is the standing parity rule, not this decision.
 
+## D287 — worn items stay loaded before the first frame, above Valve; the load and the draw are still the engine's (2026-12-12)
+
+**The question** (D283 step 6, group D). TF2 loads a worn item's model only when an entity references it, through the
+model loader's queue: one model at a time, at least two frames each, and the entity draws nothing until its model
+is ready (finding 118, "Group D, the worn items"). So in TF2 a hat can appear a moment after its wearer. The viewer
+loads every worn item with the map (`DemoModels.Worn`, `LoadedMap.cs`), so it never shows that pop-in. Asked whether
+to port the queue, **the owner picked "Keep preloading"** (a picked option, D183). Then, in their own words:
+*"if we are already above valve, then keep it, but make sure we are still handeling the actual loading and redering
+like valve"*.
+
+**What it means.**
+- Only the TIMING of a worn item's load is above Valve: it is loaded before the first frame and is never pending.
+  It is a row in `docs/ABOVE-VALVE.md` with a test.
+- Everything else about loading and drawing a worn item follows the engine: which models are dynamic (the
+  `DynamicModels` table and a negative model index), how a model, its materials and its textures are read, and how it
+  is bone-merged and drawn. A parity fix in any of those is still a defect fix, not a question for the owner.
+- D286 is untouched. A late precache-table entry still loads in the frame that reads it.
+
+**And the extra must not become a second structure** — the owner again, straight after: *"like make sure this extra
+isnt going to cost us downt he line, like the timeline stuff did"*. The timeline was an above-Valve convenience that
+grew into a parallel model of the game, and D283 is the cost of taking it out. Today's preload is that same shape:
+`DemoModels.Worn` reads the TIMELINE's props, so it is one of the timeline's readers. So the port is built like this:
+- The engine's dynamic-model loader is ported whole: the records, `AddRef`/`Release`, the queue, the callbacks,
+  `IsDynamicModelLoading`, an entity that draws nothing while pending, and the unload pass.
+- The extra is ONE step on top of it. At level load, every name the recording's `DynamicModels` table ever carries
+  is referenced, finished synchronously, and held by the session. That is a look-ahead over the string table, not
+  the timeline. Because the hold is never released, the unload pass never frees those models, and nothing is ever
+  pending.
+- Taking the extra out is then removing that one step, and the engine's path is already there and already tested.
+  No reader of the timeline is added, and `DemoModels.Worn`'s timeline scan goes when the port lands.
+

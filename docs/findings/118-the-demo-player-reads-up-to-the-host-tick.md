@@ -1980,6 +1980,9 @@ prints `unload` later. No line prints a load's completion or its duration: `"Loa
 The read gives the floor: two frames per model, one model at a time. The 2020 STV demo (`etf2l-12030`) did not play
 at all (`CL_ParseClassInfo_EndClasses: CreateDecoders failed`). *Measured on live TF2.*
 
+**Decided (owner, D287):** the viewer keeps loading every worn item before the first frame, above Valve. Only that
+timing differs; how each model is loaded and drawn stays the engine's.
+
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
 and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.
