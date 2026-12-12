@@ -39,6 +39,10 @@ public sealed class RecorderPrediction
     private MapLevel? _brushLevel;
     private IReadOnlyList<(ScenePropTrack Track, int HeadNode)> _brushTracks = [];
     private double _askedTick = double.NaN;
+
+    /// <summary>The inputs <see cref="_answer"/> was predicted from, and their version then: null for the timeline's.</summary>
+    private CommandBuffer? _askedInput;
+    private int _askedVersion;
     private PredictedMotion? _answer;
 
     /// <summary>The last frame's landings, by command (B172).</summary>
@@ -216,12 +220,37 @@ public sealed class RecorderPrediction
     /// </returns>
     public (float X, float Y, float Z)? VelocityAt(double tick) => MotionAt(tick)?.Velocity;
 
+    /// <summary>
+    /// The commands and packet acknowledgements prediction reads (D283 group E): the host's, as read, where it is given
+    /// one; the timeline's lists, the control, otherwise.
+    /// </summary>
+    private Inputs Read(CommandBuffer? input) =>
+        input is null
+            ? new(_timeline.UserCommands, _timeline.PacketAcknowledgements, null)
+            : new(input.Commands, input.Packets, input);
+
+    /// <summary>What prediction reads: the commands, the packets' acknowledgements, and the host's ring when there is one.</summary>
+    /// <param name="Commands">The usercmds held, in sequence order.</param>
+    /// <param name="Packets">The packets' ticks and acknowledgements, in read order.</param>
+    /// <param name="Buffer">The host's ring, asked as `PerformPrediction` asks `GetUserCmd`; null for the timeline's lists.</param>
+    private readonly record struct Inputs(
+        IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets, CommandBuffer? Buffer)
+    {
+        /// <summary>The commands prediction re-runs past an acknowledgement, by now.</summary>
+        public IReadOnlyList<RecordedUserCommand> Queued(int acknowledged, int tick) =>
+            Buffer is { } ring ? RecorderPrediction.Pending(ring, acknowledged) : RecorderPrediction.Pending(Commands, acknowledged, tick);
+    }
+
     /// <summary>The recorder's predicted velocity and ground at a moment of playback (B768); null as for <see cref="VelocityAt"/>.</summary>
     /// <param name="tick">The playback position.</param>
+    /// <param name="input">The landed host's inputs; null reads the timeline's.</param>
     /// <returns>What movement left him with, or null when prediction has nothing to add or cannot run.</returns>
-    public PredictedMotion? MotionAt(double tick)
+    public PredictedMotion? MotionAt(double tick, CommandBuffer? input = null)
     {
-        if (BitConverter.DoubleToInt64Bits(tick) == BitConverter.DoubleToInt64Bits(_askedTick))
+        // The same tick from the same inputs, unchanged since: a restored or rebuilt host, or the timeline in its place,
+        // is asked again.
+        if (BitConverter.DoubleToInt64Bits(tick) == BitConverter.DoubleToInt64Bits(_askedTick) &&
+            ReferenceEquals(input, _askedInput) && (input?.Version ?? 0) == _askedVersion)
         {
             return _answer;
         }
@@ -232,56 +261,64 @@ public sealed class RecorderPrediction
         }
 
         _askedTick = tick;
+        (_askedInput, _askedVersion) = (input, input?.Version ?? 0);
         _landings.Clear();
         _lastPending = null;
-        _answer = Predict((int)Math.Floor(tick));
+        _answer = Predict((int)Math.Floor(tick), Read(input));
 
         return _answer;
     }
 
     /// <summary><see cref="VelocityAt"/>'s answer for a whole tick, asked without touching its cache or its landings.</summary>
     /// <param name="tick">The whole playback tick; every fraction of it predicts the same.</param>
+    /// <param name="input">The landed host's inputs; null reads the timeline's.</param>
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
     /// <remarks>For the seek scan (D233), which asks earlier ticks between two frames and must not reset this frame's.</remarks>
-    public (float X, float Y, float Z)? VelocityThrough(int tick) =>
-        LastPacket(_timeline.PacketAcknowledgements, tick) is { } packet ? PredictFrom(packet, tick, null)?.Velocity : null;
+    public (float X, float Y, float Z)? VelocityThrough(int tick, CommandBuffer? input = null)
+    {
+        Inputs read = Read(input);
+        return LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, null, read)?.Velocity : null;
+    }
 
     /// <summary>
     /// What prediction leaves on the recorder for the host (B862): every command read by <paramref name="tick"/> past the
     /// last packet, each with its origin and `curtime`, without touching <see cref="MotionAt"/>'s cache or its landings.
     /// </summary>
     /// <param name="tick">The whole tick the demo has read through.</param>
+    /// <param name="input">The asking host's own inputs, as `CL_RunPrediction` reads `cl`; null reads the timeline's.</param>
     /// <returns>
     /// The frame; one with no command when every command read is acknowledged; null with no packet yet or where the port
     /// declines, as for <see cref="VelocityAt"/>.
     /// </returns>
     /// <remarks>A walk ahead's host asks from its own thread while the frame's asks from the view's, so the prediction is locked.</remarks>
-    public PredictedFrame? FrameThrough(int tick)
+    public PredictedFrame? FrameThrough(int tick, CommandBuffer? input = null)
     {
-        if (LastPacket(_timeline.PacketAcknowledgements, tick) is not { } packet)
+        Inputs read = Read(input);
+        if (LastPacket(read.Packets, tick) is not { } packet)
         {
             return null;
         }
 
-        if (Pending(_timeline.UserCommands, packet.Acknowledged, tick).Count == 0)
+        if (read.Queued(packet.Acknowledged, tick).Count == 0)
         {
             return new PredictedFrame([], 0f, default);
         }
 
         List<PredictedCommand> commands = [];
-        return PredictFrom(packet, tick, null, commands) is { } motion
+        return PredictFrom(packet, tick, null, commands, read) is { } motion
             ? new PredictedFrame(commands, commands[^1].ChangeTime + _timeline.IntervalPerTick, motion.Velocity)
             : null;
     }
 
-    private PredictedMotion? Predict(int tick)
-    {
-        return LastPacket(_timeline.PacketAcknowledgements, tick) is { } packet ? PredictFrom(packet, tick, _landings) : null;
-    }
+    private PredictedMotion? Predict(int tick, Inputs read) =>
+        LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, _landings, null, read) : null;
 
-    /// <inheritdoc cref="PredictFrom(ValueTuple{int, int}, int, List{PredictedLanding}?, List{PredictedCommand}?)"/>
+    /// <summary>The velocity prediction reaches from one packet's state, over the timeline's lists.</summary>
+    /// <param name="packet">The packet's tick and acknowledgement.</param>
+    /// <param name="tick">The tick whose commands are read; later than the packet's for there to be any.</param>
+    /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
     public (float X, float Y, float Z)? PredictFrom((int Tick, int Acknowledged) packet, int tick) =>
-        PredictFrom(packet, tick, null)?.Velocity;
+        PredictFrom(packet, tick, null, null, Read(null))?.Velocity;
 
     /// <summary>The velocity prediction reaches from one packet's state, with every command read by a tick re-run on it.</summary>
     /// <param name="packet">The packet's tick and acknowledgement.</param>
@@ -290,8 +327,13 @@ public sealed class RecorderPrediction
     /// <param name="landings">Receives each command's landing; null for none. Also records the newest pending command.</param>
     /// <remarks>Public so the next packet can be compared with it: its state includes exactly these commands.</remarks>
     /// <param name="commands">Receives each command's latch (<see cref="FrameThrough"/>); null for none.</param>
+    /// <param name="read">The commands and acknowledgements read (<see cref="Read"/>).</param>
     private PredictedMotion? PredictFrom(
-        (int Tick, int Acknowledged) packet, int tick, List<PredictedLanding>? landings, List<PredictedCommand>? commands = null)
+        (int Tick, int Acknowledged) packet,
+        int tick,
+        List<PredictedLanding>? landings,
+        List<PredictedCommand>? commands,
+        Inputs read)
     {
         using System.Threading.Lock.Scope held = _gate.EnterScope();
 
@@ -300,7 +342,7 @@ public sealed class RecorderPrediction
             return null;
         }
 
-        IReadOnlyList<RecordedUserCommand> pending = Pending(_timeline.UserCommands, packet.Acknowledged, tick);
+        IReadOnlyList<RecordedUserCommand> pending = read.Queued(packet.Acknowledged, tick);
 
         if (pending.Count == 0 || _world() is not { } level)
         {
@@ -394,7 +436,8 @@ public sealed class RecorderPrediction
             IsLoser = IsLoserAt(_timeline, recorder, packet.Tick, tick),
             LastDeployTime = recorder.ActiveWeapon is { } active
                 ? LastDeployTime(
-                    _timeline.UserCommands, packet.Acknowledged, active, ActiveBefore, packetTime, _timeline.IntervalPerTick)
+                    read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), packetTime,
+                    _timeline.IntervalPerTick)
                 : null,
         };
 
@@ -464,9 +507,8 @@ public sealed class RecorderPrediction
     /// <summary>
     /// The recorder's <c>m_hActiveWeapon</c> before a command ran: as of the last packet that did not yet include it.
     /// </summary>
-    private int? ActiveBefore(int sequence)
+    private int? ActiveBefore(IReadOnlyList<(int Tick, int Acknowledged)> packets, int sequence)
     {
-        IReadOnlyList<(int Tick, int Acknowledged)> packets = _timeline.PacketAcknowledgements;
         int low = 0;
         int high = packets.Count;
 
@@ -656,6 +698,10 @@ public sealed class RecorderPrediction
 
         float extra = ((recorder.StunFlags ?? 0) & StunControls) != 0 ? ControlStunAnimTime : 0f;
         int limit = packetTick - (int)MathF.Ceiling((duration + extra) / _timeline.IntervalPerTick) - 1;
+
+        // The timeline's packets even on the host's path: the engine's m_flStunEnd is player state stamped in
+        // OnDataChanged (tf_player_shared.cpp:1440-1450), not prediction input, and a stun outlasts the host's 90
+        // packets. Filed for the player's port (finding 118, group E).
         IReadOnlyList<(int Tick, int Acknowledged)> packets = _timeline.PacketAcknowledgements;
         int changed = packetTick;
 
@@ -701,21 +747,59 @@ public sealed class RecorderPrediction
         return Find(_timeline.PlayersAt(before), recorder.EntityIndex) is { } earlier && MovementStunned(earlier);
     }
 
-    /// <summary>The commands <c>PerformPrediction</c> runs: past the acknowledgement, read by now, in order.</summary>
-    /// <param name="commands">Every usercmd, in stream order.</param>
+    /// <summary>
+    /// The commands <c>PerformPrediction</c> runs: <c>incoming_acknowledged + i</c> from <c>i = 1</c>, read by now, in order,
+    /// stopping past <c>outgoing_command</c>, once <c>i</c> reaches <c>MULTIPLAYER_BACKUP</c>, and where <c>GetUserCmd</c>
+    /// answers NULL (<c>prediction.cpp:1611-1628</c>).
+    /// </summary>
+    /// <param name="commands">The usercmds held, in sequence order.</param>
     /// <param name="acknowledged">The last command the packet's state includes.</param>
     /// <param name="tick">The playback tick; a usercmd is read when playback reaches its tick.</param>
     /// <returns>The commands to re-run.</returns>
-    public static IReadOnlyList<RecordedUserCommand> Pending(
-        IReadOnlyList<RecordedUserCommand> commands, int acknowledged, int tick)
+    /// <remarks>
+    /// The timeline's lists, the control: "read by now" stands for `outgoing_command`, and the command read as each sequence
+    /// for the slot `GetUserCmd` looks in.
+    /// </remarks>
+    public static IReadOnlyList<RecordedUserCommand> Pending(IReadOnlyList<RecordedUserCommand> commands, int acknowledged, int tick)
     {
         ArgumentNullException.ThrowIfNull(commands);
 
         List<RecordedUserCommand> pending = [];
 
-        for (int index = FirstAfter(commands, acknowledged); index < commands.Count && commands[index].Tick <= tick; index++)
+        for (int index = FirstAfter(commands, acknowledged), i = 1;
+            index < commands.Count && commands[index].Tick <= tick &&
+            i < CommandBuffer.MultiplayerBackup && CommandBuffer.Holds(commands[index], acknowledged + i);
+            index++, i++)
         {
             pending.Add(commands[index]);
+        }
+
+        return pending;
+    }
+
+    /// <summary>
+    /// <c>PerformPrediction</c>'s loop over the host's ring (<c>prediction.cpp:1611-1628</c>): <c>incoming_acknowledged + i</c>
+    /// from <c>i = 1</c>, stopping past <c>outgoing_command</c> (`lastoutgoingcommand`; nothing is choked in playback), once
+    /// <c>i</c> reaches <c>MULTIPLAYER_BACKUP</c>, and where <c>GetUserCmd</c> answers NULL.
+    /// </summary>
+    /// <param name="ring">The host's commands.</param>
+    /// <param name="acknowledged">The last command the packet's state includes.</param>
+    /// <returns>The commands to re-run, in order.</returns>
+    public static IReadOnlyList<RecordedUserCommand> Pending(CommandBuffer ring, int acknowledged)
+    {
+        ArgumentNullException.ThrowIfNull(ring);
+
+        List<RecordedUserCommand> pending = [];
+
+        for (int i = 1; (long)acknowledged + i <= (ring.LastOutgoing ?? long.MinValue) && i < CommandBuffer.MultiplayerBackup; i++)
+        {
+            if (ring.Get(acknowledged + i) is not { } command)
+            {
+                break;
+            }
+
+            // Run as `current_command` (prediction.cpp:1614), which a slot read as another sequence is not.
+            pending.Add(command with { Sequence = acknowledged + i });
         }
 
         return pending;

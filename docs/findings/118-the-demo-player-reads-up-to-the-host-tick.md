@@ -1441,6 +1441,77 @@ they are not read yet. **Found on the way:** a `userinfo` create appended after 
 reaches the timeline's roster, while the same create at the demo's start does. The cause is not traced; the test
 places its create at the start.
 
+### Group E, recorder prediction (2026-12-12)
+
+**The engine's route, read before any code.** Prediction's inputs reach the client as the demo player reads them, one
+command at a time; nothing asks the whole recording.
+
+- **`dem_usercmd`** (`CDemoPlayer::ReadPacket`, engine.dll `0x180072ee0` in the program the decompiler holds, case 5;
+  `0x1800741e0` above is the same function in the build the earlier sections cite): reads the outgoing sequence and the
+  command bytes (`"CDemo::ReadUserCmd"`), hands them to the client's `DecodeUserCmdFromBuffer` (client vtable `+200`),
+  and stores the sequence in `0x18053f484`, `cl.lastoutgoingcommand`. The client's `CInput::DecodeUserCmdFromBuffer`
+  writes the command into `m_pCommands[ sequence_number % MULTIPLAYER_BACKUP ]` (`in_main.cpp:1313-1319`), a ring of
+  `MULTIPLAYER_BACKUP` 90 commands (`c_baseentity.h:109`, allocated `in_main.cpp:1652`). `GetUserCmd` answers a sequence
+  only while its slot still holds it, NULL once a newer command has overwritten it (`in_main.cpp:1399-1410`).
+- **A packet's acknowledgement**: the same function's default case reads the `democmdinfo_t` and then the two sequence
+  numbers (`0x1800be7d0`) and hands them to the net channel (`+0x198`) before the packet's bytes. The second is the last
+  command the packet's state includes (measured, `RecordedUserCommandTests`). It reaches `cl.command_ack`
+  (`0x18053f490`) through the channel's packet start; that write goes through the client state's `this` and was not
+  located (*interpolated* from the reads below). `0x1800881c0` hands `command_ack - last_command_ack` (`0x18053f48c`) to
+  prediction as the commands acknowledged, and runs `CL_RunPrediction` first while a demo plays.
+- **`CL_RunPrediction`** (`0x180092710`): with sign-on state 6, `m_nDeltaTick >= 0` and the demo not skipping, it calls
+  `IPrediction::Update( m_nDeltaTick, m_nDeltaTick > 0, last_command_ack, lastoutgoingcommand + chokedcommands )`
+  (`0x18053f48c`, `0x18053f484 + 0x18053f488`). `PerformPrediction` (`prediction.cpp:1570-1650`) then runs
+  `incoming_acknowledged + i` from `i = 1` until it passes the outgoing command, `i` reaches `MULTIPLAYER_BACKUP`, or
+  `GetUserCmd` answers NULL (`:1611-1628`).
+
+**So the reach is bounded by the engine.** The client holds the last 90 commands by sequence and the last
+acknowledgement; prediction runs at most 89 of them, and stops at the first it no longer holds. `RecorderPrediction`
+reaches back further in two places, both reconstructing client state the demo does not carry:
+
+- `LastDeployTime` (`m_flLastDeployTime`) walks the commands before the acknowledgement for `CanAirDash`'s 0.7 seconds,
+  47 commands at 66.67 ticks, and `ActiveBefore` asks the last packet before each of them. Both fit inside 90 commands
+  and 90 packets.
+- `StunExpireTime` walks packets back for as long as the stun lasts, which can be seconds. The engine has no such walk:
+  `CTFPlayerShared::OnDataChanged` stamps `m_flStunEnd` with `curtime` when `m_iMovementStunParity` changes
+  (`tf_player_shared.cpp:1440-1450`). That is player state, group A's, not prediction input; it stays on the timeline's
+  packet list until the player's stun state is ported, filed.
+
+**On the host.** `DemoHost.Input`, a `CommandBuffer`: the 90-slot ring by sequence, `lastoutgoingcommand`, and the
+last 90 packets' tick and acknowledgement, written as `ReadPacket` hands each command over, each at the tick the timeline
+places it (`EntityStateTable.ReadAt`), so the two agree. `RecorderPrediction` reads the landed host's buffer where one is
+landed and the timeline's lists otherwise, the timeline the control; the host's own prediction (`ClientEntityList.LocalPrediction`)
+always reads its own buffer, as `CL_RunPrediction` reads `cl`. `Pending` now stops where the engine's loop stops: at
+the first missing sequence and after 89 commands.
+
+**The review round (2026-12-12), four seats.** Two corrections came out of it, both read from the SDK:
+
+- **`GetUserCmd` compares the DECODED number, not the slot's sequence** (`in_main.cpp:1405`, Fable). The engine decodes
+  each command from `nullcmd` (`:1315-1318`), so a command the writer left unnumbered is number 1 (`usercmd.cpp:211`)
+  and answers no other sequence. `CommandBuffer.Holds` asks both, and the timeline's list path asks the same.
+- **`MotionAt`'s cache was keyed on the tick alone** while its answer now depends on whose inputs it read (all four
+  seats). It is keyed on the inputs and their `Version` too.
+
+Rounds three and four moved the host's walk onto the ring itself. `PerformPrediction` asks `GetUserCmd` per slot
+(`prediction.cpp:1611-1628`), and `GetUserCmd` answers by slot and decoded number alone (`in_main.cpp:1399-1405`). A
+command read as 101 but numbered 11 sits in slot 11 and is run, which the list's `Holds` (sequence and number both)
+refused. It is run AS 11, `current_command`, so the landing threshold and `ProcessMovement` see the engine's number.
+The walk stops past `lastoutgoingcommand` (`:1617`), which is the sequence read last, not the highest one held. It also
+stops at 89 commands (`:1620`). The list and `Holds` remain for the timeline path only.
+
+**Still keyed by the read sequence:** `LastDeployTime` reconstructs the deploy time before the pending commands from the
+timeline's command list, sorted by read sequence. It differs from the ring only where a slot was read as another
+sequence, the same rare case. That goes with group G's fallback.
+
+Round five compared each statement of the loop and `GetUserCmd` with the host's walk and found one difference. A slot
+never written is the zeroed `CUserCmd` the buffer was allocated with (`in_main.cpp:1652`, `Reset` in
+`usercmd.h:41-43`). It answers sequence 0, so a packet acknowledging -1 runs command 0 before 1. `CommandBuffer.Get` now
+does the same. The timeline's list holds no unwritten slot and still runs only 1 there, which is the same group G
+fallback. Whether any real demo acknowledges -1 is not checked.
+
+**Not parity yet:** where no host has landed on the tick asked — the seek scan's earlier ticks above all — prediction
+still reads the timeline's whole lists. That fallback goes with group G, which gives a seek its own host at each tick.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

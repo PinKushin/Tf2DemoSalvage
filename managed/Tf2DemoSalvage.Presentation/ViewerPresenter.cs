@@ -1748,7 +1748,7 @@ public sealed partial class ViewerPresenter : IDisposable
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
 
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
-                    LocalPrediction = tick => _demoSystems.Prediction?.FrameThrough(tick),
+                    LocalPrediction = (tick, input) => _demoSystems.Prediction?.FrameThrough(tick, input),
                 },
                 SnapshotSeconds,
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });

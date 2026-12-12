@@ -150,9 +150,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `CPrediction::Update` for the local player (D205, B862): asked once a frame with the tick the demo has read through,
-    /// it answers what prediction ran; null for no prediction (a SourceTV demo, or no map yet).
+    /// it answers what prediction ran; null for no prediction (a SourceTV demo, or no map yet). It is handed the host's
+    /// own <see cref="CommandBuffer"/>, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`, D283 group E).
     /// </summary>
-    public Func<int, PredictedFrame?>? LocalPrediction { get; init; }
+    public Func<int, CommandBuffer, PredictedFrame?>? LocalPrediction { get; init; }
 
     /// <summary>`gpGlobals->interval_per_tick`.</summary>
     public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;

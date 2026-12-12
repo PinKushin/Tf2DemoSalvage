@@ -575,8 +575,11 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
     {
+        // The viewpoint first: it advances the host, whose inputs prediction then reads once landed (D283 group E).
+        Core.Container.RecordedView? viewpoint = ViewpointAt(tick, interpolating);
         timeline.PlayersAt(
-            tick, into, interpolating, ViewpointAt(tick, interpolating), _playerFeet, Prediction?.MotionAt(tick), Clock);
+            tick, into, interpolating, viewpoint, _playerFeet,
+            Prediction?.MotionAt(tick, LandedHost((int)Math.Floor(tick))?.Input), Clock);
         PlayPlayers(tick, into, interpolating);
     }
 
@@ -605,7 +608,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         int whole = (int)Math.Floor(tick);
 
         return entityIndex == timeline.RecorderEntityIndex && Player?.ViewsAt(whole) == true
-            ? timeline.PlayerAt(tick, entityIndex, recorderViewed: true, Prediction?.VelocityThrough(whole))
+            ? timeline.PlayerAt(tick, entityIndex, recorderViewed: true, Prediction?.VelocityThrough(whole, LandedHost(whole)?.Input))
             : timeline.PlayerAt(tick, entityIndex);
     }
 

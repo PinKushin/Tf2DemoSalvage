@@ -1,0 +1,96 @@
+using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene.Prediction;
+
+namespace Tf2DemoSalvage.Scene.Tests;
+
+/// <summary>
+/// D283 group E: prediction reads the commands and acknowledgements the host has read (<see cref="CommandBuffer"/>), as
+/// `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`), where it is given one, and the timeline's lists, the control,
+/// where not. A recorder in an empty world, airborne, a packet at 100 acknowledging command 5, commands 6 and 7 read at
+/// 101 and 102: two ticks of gravity, <c>800 × 0.015 × 2 = 24</c> down; one tick, 12.
+/// </summary>
+public sealed class RecorderPredictionInputTests
+{
+    private const float Interval = 0.015f;
+
+    [Test]
+    public void VelocityThrough_TheHostsBufferHoldingWhatTheTimelineHolds_AgreesWithTheTimeline()
+    {
+        RecorderPrediction prediction = Prediction();
+        CommandBuffer input = Buffer(6, 7);
+
+        (prediction.VelocityThrough(102), prediction.VelocityThrough(102, input)).ShouldBe(((0f, 0f, -24f), (0f, 0f, -24f)));
+    }
+
+    [Test]
+    public void FrameThrough_TheHostsBufferHoldingOneCommand_RunsOnlyThatOne()
+    {
+        RecorderPrediction prediction = Prediction();
+
+        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Velocity.Z).ShouldBe((2, -12f));
+    }
+
+    /// <summary>
+    /// The answer is cached per tick AND per inputs: the same tick asked of the timeline, then of a buffer holding one
+    /// command, then of that buffer once it has read the second, predicts each afresh (two ticks, one, two).
+    /// </summary>
+    [Test]
+    public void MotionAt_TheSameTickFromOtherOrChangedInputs_PredictsAgain()
+    {
+        RecorderPrediction prediction = Prediction();
+        CommandBuffer input = Buffer(6);
+        float? fromTimeline = prediction.MotionAt(102)?.Velocity.Z;
+        float? fromOne = prediction.MotionAt(102, input)?.Velocity.Z;
+
+        input.ReadUserCmd(Command(102, 7));
+
+        (fromTimeline, fromOne, prediction.MotionAt(102, input)?.Velocity.Z).ShouldBe((-24f, -12f, -24f));
+    }
+
+    /// <summary>
+    /// The host's path stops past `lastoutgoingcommand` (`prediction.cpp:1617`): 7 read before 6 leaves 6 the last sent, so
+    /// one command runs, 12 down. The control: read in order, both run, 24.
+    /// </summary>
+    /// <param name="first">The sequence read first.</param>
+    /// <param name="second">The sequence read last.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(7, 6, -12f)]
+    [TestCase(6, 7, -24f)]
+    public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen) =>
+        (Prediction().FrameThrough(102, Buffer(first, second))?.Velocity.Z).ShouldBe(fallen);
+
+    [Test]
+    public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
+        Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
+
+    private static RecorderPrediction Prediction()
+    {
+        ScenePlayer recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(100, [recorder])],
+            PlayerFlagLayout.Current,
+            [Command(101, 6), Command(102, 7)],
+            [(100, 5)],
+            Interval);
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+
+        return new RecorderPrediction(timeline, () => level);
+    }
+
+    private static CommandBuffer Buffer(params int[] sequences)
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadPacket(100, 5);
+        foreach (int sequence in sequences)
+        {
+            buffer.ReadUserCmd(Command(95 + sequence, sequence));
+        }
+
+        return buffer;
+    }
+
+    private static RecordedUserCommand Command(int tick, int sequence) =>
+        new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
+}
