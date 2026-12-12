@@ -1512,6 +1512,67 @@ fallback. Whether any real demo acknowledges -1 is not checked.
 **Not parity yet:** where no host has landed on the tick asked — the seek scan's earlier ticks above all — prediction
 still reads the timeline's whole lists. That fallback goes with group G, which gives a seek its own host at each tick.
 
+### Group C, sounds (2026-12-12)
+
+The demo's own sounds moved next. `DemoHost.Hear` reads the `soundprecache` table's create and updates into its own
+`SoundNames`, and each `svc_Sounds` through `DemoTimeline.SoundsOf`, the one function the timeline now builds its sounds
+with, so the two cannot disagree on a field. This is where `CClientState::ProcessSounds` (`0x1801f98b0`) queues each sound
+(read in the decompiler, above). The tick is the read placement `Hear` already uses. A signon's sounds are held until the
+first packet sound is read and are then placed at its tick, which is the timeline's rule for the signon's ambience
+(its tick is the server's, not the demo's). They are kept in `HudHeard.Sounds`, under the same forgetting as the HUD's
+items. The HUD's reach is at least twelve seconds, against the sound schedule's two-second catch-up.
+
+`SoundPresenter.Update` takes the landed host's `HudHeard`. On a played frame, when the host still holds the span since
+the last pass, the frame's demo sounds are the host's in that span, merged with the schedule's client-made sounds by
+`ExplosionSounds.Merged`, the merge the schedule was built with. `CL_DispatchSounds` (`0x18008bb10`) hands its queue on
+once a frame, in order, and empties it, and the half-open span is what gives each sound to one frame only. On a skip the
+schedule is played as before. B550's dispatch of static sounds and stops can reach back past anything the host holds, so
+it stays on the timeline's list, and so does a seek's pre-roll deck.
+
+Tested by `RunFrame_SignonAndPacketSounds_KeepsEachAsTheTimelineRecordsIt`: the host's sounds equal the timeline's in tick,
+name, channel, stop and signon flag, with the timeline's own list as the control. Also tested by
+`Update_SoundsTheHostHeard_StartsEachOnceInOrder`: with no host, the schedule's sound plays (the control). With a host,
+its three sounds play in order across frames, a paused frame repeats none, and the schedule's copy is not played beside
+them. Each test was broken on purpose and went red. For the first, the signon's placement was dropped. For the second,
+the span's lower bound was made inclusive, and then the host was ignored. *Evidence class:* the engine route was read
+from the decompiler. The equality and the once-each delivery are differential, on synthetic demos. No corpus demo was
+run and nothing was heard.
+
+**Not parity yet.** The skip dispatch and the pre-roll still read the timeline's whole-demo list. The engine's skip has
+the mixer's channels to keep a static sound playing, and our seek has no equivalent yet. The client-made sounds
+(explosions, impacts, mediguns, decapitations) are still a schedule built from the whole demo. A demo whose signon carries sounds and whose packets carry none never has those sounds
+placed by the host. The timeline keeps them at the signon's own tick, because it sees the whole demo and the host cannot
+know that no packet sound will come. The engine needs neither rule: `ProcessSounds` queues the signon's sounds as they are
+read, and the first frame's `CL_DispatchSounds` hands them on. Both of our rules are the timeline's approximation of that
+first frame, and are replaced when the signon is played as a frame (group G). No demo has been seen with no packet sound.
+
+`SoundNames` is copied into each checkpoint, as `_precache` is. The table is a few hundred names, written once at signon
+and rarely updated after. It is not measured.
+
+**Review round 2.** A review suspected that the host stamps a first-frame packet's sounds 0 while the timeline stamps the
+packet's demo tick. The direction was wrong but the divergence was real. The timeline rewrites every packet's tick to its
+read placement (`EntityStateTable.ReadAt`) before reading a message, so it stamps 0. The host asked its own table, which
+does not exist until `dem_datatables`, and for a packet read before that fell back to the demo tick. A test with a sound
+in a packet at demo tick 100, ahead of the schema, saw the host stamp 100 and the timeline 0. The host now answers as a
+fresh table does, 0 or less, and the two agree. Every message the HUD hears takes that tick, not only sounds. A real
+demo writes `dem_datatables` before its first packet, so this was seen only on a synthetic one. Whether a sound on the
+first frame's tick plays at all is the schedule's reposition rule (B550), the same with or without the host, and is not
+changed here. The order `FromHost` returns is then sorted again by `InFrameOrder`, stably, by phase and tick, so only a
+tie is decided by `ExplosionSounds.Merged`: the recording's sound first. A signon sound read after the first packet sound is
+now inserted after every held sound at or before its tick, where the timeline's stable sort puts it, rather than at the
+tail. An update to any string table is handed to `SoundNames` with the table's own name, so another table's update
+renames nothing. *Evidence class:* differential, on synthetic demos, with the timeline as the control; each new test was
+broken on purpose and went red. Nothing was heard.
+
+**Review round 3, what is still not parity.** The insertion fixes the list's ORDER, not whether that late signon sound is
+heard. Its tick is the first packet sound's, which a played frame has usually passed by the time it is read, so no span
+reaches it. The engine plays it on the frame it is read (`ProcessSounds` queues, `CL_DispatchSounds` hands on). The
+timeline has the same gap. It goes with group G beside the signon with no packet sound. Separately, before
+`dem_datatables` the host has no table, so it neither notes a packet (`NotePacket`) nor the clock for it, where the
+timeline's table notes both. Only `Hear`'s tick was aligned in round 2. This is latent, because no real demo carries a
+packet before its schema, and goes with group G too. The first-frame test now carries a game event beside the sound, and
+the host's event tick equals the timeline's, 0.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

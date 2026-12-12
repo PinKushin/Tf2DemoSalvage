@@ -85,6 +85,15 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>The roster events read since its last change carry, shared between them as the timeline shares it.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
+
+    /// <summary>The `soundprecache` table as read, which names each sound's number.</summary>
+    private readonly SoundNames _soundNames = new();
+
+    /// <summary>The signon's sounds, held until the first packet sound places them (<see cref="HearSounds"/>).</summary>
+    private readonly List<SceneSound> _signonSounds = [];
+
+    /// <summary>The first packet sound's tick, or null before one is read.</summary>
+    private int? _firstPacketSoundTick;
     private float _interpolation;
 
     /// <summary>Starts playback of a demo's commands.</summary>
@@ -169,7 +178,7 @@ public sealed class DemoHost : IDisposable
     /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
     public bool SpectatorGuiShown { get; private set; }
 
-    /// <summary>The game events and HUD user messages read, for the HUD's reach (D283 group C).</summary>
+    /// <summary>The game events, HUD user messages and the demo's own sounds read, kept for the HUD's reach (D283 group C).</summary>
     public HudHeard HudHeard { get; } = new();
 
     /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
@@ -646,7 +655,7 @@ public sealed class DemoHost : IDisposable
 
         // Prediction's inputs (`CDemoPlayer::ReadPacket`, `0x180072ee0`): the usercmd into the client's ring, the packet's
         // acknowledgement before its messages. Placed as the timeline places them; with no table nothing is FULL yet.
-        int readAt = _table?.ReadAt(command.Type, command.Tick) ?? Math.Min(command.Tick, 0);
+        int readAt = ReadAt(command);
         if (command.Type == DemoCommandType.UserCmd && command.Prologue.Length >= sizeof(int))
         {
             Input.ReadUserCmd(RecordedUserCommand.From(command with { Tick = readAt }));
@@ -876,13 +885,19 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
+    /// The tick a command is placed at as it is read (`EntityStateTable.ReadAt`), as the timeline places it. Before
+    /// `dem_datatables` there is no table and nothing is full yet: the first frame's 0 or less, as a fresh table answers.
+    /// </summary>
+    private int ReadAt(DemoCommand command) => _table?.ReadAt(command.Type, command.Tick) ?? Math.Min(command.Tick, 0);
+
+    /// <summary>
     /// What the HUD hears of a message as it is read (D283 group C): the roster the listeners resolve names with
     /// (`userinfo`), each game event with that roster, and each user message the HUD keeps, as the timeline records them.
     /// </summary>
     private void Hear(INetMessage message, DemoCommand command)
     {
-        // A signon's messages carry the command's own tick; a packet's, the tick it is read at (`EntityStateTable.ReadAt`).
-        int tick = command.Type == DemoCommandType.Signon ? command.Tick : _table?.ReadAt(command.Type, command.Tick) ?? command.Tick;
+        // A signon's messages carry the command's own tick; a packet's, the tick it is read at.
+        int tick = command.Type == DemoCommandType.Signon ? command.Tick : ReadAt(command);
 
         switch (message)
         {
@@ -905,8 +920,63 @@ public sealed class DemoHost : IDisposable
                 HudHeard.Add(kept);
                 break;
 
+            case CreateStringTableMessage { Name: SoundNames.TableName } soundTable:
+                _soundNames.Add(soundTable);
+                break;
+
+            // Any other table's update falls through: `SoundNames` takes only its own table's, by the name the id resolves to.
+            case UpdateStringTableMessage soundUpdate:
+                _soundNames.Add(soundUpdate, _state.StringTableName(soundUpdate.TableId));
+                break;
+
+            case SoundsMessage { Count: > 0 } played:
+                HearSounds(DemoTimeline.SoundsOf(played, _soundNames, _state.NetworkProtocol, tick, command.Type == DemoCommandType.Signon));
+                break;
+
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`): each sound as it is read, for `CL_DispatchSounds`
+    /// (`0x18008bb10`) to hand on in order. No skip gate: our seek plays every frame (D270), so `CL_DispatchSound`'s
+    /// (`0x18008b7f0`) is never taken here.
+    /// </summary>
+    /// <remarks>
+    /// A signon's sounds are placed at the first packet sound's tick, as the timeline places them: its tick is the server's
+    /// at the moment recording began, not the demo's.
+    /// </remarks>
+    private void HearSounds(IEnumerable<SceneSound> read)
+    {
+        foreach (SceneSound sound in read)
+        {
+            if (!sound.FromSignon && _firstPacketSoundTick is null)
+            {
+                _firstPacketSoundTick = sound.Tick;
+
+                foreach (SceneSound waiting in _signonSounds)
+                {
+                    HudHeard.Add(waiting with { Tick = sound.Tick });
+                }
+
+                _signonSounds.Clear();
+            }
+
+            if (!sound.FromSignon)
+            {
+                HudHeard.Add(sound);
+            }
+            else if (_firstPacketSoundTick is { } first)
+            {
+                // A signon read after the first packet sound goes where the timeline's stable sort puts it: after every
+                // held sound at or before that tick. No demo has been seen to carry one.
+                HudHeard.AddInTickOrder(sound with { Tick = first });
+            }
+            else
+            {
+                _signonSounds.Add(sound);
+            }
         }
     }
 

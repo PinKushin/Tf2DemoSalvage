@@ -3093,6 +3093,52 @@ public sealed class DemoTimeline
         _ => null,
     };
 
+    /// <summary>The sounds an `svc_Sounds` carries, each as the timeline records it (shared with <see cref="DemoHost"/>, D283 group C).</summary>
+    /// <param name="played">The message.</param>
+    /// <param name="soundNames">The `soundprecache` table as read so far.</param>
+    /// <param name="protocol">The network protocol.</param>
+    /// <param name="tick">The tick of the command that carried it.</param>
+    /// <param name="fromSignon">Whether that command is a signon.</param>
+    /// <returns>The sounds, in the order the server wrote them.</returns>
+    internal static IEnumerable<SceneSound> SoundsOf(SoundsMessage played, SoundNames soundNames, ushort protocol, int tick, bool fromSignon) =>
+        SoundDecoder.Decode(played.Body.Span, played.Count, played.BodyBits, protocol).Select(sound => new SceneSound(
+                tick,
+
+                // Empty rather than dropped when the number names nothing: an
+                // unresolvable sound still happened, and discarding it would make a
+                // gap in the table look like silence in the recording.
+                soundNames.Resolve(sound.SoundNumber) ?? string.Empty,
+                sound.SoundNumber,
+                sound.EntityIndex,
+                sound.Channel,
+                sound.Volume,
+                sound.SoundLevel,
+                sound.Pitch,
+                sound.DelaySeconds,
+                sound.OriginX,
+                sound.OriginY,
+                sound.OriginZ,
+                sound.IsAmbient,
+                (sound.Flags & SoundDecoder.StopFlag) != 0,
+                fromSignon)
+            {
+                ChangesVolume = (sound.Flags & SoundDecoder.ChangeVolumeFlag) != 0,
+                ChangesPitch = (sound.Flags & SoundDecoder.ChangePitchFlag) != 0,
+                ServerTimed = (sound.Flags & SoundDecoder.DelayFlag) != 0,
+
+                // `params.fromserver`, which `CL_DispatchSound` sets for every network sound (B732).
+                FromServer = true,
+
+                // `SND_IGNORE_PHONEMES` (soundflags.h:128): the mouth skips this one (B513).
+                IgnoresPhonemes = (sound.Flags & IgnorePhonemesFlag) != 0,
+
+                // `nSpeakerEntity` (soundinfo.h:366): the mouth the mixer moves when not -1 (B513).
+                SpeakerEntity = sound.SpeakerEntity,
+
+                // `SND_SPEAKER` (soundflags.h:125): a microphone's speaker plays it (B724).
+                ThroughSpeaker = (sound.Flags & SoundDecoder.SpeakerFlag) != 0,
+            });
+
     /// <summary>Every `controlpoint_starttouch` and `controlpoint_endtouch` (-1 area), and every `ResetHUD` (player -2), in tick order.</summary>
     public IReadOnlyList<(int Tick, int Player, int Area)> TouchChanges { get; private init; } = [];
 
@@ -4982,46 +5028,9 @@ public sealed class DemoTimeline
                     // stream: each sound is written against the one before it, so it can only be
                     // read in order and only once.
                     case SoundsMessage { Count: > 0 } played:
-                        foreach (DecodedSound sound in SoundDecoder.Decode(
-                            played.Body.Span, played.Count, played.BodyBits, (ushort)protocol))
+                        foreach (SceneSound sound in SoundsOf(played, soundNames, (ushort)protocol, command.Tick, command.Type == DemoCommandType.Signon))
                         {
-                            sounds.Add(new SceneSound(
-                                command.Tick,
-
-                                // Empty rather than dropped when the number names nothing: an
-                                // unresolvable sound still happened, and discarding it would make a
-                                // gap in the table look like silence in the recording.
-                                soundNames.Resolve(sound.SoundNumber) ?? string.Empty,
-                                sound.SoundNumber,
-                                sound.EntityIndex,
-                                sound.Channel,
-                                sound.Volume,
-                                sound.SoundLevel,
-                                sound.Pitch,
-                                sound.DelaySeconds,
-                                sound.OriginX,
-                                sound.OriginY,
-                                sound.OriginZ,
-                                sound.IsAmbient,
-                                (sound.Flags & SoundDecoder.StopFlag) != 0,
-                                command.Type == DemoCommandType.Signon)
-                            {
-                                ChangesVolume = (sound.Flags & SoundDecoder.ChangeVolumeFlag) != 0,
-                                ChangesPitch = (sound.Flags & SoundDecoder.ChangePitchFlag) != 0,
-                                ServerTimed = (sound.Flags & SoundDecoder.DelayFlag) != 0,
-
-                                // `params.fromserver`, which `CL_DispatchSound` sets for every network sound (B732).
-                                FromServer = true,
-
-                                // `SND_IGNORE_PHONEMES` (soundflags.h:128): the mouth skips this one (B513).
-                                IgnoresPhonemes = (sound.Flags & IgnorePhonemesFlag) != 0,
-
-                                // `nSpeakerEntity` (soundinfo.h:366): the mouth the mixer moves when not -1 (B513).
-                                SpeakerEntity = sound.SpeakerEntity,
-
-                                // `SND_SPEAKER` (soundflags.h:125): a microphone's speaker plays it (B724).
-                                ThroughSpeaker = (sound.Flags & SoundDecoder.SpeakerFlag) != 0,
-                            });
+                            sounds.Add(sound);
                         }
 
                         continue;
