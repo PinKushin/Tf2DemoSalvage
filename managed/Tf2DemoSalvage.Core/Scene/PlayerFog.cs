@@ -107,6 +107,16 @@ public sealed class PlayerFog
     /// <summary>A copy to draw a held frame on, so its write-back is thrown away (<see cref="DemoHost.RenderHeld"/>).</summary>
     internal PlayerFog Copy() => (PlayerFog)MemberwiseClone();
 
+    /// <summary>
+    /// What a render writes back: `m_CurrentFog` (its normalised `dirPrimary`), the held sky direction and the fog colour.
+    /// Read before a render and put back on a copy, it draws the frame again as it stood (<see cref="DemoHost.RenderHeld"/>).
+    /// </summary>
+    internal (FogParams Current, (float X, float Y, float Z) Sky, (float Red, float Green, float Blue)? Colour) Drawable
+    {
+        get => (_current, _skyDirection, FogColor);
+        set => (_current, _skyDirection, FogColor) = value;
+    }
+
     /// <summary>`m_CurrentFog` as the last call left it.</summary>
     public FogParams Current => _current;
 

@@ -1143,13 +1143,14 @@ normalisations blend at about 0.55 and 1.
 replay ran only the host frame, so a landed state lacked every render's write-back: `DemoPlayback.RunFrame` now renders
 each frame through its gates, records them beside the frame time, replays a recorded frame with its own gates (a frame
 played with other gates replaces the record from there), and snapshots after the render, as a playthrough holds it. The
-walk ahead renders through the gates of the last seek or advance (sixth round, below). Whether the main view calls
-`EnableWorldFog` is `ViewGates.WorldFogDrawn`, which the presentation folds from the map's water as
-`!eyeInVolume || (expensiveWater && refract)`. `m_bEyeInFogVolume` is set from `render->GetVisibleFogVolume` (`:2668`). With
-cheap water (`:2704`) the eye in a volume is `CSimpleWorldView`, which sets the volume's fog instead (`:5766-5781`). With
-expensive water it is `CUnderWaterView`, whose own pass makes no world fog (`:6158-6193`) but whose `CRefractionView` calls
-`EnableWorldFog` when `m_bRefract` (`:2611-2616`, `:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`; that is
-the fourth caller in the paragraph above. A closed gate publishes no world fog and makes no write-back. A monitor decides
+walk ahead renders every frame whole (seventh round, below). Whether the main view's frame calls `EnableWorldFog` is
+`ViewGates.WorldFogDrawn`, which `ViewGates.WorldFogDrawnFor` folds from the map's water as
+`!eyeInVolume || (!cheapWater && refract)`. `m_bEyeInFogVolume` is set from `render->GetVisibleFogVolume` (`:2668`). With
+cheap water (`if ( info.m_bCheapWater )`, `:2674`) the eye in a volume is `CSimpleWorldView`, which sets the volume's fog
+instead (`:5766-5781`). With expensive water it is `CUnderWaterView`, whose own pass draws with the volume's fog
+(`SetFogVolumeState`, `:6182`) but whose `CRefractionView` calls `EnableWorldFog` when `m_bRefract` (`:2610-2617`,
+`:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`; that is the fourth caller in the paragraph above, so under
+water refracting `DemoHost.WorldFog` is the refraction's fog, not the main world's. A closed gate publishes no world fog and makes no write-back. A monitor decides
 its own eye (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`)
 and could differ, a camera under water; filed, not modelled: every monitor draws through `EnableWorldFog`. So does the
 water volume's own fog colour, which `SetFogVolumeState` leaves in the render context. `GetZFar` (`view.cpp:598-622`)
@@ -1171,11 +1172,23 @@ renders those gates on a copy of the player's fog, so the published fog follows 
 direction or fog colour is written back. A frozen frame now also nulls `ClearFogColor`, as it draws no main view.
 `SetClearColorToFogColor` reads the colour back as `unsigned char ucFogColor[3]` (`viewrender.cpp:756-758`); the float to
 byte conversion inside `FogColor3fv` is not in the SDK and was not found in the decompiler's database, so it is left to the
-renderer, unverified. **D270 divergence, filed:** the walk ahead renders through the gates of the last seek or advance,
-the camera at its target, but in a playthrough each frame before the target had its own gates (the sky hidden in one room,
-the eye under water in another), so a landing from the walk can hold a different write-back than playing there would.
-Closing it needs each walked frame's gates, which only the camera on that frame decides. Evidence class: read from
-published source; the divergence is arithmetic, not measured.
+renderer, unverified.
+
+**Seventh review round: a held frame draws from before its render, and the walk renders whole.** A held frame copied the
+fog after the frame's own render had written back, so holding gates A, then B, then A again drew A with a second
+normalisation, and its clear colour was that frame's world colour. `DemoHost.RenderView` now keeps the state its render
+writes back (`m_CurrentFog`, the sky direction, the fog colour: `PlayerFog.Drawable`, three value fields, no allocation)
+before it renders, and `RenderHeld` draws from a copy of that, so any held gates show exactly what the frame's own render
+would have drawn with them. A frozen frame records its gates too, so a held frame after it with the earlier gates draws.
+`DemoPlayback` also holds with the viewer's gates where it returns without rendering: `RunFrame` after `dem_stop`, and
+every replay's landed frame (a restored snapshot, a recorded frame with its own gates, or a host already at the target or
+stopped). The sixth round had the walk render through the gates of the last seek or advance, read on the walk's thread
+at whatever moment it ran, so a landing snapshot depended on thread timing. The walk renders every frame whole again,
+which is repeatable, and the landed frame is held with the seek's gates. **D270 divergence, filed:** a playthrough whose
+frames before the target had closed gates (the sky hidden, the eye under water, the monitors off) writes back otherwise:
+the blend's normalisation (a last-bit difference after the second), the sky's held direction, and the fog colour the
+clear reads. A landing from the walk holds the all-open write-back. Closing it needs each walked frame's gates, which only
+the camera on that frame decides. Evidence class: read from published source; the divergence is arithmetic, not measured.
 
 **`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
 MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative

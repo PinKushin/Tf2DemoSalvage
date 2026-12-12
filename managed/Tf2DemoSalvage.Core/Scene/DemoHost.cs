@@ -169,7 +169,10 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     public SceneSoundscape? Soundscape { get; private set; }
 
-    /// <summary>The fog the last <see cref="RenderView"/>'s `EnableWorldFog` drew through, or null for none or not drawn.</summary>
+    /// <summary>
+    /// The fog the last <see cref="RenderView"/>'s `EnableWorldFog` drew through, or null for none or not drawn. Under water
+    /// refracting it is `CRefractionView`'s; the main underwater pass draws with the volume's fog (<see cref="ViewGates.WorldFogDrawn"/>).
+    /// </summary>
     public SceneFog? WorldFog { get; private set; }
 
     /// <summary>The fog the last <see cref="RenderView"/>'s `Enable3dSkyboxFog` drew the 3D sky through, or null for none or not drawn.</summary>
@@ -359,6 +362,44 @@ public sealed class DemoHost : IDisposable
     /// </param>
     public void RenderView(ViewGates gates)
     {
+        _preRender = _fog.Drawable;
+        Draw(gates);
+    }
+
+    /// <summary>
+    /// A frame the viewer holds still, D279 (`docs/memory/a-paused-frame-is-frozen.md`, above Valve, which renders every frame):
+    /// with the gates last rendered, nothing; with others, what this frame's <see cref="RenderView"/> would have drawn with
+    /// them, from the fog state before that render and on a copy of it, so no blend normalisation, sky direction or fog
+    /// colour is written back.
+    /// </summary>
+    public void RenderHeld(ViewGates gates)
+    {
+        if (gates == _rendered)
+        {
+            return;
+        }
+
+        PlayerFog held = _fog;
+        _fog = held.Copy();
+        if (_preRender is { } before)
+        {
+            _fog.Drawable = before;
+        }
+
+        Draw(gates);
+        _fog = held;
+    }
+
+    /// <summary>The gates <see cref="RenderView"/> or <see cref="RenderHeld"/> last drew with; null before the first.</summary>
+    private ViewGates? _rendered;
+
+    /// <summary>The fog state before the last <see cref="RenderView"/>; null before the first.</summary>
+    private (FogParams, (float, float, float), (float, float, float)?)? _preRender;
+
+    /// <summary>The render <see cref="RenderView"/> and <see cref="RenderHeld"/> share.</summary>
+    private void Draw(ViewGates gates)
+    {
+        _rendered = gates;
         if (gates.Frozen)
         {
             _monitorsDrawn = [];
@@ -379,29 +420,7 @@ public sealed class DemoHost : IDisposable
         // context's last fog colour, before the main view's world sets its own.
         ClearFogColor = _fog.FogColor;
         WorldFog = hasLocal && gates.WorldFogDrawn ? _fog.World(CurTime, eye) : null;
-        _rendered = gates;
     }
-
-    /// <summary>
-    /// A frame the viewer holds still, D279 (`docs/memory/a-paused-frame-is-frozen.md`, above Valve, which renders every frame):
-    /// with the gates last rendered, nothing; with others, the fog <see cref="RenderView"/> would draw for them from the held
-    /// state, on a copy of it, so no blend normalisation, sky direction or fog colour is written back.
-    /// </summary>
-    public void RenderHeld(ViewGates gates)
-    {
-        if (gates == _rendered)
-        {
-            return;
-        }
-
-        PlayerFog held = _fog;
-        _fog = held.Copy();
-        RenderView(gates);
-        _fog = held;
-    }
-
-    /// <summary>The gates <see cref="RenderView"/> last drew with; null before its first.</summary>
-    private ViewGates? _rendered;
 
     /// <summary>
     /// `GetZFar`'s fog half (`view.cpp:598-622`): the local player's `m_CurrentFog.farz` as `SetUpViews` read it at this frame's

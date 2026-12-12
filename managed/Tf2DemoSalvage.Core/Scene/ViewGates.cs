@@ -18,15 +18,26 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// The host adds the local player and `m_skybox3d.area != 255` (`:4852-4860`).
 /// </param>
 /// <param name="WorldFogDrawn">
-/// Whether the main view calls `EnableWorldFog`, which the presentation folds from the map's water as
-/// <c>!eyeInVolume || (expensiveWater &amp;&amp; refract)</c>. `eyeInVolume` is `m_fogInfo.m_bEyeInFogVolume`, set from
-/// `render->GetVisibleFogVolume` (`:2668`); `expensiveWater` is the `m_bCheapWater` test that picks the view (`:2704`); `refract`
-/// is `m_waterInfo.m_bRefract` (`:2611-2616`). With cheap water the eye in a volume is `CSimpleWorldView`, which sets the volume's
-/// fog instead (`:5766-5781`). With expensive water it is `CUnderWaterView`, whose own pass makes no world fog (`:6158-6193`) but
-/// whose `CRefractionView` does when it refracts (`:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`.
+/// Whether the main view's frame calls `EnableWorldFog`: <see cref="WorldFogDrawnFor"/> of the map's water at the eye. Under
+/// water refracting, that call is `CUnderWaterView::CRefractionView`'s (`:6222-6232`); the main underwater pass itself draws
+/// with the volume's fog (`SetFogVolumeState`, `:6182`), so a <see cref="DemoHost.WorldFog"/> then is the refraction's fog,
+/// not the main world's.
 /// </param>
 public readonly record struct ViewGates(bool Frozen, bool DrawMonitors, bool Skybox3dVisible, bool WorldFogDrawn)
 {
     /// <summary>A frame drawn whole: not frozen, monitors drawn, the 3D sky visible, the world fog drawn.</summary>
     public static ViewGates Drawn => new(Frozen: false, DrawMonitors: true, Skybox3dVisible: true, WorldFogDrawn: true);
+
+    /// <summary>
+    /// `DrawWorldAndEntities`' choice of view (`viewrender.cpp:2652-2718`) as whether it calls `EnableWorldFog`. With the eye
+    /// out of any fog volume, the world view does. With cheap water (`if ( info.m_bCheapWater )`, `:2674`) the eye in a volume
+    /// is `CSimpleWorldView`, which sets the volume's fog instead (`:5766-5781`), refraction or not. With expensive water it
+    /// is `CUnderWaterView` (`:6158-6193`), whose `CRefractionView` calls it (`:6222-6232`) only when `m_bRefract`
+    /// (`:2610-2617`).
+    /// </summary>
+    /// <param name="eyeInFogVolume">`m_fogInfo.m_bEyeInFogVolume`, from `render->GetVisibleFogVolume` (`:2668`).</param>
+    /// <param name="cheapWater">`WaterRenderInfo_t::m_bCheapWater`.</param>
+    /// <param name="refract">`WaterRenderInfo_t::m_bRefract`.</param>
+    public static bool WorldFogDrawnFor(bool eyeInFogVolume, bool cheapWater, bool refract) =>
+        !eyeInFogVolume || (!cheapWater && refract);
 }

@@ -50357,8 +50357,9 @@ building its host, since building a host reads nothing from the demo and the ord
 `AdvanceTo` judging a landing by its drawn tick rather than its playback tick. The walk runs one tick a frame, so a
 landing's drawn tick equals its playback tick and those two measures cannot be told apart.
 *Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
-*Open, D270 divergence*: the walk renders the fog through the last seek's or advance's gates, where a playthrough's
-earlier frames had their own, so a landing from it can hold another blend write-back (finding 118, sixth review round).
+*Open, D270 divergence*: the walk renders every frame's fog whole, which is repeatable, where a playthrough with closed
+gates before the target writes back otherwise (blend, sky direction, fog colour); the landed frame is held with the
+seek's gates (finding 118, seventh review round).
 
 **Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`
 (1 of 95; 85 passed, 9 skipped) with a UI Automation `FindFirst` timeout right after the End button. Rerunning
