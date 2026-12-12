@@ -22,6 +22,9 @@ public enum VoiceKind
 
     /// <summary><c>vaudio_celt</c>: bare 64-byte CELT frames.</summary>
     Celt,
+
+    /// <summary><c>vaudio_celt_high</c>: <c>vaudio_celt</c> at quality 4, bare 128-byte CELT frames of 1024 samples at 44100 Hz.</summary>
+    CeltHigh,
 }
 
 /// <summary>How a voice packet is framed: its decoder, its rate, and how many samples it holds — read without decoding.</summary>
@@ -80,6 +83,12 @@ public static class VoiceDecoding
 
             case "vaudio_celt":
                 return new VoiceFraming(VoiceKind.Celt, CeltVoiceDecoder.SampleRate, body.Length / CeltVoiceDecoder.CompressedFrameBytes * NativeCelt.FrameSize);
+
+            // `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for this name and hands every decoder quality 4,
+            // the mode table's entry 4 (findings/02).
+            case "vaudio_celt_high":
+                return new VoiceFraming(
+                    VoiceKind.CeltHigh, CeltVoiceDecoder.HighSampleRate, body.Length / CeltVoiceDecoder.HighCompressedFrameBytes * CeltVoiceDecoder.HighFrameSize);
 
             default:
                 return default;
@@ -184,6 +193,7 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
         VoiceKind.Silk => new SilkVoiceDecoder(),
         VoiceKind.Speex => new SpeexVoiceDecoder(),
         VoiceKind.Celt => new CeltVoiceDecoder(),
+        VoiceKind.CeltHigh => new CeltVoiceDecoder(high: true),
         _ => throw new InvalidOperationException("no decoder for " + kind),
     };
 
@@ -220,7 +230,7 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
                 break;
 
             case CeltVoiceDecoder celt:
-                rejected += Frames(body.ToArray(), CeltVoiceDecoder.CompressedFrameBytes, frame => pcm.AddRange(celt.Decode(frame)));
+                rejected += Frames(body.ToArray(), celt.FrameBytes, frame => pcm.AddRange(celt.Decode(frame)));
                 break;
         }
 

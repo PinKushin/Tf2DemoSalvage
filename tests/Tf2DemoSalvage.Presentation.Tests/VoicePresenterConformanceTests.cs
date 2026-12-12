@@ -815,6 +815,29 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
+    /// `ProcessVoiceData` (`0x1801fa0d0`) adds every packet as it is read, whichever of our paths supplies the samples: a
+    /// packet read on a frame the host does not cover reaches the channel too, so the mixer reads its 0.2 s before the
+    /// ring runs dry. Started at 16, 0.119 s on a mixer at 17 ms a tick, three packets last to 0.719 s, past tick 51; two
+    /// would have starved it past tick 39.
+    /// </summary>
+    [Test]
+    public void Update_APacketReadOnAPlanFrame_ReachesTheChannel()
+    {
+        HudHeard heard = Heard(
+            new SceneVoice(10, 2, false, new byte[280], Init: 0),
+            new SceneVoice(11, 2, false, new byte[280], Init: 0),
+            new SceneVoice(12, 2, false, new byte[280], Init: 0));
+        Recording sink = new();
+        VoicePresenter presenter = Presenter(Spurt(proximity: false, packets: 3));
+
+        HostRun(presenter, sink, heard, 9, 11, perTick: 0.017d);
+        HostRun(presenter, sink, null, 12, 12, from: 0.051d, perTick: 0.017d);
+        int freed = HostRunUntil(presenter, sink, heard, 13, 100, () => sink.Silenced.Count > 0, from: 0.068d, perTick: 0.017d);
+
+        (presenter.Channels.Assignments, freed).ShouldBe((1, 52));
+    }
+
+    /// <summary>
     /// A plan frame queued a run on a channel another heard speaker already holds in the records, so the host frame after
     /// it cannot hold that channel for it; the run's next packet assigns another channel, but the run in hand is not started
     /// a second time.
@@ -919,8 +942,9 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>Plays ticks <paramref name="first"/> to <paramref name="last"/>, one a pass, the mixer at 15 ms a tick from <paramref name="from"/>.</summary>
-    private static void HostRun(VoicePresenter presenter, Recording sink, HudHeard? heard, int first, int last, double from = 0d) =>
-        HostRunUntil(presenter, sink, heard, first, last, () => false, from: from);
+    private static void HostRun(
+        VoicePresenter presenter, Recording sink, HudHeard? heard, int first, int last, double from = 0d, double perTick = 0.015d) =>
+        HostRunUntil(presenter, sink, heard, first, last, () => false, from: from, perTick: perTick);
 
     /// <summary>Plays ticks until <paramref name="until"/> holds; the tick it first held on, or -1.</summary>
     private static int HostRunUntil(

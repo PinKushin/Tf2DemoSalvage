@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Audio;
@@ -225,7 +226,11 @@ public sealed class VoicePresenter : IDisposable
             }
             else if (tick > last)
             {
+                // The plan supplies the span: its starts hold their channels, then every packet reaches the records, as
+                // `ProcessVoiceData` adds each one whichever path supplies the samples.
                 Arrive(last, tick);
+                HoldPlan();
+                AddPlanned(last, tick, now);
             }
 
             IdleChannels(output, frameTime, tick, now);
@@ -760,7 +765,7 @@ public sealed class VoicePresenter : IDisposable
     {
         foreach (Playing playing in _playing)
         {
-            if (!playing.Channeled && _channels.EntityOf(playing.Slot) < 0)
+            if (!playing.Channeled)
             {
                 _channels.Hold(playing.Slot, playing.Spurt.Entity);
             }
@@ -768,12 +773,48 @@ public sealed class VoicePresenter : IDisposable
 
         foreach (Pending pending in _pending)
         {
-            if (!pending.Channeled && _channels.EntityOf(pending.Slot) < 0)
+            if (!pending.Channeled)
             {
                 _channels.Hold(pending.Slot, pending.Spurt.Entity);
             }
         }
     }
+
+    /// <summary>
+    /// Each plan packet in <c>(last, tick]</c>, in tick order, into the records (`Voice_AddIncomingData`), for a span the host
+    /// does not cover. Only the packets the plan framed and kept: a packet the plan refused is not in it.
+    /// </summary>
+    private void AddPlanned(int last, int tick, double now)
+    {
+        _planned.Clear();
+
+        // ponytail: walks every spurt begun so far, each frame the host does not cover; a cursor of live spurts if that shows.
+        for (int i = 0; i < _next; i++)
+        {
+            VoiceSpurt spurt = _plan[i];
+
+            if (spurt.Packets[^1].Tick <= last)
+            {
+                continue;
+            }
+
+            foreach (VoiceSpurtPacket packet in spurt.Packets)
+            {
+                if (packet.Tick > last && packet.Tick <= tick)
+                {
+                    _planned.Add((packet.Tick, spurt, packet.Samples));
+                }
+            }
+        }
+
+        // Stable, so packets of one tick keep the plan's order.
+        foreach ((int _, VoiceSpurt spurt, int samples) in _planned.OrderBy(packet => packet.Tick))
+        {
+            _channels.Add(spurt.Entity, samples, spurt.SampleRate, spurt.OutputRate, now);
+        }
+    }
+
+    private readonly List<(int Tick, VoiceSpurt Spurt, int Samples)> _planned = [];
 
     /// <summary>
     /// Who a playthrough at normal speed hears speaking at <paramref name="tick"/> (D270): each spurt from its start until it

@@ -183,6 +183,23 @@ public sealed class VoiceChannelsConformanceTests
             (20000, VoicePlan.BufferSamples, Rate + VoicePlan.BufferSamples), "after a second's read, the read plus the ring");
     }
 
+    /// <summary>
+    /// `Voice_GetChannel` (`0x180057a60`) finds one record per speaker, so a hold never gives a speaker a second channel, nor
+    /// takes one in use; a free channel for a speaker with none is the control.
+    /// </summary>
+    [Test]
+    public void Hold_ASpeakerOrAChannelInUse_HoldsNothingMore()
+    {
+        VoiceChannels channels = Speex();
+        Add(channels, 3);
+
+        channels.Hold(1, 3);
+        channels.Hold(0, 4);
+        channels.Hold(2, 4);
+
+        (channels.EntityOf(0), channels.EntityOf(1), channels.EntityOf(2), channels.InUse).ShouldBe((3, -1, 4, 2));
+    }
+
     /// <summary>A new run started at once on a held channel reads its ring from the restart, not from the held voice's start.</summary>
     [Test]
     public void Restart_AHeldChannel_ReadsFromTheRestart()

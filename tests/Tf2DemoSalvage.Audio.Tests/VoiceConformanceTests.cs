@@ -262,6 +262,16 @@ public sealed class VoiceConformanceTests
     public void Frame_TwoCeltFrames_Are1024SamplesAt22050() =>
         VoiceDecoding.Frame("vaudio_celt", new byte[128]).ShouldBe(new VoiceFraming(VoiceKind.Celt, 22050, 1024));
 
+    /// <summary>
+    /// `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for `vaudio_celt_high` and passes quality 4, not 3,
+    /// to the encoder and to every channel's decoder (`EDX = EDI` before each `Init` at `0x1800589ce` and `0x1800589f9`);
+    /// `vaudio_celt.dll` indexes its mode table by that quality, entry 4 being 44100 Hz, 1024 samples, 128 bytes
+    /// (findings/02). So two such frames are 256 bytes and 2048 samples at 44100.
+    /// </summary>
+    [Test]
+    public void Frame_TwoCeltHighFrames_Are2048SamplesAt44100() =>
+        VoiceDecoding.Frame("vaudio_celt_high", new byte[256]).ShouldBe(new VoiceFraming(VoiceKind.CeltHigh, 44100, 2048));
+
     [Test]
     public void Frame_TwoRawSpeexFrames_Are320SamplesAt8000() =>
         VoiceDecoding.Frame("vaudio_speex", new byte[56]).ShouldBe(new VoiceFraming(VoiceKind.Speex, 8000, 320));

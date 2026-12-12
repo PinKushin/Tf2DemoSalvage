@@ -49,6 +49,11 @@ public sealed class VoiceChannels
     /// <returns>The entity.</returns>
     public int EntityOf(int channel) => _records[channel].Entity;
 
+    /// <summary>`Voice_GetChannel` (`0x180057a60`): the channel a speaker holds, or -1.</summary>
+    /// <param name="entity">The speaker.</param>
+    /// <returns>The channel.</returns>
+    public int ChannelOf(int entity) => Array.FindIndex(_records, record => record.Entity == entity);
+
     /// <summary>Whether a channel's sound has started.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>True once its pad crossed zero.</returns>
@@ -113,7 +118,7 @@ public sealed class VoiceChannels
     /// <returns>Its channel, or -1 when dropped; and whether this packet assigned it.</returns>
     public (int Channel, bool Assigned) Add(int entity, int samples, int sampleRate, int outputRate, double now)
     {
-        int channel = Array.FindIndex(_records, record => record.Entity == entity);
+        int channel = ChannelOf(entity);
         bool assigned = false;
 
         if (channel < 0)
@@ -209,12 +214,21 @@ public sealed class VoiceChannels
         return _changes;
     }
 
-    /// <summary>A channel held by a voice already sounding, as a resume finds it (group G's fallback): that voice frees it.</summary>
+    /// <summary>
+    /// A channel held by a voice already sounding, as a resume finds it (group G's fallback): that voice frees it. A channel
+    /// in use, or a speaker already on one, is left as it is: `Voice_GetChannel` finds one record per speaker.
+    /// </summary>
     /// <param name="channel">The channel.</param>
     /// <param name="entity">The speaker.</param>
     public void Hold(int channel, int entity)
     {
         Record record = _records[channel];
+
+        if (record.Entity >= 0 || ChannelOf(entity) >= 0)
+        {
+            return;
+        }
+
         record.Reset(entity);
         record.Pad = 0f;
         record.Started = true;

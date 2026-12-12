@@ -1852,7 +1852,7 @@ it: the old starve needed a playing sound, which needs a start, and `Drain` now 
 `frameTime` 0, so the pad holds. A started channel does drain during a pause, because the mixer reads on the wall clock.
 The plan path did the same before this branch ("Stalled: nothing arrives, but the mixer reads on"), and so does TF2's
 mixer during a demo pause. D279 freezes what is drawn. Whether it also covers voice audio, and the HUD speaking icon that
-goes with it, is a question for the owner and is not changed here.
+goes with it, is a question for the owner and is not changed here. *Settled in round 2, below.*
 
 **Rejected in part, E: `VoiceDecoding.Unavailable`.** The plan refuses a kind whose native library is missing on this
 machine. That is our renderer's limit, not an engine state: TF2 has the decoder. So the records still assign the channel,
@@ -1864,6 +1864,42 @@ has no case for `vaudio_celt_high`, which `Voice_Init` accepts and loads as `vau
 
 *Evidence classes:* the `Voice_Init` refusal was read from the binary this round. The other fixes are conformance
 against the reads above, on hand-built packets. Nothing was heard.
+
+### Group C, voice: review round 2 (2026-12-12)
+
+**Voice while paused stays as it is.** The lead's ruling on round 1's question: D279 covers what is drawn. A started
+voice that drains while the viewer is paused behaves like every other sound playing here, and it did so before this
+branch. The speaking icon (`TfHudVoiceStatus`) steps on `gpGlobals->frametime`, so it already freezes. Nothing changed.
+
+**`vaudio_celt_high`, read from the binary.** `Voice_Init` (`0x180058700`) copies `vaudio_celt` into the module name when
+the init names `vaudio_celt_high` (`pcVar10 = "vaudio_celt"`). It then sets the quality to `4 - (name != "vaudio_celt_high")`
+for the two CELT names, and to 3 for Speex. So plain CELT is quality 3 and `_high` is quality 4. The same quality goes to
+the encoder's `Init` (`MOV EDX, EDI` at `0x1800589ce`) and to each of the five channels' decoders (`MOV EDX, EDI` at
+`0x1800589f9`, in the loop over the `0xacc0` stride). `vaudio_celt.dll` uses the quality as a direct index into its mode
+table (findings/02): entry 3 is 22050 Hz, 512 samples, 64 bytes, and entry 4 is **44100 Hz, 1024 samples, 128 bytes**.
+`VoiceDecoding.Frame` had no case for the name and framed it as nothing, so such a demo's voice was refused outright. It
+now frames `vaudio_celt_high` as `VoiceKind.CeltHigh` at entry 4. `CeltVoiceDecoder(high: true)` builds that mode
+(`celt_mode_create(44100, 1024)`, a custom mode, which the CUSTOM_MODES build makes) and splits packets into 128-byte
+frames. *Read from the binary* for the quality; the table is findings/02's earlier read. No corpus demo carries this
+codec, so no real `_high` frame has been decoded. *The decode itself is untested on real bytes.*
+
+Tests: `Frame_TwoCeltHighFrames_Are2048SamplesAt44100`, `Construct_ByQuality_TakesThatModeTableEntry` (quality 3 is the
+control), and `Decode_GarbageByKind_RejectsEachFrameOfItsWidth` (two 128-byte frames rejected, against four 64-byte ones).
+
+**Packets on a plan frame reach the records.** Round 1 left them out: on a frame the host does not cover, only the plan
+heard the span, so a channel the records drive could starve early. `ProcessVoiceData` adds every packet it reads, whatever
+supplies the samples. On such a frame the presenter now holds the plan's new starts first, then adds each plan packet in
+`(last, tick]` to the records in tick order (`VoicePresenter.AddPlanned`). Its rate and ring come from the spurt, which
+now carries its init's output rate (`VoiceSpurt.OutputRate`). `VoiceChannels.Hold` now refuses a channel in use and a
+speaker already on a channel, because `Voice_GetChannel` finds one record per speaker. Tests:
+`Update_APacketReadOnAPlanFrame_ReachesTheChannel` (three packets keep the channel past tick 51, where two would have
+starved it past 39) and `Hold_ASpeakerOrAChannelInUse_HoldsNothingMore`.
+
+The one limit left is the plan's own: a packet the plan refused (a codec it cannot frame, a missing native library) is not
+in it, so a plan frame cannot add it, and an init read on a plan frame reaches the records only on the next host frame
+(`InitsReadBy` at the transition). Both cover only frames where the host has not landed.
+
+*Evidence classes:* the quality was read from the binary. The rest is conformance on hand-built packets. Nothing was heard.
 
 ## Not read here
 

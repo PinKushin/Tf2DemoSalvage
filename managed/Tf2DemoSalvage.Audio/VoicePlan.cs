@@ -46,6 +46,7 @@ public readonly record struct VoiceCut(int Offset, int Count);
 /// The tick of the next <c>svc_VoiceInit</c> after the one it arrived under, whose <c>Voice_Deinit</c> ends it at once
 /// wherever it is (B549 item 5); null when none follows.
 /// </param>
+/// <param name="OutputRate">The output rate its init set, which sizes the channel's ring; 0 for the codec's own.</param>
 public sealed record VoiceSpurt(
     int Entity,
     bool Proximity,
@@ -55,7 +56,8 @@ public sealed record VoiceSpurt(
     int SampleRate,
     IReadOnlyList<VoiceSpurtPacket> Packets,
     IReadOnlyList<VoiceCut> Cuts,
-    int? EndTick = null)
+    int? EndTick = null,
+    int OutputRate = 0)
 {
     /// <summary>Samples in the whole spurt, cuts included.</summary>
     public int Length => Packets.Count == 0 ? 0 : Packets[^1].Offset + Packets[^1].Samples;
@@ -282,7 +284,8 @@ public static class VoicePlan
                 open.SampleRate,
                 open.Packets,
                 open.Cuts,
-                EndTickOf(open, initTicks)))];
+                EndTickOf(open, initTicks),
+                open.InitRate))];
     }
 
     /// <summary>
@@ -428,6 +431,8 @@ public static class VoicePlan
         public VoiceKind Kind { get; } = first.Framing.Kind;
 
         public int SampleRate { get; } = first.Framing.SampleRate;
+
+        public int InitRate { get; } = first.OutputRate;
 
         public int Channel { get; } = channel;
 

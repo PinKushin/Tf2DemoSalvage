@@ -20,6 +20,36 @@ public sealed class CeltVoiceDecoderTests
         decoder.ShouldNotBeNull();
     }
 
+    /// <summary>
+    /// `vaudio_celt_high` is quality 4 (`Voice_Init`, engine.dll x64 `0x180058700`): the mode table's entry 4, 44100 Hz at
+    /// 1024 samples in 128 bytes, which a CUSTOM_MODES build can make; quality 3 is the control.
+    /// </summary>
+    /// <param name="high">Whether the decoder is `vaudio_celt_high`'s.</param>
+    /// <param name="bytes">Its frame's bytes.</param>
+    /// <param name="samples">Its frame's samples.</param>
+    [TestCase(false, 64, 512)]
+    [TestCase(true, 128, 1024)]
+    public void Construct_ByQuality_TakesThatModeTableEntry(bool high, int bytes, int samples)
+    {
+        using CeltVoiceDecoder decoder = new(high);
+
+        (decoder.FrameBytes, decoder.FrameSize).ShouldBe((bytes, samples));
+    }
+
+    /// <summary>A channel's `vaudio_celt_high` decoder splits a packet into 128-byte frames, the 64-byte split the control.</summary>
+    /// <param name="kind">The decoder.</param>
+    /// <param name="frames">The frames 256 bytes hold.</param>
+    [TestCase(VoiceKind.CeltHigh, 2)]
+    [TestCase(VoiceKind.Celt, 4)]
+    public void Decode_GarbageByKind_RejectsEachFrameOfItsWidth(VoiceKind kind, int frames)
+    {
+        byte[] garbage = new byte[256];
+        Array.Fill(garbage, (byte)0xFF);
+        using VoiceStreamDecoder decoder = new(kind);
+
+        decoder.Decode(garbage, new short[4096]).ShouldBe(frames);
+    }
+
     [Test]
     public void Dispose_CalledTwice_DoesNotThrow()
     {
