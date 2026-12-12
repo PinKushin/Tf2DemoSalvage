@@ -3076,6 +3076,23 @@ public sealed class DemoTimeline
         _ => null,
     };
 
+    /// <summary>
+    /// A user message the HUD keeps (<see cref="SceneUserMessage"/>): the chat's, bodies kept, since the HUD needs what
+    /// `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all; and `PlayerPickupWeapon`, by its registered name.
+    /// </summary>
+    /// <param name="message">The message read.</param>
+    /// <param name="tick">The tick of the packet that carried it.</param>
+    /// <returns>The kept message, or null for one the HUD does not keep.</returns>
+    internal static SceneUserMessage? HudMessageOf(INetMessage message, int tick) => message switch
+    {
+        ChatMessage chat => new SceneUserMessage(tick, SceneUserMessage.SayText2, chat.Body),
+        UserMessage { UserMessageType: SceneUserMessage.SayText or SceneUserMessage.SayText2 or SceneUserMessage.TextMsg } user =>
+            new SceneUserMessage(tick, user.UserMessageType, user.Body),
+        UserMessage { Name: SceneUserMessage.PlayerPickupWeapon } pickup =>
+            new SceneUserMessage(tick, pickup.UserMessageType, pickup.Body) { Name = pickup.Name },
+        _ => null,
+    };
+
     /// <summary>Every `controlpoint_starttouch` and `controlpoint_endtouch` (-1 area), and every `ResetHUD` (player -2), in tick order.</summary>
     public IReadOnlyList<(int Tick, int Player, int Area)> TouchChanges { get; private init; } = [];
 
@@ -4887,12 +4904,8 @@ public sealed class DemoTimeline
                         voiceInits.Add(new SceneVoiceInit(command.Tick, init.Codec, init.Quality, init.SampleRate));
                         continue;
 
-                    case ChatMessage chat:
-                        userMessages.Add(new SceneUserMessage(command.Tick, SceneUserMessage.SayText2, chat.Body));
-                        continue;
-
-                    case UserMessage { UserMessageType: SceneUserMessage.SayText or SceneUserMessage.SayText2 or SceneUserMessage.TextMsg } user:
-                        userMessages.Add(new SceneUserMessage(command.Tick, user.UserMessageType, user.Body));
+                    case ChatMessage or UserMessage when HudMessageOf(message, command.Tick) is { } chat:
+                        userMessages.Add(chat);
                         continue;
 
                     // **`ShowViewPortPanel( "specgui", ... )`** — the server opening or closing the spectator GUI for the
@@ -4900,10 +4913,6 @@ public sealed class DemoTimeline
                     // reads it (B516). SourceTV is never sent one; it shows the panel itself at `game_newmap`.
                     case UserMessage menu when SpectatorGuiShow(menu) is { } show:
                         spectatorGuiChanges.Add((command.Tick, show));
-                        continue;
-
-                    case UserMessage { Name: SceneUserMessage.PlayerPickupWeapon } pickup:
-                        userMessages.Add(new SceneUserMessage(command.Tick, pickup.UserMessageType, pickup.Body) { Name = pickup.Name });
                         continue;
 
                     // The names `m_iTeamIcons` and `m_iTeamOverlays` index (B709): `GetMaterialNameFromIndex`.

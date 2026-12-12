@@ -76,6 +76,15 @@ public sealed class DemoHost : IDisposable
     private bool _fullyConnected;
     private int _playerSlot;
     private int _viewEntity;
+
+    /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
+    private int _reads;
+
+    /// <summary>The `userinfo` table by slot, as read.</summary>
+    private readonly Dictionary<int, PlayerInfo> _roster = [];
+
+    /// <summary>The roster events read since its last change carry, shared between them as the timeline shares it.</summary>
+    private Dictionary<int, PlayerInfo>? _rosterAtEvent;
     private float _interpolation;
 
     /// <summary>Starts playback of a demo's commands.</summary>
@@ -159,6 +168,12 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
     public bool SpectatorGuiShown { get; private set; }
+
+    /// <summary>The game events and HUD user messages read, for the HUD's reach (D283 group C).</summary>
+    public HudHeard HudHeard { get; } = new();
+
+    /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
+    private static readonly WindowSettings DefaultHudReach = new();
 
     /// <summary>`m_iCurrentCP`: the point the local player last started touching, or -1.</summary>
     public int TouchedPoint { get; private set; } = -1;
@@ -266,6 +281,10 @@ public sealed class DemoHost : IDisposable
     public void RunFrame(double frameTime)
     {
         RequireFrameTime(frameTime, nameof(frameTime));
+
+        // ponytail: the HUD streams are kept for the default settings' HUD reach; a window reaching further back reads the
+        // timeline (`HudHeard.CoveredAfter`). Taking the viewer's settings here would cover a longer `hud_deathnotice_time`.
+        HudHeard.Forget(PlaybackTick - WindowReach.HudTicks(DefaultHudReach, IntervalPerTick));
 
         // A new frame, not rendered yet (RenderView, RenderHeld).
         _rendered = null;
@@ -613,6 +632,12 @@ public sealed class DemoHost : IDisposable
             _table?.NotePacket(command.Tick);
         }
 
+        // Every `ReadPacket` that returns a command (`LocalVisionHistory.NoteRead`): its ordinal is each event's `Read`.
+        if (command.Type is DemoCommandType.Signon or DemoCommandType.Packet)
+        {
+            _reads++;
+        }
+
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
         {
             Process(message, command);
@@ -634,6 +659,8 @@ public sealed class DemoHost : IDisposable
         {
             return;
         }
+
+        Hear(message, command);
 
         switch (message)
         {
@@ -825,6 +852,41 @@ public sealed class DemoHost : IDisposable
             {
                 _fog.SkyReceived(observed!.SkyboxFogParams().DirPrimary);
             }
+        }
+    }
+
+    /// <summary>
+    /// What the HUD hears of a message as it is read (D283 group C): the roster the listeners resolve names with
+    /// (`userinfo`), each game event with that roster, and each user message the HUD keeps, as the timeline records them.
+    /// </summary>
+    private void Hear(INetMessage message, DemoCommand command)
+    {
+        // A signon's messages carry the command's own tick; a packet's, the tick it is read at (`EntityStateTable.ReadAt`).
+        int tick = command.Type == DemoCommandType.Signon ? command.Tick : _table?.ReadAt(command.Type, command.Tick) ?? command.Tick;
+
+        switch (message)
+        {
+            case CreateStringTableMessage { Name: RosterBuilder.TableName } roster:
+                RosterBuilder.Replace(roster.Entries, _roster);
+                _rosterAtEvent = null;
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == RosterBuilder.TableName:
+                RosterBuilder.Apply(update.Entries, _roster);
+                _rosterAtEvent = null;
+                break;
+
+            case GameEventMessage { Name: { } eventName } fired:
+                _rosterAtEvent ??= new Dictionary<int, PlayerInfo>(_roster);
+                HudHeard.Add(new SceneGameEvent(tick, eventName, fired.Values, _rosterAtEvent) { Read = _reads });
+                break;
+
+            case ChatMessage or UserMessage when DemoTimeline.HudMessageOf(message, tick) is { } kept:
+                HudHeard.Add(kept);
+                break;
+
+            default:
+                break;
         }
     }
 

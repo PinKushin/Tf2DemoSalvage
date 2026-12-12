@@ -3,6 +3,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -200,6 +201,36 @@ public sealed class HudEventFeedTests
             actualEvents.ShouldBe([.. events.Where(fired => fired.Tick > from && fired.Tick <= shown)], $"frame {frame}");
             actualMessages.ShouldBe([.. messages.Where(message => message.Tick > from && message.Tick <= shown)], $"frame {frame}");
         }
+    }
+
+    /// <remarks>
+    /// **What the host landed on the tick heard is delivered while it covers the window** (D283 group C): the host forgets
+    /// what is past the HUD's reach (`HudHeard.Forget`), and a window reaching further back than it still holds is the
+    /// timeline's. The timeline here records no events, so an item delivered came from what was heard. Going 150 → 300
+    /// asks for what came after 150: held from 149 or 150 on, the heard items; from 151, the timeline's none.
+    /// </remarks>
+    /// <param name="forgotThrough">The last tick the host forgot.</param>
+    /// <param name="expected">The ticks delivered.</param>
+    [TestCase(149, new[] { 200, 300 })]
+    [TestCase(150, new[] { 200, 300 })]
+    [TestCase(151, new int[0])]
+    public void Advance_WhatTheHostHeard_IsDeliveredWhileItCoversTheWindow(int forgotThrough, int[] expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithRecordedViews((0, (0f, 0f, 64f)), (400, (0f, 0f, 64f))));
+        HudHeard heard = new();
+
+        foreach (SceneGameEvent fired in Events.Take(3))
+        {
+            heard.Add(fired);
+        }
+
+        heard.Forget(forgotThrough);
+        HudEventFeed feed = new();
+
+        feed.Advance(timeline, heard, 150);
+
+        timeline.GameEvents.ShouldBeEmpty("the control: an item delivered can only have been heard");
+        feed.Advance(timeline, heard, 300).Events.Select(fired => fired.Tick).ShouldBe(expected);
     }
 
     private static SceneGameEvent Event(int tick, int id) =>

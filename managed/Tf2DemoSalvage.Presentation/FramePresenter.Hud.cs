@@ -859,7 +859,7 @@ public sealed partial class FramePresenter
                 }
             }
 
-            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
+            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, LandedHost(hudTick)?.HudHeard, hudTick);
             // The moment was shown first this frame, so the events find the frame before's flags; a reset frame's, the
             // playthrough's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; B876).
             hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _moments.Source, _moments.VisionHeld);

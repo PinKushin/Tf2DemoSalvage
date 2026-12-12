@@ -38,6 +38,35 @@ public sealed class HudEventFeed
         return Advance(timeline.GameEvents, timeline.UserMessages, Interval(timeline), tick);
     }
 
+    /// <summary>
+    /// The events to deliver this frame, from what the host landed on the tick heard (D283 group C) when that covers the
+    /// window, else from the timeline's record.
+    /// </summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="heard">What the host landed on the tick has read (<see cref="DemoHost.HudHeard"/>), or null for none.</param>
+    /// <param name="tick">The tick now shown.</param>
+    /// <returns>Whether this is a seek, and the events in order.</returns>
+    /// <remarks>
+    /// `CClientState::ProcessGameEvent` (engine.dll x64 `0x1801f9510`) and `ProcessUserMessage` (`0x1801fa010`) hand each item
+    /// to the HUD as it is read; the host keeps the items for the default HUD reach, so a window reaching further back is
+    /// the timeline's. Either holds the same items (`RunFrame_AGameEventAndChatMessages_KeepsEachAsTheTimelineRecordsIt`).
+    /// </remarks>
+    public (bool Reset, IReadOnlyList<SceneGameEvent> Events, IReadOnlyList<SceneUserMessage> UserMessages) Advance(
+        DemoTimeline timeline, HudHeard? heard, int tick)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+
+        float interval = Interval(timeline);
+        if (heard is null || From(tick, interval) < heard.CoveredAfter)
+        {
+            return Advance(timeline.GameEvents, timeline.UserMessages, interval, tick);
+        }
+
+        // The host's lists grow and are pruned in place, so whether they are in tick order is asked again each frame.
+        (_eventsOrderOf, _messagesOrderOf) = (null, null);
+        return Advance(heard.Events, heard.Messages, interval, tick);
+    }
+
     /// <summary>The events to deliver this frame from a stream, and whether the HUD must be emptied first.</summary>
     /// <param name="events">Every event, in stream order.</param>
     /// <param name="interval">Seconds per tick.</param>
@@ -68,7 +97,7 @@ public sealed class HudEventFeed
         ArgumentNullException.ThrowIfNull(messages);
 
         bool reset = Resets(tick, interval);
-        int from = reset ? _since ?? tick - 1 : _lastTick!.Value;
+        int from = From(tick, interval);
 
         _lastTick = tick;
         _since = null;
@@ -80,6 +109,9 @@ public sealed class HudEventFeed
 
         return (reset, crossed, arrived);
     }
+
+    /// <summary>The last tick already heard: the tick before a reset's, or what <see cref="Forget"/> named, else the last tick.</summary>
+    private int From(int tick, float interval) => Resets(tick, interval) ? _since ?? tick - 1 : _lastTick!.Value;
 
     /// <summary>Whether <see cref="Advance(DemoTimeline, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
     /// <param name="tick">The tick to be shown.</param>

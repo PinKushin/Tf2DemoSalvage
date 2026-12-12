@@ -1411,6 +1411,36 @@ windows a whole-demo list by tick becomes a receiver that keeps what the engine'
 an example: they keep each entry for its display time. That retained state is client state. So it has to travel with the
 host's snapshot, or a restore would lose it. Each consumer's own engine receiver is still *to be read* before it moves.
 
+### Group C, the HUD's events and chat messages on the host (2026-12-12)
+
+The first stream moved. `DemoHost.Hear` takes each game event and each chat user message (`SayText`, `SayText2`,
+`TextMsg`, the `PlayerPickupWeapon` message, and a `ChatMessage` as `SayText2`) as `Process` reads it, which is where
+`ProcessGameEvent` and `ProcessUserMessage` hand them on (above). Each item is kept as the timeline records it. A
+user message goes through the same `DemoTimeline.HudMessageOf`, so the two cannot disagree on which messages count. A
+game event carries its tick (the read placement, `EntityStateTable.ReadAt`), its fields, the roster as of that read,
+and its read ordinal. The roster is the host's own, from the `userinfo` create and updates (`RosterBuilder`), and is
+copied once per change, as the timeline does. The read ordinal counts signons and packets, as
+`LocalVisionHistory.NoteRead` does.
+
+The host keeps them in `HudHeard` for the default HUD reach (`WindowReach.HudTicks`) and forgets anything older at the
+start of each frame. `HudHeard.CoveredAfter` is the last tick forgotten. `HudEventFeed.Advance(timeline, heard, tick)`
+delivers from what the landed host heard whenever that covers the frame's window. A window reaching further back, such
+as a seek's pre-roll from before the host's first read or a reach the user lengthened in settings, is the timeline's.
+The snapshot copy (`StateCopy`) is a deep copy of the host, so what was heard travels with a snapshot and comes back
+with a restore.
+
+Tested by `RunFrame_AGameEventAndChatMessages_KeepsEachAsTheTimelineRecordsIt` (host items equal timeline items:
+tick, read ordinal, fields, roster, message bodies) and `Advance_WhatTheHostHeard_IsDeliveredWhileItCoversTheWindow`
+(the edge of `CoveredAfter`). Each was broken on purpose and went red: the roster create, the signon in the read count,
+the message tick and the coverage comparison.
+
+**Not parity yet, and not by design.** The timeline still builds the whole demo's list, and it is still the fallback
+for a window past the host's reach. The engine's receivers (`CHudBaseDeathNotice`, `CBaseHudChat`) keep their own
+entries for their own display times. Porting those receivers is what would retire both the list and the fallback;
+they are not read yet. **Found on the way:** a `userinfo` create appended after the gesture fixture's packets never
+reaches the timeline's roster, while the same create at the demo's start does. The cause is not traced; the test
+places its create at the start.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

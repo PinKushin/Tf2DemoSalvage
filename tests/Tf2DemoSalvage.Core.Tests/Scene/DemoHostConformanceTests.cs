@@ -198,6 +198,59 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// The HUD's streams are delivered as they are read (D283 group C): `CClientState::ProcessGameEvent` (engine.dll x64
+    /// `0x1801f9510`) fires each event and `ProcessUserMessage` (`0x1801fa010`) dispatches each message, neither with a skip
+    /// check. The host keeps what it read for the HUD, each item as the timeline records it: its tick, fields, roster and
+    /// read ordinal; and each chat message's id, name and body.
+    /// </summary>
+    [Test]
+    public void RunFrame_AGameEventAndChatMessages_KeepsEachAsTheTimelineRecordsIt()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        byte[] said = [1, .. "TF_Chat_All\0"u8, .. "Pyro\0"u8, .. "hi\0"u8, 0, 0];
+        byte[] text = [3, .. "#game_respawn\0"u8, 0, 0, 0, 0];
+
+        // `player_info_t`: the name at 0, the user id at 32 (`PlayerInfo.RecordFields`).
+        byte[] pyro = new byte[PlayerInfo.RecordBytes];
+        "Pyro"u8.CopyTo(pyro);
+        BitConverter.GetBytes(7).CopyTo(pyro, 32);
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        // A signon is a read too (`LocalVisionHistory.NoteRead`), so the event's ordinal counts it.
+        commands.Insert(0, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0) with { Type = DemoCommandType.Signon });
+        commands.Insert(1, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", pyro)])));
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short), new GameEventField("attacker", GameEventValueType.Short)])]),
+            new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7, ["attacker"] = (short)9 }),
+            new UserMessage(SceneUserMessage.SayText2, "SayText2", said.Length * 8, Body: said),
+            new UserMessage(SceneUserMessage.TextMsg, "TextMsg", text.Length * 8, Body: text)));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (timeline.GameEvents.Count, timeline.UserMessages.Count, string.Join(",", timeline.GameEvents[0].Roster.Select(pair => $"{pair.Key}:{pair.Value.Name}")))
+            .ShouldBe((1, 2, "1:Pyro"), "the control: the timeline records all three, the event with its roster");
+        host.HudHeard.Events.Select(Fired).ShouldBe(timeline.GameEvents.Select(Fired));
+        host.HudHeard.Messages.Select(Said).ShouldBe(timeline.UserMessages.Select(Said));
+
+        static string Fired(SceneGameEvent fired) =>
+            $"{fired.Tick} {fired.Name} read {fired.Read} [{string.Join(",", fired.Values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"))}] " +
+            $"roster [{string.Join(",", fired.Roster.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value.Name}:{pair.Value.UserId}"))}]";
+
+        static string Said(SceneUserMessage message) => $"{message.Tick} {message.Type} {message.Name} {Convert.ToHexString(message.Body.Span)}";
+    }
+
+    /// <summary>
     /// The entity feeds the view reads per frame are the received entities' (D283 group B): `C_ShadowControl::OnDataChanged`
     /// sets the shadow globals as its packet is read (c_shadowcontrol.cpp:50-57). Before any packet the host holds none, the
     /// client's defaults standing; once the controller's packet is read, what the timeline records at that tick.
