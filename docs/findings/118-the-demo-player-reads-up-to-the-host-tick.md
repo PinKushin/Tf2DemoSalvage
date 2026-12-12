@@ -995,9 +995,44 @@ instrument's control is the run above that found 59,701. The first objectives co
 it compared the point list and the icon names by reference. The host's missing `Materials` table was found in the same
 look and is read now.
 
-**Not moved yet in group B:** the touched point and the payload carts (`TouchedPointAt`, `EscortAt`), the spectator GUI
-and the server's convars. They come from user messages and `net_SetConVar`, not entities, and are read off the timeline
-still. The camera's fog and soundscape, the dormant players, the sound and effect readers of the rules are next.
+### Group B, what the messages leave (2026-12-11)
+
+**The engine's routes, read** (an engine-reader pass, quoted with lines in the session): the server's convars are set
+as `net_SetConVar` is read. The touched point is `m_iCurrentCP`, which `CHudControlPointIcons::FireGameEvent` sets from
+the local player's `controlpoint_starttouch` and clears on `endtouch` (`hud_controlpointicons.cpp:874-891`) and on
+`ResetHUD` (`:753`). The spectator GUI is shown by `__MsgFunc_VGUIMenu` (`clientmode_shared.cpp:199-251`). The escort
+panels hear the client-side `escort_*` events each train watcher's `OnDataChanged` fires. The soundscape is
+`Soundscape_Update( m_Local.m_audio )` in the local player's `OnDataChanged` (`c_baseplayer.cpp:1051`), which hands it to
+`UpdateAudioParams` (`c_soundscape.cpp:555-576`). Every one of them is set as it is read, none from a history.
+
+**On the host.** `DemoHost` holds each as its messages and entities leave it: `ConVars` (one instance between two
+`net_SetConVar`s, B848), `TouchedPoint`, `SpectatorGuiShown`, `EscortFor(team)`, and `Soundscape`, taken at render start
+when the local player has a data change queued. The walk and the host share each reader (`TouchOf`, `SpectatorGuiShow`,
+`EscortPanels`, `SceneSoundscape.Of`), so the two cannot read a message differently. The HUD takes the landed host
+(`TimelineMoments.LandedHost`) instead of its frame alone, and so do the recorder's soundscape, the round state and the
+holiday vision flags.
+
+**Measured** (`host-frame-state`, every landed tick, with a control column: how many ticks each value was set on the host,
+since a value that never leaves its default is 0 apart whatever the host does). All nineteen values 0 apart on every
+landed tick of three demos:
+
+| demo | ticks | set on the host |
+|---|---|---|
+| POV match (`rgl-pug-2026-08-10-pov`) | 143,355 | convars 143,355, soundscape 143,355, spectator GUI 13,247, touched point 5,875 |
+| f12 `cp_process` SourceTV | 96,629 | convars 96,629, soundscape 96,629 |
+| `pl_upward` SourceTV | 74,082 | convars 74,082, soundscape 74,082, blue escort 68,813 |
+
+A SourceTV client touches nothing and is sent no `VGUIMenu`, so those two stay unset there; the escort is exercised only on
+the payload map, one team's. The red panel is exercised by none of the three.
+
+*Not moved:* `ExecuteConsole`'s `sv_allow_wait_command`, read at the viewer clock's tick before each host tick (B832);
+it waits for group G's clock. The convar and rules readers stamped at an event's or a shot's own tick (`FindAt`,
+`ChristmasActiveAt`, `FixedWeaponSpreadAt`) are group C's.
+
+**Not moved yet in group B:** the camera's fog, the tonemap, the point cameras and the shadow control; the dormant
+players; the effect readers of the rules. Fog is a port, not a move: the timeline keeps the controller's current values
+only, where the client runs `FogControllerChanged`'s transition on a handle change and `UpdateFogBlend` every frame
+(`c_baseplayer.cpp:2767-2873`), and the view blends `lerptime` at draw (`viewrender.cpp:1503-1655`): B139's open list.
 
 ## Not read here
 

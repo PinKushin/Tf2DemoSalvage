@@ -59,6 +59,7 @@ public sealed class DemoHost : IDisposable
     private readonly Dictionary<int, string> _classNames = [];
     private readonly DemoPlayer? _view;
     private readonly NameTable _materials = new();
+    private readonly EscortPanels _escort = new();
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -145,6 +146,26 @@ public sealed class DemoHost : IDisposable
     /// (the receive stamps it); null before the first. Its players are empty: they are the entity list's (group A).
     /// </summary>
     public TimelineFrame? Frame { get; private set; }
+
+    /// <summary>The server's replicated convars as read: every `net_SetConVar` so far, Valve's defaults before any.</summary>
+    public ServerConVars ConVars { get; private set; } = new();
+
+    /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
+    public bool SpectatorGuiShown { get; private set; }
+
+    /// <summary>`m_iCurrentCP`: the point the local player last started touching, or -1.</summary>
+    public int TouchedPoint { get; private set; } = -1;
+
+    /// <summary>
+    /// The local player's `m_audio` as its last data change handed it to the soundscape system (`Soundscape_Update`), or
+    /// null before one carrying an index. The system's own early return on an unchanged index and entity is the mixer's.
+    /// </summary>
+    public SceneSoundscape? Soundscape { get; private set; }
+
+    /// <summary>`CTFHudEscort`'s state for a team, as the train watchers received have left it.</summary>
+    /// <param name="team">`m_nTeam`.</param>
+    /// <returns>The panel's state.</returns>
+    public SceneEscort EscortFor(int team) => _escort.For(team);
 
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
@@ -262,6 +283,14 @@ public sealed class DemoHost : IDisposable
         CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
         Entities?.UpdateClientSideAnimations(frame, (float)frameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
+
+        // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )` (`c_baseplayer.cpp:1025-1051`).
+        if (Entities?.Get(_playerSlot + 1) is { DataChangeEventQueued: true } && _table is not null &&
+            _table.TryGet(_playerSlot + 1, out EntityState? local))
+        {
+            Soundscape = SceneSoundscape.Of(local) ?? Soundscape;
+        }
+
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).
@@ -419,7 +448,26 @@ public sealed class DemoHost : IDisposable
                 break;
 
             case SetConVarMessage conVars:
+                // `CBaseClientState::ProcessSetConVar` sets each value as the message is read. One instance between two
+                // messages, which a reader asking every frame relies on (B848).
                 _conVars.Apply(conVars);
+                ConVars = _conVars.Snapshot();
+                break;
+
+            // `CHudControlPointIcons::FireGameEvent` as the event is read: the local player's touches only (:874-891).
+            case GameEventMessage { Name: { } eventName } heard
+                when DemoTimeline.TouchOf(eventName, heard.Values) is { } touch && touch.Player == _playerSlot + 1:
+                TouchedPoint = touch.Area;
+                break;
+
+            // `CHudControlPointIcons::Reset` (:753) at `CHud::ResetHUD`.
+            case UserMessage { Name: DemoTimeline.ResetHudMessage }:
+                TouchedPoint = -1;
+                break;
+
+            // `__MsgFunc_VGUIMenu` for `specgui` (B516).
+            case UserMessage menu when DemoTimeline.SpectatorGuiShow(menu) is { } show:
+                SpectatorGuiShown = show;
                 break;
 
             // `CL_QueueEvent` for each, on the whole tick: the client is in simulation while it reads packets.
@@ -497,6 +545,9 @@ public sealed class DemoHost : IDisposable
             command.Tick, table, Frame, [], DemoTimeline.LocalTeam(table, _playerSlot),
             index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
             _materials, command.Tick * IntervalPerTick, null);
+
+        // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
+        _escort.Note(table, command.Tick * IntervalPerTick);
 
         // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
         _fullyConnected |= !snapshot.IsDelta;

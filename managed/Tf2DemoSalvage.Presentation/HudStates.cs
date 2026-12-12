@@ -33,13 +33,14 @@ public static class HudStates
     /// The viewer's key bindings, or null where none is open. `Key_LookupBinding( "+attack2" )` (tf_hud_target_id.cpp:1034)
     /// for the target ID's moveable sub-panel — see <see cref="HudState.KeyLookupBinding"/>.
     /// </param>
-    /// <param name="hosted">
-    /// The host's frame state once it has landed on <paramref name="tick"/> (D283 group B): the game rules, resources,
-    /// teams and timers as its entities stand. Null reads the timeline's record of the tick.
+    /// <param name="host">
+    /// The host once it has landed on <paramref name="tick"/> (D283 group B): the game rules, resources, teams and timers
+    /// as its entities stand, and the convars, spectator GUI, touched point and escort as its messages left them. Null
+    /// reads the timeline's record of the tick.
     /// </param>
     public static HudState For(
         DemoTimeline? timeline, int tick, TfWeaponData? scripts = null, AttributeHooks? hooks = null, KeyBindings? bindings = null,
-        TimelineFrame? hosted = null)
+        DemoHost? host = null)
     {
         if (timeline is null)
         {
@@ -48,9 +49,9 @@ public static class HudStates
 
         IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
         float interval = Interval(timeline);
-        TimelineFrame? frame = hosted ?? timeline.FrameStateAt(tick);
+        TimelineFrame? frame = host?.Frame ?? timeline.FrameStateAt(tick);
 
-        return Local(timeline, tick, players, scripts, hooks, frame) with
+        return Local(timeline, tick, players, scripts, hooks, frame, host) with
         {
             // The run clock the panels tell a seek by, which a slam does not move (B880 review 15, item 3).
             RunTime = (float)(timeline.ClientTickAt(tick) * interval),
@@ -66,9 +67,9 @@ public static class HudStates
             RoundTimers = frame?.RoundTimers ?? [],
             Teams = frame?.Teams ?? [],
             Objectives = frame?.Objectives,
-            TouchedPoint = timeline.TouchedPointAt(tick),
-            EscortBlue = timeline.EscortAt(tick, TeamBlue),
-            EscortRed = timeline.EscortAt(tick, TeamRed),
+            TouchedPoint = host?.TouchedPoint ?? timeline.TouchedPointAt(tick),
+            EscortBlue = host?.EscortFor(TeamBlue) ?? timeline.EscortAt(tick, TeamBlue),
+            EscortRed = host?.EscortFor(TeamRed) ?? timeline.EscortAt(tick, TeamRed),
             CaptureFlags = frame?.Flags,
             Passtime = frame?.Passtime,
             RobotDestruction = frame?.RobotDestruction,
@@ -96,7 +97,7 @@ public static class HudStates
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
-        HudState state = Local(timeline, tick, timeline.PlayersAt(tick), null, null, timeline.FrameStateAt(tick));
+        HudState state = Local(timeline, tick, timeline.PlayersAt(tick), null, null, timeline.FrameStateAt(tick), null);
 
         return HudStep.Of(state with { ConVars = state.ConVars with { Client = clientConVars } });
     }
@@ -118,7 +119,7 @@ public static class HudStates
     /// <summary>The local player's state at a tick with the demo's clock, rules, kind, spectator GUI and server ConVars.</summary>
     private static HudState Local(
         DemoTimeline timeline, int tick, IReadOnlyList<ScenePlayer> players, TfWeaponData? scripts, AttributeHooks? hooks,
-        TimelineFrame? frame)
+        TimelineFrame? frame, DemoHost? host)
     {
         HudState state = new(InGame: true, HasLocalPlayer: false, HideHud: 0, Health: 0, Alive: false);
 
@@ -140,10 +141,10 @@ public static class HudStates
             CurTime = (float)(timeline.CurTickAt(tick) * Interval(timeline)),
             Rules = frame?.Rules ?? SceneGameRules.Unsent,
             IsHltv = timeline.IsSourceTv,
-            SpectatorGuiShown = timeline.SpectatorGuiShownAt(tick),
+            SpectatorGuiShown = host?.SpectatorGuiShown ?? timeline.SpectatorGuiShownAt(tick),
 
             // Replicated cvars: what the server sent, or Valve's declared default (FCVAR_REPLICATED, iconvar.h).
-            ConVars = ServerConVars(timeline, tick),
+            ConVars = host is null ? ServerConVars(timeline, tick) : new HudConVars(host.ConVars.Lookup(), FindAt: timeline.ServerLookupAt()),
         };
     }
 
@@ -275,7 +276,7 @@ public static class HudStates
         // **Interpolated:** SourceTV out of eye gives the view's too, where the engine asks the SourceTV client's own.
         // Players where the frame drew them (B531): what a HUD element standing on one — the floating health icon — asks.
         HudState hudState = HudStates.WithDrawnPositions(
-            HudStates.For(view.Timeline, hudTick, view.Scripts, view.Hooks, view.Bindings, view.Hosted), playersShown);
+            HudStates.For(view.Timeline, hudTick, view.Scripts, view.Hooks, view.Bindings, view.Host), playersShown);
 
         hudState = hudState with
         {
@@ -323,7 +324,7 @@ public static class HudStates
 /// <param name="TickTime">The tick signals' clock where it is not <paramref name="RealTime"/> (D279, B913); null is the same.</param>
 /// <param name="AnimationHeld">Whether the viewer's pause holds <paramref name="RealTime"/> this frame (D279, B917).</param>
 /// <param name="AnimationPauses">How many such holds have begun (B917).</param>
-/// <param name="Hosted">The host's frame state at <paramref name="Tick"/>, or null for the timeline's (D283 group B).</param>
+/// <param name="Host">The host once landed on <paramref name="Tick"/>, or null for the timeline's record (D283 group B).</param>
 /// <param name="Fov">The local player's `GetFOV()`.</param>
 /// <param name="Mode">The camera the view is drawn through.</param>
 /// <param name="Followed">The player that camera follows, or null.</param>
@@ -347,4 +348,4 @@ public readonly record struct HudView(
     float? TickTime = null,
     bool AnimationHeld = false,
     int AnimationPauses = 0,
-    TimelineFrame? Hosted = null);
+    DemoHost? Host = null);

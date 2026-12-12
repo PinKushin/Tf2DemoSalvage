@@ -553,13 +553,13 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// What the HUD reads off the host's entities once it has landed on <paramref name="tick"/> (D283 group B,
-    /// <see cref="DemoHost.Frame"/>); null where it has not, which leaves the timeline's record of the tick.
+    /// The host the HUD reads once it has landed on <paramref name="tick"/> (D283 group B): its entities' frame state
+    /// (<see cref="DemoHost.Frame"/>) and what its messages left. Null where it has not, which leaves the timeline's record.
     /// </summary>
     /// <param name="tick">The HUD's tick.</param>
-    /// <returns>The host's frame state, or null.</returns>
-    public TimelineFrame? HostFrame(int tick) =>
-        Playback is { Host: { } host } && host.PlaybackTick == tick ? host.Frame : null;
+    /// <returns>The host, or null.</returns>
+    public DemoHost? LandedHost(int tick) =>
+        Playback is { Host: { Frame: not null } host } && host.PlaybackTick == tick ? host : null;
 
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
@@ -724,16 +724,22 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             : [];
 
     /// <inheritdoc />
-    public int? RoundStateAt(double tick) => timeline.RoundStateAt(tick);
+    public int? RoundStateAt(double tick) =>
+        LandedHost((int)Math.Floor(tick)) is { Frame: { } frame } ? frame.RoundState : timeline.RoundStateAt(tick);
 
     /// <inheritdoc />
-    public int HolidayVisionFlagsAt(double tick) =>
-        TfHolidays.IsHalloweenOrFullMoonActive(
-            timeline.ServerConVarsAt((int)Math.Floor(tick)).Value,
-            timeline.RulesAt((int)Math.Floor(tick)).MapHolidayType,
+    public int HolidayVisionFlagsAt(double tick)
+    {
+        int at = (int)Math.Floor(tick);
+        DemoHost? host = LandedHost(at);
+
+        return TfHolidays.IsHalloweenOrFullMoonActive(
+            (host?.ConVars ?? timeline.ServerConVarsAt(at)).Value,
+            (host?.Frame?.Rules ?? timeline.RulesAt(at)).MapHolidayType,
             TfHolidays.WatcherClock)
             ? VisionVisibility.HalloweenFlag
             : 0;
+    }
 
     /// <summary>`TF_IsHolidayActive( kHoliday_Christmas )` at a tick: the server's ConVars and rules as of it (B848).</summary>
     /// <param name="timeline">The demo.</param>

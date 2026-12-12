@@ -23,7 +23,14 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
     /// <param name="key">The field.</param>
     /// <param name="fallback">The default.</param>
     /// <returns>The value.</returns>
-    public int GetInt(string key, int fallback = 0) => Values.GetValueOrDefault(key) switch
+    public int GetInt(string key, int fallback = 0) => IntOf(Values, key, fallback);
+
+    /// <summary><see cref="GetInt"/> over an event's fields before it is kept.</summary>
+    /// <param name="values">The fields.</param>
+    /// <param name="key">The field.</param>
+    /// <param name="fallback">The default.</param>
+    /// <returns>The value.</returns>
+    public static int IntOf(IReadOnlyDictionary<string, object?> values, string key, int fallback = 0) => values.GetValueOrDefault(key) switch
     {
         int whole => whole,
         short whole => whole,

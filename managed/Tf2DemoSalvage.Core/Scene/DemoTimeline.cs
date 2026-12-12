@@ -3042,14 +3042,39 @@ public sealed class DemoTimeline
         return shown;
     }
 
-    private const string TrainWatcherClass = "CTeamTrainWatcher";
+    /// <summary>
+    /// What `__MsgFunc_VGUIMenu` does with the spectator GUI for a user message (B516): a `VGUIMenu` for `specgui` opens or
+    /// closes it; any other message leaves it.
+    /// </summary>
+    /// <param name="message">The user message.</param>
+    /// <returns>Its show flag, or null when it is not one for `specgui`.</returns>
+    internal static bool? SpectatorGuiShow(UserMessage message) =>
+        message is { Name: SpectatorGuiMenu, Fields: { } menu } && menu.Any(field => field is { Key: "panel", Value: "specgui" })
+            ? menu.Any(field => field is { Key: "show", Value: true })
+            : null;
 
     /// <summary>`TF_TEAM_BLUE`.</summary>
-    private const int TeamBlueNumber = 3;
+    private const int TeamBlueNumber = EscortPanels.TeamBlue;
     private const string ControlPointStartTouch = "controlpoint_starttouch";
     private const string ControlPointEndTouch = "controlpoint_endtouch";
-    private const string ResetHudMessage = "ResetHUD";
+
+    /// <summary>`CHud::ResetHUD`'s message, at which `CHudControlPointIcons::Reset` (:753) clears `m_iCurrentCP`.</summary>
+    internal const string ResetHudMessage = "ResetHUD";
     private const int AnyPlayer = -2;
+
+    /// <summary>
+    /// What `CHudControlPointIcons::FireGameEvent` reads for `m_iCurrentCP` (hud_controlpointicons.cpp:874-891): the player a
+    /// `controlpoint_starttouch` names and its area, or the player an `endtouch` names and -1.
+    /// </summary>
+    /// <param name="name">The event's name.</param>
+    /// <param name="values">Its fields.</param>
+    /// <returns>The player and the point, or null for any other event.</returns>
+    internal static (int Player, int Area)? TouchOf(string name, IReadOnlyDictionary<string, object?> values) => name switch
+    {
+        ControlPointStartTouch => (SceneGameEvent.IntOf(values, "player"), SceneGameEvent.IntOf(values, "area")),
+        ControlPointEndTouch => (SceneGameEvent.IntOf(values, "player"), -1),
+        _ => null,
+    };
 
     /// <summary>Every `controlpoint_starttouch` and `controlpoint_endtouch` (-1 area), and every `ResetHUD` (player -2), in tick order.</summary>
     public IReadOnlyList<(int Tick, int Player, int Area)> TouchChanges { get; private init; } = [];
@@ -4260,10 +4285,7 @@ public sealed class DemoTimeline
         private readonly List<(int Tick, bool Show)> spectatorGuiChanges;
         private readonly List<(int Tick, int Player, int Area)> touchChanges;
         private readonly List<(int Tick, int Team, SceneEscort Escort)> escortChanges;
-        private readonly Dictionary<int, SceneTrainWatcher> lastWatchers = [];
-        private readonly HashSet<int> seenWatchers = [];
-        private SceneEscort escortRed;
-        private SceneEscort escortBlue;
+        private readonly EscortPanels escort = new();
 
         /// <summary>
         /// Drops what the timeline kept of a player slot's last occupant when a new serial holds it (B727): a reconnect into
@@ -4296,57 +4318,19 @@ public sealed class DemoTimeline
             }
         }
 
-        /// <summary>
-        /// Each `CTeamTrainWatcher` against its own last state, as `OnDataChanged` compares (c_team_train_watcher.cpp), its
-        /// events applied to the panels they reach: a team's, or both for team 0 (tf_hud_escort.cpp:879-881). A watcher the
-        /// frame no longer holds is forgotten, so one made again starts from the constructor's values.
-        /// </summary>
+        /// <summary>The escort panels after this packet's train watchers (<see cref="EscortPanels"/>), each change recorded.</summary>
         private void NoteTrainWatchers(EntityStateTable entities, int tick)
         {
-            float now = tick * (interval > 0f ? interval : (float)ScenePropTrack.Tf2TickInterval);
+            (bool red, bool blue) = escort.Note(entities, tick * (interval > 0f ? interval : (float)ScenePropTrack.Tf2TickInterval));
 
-            seenWatchers.Clear();
-
-            foreach (EntityState watcher in entities.OfClass(TrainWatcherClass))
+            if (red)
             {
-                int team = watcher.Integer("DT_BaseEntity.m_iTeamNum") ?? 0;
-                SceneTrainWatcher received = new(
-                    team,
-                    watcher.Number("DT_TeamTrainWatcher.m_flTotalProgress") ?? -1f,
-                    watcher.Integer("DT_TeamTrainWatcher.m_iTrainSpeedLevel") ?? -2,
-                    watcher.Number("DT_TeamTrainWatcher.m_flRecedeTime") ?? -1f,
-                    watcher.Integer("DT_TeamTrainWatcher.m_nNumCappers") ?? 0);
-
-                seenWatchers.Add(watcher.EntityIndex);
-
-                SceneTrainWatcher old = lastWatchers.TryGetValue(watcher.EntityIndex, out SceneTrainWatcher was) ? was : SceneTrainWatcher.Created(team);
-
-                if (old == received)
-                {
-                    continue;
-                }
-
-                lastWatchers[watcher.EntityIndex] = received;
-
-                if (team is 0 or SceneTeams.Red)
-                {
-                    escortRed = received.Apply(old, escortRed, now);
-                    escortChanges.Add((tick, SceneTeams.Red, escortRed));
-                }
-
-                if (team is 0 or TeamBlueNumber)
-                {
-                    escortBlue = received.Apply(old, escortBlue, now);
-                    escortChanges.Add((tick, TeamBlueNumber, escortBlue));
-                }
+                escortChanges.Add((tick, SceneTeams.Red, escort.Red));
             }
 
-            foreach (int index in lastWatchers.Keys)
+            if (blue)
             {
-                if (!seenWatchers.Contains(index))
-                {
-                    lastWatchers.Remove(index);
-                }
+                escortChanges.Add((tick, TeamBlueNumber, escort.Blue));
             }
         }
         private IReadOnlyDictionary<int, PlayerInfo>? rosterAtEvent;
@@ -4873,9 +4857,9 @@ public sealed class DemoTimeline
                         gameEvents.Add(heard);
 
                         // `m_iCurrentCP` (hud_controlpointicons.cpp:874-891), kept apart so a seek finds it without the feed.
-                        if (eventName is ControlPointStartTouch or ControlPointEndTouch)
+                        if (TouchOf(eventName, gameEvent.Values) is { } touch)
                         {
-                            touchChanges.Add((command.Tick, heard.GetInt("player"), eventName == ControlPointStartTouch ? heard.GetInt("area") : -1));
+                            touchChanges.Add((command.Tick, touch.Player, touch.Area));
                         }
 
                         continue;
@@ -4914,9 +4898,8 @@ public sealed class DemoTimeline
                     // **`ShowViewPortPanel( "specgui", ... )`** — the server opening or closing the spectator GUI for the
                     // recorder (player.cpp:2260, :2294; tf_player.cpp:13992 after the freeze cam), as `__MsgFunc_VGUIMenu`
                     // reads it (B516). SourceTV is never sent one; it shows the panel itself at `game_newmap`.
-                    case UserMessage { Name: SpectatorGuiMenu, Fields: { } menu }
-                        when menu.Any(field => field is { Key: "panel", Value: "specgui" }):
-                        spectatorGuiChanges.Add((command.Tick, menu.Any(field => field is { Key: "show", Value: true })));
+                    case UserMessage menu when SpectatorGuiShow(menu) is { } show:
+                        spectatorGuiChanges.Add((command.Tick, show));
                         continue;
 
                     case UserMessage { Name: SceneUserMessage.PlayerPickupWeapon } pickup:
@@ -5372,14 +5355,8 @@ public sealed class DemoTimeline
             // `m_audio` on several players (f12, D217), and the walk used to keep whichever came last.
             if (recorderSlot is { } localSlot
                 && entities.TryGet(localSlot + 1, out EntityState? listener)
-                && listener.SoundscapeIndex() is { } soundscape)
+                && SceneSoundscape.Of(listener) is { } sampled)
             {
-                SceneSoundscape sampled = new(
-                    soundscape,
-                    listener.SoundscapePositionBits() ?? 0,
-                    Positions(listener),
-                    listener.SoundscapeEntity() ?? -1);
-
                 // **One sample per tick: the last** (D217). Two packets can share a tick, and `SoundscapeAt` keeps the last
                 // sample at or before a tick, so a sample superseded within its own tick could never be returned.
                 if (soundscapes.Count > 0 && soundscapes[^1].Tick == command.Tick)
@@ -7547,24 +7524,6 @@ public sealed class DemoTimeline
         return index is { } rawIndex
             ? precache.Path(ModelPrecache.Unpack(rawIndex, protocol))
             : null;
-    }
-
-    /// <summary>The eight <c>localSound</c> slots an entity carries, in order.</summary>
-    /// <remarks>
-    /// All eight always, rather than only the ones <c>localBits</c> marks used: the bits and the
-    /// vectors are separate properties and either can arrive without the other, so keeping the raw
-    /// slots lets a reader see that rather than having it decided here.
-    /// </remarks>
-    private static (float X, float Y, float Z)?[] Positions(EntityState entity)
-    {
-        (float X, float Y, float Z)?[] slots = new (float X, float Y, float Z)?[8];
-
-        for (int slot = 0; slot < slots.Length; slot++)
-        {
-            slots[slot] = entity.SoundscapePosition(slot);
-        }
-
-        return slots;
     }
     }
 

@@ -147,7 +147,7 @@ public sealed partial class ViewerPresenter
         // In the recorder's eyes, its networked soundscape rather than a simulation (B483).
         int? eyes = listenerEyes();
         SceneSoundscape? recorded = _timeline is { } timeline
-            ? SoundPresenter.RecordedSoundscape(timeline, tick, eyes)
+            ? SoundPresenter.RecordedSoundscape(timeline, tick, eyes, (_moments.Source as TimelineMoments)?.LandedHost(tick))
             : null;
 
         // The view entity's own sounds play ahead and in both ears (B724) while the ears are its own, which is where TF2

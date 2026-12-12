@@ -445,13 +445,17 @@ public sealed partial class SoundPresenter(
     /// (<c>c_soundscape.cpp:555-576</c>) — so in its eyes there is nothing to simulate. A free camera, another player
     /// and a SourceTV recording (whose <see cref="DemoTimeline.Soundscapes"/> is empty) fall to the simulation (B483).
     /// </remarks>
-    public static SceneSoundscape? RecordedSoundscape(DemoTimeline timeline, int tick, int? firstPersonEntity)
+    /// <param name="host">The host once landed on <paramref name="tick"/>, whose local player's data change set it (D283 group B); null reads the timeline's record.</param>
+    public static SceneSoundscape? RecordedSoundscape(DemoTimeline timeline, int tick, int? firstPersonEntity, DemoHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
-        return firstPersonEntity is { } entity && entity == timeline.RecorderEntityIndex
-            ? timeline.SoundscapeAt(tick)
-            : null;
+        if (firstPersonEntity is not { } entity || entity != timeline.RecorderEntityIndex)
+        {
+            return null;
+        }
+
+        return host is null ? timeline.SoundscapeAt(tick) : host.Soundscape;
     }
 
     /// <summary>Brings the audible world up to date for one tick.</summary>

@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>
 /// The frame state the HUD reads (D283 group B, <see cref="DemoHost.Frame"/>), the host's against the timeline's at each tick
 /// the host lands on: game rules, round, timers, teams, buildings, scoreboard, ID targets, objectives, flags, Pass Time and
-/// robot destruction.
+/// robot destruction; and what its messages left: the convars, the spectator GUI, the touched point and the escort panels.
 /// </summary>
 /// <remarks>
 /// **One tick a frame and nothing else**, so a run is minutes, not the half hour `playback-players` takes. The host alone,
@@ -55,6 +55,7 @@ public sealed class HostFrameStateProbe : IProbe
         int frames = 0;
         int printed = 0;
         Dictionary<string, int> off = [];
+        Dictionary<string, int> exercised = [];
         int last = int.MinValue;
 
         while (!host.Stopped && host.PlaybackTick < timeline.LastTick)
@@ -68,9 +69,21 @@ public sealed class HostFrameStateProbe : IProbe
 
             last = at;
             frames++;
-            foreach ((string name, bool same) in Compare(hostFrame, timeline, at))
+            foreach ((string name, bool same) in Compare(host, hostFrame, timeline, at))
             {
                 off[name] = off.GetValueOrDefault(name) + (same ? 0 : 1);
+            }
+
+            // The control: a value that never leaves its default is 0 apart whatever the host does.
+            foreach ((string name, bool set) in (ReadOnlySpan<(string, bool)>)[
+                ("convars", host.ConVars.Changed.Count > 0),
+                ("soundscape", host.Soundscape is not null),
+                ("spectator gui", host.SpectatorGuiShown),
+                ("touched point", host.TouchedPoint >= 0),
+                ("escort red", host.EscortFor(SceneTeams.Red) != default),
+                ("escort blue", host.EscortFor(EscortPanels.TeamBlue) != default)])
+            {
+                exercised[name] = exercised.GetValueOrDefault(name) + (set ? 1 : 0);
             }
 
             if (printed < shown && hostFrame.Objectives is { } hosted && timeline.ObjectivesAt(at) is { } recorded &&
@@ -92,11 +105,18 @@ public sealed class HostFrameStateProbe : IProbe
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  frame state: {frames} landed ticks to {host.PlaybackTick} (last {timeline.LastTick}), off the timeline: {string.Join(", ", off.Select(pair => $"{pair.Key} {pair.Value}"))}"));
+        output.WriteLine($"  ticks set on the host (the control): {string.Join(", ", exercised.Select(pair => $"{pair.Key} {pair.Value}"))}");
     }
 
     /// <summary>Each field, host against timeline at <paramref name="at"/>.</summary>
-    private static (string, bool)[] Compare(TimelineFrame hostFrame, DemoTimeline timeline, int at) =>
+    private static (string, bool)[] Compare(DemoHost host, TimelineFrame hostFrame, DemoTimeline timeline, int at) =>
     [
+        ("convars", SameConVars(host.ConVars, timeline.ServerConVarsAt(at))),
+        ("soundscape", Equals(host.Soundscape, timeline.SoundscapeAt(at))),
+        ("spectator gui", host.SpectatorGuiShown == timeline.SpectatorGuiShownAt(at)),
+        ("touched point", host.TouchedPoint == timeline.TouchedPointAt(at)),
+        ("escort red", host.EscortFor(SceneTeams.Red) == timeline.EscortAt(at, SceneTeams.Red)),
+        ("escort blue", host.EscortFor(EscortPanels.TeamBlue) == timeline.EscortAt(at, EscortPanels.TeamBlue)),
         ("round state", hostFrame.RoundState == timeline.RoundStateAt(at)),
         ("rules", hostFrame.Rules == timeline.RulesAt(at)),
         ("server tick", hostFrame.ServerTick == timeline.ServerTickAt(at)),
@@ -111,6 +131,10 @@ public sealed class HostFrameStateProbe : IProbe
         ("passtime", Equals(hostFrame.Passtime, timeline.PasstimeAt(at))),
         ("robot destruction", Equals(hostFrame.RobotDestruction, timeline.RobotDestructionAt(at))),
     ];
+
+    /// <summary>The convars by value: every name either side's server changed, read on both.</summary>
+    private static bool SameConVars(Core.Net.ServerConVars host, Core.Net.ServerConVars timeline) =>
+        host.Changed.Union(timeline.Changed).All(name => host.Value(name) == timeline.Value(name));
 
     /// <summary>The objectives by value: the points and icon names by content, the rest by the record's own equality.</summary>
     private static bool SameObjectives(SceneObjectives? host, SceneObjectives? timeline) =>

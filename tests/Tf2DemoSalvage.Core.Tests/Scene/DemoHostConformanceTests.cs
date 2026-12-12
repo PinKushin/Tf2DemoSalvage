@@ -119,6 +119,49 @@ public sealed class DemoHostConformanceTests
         frame.Rules.ShouldBe(timeline.RulesAt(frame.Tick));
     }
 
+    /// <summary>
+    /// What the HUD reads off messages is set as each is read (D283 group B): `CHudControlPointIcons::FireGameEvent` takes the
+    /// local player's `controlpoint_starttouch` (hud_controlpointicons.cpp:874-881), `__MsgFunc_VGUIMenu` shows `specgui`
+    /// (clientmode_shared.cpp:199-251), and `ProcessSetConVar` sets each value. Before the packet carrying them the host
+    /// holds -1, a hidden panel and the default; after it, what they said, as the timeline records at that tick.
+    /// </summary>
+    [Test]
+    public void RunFrame_ATouchASpecguiMenuAndAConVar_HoldsEachAsRead()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        int local = DemoTimeline.Build(gestures).RecorderEntityIndex.ShouldNotBeNull();
+        byte[] menu = [.. "specgui\0"u8, 1, 0];
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            new GameEventListMessage([new GameEventDefinition(1, "controlpoint_starttouch", [new GameEventField("player", GameEventValueType.Short), new GameEventField("area", GameEventValueType.Short)])]),
+            new GameEventMessage(1, "controlpoint_starttouch", new Dictionary<string, object?> { ["player"] = (short)local, ["area"] = (short)2 }),
+            new UserMessage(12, "VGUIMenu", menu.Length * 8, Body: menu),
+            new SetConVarMessage([new KeyValuePair<string, string>("sv_maxspeed", "400")])));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped && host.Frame is null)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.TouchedPoint, host.SpectatorGuiShown, host.ConVars.Value("sv_maxspeed")).ShouldBe((-1, false, "320"), "the control: before the packet");
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.TouchedPoint, host.SpectatorGuiShown, host.ConVars.Value("sv_maxspeed")).ShouldBe((2, true, "400"));
+        (timeline.TouchedPointAt(102), timeline.SpectatorGuiShownAt(102), timeline.ServerConVarsAt(102).Value("sv_maxspeed")).ShouldBe((2, true, "400"));
+    }
+
     /// <summary>The host is where a frame's time is added: NaN, infinite and negative are refused there, before any tick.</summary>
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
