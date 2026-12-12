@@ -199,6 +199,16 @@ public sealed class VoiceConformanceTests
         (spurt.Entity, spurt.Channel, spurt.StartTick, spurt.Length).ShouldBe((3, 0, 16, 160));
     }
 
+    /// <summary>
+    /// The pad's countdowns less the assigning frame's own, counted as `Voice_Idle` counts, <c>pad -= host_frametime</c> in
+    /// floats from 0.1: seven at 1/64 s, four at 1/33 s, and one at 0.1 s, which a pad of exactly one tick drains at once.
+    /// </summary>
+    [TestCase(1f / 64f, 6)]
+    [TestCase(1f / 33f, 3)]
+    [TestCase(0.1f, 0)]
+    public void PadTicks_AtAnInterval_IsTheCountdownsLessTheAssigningFrames(float interval, int ticks) =>
+        VoicePlan.PadTicks(interval).ShouldBe(ticks);
+
     [Test]
     public void Build_APacketBeforeTheBufferEmpties_JoinsTheSameSpurt()
     {

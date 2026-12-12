@@ -225,6 +225,7 @@ public sealed partial class ViewerPresenter
                 // A new demo: what the old one's channels play is silenced. A filter change cuts nothing: the channels
                 // judge each packet as it arrives, and what is buffered drains, as the engine's does.
                 _voice.Withdraw(output);
+                _voiceRejected = 0;
             }
 
             _voiceTimeline = _timeline;
@@ -235,7 +236,7 @@ public sealed partial class ViewerPresenter
                 _voicePlanCancel = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
                 System.Threading.CancellationToken token = _voicePlanCancel.Token;
                 _voicePlan = System.Threading.Tasks.Task.Run(
-                    () => VoicePlan.From(demo.VoiceInits, demo.Voice, demo.IntervalPerTick, filter: filter, cancel: token), token);
+                    () => VoicePlan.From(demo.VoiceInits, demo.Voice, VoiceInterval(demo), filter: filter, cancel: token), token);
             }
         }
 
@@ -264,9 +265,8 @@ public sealed partial class ViewerPresenter
             return;
         }
 
-        // The demo's own tick, on the played path: the pads and a landing's replay step by it, the plan landed or not. A
-        // demo with no accepted `svc_ServerInfo` keeps the host's `DEFAULT_TICK_INTERVAL` (`const.h:31`), as the clock does.
-        _voice.Interval = timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
+        // The demo's own tick, on the played path: the pads and a landing's replay step by it, the plan landed or not.
+        _voice.Interval = VoiceInterval(timeline);
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
@@ -295,17 +295,25 @@ public sealed partial class ViewerPresenter
             _audioLog.LogWarning("{Message}", "voice: a packet could not be decoded: " + failure);
         }
 
-        if (_voice.RejectedFrames != _voiceRejected)
+        // Once a demo: the first rejection says the stream has them; the count is the presenter's to read.
+        if (_voiceRejected == 0 && _voice.RejectedFrames > 0)
         {
             _voiceRejected = _voice.RejectedFrames;
-            _audioLog.LogWarning("{Message}", $"voice: {_voiceRejected} frames rejected by their decoder so far, each played as silence");
+            _audioLog.LogWarning("{Message}", $"voice: a decoder rejected {_voiceRejected} frames, each played as silence; later rejections are not logged");
         }
     }
+
+    /// <summary>
+    /// The interval the voice plan and the channels both step by: the demo's, or for a demo with no accepted
+    /// `svc_ServerInfo` the host's `DEFAULT_TICK_INTERVAL` (`const.h:31`), as the clock does.
+    /// </summary>
+    private static float VoiceInterval(DemoTimeline timeline) =>
+        timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
 
     /// <summary>The last decode failure logged, so each is logged once.</summary>
     private string? _voiceFailure;
 
-    /// <summary>The rejected-frame count last logged.</summary>
+    /// <summary>The rejected-frame count logged for this demo, 0 until its first rejection.</summary>
     private int _voiceRejected;
 
     /// <summary>The tick <see cref="SpeakerAt"/> answers for.</summary>

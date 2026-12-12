@@ -58,6 +58,25 @@ public sealed class AudioOutputStreamConformanceTests
         resumed.ShouldBe(0.25f, 0.001f);
     }
 
+    /// <summary>
+    /// A stream whose first read was empty still starts: `Voice_Idle` (`0x180058090`) calls `VoiceSE_StartChannel` when the
+    /// pad crosses zero, whatever the ring holds, and the mixer's first read of an empty ring starves the channel for the
+    /// next `Voice_Idle` to free. Its handle takes reads after it; the control is the fed read heard.
+    /// </summary>
+    [Test]
+    public void PlayStream_AnEmptyFirstRead_StartsAndTakesReads()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        SoundSample empty = new(Rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = Array.Empty<short>() };
+
+        int voice = output.PlayStream(empty, 1f, 0f, 1f, entity: 3, channel: 8, default);
+        bool fed = output.Feed(voice, Constant(8192));
+        float heard = Peak(output.Render(Frames / 2));
+
+        (voice > 0, fed, output.Playing).ShouldBe((true, true, 1));
+        heard.ShouldBe(0.25f, 0.001f);
+    }
+
     private static float Peak(float[] mix) => mix.Max(MathF.Abs);
 
     /// <summary>A stream silenced is gone: its handle takes no more reads.</summary>

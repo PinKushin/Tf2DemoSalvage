@@ -452,7 +452,8 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (sample.SampleCount == 0 || sample.SampleRate <= 0 || sample.Channels <= 0)
+        // A stream may start empty: `Voice_Idle` (`0x180058090`) starts a voice channel's sound whatever its ring holds.
+        if ((sample.SampleCount == 0 && !stream) || sample.SampleRate <= 0 || sample.Channels <= 0)
         {
             return Refuse(StartRefusal.Unplayable);
         }
@@ -498,7 +499,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             _stereo = new short[sample.FrameCount * 2];
         }
 
-        if (ToStereo16(sample, 1f, 0f, _stereo) == 0)
+        if (ToStereo16(sample, 1f, 0f, _stereo) == 0 && !stream)
         {
             return Refuse(StartRefusal.Unplayable);
         }

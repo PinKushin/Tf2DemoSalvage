@@ -21,6 +21,22 @@ public sealed class CeltVoiceDecoderTests
     }
 
     /// <summary>
+    /// `Voice_Init` (engine.dll x64 `0x180058700`) passes quality 3 for `vaudio_celt` and 4 for `vaudio_celt_high`, whose
+    /// mode table entries are <c>{ 22050, 512, 64 }</c> and <c>{ 44100, 1024, 128 }</c>: a frame of that many bytes decodes
+    /// to that many samples. The decode is the observation, so a frame size that disagreed with the mode would show.
+    /// </summary>
+    [TestCase(false, 64, 512)]
+    [TestCase(true, 128, 1024)]
+    public void Decode_AFrameAtEachQuality_IsThatModeTableEntrysSize(bool high, int bytes, int samples)
+    {
+        using CeltVoiceDecoder decoder = new(high);
+
+        short[] pcm = decoder.Decode(new byte[decoder.FrameBytes]);
+
+        (decoder.FrameBytes, pcm.Length).ShouldBe((bytes, samples));
+    }
+
+    /// <summary>
     /// A frame libcelt itself encodes at entry 4 (44100 Hz, 1024 samples, 128 bytes) decodes on `vaudio_celt_high`'s decoder
     /// to the tone it carried: 440 Hz over 1024 samples at 44100 Hz crosses zero about 20 times, at the level encoded. A
     /// decoder on entry 3's mode takes the 1024-sample frame too, but decodes it at under a third of the level.

@@ -214,28 +214,62 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// **A jump lands the playthrough's channel** (D270: a seek draws the playthrough): jumped to 20, the channels are
-    /// rebuilt by playing the heard packets at 1x, so the ring holds what playing through left it — 3,200 arrived, 800 read
-    /// at the start and 125 a tick after, 1,900 — and the sound starts at the tick.
+    /// **A jump lands on what the playthrough's device holds, sample for sample** (D270: the oracle is the playthrough). The
+    /// device has played what the mixer read since the start, so it still holds everything it was handed after that; the
+    /// jumped sound starts with exactly those samples, and the ring and the next read are the playthrough's. A counting
+    /// decoder makes every sample distinct, and `voice_fadeouttime` is the engine's 0.1 s. The ticks: mid-speech (20);
+    /// within the fade and the mixahead of the spurt's end, where the ring of 3,200 empties at about 35 (33); a stream
+    /// that overflows its ring, thirty packets of 1,600 against 125 read a tick (40).
+    /// </summary>
+    [TestCase(20, false)]
+    [TestCase(33, false)]
+    [TestCase(40, true)]
+    public void Update_AJump_StartsWithWhatThePlaythroughsDeviceHolds(int tick, bool overflowing)
+    {
+        HudHeard heard = overflowing
+            ? Heard([.. Enumerable.Range(10, 30).Select(at => new SceneVoice(at, Speaker - 1, false, TenFrames, Init: 0))])
+            : Speech(proximity: false);
+        Func<int, short> counting = index => (short)((index % 30000) + 1);
+        Recording playthrough = new();
+        VoicePresenter playing = Presenter(counting);
+        Run(playing, playthrough, heard, 9, tick);
+        Recording sink = new();
+        VoicePresenter jumped = Presenter(counting);
+
+        jumped.Update(sink, tick, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+        playing.Update(playthrough, tick + 1, jumped: false, Origin, Ears, (tick + 1 - 9) * Tick, View, Nowhere, heard: heard);
+        jumped.Update(sink, tick + 1, jumped: false, Origin, Ears, Tick, View, Nowhere, heard: heard);
+
+        short[] held = Unplayed(playthrough, before: 1);
+        held.Length.ShouldBeGreaterThan(0, "the control: the playthrough's device holds speech at the tick");
+        sink.Played.ShouldHaveSingleItem().Sample.Pcm16.ToArray().ShouldBe(held);
+        sink.Fed.Single().Samples.ToArray().ShouldBe(playthrough.Fed[^1].Samples.ToArray());
+        jumped.Channels.Buffered(0).ShouldBe(playing.Channels.Buffered(0));
+    }
+
+    /// <summary>
+    /// What a recording's single voice was handed after what its device has played: the start and every feed but the last
+    /// <paramref name="before"/>, less the feeds' own count, which the device plays as the mixer reads them.
+    /// </summary>
+    private static short[] Unplayed(Recording sink, int before)
+    {
+        List<ReadOnlyMemory<short>> feeds = [.. sink.Fed.Take(sink.Fed.Count - before).Select(fed => fed.Samples)];
+        short[] handed = [.. sink.Played.Single().Sample.Pcm16.ToArray(), .. feeds.SelectMany(fed => fed.ToArray())];
+        return handed[feeds.Sum(fed => fed.Length)..];
+    }
+
+    /// <summary>
+    /// `VoiceSE_StartChannel` plays a channel on <c>8 + index</c>: three speakers at once take the first three records, so
+    /// their sounds play on 8, 9 and 10.
     /// </summary>
     [Test]
-    public void Update_AJumpIntoSpeech_LandsThePlaythroughsChannel()
+    public void Update_ThreeSpeakers_PlayOnChannelsEightNineAndTen()
     {
-        HudHeard heard = Speech(proximity: false);
-        VoicePresenter playing = Presenter();
-        Run(playing, new Recording(), heard, 9, 20);
         Recording sink = new();
-        VoicePresenter jumped = Presenter();
 
-        jumped.Update(sink, 20, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+        Run(Presenter(), sink, Heard([.. Enumerable.Range(1, 3).Select(client => new SceneVoice(10, client, false, TenFrames, Init: 0))]), 9, 16);
 
-        (playing.Channels.Buffered(0), jumped.Channels.Buffered(0), jumped.Channels.HasStarted(0)).ShouldBe((1900, 1900, true));
-        Recording.Play played = sink.Played.ShouldHaveSingleItem();
-        played.Sample.FrameCount.ShouldBe(FirstRead);
-
-        // What the replay counted is decoded for the device: the start's samples and the ring's next read are speech.
-        jumped.Update(sink, 21, jumped: false, Origin, Ears, Tick, View, Nowhere, heard: heard);
-        (played.Sample.Pcm16.Span.Contains((short)0), sink.Fed.Single().Samples.Span.Contains((short)0)).ShouldBe((false, false));
+        sink.Played.Select(played => played.Channel).ShouldBe([8, 9, 10]);
     }
 
     /// <summary>A jump into the pad starts nothing until the pad drains, on the playthrough's frame.</summary>
@@ -487,11 +521,36 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
+    /// The span voice was off for stays dropped when a landing follows without a jump: off through 10, on at 11 on a frame
+    /// the host does not cover, then covered at 12, a landing. Its replay starts after 10, so the packet read at 10 never
+    /// plays and the one at 11 starts after its own pad, at 17. The control is a jump to 12, the playthrough with voice on,
+    /// which hears both and starts at 16.
+    /// </summary>
+    [TestCase(false, 17)]
+    [TestCase(true, 16)]
+    public void Update_ALandingRightAfterVoiceComesOn_ReplaysNothingReadWhileOff(bool jump, int expected)
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        HudHeard heard = Speech(proximity: false);
+        presenter.Enabled = false;
+        Run(presenter, sink, heard, 9, 10);
+        presenter.Enabled = true;
+        presenter.Update(sink, 11, jumped: false, Origin, Ears, 2 * Tick, View, Nowhere, heard: null);
+
+        presenter.Update(sink, 12, jumped: jump, Origin, Ears, 3 * Tick, View, Nowhere, heard: heard);
+        int started = sink.Played.Count > 0 ? 12 : RunUntil(presenter, sink, heard, 13, 30, () => sink.Played.Count > 0, from: 4 * Tick);
+
+        started.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// A known codec's packet that frames as nothing (Steam Voice that is not a voice record) still assigns, holds its pad,
-    /// starts and speaks; its first read is empty, so no sound reaches the device.
+    /// starts and speaks. `Voice_Idle` (`0x180058090`) starts the sound whatever the ring holds, so it starts on nothing;
+    /// the mixer's next read of the empty ring starves it, and the `Voice_Idle` after frees it, at 17.
     /// </summary>
     [Test]
-    public void Update_APacketAKnownCodecFramesAsNothing_AssignsAndSpeaks()
+    public void Update_APacketAKnownCodecFramesAsNothing_StartsOnNothingAndIsFreedAfter()
     {
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "steam", 4, null));
@@ -500,8 +559,10 @@ public sealed class VoicePresenterConformanceTests
         VoicePresenter presenter = Presenter();
 
         int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
+        int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => sink.Silenced.Count > 0, from: (started + 1 - 9) * Tick);
 
-        (presenter.Channels.Assignments, started, sink.Played.Count).ShouldBe((1, 16, 0));
+        (presenter.Channels.Assignments, started, sink.Played.Single().Sample.FrameCount, freed, presenter.Speaking.Count).ShouldBe(
+            (1, 16, 0, 17, 0));
     }
 
     /// <summary>A demo replaced: every voice is silenced and the channels start over.</summary>

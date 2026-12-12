@@ -12,10 +12,10 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>What a voice landing costs the frame thread: one jump's replay of the heard packets, with the native decoders.</summary>
 /// <remarks>
-/// <see cref="VoicePresenter"/>'s landing replays every heard packet from the first the host holds to the tick, decoding
-/// each. The host here holds the whole file (<see cref="VoiceHeard"/>), so the jump to a tick replays everything before
-/// it: an upper bound on what the viewer's pruned host replays. Each jump is a fresh presenter, timed around one
-/// <see cref="VoicePresenter.Update"/>, and reported with the packets it replayed.
+/// <see cref="VoicePresenter"/>'s landing replays the played steps from the first packet the host holds to the tick,
+/// decoding each. The whole-file column's host holds everything (<see cref="VoiceHeard"/>): an upper bound. The window
+/// column's holds the viewer's HUD reach. Each jump is a fresh presenter, timed warm around one
+/// <see cref="VoicePresenter.Update"/>, and reported with the packets and the replay time the presenter reports.
 ///
 /// <code>
 ///   voice-land [demo] [jumps]     — default z1800, 10 jumps spread over the file
@@ -58,36 +58,33 @@ public sealed class VoiceLandProbe : IProbe
         for (int jump = 1; jump <= jumps; jump++)
         {
             int tick = first + (int)((long)(last - first) * jump / jumps);
-            (int replayed, double ms, double settle) = Land(heard, tick, timeline.IntervalPerTick, view);
             HudHeard windowed = VoiceHeard.From(timeline);
             windowed.Forget(tick - reach);
-            _ = Land(windowed, tick, timeline.IntervalPerTick, view);
 
-            // Timed warm: the first landing on a path pays its JIT, which no later jump does.
-            (int windowReplayed, double windowMs, double windowSettle) = Land(windowed, tick, timeline.IntervalPerTick, view);
+            // Timed warm, both: the first landing on a path pays its JIT, which no later jump does.
+            _ = Land(heard, tick, timeline.IntervalPerTick, view);
+            (int replayed, double ms, double replay) = Land(heard, tick, timeline.IntervalPerTick, view);
+            _ = Land(windowed, tick, timeline.IntervalPerTick, view);
+            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, timeline.IntervalPerTick, view);
             worst = Math.Max(worst, ms);
             worstWindowed = Math.Max(worstWindowed, windowMs);
 
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"  jump to {tick}: whole file {replayed} packets {ms:F2} ms (settle {settle:F2}); host's window {windowReplayed} packets {windowMs:F2} ms (settle {windowSettle:F2})"));
+                $"  jump to {tick}: whole file {replayed} packets {ms:F2} ms (replay {replay:F2}); host's window {windowReplayed} packets {windowMs:F2} ms (replay {windowReplay:F2})"));
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"worst: whole file {worst:F2} ms; host's window {worstWindowed:F2} ms"));
     }
 
-    private static (int Replayed, double Milliseconds, double Settle) Land(HudHeard heard, int tick, float interval, int view)
+    /// <summary>One fresh presenter's landing: the packets its replay handed on and its replay's time, both as it reports them.</summary>
+    private static (int Replayed, double Milliseconds, double Replay) Land(HudHeard heard, int tick, float interval, int view)
     {
-        int replayed = 0;
-        foreach (SceneVoice packet in heard.Voice)
-        {
-            replayed += packet.Tick <= tick ? 1 : 0;
-        }
-
         using VoicePresenter voice = new() { Interval = interval };
         long start = Stopwatch.GetTimestamp();
         voice.Update(Quiet.Instance, tick, jumped: true, (0f, 0f, 0f), (0f, -1f, 0f), 0d, view, _ => null, heard);
-        return (replayed, Stopwatch.GetElapsedTime(start).TotalMilliseconds, voice.LastSettle.TotalMilliseconds);
+        double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        return (voice.LastLanding.Packets, ms, voice.LastLanding.Replay.TotalMilliseconds);
     }
 
     /// <summary>A sink that plays nothing, so only the landing is timed.</summary>

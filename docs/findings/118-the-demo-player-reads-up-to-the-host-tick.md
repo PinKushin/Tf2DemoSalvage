@@ -2137,6 +2137,73 @@ replay is all of the cost: at most 1.71 ms for 75 packets (jump to 31651), again
 took the earlier 1.03 ms worst. Exactness was not traded for time. The two runs differ by a factor of four on the same
 jump, so a single run's worst is noise-dominated.
 
+### Group C, voice: step 3 review, round 2 (2026-12-12)
+
+**The landing reconstructed the device, and that was the wrong shape.** It replayed the ring by counts in a parallel
+`Replay`, then rebuilt what the device held from a lead count (`Settle`'s lead slice, `_leads`). Four reviewers found
+forms of the same fault. The lead was not faded, though `Voice_GetOutputData` fades a read while the ring holds `N` or
+fewer, which the defaults make normal. The pads of silence a read hands on were missing. A short start was made longer.
+An overflow after a read put the lead in the wrong place. A state machine is ported as a state machine
+(`docs/memory/a-state-machine-is-ported-as-a-state-machine.md`), and a seek draws the playthrough (D270).
+
+**Now the landing runs the playthrough's own steps.** `VoicePresenter.Step` is one pass: the mixer's read (`Mix`), the
+span's packets (`Hear`), `Voice_Idle` (`Idle`), and the starts and steals inside them. The played path calls it once a
+pass. A landing calls it once a frame at 1x, from the first frame the host covers to the tick, into a device that keeps
+what it is handed (`Tape`). Each channel sounding at the tick then starts with what the playthrough's device still
+holds: everything it was handed after what it has played, which is what the mixer read since the start. `Settle`,
+`Deferred`, `_leads`, `Lead`, `Replay` and `ReadSilently` are gone. Every packet is decoded as it is replayed, so the
+decoder and the gain carry their state from the assignment by construction. Test:
+`Update_AJump_StartsWithWhatThePlaythroughsDeviceHolds`, which compares the landed start sample for sample against the
+playthrough's own handed samples, then the next read and the ring. It uses a counting decoder, the engine's fade, a tick
+inside the fade before a spurt's end, and an overflowing stream.
+
+**The tape grants every start, so a steal does not replay.** *Not ported, and named:* a voice's sound is stolen only by
+another sound's start, which the landing does not replay. The playthrough frees a stolen channel at its next read, and
+the next packet assigns it afresh with a new pad and decoder. A landing after such a steal keeps the channel. Closing it
+needs the sound presenter's landing and the voice landing to replay into one device, which is group G's.
+
+**A channel started on nothing now starts.** *Read from the binary:* `Voice_Idle` (`0x180058090`), for each record
+whose pad crosses zero, calls `VoiceSE_StartChannel` (`FUN_18005a670`) and `VoiceStatus(ent, 1)` whatever the ring
+holds. The presenter returned when the start's read was empty, so the channel was never read, never starved, never
+freed, its speaker stuck speaking. Now the sound starts on nothing, the next read starves it, and the `Voice_Idle` after
+frees it. `AudioOutput` refused an empty start (`Unplayable`); a stream may now start empty, queued with no samples, and
+its first feed starts it. Tests: `Update_APacketAKnownCodecFramesAsNothing_StartsOnNothingAndIsFreedAfter`,
+`PlayStream_AnEmptyFirstRead_StartsAndTakesReads`.
+
+**A start the device refuses keeps its channel.** *Interpolated:* with no mixer for the source, nothing calls
+`Voice_GetOutputData` on the channel, so it is never starved and `Voice_Idle` keeps it speaking until a `Voice_Deinit`.
+`S_StartSound`'s failure path is not read here. The presenter already did this; it now says why.
+
+**The span voice was off for stays dropped.** `ProcessVoiceData` drops a packet read while `voice_enable` is 0. A
+landing that followed re-enabling without a jump (the host's first covered frame after one it did not cover) replayed
+from the host's first packet, the dropped ones too. It now starts after the last tick voice was off for. A jump or step
+back clears that, since it lands on the playthrough with voice on. Test:
+`Update_ALandingRightAfterVoiceComesOn_ReplaysNothingReadWhileOff`.
+
+**The other fixes:**
+
+- **One interval.** `VoicePlan.From` was handed the raw `IntervalPerTick` while the channels had the
+  `DEFAULT_TICK_INTERVAL` fallback; both now take `ViewerPresenter.VoiceInterval`.
+- **Rejected frames are counted on the played path only**, so a landing's replay does not count them again, and the
+  warning is logged once a demo.
+- **The probe reports the presenter's own numbers**: the packets the replay handed on and its time
+  (`VoicePresenter.LastLanding`), not a recount from the heard list (B243), and both columns are timed warm.
+- **Tests restored for live code** deleted last round: `VoicePlan.PadTicks` at three intervals, the channels `8 + index`
+  at three speakers, and the CELT frame size by decoding a frame at each quality.
+
+**What the stepped landing costs.** Two runs of `voice-land z1800 20`, both columns warm (measured, `voice-land` probe):
+
+| | worst, host's window | worst, whole file |
+|---|---|---|
+| run 1 | 32.48 ms (jump to 46039, 73 packets) | 55.47 ms (jump to 43161, 529 packets) |
+| run 2 | 5.91 ms (jump to 31651, 75 packets) | 53.59 ms (jump to 43161, 529 packets) |
+
+The replay is the whole cost: starting the sounds after it is under 0.1 ms on every jump. Run 2 put the jump to 46039 at
+4.04 ms against run 1's 32.48 on the same 73 packets, so run 1's figure is noise. Every packet is decoded as it is
+replayed. Round 1's first figure, 7.86 ms, also decoded every packet in the window. So the window's cost sits where
+decoding every packet put it, above the 1 ms bar. Exactness is not traded for it. *Interpolated:* the decode is most
+of the replay; the split between decode and the rest of a step is not timed.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

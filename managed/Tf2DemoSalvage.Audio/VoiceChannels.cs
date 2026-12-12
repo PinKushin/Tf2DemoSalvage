@@ -243,88 +243,11 @@ public sealed class VoiceChannels : IDisposable
 
         Span<short> decoded = _decoded.AsSpan(0, framing.Samples);
 
-        if (Deferred)
-        {
-            // Counted, not decoded: `Settle` decodes what the ring still holds.
-            decoded.Clear();
-            record.Since.Add((body, framing.Kind, framing.Samples));
-        }
-        else
-        {
-            RejectedFrames += record.Decoder(framing.Kind, _decoders).Decode(body.Span, decoded);
-            record.Gain.Process(decoded);
-        }
-
+        RejectedFrames += record.Decoder(framing.Kind, _decoders).Decode(body.Span, decoded);
+        record.Gain.Process(decoded);
         record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
 
         return (channel, assigned);
-    }
-
-    /// <summary>
-    /// Whether packets are counted rather than decoded, for a landing's replay: the ring, its pointers, the pads and the
-    /// frees move exactly as decoding them would move them, as all of those read only the framing's sample counts; the
-    /// samples are silence until <see cref="Settle"/> decodes the packets they came from.
-    /// </summary>
-    public bool Deferred { get; set; }
-
-    /// <summary>
-    /// Decodes, through the channel's decoder and gain, every packet written since its assignment, and puts the last
-    /// samples in the ring: what it holds, and the <paramref name="lead"/> samples read just before them.
-    /// </summary>
-    /// <remarks>
-    /// **The ring holds a suffix of what was written since the assignment**: a write appends, a read takes the oldest, and
-    /// an overflow drops the oldest, so the unread samples are the last <c>Count</c> written. A packet before that suffix
-    /// still reaches them through the decoder's and the gain's state, which the engine resets only in
-    /// `Voice_AssignChannel` (`0x180057350`: the decoder's vtable `+0x28`, `CAutoGain` by `FUN_1800591d0`);
-    /// `Voice_AddIncomingData` (`0x180056eb0`) decodes (vtable `+0x20`) and gains packet by packet with no reset. So the
-    /// decode starts at the assignment, packet by packet, and the samples land as the playthrough's.
-    /// </remarks>
-    /// <param name="channel">The channel.</param>
-    /// <param name="lead">How many samples read just before the ring's to return, for the sound the device still holds.</param>
-    /// <returns>Those samples, oldest first; fewer when fewer were written.</returns>
-    public short[] Settle(int channel, int lead)
-    {
-        Record record = _records[channel];
-        List<(ReadOnlyMemory<byte> Body, VoiceKind Kind, int Samples)> since = record.Since;
-        int written = 0;
-
-        foreach ((ReadOnlyMemory<byte> _, VoiceKind _, int samples) in since)
-        {
-            written += samples;
-        }
-
-        // Every packet since the assignment, decoded and gained one by one as `Voice_AddIncomingData` does, since the
-        // decoder and the gain carry their state from it; only the last `Count + lead` samples are kept.
-        int keepFrom = Math.Max(0, written - record.Count - lead);
-        short[] decoded = new short[written - keepFrom];
-        int at = 0;
-
-        foreach ((ReadOnlyMemory<byte> body, VoiceKind kind, int samples) in since)
-        {
-            if (_decoded.Length < samples)
-            {
-                _decoded = new short[samples];
-            }
-
-            Span<short> packet = _decoded.AsSpan(0, samples);
-            RejectedFrames += record.Decoder(kind, _decoders).Decode(body.Span, packet);
-            record.Gain.Process(packet);
-            int skip = Math.Max(0, keepFrom - at);
-
-            if (skip < samples)
-            {
-                packet[skip..].CopyTo(decoded.AsSpan(at + skip - keepFrom));
-            }
-
-            at += samples;
-        }
-
-        since.Clear();
-        int covered = decoded.Length;
-        int ringFrom = Math.Max(0, covered - record.Count);
-        record.Overwrite(decoded.AsSpan(ringFrom));
-
-        return decoded[Math.Max(0, ringFrom - lead)..ringFrom];
     }
 
     /// <summary>
@@ -497,7 +420,6 @@ public sealed class VoiceChannels : IDisposable
             }
 
             _decoders.Clear();
-            Since.Clear();
         }
 
         /// <summary>
@@ -555,20 +477,6 @@ public sealed class VoiceChannels : IDisposable
             _ring.AsSpan(0, into.Length - first).CopyTo(into[first..]);
             _readAt = (_readAt + into.Length) % _ring.Length;
             Count -= into.Length;
-        }
-
-        /// <summary>The packets written while <see cref="Deferred"/>, since the assignment, for <see cref="Settle"/>.</summary>
-        public List<(ReadOnlyMemory<byte> Body, VoiceKind Kind, int Samples)> Since { get; } = [];
-
-        /// <summary>Replaces the last <paramref name="samples"/>.Length unread samples, the pointers unmoved.</summary>
-        public void Overwrite(ReadOnlySpan<short> samples)
-        {
-            int skip = Count - samples.Length;
-
-            for (int i = 0; i < samples.Length; i++)
-            {
-                _ring[(_readAt + skip + i) % _ring.Length] = samples[i];
-            }
         }
 
         /// <summary>The next unread sample.</summary>
