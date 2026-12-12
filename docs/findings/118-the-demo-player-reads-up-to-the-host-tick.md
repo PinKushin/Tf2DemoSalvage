@@ -2005,7 +2005,13 @@ from the sample names, not counted). The look-ahead D287 needs is over the clien
 own registrations: every item definition the recording's entities carry, resolved as the client resolves it. That is a
 walk over entity data, not over a string table. The background walk (D284) already reads every entity, so it is the
 place to collect them. The 604 tables-only models are what the engine preloads at signon (`RES_PRELOAD`), and parity
-loads them too. *Measured on the corpus* (one demo; a modern match is still to measure).
+loads them too. *Measured on the corpus.*
+
+The same on a 2026 match, `demostf-cp_process_f12-2026-08-08-2207.dem`: `Needed` 469, the tables 1250, both 245. Of
+the 224 in `Needed` only, 163 are `models/workshop`, 35 `models/player` items, 24 `models/workshop_partner` and 2
+festivizers. Of the 1005 in the tables only, 308 are workshop cases and taunts, 200 brush models, 155 weapons and 113
+player gibs. The control passed. The pattern holds across 2012 and 2026: worn items come from the client, and the
+server preloads far more than the timeline walk loads.
 
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
