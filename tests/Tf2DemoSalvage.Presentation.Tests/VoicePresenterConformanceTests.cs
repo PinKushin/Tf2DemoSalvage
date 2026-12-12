@@ -561,8 +561,27 @@ public sealed class VoicePresenterConformanceTests
         int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
         int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => sink.Silenced.Count > 0, from: (started + 1 - 9) * Tick);
 
-        (presenter.Channels.Assignments, started, sink.Played.Single().Sample.FrameCount, freed, presenter.Speaking.Count).ShouldBe(
-            (1, 16, 0, 17, 0));
+        Recording.Play played = sink.Played.ShouldHaveSingleItem("a device that refuses a rate of 0 started it");
+        (presenter.Channels.Assignments, started, played.Sample.FrameCount, played.Sample.SampleRate, freed, presenter.Speaking.Count).ShouldBe(
+            (1, 16, 0, 44100, 17, 0));
+    }
+
+    /// <summary>
+    /// A decoder's rejected frames are counted on the played path alone: two packets each rejecting one frame count 2,
+    /// and a jump that replays them counts nothing more.
+    /// </summary>
+    [Test]
+    public void Update_AJumpReplayingRejectedFrames_CountsThemOnlyAsPlayed()
+    {
+        HudHeard heard = Speech(proximity: false);
+        VoicePresenter presenter = Presenter(rejects: 1);
+        Recording sink = new();
+        Run(presenter, sink, heard, 9, 12);
+        int played = presenter.RejectedFrames;
+
+        presenter.Update(sink, 20, jumped: true, Origin, Ears, 4 * Tick, View, Nowhere, heard: heard);
+
+        (played, presenter.RejectedFrames).ShouldBe((2, 2));
     }
 
     /// <summary>A demo replaced: every voice is silenced and the channels start over.</summary>
@@ -774,10 +793,11 @@ public sealed class VoicePresenterConformanceTests
     private static (float X, float Y, float Z, float Radius)? Nowhere(int entity) => null;
 
     /// <summary>A presenter on 1/64 s ticks whose decoders write <paramref name="value"/> of a running sample index, 1000 by default.</summary>
-    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick) =>
-        new() { Decoders = _ => new Writing(value ?? (_ => 1000)), Interval = interval, Scale = 1f };
+    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0) =>
+        new() { Decoders = _ => new Writing(value ?? (_ => 1000), rejects), Interval = interval, Scale = 1f };
 
-    private sealed class Writing(Func<int, short> value) : IVoiceStreamDecoder
+    /// <summary>Writes <paramref name="value"/> of a running sample index, and reports <paramref name="rejects"/> frames rejected a packet.</summary>
+    private sealed class Writing(Func<int, short> value, int rejects = 0) : IVoiceStreamDecoder
     {
         private int _index;
 
@@ -788,7 +808,7 @@ public sealed class VoicePresenterConformanceTests
                 into[i] = value(_index++);
             }
 
-            return into.Length;
+            return rejects;
         }
 
         public void Dispose()
@@ -817,6 +837,12 @@ public sealed class VoicePresenterConformanceTests
 
         int IAudioSink.Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {
+            // What the device refuses before weighing a channel, this refuses too: a voice start is a stream.
+            if (!AudioOutput.Startable(sample, stream: true))
+            {
+                return 0;
+            }
+
             Played.Add(new Play(sample, leftPan, rightPan, gain, pitch, entity, channel));
             return 7;
         }

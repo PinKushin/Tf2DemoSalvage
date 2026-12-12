@@ -2204,6 +2204,49 @@ replayed. Round 1's first figure, 7.86 ms, also decoded every packet in the wind
 decoding every packet put it, above the 1 ms bar. Exactness is not traded for it. *Interpolated:* the decode is most
 of the replay; the split between decode and the rest of a step is not timed.
 
+### Group C, voice: step 3 review, round 3 (2026-12-12)
+
+**A channel started on nothing never started on the device.** Round 2's empty start built its sound at the ring's rate,
+and a channel no packet had framed a sample for had no rate yet: 0. `AudioOutput.Start` refuses a rate of 0
+(`Unplayable`), so the real device refused the start that the landing's tape had granted. The speaker stayed stuck
+speaking, and the landing diverged from the playthrough.
+
+*Read from the binary:* the engine's source never takes its rate from a packet. `FUN_18005a750` creates the
+`CAudioSourceVoice`, and its rate is `FUN_180058e80`, which is `FUN_18021eaa0(DAT_1804611bc)`. `DAT_1804611bc` is the
+output rate `Voice_Init` (`0x180058700`) set: the init's rate, or 44100 for `steam` with no rate. The port's ring is at
+the codec's rate, fixed once an assignment by its first packet. A channel whose ring still has no rate when its pad
+crosses zero now takes the init's: the init codec's decode rate (Speex 8000, CELT 22050, CELT high 44100), or `steam`'s
+output rate. Tests: `Idle_AChannelStartingOnNothing_HasTheInitsRate` at each codec, and
+`PlayStream_AVoiceChannelStartingOnNothing_StartsOnTheDevice` through the loopback device. The second test's control
+is the same empty start at rate 0, which the device refuses.
+
+*Ceiling, named:* a ring's rate is pinned once it is set. A `steam` channel that starts on nothing at 44100, then gets a
+SILK or Opus packet at another rate, has that packet written at 44100. That is the same pinned ceiling a later packet
+at another rate had before.
+
+**A feed is buffered at the start's rate, confirmed.** `AudioOutput.Feed` builds each chunk at
+`found.Sound.SampleRate`, the rate of the sound the stream started with (`AudioOutput.cs`, the `chunk` in `Feed`), and
+not at the feed's own rate. Since the ring's rate is fixed for the assignment, every feed of a stream is at its start's
+rate, so this loses nothing.
+
+**The tape refuses what the device refuses, by one check.** `AudioOutput.Startable` holds the device's refusal before
+any channel is weighed (a rate, channels, and samples unless it streams). `AudioOutput.Start` and the landing's tape
+both call it, and so does the tests' recording device.
+
+**The tape also grants what the device can refuse for want of a channel or a source.** *Not ported, and named, beside
+the steal (round 2):* the real device can refuse a start as `NoDynamicChannel` or `NoSource` when the other sounds hold
+every channel. Those sounds' starts are the sound presenter's, which the landing does not replay. So a landing grants a
+start that the playthrough's device refused. This is group G's, with the steal: both need the two landings to replay
+into one device.
+
+**The other fixes:**
+
+- **A landing with no heard list reports nothing**: `LastLanding` is now `(0, 0)`, not the previous landing's numbers.
+- **The tape keeps one buffer a voice** of the start's length, with the newest feed shifted in, not every sample fed.
+- **"Counted on the played path only" has a test**, `Update_AJumpReplayingRejectedFrames_CountsThemOnlyAsPlayed`. The
+  test decoder returned the samples it wrote, where the contract is the frames it rejected
+  (`IVoiceStreamDecoder.Decode`). It now returns a set count, 0 by default.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Audio.Tests;
 
@@ -75,6 +76,36 @@ public sealed class AudioOutputStreamConformanceTests
 
         (voice > 0, fed, output.Playing).ShouldBe((true, true, 1));
         heard.ShouldBe(0.25f, 0.001f);
+    }
+
+    /// <summary>
+    /// A voice channel that starts on nothing starts on the device: its rate comes from the init, as the engine's source
+    /// takes it (FUN_18005a750). The control: the same empty start at rate 0 is refused.
+    /// </summary>
+    [Test]
+    public void PlayStream_AVoiceChannelStartingOnNothing_StartsOnTheDevice()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        VoiceChannels channels = new(_ => new SilentDecoder());
+        channels.Init(new SceneVoiceInit(0, "steam", 4, null));
+        channels.Add(3, proximity: false, new byte[] { 1, 2, 3, 4, 5 }, scale: 1f);
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+        SoundSample Empty(int rate) => new(rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = Array.Empty<short>() };
+
+        int refused = output.PlayStream(Empty(0), 1f, 0f, 1f, entity: 3, channel: 8, default);
+        int voice = output.PlayStream(Empty(channels.RateOf(0)), 1f, 0f, 1f, entity: 3, channel: 8, default);
+
+        (refused, voice > 0, output.Playing).ShouldBe((0, true, 1));
+    }
+
+    private sealed class SilentDecoder : IVoiceStreamDecoder
+    {
+        public int Decode(ReadOnlySpan<byte> body, Span<short> into) => 0;
+
+        public void Dispose()
+        {
+            // Holds nothing.
+        }
     }
 
     private static float Peak(float[] mix) => mix.Max(MathF.Abs);

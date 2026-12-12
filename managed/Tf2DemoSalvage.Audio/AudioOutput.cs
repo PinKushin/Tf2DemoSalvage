@@ -439,6 +439,19 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         queued.Enqueue((buffer, frames));
     }
 
+    /// <summary>
+    /// Whether a start's sound is one this device can start at all, before any channel is weighed: a rate and channels,
+    /// and samples unless it streams. A stream may start empty: `Voice_Idle` (`0x180058090`) starts a voice channel's
+    /// sound whatever its ring holds.
+    /// </summary>
+    /// <param name="sample">The sound.</param>
+    /// <param name="stream">Whether it streams (<see cref="PlayStream"/>).</param>
+    /// <returns>False for a start refused as <see cref="StartRefusal.Unplayable"/>.</returns>
+    public static bool Startable(SoundSample sample, bool stream)
+    {
+        return (sample.SampleCount > 0 || stream) && sample.SampleRate > 0 && sample.Channels > 0;
+    }
+
     private int Start(
         SoundSample sample,
         float leftPan,
@@ -452,8 +465,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        // A stream may start empty: `Voice_Idle` (`0x180058090`) starts a voice channel's sound whatever its ring holds.
-        if ((sample.SampleCount == 0 && !stream) || sample.SampleRate <= 0 || sample.Channels <= 0)
+        if (!Startable(sample, stream))
         {
             return Refuse(StartRefusal.Unplayable);
         }

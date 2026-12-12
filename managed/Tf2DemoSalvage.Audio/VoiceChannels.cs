@@ -322,6 +322,15 @@ public sealed class VoiceChannels : IDisposable
 
                 if (record.Pad <= 0f)
                 {
+                    // `CAudioSourceVoice` takes its rate from `Voice_Init` (FUN_18005a750 asks FUN_180058e80 for
+                    // `DAT_1804611bc`), never from a packet, so a channel that started on nothing still has one: the init
+                    // codec's own decode rate, or for `steam` the output rate (`OutputRate`).
+                    if (record.Rate == 0)
+                    {
+                        int rate = VoiceDecoding.Frame(_init?.Codec, default).SampleRate is > 0 and int codec ? codec : OutputRate(_init, 0);
+                        record.Begin(rate, Capacity(rate, OutputRate(_init, rate)));
+                    }
+
                     record.Started = true;
                     _changes.Add(new VoiceChannelChange(channel, record.Entity, Started: true));
                 }
@@ -431,10 +440,7 @@ public sealed class VoiceChannels : IDisposable
             if (Rate == 0)
             {
                 // ponytail: the ring takes its first packet's rate; a run whose codec changes mid-stream keeps it.
-                Rate = rate;
-                _ring = _ring.Length == Math.Max(1, capacity) ? _ring : new short[Math.Max(1, capacity)];
-                _readAt = 0;
-                Count = 0;
+                Begin(rate, capacity);
             }
 
             int length = _ring.Length;
@@ -461,6 +467,15 @@ public sealed class VoiceChannels : IDisposable
             samples[..first].CopyTo(_ring.AsSpan(write));
             samples[first..].CopyTo(_ring);
             Count += samples.Length;
+        }
+
+        /// <summary>Fixes the ring's rate and its length at that rate, empty.</summary>
+        public void Begin(int rate, int capacity)
+        {
+            Rate = rate;
+            _ring = _ring.Length == Math.Max(1, capacity) ? _ring : new short[Math.Max(1, capacity)];
+            _readAt = 0;
+            Count = 0;
         }
 
         /// <summary>The next unread samples, as many as <paramref name="into"/> holds; the caller asks no more than <see cref="Count"/>.</summary>

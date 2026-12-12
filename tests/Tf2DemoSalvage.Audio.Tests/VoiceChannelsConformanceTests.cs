@@ -160,6 +160,26 @@ public sealed class VoiceChannelsConformanceTests
         (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((959, 16000, (short)1));
     }
 
+    /// <summary>
+    /// A channel that starts on nothing still has a rate, as `CAudioSourceVoice` takes its rate from `Voice_Init`
+    /// (FUN_18005a750, FUN_180058e80), never from a packet: the init codec's decode rate, or `steam`'s output rate, 44100
+    /// with no rate in the init. A body too short for one Speex frame, and a Steam body that is no voice payload.
+    /// </summary>
+    [TestCase("vaudio_speex", 8000)]
+    [TestCase("vaudio_celt", 22050)]
+    [TestCase("vaudio_celt_high", 44100)]
+    [TestCase("steam", 44100)]
+    public void Idle_AChannelStartingOnNothing_HasTheInitsRate(string codec, int rate)
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, codec, 4, null));
+        channels.Add(3, proximity: false, new byte[] { 1, 2, 3, 4, 5 }, scale: 1f).ShouldBe((0, true));
+
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+
+        (channels.RateOf(0), channels.Buffered(0)).ShouldBe((rate, 0));
+    }
+
     /// <summary>A frame the decoder rejects is left silent and counted, so a silent frame on the played path is visible.</summary>
     [Test]
     public void Add_AFrameTheDecoderRejects_IsCounted()

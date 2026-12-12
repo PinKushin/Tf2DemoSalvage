@@ -263,6 +263,7 @@ public sealed class VoicePresenter : IDisposable
 
         if (heard is null)
         {
+            LastLanding = (0, TimeSpan.Zero);
             return;
         }
 
@@ -682,35 +683,50 @@ public sealed class VoicePresenter : IDisposable
     /// what the mixer read after the start, which the device has played by now at 1x.
     /// </summary>
     /// <remarks>
-    /// It grants every start: a voice's sound is stolen only by another sound's start, and the landing replays voice alone
-    /// (finding 118, "step 3 review, round 2").
+    /// It refuses what the device refuses before weighing a channel (<see cref="AudioOutput.Startable"/>), and grants the
+    /// rest: a refusal for want of a channel or a source, and a steal, come from the other sounds' starts, which the
+    /// landing does not replay (finding 118, "step 3 review, round 3").
+    ///
+    /// The device has played what the mixer read since the start, so it holds the last as many samples as the start
+    /// handed it: one buffer of that length a voice, the newest feed shifted in.
     /// </remarks>
     private sealed class Tape : IAudioSink
     {
-        private readonly List<(List<short> Handed, int Played)> _voices = [];
+        private readonly List<short[]> _held = [];
 
         public float MasterGain { get; set; } = 1f;
 
         public bool HandsOutVoices => true;
 
         /// <summary>What a voice was handed after what it has played.</summary>
-        public short[] Unplayed(int voice)
-        {
-            (List<short> handed, int played) = _voices[voice - 1];
-            return [.. handed[Math.Min(played, handed.Count)..]];
-        }
+        public short[] Unplayed(int voice) => _held[voice - 1];
 
         public int PlayStream(SoundSample first, float leftPan, float rightPan, float gain, int entity, int channel, SoundPlace place)
         {
-            _voices.Add(([.. first.Pcm16.Span], 0));
-            return _voices.Count;
+            if (!AudioOutput.Startable(first, stream: true))
+            {
+                return 0;
+            }
+
+            _held.Add(first.Pcm16.ToArray());
+            return _held.Count;
         }
 
         public bool Feed(int voice, ReadOnlyMemory<short> samples)
         {
-            (List<short> handed, int played) = _voices[voice - 1];
-            handed.AddRange(samples.Span);
-            _voices[voice - 1] = (handed, played + samples.Length);
+            short[] held = _held[voice - 1];
+            ReadOnlySpan<short> fed = samples.Span;
+
+            if (fed.Length >= held.Length)
+            {
+                fed[^held.Length..].CopyTo(held);
+            }
+            else
+            {
+                held.AsSpan(fed.Length).CopyTo(held);
+                fed.CopyTo(held.AsSpan(held.Length - fed.Length));
+            }
+
             return true;
         }
 
