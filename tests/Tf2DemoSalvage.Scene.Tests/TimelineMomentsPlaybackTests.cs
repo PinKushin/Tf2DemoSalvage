@@ -4,6 +4,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -84,6 +85,38 @@ public sealed class TimelineMomentsPlaybackTests
             0.25);
         Drawn(new TimelineMoments(DemoTimeline.Build(drawnByTheTimeline)) { Playback = playback, ClassModels = () => ClassModel })
             .ShouldBe("models/class1.mdl");
+    }
+
+    /// <summary>
+    /// **The last landed host's corpses, wherever the drawn tick stands** (D283 group F review, item 4): past `dem_stop`, a
+    /// frame held inside a tick, a fractional step back. The host's demo has a scout's corpse, the timeline's a soldier's.
+    /// The control: before the host has read anything, the timeline's.
+    /// </summary>
+    /// <param name="drawn">The ticks drawn, in order.</param>
+    /// <param name="expectedClass">The class of the first corpse then.</param>
+    [TestCase(new double[0], 3, TestName = "CorpsesAt_BeforeAnyHostFrame_IsTheTimelines")]
+    [TestCase(new[] { 101d, 1000d }, 1, TestName = "CorpsesAt_PastTheDemosStop_IsTheLastHosts")]
+    [TestCase(new[] { 101d, 101.4d }, 1, TestName = "CorpsesAt_InsideATick_IsTheLastHosts")]
+    [TestCase(new[] { 103d, 102.5d }, 1, TestName = "CorpsesAt_AStepBack_IsTheLastHosts")]
+    public void CorpsesAt_OnceAHostHasRead_IsTheHostsWhereverTheTickStands(double[] drawn, int expectedClass)
+    {
+        ArgumentNullException.ThrowIfNull(drawn);
+
+        // The corpse leaves at 110, so the host still plays at 101 to 103 and has stopped by 1000.
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(SyntheticPlayer.DemoOfACorpse(1, string.Empty, corpseLater: [(110, EntityUpdateType.Leave)])),
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            0.25);
+        TimelineMoments moments = new(DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(3, string.Empty))) { Playback = playback };
+
+        foreach (double tick in drawn)
+        {
+            moments.PropsAt(tick, []);
+        }
+
+        moments.CorpsesAt().ShouldHaveSingleItem().PlayerClass.ShouldBe(expectedClass);
     }
 
     [Test]

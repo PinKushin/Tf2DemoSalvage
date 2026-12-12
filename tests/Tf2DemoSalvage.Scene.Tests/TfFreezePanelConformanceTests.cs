@@ -461,7 +461,7 @@ public sealed class TfFreezePanelConformanceTests
     public void Of_TheRecorderGibbedInTheFreezeCam_GathersHisPieces()
     {
         SceneRagdoll gibbed = new(100, 0, 3, SceneTeams.Red, 0f, 0f, 0f, true, false, false, false, 10, 500, PlayerIndex: 1);
-        Dictionary<int, System.Numerics.Vector3> centres = new() { [RagdollProps.GibEntityIndex(gibbed, 0)] = new(1f, 2f, 3f) };
+        Dictionary<int, System.Numerics.Vector3> centres = new() { [RagdollProps.GibEntityIndex(0, 0)] = new(1f, 2f, 3f) };
         HudState freezing = Recorder(5f, ObserverModes.FreezeCam);
 
         FreezeCalloutSources sources = FreezeCalloutSources.Of(freezing, 300, [gibbed], centres, centres, null, null).ShouldNotBeNull();

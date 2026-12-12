@@ -692,7 +692,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             // times. Null is the first frame, where treating every corpse as unseen is right: their
             // timers have only just started.
             RagdollProps.Fill(
-                CorpsesAt(tick),
+                CorpsesAt(),
                 tick,
                 classes,
                 into,
@@ -714,14 +714,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// The corpses drawn at a tick (D283 group F): those the landed host's entity list has created
-    /// (<see cref="DemoHost.Corpses"/>), and the timeline's where no host has landed there. Both are in creation order, so
+    /// The corpses drawn (D283 group F): those the host's entity list has created (<see cref="DemoHost.Corpses"/>) once it has
+    /// read anything, whether or not it stands on the drawn tick — past `dem_stop`, a frame held across a tick, a step back
+    /// inside one; the timeline's only before any host has (a seek's own host is group G's). Both are in creation order, so
     /// the host's is the start of the timeline's and a corpse keeps its drawn index.
     /// </summary>
-    /// <param name="tick">The drawn tick.</param>
     /// <returns>The corpses.</returns>
-    internal IReadOnlyList<SceneRagdoll> CorpsesAt(double tick) =>
-        LandedHost((int)Math.Floor(tick)) is { } host ? host.Corpses.All : timeline.Corpses;
+    internal IReadOnlyList<SceneRagdoll> CorpsesAt() =>
+        Playback is { Host: { Frame: not null } host } ? host.Corpses.All : timeline.Corpses;
 
     /// <summary>Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsAt"/> draws them with (D181).</summary>
     /// <returns>The corpses and gibs, or none when there is no class table yet.</returns>

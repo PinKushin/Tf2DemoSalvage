@@ -53,13 +53,17 @@ public sealed class DemoHostCorpseConformanceTests
     /// so the two agree on every field but the last tick, which the timeline knows from the rest of the demo and the host
     /// holds open while the entity is held.
     /// </summary>
-    [TestCase(Soldier, "", false, null, false, SceneTeams.Blu, false, TestName = "RunFrame_ACorpse_IsDescribedAsTheTimelineDescribesIt")]
-    [TestCase(Spy, "models/custom.mdl", false, null, false, SceneTeams.Blu, false, TestName = "RunFrame_ACorpseWithACustomModel_IsDescribedAsTheTimelineDescribesIt")]
-    [TestCase(Spy, "", true, Soldier, false, SceneTeams.Blu, false, TestName = "RunFrame_ADisguisedEnemysCorpse_IsDescribedAsTheTimelineDescribesIt")]
-    [TestCase(Spy, "", false, null, true, SceneTeams.Red, false, TestName = "RunFrame_AGhostTeammatesCorpse_IsDescribedAsTheTimelineDescribesIt")]
-    [TestCase(Spy, "", false, null, false, SceneTeams.Blu, true, TestName = "RunFrame_ADispenserEnemysCorpse_IsDescribedAsTheTimelineDescribesIt")]
-    public void RunFrame_ACorpse_IsDescribedAsTheTimelineDescribes(
-        int playerClass, string customModel, bool disguised, int? disguiseClass, bool ghost, int deadTeam, bool dispenser)
+    /// <remarks>
+    /// Each case's own field is the control that the specimen reached it: custom model, disguise, ghost and dispenser, as
+    /// <c>CustomModel|DrawnAsDisguise|GibDisguiseClass|GibGhost|GibDispenser</c>.
+    /// </remarks>
+    [TestCase(Soldier, "", false, null, false, SceneTeams.Blu, false, "|False||False|False", TestName = "RunFrame_ACorpse_IsDescribedAsTheTimelineDescribesIt")]
+    [TestCase(Spy, "models/custom.mdl", false, null, false, SceneTeams.Blu, false, "models/custom.mdl|False||False|False", TestName = "RunFrame_ACorpseWithACustomModel_IsDescribedAsTheTimelineDescribesIt")]
+    [TestCase(Spy, "", true, Soldier, false, SceneTeams.Blu, false, "|True|3|False|False", TestName = "RunFrame_ADisguisedEnemysCorpse_IsDescribedAsTheTimelineDescribesIt")]
+    [TestCase(Spy, "", false, null, true, SceneTeams.Red, false, "|False||True|False", TestName = "RunFrame_AGhostTeammatesCorpse_IsDescribedAsTheTimelineDescribesIt")]
+    [TestCase(Spy, "", false, null, false, SceneTeams.Blu, true, "|False||False|True", TestName = "RunFrame_ADispenserEnemysCorpse_IsDescribedAsTheTimelineDescribesIt")]
+    public void RunFrame_ACorpse_IsDescribedAsTheTimelineDescribesIt(
+        int playerClass, string customModel, bool disguised, int? disguiseClass, bool ghost, int deadTeam, bool dispenser, string controls)
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             playerClass, customModel, disguised, disguiseClass: disguiseClass, ghost: ghost, deadTeam: deadTeam,
@@ -74,13 +78,15 @@ public sealed class DemoHostCorpseConformanceTests
         SceneRagdoll expected = timeline.Corpses.ShouldHaveSingleItem();
         (expected.FirstTick, expected.PlayerIndex).ShouldBe((100, 2), "the control: born at 100, of player 2");
         expected.Yaw.ShouldBe(90f, 0.05f, "the control: facing his yaw, as the wire quantised it");
-        host.Corpses.All.ShouldHaveSingleItem().ShouldBe(expected with { LastTick = CorpseFeed.Open });
+        SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
+        actual.ShouldBe(expected with { LastTick = CorpseFeed.Open });
+        $"{actual.CustomModel}|{actual.DrawnAsDisguise}|{actual.GibDisguiseClass}|{actual.GibGhost}|{actual.GibDispenser}".ShouldBe(controls);
     }
 
     /// <summary>
     /// **Built once, as the engine builds it**: every later update of the corpse only touches <c>m_nRenderFX</c>
-    /// (<c>c_tf_player.cpp:1267-1274</c>), so the yaw it took from <c>GetRenderAngles()</c> at creation (<c>:761</c>) stays.
-    /// The control: the timeline describes the corpse again on its second update and turns it.
+    /// (<c>c_tf_player.cpp:1267-1274</c>), so the yaw it took from <c>GetRenderAngles()</c> at creation (<c>:761</c>) stays,
+    /// in the host and in the timeline, which describes a corpse once too (D181's record reads the timeline's).
     /// </summary>
     [Test]
     public void RunFrame_ACorpseWhosePlayerTurnsAfter_KeepsTheYawItWasCreatedWith()
@@ -91,8 +97,181 @@ public sealed class DemoHostCorpseConformanceTests
 
         Play(host);
 
-        timeline.Corpses.ShouldHaveSingleItem().Yaw.ShouldBe(180f, 0.05f, "the control: the second update carried the turn");
+        timeline.Corpses.ShouldHaveSingleItem().Yaw.ShouldBe(90f, 0.05f);
         host.Corpses.All.ShouldHaveSingleItem().Yaw.ShouldBe(90f, 0.05f);
+    }
+
+    /// <summary>Plays one tick a frame until the first corpse is deleted at 104, so the next frame reads from 105.</summary>
+    private static void PlayThroughTheFirstDelete(DemoHost host)
+    {
+        while (!host.Stopped && host.Corpses.All is not [{ LastTick: 104 }, ..])
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Stopped.ShouldBeFalse("the delete at 104 was read");
+    }
+
+    /// <summary>A demo whose first corpse is deleted at 104, a second made in its slot at 105, then <paramref name="at106"/>.</summary>
+    private static byte[] SecondCorpse(
+        EntityUpdateType? at106, IReadOnlyList<(int Tick, float EyeYaw)>? turnsLater = null) =>
+        SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, eyeYaw: 90f,
+            corpseLater: at106 is { } update
+                ? [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, update)]
+                : [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)],
+            turnsLater: turnsLater);
+
+    /// <summary>
+    /// **Described at the frame's data-change event, from the player after every packet of the frame**
+    /// (`ProcessOnDataChangedEvents`, <c>cdll_client_int.cpp:2194</c>, from <c>FRAME_RENDER_START</c>; queued by
+    /// <c>DATA_UPDATE_CREATED</c>, <c>c_baseentity.cpp:4978</c>): a corpse made at 105 by a frame that reads 105 and 106,
+    /// where the player turns at 106, faces the turn. The control: a frame a tick faces the yaw of 105; the timeline,
+    /// describing at the creating packet, does too (finding 118).
+    /// </summary>
+    [Test]
+    public void RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond()
+    {
+        byte[] demo = SecondCorpse(at106: null, turnsLater: [(106, 180f)]);
+        using DemoHost twoAtOnce = Host(demo);
+        using DemoHost oneAtATime = Host(demo);
+
+        PlayThroughTheFirstDelete(twoAtOnce);
+        twoAtOnce.RunFrame(2 * twoAtOnce.IntervalPerTick);
+        PlayThroughTheFirstDelete(oneAtATime);
+        oneAtATime.RunFrame(oneAtATime.IntervalPerTick);
+
+        twoAtOnce.Corpses.All[1].Yaw.ShouldBe(180f, 0.05f);
+        oneAtATime.Corpses.All[1].Yaw.ShouldBe(90f, 0.05f, "the control: built before the turn");
+        DemoTimeline.Build(demo).Corpses[1].Yaw.ShouldBe(90f, 0.05f, "the timeline describes at its creating packet");
+    }
+
+    /// <summary>
+    /// **A corpse released before its frame's events run is never built** (`~C_BaseEntity` clears its queued event,
+    /// <c>c_baseentity.cpp:986</c>, <c>cdll_client_int.cpp:2044-2048</c>): made at 105 and deleted at 106 in one frame, it
+    /// is a placeholder that ends before it begins, keeping its place in the list. The control: a frame a tick builds it.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseMadeAndDeletedInOneFrame_IsNeverBuilt()
+    {
+        byte[] demo = SecondCorpse(EntityUpdateType.Delete);
+        using DemoHost twoAtOnce = Host(demo);
+        using DemoHost oneAtATime = Host(demo);
+
+        PlayThroughTheFirstDelete(twoAtOnce);
+        twoAtOnce.RunFrame(2 * twoAtOnce.IntervalPerTick);
+        Play(oneAtATime);
+
+        SceneRagdoll unbuilt = twoAtOnce.Corpses.All[1];
+        (unbuilt.FirstTick, unbuilt.LastTick, unbuilt.PlayerClass).ShouldBe((105, 104, null));
+        SceneRagdoll built = oneAtATime.Corpses.All[1];
+        (built.FirstTick, built.LastTick, built.PlayerClass).ShouldBe((105, 106, Soldier), "the control");
+    }
+
+    /// <summary>
+    /// A corpse made at 105 and dormant at 106 in one frame still exists when the frame's events run, so it is built and
+    /// closed at its <c>Leave</c>.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseMadeAndLeavingInOneFrame_IsBuiltAndClosedAtTheLeave()
+    {
+        using DemoHost host = Host(SecondCorpse(EntityUpdateType.Leave));
+
+        PlayThroughTheFirstDelete(host);
+        host.RunFrame(2 * host.IntervalPerTick);
+
+        SceneRagdoll left = host.Corpses.All[1];
+        (left.FirstTick, left.LastTick, left.PlayerClass).ShouldBe((105, 106, Soldier));
+    }
+
+    /// <summary>
+    /// **Another class taking the slot with a new serial ends the corpse at the tick before** (`CL_CopyNewEntity` releases
+    /// the old object for the new), in the host and the timeline alike.
+    /// </summary>
+    [Test]
+    public void RunFrame_ANonRagdollTakingTheSlot_EndsTheCorpseAtTheTickBefore()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, replacedAt: 104);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        host.Corpses.All.ShouldHaveSingleItem().LastTick.ShouldBe(103);
+        DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem().LastTick.ShouldBe(103);
+    }
+
+    /// <summary>
+    /// **A dormant corpse deleted later keeps the tick it left on**: it was last drawn there. The host and the timeline alike;
+    /// the control is <see cref="RunFrame_ACorpseLeavingReturningAndDeleted_ClosesReopensAndCloses"/>, closed at its delete
+    /// when it came back first.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseDeletedAfterALeave_KeepsTheLeaveTick()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, corpseLater: [(102, EntityUpdateType.Leave), (104, EntityUpdateType.Delete)]);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        host.Corpses.All.ShouldHaveSingleItem().LastTick.ShouldBe(102);
+        DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem().LastTick.ShouldBe(102);
+    }
+
+    /// <summary>
+    /// **A full packet that omits the corpse releases it** (`CL_DeleteDLLEntity` for every entity the full update does not
+    /// name): closed at that packet's tick, in the host and the timeline.
+    /// </summary>
+    [Test]
+    public void RunFrame_AFullPacketWithoutTheCorpse_EndsItAtThatTick()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, fullPacketAt: 104);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        host.Corpses.All.ShouldHaveSingleItem().LastTick.ShouldBe(104);
+        DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem().LastTick.ShouldBe(104);
+    }
+
+    /// <summary>
+    /// **The gear is the wearable's validated model and the carried items, by the timeline's own route**
+    /// (`CreateBoneAttachmentsFromWearables`, <c>c_tf_player.cpp:10169-10251</c>, the wearable's <c>GetModel()</c>;
+    /// <c>TfWeaponModels.WornModel</c>): the host's corpse wears and carries what the timeline's does, faces and stands
+    /// where it does. The control: the hat and both items are there.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseWithGear_WearsAndCarriesWhatTheTimelineDescribes()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, eyeYaw: 90f, gear: true);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        SceneRagdoll expected = DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem();
+        SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
+        expected.Worn.ShouldNotBeNull().ShouldBe([new SceneWornItem(SyntheticPlayer.CorpseHat, 30)], "the control");
+        expected.Carried.ShouldNotBeNull().Select(item => item.ItemDefinitionIndex).ShouldBe([30, 199], "the control");
+        actual.Worn.ShouldNotBeNull().ShouldBe(expected.Worn);
+        actual.Carried.ShouldNotBeNull().ShouldBe(expected.Carried);
+        (actual.Yaw, actual.X, actual.Y, actual.Z).ShouldBe((expected.Yaw, expected.X, expected.Y, expected.Z));
+    }
+
+    /// <summary>
+    /// **A new schema is a new entity list** (`ReadDataTables`): a second <c>dem_datatables</c> leaves no corpse of the
+    /// list before it. The control: without it, the corpse stays.
+    /// </summary>
+    [Test]
+    public void RunFrame_ASecondDataTables_ResetsTheCorpses()
+    {
+        using DemoHost again = Host(SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, dataTablesAgain: true));
+        using DemoHost once = Host(SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty));
+
+        Play(again);
+        Play(once);
+
+        again.Corpses.All.ShouldBeEmpty();
+        once.Corpses.All.ShouldHaveSingleItem("the control");
     }
 
     /// <summary>
@@ -163,5 +342,25 @@ public sealed class DemoHostCorpseConformanceTests
         Play(resumed);
         host.Corpses.All.ShouldHaveSingleItem().LastTick.ShouldBe(104, "the control: the delete closed it");
         resumed.Corpses.All.ShouldBe(host.Corpses.All);
+    }
+
+    /// <summary>
+    /// A checkpoint of a resumed host resumes alike (D283 group G): the corpse list, the frame's queue and each player's
+    /// held weapon and serial travel through two copies, so a corpse made after the second plays as a straight play does.
+    /// </summary>
+    [Test]
+    public void FromCheckpoint_OfAResumedHost_PlaysOnAlike()
+    {
+        byte[] demo = SecondCorpse(EntityUpdateType.Delete);
+        using DemoHost host = Host(demo);
+        host.RunFrame(host.IntervalPerTick);
+
+        using DemoHost once = DemoHost.FromCheckpoint(host.Checkpoint());
+        using DemoHost twice = DemoHost.FromCheckpoint(once.Checkpoint());
+
+        Play(host);
+        Play(twice);
+        host.Corpses.All.Select(corpse => (corpse.FirstTick, corpse.LastTick)).ShouldBe([(100, 104), (105, 106)], "the control");
+        twice.Corpses.All.ShouldBe(host.Corpses.All);
     }
 }

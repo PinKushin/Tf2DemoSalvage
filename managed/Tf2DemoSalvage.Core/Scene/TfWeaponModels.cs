@@ -481,6 +481,60 @@ internal sealed class TfWeaponModels
         ?? ((vision & VisionModels.RomeFlag) != 0 ? OverridePath(state, VisionModeRome, precache, protocol) : null)
         ?? OverridePath(state, VisionModeNone, precache, protocol);
 
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
+    /// <summary>
+    /// The model an update's `ValidateModelIndex` leaves a non-weapon entity drawn with (`c_baseentity.cpp:2494-2532`, B873
+    /// review 5 item 5): the choices <see cref="VisionOf"/> found, by the flags given; the creating update's untranslated
+    /// (<see cref="VisionModels.AtCreation"/>). The one route for a prop track's model and a corpse's worn gear (D283 group F).
+    /// </summary>
+    /// <param name="state">The entity as the update left it.</param>
+    /// <param name="model">The wire's model, or null for none.</param>
+    /// <param name="vision">The choices, or null for none.</param>
+    /// <param name="entities">The entities, for a parachute's wearer.</param>
+    /// <param name="visionFlags">`g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="weaponVisionFlags">`g_nLocalPlayerVisionFlagsWeaponsCheck`.</param>
+    /// <returns>The model, or null for none.</returns>
+    internal static string? Validated(
+        EntityState state, string? model, VisionModels? vision, EntityStateTable entities, int visionFlags, int weaponVisionFlags)
+    {
+        if ((state.JustCreated ? vision?.AtCreation() : vision) is not { } update)
+        {
+            return model;
+        }
+
+        bool parachuteActive = update.ParachuteOwner is { } wearer
+            && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
+        string validated = update.Resolve(model ?? string.Empty, visionFlags, weaponVisionFlags, parachuteActive);
+
+        return model is null && validated.Length == 0 ? null : validated;
+    }
+
+    /// <summary>
+    /// A wearable's model as its prop track is given it (`RecordProp`), for a corpse's gear (D283 group F): the wire's
+    /// `m_nModelIndex`, its creation model, then <see cref="Validated"/>.
+    /// </summary>
+    /// <param name="state">The wearable.</param>
+    /// <param name="wireModel">The wire's model, or null for none.</param>
+    /// <param name="creationModel">`m_nWorldModelIndex`, the model its creating update left.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
+    /// <param name="entities">The entities.</param>
+    /// <param name="visionFlags">`g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="weaponVisionFlags">`g_nLocalPlayerVisionFlagsWeaponsCheck`.</param>
+    /// <returns>The model, or null for none.</returns>
+    internal static string? WornModel(
+        EntityState state, string? wireModel, string? creationModel, ModelPrecache precache, int protocol, EntityStateTable entities,
+        int visionFlags, int weaponVisionFlags) =>
+        Validated(
+            state,
+            wireModel,
+            VisionOf(state, creationModel, translatesEachDraw: true, wearable: true, wireModel ?? string.Empty, precache, protocol, entities),
+            entities,
+            visionFlags,
+            weaponVisionFlags);
+
     /// <summary>
     /// What `ValidateModelIndex` will choose among at each draw of an entity, as this update left it (B873 review 6,
     /// items 2, 4, 5); null when no vision flag can change its model.

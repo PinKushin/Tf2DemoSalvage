@@ -153,7 +153,7 @@ public static class ObserverRagdolls
 
         for (int piece = 0; piece < RagdollProps.MaximumGibsPerCorpse; piece++)
         {
-            if (massCentres.TryGetValue(RagdollProps.GibEntityIndex(corpses[at], piece), out Vector3 centre))
+            if (massCentres.TryGetValue(RagdollProps.GibEntityIndex(at, piece), out Vector3 centre))
             {
                 pieces.Add((pieces.Count, centre));
             }
@@ -174,7 +174,7 @@ public static class ObserverRagdolls
             SceneRagdoll dead = corpses[at];
             bool threw = RagdollProps.Throws(dead);
 
-            if (threw && AnyPiece(dead, massCentres))
+            if (threw && AnyPiece(at, massCentres))
             {
                 return at;
             }
@@ -190,11 +190,11 @@ public static class ObserverRagdolls
     }
 
     /// <summary>Whether any of a corpse's pieces is simulated.</summary>
-    private static bool AnyPiece(SceneRagdoll dead, IReadOnlyDictionary<int, Vector3> massCentres)
+    private static bool AnyPiece(int at, IReadOnlyDictionary<int, Vector3> massCentres)
     {
         for (int piece = 0; piece < RagdollProps.MaximumGibsPerCorpse; piece++)
         {
-            if (massCentres.ContainsKey(RagdollProps.GibEntityIndex(dead, piece)))
+            if (massCentres.ContainsKey(RagdollProps.GibEntityIndex(at, piece)))
             {
                 return true;
             }
@@ -233,7 +233,7 @@ public static class ObserverRagdolls
             SceneRagdoll dead = corpses[at];
             bool threw = RagdollProps.Throws(dead);
 
-            if (threw && FirstGib(dead, massCentres) is { } own)
+            if (threw && FirstGib(dead, at, massCentres) is { } own)
             {
                 return (dead, own, massCentres[own]);
             }
@@ -249,11 +249,11 @@ public static class ObserverRagdolls
     }
 
     /// <summary>The prop index of a corpse's <c>m_hFirstGib</c> while it is simulated, or null.</summary>
-    private static int? FirstGib(SceneRagdoll dead, IReadOnlyDictionary<int, Vector3> massCentres)
+    private static int? FirstGib(SceneRagdoll dead, int at, IReadOnlyDictionary<int, Vector3> massCentres)
     {
         if (dead.Gib)
         {
-            int piece = RagdollProps.GibEntityIndex(dead, 0);
+            int piece = RagdollProps.GibEntityIndex(at, 0);
 
             return massCentres.ContainsKey(piece) ? piece : null;
         }
@@ -266,7 +266,7 @@ public static class ObserverRagdolls
         // The head's place in the break list is the model's, so the block is walked: it holds that one piece.
         for (int piece = 0; piece < RagdollProps.MaximumGibsPerCorpse; piece++)
         {
-            int index = RagdollProps.GibEntityIndex(dead, piece);
+            int index = RagdollProps.GibEntityIndex(at, piece);
 
             if (massCentres.ContainsKey(index))
             {
