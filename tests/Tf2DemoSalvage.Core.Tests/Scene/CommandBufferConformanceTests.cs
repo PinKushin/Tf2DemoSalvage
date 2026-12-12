@@ -51,6 +51,23 @@ public sealed class CommandBufferConformanceTests
         (buffer.Get(10) is not null).ShouldBe(answered);
     }
 
+    /// <summary>
+    /// `GetUserCmd` looks at the slot and the decoded number only (`in_main.cpp:1401-1405`): a command read as sequence 100
+    /// sits in slot 10, and numbered 10 it answers for 10. The control: numbered 100, it does not.
+    /// </summary>
+    /// <param name="number">Its decoded number.</param>
+    /// <param name="answered">Whether `GetUserCmd( 10 )` answers it.</param>
+    [TestCase(10, true)]
+    [TestCase(100, false)]
+    public void Get_ACommandInTheSlotNumberedAsAsked_IsAnsweredWhateverItWasReadAs(int number, bool answered)
+    {
+        CommandBuffer buffer = new();
+        RecordedUserCommand read = Command(1, 10 + CommandBuffer.MultiplayerBackup);
+        buffer.ReadUserCmd(read with { Command = read.Command with { RawCommandNumber = number } });
+
+        (buffer.Get(10) is not null).ShouldBe(answered);
+    }
+
     /// <summary>A negative sequence, which no engine writes and a damaged demo can carry, lands in a slot rather than throwing.</summary>
     [Test]
     public void Get_ANegativeSequence_IsHeldInItsSlot()
@@ -58,7 +75,28 @@ public sealed class CommandBufferConformanceTests
         CommandBuffer buffer = new();
         buffer.ReadUserCmd(Command(1, -5));
 
-        buffer.Get(-5)?.Sequence.ShouldBe(-5);
+        buffer.Get(-5).ShouldNotBeNull().Sequence.ShouldBe(-5);
+    }
+
+    /// <summary>
+    /// A cache is not state: two buffers that read the same, one of whose lists was asked for, digest alike, and a copy
+    /// carries no list (`StateCopy.Digest`, the check that a window left its checkpoint unchanged).
+    /// </summary>
+    [Test]
+    public void Digest_ABufferWhoseListsWereRead_IsTheUnreadOnes()
+    {
+        CommandBuffer read = new();
+        CommandBuffer unread = new();
+        foreach (CommandBuffer buffer in new[] { read, unread })
+        {
+            buffer.ReadPacket(1, 5);
+            buffer.ReadUserCmd(Command(1, 6));
+        }
+
+        _ = (read.Commands, read.Packets);
+
+        HashSet<object> share = [];
+        StateCopy.Digest(read, share).ShouldBe(StateCopy.Digest(unread, share));
     }
 
     /// <summary>`CL_RunPrediction` reads the client's own `cl` (engine.dll `0x180092710`): the host hands prediction its own buffer.</summary>

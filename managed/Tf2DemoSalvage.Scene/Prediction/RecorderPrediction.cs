@@ -224,8 +224,17 @@ public sealed class RecorderPrediction
     /// The commands and packet acknowledgements prediction reads (D283 group E): the host's, as read, where it is given
     /// one; the timeline's lists, the control, otherwise.
     /// </summary>
-    private (IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets) Read(CommandBuffer? input) =>
-        input is null ? (_timeline.UserCommands, _timeline.PacketAcknowledgements) : (input.Commands, input.Packets);
+    private Inputs Read(CommandBuffer? input) =>
+        input is null
+            ? new(_timeline.UserCommands, _timeline.PacketAcknowledgements, null)
+            : new(input.Commands, input.Packets, input.LastOutgoing);
+
+    /// <summary>What prediction reads: the commands, the packets' acknowledgements, and `lastoutgoingcommand` when known.</summary>
+    /// <param name="Commands">The usercmds held, in sequence order.</param>
+    /// <param name="Packets">The packets' ticks and acknowledgements, in read order.</param>
+    /// <param name="Outgoing">The last command sent; null for the timeline's lists, where "read by now" stands for it.</param>
+    private readonly record struct Inputs(
+        IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets, int? Outgoing);
 
     /// <summary>The recorder's predicted velocity and ground at a moment of playback (B768); null as for <see cref="VelocityAt"/>.</summary>
     /// <param name="tick">The playback position.</param>
@@ -262,7 +271,7 @@ public sealed class RecorderPrediction
     /// <remarks>For the seek scan (D233), which asks earlier ticks between two frames and must not reset this frame's.</remarks>
     public (float X, float Y, float Z)? VelocityThrough(int tick, CommandBuffer? input = null)
     {
-        (IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets) read = Read(input);
+        Inputs read = Read(input);
         return LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, null, read)?.Velocity : null;
     }
 
@@ -279,13 +288,13 @@ public sealed class RecorderPrediction
     /// <remarks>A walk ahead's host asks from its own thread while the frame's asks from the view's, so the prediction is locked.</remarks>
     public PredictedFrame? FrameThrough(int tick, CommandBuffer? input = null)
     {
-        (IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets) read = Read(input);
+        Inputs read = Read(input);
         if (LastPacket(read.Packets, tick) is not { } packet)
         {
             return null;
         }
 
-        if (Pending(read.Commands, packet.Acknowledged, tick).Count == 0)
+        if (Pending(read.Commands, packet.Acknowledged, tick, read.Outgoing).Count == 0)
         {
             return new PredictedFrame([], 0f, default);
         }
@@ -297,7 +306,7 @@ public sealed class RecorderPrediction
     }
 
     private PredictedMotion? Predict(
-        int tick, (IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets) read) =>
+        int tick, Inputs read) =>
         LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, _landings, null, read) : null;
 
     /// <summary>The velocity prediction reaches from one packet's state, over the timeline's lists.</summary>
@@ -320,7 +329,7 @@ public sealed class RecorderPrediction
         int tick,
         List<PredictedLanding>? landings,
         List<PredictedCommand>? commands,
-        (IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets) read)
+        Inputs read)
     {
         using System.Threading.Lock.Scope held = _gate.EnterScope();
 
@@ -329,7 +338,7 @@ public sealed class RecorderPrediction
             return null;
         }
 
-        IReadOnlyList<RecordedUserCommand> pending = Pending(read.Commands, packet.Acknowledged, tick);
+        IReadOnlyList<RecordedUserCommand> pending = Pending(read.Commands, packet.Acknowledged, tick, read.Outgoing);
 
         if (pending.Count == 0 || _world() is not { } level)
         {
@@ -736,23 +745,24 @@ public sealed class RecorderPrediction
 
     /// <summary>
     /// The commands <c>PerformPrediction</c> runs: <c>incoming_acknowledged + i</c> from <c>i = 1</c>, read by now, in order,
-    /// stopping where <c>GetUserCmd</c> answers NULL and once <c>i</c> reaches <c>MULTIPLAYER_BACKUP</c>
-    /// (<c>prediction.cpp:1611-1628</c>).
+    /// stopping past <c>outgoing_command</c>, once <c>i</c> reaches <c>MULTIPLAYER_BACKUP</c>, and where <c>GetUserCmd</c>
+    /// answers NULL (<c>prediction.cpp:1611-1628</c>).
     /// </summary>
     /// <param name="commands">The usercmds held, in sequence order.</param>
     /// <param name="acknowledged">The last command the packet's state includes.</param>
     /// <param name="tick">The playback tick; a usercmd is read when playback reaches its tick.</param>
+    /// <param name="outgoing">`lastoutgoingcommand` (no command is choked in playback); null for none known.</param>
     /// <returns>The commands to re-run.</returns>
     public static IReadOnlyList<RecordedUserCommand> Pending(
-        IReadOnlyList<RecordedUserCommand> commands, int acknowledged, int tick)
+        IReadOnlyList<RecordedUserCommand> commands, int acknowledged, int tick, int? outgoing = null)
     {
         ArgumentNullException.ThrowIfNull(commands);
 
         List<RecordedUserCommand> pending = [];
 
         for (int index = FirstAfter(commands, acknowledged), i = 1;
-            index < commands.Count && commands[index].Tick <= tick && CommandBuffer.Holds(commands[index], acknowledged + i) &&
-            i < CommandBuffer.MultiplayerBackup;
+            index < commands.Count && commands[index].Tick <= tick && acknowledged + i <= (outgoing ?? int.MaxValue) &&
+            i < CommandBuffer.MultiplayerBackup && CommandBuffer.Holds(commands[index], acknowledged + i);
             index++, i++)
         {
             pending.Add(commands[index]);

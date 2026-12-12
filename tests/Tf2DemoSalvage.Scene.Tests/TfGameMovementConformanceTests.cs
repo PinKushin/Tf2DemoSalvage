@@ -460,6 +460,35 @@ public sealed class RecorderPredictionPendingTests
         RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[0], commands[1]]);
     }
 
+    /// <summary>
+    /// `GetUserCmd` answers NULL for a command whose decoded number is not its sequence (`in_main.cpp:1405`): one the
+    /// writer left unnumbered decodes as 1 (`usercmd.cpp:211`), and the loop breaks before it.
+    /// </summary>
+    [Test]
+    public void Pending_AnUnnumberedCommand_StopsBeforeIt()
+    {
+        RecordedUserCommand unnumbered = Recorded(101, 12);
+        List<RecordedUserCommand> commands =
+            [Recorded(100, 11), unnumbered with { Command = unnumbered.Command with { RawCommandNumber = null } }, Recorded(102, 13)];
+
+        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[0]]);
+    }
+
+    /// <summary>
+    /// `if ( current_command > outgoing_command ) break;` (`prediction.cpp:1617`): a command read but past the last one sent
+    /// is not run. The control: with no outgoing command known, all three run.
+    /// </summary>
+    /// <param name="outgoing">`lastoutgoingcommand`, or null.</param>
+    /// <param name="expected">How many commands run.</param>
+    [TestCase(12, 2)]
+    [TestCase(null, 3)]
+    public void Pending_PastTheOutgoingCommand_StopsThere(int? outgoing, int expected)
+    {
+        List<RecordedUserCommand> commands = [Recorded(100, 11), Recorded(101, 12), Recorded(102, 13)];
+
+        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102, outgoing).Count.ShouldBe(expected);
+    }
+
     /// <summary>`if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): at most 89 commands.</summary>
     [Test]
     public void Pending_MoreThanTheBackupPastTheAcknowledgement_Is89Commands()

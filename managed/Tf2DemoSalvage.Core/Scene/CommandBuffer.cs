@@ -27,8 +27,14 @@ public sealed class CommandBuffer
     private readonly (int Tick, int Acknowledged)[] _packets = new (int, int)[MultiplayerBackup];
     private int _packetsRead;
 
-    /// <summary>The lists last handed out, until the next read changes them; built at most once a read.</summary>
+    /// <summary>
+    /// The lists last handed out, until the next read changes them; built at most once a read. Not copied with a
+    /// snapshot nor digested: a cache, so reading the lists cannot make two equal states differ.
+    /// </summary>
+    [StateCopy.NotCopied]
     private List<RecordedUserCommand>? _commandsHeld;
+
+    [StateCopy.NotCopied]
     private (int Tick, int Acknowledged)[]? _packetsHeld;
 
     /// <summary>`cl.lastoutgoingcommand`: the last usercmd's sequence; null before one.</summary>
@@ -66,14 +72,22 @@ public sealed class CommandBuffer
     /// </summary>
     /// <param name="sequence">Its sequence.</param>
     /// <returns>The command, or null.</returns>
-    public RecordedUserCommand? Get(int sequence) => _commands[Slot(sequence)] is { } held && Holds(held, sequence) ? held : null;
+    public RecordedUserCommand? Get(int sequence) =>
+        _commands[Slot(sequence)] is { } held && held.Command.CommandNumber == sequence ? held : null;
 
-    /// <summary>Whether a command answers `GetUserCmd` for a sequence: read into its slot, and numbered as it.</summary>
+    /// <summary>
+    /// Whether a command in a list held by sequence answers `GetUserCmd` for one: read as that sequence, so it is the one
+    /// in the slot, and decoded with it as its number.
+    /// </summary>
     /// <param name="command">The command.</param>
     /// <param name="sequence">The sequence asked for.</param>
     /// <returns>True when `GetUserCmd( sequence )` would return it.</returns>
-    public static bool Holds(RecordedUserCommand command, int sequence) =>
-        command is not null && command.Sequence == sequence && command.Command.CommandNumber == sequence;
+    public static bool Holds(RecordedUserCommand command, int sequence)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        return command.Sequence == sequence && command.Command.CommandNumber == sequence;
+    }
 
     /// <summary>The commands held, in sequence order.</summary>
     public IReadOnlyList<RecordedUserCommand> Commands
