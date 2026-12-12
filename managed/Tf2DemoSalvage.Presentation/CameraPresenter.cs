@@ -22,7 +22,23 @@ public readonly record struct CameraWindow(int Tick, double ShownTick, int Width
 /// <param name="MonitorCameras">The `point_camera`s the monitors render, in `DrawMonitors`' order; the last is the one shown.</param>
 /// <param name="Tonemap">The tonemap controller's state.</param>
 public readonly record struct TickFeeds(
-    SceneFog? WorldFog, SceneFog? SkyFog, IReadOnlyList<ScenePointCamera> MonitorCameras, SceneTonemap Tonemap);
+    SceneFog? WorldFog, SceneFog? SkyFog, IReadOnlyList<ScenePointCamera> MonitorCameras, SceneTonemap Tonemap)
+{
+    /// <summary>The feeds at a tick: a landed host's render when there is one, else the timeline's record.</summary>
+    /// <param name="host">The host landed on the tick (D283 group B), or null.</param>
+    /// <param name="timeline">The open demo's timeline, or null.</param>
+    /// <param name="tick">The transport's whole tick.</param>
+    public static TickFeeds Of(DemoHost? host, DemoTimeline? timeline, int tick)
+    {
+        return host is null
+            ? new(
+                timeline?.FogAt(tick),
+                timeline?.SkyFogAt(tick),
+                timeline?.PointCameras.At(tick) ?? [],
+                timeline?.Tonemap.At(tick) ?? default)
+            : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick));
+    }
+}
 
 /// <summary>
 /// Owns which camera the viewport is drawn through — the requested mode, the spectator, the free camera — and every
@@ -122,15 +138,8 @@ public sealed class CameraPresenter
     public TickFeeds FeedsNow(Func<int, DemoHost?>? hostAt = null)
     {
         int tick = _window().Tick;
-        DemoHost? host = hostAt?.Invoke(tick);
 
-        return host is null
-            ? new(
-                _timeline?.FogAt(tick),
-                _timeline?.SkyFogAt(tick),
-                _timeline?.PointCameras.At(tick) ?? [],
-                _timeline?.Tonemap.At(tick) ?? default)
-            : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick));
+        return TickFeeds.Of(hostAt?.Invoke(tick), _timeline, tick);
     }
 
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
