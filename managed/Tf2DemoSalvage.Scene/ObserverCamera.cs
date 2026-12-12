@@ -281,9 +281,15 @@ public static class ObserverRagdolls
     /// <param name="timeline">The demo.</param>
     /// <param name="entity">The building's entity index.</param>
     /// <param name="tick">The tick.</param>
+    /// <param name="host">The host landed on the tick, whose client entity is the one drawn; null reads the timeline's pose.</param>
     /// <returns>Where it is drawn and what it is, or null when no building has that index then.</returns>
-    /// <remarks>The timeline's alone, so the window's death cam and the demo's own camera (D272) read the same one.</remarks>
-    public static (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? BuildingOf(DemoTimeline timeline, int entity, int tick)
+    /// <remarks>
+    /// The window's death cam passes the landed host (D283 group B): the drawn building is the host's (`ClientEntity.Placed`),
+    /// whose created entity's history starts at its first origin, where the timeline's pose can slide (finding 118). The
+    /// demo's own camera (D272) has no host until group G and reads the timeline.
+    /// </remarks>
+    public static (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? BuildingOf(
+        DemoTimeline timeline, int entity, int tick, DemoHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
@@ -291,8 +297,9 @@ public static class ObserverRagdolls
         {
             // Where the building is drawn, `GetAbsOrigin()` (B860 review 13, Fable).
             if (building.EntityIndex == entity && timeline.TrackFor(entity, tick) is { } track &&
-                timeline.DrawnPose(entity, track, tick) is { } pose)
+                timeline.DrawnPose(entity, track, tick) is { } recorded)
             {
+                ScenePose pose = host?.Entities?.Get(entity) is { } drawn ? drawn.Placed(recorded) : recorded;
                 return (
                     new Vector3(pose.X, pose.Y, pose.Z),
                     building.MiniBuilding ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,

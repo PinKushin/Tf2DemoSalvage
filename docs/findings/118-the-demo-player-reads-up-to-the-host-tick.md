@@ -1051,9 +1051,20 @@ timeline already holds the sign-on packet's controllers and the host does not ye
 the packet carrying them is read is not established here. No demo in the three exercises a point camera, so that feed's
 0 apart is not evidence. Its wiring is the same loop the other three use, and a control would need a map with a monitor.
 
+**The death cam's building, on the host (2026-12-12).** `ObserverRagdolls.BuildingOf` takes the landed host. The window
+draws each building at its host client entity's interpolated origin (`ClientEntity.Placed`), so its death and freeze cams
+now aim there. The demo's own camera (D272) has no host until group G and still reads the timeline's pose.
+`host-frame-state` compares the host's origin with the timeline's pose for every building on every landed tick of the
+POV pug: they differ on 17 of 6,112 ticks with a building. All 17 are sentry 383 from tick 41622. It stands at
+4130 716 592 through 41621 and at 3337.66 1038.50 480.03 from 41622 on, an 800-unit jump with `m_bPlacing` and `m_bCarried`
+false throughout, which reads as a new sentry at a reused index. The host holds 3337.66 1038.50 480.03 from its first
+frame: a created entity's history starts at its first origin. The timeline's pose starts 13 units away (3350.36 1033.34
+481.82) and slides to the same point by 41633. The wire carried no such positions, so the slide is the timeline's own,
+mechanism not established. It stays the seek's answer until group G replaces it. **Untested by a unit test:** no fixture
+yet re-creates an entity at a reused index, which is the only case that tells the two apart. Owed before the merge.
+
 **Not moved yet in group B:** the dormant players, whose record carries the overhead icons, a state machine the timeline
-alone keeps (`OverheadEffects`, B765): it moves with the players' overhead port, not before. `ObserverCamera.BuildingOf`
-reads the building's drawn pose off its timeline track. The camera's fog. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
+alone keeps (`OverheadEffects`, B765): it moves with the players' overhead port, not before. The camera's fog. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
 only, where the client runs `FogControllerChanged`'s transition on a handle change and `UpdateFogBlend` every frame
 (`c_baseplayer.cpp:2767-2873`), and the view blends `lerptime` at draw (`viewrender.cpp:1503-1655`): B139's open list.
 

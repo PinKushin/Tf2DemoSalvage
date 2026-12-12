@@ -76,6 +76,7 @@ public sealed class HostFrameStateProbe : IProbe
                 {
                     output.WriteLine($"  {name} first off at {at}");
                 }
+
             }
 
             // The control: a value that never leaves its default is 0 apart whatever the host does.
@@ -89,7 +90,8 @@ public sealed class HostFrameStateProbe : IProbe
                 ("tonemap", host.Tonemap.At(at) != default),
                 ("shadow control", host.ShadowControl.At(at) is not null),
                 ("suns", host.Suns.At(at).Count > 0),
-                ("point cameras", host.PointCameras.At(at).Count > 0)])
+                ("point cameras", host.PointCameras.At(at).Count > 0),
+                ("buildings", hostFrame.Buildings is { Count: > 0 })])
             {
                 exercised[name] = exercised.GetValueOrDefault(name) + (set ? 1 : 0);
             }
@@ -142,7 +144,18 @@ public sealed class HostFrameStateProbe : IProbe
         ("flags", Equals(hostFrame.Flags, timeline.FlagsAt(at))),
         ("passtime", Equals(hostFrame.Passtime, timeline.PasstimeAt(at))),
         ("robot destruction", Equals(hostFrame.RobotDestruction, timeline.RobotDestructionAt(at))),
+        ("building origins", SameBuildingOrigins(host, hostFrame, timeline, at)),
     ];
+
+    /// <summary>Each building's interpolated origin on the host against the timeline's drawn pose (`ObserverRagdolls.BuildingOf`).</summary>
+    private static bool SameBuildingOrigins(DemoHost host, TimelineFrame hostFrame, DemoTimeline timeline, int at) =>
+        (hostFrame.Buildings ?? []).All(building =>
+            host.Entities?.Get(building.EntityIndex) is not { } entity
+                ? ObserverRagdolls.BuildingOf(timeline, building.EntityIndex, at) is null
+                : ObserverRagdolls.BuildingOf(timeline, building.EntityIndex, at) is { } drawn &&
+                  MathF.Abs(entity.Origin[0] - drawn.Origin.X) <= 0.01f &&
+                  MathF.Abs(entity.Origin[1] - drawn.Origin.Y) <= 0.01f &&
+                  MathF.Abs(entity.Origin[2] - drawn.Origin.Z) <= 0.01f);
 
     /// <summary>The convars by value: every name either side's server changed, read on both.</summary>
     private static bool SameConVars(Core.Net.ServerConVars host, Core.Net.ServerConVars timeline) =>

@@ -577,7 +577,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
     private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
-        _timeline is { } timeline ? ObserverRagdolls.BuildingOf(timeline, entity, tick) : null;
+        _timeline is { } timeline
+            ? ObserverRagdolls.BuildingOf(timeline, entity, tick, (_moments?.Source as TimelineMoments)?.LandedHost(tick))
+            : null;
 
     /// <summary>Lets go of the background corpse pass. The window cancels its shutdown token first, which the pass is linked to.</summary>
     public void ReleaseCorpseRecord()
