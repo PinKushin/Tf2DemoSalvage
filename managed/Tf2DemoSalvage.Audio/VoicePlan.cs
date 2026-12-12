@@ -94,10 +94,14 @@ public static class VoicePlan
     /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
     public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
 
-    /// <summary>Ticks from a channel's assignment to its sound: <c>Voice_Idle</c> starts it on the first frame the pad reaches zero.</summary>
+    /// <summary>
+    /// Ticks from a channel's assignment to its sound. <c>Voice_Idle</c> (<c>0x180058090</c>) runs after the frame's packets,
+    /// so the assigning frame already counts the pad down once; the sound starts on the <c>ceil(pad / interval)</c>th
+    /// countdown, one fewer tick after the assignment (finding 118, "Group C, voice: steps 1 and 2 landed").
+    /// </summary>
     /// <param name="interval">Seconds per tick.</param>
-    /// <returns>The pad in whole ticks, rounded up.</returns>
-    public static int PadTicks(float interval) => (int)MathF.Ceiling(PadSeconds / interval);
+    /// <returns>The pad's countdowns less the assigning frame's own.</returns>
+    public static int PadTicks(float interval) => (int)MathF.Ceiling(PadSeconds / interval) - 1;
 
     /// <summary>
     /// The output rate <c>Voice_Init</c> (FUN_180058700) sets: 44100 for <c>steam</c> with no rate, otherwise the rate
@@ -192,8 +196,8 @@ public static class VoicePlan
     {
         ArgumentNullException.ThrowIfNull(packets);
 
-        float pad = PadSeconds;
         int padTicks = PadTicks(interval);
+        float pad = padTicks * interval;
         Open?[] slots = new Open?[Channels];
         List<Open> done = [];
         int? lastInit = null;

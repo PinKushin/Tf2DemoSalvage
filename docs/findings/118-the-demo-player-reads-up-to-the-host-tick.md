@@ -1763,8 +1763,12 @@ A new plan run whose first packet lands on a channel the records still hold is s
 the assigning frame already counts the pad down. At one tick a frame of 15 ms, a 0.1 s pad crosses zero on the seventh
 `Idle`, the assigning frame included, which is the assigning tick plus 6. `VoicePlan.Build` places `StartTick` at the
 assigning tick plus `PadTicks`, `ceil(0.1 / 0.015)`, which is plus 7. The host path follows the engine and starts at
-plus 6; the plan, the fallback, still starts at plus 7, and the existing presenter and corpus tests pin the plan's
-tick. *Arithmetic from the order read in the binary*; not yet fixed in the plan, filed for the lead.
+plus 6. *Arithmetic from the order read in the binary.* **Fixed in the plan the same day:** `VoicePlan.PadTicks` is
+now the countdowns less the assigning frame's own, `ceil(pad / interval) - 1`, and a spurt's mixer clock starts at
+`StartTick` rather than at the arrival plus the whole pad. Three plan tests (Audio) and five presenter tests
+(Presentation) pinned plus 7; each went red against the fix with its old value and was moved by the one tick (or, for
+the fade, re-staged on the 50 ms stall grid). A pad shorter than one tick now starts in the assigning frame, as the
+engine's `Idle` after the packets does.
 
 Tested by `VoiceChannelsConformanceTests` (Audio, five tests): a sixth speaker is dropped; the pad starts the sound once;
 a packet between the starve and `Idle` keeps the channel with no fresh pad; a starved channel with no packet is freed and

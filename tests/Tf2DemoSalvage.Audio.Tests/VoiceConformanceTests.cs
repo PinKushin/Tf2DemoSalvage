@@ -172,13 +172,16 @@ public sealed class VoiceConformanceTests
 
     // ── Voice_AssignChannel / Voice_Idle: the plan ────────────────────────────────────────────────
 
-    /// <summary>The pad, <c>voice_buffer_ms</c> 100, drained by <c>Voice_Idle</c>: <c>ceil(0.1 / 0.015) = 7</c> ticks late.</summary>
+    /// <summary>
+    /// The pad, <c>voice_buffer_ms</c> 100, drained by <c>Voice_Idle</c> in <c>ceil(0.1 / 0.015) = 7</c> countdowns; the
+    /// first runs in the assigning frame, after its packets, so the sound starts 6 ticks late.
+    /// </summary>
     [Test]
-    public void Build_OnePacket_StartsSevenTicksLateOnTheFirstChannel()
+    public void Build_OnePacket_StartsSixTicksLateOnTheFirstChannel()
     {
         VoiceSpurt spurt = VoicePlan.Build([Packet(10, entity: 3, samples: 160)], Interval).ShouldHaveSingleItem();
 
-        (spurt.Entity, spurt.Channel, spurt.StartTick, spurt.Length).ShouldBe((3, 0, 17, 160));
+        (spurt.Entity, spurt.Channel, spurt.StartTick, spurt.Length).ShouldBe((3, 0, 16, 160));
     }
 
     [Test]
@@ -193,13 +196,13 @@ public sealed class VoiceConformanceTests
         spurt.Packets.Select(packet => (packet.Tick, packet.Offset)).ShouldBe([(10, 0), (11, 160)]);
     }
 
-    /// <summary>A channel that runs dry is ended (<c>Voice_EndChannel</c>, FUN_1800578c0); 20 ms from 0.25 s is dry by 0.27 s.</summary>
+    /// <summary>A channel that runs dry is ended (<c>Voice_EndChannel</c>, FUN_1800578c0); 20 ms from 0.24 s is dry by 0.26 s.</summary>
     [Test]
     public void Build_APacketAfterTheBufferRanDry_StartsANewSpurt()
     {
         IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([Packet(10, 3, 160), Packet(30, 3, 160)], Interval);
 
-        spurts.Select(spurt => (spurt.Channel, spurt.StartTick)).ShouldBe([(0, 17), (0, 37)]);
+        spurts.Select(spurt => (spurt.Channel, spurt.StartTick)).ShouldBe([(0, 16), (0, 36)]);
     }
 
     /// <summary><c>Voice_AddIncomingData</c> refuses a channel above 4: five at once, no sixth.</summary>
@@ -226,7 +229,7 @@ public sealed class VoiceConformanceTests
     {
         IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([Packet(10, 3, 160), Packet(11, 3, 160) with { Init = 1 }], Interval);
 
-        spurts.Select(spurt => spurt.StartTick).ShouldBe([17, 18]);
+        spurts.Select(spurt => spurt.StartTick).ShouldBe([16, 17]);
     }
 
     /// <summary>

@@ -180,8 +180,8 @@ public sealed class VoicePresenterConformanceTests
     /// <summary>
     /// **A jump into a spurt's pad lands the playthrough's channel** (D270, above Valve; B876 review 10, GLM F1 — before it,
     /// `demo_gototick`'s reload: the next packet behind a fresh pad): jumped to 11, the channel is the one playing assigned at
-    /// the spurt's start, both packets from tick 17, so stepped to 18 it sounds one tick (120 samples) in. The control: played
-    /// through, the same channel starts at 17 with all 3,200 samples.
+    /// the spurt's start, both packets from tick 16, so stepped to 17 it sounds one tick (120 samples) in. The control: played
+    /// through, the same channel starts at 16 with all 3,200 samples.
     /// </summary>
     [Test]
     public void Update_AJumpIntoASpurtsPad_LandsThePlaythroughsChannel()
@@ -189,7 +189,7 @@ public sealed class VoicePresenterConformanceTests
         Recording played = new();
         VoicePresenter playing = Presenter(Spurt(proximity: false));
 
-        for (int tick = 10; tick <= 17; tick++)
+        for (int tick = 10; tick <= 16; tick++)
         {
             Step(playing, played, tick, (tick - 10) * 0.015d);
         }
@@ -202,18 +202,18 @@ public sealed class VoicePresenterConformanceTests
         presenter.Update(sink, 11, jumped: true, Origin, Ears, 0d, View, Nowhere);
         sink.Played.ShouldBeEmpty("the pad has not drained");
 
-        Step(presenter, sink, 18, 0.1d);
+        Step(presenter, sink, 17, 0.1d);
 
         sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(3080, "the playthrough's channel, a tick in");
     }
 
     /// <summary>
-    /// **A jump past a played-out spurt starts nothing; one into it speaks** (D270): the spurt from 17 holds 0.4 s, 26.7 ticks,
-    /// so jumped to 43 the playthrough is still sounding it — speaking, a tick before its end — and jumped to 44 it has played
+    /// **A jump past a played-out spurt starts nothing; one into it speaks** (D270): the spurt from 16 holds 0.4 s, 26.7 ticks,
+    /// so jumped to 42 the playthrough is still sounding it — speaking, a tick before its end — and jumped to 43 it has played
     /// out, nothing decoded again and nobody speaking. The control is the first jump's speaker.
     /// </summary>
-    [TestCase(43, true)]
-    [TestCase(44, false)]
+    [TestCase(42, true)]
+    [TestCase(43, false)]
     public void Update_AJumpNearASpurtsEnd_SpeaksOnlyWhileThePlaythroughSoundsIt(int tick, bool speaking)
     {
         Recording sink = new();
@@ -277,8 +277,8 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// The mixer fades the last <c>voice_fadeouttime</c> (0.1 s) of what is buffered (FUN_180057dc0): 50 ms before the
-    /// 1.6 s that arrived runs out, the voice is faded to half. The fade is in the samples, so it is the sink's fade and
-    /// not the channel's gain, which ramps (B724).
+    /// 1.4 s that arrived by tick 16 (packets of ticks 10–16) runs out, the voice is faded to half. The fade is in the
+    /// samples, so it is the sink's fade and not the channel's gain, which ramps (B724).
     /// </summary>
     [Test]
     public void Update_CloseToRunningDry_FadesTheVoice()
@@ -287,8 +287,8 @@ public sealed class VoicePresenterConformanceTests
         VoicePresenter presenter = Presenter(Spurt(proximity: false, packets: 12));
 
         Step(presenter, sink, 10, 0d);
-        Step(presenter, sink, 17, 0.1d);
-        StallUntil(presenter, sink, 17, 0.1d, 1.65d);
+        Step(presenter, sink, 16, 0.1d);
+        StallUntil(presenter, sink, 16, 0.1d, 1.45d);
 
         sink.VoiceFades[^1].Voice.ShouldBe(7);
         sink.VoiceFades[^1].Fade.ShouldBe(0.5f, 1e-3f);
@@ -305,7 +305,7 @@ public sealed class VoicePresenterConformanceTests
         Step(presenter, sink, 10, 0d);
         Step(presenter, sink, 12, 0.03d);
         Step(presenter, sink, 12, 5d);
-        Step(presenter, sink, 17, 5.1d);
+        Step(presenter, sink, 16, 5.1d);
 
         sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(3200);
     }
@@ -380,7 +380,7 @@ public sealed class VoicePresenterConformanceTests
         sink.Silenced.ShouldBe([(View, 8)]);
     }
 
-    /// <summary>A step past the start starts part-way in: the mixer would have read <c>(20 - 17) × 0.015 × 8000 = 360</c>.</summary>
+    /// <summary>A step past the start starts part-way in: the mixer would have read <c>(20 - 16) × 0.015 × 8000 = 480</c>.</summary>
     [Test]
     public void Update_AStepThatOvershootsTheStart_SkipsWhatTheMixerHadRead()
     {
@@ -390,7 +390,7 @@ public sealed class VoicePresenterConformanceTests
         Step(presenter, sink, 10, 0d);
         Step(presenter, sink, 20, 0.15d);
 
-        sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(3200 - 360);
+        sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(3200 - 480);
     }
 
     /// <summary>A decode that finishes while the demo is paused past its pad starts then, as the engine's buffered start would.</summary>
