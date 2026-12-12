@@ -1717,7 +1717,51 @@ any frame the host's span does not cover, as the timeline is for sounds.
 *Evidence classes.* The containers, the per-packet steps, the per-frame order and the absent skip gate were read from
 the binary. The equivalence of a fresh decoder and a reset one is interpolated. Nothing was heard, and no test was run.
 
-## Not read here
+### Group H, probes (2026-12-12)
+
+**The inventory.** `git grep -l -E "DemoTimeline|TimelineMoments"` over `tools/Tf2DemoSalvage.Probe` at `a79958bf6`
+names 137 files. Ten are not probes to move. Five are shared helpers (`DemoCorpus`, `EntityTracks`, `PovMatch`,
+`ProbeInstall`, `RecorderGate`) and one is a census helper (`DecodeCensus.cs`). Four name the timeline in a comment
+only (`baseline`, `entity-census`, `entity-overrun`, `packet-tick-order`). All ten stay as they are. That leaves 127
+probes, each read for what it asks of the timeline: the members it calls, its summary, and its doc comment.
+
+**What "through the demo player" means today.** Production's moment source is still `TimelineMoments`. Its
+`PlayersAt` and `PropsAt` start from the timeline's sample. The host then replaces only two things for the
+`PlayedClasses`: the pose, and the placement (origin and eyes). Every other `ScenePlayer` and `SceneProp` field is still
+the timeline's sample in production, as it is in the probe. The host answers with the same typed value as the
+timeline in three places only:
+
+- `DemoHost.Frame`, a `TimelineFrame` (group B).
+- `DemoHost.Tonemap`, a `TonemapFeed` (group B).
+- `DemoHost.HudHeard`, with `Events`, `Messages` and `Sounds` (group C).
+
+The recorder's inputs are a fourth place, but no probe walks them yet: see `recorder-prediction-gaps` below.
+
+**The rules, in order; a probe takes the first that fits:**
+
+| class | rule | probes |
+|---|---|---|
+| a, moved | Its question is a value the host already holds as the same type, and it read that value off the timeline. Moved to the host, played one tick a frame. | `autoexposure`, `buildings`, `round-timer`, `static-sounds` (4) |
+| b, deleted | Its subject is the timeline itself: the whole-demo build, its cost, its heap, its part-way snapshot, or its sampler's latches, stamps, caches, pause hold and build-time `OnNewModel`. D283 deletes these and no group ports them: the host has its own interpolation, and the `playback-*` probes measure it. Their last numbers are in the findings that cite them. | `anchored-copy-cost`, `animation-latches`, `client-side-latch-search`, `control-stun-search`, `drawn-place`, `jump-cost`, `latch-clocks`, `latch-drawn`, `latch-lead`, `pause-hold`, `player-listing`, `pose-reset`, `rise-samples`, `same-tick-latch`, `sample-cost`, `sample-history`, `timeline-cost`, `timeline-heap`, `timeline-holders`, `timeline-resume` (20) |
+| c, G | Seek, checkpoints, windows or rewind. Or the timeline is the probe's control (the host against the timeline). Or it reads a whole-demo list that the group G fallback still holds. Or it measures decode through the timeline's build. These go with the timeline. | `camerapath`, `checkpoint-pass`, `checkpoint-walks`, `decode-cost`, `demo-player-rewind`, `host-frame-state`, `hud`, `objectives` (whole-demo escort and touch change lists), `playback-animated`, `playback-doors`, `playback-handles`, `playback-players`, `playback-projectiles`, `recorder-prediction-gaps` (prediction's timeline-list path, the group E fallback), `recorder-seek-scan`, `reversehud`, `rewind-cost`, `seek-pose`, `seek-scan`, `timeline-fingerprint`, `timeline-windows`, `vision-reverse`, `volume-ramp` (the mixer's timeline fallback), `window-gestures` (24) |
+| c, A's last step | It reads `ScenePlayer` or `SceneProp` fields, or a per-tick player record, that production still takes from the timeline's sample. The host does not build those fields yet. They move when the player implements `IMomentSource` itself. | `anim`, `anim-slot`, `animevents`, `beam-view`, `carried`, `charge-glow`, `child-before-parent`, `cluster-path`, `conditions`, `crit-glow`, `cycle`, `effect-entities`, `flex`, `flex-extent`, `fov`, `ground-entity`, `id-target`, `instance`, `jitter`, `jumping`, `model-changes`, `move-parent`, `move-yaw`, `observer`, `orphan-children`, `player-churn`, `player-teams`, `player-track`, `pose-layers`, `poseparams`, `portal-windows`, `projectiles`, `prop-churn`, `props`, `recycled-slot`, `reentry-fields`, `scene-wire`, `simlag`, `spy-draw`, `step-gate`, `trails`, `transitions`, `usercmd-ack`, `viewer-census`, `viewmodels`, `wire-cycle` (46) |
+| c, C's rest | Temp entities and other event lists that are not on the host yet. Or, for `roster`, the host's roster, which stays private to `DemoHost`. | `entity-impacts`, `explosions`, `heal-beams`, `lasting-blood`, `roster`, `rope-events`, `tracers`, `world-decals` (8) |
+| c, D | A content census. It uses the timeline only to list the models, items and weapons a demo holds, which the precache tables will answer. | `activity-tuples`, `attachments`, `attribute-census`, `autoplay`, `bodygroups`, `bone-flags`, `econ-effects`, `hud-model-loads`, `item-props`, `merged-attachments`, `paint`, `prop-models`, `texture-reads`, `vision-choices`, `vision-poses`, `weapon-models`, `weapon-questions`, `worn` (18) |
+| c, F | Corpses. | `cloak`, `corpse-record`, `corpses`, `moment-dump` (4) |
+| c, voice | Voice. | `speech-duck`, `voice-memory`, `voice-roundtrip` (3) |
+
+So 4 are moved, 20 deleted and 103 left. Three of the probes left are named outside the tool and must keep building:
+`CameraPathProbe`, `CycleProbe` and `StepGateProbe` are used by `Corpus.Tests`. `DrawnPropProbe` and `ViewerCensusProbe`
+are cited in production comments.
+
+**The trade in rule b.** The timeline's sampler still draws every class not in `PlayedClasses` until group G lands.
+The deleted latch and stamp probes were before-and-after diff tools for that sampler (B876, B880, B891). If a sampler
+change is needed before G, restore the probe from git: the deleting commit is named below.
+
+**The four moves, with their controls.** Each probe was run on gcor `z1800.dem` before and after the move. The
+moved probes play the host one tick a frame, `HostTicks.Landed`, the loop `host-frame-state` uses. Before the move,
+each ran over every tick from `FirstTick` to `LastTick`.
+
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
   packet. The client half's order is quoted from `cdll_client_int.cpp:2270`; the engine's call sites are not yet read.
