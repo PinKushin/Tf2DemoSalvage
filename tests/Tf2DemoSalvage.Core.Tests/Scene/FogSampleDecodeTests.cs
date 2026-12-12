@@ -40,7 +40,7 @@ public sealed class FogSampleDecodeTests
         // Three distinct bytes, so the byte order is proved: read high-first, red would be 221 and blue 213.
         SceneFog fog = OnlyFog(Demo(enable: 1, ViaductColour, start: 0f, end: 6500f, density: 1f));
 
-        // `VectorScale( pColor, 1.0f / 255.0f )`, a multiply (viewrender.cpp:1577).
+        // `VectorScale( pColor, 1.0f / 255.0f )`, a multiply (viewrender.cpp:1581).
         fog.Red.ShouldBe(213f * (1f / 255f));
         fog.Green.ShouldBe(174f * (1f / 255f));
         fog.Blue.ShouldBe(221f * (1f / 255f));

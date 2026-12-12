@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// `OnPreDataChanged` saved (`c_baseplayer.cpp:799`, `:1051-1056`); `Simulate` runs `UpdateFogController` each frame
 /// (`:2174-2180`), which fades the old colour, start and end into the new controller's over its `duration` from the
 /// change's `curtime` (`UpdateFogBlend`, `:2840-2873`); and the draw lerps toward the `*LerpTo` values while `lerptime`
-/// is ahead of `curtime` (`GetFogColorTransition`, `GetFogStart`, `GetFogEnd`, `viewrender.cpp:1503-1631`).
+/// is ahead of `curtime` (`GetFogColorTransition`, `GetFogStart`, `GetFogEnd`, `viewrender.cpp:1503-1655`).
 /// </summary>
 /// <remarks>
 /// One tick a frame at 1/64 s, so every clock reads exactly. The first packet's `net_Tick` 640 slams the client tick, so
@@ -179,7 +179,7 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// `fogparams_t::operator !=` (`baseplayer_shared.cpp:2075-2096`): `dirPrimary` within 0.01 a component is the same, any
+    /// `fogparams_t::operator !=` (`baseplayer_shared.cpp:2077-2097`): `dirPrimary` within 0.01 a component is the same, any
     /// other field differs exactly.
     /// </summary>
     [TestCaseSource(nameof(Changes))]
@@ -205,7 +205,7 @@ public sealed class PlayerFogConformanceTests
 
     /// <summary>
     /// `Enable3dSkyboxFog` draws the player's own `m_skybox3d.fog`, blended as the world's is (`GetSkyboxFogColor`,
-    /// `viewrender.cpp:1729-1787`): a direction of (-2, 0, 0) normalised against the +X forward is the secondary colour.
+    /// `viewrender.cpp:1729-1786`): a direction of (-2, 0, 0) normalised against the +X forward is the secondary colour.
     /// </summary>
     [Test]
     public void RunFrame_ABlendingSkyboxFog_IsTheSkyFogMixedByTheEye()
@@ -260,7 +260,7 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// `EnableWorldFog` sets linear fog whenever `enable` is on (`viewrender.cpp:4718-4729`), whatever the range: an end at
+    /// `EnableWorldFog` sets linear fog whenever `enable` is on (`viewrender.cpp:4720-4729`), whatever the range: an end at
     /// or before the start is drawn, and shaderapi handles it (`FogConstants`).
     /// </summary>
     [TestCase(100f)]
@@ -287,7 +287,7 @@ public sealed class PlayerFogConformanceTests
 
     /// <summary>
     /// The monitor's colour and range go through the player's `GetFogColorTransition` and `GetFogStart`/`GetFogEnd`
-    /// (`viewrender.cpp:1503-1631`): with his lerp half done (lerp time 10.0625, duration 0.125, at 10) the camera's red
+    /// (`viewrender.cpp:1503-1655`): with his lerp half done (lerp time 10.0625, duration 0.125, at 10) the camera's red
     /// 200, green 100, blue 0 is half way to his `colorPrimaryLerpTo` 0, 100, 200, and its 200 to 900 half way to his
     /// `startLerpTo` and `endLerpTo` of 0.
     /// </summary>
@@ -300,7 +300,7 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// `DrawOneMonitor` restores `*pFogParams = oldFogParams` after the draw (`viewrender.cpp:3226-3233`), so the blend's
+    /// `DrawOneMonitor` restores `*pFogParams = oldFogParams` after the draw (`viewrender.cpp:3228-3235`), so the blend's
     /// normalised `dirPrimary` written back during it (`:1562-1564`) does not persist: (-2, 0, 0) is still (-2, 0, 0).
     /// </summary>
     [Test]
@@ -318,8 +318,9 @@ public sealed class PlayerFogConformanceTests
     /// The sky's blend writes the normalised `dirPrimary` back into the player's `m_skybox3d.fog` (`viewrender.cpp:1766-1768`),
     /// so a frame with no packet writing the property normalises the held, already normalised, vector again, and one whose
     /// packet carries it, changed or not, starts again from the wire's. (3, 4, 0) normalised once and twice differs in the
-    /// last bit of red at yaw 0 (0x3F4CCCCE and 0x3F4CCCCD on the machine this was written on); the third reading is that
-    /// control, since `rsqrtss` is the processor's own estimate.
+    /// last bit of red at yaw 0 (0x3F4CCCCE and 0x3F4CCCCD on the machine this was written on), but `rsqrtss` is the
+    /// processor's own estimate, so the held reading is also checked against a different direction on the wire: it is
+    /// ignored without a resend, red the held 0.8 and not (-3, 0, 0)'s 0, on any processor.
     /// </summary>
     [Test]
     public void Sky_ASecondFrameWithAndWithoutAResend_NormalisesTheHeldOrTheReceivedDirection()
@@ -329,33 +330,124 @@ public sealed class PlayerFogConformanceTests
         SceneFog? first = held.Sky(sky, resent: true, (0f, 0f));
         PlayerFog resent = new();
         resent.Sky(sky, resent: true, (0f, 0f));
+        PlayerFog ignoring = new();
+        ignoring.Sky(sky, resent: true, (0f, 0f));
         SceneFog? twice = new PlayerFog().Sky(sky with { DirPrimary = VectorMath.Normalized(3f, 4f, 0f) }, resent: true, (0f, 0f));
-        Assume.That(twice, Is.Not.EqualTo(first), "a second normalise changes nothing on this processor");
 
-        (held.Sky(sky, resent: false, (0f, 0f)), resent.Sky(sky, resent: true, (0f, 0f))).ShouldBe((twice, first));
+        SceneFog? heldAgain = held.Sky(sky, resent: false, (0f, 0f));
+        (heldAgain, resent.Sky(sky, resent: true, (0f, 0f))).ShouldBe((twice, first));
+        ignoring.Sky(sky with { DirPrimary = (-3f, 0f, 0f) }, resent: false, (0f, 0f)).ShouldBe(heldAgain);
+        heldAgain.ShouldNotBe(new PlayerFog().Sky(sky with { DirPrimary = (-3f, 0f, 0f) }, resent: true, (0f, 0f)));
     }
 
     /// <summary>
-    /// The host's monitors (`DrawMonitors`, `viewrender.cpp:3240-3287`): a fogged camera's is its own range and colour through
-    /// the player's state, an unfogged one's the player's own world fog, and a camera not drawn has none.
+    /// The host's resend rule (`NoteReceived`): a delta that carries `DT_Local`'s `m_skybox3d.fog.dirPrimary`, unchanged,
+    /// starts the hold again from the wire's (3, 4, 0), so the frame reading it is normalised once, as the first frame was;
+    /// a delta without it normalises the held vector a second time. Each is predicted by <see cref="PlayerFog.Sky"/> driven
+    /// one call a frame, the enter's frame resent. The delta is the second frame's: on the machine this was written on a
+    /// third normalise gives back the first's bits, so a delta on the third frame could not tell the two apart.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RunFrame_ADeltaWithOrWithoutTheSkyDirection_NormalisesTheReceivedOrTheHeldOne(bool resend)
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (3f, 4f, 0f) };
+        using DemoHost host = Host(Demo([A], ControllerA, (2, ControllerA), sky: sky, resendSky: resend));
+        FogParams wire = Plain with { Blend = true, ColorPrimary = 255u, ColorSecondary = 0u, DirPrimary = (3f, 4f, 0f) };
+        PlayerFog predicted = new();
+        predicted.Sky(wire, resent: true, (0f, 0f));
+
+        Dictionary<int, SceneFog?> drawn = Play(host, 2, static played => played.SkyFog);
+
+        drawn[2].ShouldBe(predicted.Sky(wire, resend, (0f, 0f)));
+    }
+
+    /// <summary>
+    /// `DrawMonitors` (`viewrender.cpp:3240-3293`) walks the list newest-constructed first and skips a camera that is
+    /// inactive or dormant (`:3276-3277`): of four cameras entered 200 to 203, 202 is inactive, so the first frame draws
+    /// 203, 201 and 200, and once 203 leaves the PVS at tick 2 only 201 then 200.
+    ///
+    /// An unfogged camera draws through `EnableWorldFog` on the player's own fog, whose blend normalises his `dirPrimary`
+    /// in place (`:1562-1564`) with nothing to restore it; a fogged one saves that already normalised copy, draws and
+    /// restores it (`:3191`, `:3232`); the main view normalises it again. A direction of one millionth along +X makes the
+    /// count visible on any processor: the first normalise meets `VectorNormalize`'s added `1.0e-10f` and gives about
+    /// 0.0995, a blend factor of about 0.55, and the second gives 1, a factor of 1. So on the first frame 203 draws red near
+    /// 0.55, while 201, the fogged 200 (the camera's red 0, green 100, blue 200 against black) and the world draw at a
+    /// factor of 1 only because 203's write-back persisted. Each is also predicted exactly by the same calls on
+    /// <see cref="PlayerFog"/>.
     /// </summary>
     [Test]
-    public void RunFrame_AFoggedAndAnUnfoggedPointCamera_GiveEachMonitorsFog()
+    public void RunFrame_FourPointCameras_DrawTheActiveAwakeOnesNewestFirstThroughThePlayersFog()
     {
-        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 1), new Camera(201, FogOn: 0)]));
+        Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost host = Host(Demo([blending], ControllerA, null, cameras:
+        [
+            new Camera(200, FogOn: 1), new Camera(201, FogOn: 0), new Camera(202, FogOn: 1, Active: 0),
+            new Camera(203, FogOn: 0, Leaves: true),
+        ]));
+        PlayerFog predicted = Fogged(Plain with { Blend = true, ColorPrimary = 255u, ColorSecondary = 0u, DirPrimary = (0.000001f, 0f, 0f) });
+        SceneFog? first = predicted.World(10f, (0f, 0f));
+        SceneFog? second = predicted.World(10f, (0f, 0f));
+        SceneFog fogged = predicted.Monitor(CameraFog with { ColorPrimary = Azure }, 10f, (0f, 0f));
+        SceneFog? world = predicted.World(10f, (0f, 0f));
+
+        Play(host, 1);
+
+        IReadOnlyList<ScenePointCamera> monitors = host.MonitorsDrawn;
+        monitors.Count.ShouldBe(3);
+        ((monitors[0].EntityIndex, monitors[0].DrawnFog), (monitors[1].EntityIndex, monitors[1].DrawnFog), (monitors[2].EntityIndex, monitors[2].DrawnFog), host.WorldFog)
+            .ShouldBe(((203, first), (201, second), (200, (SceneFog?)fogged), world));
+        monitors[0].DrawnFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        ShouldMatch(monitors[1].DrawnFog, Fog(100f, 1100f, 255, 0, 0));
+        ShouldMatch(monitors[2].DrawnFog, Fog(50f, 500f, 0, 100, 200));
+        ShouldMatch(host.WorldFog, Fog(100f, 1100f, 255, 0, 0));
 
         Play(host, 3);
 
-        (host.MonitorFog(200), host.MonitorFog(201), host.MonitorFog(202)).ShouldBe(
-            (Fog(50f, 500f, 0, 100, 200), Fog(100f, 1100f, 200, 100, 0), (SceneFog?)null));
+        ((host.MonitorsDrawn[0].EntityIndex, host.MonitorsDrawn[0].HasDrawnFog), (host.MonitorsDrawn[1].EntityIndex, host.MonitorsDrawn[1].HasDrawnFog), host.MonitorsDrawn.Count)
+            .ShouldBe(((201, true), (200, true), 2));
+    }
+
+    /// <summary>
+    /// With no local player `DrawOneMonitor` returns false for a fogged camera before drawing anything (`viewrender.cpp:3183-3186`),
+    /// so it is not drawn; an unfogged one is, and `EnableWorldFog` with no player draws no fog (`:4713-4734`, `GetFogEnable`).
+    /// </summary>
+    [Test]
+    public void RunFrame_NoLocalPlayer_DrawsOnlyTheUnfoggedCameraWithNoFog()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 0), new Camera(201, FogOn: 1)], withPlayer: false));
+
+        Play(host, 3);
+
+        ScenePointCamera drawn = host.MonitorsDrawn.ShouldHaveSingleItem();
+        (drawn.EntityIndex, drawn.HasDrawnFog, drawn.DrawnFog).ShouldBe((200, true, (SceneFog?)null));
+    }
+
+    /// <summary>
+    /// `DrawOneMonitor` copies the camera's `maxdensity` and `radial` over the player's (`viewrender.cpp:3198-3199`): the
+    /// camera's 0.5 and radial on, the player's 0 and off.
+    /// </summary>
+    [Test]
+    public void RunFrame_AFoggedCameraWithItsOwnDensityAndRadial_DrawsTheMonitorWithBoth()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 1, MaxDensity: 0.5f, Radial: 1)]));
+
+        Play(host, 3);
+
+        SceneFog drawn = host.MonitorsDrawn.ShouldHaveSingleItem().DrawnFog.ShouldNotBeNull();
+        SceneFog own = host.WorldFog.ShouldNotBeNull();
+        (drawn.MaxDensity, drawn.Radial, own.MaxDensity, own.Radial).ShouldBe((0.5f, true, 0f, false));
     }
 
     /// <summary>A camera's fog fields as <see cref="EntityState.PointCameraFog"/> reads them: red 200, green 100, blue 0, 50 to 500.</summary>
     private static readonly FogParams CameraFog = new(
         default, Amber, 0u, 0u, 0u, 50f, 500f, 500f, 0f, 0f, 0f, 0f, 0f, Enable: true, Blend: false, Radial: false);
 
-    /// <summary>A `point_camera`, active, its fog red 0, green 100, blue 200 from 50 to 500 when on.</summary>
-    private sealed record Camera(int Index, int FogOn);
+    /// <summary>
+    /// A `point_camera`, its fog red 0, green 100, blue 200 from 50 to 500 when on; <paramref name="Leaves"/> leaves the PVS
+    /// at tick 2, which makes it dormant.
+    /// </summary>
+    private sealed record Camera(int Index, int FogOn, int Active = 1, bool Leaves = false, float MaxDensity = 0f, int Radial = 0);
 
     /// <summary>The controller's fog with no blend, red 200, green 100, blue 0, from 100 to 1100.</summary>
     private static readonly FogParams Plain = new(
@@ -400,7 +492,7 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// A drawn fog whose colour is the engine's `VectorScale( pColor, 1.0f / 255.0f )` (`viewrender.cpp:1577`) of whole
+    /// A drawn fog whose colour is the engine's `VectorScale( pColor, 1.0f / 255.0f )` (`viewrender.cpp:1581`) of whole
     /// bytes, given as each product's float bits rather than by repeating the multiply.
     /// </summary>
     private static SceneFog Fog(float start, float end, int red, int green, int blue) =>
@@ -416,6 +508,7 @@ public sealed class PlayerFogConformanceTests
         125 => 0x3EFAFAFC,
         150 => 0x3F169697,
         200 => 0x3F48C8CA,
+        255 => 0x3F800000,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "no literal for this byte"),
     });
 
@@ -434,15 +527,15 @@ public sealed class PlayerFogConformanceTests
         drawn.Blue.ShouldBe(expected.Blue, 0.000001f);
     }
 
-    /// <summary>The drawn fog of each frame, by its playback tick.</summary>
-    private static Dictionary<int, SceneFog?> Play(DemoHost host, int lastTick)
+    /// <summary>The drawn world fog, or what <paramref name="read"/> answers, of each frame, by its playback tick.</summary>
+    private static Dictionary<int, SceneFog?> Play(DemoHost host, int lastTick, Func<DemoHost, SceneFog?>? read = null)
     {
         Dictionary<int, SceneFog?> drawn = [];
         while (!host.Stopped && host.PlaybackTick < lastTick)
         {
             // The host's own interval, so the frame before `svc_ServerInfo` leaves no remainder.
             host.RunFrame(host.IntervalPerTick);
-            drawn[host.PlaybackTick] = host.WorldFog;
+            drawn[host.PlaybackTick] = read is null ? host.WorldFog : read(host);
         }
 
         return drawn;
@@ -462,10 +555,11 @@ public sealed class PlayerFogConformanceTests
     /// <summary>
     /// A point-of-view demo whose player (entity 1, the local player) enters at tick 1 naming <paramref name="first"/>
     /// beside <paramref name="controllers"/>, optionally names another on a delta, and optionally carries an
-    /// `m_skybox3d.fog` written as a controller's.
+    /// `m_skybox3d.fog` written as a controller's, which the change's delta can carry again; the player can be left out.
     /// </summary>
     private static byte[] Demo(
-        Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null, Camera[]? cameras = null)
+        Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null, Camera[]? cameras = null,
+        bool resendSky = false, bool withPlayer = true)
     {
         DemoSchema schema = new(
             [
@@ -494,7 +588,7 @@ public sealed class PlayerFogConformanceTests
                 new SendTable(PointCameraFeed.Table, NeedsDecoder: true,
                 [
                     NoScale("m_FOV"), Int("m_bActive", 1), Int("m_bFogEnable", 1), Int("m_FogColor", 32),
-                    NoScale("m_flFogStart"), NoScale("m_flFogEnd"), NoScale("m_flFogMaxDensity"),
+                    NoScale("m_flFogStart"), NoScale("m_flFogEnd"), NoScale("m_flFogMaxDensity"), Int("m_bFogRadial", 1),
                 ]),
             ],
             [
@@ -524,7 +618,7 @@ public sealed class PlayerFogConformanceTests
             ]);
         }
 
-        List<DecodedEntity> entered = [new(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Enter, local)];
+        List<DecodedEntity> entered = withPlayer ? [new(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Enter, local)] : [];
         foreach (Controller controller in controllers)
         {
             entered.Add(new DecodedEntity(controller.Index, ControllerClass, Serial, EntityUpdateType.Enter,
@@ -550,12 +644,13 @@ public sealed class PlayerFogConformanceTests
             entered.Add(new DecodedEntity(camera.Index, CameraClass, Serial, EntityUpdateType.Enter,
             [
                 Property(lens, "m_FOV", PropertyValue.FromFloat(90f)),
-                Property(lens, "m_bActive", PropertyValue.FromInt(1)),
+                Property(lens, "m_bActive", PropertyValue.FromInt(camera.Active)),
                 Property(lens, "m_bFogEnable", PropertyValue.FromInt(camera.FogOn)),
                 Property(lens, "m_FogColor", PropertyValue.FromInt(Azure)),
                 Property(lens, "m_flFogStart", PropertyValue.FromFloat(50f)),
                 Property(lens, "m_flFogEnd", PropertyValue.FromFloat(500f)),
-                Property(lens, "m_flFogMaxDensity", PropertyValue.FromFloat(0f)),
+                Property(lens, "m_flFogMaxDensity", PropertyValue.FromFloat(camera.MaxDensity)),
+                Property(lens, "m_bFogRadial", PropertyValue.FromInt(camera.Radial)),
             ]));
         }
 
@@ -566,11 +661,33 @@ public sealed class PlayerFogConformanceTests
             Entities(decoder, 1, null, entered, new NetTickMessage(640, 0, 0)),
         ];
 
+        int last = 1;
+        List<DecodedEntity> leaving = [];
+        foreach (Camera camera in cameras ?? [])
+        {
+            if (camera.Leaves)
+            {
+                leaving.Add(new DecodedEntity(camera.Index, CameraClass, Serial, EntityUpdateType.Leave, []));
+            }
+        }
+
+        if (leaving.Count > 0)
+        {
+            commands.Add(Entities(decoder, 2, last, leaving));
+            last = 2;
+        }
+
         if (change is { } changed)
         {
+            List<DecodedProperty> delta = [Handle(player, changed.Index)];
+            if (resendSky && sky is not null)
+            {
+                delta.Add(Property(player, "m_skybox3d.fog.dirPrimary", PropertyValue.FromVector(sky.Direction.X, sky.Direction.Y, sky.Direction.Z)));
+            }
+
             commands.Add(Entities(
-                decoder, changed.Tick, 1,
-                [new DecodedEntity(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Delta, [Handle(player, changed.Index)])]));
+                decoder, changed.Tick, last,
+                [new DecodedEntity(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Delta, delta)]));
         }
 
         // A last packet past every tick read, so `dem_stop` comes after them.

@@ -140,7 +140,7 @@ public static class FogConstants
 
         // `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022b90`): one over the range, or 1 when the end equals the
         // start; an end before the start goes through negative. x is the start times it, z the max density clamped to
-        // 0..1. `EnableWorldFog` and `Enable3dSkyboxFog` set whatever range they hold (`viewrender.cpp:4718-4729`,
+        // 0..1. `EnableWorldFog` and `Enable3dSkyboxFog` set whatever range they hold (`viewrender.cpp:4720-4729`,
         // `:4820-4832`), and materialsystem's queued `FogStart`/`FogEnd` (`0x18002c3d0`/`0x18002c0c0`) store the float as given.
 #pragma warning disable S1244 // shaderapi's own exact comparison, ported as written.
         float scale = end != start ? 1f / (end - start) : 1f;

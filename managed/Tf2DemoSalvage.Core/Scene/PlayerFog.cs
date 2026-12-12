@@ -43,7 +43,7 @@ public readonly record struct FogParams(
     bool Blend,
     bool Radial)
 {
-    /// <summary>`fogparams_t::operator !=` (`baseplayer_shared.cpp:2075-2096`): `dirPrimary` within 0.01 a component.</summary>
+    /// <summary>`fogparams_t::operator !=` (`baseplayer_shared.cpp:2077-2097`): `dirPrimary` within 0.01 a component.</summary>
     /// <param name="other">The other.</param>
     /// <returns>Whether any field differs.</returns>
     public bool Differs(in FogParams other) =>
@@ -60,7 +60,7 @@ public readonly record struct FogParams(
 
     /// <summary>
     /// One byte of a `color32` as the fog draws it: `GetFogColor`'s `VectorScale( pColor, 1.0f / 255.0f )`
-    /// (`viewrender.cpp:1577`), a multiply, which a division misses by an ulp on some bytes.
+    /// (`viewrender.cpp:1581`), a multiply, which a division misses by an ulp on some bytes.
     /// </summary>
     internal static float Scaled(uint color, int channel) => Channel(color, channel) * (1.0f / 255.0f);
 
@@ -77,7 +77,7 @@ public readonly record struct FogParams(
 /// <summary>
 /// The local player's view fog as `C_BasePlayer` keeps it (B139, D283 group B): `m_CurrentFog`, `m_hOldFogController` and
 /// `m_Local.m_PlayerFog`'s transition, run by `FogControllerChanged`, `UpdateFogController` and `UpdateFogBlend`
-/// (`c_baseplayer.cpp:2767-2873`), and drawn by `EnableWorldFog` (`viewrender.cpp:4708-4736`).
+/// (`c_baseplayer.cpp:2767-2873`), and drawn by `EnableWorldFog` (`viewrender.cpp:4708-4735`).
 /// </summary>
 /// <remarks>
 /// Handles are compared raw, null for none: `CBaseHandle`'s equality is its index, which the wire value maps one to one.
@@ -155,7 +155,7 @@ public sealed class PlayerFog
     }
 
     /// <summary>
-    /// What `EnableWorldFog` sets (`viewrender.cpp:4708-4736`), with `fog_override` and `cl_leveloverview` at 0 and TF2's
+    /// What `EnableWorldFog` sets (`viewrender.cpp:4708-4735`), with `fog_override` and `cl_leveloverview` at 0 and TF2's
     /// client mode drawing fog (`ClientModeShared::ShouldDrawFog`): `GetFogColor`, `GetFogStart`, `GetFogEnd` at `curtime`.
     /// </summary>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
@@ -175,7 +175,7 @@ public sealed class PlayerFog
     public SceneFog? World(float curtime, (float Pitch, float Yaw) eye) => Drawn(ref _current, curtime, eye);
 
     /// <summary>
-    /// A fogged monitor's world fog: `DrawOneMonitor` (`viewrender.cpp:3180-3236`, `USE_MONITORS` for TF, `:65-66`) saves
+    /// A fogged monitor's world fog: `DrawOneMonitor` (`viewrender.cpp:3168-3238`, `USE_MONITORS` for TF, `:65-66`) saves
     /// `m_CurrentFog`, overwrites `enable`, `start`, `end`, `farz`, `maxdensity`, `radial` and `colorPrimary`'s red, green
     /// and blue from the camera, draws the monitor through `EnableWorldFog`, and restores the saved copy. So the camera's
     /// colour still transitions toward the player's `colorPrimaryLerpTo`, blends with his `colorSecondary` by his
@@ -187,8 +187,8 @@ public sealed class PlayerFog
     /// </param>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
     /// <param name="eye">The local player's `EyeAngles()`.</param>
-    /// <returns>The monitor's fog: `enable` is set, so never null.</returns>
-    public SceneFog? Monitor(in FogParams camera, float curtime, (float Pitch, float Yaw) eye)
+    /// <returns>The monitor's fog: `enable` is set, so there always is one.</returns>
+    public SceneFog Monitor(in FogParams camera, float curtime, (float Pitch, float Yaw) eye)
     {
         FogParams fog = _current with
         {
@@ -200,7 +200,8 @@ public sealed class PlayerFog
             Radial = camera.Radial,
             ColorPrimary = (_current.ColorPrimary & 0xFF000000u) | (camera.ColorPrimary & 0x00FFFFFFu),
         };
-        return Drawn(ref fog, curtime, eye);
+        // `enable` is true, so `Drawn` answers a fog.
+        return Drawn(ref fog, curtime, eye).GetValueOrDefault();
     }
 
     /// <summary>`EnableWorldFog` over one `fogparams_t`, which the blend's normalisation writes back into.</summary>
@@ -234,8 +235,8 @@ public sealed class PlayerFog
     }
 
     /// <summary>
-    /// What `Enable3dSkyboxFog` sets (`viewrender.cpp:4807-4836`) from the player's `m_skybox3d.fog`, read as it stands with no
-    /// transition or lerp: `GetSkyboxFogColor`'s blend (`:1729-1787`), `start`, `end`, `maxdensity`, `radial`.
+    /// What `Enable3dSkyboxFog` sets (`viewrender.cpp:4806-4837`) from the player's `m_skybox3d.fog`, read as it stands with no
+    /// transition or lerp: `GetSkyboxFogColor`'s blend (`:1729-1786`), `start`, `end`, `maxdensity`, `radial`.
     /// </summary>
     /// <param name="sky">`m_skybox3d.fog` as received.</param>
     /// <param name="resent">Whether a packet since the last call carried `m_skybox3d.fog.dirPrimary`, or entered the player.</param>
@@ -359,14 +360,14 @@ public sealed class PlayerFog
         }
     }
 
-    /// <summary>`GetFogStart`/`GetFogEnd`'s lerp (`:1579-1631`): toward the target while `lerptime > curtime`.</summary>
+    /// <summary>`GetFogStart`/`GetFogEnd`'s lerp (`:1585-1655`): toward the target while `lerptime > curtime`.</summary>
     private static float Lerped(in FogParams fog, float value, float lerpTo, float curtime) =>
         fog.LerpTime > curtime && value != lerpTo
             ? value + ((lerpTo - value) * (1.0f - ((fog.LerpTime - curtime) / fog.Duration)))
             : value;
 
     /// <summary>
-    /// `GetFogColor`'s mix (`:1548-1575`): with `blend`, primary and secondary by `0.5 * forward · dirPrimary + 0.5`, a
+    /// `GetFogColor`'s mix (`:1548-1581`): with `blend`, primary and secondary by `0.5 * forward · dirPrimary + 0.5`, a
     /// double expression stored to a float; then `VectorScale( pColor, 1.0f / 255.0f )`. `dirPrimary` is already normalised.
     /// </summary>
     private static (float Red, float Green, float Blue) Color(

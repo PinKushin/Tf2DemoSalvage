@@ -1044,14 +1044,14 @@ two differ (`:1051-1056`). That copies the old `m_CurrentFog` colour, start and 
 `m_flTransitionTime` with `curtime` (or -1 to snap), copies the controller whole into `m_CurrentFog` and runs
 `UpdateFogController` (`:2767-2797`). `UpdateFogController` runs again in the local player's `Simulate` every frame
 (`:2174-2180`): with a controller and no transition it copies the controller only while the old handle equals the current
-one and `fogparams_t::operator !=` says it changed (`baseplayer_shared.cpp:2075-2096`, `dirPrimary` within 0.01); with no
+one and `fogparams_t::operator !=` says it changed (`baseplayer_shared.cpp:2077-2097`, `dirPrimary` within 0.01); with no
 controller it sets `farz` -1 and `enable` false; then `UpdateFogBlend` fades the colour, start and end from old to new by
 `(curtime - m_flTransitionTime) / duration` and slams the new values once that reaches the duration (`:2840-2873`). The
 colour is a `color32`, so each frame's blend truncates to a byte (`SetR`). A new player object starts with
 `m_CurrentFog` zeroed (`C_BaseEntity::operator new` clears the allocation) and `m_flTransitionTime` -1
 (`playernet_vars.h:77-87`).
 
-At draw, `EnableWorldFog` (`viewrender.cpp:4708-4736`) reads `m_CurrentFog`: `GetFogColorTransition` moves both colours
+At draw, `EnableWorldFog` (`viewrender.cpp:4708-4735`) reads `m_CurrentFog`: `GetFogColorTransition` moves both colours
 toward their `*LerpTo` by `1 - (lerptime - curtime) / duration` while `lerptime >= curtime`, and `GetFogStart` and
 `GetFogEnd` move toward `startLerpTo` and `endLerpTo` while `lerptime > curtime` (`>`, not `>=`: at `curtime == lerptime`
 the colour has reached its target and the start is back to `start`). With `blend`, the colour is primary and secondary
@@ -1066,8 +1066,11 @@ second review round read the receive side: a packet that carries `m_skybox3d.fog
 an entering entity's baseline writes every field. So the host now resets the hold when a packet's local-player entity
 carries the property or enters (`DemoHost.NoteReceived`), and a frame with neither normalises the held, already
 normalised, vector again. That is a real difference in the bits: (3, 4, 0) normalised once and twice gives red
-`0x3F4CCCCE` and `0x3F4CCCCD` at yaw 0 on this machine (measured; `rsqrtss` is the processor's own estimate, so the test
-carries the second normalise as its control and is inconclusive where it changes nothing). The world is not affected:
+`0x3F4CCCCE` and `0x3F4CCCCD` at yaw 0 on this machine (measured). `rsqrtss` is the processor's own estimate, so on
+another processor the two may agree; the round-2 test was then `Assume`-inconclusive, which drops the suite's count. The
+third review round replaced that with a control that holds on any processor: without a resend a different direction on
+the wire is ignored, red the held 0.8 and not (-3, 0, 0)'s 0. The host's own rule has a `RunFrame` test of its own: a
+delta re-sending the unchanged direction draws the once-normalised sky, one without it the held one. The world is not affected:
 `m_CurrentFog` is the player's own copy, never networked, and is replaced only by `UpdateFogController`'s copy.
 
 **`operator !=`'s direction test is `VectorsAreEqual`** (`vector.h:1303-1310`), which asks x and y `> tolerance` and z
@@ -1075,7 +1078,7 @@ carries the second normalise as its control and is inconclusive where it changes
 one negation, which made a NaN in any component unequal; ported as written.
 
 **Monitors draw through the player's fog, not their own** (read from published source). `DrawOneMonitor`
-(`viewrender.cpp:3180-3236`; `USE_MONITORS` is defined for TF, `:65-66`), for a camera with `m_bFogEnable`, saves the local
+(`viewrender.cpp:3168-3238`; `USE_MONITORS` is defined for TF, `:65-66`), for a camera with `m_bFogEnable`, saves the local
 player's `GetFogParams()` (`m_CurrentFog`), overwrites `enable`, `start`, `end`, `farz`, `maxdensity`, `radial` and
 `colorPrimary`'s red, green and blue (alpha kept) from the camera, sets the monitor view's `zFar` to the fog end, draws
 through `ViewDrawScene`, and restores the saved copy. So the monitor's fog is the camera's range and colour run through
@@ -1083,13 +1086,39 @@ the player's `GetFogColor` (his `blend`, `dirPrimary` and `colorSecondary`), `Ge
 `duration`, `colorPrimaryLerpTo`) and `GetFogStart`/`GetFogEnd` (his `startLerpTo`, `endLerpTo`); and the draw's
 `dirPrimary` write-back does not persist. A camera without fog saves nothing: its view runs `EnableWorldFog` on the
 player's own fog, and that write-back stays. `DrawMonitors` runs before the main view (`:2074-2081`) and walks every
-active, non-dormant camera. The host does the same after `UpdateFogController` and before `WorldFog`:
-`PlayerFog.Monitor` evaluates a copy, and `DemoHost.MonitorFog(cameraIndex)` answers each camera drawn that frame. The
-renderer still reads the camera's own `SceneFog` (`Device3D`'s `pointCamera.Fog ?? WorldFog`) until the presentation side
-takes the host's.
+active, non-dormant camera (`:3276-3277`).
+
+**With no local player a fogged camera is not drawn at all.** `DrawOneMonitor` returns false before anything else
+(`:3183-3186`), so `DrawMonitors` skips it without advancing `cameraNum` (`:3289-3292`) and the shared target keeps what
+an earlier camera drew; an unfogged camera still draws, and its `EnableWorldFog` with no player draws no fog
+(`:4713-4734`, `GetFogEnable`'s `if ( pFogParams )`, `:1675-1678`). The second round's `DemoHost.MonitorFog(cameraIndex)`
+skipped the walk without a local player and answered null for both "not drawn" and "drawn with no fog"; the third review
+round caught it. The host now walks every frame through `PointCameraFeed.Walk` (the same filters the timeline uses) and
+publishes `DemoHost.MonitorsDrawn`: the cameras drawn, in the walk's order, a fogged one left out without a local player,
+each a `ScenePointCamera` with `HasDrawnFog` set and the fog it drew through in `DrawnFog`, null meaning no fog. The
+renderer draws a monitor through `MonitorView.Fog`: `DrawnFog` where the host walked, else the timeline's
+`pointCamera.Fog ?? WorldFog`; the far plane stays the camera's own fog end (`:3207`). The presentation side maps
+`MonitorsDrawn` into the feeds' `MonitorCameras` at merge. A camera that never sends `m_flFogMaxDensity` reads 0, not 1:
+`C_PointCamera`'s constructor sets only `m_bActive`, `m_bFogEnable` and `m_bFogRadial` (`c_point_camera.cpp:39-46`), and
+the rest is the zeroed allocation.
+
+**How many times a frame `dirPrimary` is normalised depends on the map, and that is filed, not ported.** Every
+`EnableWorldFog` call runs `GetFogColor`, whose blend normalises `m_CurrentFog.dirPrimary` in place. `viewrender.cpp` calls
+it from four places: `CSimpleWorldView::Draw` (`:5768`) unless the eye is in a fog volume, which also serves
+`CReflectiveGlassView` and `CRefractiveGlassView` through `BaseClass::Draw` (`:6329`, `:6394`); `CAboveWaterView::Draw`'s
+world (`:5948`); its `CReflectionView` (`:6011`), drawn before that world (`:5908-5912`); and `CUnderWaterView`'s
+`CRefractionView` (`:6232`). `CAboveWaterView::CRefractionView` sets the water volume's fog instead (`:6060`). Which of
+them run is `DrawWorldAndEntities`' choice (`:2652-2718`): cheap or expensive water from `DetermineWaterRenderInfo`,
+reflective glass in view, the eye in a fog volume; and a freeze frame (`:2059-2067`) or `cl_drawmonitors` 0
+(`:2075-2077`) skips the monitors and the main world view altogether. Every one of those is the map's water and glass
+or the renderer's settings at the eye, none of which the host holds, so the host normalises once per monitor drawn
+(fogged ones on a restored copy) and once for the main view, which is exactly the count with no water or glass in any
+view, the common case. A water or glass view adds a normalisation per extra call: at most a last-bit difference in the
+blended colour (the measurement above). Evidence class: read from published source; the count with water is not
+measured.
 
 **Rejected in the same review, with reasons.** The monitor view's far plane at `fog.End` with an end at or before the near
-plane: the engine sets `monitorView.zFar = pCameraEnt->GetFogEnd()` the same way (`viewrender.cpp:3206`), and our
+plane: the engine sets `monitorView.zFar = pCameraEnt->GetFogEnd()` the same way (`viewrender.cpp:3207`), and our
 `MatrixBuildPerspective` port divides in float and does not throw. The `0.5` in `ReciprocalSqrt`'s Newton step associated
 differently from `_SSE_RSqrtInline`: multiplying by 0.5 is exact, so the order cannot change a bit.
 
@@ -1099,7 +1128,7 @@ blends half and half. The first port read `:1258-1276`, which is inside a `/* */
 reviewer caught it (read from published source). The port is `VectorMath`, moved from Scene into Core for it.
 
 **Neither draw gates the range.** `EnableWorldFog` and `Enable3dSkyboxFog` set linear fog whenever `enable` is on
-(`viewrender.cpp:4718-4729`, `:4820-4832`). materialsystem's queued `FogStart`/`FogEnd` (`0x18002c3d0`/`0x18002c0c0`)
+(`viewrender.cpp:4720-4729`, `:4817-4831`). materialsystem's queued `FogStart`/`FogEnd` (`0x18002c3d0`/`0x18002c0c0`)
 store the float as given, and shaderapi's `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022b90`, read in the
 decompiler) packs `w = end != start ? 1 / (end - start) : 1`, `x = start * w`, `z` the max density clamped to 0..1: an
 empty range draws with `w` 1, a reversed one with `w` negative. The first port returned no fog for `end <= start`, as

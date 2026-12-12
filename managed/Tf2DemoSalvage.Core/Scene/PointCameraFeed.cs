@@ -11,18 +11,28 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Angles">Its <c>GetAbsAngles()</c>, the monitor view's angles.</param>
 /// <param name="FieldOfView"><c>m_FOV</c>, horizontal, in degrees.</param>
 /// <param name="UseScreenAspectRatio"><c>m_bUseScreenAspectRatio</c>: the screen's aspect rather than 1.</param>
-/// <param name="Fog">The camera's own fog when <c>m_bFogEnable</c>, or null for the view's (world) fog.</param>
+/// <param name="Fog">
+/// The camera's own fog when <c>m_bFogEnable</c>, or null for the view's (world) fog. It also decides the monitor's
+/// <c>zFar</c> (`viewrender.cpp:3207`).
+/// </param>
+/// <param name="HasDrawnFog">Whether <paramref name="DrawnFog"/> is the host's: false on the timeline, which walks no fog.</param>
+/// <param name="DrawnFog">
+/// The world fog the monitor drew through on the host (<see cref="DemoHost.MonitorsDrawn"/>): a fogged camera's through
+/// the local player's fog state, an unfogged one's the player's own; null, when <paramref name="HasDrawnFog"/>, is no fog.
+/// </param>
 public readonly record struct ScenePointCamera(
     int EntityIndex,
     (float X, float Y, float Z) Origin,
     (float Pitch, float Yaw, float Roll) Angles,
     float FieldOfView,
     bool UseScreenAspectRatio,
-    SceneFog? Fog);
+    SceneFog? Fog,
+    bool HasDrawnFog = false,
+    SceneFog? DrawnFog = null);
 
 /// <summary>The cameras <c>CViewRender::DrawMonitors</c> renders, in its order, tick by tick (B511, B715).</summary>
 /// <remarks>
-/// **Every active, non-dormant camera renders into the ONE target** (`viewrender.cpp:3240-3287`): the loop walks
+/// **Every active, non-dormant camera renders into the ONE target** (`viewrender.cpp:3240-3293`): the loop walks
 /// <c>GetPointCameraList()</c>, skips <c>!IsActive() || IsDormant()</c>, and <c>DrawOneMonitor</c> clears colour and
 /// depth and draws the scene into the same <c>GetCameraTexture()</c> for each. So the camera on screen is the LAST one
 /// the walk reaches, and every earlier one is still a whole view with its side effects (its under-water overlay, its

@@ -64,8 +64,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
     private const string SkyDirectionProperty = "m_skybox3d.fog.dirPrimary";
 
-    private readonly PointCameraFeed _cameras = new();
-    private readonly Dictionary<int, SceneFog?> _monitorFogs = [];
+    /// <summary>The cameras the client holds; a new schema is a new client entity list, so it starts empty again.</summary>
+    private PointCameraFeed _cameras = new();
+    private ScenePointCamera[] _monitorsDrawn = [];
 
     /// <summary>Whether a packet since the last frame wrote the local player's `m_skybox3d.fog.dirPrimary`.</summary>
     private bool _skyDirectionResent;
@@ -178,13 +179,14 @@ public sealed class DemoHost : IDisposable
     public SceneFog? SkyFog { get; private set; }
 
     /// <summary>
-    /// The world fog the monitor of a `point_camera` draws through this frame (`DrawOneMonitor`, `viewrender.cpp:3180-3236`):
-    /// a fogged camera's through the local player's fog state (<see cref="PlayerFog.Monitor"/>), an unfogged one's the
-    /// player's own. Null for a camera `DrawMonitors` did not draw this frame, or one drawn with no fog.
+    /// The monitors `DrawMonitors` drew this frame (`viewrender.cpp:3240-3293`), in its order, the last the one left in the
+    /// target: every active, non-dormant camera newest-constructed first (<see cref="PointCameraFeed.Walk"/>), less a fogged
+    /// one with no local player, which `DrawOneMonitor` returns from before drawing (`:3183-3186`). Each carries the world
+    /// fog it drew through in <see cref="ScenePointCamera.DrawnFog"/> (<see cref="ScenePointCamera.HasDrawnFog"/> set): a
+    /// fogged camera's through the local player's fog state (<see cref="PlayerFog.Monitor"/>), an unfogged one's the
+    /// player's own, null for none.
     /// </summary>
-    /// <param name="cameraIndex">The camera's entity index, <see cref="ScenePointCamera.EntityIndex"/>.</param>
-    /// <returns>The fog, or null.</returns>
-    public SceneFog? MonitorFog(int cameraIndex) => _monitorFogs.GetValueOrDefault(cameraIndex);
+    public IReadOnlyList<ScenePointCamera> MonitorsDrawn => _monitorsDrawn;
 
     /// <summary>`CTFHudEscort`'s state for a team, as the train watchers received have left it.</summary>
     /// <param name="team">`m_nTeam`.</param>
@@ -323,21 +325,21 @@ public sealed class DemoHost : IDisposable
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). Then the render's `EnableWorldFog` and
-        // `Enable3dSkyboxFog` with the local player's `pl.v_angle` (`viewrender.cpp:4708-4836`).
+        // `Enable3dSkyboxFog` with the local player's `pl.v_angle` (`viewrender.cpp:4708-4837`).
         Entities?.PerformThinkFunctions(frame.CurTime, (float)frameTime);
         Entities?.Simulate(frame, (float)frameTime);
-        _monitorFogs.Clear();
         if (hasLocal)
         {
             (int? handle, FogParams? controller) = FogController(local!);
             _fog.Update(handle, controller, frame.CurTime);
-            MonitorFogs(frame.CurTime, Entities!.LocalViewAngles);
+            _monitorsDrawn = DrawMonitors(hasLocal, frame.CurTime, Entities!.LocalViewAngles);
             WorldFog = _fog.World(frame.CurTime, Entities.LocalViewAngles);
             SkyFog = _fog.Sky(local!.SkyboxFogParams(), _skyDirectionResent, Entities.LocalViewAngles);
             _skyDirectionResent = false;
         }
         else
         {
+            _monitorsDrawn = DrawMonitors(hasLocal, frame.CurTime, default);
             WorldFog = null;
             SkyFog = null;
         }
@@ -348,23 +350,37 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// `DrawMonitors` before the main view (`viewrender.cpp:2074-2081`, `:3240-3287`): every active, non-dormant camera,
-    /// newest-constructed first. A fogged camera draws through a restored copy of the player's fog; an unfogged one through
-    /// `EnableWorldFog` on the player's own, whose blend normalisation stays, as the engine saves nothing then.
+    /// `DrawMonitors` before the main view (`viewrender.cpp:2074-2081`, `:3240-3293`): every active, non-dormant camera,
+    /// newest-constructed first. A fogged camera draws through a restored copy of the player's fog (`:3183-3235`), and with
+    /// no local player is not drawn at all; an unfogged one through `EnableWorldFog` on the player's own, whose blend
+    /// normalisation stays, as the engine saves nothing then, or with no player through no fog (`:4713-4734`).
     /// </summary>
-    private void MonitorFogs(float curtime, (float Pitch, float Yaw) eye)
+    private ScenePointCamera[] DrawMonitors(bool hasLocal, float curtime, (float Pitch, float Yaw) eye)
     {
-        IReadOnlyList<int> constructed = _cameras.Constructed;
-        for (int i = constructed.Count - 1; i >= 0; i--)
+        if (_table is not { } table || Entities is not { } list)
         {
-            int index = constructed[i];
-            if (Entities!.Get(index) is { IsDormant: true } || !_table!.TryGet(index, out EntityState? camera) || camera?.PointCamera() is null)
-            {
-                continue;
-            }
-
-            _monitorFogs[index] = camera.PointCameraFog() is { } own ? _fog.Monitor(own, curtime, eye) : _fog.World(curtime, eye);
+            return [];
         }
+
+        ScenePointCamera[] walked = PointCameraFeed.Walk(
+            _cameras.Constructed,
+            index => table.TryGet(index, out EntityState? camera) ? camera : null,
+            index => list.Get(index) is { IsDormant: true });
+
+        List<ScenePointCamera> drawn = new(walked.Length);
+        foreach (ScenePointCamera camera in walked)
+        {
+            if (camera.Fog is null)
+            {
+                drawn.Add(camera with { HasDrawnFog = true, DrawnFog = hasLocal ? _fog.World(curtime, eye) : null });
+            }
+            else if (hasLocal && table.TryGet(camera.EntityIndex, out EntityState? state) && state.PointCameraFog() is { } own)
+            {
+                drawn.Add(camera with { HasDrawnFog = true, DrawnFog = _fog.Monitor(own, curtime, eye) });
+            }
+        }
+
+        return [.. drawn];
     }
 
     /// <summary>
@@ -705,6 +721,8 @@ public sealed class DemoHost : IDisposable
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         _table = new EntityStateTable(_decoder);
+        _cameras = new PointCameraFeed();
+        _skyDirectionResent = false;
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
         HashSet<int> mergesItself = [];

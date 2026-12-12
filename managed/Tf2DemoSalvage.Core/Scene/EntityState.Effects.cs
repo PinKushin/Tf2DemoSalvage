@@ -197,7 +197,8 @@ public sealed partial class EntityState
     /// <summary>
     /// The fog fields <c>DrawOneMonitor</c> copies off a camera into the player's (`viewrender.cpp:3194-3205`), or null when
     /// <c>m_bFogEnable</c> is off: <c>start</c>, <c>end</c> (also <c>farz</c>), <c>maxdensity</c>, <c>radial</c> and the
-    /// colour as received, the rest left at their defaults (<see cref="PlayerFog.Monitor"/>).
+    /// colour as received, the rest left at their defaults (<see cref="PlayerFog.Monitor"/>). An unsent
+    /// <c>m_flFogMaxDensity</c> is 0: the constructor leaves it as the zeroed allocation has it (`c_point_camera.cpp:39-46`).
     /// </summary>
     /// <returns>The camera's fog, or null.</returns>
     public FogParams? PointCameraFog()
@@ -212,7 +213,7 @@ public sealed partial class EntityState
         float end = Number($"{table}.m_flFogEnd") ?? 0f;
         return new FogParams(
             default, (uint)(Integer($"{table}.m_FogColor") ?? 0), 0u, 0u, 0u, Number($"{table}.m_flFogStart") ?? 0f, end, end,
-            Number($"{table}.m_flFogMaxDensity") ?? 1f, 0f, 0f, 0f, 0f, Enable: true, Blend: false,
+            Number($"{table}.m_flFogMaxDensity") ?? 0f, 0f, 0f, 0f, 0f, Enable: true, Blend: false,
             Radial: Integer($"{table}.m_bFogRadial") is 1);
     }
 

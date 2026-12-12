@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// byte up), start, end, max density and radial flag, <c>m_bActive</c> and <c>m_bUseScreenAspectRatio</c>. The values are
 /// <c>koth_boardwalk</c>'s <c>mirror_camera</c> as <c>b511_boardwalk_mirror.dem</c> sends it (`entity-census`): FOV 45,
 /// fog on, black, 192 to 1024, max density 1, active, at (-1168 900 78) facing yaw 270.
-/// <c>DrawMonitors</c> (`viewrender.cpp:3240-3287`) skips <c>!IsActive() || IsDormant()</c> and draws every other camera
+/// <c>DrawMonitors</c> (`viewrender.cpp:3240-3293`) skips <c>!IsActive() || IsDormant()</c> and draws every other camera
 /// into the one target, in list order; <c>C_EntityClassList::Insert</c> prepends (`cliententitylist.h:54-58`), so the
 /// earliest-constructed active camera is drawn last and is the one left in the target.
 /// </remarks>
@@ -19,7 +19,7 @@ public sealed class PointCameraConformanceTests
 {
     private const string Camera = "DT_PointCamera";
 
-    private static EntityState Mirror(int index = 747, bool active = true, bool fog = true, float end = 1024f)
+    private static EntityState Mirror(int index = 747, bool active = true, bool fog = true, float end = 1024f, float? maxDensity = 1f)
     {
         EntityState camera = new(index, 0, 0, PointCameraFeed.ClassName);
 
@@ -30,7 +30,10 @@ public sealed class PointCameraConformanceTests
         camera.Set($"{Camera}.m_FogColor", PropertyValue.FromInt(0x00402010));
         camera.Set($"{Camera}.m_flFogStart", PropertyValue.FromFloat(192f));
         camera.Set($"{Camera}.m_flFogEnd", PropertyValue.FromFloat(end));
-        camera.Set($"{Camera}.m_flFogMaxDensity", PropertyValue.FromFloat(1f));
+        if (maxDensity is { } density)
+        {
+            camera.Set($"{Camera}.m_flFogMaxDensity", PropertyValue.FromFloat(density));
+        }
         camera.Set($"{Camera}.m_bFogRadial", PropertyValue.FromInt(0));
         camera.Set($"{Camera}.m_bActive", PropertyValue.FromInt(active ? 1 : 0));
         camera.Set($"{Camera}.m_bUseScreenAspectRatio", PropertyValue.FromInt(0));
@@ -63,6 +66,16 @@ public sealed class PointCameraConformanceTests
     public void PointCamera_AFogEndAtOrBeforeItsStart_IsStillItsFog(float end)
     {
         Mirror(end: end).PointCamera().ShouldNotBeNull().Fog.ShouldNotBeNull().End.ShouldBe(end);
+    }
+
+    /// <remarks>
+    /// **An unsent <c>m_flFogMaxDensity</c> is 0**: <c>C_PointCamera</c>'s constructor sets only <c>m_bActive</c>,
+    /// <c>m_bFogEnable</c> and <c>m_bFogRadial</c> (`c_point_camera.cpp:39-46`), so the density is the zeroed allocation's.
+    /// </remarks>
+    [Test]
+    public void PointCameraFog_WithoutAMaxDensity_IsTheConstructorsZero()
+    {
+        Mirror(maxDensity: null).PointCameraFog().ShouldNotBeNull().MaxDensity.ShouldBe(0f);
     }
 
     /// <remarks><c>!IsActive()</c> is skipped; and anything that is not a camera is not one.</remarks>
