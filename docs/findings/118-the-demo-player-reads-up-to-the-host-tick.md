@@ -1774,7 +1774,7 @@ Tested by `VoiceChannelsConformanceTests` (Audio, five tests): a sixth speaker i
 a packet between the starve and `Idle` keeps the channel with no fresh pad; a starved channel with no packet is freed and
 the next packet assigns afresh with a fresh pad and ring; an empty-codec init deinits and nothing is assigned after it
 until a codec's init. And by `Update_VoiceTheHostHeard_AssignsAsItArrives` (Presentation): with no host the plan's spurt
-plays at 17 (the control); with a host the channel is assigned on frame 10, the paused frame adds nothing, the second
+plays at 16 (the control, after the plan's fix below); with a host the channel is assigned on frame 10, the paused frame adds nothing, the second
 packet arrives on 11, the sound starts on 16, on channel 8, and nothing else plays. Each was broken on purpose and went
 red: the starve clear in `Add` (the between-starve test), the decoder gate (the init test), the free in `Idle` (the starved
 test), the pad's once-only guard (the crossing and the between-starve tests), a sixth speaker given channel 0 (the
@@ -1790,6 +1790,80 @@ plan's estimate otherwise. A `cl_voice_filter` change still lays the plan out ag
 the plan is still the fallback and the source of samples; the host path judges each packet by the filter as it arrives.
 An init read with no packet after it reaches the records only with the next packet; the plan's `EndTick` ends the sound
 on time either way. Seek stays group G's.
+
+### Group C, voice: review round 1 (2026-12-12)
+
+Four reviewers found ten items. Each was checked against the code first; nine were real, one was rejected. Most came from
+one seam: the channel records are driven by host packets while the samples still come from the plan's spurts.
+
+**`Voice_Init` read again for an unknown codec** (`0x180058700`, decompiled this round). It compares the name with
+`vaudio_speex`, `vaudio_celt_high`, `vaudio_celt` and `steam` (`FUN_180282b10`, case-insensitive). For any other name it
+prints "Voice_Init Failed: invalid voice codec %s" and returns **before** `Voice_Deinit`, so the channels and the decoders
+stay as they were. A codec module that fails to load ("Unable to load voice codec") deinits and returns, which leaves no
+decoder. `ProcessVoiceInit` (`0x1801fa2b0`) calls `Voice_Deinit` alone for an empty name. *Read from the binary.*
+
+Fixed:
+
+- **A, the init ordinal after a resume.** A resume held the plan's channels but left the records at "no init", so the
+  first heard packet ran `Voice_Init` again, cleared the holds and gave the speaker a second channel with a fresh pad. Now
+  a host frame that follows a frame the host did not cover runs the inits read by the last tick, then holds what the plan
+  holds (`VoicePresenter.HoldPlan`). Test: `Update_HostFramesAfterAResume_KeepTheHeldChannel`.
+- **B, a record with no sound never starved.** The starve walked the sounds playing, so a record with none (a silence-only
+  Steam run, a failed decode, a packet the plan has no spurt for, a late decode skipped past its end, a sound an init's
+  `EndTick` removed) was never freed, and it kept `InUse`, which drives the overdrive's ducking. Now each record keeps its
+  own mixer clock from its start (`VoiceChannels.Drain`, `Left`), as `Voice_GetOutputData` reads the ring whether or not
+  anything plays it. Tests: `Drain_AStartedChannelReadEmpty_IsFreedByTheNextIdle`,
+  `Update_AHeardPacketThePlanLacks_FreesItsChannelWhenRead`, `Update_AHeardChannelReadEmpty_IsFreedAndSilenced`.
+- **C, no ring cap on the records.** `VoiceChannels.Add` now keeps only what the 0xac44-byte ring holds, losing the oldest
+  unread samples on overflow (`FUN_180016fd0`), with the plan's capacity shared (`VoicePlan.Capacity`). Test:
+  `Add_PastTheRing_KeepsOnlyWhatItHolds`.
+- **D, an init behind the filter.** The `cl_voice_filter` check ran before the init, and an init reached the channels only
+  with the next packet. Now each init runs as it is read, in stream order, before the next packet and whatever its
+  speaker, and an init after the span's last packet runs on that frame. This closes the gap "an init read with no packet
+  after it" listed above. Test: `Update_AnInitReadMidSpeech_EndsTheChannelOnItsFrame` (with no packet after the init, and
+  with a filtered one).
+- **E, an unknown codec.** `VoiceChannels.Init` now refuses an unknown name and changes nothing, as `Voice_Init` does, and
+  the presenter frames later packets under the init still in force. Test: `Init_AnUnknownCodec_ChangesNothing`.
+- **F, the seam between plan frames and host frames.** The records' per-frame half (the mixer's read and `Voice_Idle`) now
+  runs on every frame that is not a jump, so a pending pad keeps counting on a plan frame. A host frame after a plan
+  frame holds the plan's channels, so the run is not started twice. A plan frame drops a starved run's next packet if
+  that packet arrived on a host frame. A run already in hand is never queued again, even on another channel. Tests:
+  `Update_AHostFrameAfterAPlanFrame_StartsTheRunOnce`, `Update_APlanFrameAfterAStarveTheHostTookUp_QueuesNothingAgain`,
+  `Update_APlanRunWhoseChannelTheRecordsHold_StartsOnce`.
+- **G, the `ponytail:` restart.** The restart reset the sound's start but not the record's arrived count, so the record
+  starved late by the earlier run's length. `VoiceChannels.Restart` now resets the count and the clock. Tests:
+  `Restart_AHeldChannel_ReadsFromTheRestart`, `Update_ANewRunOnAHeldChannel_StarvesByItsOwnLength`.
+- **I, the pad's tick count.** `VoicePlan.PadTicks` was `ceil(pad / interval) - 1`, a quotient in floats. It disagreed with
+  `Voice_Idle`'s own countdown (`pad -= host_frametime`, float) at 10 ms and at 25 ms a tick, where the pad is a whole
+  number of ticks and float rounding puts the quotient and the countdown a tick apart. It now counts the pad down as the engine does. At 15 ms (TF2's
+  interval) both give 6. Test: `PadTicks_AnyInterval_AgreesWithIdle` (10, 15, 20, 25 ms and 1/66 s). The old formula failed
+  the 10 ms and 25 ms cases. *Arithmetic, against the countdown read from the binary.*
+- **J.** A starve marks only a started record. One reset (`Record.Reset`) serves assignment, hold, free and clear, so a
+  freed record is a fresh one. `cl_voice_filter` is one predicate (`VoicePlan.Filtered`) shared by the plan and the host
+  path.
+
+Tests added: the presenter's filter drop (`Update_AHeardPacketTheFilterDrops_AssignsNothing`), a sixth heard speaker
+(`Update_ASixthHeardSpeaker_HoldsNoChannel`), the plan fallback once the host no longer covers the span
+(`Update_AFrameTheHostNoLongerCovers_FallsBackToThePlan`), and `HudHeardTests`: voice packets are forgotten and inits
+never are. `Update_VoiceTheHostHeard_AssignsAsItArrives` now asserts the start tick, 16, on both paths.
+
+**Rejected, H: "a paused fresh channel can starve and free unheard."** A record that has not started has no read to empty
+it: the old starve needed a playing sound, which needs a start, and `Drain` now needs `Started`. A paused frame passes
+`frameTime` 0, so the pad holds. A started channel does drain during a pause, because the mixer reads on the wall clock.
+The plan path did the same before this branch ("Stalled: nothing arrives, but the mixer reads on"), and so does TF2's
+mixer during a demo pause. D279 freezes what is drawn. Whether it also covers voice audio, and the HUD speaking icon that
+goes with it, is a question for the owner and is not changed here.
+
+**Rejected in part, E: `VoiceDecoding.Unavailable`.** The plan refuses a kind whose native library is missing on this
+machine. That is our renderer's limit, not an engine state: TF2 has the decoder. So the records still assign the channel,
+hold it silent and starve it by what arrived (B). The channel count the overdrive reads therefore stays the engine's.
+
+**Still open.** Packets that arrive on a plan frame are not added to the records (`ponytail:` in spirit: only the plan
+hears them), so a channel driven by the host can starve early across a frame the host does not cover. `VoiceDecoding.Frame`
+has no case for `vaudio_celt_high`, which `Voice_Init` accepts and loads as `vaudio_celt`. Both are noted, not fixed.
+
+*Evidence classes:* the `Voice_Init` refusal was read from the binary this round. The other fixes are conformance
+against the reads above, on hand-built packets. Nothing was heard.
 
 ## Not read here
 

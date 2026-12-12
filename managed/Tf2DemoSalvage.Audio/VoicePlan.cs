@@ -96,12 +96,45 @@ public static class VoicePlan
 
     /// <summary>
     /// Ticks from a channel's assignment to its sound. <c>Voice_Idle</c> (<c>0x180058090</c>) runs after the frame's packets,
-    /// so the assigning frame already counts the pad down once; the sound starts on the <c>ceil(pad / interval)</c>th
-    /// countdown, one fewer tick after the assignment (finding 118, "Group C, voice: steps 1 and 2 landed").
+    /// so the assigning frame already counts the pad down once; the sound starts on the countdown that takes the pad to
+    /// zero or below, one fewer tick after the assignment (finding 118, "Group C, voice: steps 1 and 2 landed"). Counted
+    /// as the engine counts, <c>pad -= host_frametime</c> in floats, so a pad of a whole number of ticks agrees with
+    /// <see cref="VoiceChannels.Idle"/> where a quotient's rounding would not.
     /// </summary>
     /// <param name="interval">Seconds per tick.</param>
     /// <returns>The pad's countdowns less the assigning frame's own.</returns>
-    public static int PadTicks(float interval) => (int)MathF.Ceiling(PadSeconds / interval) - 1;
+    public static int PadTicks(float interval)
+    {
+        float pad = PadSeconds;
+        int countdowns = 0;
+
+        do
+        {
+            pad -= interval;
+            countdowns++;
+        }
+        while (pad > 0f && interval > 0f);
+
+        return countdowns - 1;
+    }
+
+    /// <summary>A channel's ring in samples at the codec's rate: 0xac44 bytes of 16-bit samples at the output rate.</summary>
+    /// <param name="codecRate">The codec's rate.</param>
+    /// <param name="outputRate">The output rate the init set, or 0 for the codec's own.</param>
+    /// <returns>The samples it holds.</returns>
+    public static int Capacity(int codecRate, int outputRate) =>
+        (int)((long)BufferSamples * codecRate / (outputRate > 0 ? outputRate : Math.Max(1, codecRate)));
+
+    /// <summary>
+    /// `cl_voice_filter`: when not empty, a packet whose speaker's name does not contain it — `strstr`, case-sensitive
+    /// (engine.dll FUN_18031b9dc), against `GetPlayerInfo`'s name — is dropped by `ProcessVoiceData` before any channel is
+    /// assigned. A speaker with no player info is read as no name (`ProcessVoiceData` `strstr`s an uninitialised buffer then).
+    /// </summary>
+    /// <param name="filter">The filter.</param>
+    /// <param name="speaker">The speaker's name, or null.</param>
+    /// <returns>True when the packet is dropped.</returns>
+    public static bool Filtered(string? filter, string? speaker) =>
+        filter is { Length: > 0 } && !(speaker ?? string.Empty).Contains(filter, StringComparison.Ordinal);
 
     /// <summary>
     /// The output rate <c>Voice_Init</c> (FUN_180058700) sets: 44100 for <c>steam</c> with no rate, otherwise the rate
@@ -150,9 +183,7 @@ public static class VoicePlan
         {
             cancel.ThrowIfCancellationRequested();
 
-            // `ProcessVoiceData` (FUN_1801fba10) ignores `GetPlayerInfo`'s return and `strstr`s an uninitialised stack
-            // buffer when it fails, so a speaker with no player info is undefined there; read here as no name, filtered out.
-            if (filter is { Length: > 0 } && !(packet.Speaker ?? string.Empty).Contains(filter, StringComparison.Ordinal))
+            if (Filtered(filter, packet.Speaker))
             {
                 continue;
             }
@@ -231,9 +262,7 @@ public static class VoicePlan
                     continue;
                 }
 
-                int output = packet.OutputRate > 0 ? packet.OutputRate : packet.Framing.SampleRate;
-                int capacity = (int)((long)BufferSamples * packet.Framing.SampleRate / output);
-                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, capacity);
+                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, Capacity(packet.Framing.SampleRate, packet.OutputRate));
             }
 
             slots[slot]!.Add(packet, now);
