@@ -336,7 +336,13 @@ public sealed class DemoHostConformanceTests
 
         commands.Insert(
             commands.FindIndex(command => command.Type == DemoCommandType.Packet),
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, SyntheticDemo.StringTable(SoundNames.TableName, ["weapons/shot.wav"]), Sounds(Sound(0, 1, flags: 0))));
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                100,
+                SyntheticDemo.StringTable(SoundNames.TableName, ["weapons/shot.wav"]),
+                Sounds(Sound(0, 1, flags: 0)),
+                new GameEventListMessage([new GameEventDefinition(1, "player_death", [new GameEventField("userid", GameEventValueType.Short)])]),
+                new GameEventMessage(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)7 })));
         byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
         DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoHost host = Host(demo, TwoTicks);
@@ -347,7 +353,11 @@ public sealed class DemoHostConformanceTests
         }
 
         timeline.Sounds.Select(Played).ShouldBe(["0 weapons/shot.wav 1 False False"], "the control: read at 0, not its demo tick 100");
+        timeline.GameEvents.Select(Fired).ShouldBe(["0 player_death"], "the control: an event in the same packet, at 0 too");
         host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+        host.HudHeard.Events.Select(Fired).ShouldBe(timeline.GameEvents.Select(Fired));
+
+        static string Fired(SceneGameEvent fired) => $"{fired.Tick} {fired.Name}";
     }
 
     /// <summary>

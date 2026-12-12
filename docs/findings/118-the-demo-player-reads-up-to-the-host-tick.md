@@ -1493,6 +1493,15 @@ tail. An update to any string table is handed to `SoundNames` with the table's o
 renames nothing. *Evidence class:* differential, on synthetic demos, with the timeline as the control; each new test was
 broken on purpose and went red. Nothing was heard.
 
+**Review round 3, what is still not parity.** The insertion fixes the list's ORDER, not whether that late signon sound is
+heard. Its tick is the first packet sound's, which a played frame has usually passed by the time it is read, so no span
+reaches it. The engine plays it on the frame it is read (`ProcessSounds` queues, `CL_DispatchSounds` hands on). The
+timeline has the same gap. It goes with group G beside the signon with no packet sound. Separately, before
+`dem_datatables` the host has no table, so it neither notes a packet (`NotePacket`) nor the clock for it, where the
+timeline's table notes both. Only `Hear`'s tick was aligned in round 2. This is latent, because no real demo carries a
+packet before its schema, and goes with group G too. The first-frame test now carries a game event beside the sound, and
+the host's event tick equals the timeline's, 0.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
