@@ -2103,16 +2103,39 @@ channel at the next read, when the sink refuses the feed. Test: `Update_AStolenS
 landing over the seek HUD's window (800 ticks) took 7.86 ms at worst before this round (measured, `voice-land` probe), and a landing over the whole
 file took 61 to 115 ms (measured, `voice-land` probe). Two changes brought them down:
 
-1. **A landing decodes only what lands.** The replay runs the ring by sample counts and keeps each packet since the
-   assignment. At the tick, `VoiceChannels.Settle` decodes only the last packets that cover what the ring holds plus the
-   start's lead. The ring holds a suffix of everything written since the assignment, so the suffix of the packets fills
-   it. *Interpolated:* the decoder and `CAutoGain` start fresh at that suffix rather than carrying the state of the
-   packets before it, so a sample at the suffix's start can differ from the playthrough's by the decoder's warm-up.
-   Alone this barely helped (worst 3.22 ms on the window, the whole file unchanged; measured, `voice-land` probe).
+1. **A landing decodes only at the tick.** The replay runs the ring by sample counts and keeps each packet since the
+   assignment. At the tick, `VoiceChannels.Settle` decodes them. Alone this barely helped (worst 3.22 ms on the window,
+   the whole file unchanged; measured, `voice-land` probe).
 2. **The ring writes and takes in block copies**, not sample by sample. The fade scales only samples read while the ring
    holds `N` or fewer, so a read takes `Count - N` whole and fades the rest.
 
-After both: the window's worst landing is 1.03 ms (0.5 to 0.74 ms typical), and the whole file's is 28.37 ms (measured, `voice-land` probe).
+After both, with the settle decoding only the last packets that covered the ring: the window's worst landing was 1.03 ms
+(0.5 to 0.74 ms typical), and the whole file's 28.37 ms (measured, `voice-land` probe).
+
+**That settle was a divergence, and it is gone.** It started the decoder and `CAutoGain` fresh at the suffix, so the
+first samples could differ from the playthrough's. A seek to a tick must equal playing to it (D270). *Read from the
+binary* (engine.dll x64): the decoder's state begins only at `Voice_AssignChannel` (`0x180057350`). For a free record it
+calls the decoder's vtable `+0x28` (its `ResetState`, on the decoder at record `+0xac70`) and `CAutoGain::Reset`
+(`FUN_1800591d0`, block 128 with `voice_maxgain`, `voice_avggain`, `voice_scale`). `Voice_AddIncomingData`
+(`0x180056eb0`) only decodes (vtable `+0x20`) and gains (`FUN_180058fe0`) packet by packet; it resets nothing. A freed
+channel's next packet is a new assignment, so a talk spurt after a starve also resets. `Voice_Init` makes all five
+decoders afresh and frees every record. So `Settle` now decodes every packet since the assignment, and gains each one
+as it is decoded, as the playthrough does. It writes only the last `Count + lead` samples. Test:
+`Settle_AMidSpurtSuffix_EqualsThePlaythroughsSamples`. A decoder that restarts at each packet reddens it, and so does a
+gain that is not the channel's.
+
+**The exact route costs more than 1 ms.** Two runs of `voice-land z1800 20`, warm (measured, `voice-land` probe):
+
+| | worst, host's window | worst, whole file |
+|---|---|---|
+| run 1 | 16.66 ms (settle 15.37) | 66.69 ms (settle 17.06) |
+| run 2 | 3.59 ms (settle 2.59) | 55.62 ms (settle 23.84) |
+
+The worst is the jump to 46039. There a spurt is in progress at the tick, and the settle decodes it from its
+assignment, up to 73 packets on the window. Every other jump settles nothing (0.00 ms). Without a spurt in progress, the
+replay is all of the cost: at most 1.71 ms for 75 packets (jump to 31651), against 1.03 ms before. That replay is what
+took the earlier 1.03 ms worst. Exactness was not traded for time. The two runs differ by a factor of four on the same
+jump, so a single run's worst is noise-dominated.
 
 ## Not read here
 

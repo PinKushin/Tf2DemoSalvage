@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Net;
@@ -271,6 +272,8 @@ public sealed class VoicePresenter : IDisposable
 
         // The sounds of the channels sounding at the tick, each starting with what the playthrough's device still holds:
         // the last `snd_mixahead` the replay read. Nothing more is read, so the ring is the playthrough's.
+        long settling = Stopwatch.GetTimestamp();
+
         for (int channel = 0; channel < VoiceChannels.Channels; channel++)
         {
             if (channels.EntityOf(channel) >= 0)
@@ -285,7 +288,12 @@ public sealed class VoicePresenter : IDisposable
 
             _leads[channel] = 0;
         }
+
+        LastSettle = Stopwatch.GetElapsedTime(settling);
     }
+
+    /// <summary>How long the last landing's settle took: its decode of what lands, the rest of it being the replay.</summary>
+    public TimeSpan LastSettle { get; private set; }
 
     /// <summary>The landing's replay: the heard packets at 1x from the first the host holds to the tick, heard by nobody.</summary>
     private void Replay(IAudioSink output, HudHeard heard, int tick, float fade)

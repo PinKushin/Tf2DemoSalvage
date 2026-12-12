@@ -161,30 +161,41 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// Deferred, the ring moves by the framing alone, and <see cref="VoiceChannels.Settle"/> decodes only the packets that
-    /// cover what it still holds and the lead before it. Ten packets of 160 written, 1,500 read: 100 left, and a lead of 50
-    /// is covered by the last packet alone, decoded fresh — its samples 10 to 59 the lead and 60 to 159 the ring.
+    /// Deferred, the ring moves by the framing alone, and <see cref="VoiceChannels.Settle"/> lands it on the playthrough's
+    /// samples exactly. The engine resets a channel's decoder and `CAutoGain` only in `Voice_AssignChannel`
+    /// (`0x180057350`: decoder vtable `+0x28`, `FUN_1800591d0`), and `Voice_AddIncomingData` (`0x180056eb0`) decodes and
+    /// gains packet by packet with no reset, so the settle decodes from the assignment. The fake decoder counts its
+    /// samples, so one started at the suffix (packet 9 of 10) would read 11 where the playthrough reads 1451. Ten packets
+    /// of 160, 1,500 read mid-spurt, a lead of 50 and the 100 left.
     /// </summary>
     [Test]
-    public void Settle_AfterADeferredRun_DecodesOnlyWhatTheRingAndTheLeadHold()
+    public void Settle_AMidSpurtSuffix_EqualsThePlaythroughsSamples()
     {
-        Fake fake = new() { Value = index => (short)(index + 1) };
-        VoiceChannels channels = Speex(fake);
-        channels.Deferred = true;
+        VoiceChannels played = Speex(new Fake { Value = index => (short)(index + 1) });
+        VoiceChannels landed = Speex(new Fake { Value = index => (short)(index + 1) });
+        landed.Deferred = true;
         for (int packet = 0; packet < 10; packet++)
         {
-            Add(channels, 3);
+            Add(played, 3);
+            Add(landed, 3);
         }
 
-        channels.Idle(VoiceChannels.PadSeconds);
-        channels.Read(0, new short[1500], fadeSeconds: 0f);
-        channels.Deferred = false;
+        played.Idle(VoiceChannels.PadSeconds);
+        landed.Idle(VoiceChannels.PadSeconds);
+        short[] heard = new short[1500];
+        played.Read(0, heard, fadeSeconds: 0f);
+        landed.Read(0, new short[1500], fadeSeconds: 0f);
+        landed.Deferred = false;
 
-        short[] lead = channels.Settle(0, 50);
-        short[] ring = new short[1];
-        channels.Read(0, ring, fadeSeconds: 0f);
+        short[] lead = landed.Settle(0, 50);
+        short[] ring = new short[100];
+        short[] playedRing = new short[100];
+        landed.Read(0, ring, fadeSeconds: 0f);
+        played.Read(0, playedRing, fadeSeconds: 0f);
 
-        (fake.Decodes, lead.Length, lead[0], ring[0], channels.Buffered(0)).ShouldBe((1, 50, (short)11, (short)61, 99));
+        lead.ShouldBe(heard[1450..]);
+        ring.ShouldBe(playedRing);
+        playedRing[0].ShouldBe((short)15010, "the control: the counter's 1,501, which `CAutoGain` has raised by `voice_maxgain`, 10");
     }
 
     /// <summary>A frame the decoder rejects is left silent and counted, so a silent frame on the played path is visible.</summary>

@@ -58,25 +58,25 @@ public sealed class VoiceLandProbe : IProbe
         for (int jump = 1; jump <= jumps; jump++)
         {
             int tick = first + (int)((long)(last - first) * jump / jumps);
-            (int replayed, double ms) = Land(heard, tick, timeline.IntervalPerTick, view);
+            (int replayed, double ms, double settle) = Land(heard, tick, timeline.IntervalPerTick, view);
             HudHeard windowed = VoiceHeard.From(timeline);
             windowed.Forget(tick - reach);
             _ = Land(windowed, tick, timeline.IntervalPerTick, view);
 
             // Timed warm: the first landing on a path pays its JIT, which no later jump does.
-            (int windowReplayed, double windowMs) = Land(windowed, tick, timeline.IntervalPerTick, view);
+            (int windowReplayed, double windowMs, double windowSettle) = Land(windowed, tick, timeline.IntervalPerTick, view);
             worst = Math.Max(worst, ms);
             worstWindowed = Math.Max(worstWindowed, windowMs);
 
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"  jump to {tick}: whole file {replayed} packets {ms:F2} ms; host's window {windowReplayed} packets {windowMs:F2} ms"));
+                $"  jump to {tick}: whole file {replayed} packets {ms:F2} ms (settle {settle:F2}); host's window {windowReplayed} packets {windowMs:F2} ms (settle {windowSettle:F2})"));
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"worst: whole file {worst:F2} ms; host's window {worstWindowed:F2} ms"));
     }
 
-    private static (int Replayed, double Milliseconds) Land(HudHeard heard, int tick, float interval, int view)
+    private static (int Replayed, double Milliseconds, double Settle) Land(HudHeard heard, int tick, float interval, int view)
     {
         int replayed = 0;
         foreach (SceneVoice packet in heard.Voice)
@@ -87,7 +87,7 @@ public sealed class VoiceLandProbe : IProbe
         using VoicePresenter voice = new() { Interval = interval };
         long start = Stopwatch.GetTimestamp();
         voice.Update(Quiet.Instance, tick, jumped: true, (0f, 0f, 0f), (0f, -1f, 0f), 0d, view, _ => null, heard);
-        return (replayed, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        return (replayed, Stopwatch.GetElapsedTime(start).TotalMilliseconds, voice.LastSettle.TotalMilliseconds);
     }
 
     /// <summary>A sink that plays nothing, so only the landing is timed.</summary>
