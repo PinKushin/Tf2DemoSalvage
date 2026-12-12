@@ -181,6 +181,12 @@ public sealed class DemoHost : IDisposable
     /// <summary>The game events, HUD user messages and the demo's own sounds read, kept for the HUD's reach (D283 group C).</summary>
     public HudHeard HudHeard { get; } = new();
 
+    /// <summary>The corpses the received entities have created, in creation order (D283 group F).</summary>
+    public CorpseFeed Corpses { get; } = new();
+
+    /// <summary>The classes whose table bone-merges itself, as the schema says: a corpse's gear rides the player by them.</summary>
+    private HashSet<int> _mergesItself = [];
+
     /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
     private static readonly WindowSettings DefaultHudReach = new();
 
@@ -817,6 +823,19 @@ public sealed class DemoHost : IDisposable
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
         NoteReceived(applied);
 
+        // Each corpse as the packet creates it (D283 group F): `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` builds it
+        // from the player the client holds (`c_tf_player.cpp:1157-1266`). In a demo every corpse is built unless created
+        // while skipping (`:1190-1193`), which our seek never does (D270).
+        EntityStateTable described = _table;
+        Corpses.Observe(applied, described, command.Tick, _playerSlot, state => new PlayerChild(
+            state.EntityIndex,
+            described.Resolve(state.AttachmentHandle()),
+            state.IsBoneMerged || _mergesItself.Contains(state.ClassId),
+            state.OfDisguise(),
+            DemoTimeline.TrackModel(state, _precache, _state.NetworkProtocol) ?? string.Empty,
+            state.ClassName ?? string.Empty,
+            state.ItemDefinitionIndex()));
+
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
         // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
         // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is on the clock
@@ -1029,6 +1048,7 @@ public sealed class DemoHost : IDisposable
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
         HashSet<int> mergesItself = [];
+        _mergesItself = mergesItself;
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];

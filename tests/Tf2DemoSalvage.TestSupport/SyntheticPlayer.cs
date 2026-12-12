@@ -1137,6 +1137,12 @@ internal static class SyntheticPlayer
     /// <param name="resourceTeam">
     /// His team as a <c>CTFPlayerResource</c> states it, beside his entity's <paramref name="deadTeam"/>; null sends no resource.
     /// </param>
+    /// <param name="eyeYaw">His eye yaw at death, which the corpse faces; null sends none.</param>
+    /// <param name="laterEyeYaw">His eye yaw on the second tick, after the corpse was made; null repeats <paramref name="eyeYaw"/>.</param>
+    /// <param name="corpseLater">
+    /// What happens to the corpse after the second tick, one packet each: a <c>Leave</c>, an <c>Enter</c> back with the same
+    /// serial, or a <c>Delete</c> (D283 group F).
+    /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1146,7 +1152,8 @@ internal static class SyntheticPlayer
     public static byte[] DemoOfACorpse(
         int playerClass, string customModel, bool disguised = false, string? laterCustomModel = null, int? disguiseClass = null,
         bool ghost = false, int deadTeam = SceneTeams.Blu, byte recorderSlot = 0, bool dispenser = false, bool crouched = false,
-        bool onGround = true, int groundSerial = 1, bool standsAfter = false, int? resourceTeam = null)
+        bool onGround = true, int groundSerial = 1, bool standsAfter = false, int? resourceTeam = null, float? eyeYaw = null,
+        float? laterEyeYaw = null, IReadOnlyList<(int Tick, EntityUpdateType Update)>? corpseLater = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1208,7 +1215,18 @@ internal static class SyntheticPlayer
             ]
             : [];
 
-        List<DecodedEntity> Entities(string worn, EntityUpdateType update, bool asDied) =>
+        DecodedEntity Corpse(EntityUpdateType update) =>
+            Entity(decoder, RagdollClassId, RagdollEntityIndex, new Dictionary<string, PropertyValue>
+            {
+                ["m_iClass"] = PropertyValue.FromInt(playerClass),
+                ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
+                ["m_iPlayerIndex"] = PropertyValue.FromInt(Dead),
+            }) with
+            {
+                UpdateType = update,
+            };
+
+        List<DecodedEntity> Entities(string worn, EntityUpdateType update, bool asDied, float? yaw) =>
         [
             Entity(decoder, PlayerClassId, 1, GesturePlayerValues(new GestureSnapshot(100, 0f, 0), SceneTeams.Red, 3)) with
             {
@@ -1222,6 +1240,7 @@ internal static class SyntheticPlayer
                     PlayerCond = disguised ? DisguisedCondition : 0,
                     DisguiseClass = disguiseClass,
                     PlayerCondEx2 = ghost ? 1 << (PlayerConditions.HalloweenGhostMode - 64) : 0,
+                    EyeYaw = yaw,
                 },
                 deadTeam,
                 playerClass))
@@ -1235,24 +1254,17 @@ internal static class SyntheticPlayer
                 UpdateType = update,
             },
             .. Resource(update),
-            Entity(decoder, RagdollClassId, RagdollEntityIndex, new Dictionary<string, PropertyValue>
-            {
-                ["m_iClass"] = PropertyValue.FromInt(playerClass),
-                ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
-                ["m_iPlayerIndex"] = PropertyValue.FromInt(Dead),
-            }) with
-            {
-                UpdateType = update,
-            },
+            Corpse(update),
         ];
 
-        List<DecodedEntity> first = Entities(customModel, EntityUpdateType.Enter, asDied: true);
-        List<DecodedEntity> second = Entities(laterCustomModel ?? customModel, EntityUpdateType.Delta, asDied: !standsAfter);
+        List<DecodedEntity> first = Entities(customModel, EntityUpdateType.Enter, asDied: true, eyeYaw);
+        List<DecodedEntity> second = Entities(
+            laterCustomModel ?? customModel, EntityUpdateType.Delta, asDied: !standsAfter, laterEyeYaw ?? eyeYaw);
         byte[] firstBody = decoder.EncodeEntities(first, [], isDelta: false, 0, out int firstBits);
         byte[] secondBody = decoder.EncodeEntities(second, [], isDelta: true, 0, out int secondBits);
 
-        return SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
+        List<DemoCommand> commands =
+        [
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, serverInfo),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.PacketAfter(
@@ -1266,7 +1278,26 @@ internal static class SyntheticPlayer
                 101,
                 new PacketEntitiesMessage(
                     MaxEntries: 64, IsDelta: true, DeltaFromTick: 100, BaselineIndex: false,
-                    UpdatedEntries: second.Count, LengthBits: secondBits, UpdateBaseline: false, Body: secondBody)));
+                    UpdatedEntries: second.Count, LengthBits: secondBits, UpdateBaseline: false, Body: secondBody)),
+        ];
+
+        int previous = 101;
+        foreach ((int tick, EntityUpdateType update) in corpseLater ?? [])
+        {
+            List<DecodedEntity> later = update == EntityUpdateType.Enter
+                ? [Corpse(update)]
+                : [new DecodedEntity(RagdollEntityIndex, RagdollClassId, first[^1].SerialNumber, update, [])];
+            byte[] body = decoder.EncodeEntities(later, [], isDelta: true, 0, out int bits);
+            commands.Add(SyntheticDemo.PacketAfter(
+                serverInfo,
+                tick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64, IsDelta: true, DeltaFromTick: previous, BaselineIndex: false,
+                    UpdatedEntries: later.Count, LengthBits: bits, UpdateBaseline: false, Body: body)));
+            previous = tick;
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
     /// <summary>One of Valve's generated array sub-tables: properties named 000, 001, …</summary>

@@ -1355,6 +1355,34 @@ public sealed class DemoTimeline
     internal static PlayerBody? BodyOf(int player, EntityStateTable entities, bool alwaysLoser, IClassAnimationScripts? classes) =>
         Builder.PlayerBodyOf(player, entities, alwaysLoser, classes);
 
+    /// <summary>A corpse as the timeline describes it (`Builder.DescribeCorpse`), for the host (D283 group F).</summary>
+    /// <param name="corpse">The `CTFRagdoll`.</param>
+    /// <param name="earlier">The last corpse recorded at its index, of any serial, or null for none.</param>
+    /// <param name="entities">The entity table as the client holds it.</param>
+    /// <param name="tick">The packet's tick.</param>
+    /// <param name="recorderSlot">The local player's slot.</param>
+    /// <param name="lastHeld">Each player's last held weapon while alive.</param>
+    /// <param name="children">Every entity that may hang off a player.</param>
+    /// <returns>The corpse.</returns>
+    internal static SceneRagdoll CorpseOf(
+        EntityState corpse, SceneRagdoll? earlier, EntityStateTable entities, int tick, int? recorderSlot,
+        IReadOnlyDictionary<int, int> lastHeld, IEnumerable<PlayerChild> children) =>
+        Builder.DescribeCorpse(corpse, earlier, entities, tick, recorderSlot, lastHeld, children);
+
+    /// <summary>The model an entity's track is drawn with, by the timeline's rule (`Builder.ModelFor`).</summary>
+    /// <param name="state">The entity.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The network protocol.</param>
+    /// <returns>The model, empty for a player, or null for none.</returns>
+    internal static string? TrackModel(EntityState state, ModelPrecache precache, int protocol) =>
+        Builder.ModelFor(state, precache, protocol);
+
+    /// <summary>The corpse entity's network class.</summary>
+    internal const string CorpseClass = RagdollClass;
+
+    /// <summary>The network class every player entity has.</summary>
+    internal const string PlayerClassName = PlayerClass;
+
     /// <summary>The entity that carries every player's team and class.</summary>
     /// <remarks>
     /// **Class does not travel on the player entity; team does, and the entity's is the one the engine
@@ -6787,7 +6815,9 @@ public sealed class DemoTimeline
             TouchChanges = [.. touchChanges],
             EscortChanges = [.. escortChanges],
             RecorderEntityIndex = recorderSlot is { } recorded ? recorded + 1 : null,
-            Corpses = [.. replaced, .. corpses.Values],
+            // In creation order (D283 group F), so the host's corpses, read so far, are the start of this list and each
+            // corpse is drawn under the same index by both (`RagdollProps`' index is the place in the list).
+            Corpses = [.. CorpseFeed.InCreationOrder([.. replaced, .. corpses.Values])],
             CustomModels = [.. customModels],
             // A corpse breaking as the ghost (B766) is left to this: ghost mode is what a player killed in a Halloween hell
             // becomes, so a ghost that dies again is a scripted rarity, and one drawn as a ghost at all has been noted here.
@@ -7512,7 +7542,7 @@ public sealed class DemoTimeline
         }
     }
 
-    private static string? ModelFor(EntityState state, ModelPrecache precache, int protocol)
+    internal static string? ModelFor(EntityState state, ModelPrecache precache, int protocol)
     {
         if (PlayerClass.Equals(state.ClassName, StringComparison.Ordinal))
         {
@@ -7574,7 +7604,17 @@ public sealed class DemoTimeline
     /// mismatch, a track with no item index) are cheaper and more exact stated as inputs.
     /// </remarks>
     internal static List<SceneCarriedItem>? CarriedAtDeath(
-        Dictionary<int, ScenePropTrack> tracks, int? player, bool disguised, int? activeWeapon)
+        Dictionary<int, ScenePropTrack> tracks, int? player, bool disguised, int? activeWeapon) =>
+        CarriedAtDeath(tracks.Values.Select(PlayerChild.Of), player, disguised, activeWeapon);
+
+    /// <summary>The walk <see cref="CarriedAtDeath(Dictionary{int, ScenePropTrack}, int?, bool, int?)"/> makes, over any children.</summary>
+    /// <param name="children">The timeline's tracks, or the host's table (D283 group F).</param>
+    /// <param name="player">The dead player's entity index.</param>
+    /// <param name="disguised">Whether the corpse wears its disguise's gear.</param>
+    /// <param name="activeWeapon">The entity he was holding, or null if it cannot be read.</param>
+    /// <returns>Each equipped item with its kind and whether it was deployed, or null.</returns>
+    internal static List<SceneCarriedItem>? CarriedAtDeath(
+        IEnumerable<PlayerChild> children, int? player, bool disguised, int? activeWeapon)
     {
         if (player is not { } owner)
         {
@@ -7583,7 +7623,7 @@ public sealed class DemoTimeline
 
         List<SceneCarriedItem>? carried = null;
 
-        foreach (ScenePropTrack track in tracks.Values)
+        foreach (PlayerChild track in children)
         {
             // Stryker disable all : the guard condition spans several lines, so a mutant that
             // empties the guard body leaves 'definition' unassigned at its use below (CS0165), and
@@ -7615,7 +7655,7 @@ public sealed class DemoTimeline
     private sealed partial class Builder
     {
     /// <summary>What a player was wearing, for the corpse being made of them.</summary>
-    /// <param name="tracks">Every prop track so far.</param>
+    /// <param name="children">Every prop track so far, or the host's table (D283 group F).</param>
     /// <param name="player">The dying player's entity index, or null when it is unknown.</param>
     /// <param name="disguised">The corpse's <c>m_bWasDisguised</c>.</param>
     /// <returns>The models to hang on the corpse, or null when there are none.</returns>
@@ -7635,7 +7675,7 @@ public sealed class DemoTimeline
     /// slots. Each needs the item schema or per-tick effect flags at a point that has neither.
     /// </remarks>
     private static List<SceneWornItem>? WornAtDeath(
-        Dictionary<int, ScenePropTrack> tracks, int? player, bool disguised)
+        IEnumerable<PlayerChild> children, int? player, bool disguised)
     {
         if (player is not { } owner)
         {
@@ -7644,7 +7684,7 @@ public sealed class DemoTimeline
 
         List<SceneWornItem>? worn = null;
 
-        foreach (ScenePropTrack track in tracks.Values)
+        foreach (PlayerChild track in children)
         {
             if (track.AttachedTo != owner ||
                 !track.BoneMerged ||
@@ -7694,6 +7734,153 @@ public sealed class DemoTimeline
         {
             corpses[entityIndex] = dying with { LastTick = tick };
         }
+    }
+
+    /// <summary>
+    /// What a corpse is made of, read off the ragdoll and the player as the client holds them (`CreateTFRagdoll`,
+    /// `c_tf_player.cpp:681-930`): the timeline's on every update, the host's once, at creation (D283 group F).
+    /// </summary>
+    /// <param name="corpse">The `CTFRagdoll`.</param>
+    /// <param name="earlier">The last corpse recorded at its index, of any serial, or null for none.</param>
+    /// <param name="entities">The entity table as the client holds it.</param>
+    /// <param name="tick">The packet's tick: the corpse's last, and its first when it is new.</param>
+    /// <param name="recorderSlot">The local player's slot, or null for none.</param>
+    /// <param name="lastHeld">Each player's last held weapon while alive.</param>
+    /// <param name="children">Every entity that may hang off a player: the timeline's tracks, or the host's table.</param>
+    /// <returns>The corpse.</returns>
+    internal static SceneRagdoll DescribeCorpse(
+        EntityState corpse,
+        SceneRagdoll? earlier,
+        EntityStateTable entities,
+        int tick,
+        int? recorderSlot,
+        IReadOnlyDictionary<int, int> lastHeld,
+        IEnumerable<PlayerChild> children)
+    {
+        (int? playerClass, int? team, bool gib, bool burning, bool feign, bool disguised) = corpse.Ragdoll();
+
+        (float x, float y, float z) = corpse.RagdollOrigin() ?? (0f, 0f, 0f);
+
+        // The record at the index, whatever its serial; the default when there is none, as an absent lookup reads.
+        SceneRagdoll facedBefore = earlier ?? default;
+        bool same = earlier is not null && facedBefore.Serial == corpse.SerialNumber;
+
+        // **The first tick is kept from the earlier record, not re-read.** A corpse is recorded
+        // on every update rather than only its first, so taking `tick` unconditionally would
+        // walk its arrival forward to the last thing said about it and no corpse would ever be
+        // drawn before it stopped being spoken about.
+        int born = same ? facedBefore.FirstTick : tick;
+
+        // **The corpse faces the way the PLAYER faced**, and only the player entity knows —
+        // `SetAbsAngles( pPlayer->GetRenderAngles() )` (`c_tf_player.cpp:766`). Resolved rather
+        // than masked, because the low 11 bits of an invalid handle name a real slot (B231);
+        // and the yaw is kept from the earlier record when the player has since gone, since a
+        // corpse does not turn to face north the moment its owner disconnects.
+        float facing = same ? facedBefore.Yaw : 0f;
+
+        // **Two names for the player, and two encodings** (B319). Newer builds send
+        // `m_hPlayer`, a packed ehandle that must be resolved; older ones send
+        // `m_iPlayerIndex`, the entity index itself. Measured: the STV demo carries handles in
+        // the hundreds of thousands, `z1800` carries 2, 3, 4. Reading either as the other gives
+        // a plausible number and the wrong player, so each is decoded as what it is.
+        int? deadIndex =
+            entities.Resolve(corpse.RagdollPlayerHandle()) ?? corpse.RagdollPlayerIndex();
+
+        if (deadIndex is { } player &&
+            entities.TryGet(player, out EntityState? dead) &&
+            dead.EyeAngles() is { } looking)
+        {
+            facing = looking.Yaw;
+        }
+
+        // **The cosmetics are captured HERE, at the moment of death, because they are gone
+        // afterwards** (B320). That is also exactly when the engine takes them:
+        // `CreateBoneAttachmentsFromWearables` runs from inside `CreateTFRagdoll` and walks the
+        // PLAYER's wearable list. A corpse lasts seconds and its owner respawns wearing the same
+        // hats on a new entity, so reading them later finds either nothing or somebody's living
+        // gear.
+        //
+        // Measured on `serveme-627619-stv-2026-08-07`: 150 of 159 corpses have their player's
+        // wearables present on the tick they appear, 531 in total. The nine that do not are
+        // players the recorder could not see.
+        IReadOnlyList<SceneWornItem>? worn =
+            same && facedBefore.Worn is { } already
+                ? already
+                : WornAtDeath(children, deadIndex, disguised);
+
+        // **The body's own set, captured at the same moment and for the same reason** (B395).
+        // `m_nBody` is `pPlayer->GetBody()` copied whole (`c_tf_player.cpp:790-793`), and the
+        // player's body is built from weapons as well as wearables — so this is a wider walk
+        // than `worn`, with the held weapon marked for the deployed-only pass.
+        //
+        // **The tick's own value first, then the last one seen while he was alive.** Measured
+        // on `demostf-cp_process_f12-2026-08-07`: the death tick answers for 15 of 204, so
+        // without the fallback the deployed-only pass would almost never run.
+        int? held = null;
+
+        if (deadIndex is { } holder)
+        {
+            held = entities.TryGet(holder, out EntityState? carrying)
+                ? entities.Resolve(carrying.ActiveWeaponHandle())
+                : null;
+
+            if (held is null && lastHeld.TryGetValue(holder, out int seen))
+            {
+                held = seen;
+            }
+        }
+
+        IReadOnlyList<SceneCarriedItem>? carried =
+            same && facedBefore.Carried is { } before
+                ? before
+                : CarriedAtDeath(children, deadIndex, disguised, held);
+
+        // **The player's custom model and his disguise, captured once, at death, with the cosmetics** (B763).
+        // `CreateTFRagdoll` asks the player's class for its model name unless `ShouldDrawSpyAsDisguised()`
+        // (`c_tf_player.cpp:688-699`), and that name is the custom model when one is set; `CreatePlayerGibs` breaks the
+        // custom model whatever the disguise (`:7453-7476`). So the two are kept apart. Read against the local
+        // player's own team as it stands now, `GetLocalPlayer()->GetTeamNumber()`.
+        string? customModel = same ? facedBefore.CustomModel : null;
+        bool drawnAsDisguise = same && facedBefore.DrawnAsDisguise;
+        int? gibDisguiseClass = same ? facedBefore.GibDisguiseClass : null;
+        bool gibGhost = same && facedBefore.GibGhost;
+        bool gibDispenser = same && facedBefore.GibDispenser;
+
+        if (!same && deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
+        {
+            // **The teams by the living players' own route** (`LocalTeam`, `PlayerTeam`), so the corpse is judged an
+            // enemy exactly when the player was drawn as one.
+            EntityState? resource = entities.OfClass(ResourceClass).FirstOrDefault();
+            int? localTeam = LocalTeam(entities, resource, recorderSlot);
+            int? deadTeam = PlayerTeam(owning, resource);
+            customModel = owning.CustomModel();
+            drawnAsDisguise = DrawnAsDisguise(owning, localTeam, deadTeam);
+
+            // **What `ValidateModelIndex` drew him as**, which his pieces break from (B766): the dispenser crouched on a
+            // held ground entity to an enemy, then the disguise's class to an enemy, then the ghost
+            // (`c_tf_player.cpp:8990-9014`). The ground entity is the one the client holds (B768).
+            gibDispenser = ScenePlayer.IsDrawnAsDispenser(
+                owning.Conditions(),
+                IsEnemyTeam(localTeam, deadTeam),
+                owning.Flags(),
+                entities.Resolve(owning.GroundEntityHandle()));
+            gibDisguiseClass = DisguisedToLocal(owning, localTeam, deadTeam) ? owning.DisguiseClass() ?? 0 : null;
+            gibGhost = owning.Conditions().Has(PlayerConditions.HalloweenGhostMode);
+        }
+
+        return new SceneRagdoll(
+            corpse.EntityIndex, corpse.SerialNumber, playerClass, team, x, y, z,
+            gib, burning, feign, disguised, born, tick, facing, corpse.DamageCustom(),
+            deadIndex ?? facedBefore.PlayerIndex, worn, corpse.RagdollOnGround(),
+            corpse.RagdollGold(), corpse.RagdollIce(),
+
+            // **The three initial conditions the simulation needs**, carried as they arrived
+            // rather than combined here: the kill's impulse, the player's own motion, and which
+            // body took the hit. `CreateTFRagdoll` keeps them apart too — the force goes to
+            // `RagdollCreate` and the velocity to `SetAbsVelocity` — and folding them together
+            // would lose the one that scales by mass.
+            corpse.RagdollForce(), corpse.RagdollVelocity(), corpse.RagdollForceBone(),
+            carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser);
     }
 
     private static void RecordProp(
@@ -7749,139 +7936,14 @@ public sealed class DemoTimeline
                 replaced.Add(standing with { LastTick = Math.Min(standing.LastTick, tick - 1) });
             }
 
-            (int? playerClass, int? team, bool gib, bool burning, bool feign, bool disguised) =
-                corpse.Ragdoll();
-
-            (float x, float y, float z) = corpse.RagdollOrigin() ?? (0f, 0f, 0f);
-
-            // **The first tick is kept from the earlier record, not re-read.** A corpse is recorded
-            // on every update rather than only its first, so taking `tick` unconditionally would
-            // walk its arrival forward to the last thing said about it and no corpse would ever be
-            // drawn before it stopped being spoken about.
-            int born = corpses.TryGetValue(entity.EntityIndex, out SceneRagdoll earlier) &&
-                earlier.Serial == corpse.SerialNumber
-                ? earlier.FirstTick
-                : tick;
-
-            // **The corpse faces the way the PLAYER faced**, and only the player entity knows —
-            // `SetAbsAngles( pPlayer->GetRenderAngles() )` (`c_tf_player.cpp:766`). Resolved rather
-            // than masked, because the low 11 bits of an invalid handle name a real slot (B231);
-            // and the yaw is kept from the earlier record when the player has since gone, since a
-            // corpse does not turn to face north the moment its owner disconnects.
-            // Kept from the earlier record when the player can no longer be found, since a corpse
-            // does not turn to face north the moment its owner disconnects.
-            float facing = corpses.TryGetValue(entity.EntityIndex, out SceneRagdoll facedBefore) &&
-                facedBefore.Serial == corpse.SerialNumber
-                ? facedBefore.Yaw
-                : 0f;
-
-            // **Two names for the player, and two encodings** (B319). Newer builds send
-            // `m_hPlayer`, a packed ehandle that must be resolved; older ones send
-            // `m_iPlayerIndex`, the entity index itself. Measured: the STV demo carries handles in
-            // the hundreds of thousands, `z1800` carries 2, 3, 4. Reading either as the other gives
-            // a plausible number and the wrong player, so each is decoded as what it is.
-            int? deadIndex =
-                entities.Resolve(corpse.RagdollPlayerHandle()) ?? corpse.RagdollPlayerIndex();
-
-            if (deadIndex is { } player &&
-                entities.TryGet(player, out EntityState? dead) &&
-                dead.EyeAngles() is { } looking)
-            {
-                facing = looking.Yaw;
-            }
-
-            // **The cosmetics are captured HERE, at the moment of death, because they are gone
-            // afterwards** (B320). That is also exactly when the engine takes them:
-            // `CreateBoneAttachmentsFromWearables` runs from inside `CreateTFRagdoll` and walks the
-            // PLAYER's wearable list. A corpse lasts seconds and its owner respawns wearing the same
-            // hats on a new entity, so reading them later finds either nothing or somebody's living
-            // gear.
-            //
-            // Measured on `serveme-627619-stv-2026-08-07`: 150 of 159 corpses have their player's
-            // wearables present on the tick they appear, 531 in total. The nine that do not are
-            // players the recorder could not see.
-            IReadOnlyList<SceneWornItem>? worn =
-                facedBefore.Serial == corpse.SerialNumber && facedBefore.Worn is { } already
-                    ? already
-                    : WornAtDeath(tracks, deadIndex, disguised);
-
-            // **The body's own set, captured at the same moment and for the same reason** (B395).
-            // `m_nBody` is `pPlayer->GetBody()` copied whole (`c_tf_player.cpp:790-793`), and the
-            // player's body is built from weapons as well as wearables — so this is a wider walk
-            // than `worn`, with the held weapon marked for the deployed-only pass.
-            //
-            // **The held weapon is read separately from the eye angles above**, whose `dead` is
-            // scoped to that pattern — and a corpse whose facing could not be read still has a
-            // body worth building.
-            // **The tick's own value first, then the last one seen while he was alive.** Measured
-            // on `demostf-cp_process_f12-2026-08-07`: the death tick answers for 15 of 204, so
-            // without the fallback the deployed-only pass would almost never run.
-            int? held = null;
-
-            if (deadIndex is { } holder)
-            {
-                held = entities.TryGet(holder, out EntityState? carrying)
-                    ? entities.Resolve(carrying.ActiveWeaponHandle())
-                    : null;
-
-                if (held is null && lastHeld.TryGetValue(holder, out int seen))
-                {
-                    held = seen;
-                }
-            }
-
-            IReadOnlyList<SceneCarriedItem>? carried =
-                facedBefore.Serial == corpse.SerialNumber && facedBefore.Carried is { } before
-                    ? before
-                    : CarriedAtDeath(tracks, deadIndex, disguised, held);
-
-            // **The player's custom model and his disguise, captured once, at death, with the cosmetics** (B763).
-            // `CreateTFRagdoll` asks the player's class for its model name unless `ShouldDrawSpyAsDisguised()`
-            // (`c_tf_player.cpp:688-699`), and that name is the custom model when one is set; `CreatePlayerGibs` breaks the
-            // custom model whatever the disguise (`:7453-7476`). So the two are kept apart. Read against the local
-            // player's own team as it stands now, `GetLocalPlayer()->GetTeamNumber()`.
-            bool captured = facedBefore.Serial == corpse.SerialNumber && corpses.ContainsKey(entity.EntityIndex);
-            string? customModel = captured ? facedBefore.CustomModel : null;
-            bool drawnAsDisguise = captured && facedBefore.DrawnAsDisguise;
-            int? gibDisguiseClass = captured ? facedBefore.GibDisguiseClass : null;
-            bool gibGhost = captured && facedBefore.GibGhost;
-            bool gibDispenser = captured && facedBefore.GibDispenser;
-
-            if (!captured && deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
-            {
-                // **The teams by the living players' own route** (`LocalTeam`, `PlayerTeam`), so the corpse is judged an
-                // enemy exactly when the player was drawn as one.
-                EntityState? resource = entities.OfClass(ResourceClass).FirstOrDefault();
-                int? localTeam = LocalTeam(entities, resource, recorderSlot);
-                int? deadTeam = PlayerTeam(owning, resource);
-                customModel = owning.CustomModel();
-                drawnAsDisguise = DrawnAsDisguise(owning, localTeam, deadTeam);
-
-                // **What `ValidateModelIndex` drew him as**, which his pieces break from (B766): the dispenser crouched on a
-                // held ground entity to an enemy, then the disguise's class to an enemy, then the ghost
-                // (`c_tf_player.cpp:8990-9014`). The ground entity is the one the client holds (B768).
-                gibDispenser = ScenePlayer.IsDrawnAsDispenser(
-                    owning.Conditions(),
-                    IsEnemyTeam(localTeam, deadTeam),
-                    owning.Flags(),
-                    entities.Resolve(owning.GroundEntityHandle()));
-                gibDisguiseClass = DisguisedToLocal(owning, localTeam, deadTeam) ? owning.DisguiseClass() ?? 0 : null;
-                gibGhost = owning.Conditions().Has(PlayerConditions.HalloweenGhostMode);
-            }
-
-            corpses[entity.EntityIndex] = new SceneRagdoll(
-                entity.EntityIndex, corpse.SerialNumber, playerClass, team, x, y, z,
-                gib, burning, feign, disguised, born, tick, facing, corpse.DamageCustom(),
-                deadIndex ?? facedBefore.PlayerIndex, worn, corpse.RagdollOnGround(),
-                corpse.RagdollGold(), corpse.RagdollIce(),
-
-                // **The three initial conditions the simulation needs**, carried as they arrived
-                // rather than combined here: the kill's impulse, the player's own motion, and which
-                // body took the hit. `CreateTFRagdoll` keeps them apart too — the force goes to
-                // `RagdollCreate` and the velocity to `SetAbsVelocity` — and folding them together
-                // would lose the one that scales by mass.
-                corpse.RagdollForce(), corpse.RagdollVelocity(), corpse.RagdollForceBone(),
-                carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser);
+            corpses[entity.EntityIndex] = DescribeCorpse(
+                corpse,
+                corpses.TryGetValue(entity.EntityIndex, out SceneRagdoll earlier) ? earlier : null,
+                entities,
+                tick,
+                recorderSlot,
+                lastHeld,
+                tracks.Values.Select(PlayerChild.Of));
         }
 
         if (entity.UpdateType == EntityUpdateType.Delete)
@@ -7902,7 +7964,15 @@ public sealed class DemoTimeline
             // The delete is reached here rather than in the block above because `entities.Apply`
             // has already removed the entity by now, so the class can no longer be asked for — the
             // index is all that is left, and it is enough.
-            EndCorpse(corpses, entity.EntityIndex, tick);
+            //
+            // **And the record leaves the slot with it** (D283 group F): left there, every later delete at the index, of
+            // whatever took the slot next, moved the dead corpse's end on — measured on `z1800`, one removed at 3610 by its
+            // player's next death (`UTIL_Remove`, `tf_player.cpp:15602`) ran to 12670 — and a ragdoll made there next
+            // with the same serial was taken for the deleted one come back.
+            if (corpses.Remove(entity.EntityIndex, out SceneRagdoll deleted))
+            {
+                replaced.Add(deleted with { LastTick = tick });
+            }
 
             return;
         }

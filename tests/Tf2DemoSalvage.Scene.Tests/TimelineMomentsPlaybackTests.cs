@@ -53,6 +53,39 @@ public sealed class TimelineMomentsPlaybackTests
         return props.Single(prop => prop.EntityIndex == Prop).Pose.X;
     }
 
+    /// <summary>
+    /// The corpses drawn are the ones the landed host's entity list created (D283 group F, finding 118), not the timeline's
+    /// whole-demo list. The host plays a demo whose corpse is a scout's, the timeline one whose corpse is a soldier's, so
+    /// the drawn model says whose list reached the renderer. The control: with no host, the timeline's soldier.
+    /// </summary>
+    [Test]
+    public void PropsAt_ACorpseTheHostCreated_IsDrawnFromTheHostsList()
+    {
+        const int Scout = 1;
+        const int Soldier = 3;
+        byte[] drawnByTheTimeline = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty);
+        static string? ClassModel(int playerClass) => $"models/class{playerClass}.mdl";
+
+        string Drawn(TimelineMoments moments)
+        {
+            List<SceneProp> props = [];
+            moments.PropsAt(101d, props);
+            return props.Single(prop => prop.EntityIndex == RagdollProps.FirstCorpseEntityIndex).ModelPath;
+        }
+
+        Drawn(new TimelineMoments(DemoTimeline.Build(drawnByTheTimeline)) { ClassModels = () => ClassModel })
+            .ShouldBe("models/class3.mdl", "the control: the timeline's corpse");
+
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(SyntheticPlayer.DemoOfACorpse(Scout, string.Empty)),
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            0.25);
+        Drawn(new TimelineMoments(DemoTimeline.Build(drawnByTheTimeline)) { Playback = playback, ClassModels = () => ClassModel })
+            .ShouldBe("models/class1.mdl");
+    }
+
     [Test]
     public void PropsAt_APlayedClass_IsDrawnWhereTheHostDrawsIt()
     {

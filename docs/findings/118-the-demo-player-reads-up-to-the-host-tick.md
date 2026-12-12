@@ -1717,6 +1717,86 @@ any frame the host's span does not cover, as the timeline is for sounds.
 *Evidence classes.* The containers, the per-packet steps, the per-frame order and the absent skip gate were read from
 the binary. The equivalence of a fresh decoder and a reset one is interpolated. Nothing was heard, and no test was run.
 
+### Group F, corpses (2026-12-12)
+
+**The engine's route, read from the SDK before any code** (`src/game/client/tf/c_tf_player.cpp`; the clangd MCP was
+disconnected this session, so the functions were found by text search and read in place).
+
+- **The corpse is a networked entity the client entity list creates.** The server's `CTFRagdoll` is sent to everyone,
+  `UpdateTransmitState` returning `SetTransmitState( FL_EDICT_ALWAYS )` (`server/tf/tf_player.cpp:411-416`). On the
+  client it is a `C_TFRagdoll`, constructed when a packet's entities create it. Its constructor records
+  `m_bCreatedWhilePlaybackSkipping = engine->IsSkippingPlayback()` (`:583`).
+- **It is built once, on the creating data update.** `C_TFRagdoll::OnDataChanged` does its work only for
+  `DATA_UPDATE_CREATED` (`:1157-1266`); every later update only resets `m_nRenderFX` when ragdoll physics is off
+  (`:1267-1274`). The created event is queued and runs at the next render's `ProcessOnDataChangedEvents`, as the host
+  already runs it (`DemoHost.RunFrame`, `cdll_client_int.cpp:2194`). So everything `CreateTFRagdoll` copies is read
+  once, from the player as the client holds him then: the class model unless `ShouldDrawSpyAsDisguised()` (`:688-699`),
+  the skin from `m_iTeam` (`:712-719`), the head, torso and hand scales (`:701-706`), the player's interpolated
+  history, render angles, sequence and playback rate when he is not dormant and not the local player (`:757-767`), or
+  his render origin and `RagdollSpawn` for the local player (`:768-787`), or `m_vecRagdollOrigin` and
+  `m_vecRagdollVelocity` with no player (`:795-803`). Then `m_nBody = pPlayer->GetBody()` (`:789-793`), the death
+  sequence roll (`:810-860`), `StartFadeOut( cl_ragdoll_fade_time )` (`:863`), the wearables
+  (`CreateBoneAttachmentsFromWearables`, `:869`), and `InitAsClientRagdoll` from the player's bone arrays (`:882-921`).
+- **A gibbed death breaks instead** (`:1235-1237`): `CreateTFGibs` calls `CreatePlayerGibs` from
+  `m_vecRagdollOrigin` along `m_vecForce + m_vecRagdollVelocity` (`:1101-1106`) and then ends the ragdoll
+  (`EndFadeOut`, or `kRenderNone`, `:1124-1133`). A decapitation adds `CreateTFHeadGib` (`:1242-1258`), and every
+  created corpse drops its wearable gibs (`CreateWearableGibs`, `:1264`, `:1139-1149`).
+- **The one-second guard is dead in a demo.** `bCreateRagdoll` is cleared when the player (or, with no player, the
+  local player) was created within `TIME_TO_TICKS( 1.0f )` of `gpGlobals->tickcount` (`:1163-1184`). But the next
+  statement overwrites it while a demo plays: `bCreateRagdoll = !m_bCreatedWhilePlaybackSkipping` (`:1190-1193`). So a
+  demo builds every corpse it receives, including those of the first full packet, unless the corpse was created while
+  `demo_gototick` was skipping.
+- **What a skip does.** A corpse created during a skip is never built: no model, no ragdoll, nothing drawn (`:1190-1193`,
+  with the comment's reason, the queued `OnDataChanged` of a corpse that died before the first frame). Our seek is a
+  replay, not a skip (D270), so this branch is never taken here, as the skip gates of group C are not.
+- **How it ends.** `ClientThink` fades it: re-armed at a third of `cl_ragdoll_fade_time` while `IsRagdollVisible`
+  (`:1531-1546`), removed by `EndFadeOut` once `m_fDeathTime` passes (`:1548-1553`, `:1634-1660`). The entity itself
+  goes on being received until the server deletes it, and a dormant entity is not drawn.
+
+**What follows.** A corpse is client state made at the moment its entity is created, from what the client holds then.
+Nothing about it needs the rest of the demo. The timeline's `Corpses` list knows two things the engine does not: each
+corpse's last tick, which is the future, and its later updates, which re-describe it (the yaw, the worn gear, the model)
+where the engine does not.
+
+**On the host.** `DemoHost.Corpses`, a `CorpseFeed`: every `CTFRagdoll` the host's table creates is described as the
+packet that creates it is read, by `DemoTimeline.DescribeCorpse`, the function the timeline now builds its corpses with,
+so the two cannot disagree on a field. The worn and carried gear is walked over the host's own table
+(`PlayerChild`), as the timeline walks its prop tracks. The corpse stays open (`LastTick` at `int.MaxValue`) while its
+entity is held and in the PVS, is closed at a `Leave` and reopened when it comes back, and is closed for good at a
+`Delete`: an entity made in its slot after a delete is a new `C_TFRagdoll`, even with the same serial. A slot taken
+by another serial closes the old corpse at the tick before, as the timeline does. Later updates of the same corpse do
+not describe it again, as `OnDataChanged` does not. Both lists are in creation order, `FirstTick` then entity index, so
+the host's list is the start of the timeline's and each corpse keeps its place: `RagdollProps` draws a corpse under
+the index of its place in the list, and the corpse physics (`CorpseRecord`, D181) is keyed the same way.
+
+`MomentSource.PropsAt` draws the landed host's corpses, and the timeline's list where no host has landed on the tick.
+
+**The control found a timeline bug** (measured on `z1800`, `CorpusHostCorpseTests`). With the creation fields equal and
+in the same order for every corpse, 1,600 corpses still ended at a different tick: a corpse at index 746, born at 926,
+ended at 3610 on the host and at 12670 on the timeline. The timeline closed a corpse on a `Delete` but kept its record in
+the slot, so every later `Delete` at that index, of a later occupant, moved the first corpse's end on. The server
+removes a player's old ragdoll when he dies again (`UTIL_Remove( m_hRagdoll )`, `server/tf/tf_player.cpp:15602`), so the
+host's 3610 is the right end. The timeline now takes a deleted corpse out of its slot as it closes it, and after the
+fix every corpse of `z1800` begins and ends at the same ticks on both lists. Held synthetically by
+`RunFrame_ACorpseDeletedThenAnotherInItsSlot_EndsTheFirstAtItsDelete`. The timeline also used to list corpses in the
+order their slots were last written; it now sorts them into creation order, which is the order the host keeps.
+
+**One divergence is left in the control on purpose.** The timeline still describes a corpse again at each later update
+(its yaw, for one, follows the player's eye angles after the death), where the engine and the host keep what the
+creating update gave. Held by `RunFrame_ACorpseWhosePlayerTurnsAfter_KeepsTheYawItWasCreatedWith`, which asserts both
+readings. It goes when the timeline's corpse list stops being read, at the end of D283.
+
+**Not moved, and why.** The whole-demo readers stay on the timeline until their own groups: the corpse physics record
+(D181, above Valve, simulated ahead in the background), the blood and decapitation-sound schedules (`BurstEffects`,
+`DecapitationSounds`, group C's client-made sounds), the freeze-cam callouts and the observer's ragdoll target
+(`FreezeCalloutSources`, `ObserverRagdolls`), and the probes (group H). Each reads the same corpses at the same places,
+so they agree with what is drawn.
+
+**For group G.** The host's corpses are a field of the host, so `StateCopy` carries them in a snapshot and a restore
+brings them back. The physics of each corpse is not the host's: it is the Scene layer's `EntityModels`, seeded from the
+death and stepped (or read from the D181 record), and a seek rebuilds it there. That stays as it is until the snapshot
+design gives a seek its own host at each tick.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
