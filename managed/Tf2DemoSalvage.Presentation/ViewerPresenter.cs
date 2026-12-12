@@ -1749,6 +1749,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
                     LocalPrediction = (tick, input) => _demoSystems.Prediction?.FrameThrough(tick, input),
+
+                    // The playback side's flags, as the timeline's corpse gear takes (B873): the source is made after.
+                    CorpseGearVision = tick => (_moments?.Source as TimelineMoments)?.CorpseGearVision(tick) ?? (0, 0),
                 },
                 SnapshotSeconds,
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });

@@ -1774,9 +1774,23 @@ in its slot, a full packet that omits it) is never built: it stays in the list a
 begins and is never drawn, so each later corpse keeps its place. The worn and carried gear is walked over the host's own
 table (`PlayerChild`), filtered to the dead player's children, and a wearable's model takes the timeline's own route:
 its creation model validated (`TfWeaponModels.WornModel`, the `ValidateModelIndex` overrides and the parachute rule
-extracted into one function, `Validated`, that the timeline's prop tracks also call). *Not ported:* the vision flags,
-which the host does not compute (the playback's `VisionRenders` does), so the host passes none and a vision-mode
-override of a corpse's hat is not taken there.
+extracted into one function, `Validated`, that the timeline's prop tracks also call). The vision flags come from the
+playback side, as B873 puts them: `ClientEntityList.CorpseGearVision`, which the viewer answers from
+`TimelineMoments.CorpseGearVision`, the flags of the render before the corpse's first tick, the same reading
+`VisionPlayedBefore` gives a played frame's events. *Corrected in review round 2:* round 1 passed no flags, so a
+vision-mode override of a corpse's hat was not taken on the host. Held by
+`RunFrame_ACorpseWithAPyroOverrideUnderPyrovision_WearsTheOverride`.
+
+**The gear is walked in the engine's order** (review round 2). The attachments walk the dead player's `m_hMyWearables`
+from the last element down (`CreateBoneAttachmentsFromWearables`, `c_tf_player.cpp:10176`). The body is the player's
+own `m_nBody` (`:790-793`), which `RecalculatePlayerBodygroups` builds in three passes (`tf_player_shared.cpp:13693-13709`):
+the weapons up `m_hMyWeapons` (`CTFWeaponBase::UpdateWeaponBodyGroups`, `tf_weaponbase.cpp:6202`), the wearables up
+`m_hMyWearables` (`CEconWearable::UpdateWearableBodyGroups`, `econ_wearable.cpp:300`), then the held weapon's
+deployed-only groups. So `DescribeCorpse` ranks each child by its place in the dead player's two lists, and falls back to
+entity index for a child in neither list (the player out of the table), on both paths. *Corrected in review round 2:*
+round 1 sorted by entity index, chosen because the timeline's track order and the host's table order disagreed on 261
+of 407 `z1800` corpses. That was a divergence, not a choice (D89). Held by
+`RunFrame_ACorpseWithGear_WearsAndCarriesInTheEnginesOrderOnBothPaths`, whose lists disagree with entity order.
 
 The corpse stays open (`LastTick` at `int.MaxValue`) while its entity is held and in the PVS, is closed at a `Leave`
 and reopened when it comes back, and is closed for good when its client object is released: a `Delete` at that tick (a
@@ -1821,6 +1835,13 @@ above. Those cases are group G's, where a seek's host rebuilds the list it draws
 brings them back. The physics of each corpse is not the host's: it is the Scene layer's `EntityModels`, seeded from the
 death and stepped (or read from the D181 record), and a seek rebuilds it there. That stays as it is until the snapshot
 design gives a seek its own host at each tick.
+
+Group G's open items from group F's review round 1, filed there and not done here:
+
+- **Item 3, the D181 record.** The corpse physics record is still built from the timeline's list, so it must be fed
+  from the host's corpses once a seek has its own host.
+- **Item 12d, the host skip test.** No test plays a `demo_gototick` skip on the host and asserts the corpses it then
+  holds (D250).
 
 ## Not read here
 

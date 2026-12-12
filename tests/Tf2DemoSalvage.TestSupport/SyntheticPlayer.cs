@@ -1123,6 +1123,12 @@ internal static class SyntheticPlayer
     /// <summary>The gun he carries with <c>gear</c>, model index 2.</summary>
     public const string CorpseGun = "models/weapons/w_models/w_shotgun.mdl";
 
+    /// <summary>His second hat with <c>gear</c>, model index 3.</summary>
+    public const string CorpseSecondHat = "models/player/items/soldier/soldier_helmet.mdl";
+
+    /// <summary>The first hat's <c>VISION_MODE_PYRO</c> override with <c>pyroHat</c>, model index 4.</summary>
+    public const string CorpsePyroHat = "models/player/items/pyro/pyro_hat_pyrovision.mdl";
+
     /// <summary>
     /// The recorder, entity 1 on RED, and a BLU player, entity 2, entering with the corpse that names him; then, on a
     /// second tick, the same three again (B763).
@@ -1153,10 +1159,13 @@ internal static class SyntheticPlayer
     /// <param name="replacedAt">A tick at which a <c>CTFPlayerResource</c> with a new serial takes the corpse's slot.</param>
     /// <param name="fullPacketAt">A tick at which a full packet sends the two players and not the corpse, after everything else.</param>
     /// <param name="gear">
-    /// Whether the dead player wears <see cref="CorpseHat"/> (item 30, a <c>CTFWearable</c> at 10) and carries
-    /// <see cref="CorpseGun"/> (item 199, a <c>CTFShotgun</c> at 11), each bone-merged under his <c>moveparent</c>.
+    /// Whether the dead player wears <see cref="CorpseHat"/> (item 30, a <c>CTFWearable</c> at 10) and
+    /// <see cref="CorpseSecondHat"/> (item 31, at 13), and carries <see cref="CorpseGun"/> as two <c>CTFShotgun</c>s (item 199
+    /// at 11, item 200 at 12), each bone-merged under his <c>moveparent</c>. His lists disagree with entity order:
+    /// <c>m_hMyWeapons</c> is 12 then 11, <c>m_hMyWearables</c> 10 then 13.
     /// </param>
     /// <param name="dataTablesAgain">Whether a second <c>dem_datatables</c> follows every packet.</param>
+    /// <param name="pyroHat">Whether the hat at 10 sends <see cref="CorpsePyroHat"/> as its <c>VISION_MODE_PYRO</c> override.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1169,7 +1178,7 @@ internal static class SyntheticPlayer
         bool onGround = true, int groundSerial = 1, bool standsAfter = false, int? resourceTeam = null, float? eyeYaw = null,
         float? laterEyeYaw = null, IReadOnlyList<(int Tick, EntityUpdateType Update)>? corpseLater = null,
         IReadOnlyList<(int Tick, float EyeYaw)>? turnsLater = null, int? replacedAt = null, int? fullPacketAt = null,
-        bool gear = false, bool dataTablesAgain = false)
+        bool gear = false, bool dataTablesAgain = false, bool pyroHat = false)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1177,6 +1186,8 @@ internal static class SyntheticPlayer
         const int ShotgunClassId = 8;
         const int HatEntityIndex = 10;
         const int GunEntityIndex = 11;
+        const int SecondGunEntityIndex = 12;
+        const int SecondHatEntityIndex = 13;
         const int BoneMergeEffect = 1;
         const int RagdollEntityIndex = 40;
         const int Dead = 2;
@@ -1187,6 +1198,21 @@ internal static class SyntheticPlayer
         // ground entity, and only whether there is one is read.
         const int GroundSerial = 1;
         DemoSchema gestures = SchemaWithGestures();
+        // The dead player's lists, as `DemoWithLoadout` sends them.
+        SendProperty[] loadout = gear ? [Table("m_hMyWeapons", "m_hMyWeapons"), Table("m_hMyWearables", "_ST_m_hMyWearables_8")] : [];
+        SendTable[] loadoutTables = gear
+            ?
+            [
+                new SendTable("m_hMyWeapons", NeedsDecoder: true,
+                    [.. Enumerable.Range(0, 48).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 21))]),
+                new SendTable("_ST_m_hMyWearables_8", NeedsDecoder: true,
+                [
+                    Table("lengthproxy", "_LPT_m_hMyWearables_8"),
+                    .. Enumerable.Range(0, 8).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 21)),
+                ]),
+                new SendTable("_LPT_m_hMyWearables_8", NeedsDecoder: true, [UnsignedInt("lengthprop8", bits: 4)]),
+            ]
+            : [];
         DemoSchema schema = new(
             [
                 .. gestures.Tables.Select(table => table.Name switch
@@ -1195,7 +1221,7 @@ internal static class SyntheticPlayer
                     // `DT_LocalPlayerExclusive`'s (player.cpp:8117-8138).
                     "DT_TFPlayer" => table with
                     {
-                        Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive")],
+                        Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive"), .. loadout],
                     },
                     "DT_TFPlayerShared" => table with
                     {
@@ -1208,7 +1234,15 @@ internal static class SyntheticPlayer
                 }),
                 new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true, [UnsignedInt("m_hGroundEntity", bits: 21)]),
                 new SendTable("DT_TFWearable", NeedsDecoder: true,
-                    [Table("baseclass", "DT_BaseEntity"), Table("m_Item", "DT_ScriptCreatedItem")]),
+                [
+                    Table("baseclass", "DT_BaseEntity"),
+                    Table("m_Item", "DT_ScriptCreatedItem"),
+                    Table("m_nModelIndexOverrides", "m_nModelIndexOverrides"),
+                ]),
+                // `MAX_VISION_MODES` elements, keyed as the real trace keys them.
+                new SendTable("m_nModelIndexOverrides", NeedsDecoder: true,
+                    [.. Enumerable.Range(0, 4).Select(mode => UnsignedInt(mode.ToString("D3", CultureInfo.InvariantCulture), bits: 13))]),
+                .. loadoutTables,
                 new SendTable("DT_CorpseShotgun", NeedsDecoder: true,
                     [Table("baseclass", "DT_BaseEntity"), Table("m_Item", "DT_ScriptCreatedItem")]),
                 new SendTable("DT_TFRagdoll", NeedsDecoder: true,
@@ -1231,19 +1265,41 @@ internal static class SyntheticPlayer
         ServerInfoMessage serverInfo = ServerInfo(0.015f) with { PlayerSlot = recorderSlot };
 
         // Bone-merged under the dead player, entity 2, whose serial is his index (`Entity`).
-        DecodedEntity Gear(int classId, int index, int model, int item, EntityUpdateType update) =>
-            Entity(decoder, classId, index, new Dictionary<string, PropertyValue>
+        DecodedEntity Gear(int classId, int index, int model, int item, EntityUpdateType update, int pyroModel = 0)
+        {
+            Dictionary<string, PropertyValue> values = new()
             {
                 ["m_nModelIndex"] = PropertyValue.FromInt(model),
                 ["m_fEffects"] = PropertyValue.FromInt(BoneMergeEffect),
                 ["moveparent"] = PropertyValue.FromInt(Dead | (Dead << 11)),
                 ["m_iItemDefinitionIndex"] = PropertyValue.FromInt(item),
-            }) with
-            {
-                UpdateType = update,
             };
+            if (pyroModel > 0)
+            {
+                values["m_nModelIndexOverrides.001"] = PropertyValue.FromInt(pyroModel);
+            }
+
+            return Entity(decoder, classId, index, values) with { UpdateType = update };
+        }
+        int hatOverride = pyroHat ? 4 : 0;
         IEnumerable<DecodedEntity> Worn(EntityUpdateType update) => gear
-            ? [Gear(WearableClassId, HatEntityIndex, 1, 30, update), Gear(ShotgunClassId, GunEntityIndex, 2, 199, update)]
+            ?
+            [
+                Gear(WearableClassId, HatEntityIndex, 1, 30, update, hatOverride),
+                Gear(ShotgunClassId, GunEntityIndex, 2, 199, update),
+                Gear(ShotgunClassId, SecondGunEntityIndex, 2, 200, update),
+                Gear(WearableClassId, SecondHatEntityIndex, 3, 31, update),
+            ]
+            : [];
+        Dictionary<string, PropertyValue> lists = gear
+            ? new()
+            {
+                ["_LPT_m_hMyWearables_8.lengthprop8"] = PropertyValue.FromInt(2),
+                ["m_hMyWeapons.000"] = LoadoutHandle(SecondGunEntityIndex),
+                ["m_hMyWeapons.001"] = LoadoutHandle(GunEntityIndex),
+                ["_ST_m_hMyWearables_8.000"] = LoadoutHandle(HatEntityIndex),
+                ["_ST_m_hMyWearables_8.001"] = LoadoutHandle(SecondHatEntityIndex),
+            }
             : [];
 
         // A player resource, between the players and the corpse in index order, when the test states his team there too.
@@ -1295,7 +1351,7 @@ internal static class SyntheticPlayer
                     dispenser && asDied ? 1 << (PlayerConditions.DisguisedAsDispenser - 32) : 0),
                 ["m_hGroundEntity"] = PropertyValue.FromInt(
                     onGround && asDied ? 1 | (groundSerial << 11) : InvalidNetworkedHandle),
-            }) with
+            }.Concat(lists).ToDictionary()) with
             {
                 UpdateType = update,
             },
@@ -1315,7 +1371,7 @@ internal static class SyntheticPlayer
             gear
                 ? SyntheticDemo.Packet(
                     SyntheticDemo.DefaultProtocol, 0, serverInfo,
-                    SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, CorpseHat, CorpseGun], maxEntries: 8))
+                    SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, CorpseHat, CorpseGun, CorpseSecondHat, CorpsePyroHat], maxEntries: 8))
                 : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, serverInfo),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.PacketAfter(

@@ -365,9 +365,28 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        return timeline.LocalVision.Computed
-            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
-            : null;
+        lock (_playthrough)
+        {
+            return timeline.LocalVision.Computed
+                ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// The flags a corpse made at a tick validates its gear with on the playback's host (D283 group F): the render's before
+    /// it, as <see cref="VisionPlayedBefore"/>; none before the install. Locked: the walk ahead asks from its own thread.
+    /// </summary>
+    /// <param name="tick">The corpse's first tick.</param>
+    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>.</returns>
+    public (int Vision, int WeaponVision) CorpseGearVision(int tick)
+    {
+        lock (_playthrough)
+        {
+            return timeline.LocalVision.Computed
+                ? timeline.LocalVision.PlayedBefore(tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision)))
+                : (0, 0);
+        }
     }
 
     /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>

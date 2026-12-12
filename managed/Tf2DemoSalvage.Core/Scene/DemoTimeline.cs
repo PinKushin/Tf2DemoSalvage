@@ -7757,6 +7757,20 @@ public sealed class DemoTimeline
     internal static int? CorpseOwner(EntityState corpse, EntityStateTable entities) =>
         entities.Resolve(corpse.RagdollPlayerHandle()) ?? corpse.RagdollPlayerIndex();
 
+    /// <summary>A child's place in the body's walk: its `m_hMyWeapons` element, then its `m_hMyWearables` one after every weapon, then last.</summary>
+    private static int GearRank(List<int> weapons, List<int> wearables, int entityIndex)
+    {
+        int weapon = weapons.IndexOf(entityIndex);
+
+        if (weapon >= 0)
+        {
+            return weapon;
+        }
+
+        int wearable = wearables.IndexOf(entityIndex);
+        return wearable >= 0 ? weapons.Count + wearable : int.MaxValue;
+    }
+
     /// <summary>
     /// What a corpse is made of, read once, off the ragdoll and the player as the client holds them when its
     /// `OnDataChanged( DATA_UPDATE_CREATED )` builds it (`CreateTFRagdoll`, `c_tf_player.cpp:681-930`; later updates build
@@ -7808,11 +7822,17 @@ public sealed class DemoTimeline
         // Measured on `serveme-627619-stv-2026-08-07`: 150 of 159 corpses have their player's
         // wearables present on the tick they appear, 531 in total. The nine that do not are
         // players the recorder could not see.
-        // One order whoever walks them, the host's table or the timeline's tracks: by entity index (measured on `z1800`, the
-        // tracks' insertion order put 261 of 407 corpses' carried items otherwise). *Not ported:* the engine's own order,
-        // `m_hMyWearables` and `m_hMyWeapons`.
-        List<PlayerChild> gear = [.. children.OrderBy(child => child.EntityIndex)];
-        IReadOnlyList<SceneWornItem>? worn = WornAtDeath(gear, deadIndex, disguised);
+        // **The engine's order, whoever walks them**, the host's table or the timeline's tracks: the dead player's own lists.
+        // The body's passes walk `GetWeapon( i )` up `m_hMyWeapons` (`tf_weaponbase.cpp:6202`) and `GetWearable( i )` up
+        // `m_hMyWearables` (`econ_wearable.cpp:300`), so weapons in the one, then wearables in the other; the attachments walk
+        // `m_hMyWearables` DOWN (`c_tf_player.cpp:10176`). A child in neither list (the player out of the table) goes after,
+        // by entity index.
+        EntityState? listing = deadIndex is { } lister && entities.TryGet(lister, out EntityState? lists) ? lists : null;
+        List<int> weapons = [.. listing?.MyWeapons() ?? []];
+        List<int> wearables = [.. listing?.MyWearables() ?? []];
+        List<PlayerChild> gear = [.. children.OrderBy(child => GearRank(weapons, wearables, child.EntityIndex)).ThenBy(child => child.EntityIndex)];
+        IReadOnlyList<SceneWornItem>? worn = WornAtDeath(
+            gear.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, disguised);
 
         // **The body's own set, captured at the same moment and for the same reason** (B395).
         // `m_nBody` is `pPlayer->GetBody()` copied whole (`c_tf_player.cpp:790-793`), and the

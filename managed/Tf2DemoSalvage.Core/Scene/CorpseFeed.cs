@@ -137,8 +137,8 @@ public sealed class CorpseFeed
     /// </summary>
     /// <param name="table">The entity table.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
-    /// <param name="child">An entity as a child of a player.</param>
-    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild> child)
+    /// <param name="child">An entity as a child of a player, for a corpse made at the tick given.</param>
+    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, int, PlayerChild> child)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before).
         foreach ((int index, int serial, int first, int last, bool unbuilt) in _created
@@ -158,7 +158,7 @@ public sealed class CorpseFeed
             int? dead = DemoTimeline.DeadPlayer(state, table);
             IEnumerable<PlayerChild> children = table.All
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
-                .Select(child);
+                .Select(entity => child(entity, first));
             _held[index] = _all.Count;
             _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children) with { LastTick = last });
         }

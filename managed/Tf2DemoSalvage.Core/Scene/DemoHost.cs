@@ -192,11 +192,12 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// An entity as a corpse's gear is walked: its prop track's parent, merge, disguise flag, class and item, and a wearable's
-    /// model by the track's route (<see cref="TfWeaponModels.WornModel"/>). Not ported: the vision flags, which the host does
-    /// not compute (the playback's <c>VisionRenders</c> does), so a vision-mode override is not taken here.
+    /// model by the track's route (<see cref="TfWeaponModels.WornModel"/>), validated with the playback side's flags at the
+    /// corpse's first tick (<see cref="ClientEntityList.CorpseGearVision"/>).
     /// </summary>
-    private PlayerChild Child(EntityStateTable table, EntityState state)
+    private PlayerChild Child(EntityStateTable table, EntityState state, int tick)
     {
+        (int vision, int weaponVision) = Entities?.CorpseGearVision?.Invoke(tick) ?? (0, 0);
         string? wire = DemoTimeline.TrackModel(state, _precache, _state.NetworkProtocol);
         string? creation = _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
@@ -209,8 +210,8 @@ public sealed class DemoHost : IDisposable
                 _precache,
                 _state.NetworkProtocol,
                 table,
-                visionFlags: 0,
-                weaponVisionFlags: 0)
+                vision,
+                weaponVision)
             : wire;
 
         return new PlayerChild(
@@ -430,7 +431,7 @@ public sealed class DemoHost : IDisposable
         // while a demo skips (`:1190-1193`); this builds every one, above Valve (D250), and the host never skips.
         if (_table is { } described)
         {
-            Corpses.DataChanged(described, _playerSlot, state => Child(described, state));
+            Corpses.DataChanged(described, _playerSlot, (state, first) => Child(described, state, first));
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
