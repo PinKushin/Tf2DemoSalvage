@@ -74,7 +74,8 @@ public sealed class CommandBuffer
     /// <returns>The command, or null.</returns>
     /// <remarks>
     /// A slot never written is the zeroed `CUserCmd` the buffer was allocated with (`in_main.cpp:1652`, `Reset` in
-    /// `usercmd.h:41-43`): number 0, so it answers sequence 0 and no other.
+    /// `usercmd.h:41-43`): number 0, so it answers sequence 0 and no other. The engine allocates it once per process
+    /// (`Init_All`), so this is a client that has played nothing before; one that has still holds the previous demo's.
     /// </remarks>
     public RecordedUserCommand? Get(int sequence)
     {

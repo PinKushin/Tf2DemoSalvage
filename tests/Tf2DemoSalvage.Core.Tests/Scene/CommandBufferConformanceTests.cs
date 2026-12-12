@@ -87,7 +87,8 @@ public sealed class CommandBufferConformanceTests
     [TestCase(0, true)]
     [TestCase(90, false)]
     public void Get_AnUnwrittenSlot_AnswersSequenceZeroAlone(int sequence, bool answered) =>
-        (new CommandBuffer().Get(sequence)?.Command.CommandNumber == 0).ShouldBe(answered);
+        (new CommandBuffer().Get(sequence)?.Command == new UserCommand(0, 0, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0))
+            .ShouldBe(answered);
 
     /// <summary>
     /// A cache is not state: two buffers that read the same, one of whose lists was asked for, digest alike, and a copy
