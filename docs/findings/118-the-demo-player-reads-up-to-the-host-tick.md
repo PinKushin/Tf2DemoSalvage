@@ -2027,8 +2027,14 @@ Steps 1 and 2 of the port landed (`6249d7554`): `PrecacheArrivals` and `HudHeard
    timeline walk.
 3. **The client's dynamic registrations, held from level load (D287).** Every item definition the recording's
    entities carry, resolved through the schema as `C_EconEntity` resolves it, then registered and held. The source is
-   a pass over entity data. That is either the D284 background walk, if it finishes before the level load needs it,
-   or a header-only pre-pass over the same packets. It must read no timeline.
+   a pass over entity data, and it must read no timeline. **Probably not a full host walk:** D217's measurements
+   put a whole-demo walk on f12 at 174 to 326 s (DECISIONS.md D217, "walk 174 s"; the table's "walk 326 s"),
+   which the level load cannot wait for. The same entry reports "decode 266 ms", but what that run decoded is not
+   stated there, so a decode-only pass's cost is *not established*. The first step is to measure one: the
+   production entity decoder over every packet, with no host frames. If it is cheap, the look-ahead is that pass,
+   collecting each entity's `(class name, m_iItemDefinitionIndex)` and each player's held
+   weapon. Every per-class and per-team model is then resolved from those pairs as `WeaponModels.AllWornIn`,
+   `AllAttachmentsIn` and `AllIn` already resolve them from timeline tracks.
 
 The incremental add that a late `RES_PRELOAD` arrival needs (materials and textures joining a built table, since
 `LoadedMap.cs:396-399` builds once) is the largest piece. With 0 late arrivals measured in 13 demos it is exercised
