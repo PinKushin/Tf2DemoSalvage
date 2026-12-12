@@ -1215,7 +1215,7 @@ frame before, or after `dem_stop`) calls `DemoHost.RenderHeld`: with the gates l
 renders those gates on a copy of the player's fog, so the published fog follows them while no blend normalisation, sky
 direction or fog colour is written back. A frozen frame now also nulls `ClearFogColor`, as it draws no main view.
 `SetClearColorToFogColor` reads the colour back as `unsigned char ucFogColor[3]` (`viewrender.cpp:756-758`); the float to
-byte conversion inside `FogColor3fv` is not in the SDK and was not found in the decompiler's database, so it is left to the
+byte conversion inside `FogColor3fv` is not in the SDK and was not found in the decompiler's database (see below: the wrong binary), so it is left to the
 renderer, unverified.
 
 **Seventh review round: a held frame draws from before its render, and the walk renders whole.** A held frame copied the
@@ -1274,8 +1274,12 @@ Evidence class: read from published source; nothing drawn was compared by eye.
   `WaterClearColour`: `FogColor3fv`'s truncation (`FogConstants.StoredByte`, cited there to `materialsystem.dll`
   `0x18002bf40`), then the `HDR_TYPE_INTEGER` tone-map scale with its wrap.
 
-The host's own note above, that the byte conversion "was not found", predates that citation. The two were not
-reconciled by a fresh read. Evidence class: the conditions and `GetZFar` are read from published source. The radial flag
+The sixth round's note above, that the byte conversion "was not found in the decompiler's database", was wrong about
+where to look, not about the code. The only program in that database is `engine.dll`, and `FogColor3fv` lives in
+`materialsystem.dll`. That read was already on record: `docs/measurements/2026-11-02-fog-open-items-plan.md` (the
+"fog colour store" row) gives the queued context's `FogColor3f`/`FogColor3fv` at `0x18002bed0`/`0x18002bf40` storing
+`clamp( (int)( x · 255.0f ), 0, 255 )`, truncated. It was not re-read for this change, because the headless decompiler
+cannot import a second binary. Evidence class: the conditions and `GetZFar` are read from published source. The radial flag
 was read in the decompiler. The pure functions are tested on synthetic values. Nothing drawn was compared by eye, and no
 corpus map was checked for a radial leaf.
 
