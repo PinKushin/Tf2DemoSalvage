@@ -2036,6 +2036,20 @@ Steps 1 and 2 of the port landed (`6249d7554`): `PrecacheArrivals` and `HudHeard
    weapon. Every per-class and per-team model is then resolved from those pairs as `WeaponModels.AllWornIn`,
    `AllAttachmentsIn` and `AllIn` already resolve them from timeline tracks.
 
+   **Measured (2026-12-12, the `item-pass` probe, Release, second run of two so not the first-call JIT):**
+
+   | demo | decode-only pass | pairs | timeline build | pairs | timeline pairs the pass missed |
+   |---|---|---|---|---|---|
+   | z1800 | 1,638 ms | 311 | 55,560 ms | 311 | 0 |
+   | `demostf-cp_process_f12-2026-08-08-2207` | 3,203 ms | 104 | 126,158 ms | 104 | 0 |
+
+   The pass finds every `(class, item)` pair the timeline finds, on both, at about one fortieth of the cost. The
+   control was proven before it was believed: the probe's first run collected 0 pairs against the timeline's 311,
+   because the pass never gave its table the server class names (`EntityStateTable.SetClassName`, which
+   `DemoHost.ReadDataTables` does), so every entity had no class. A pass that passed that run would have been
+   wrong. Three seconds on f12 is above any frame but inside a level load, so the look-ahead is this pass, run beside
+   the map load rather than in front of it.
+
 The incremental add that a late `RES_PRELOAD` arrival needs (materials and textures joining a built table, since
 `LoadedMap.cs:396-399` builds once) is the largest piece. With 0 late arrivals measured in 13 demos it is exercised
 only by synthetic fixtures, which is where its tests live.
