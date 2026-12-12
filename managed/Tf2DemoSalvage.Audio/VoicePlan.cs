@@ -181,6 +181,20 @@ public static class VoicePlan
         List<VoiceArrival> arrivals = [];
         HashSet<string> refusals = [];
 
+        // Only an init that takes effect is one: `Voice_Init` (`0x180058700`) refuses an unknown codec before its deinit, so
+        // a packet after it is still under the last init that did, and no channel ends there.
+        List<SceneVoiceInit> taken = [];
+        int[] inForce = new int[inits.Count];
+        for (int i = 0; i < inits.Count; i++)
+        {
+            if (VoiceChannels.TakesEffect(inits[i].Codec))
+            {
+                taken.Add(inits[i]);
+            }
+
+            inForce[i] = taken.Count - 1;
+        }
+
         foreach (SceneVoice packet in voice)
         {
             cancel.ThrowIfCancellationRequested();
@@ -191,7 +205,8 @@ public static class VoicePlan
             }
 
             // The init in force when this packet arrived, by stream order, as `DemoTimeline.VoiceCodecOf` reads it.
-            SceneVoiceInit? init = packet.Init >= 0 && packet.Init < inits.Count ? inits[packet.Init] : null;
+            int ordinal = packet.Init >= 0 && packet.Init < inits.Count ? inForce[packet.Init] : -1;
+            SceneVoiceInit? init = ordinal >= 0 ? taken[ordinal] : null;
             string? codec = init?.Codec;
             VoiceFraming framing = VoiceDecoding.Frame(codec, packet.Body.Span);
 
@@ -209,10 +224,10 @@ public static class VoicePlan
             }
 
             arrivals.Add(new VoiceArrival(
-                packet.Tick, packet.Entity, packet.Proximity, framing, packet.Body, packet.Init, OutputRate(init, framing.SampleRate)));
+                packet.Tick, packet.Entity, packet.Proximity, framing, packet.Body, ordinal, OutputRate(init, framing.SampleRate)));
         }
 
-        IReadOnlyList<VoiceSpurt> spurts = Build(arrivals, interval, [.. inits.Select(init => init.Tick)]);
+        IReadOnlyList<VoiceSpurt> spurts = Build(arrivals, interval, [.. taken.Select(init => init.Tick)]);
 
         return new VoicePlanResult(spurts, refusals.Count == 0 ? null : string.Join("; ", refusals));
     }

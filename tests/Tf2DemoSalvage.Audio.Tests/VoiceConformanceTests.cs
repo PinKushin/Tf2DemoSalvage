@@ -106,6 +106,21 @@ public sealed class VoiceConformanceTests
         plan.Spurts.Select(spurt => spurt.EndTick).ShouldBe([300, null]);
     }
 
+    /// <summary>
+    /// `Voice_Init` (`0x180058700`) refuses a codec it does not name before its deinit, so such an init ends nothing and the
+    /// packets after it are framed by the codec still in force.
+    /// </summary>
+    [Test]
+    public void From_ARefusedCodecInit_EndsNothingAndKeepsTheCodecInForce()
+    {
+        SceneVoiceInit[] inits = [new(0, "vaudio_speex", 4, null), new(300, "vaudio_miles", 4, null)];
+        SceneVoice[] voice = [new(100, 2, false, new byte[28], Init: 0), new(400, 2, false, new byte[28], Init: 1)];
+
+        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
+
+        plan.Spurts.Select(spurt => (spurt.Kind, spurt.EndTick)).ShouldBe([(VoiceKind.Speex, (int?)null), (VoiceKind.Speex, null)]);
+    }
+
     // ── CAutoGain ────────────────────────────────────────────────────────────────────────────────
 
     /// <summary><c>Reset</c> starts the fixed gain at <c>0x80</c>, 1.0, with no ramp, so the first block passes unchanged.</summary>

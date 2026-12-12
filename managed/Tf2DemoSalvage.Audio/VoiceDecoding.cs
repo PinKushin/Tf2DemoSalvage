@@ -60,11 +60,11 @@ public static class VoiceDecoding
     public static VoiceFraming Frame(string? codec, ReadOnlySpan<byte> body)
     {
         // `Voice_Init` (`0x180058700`) matches the codec name case-insensitively, as `VoiceChannels.Init` does.
-        codec = codec?.ToUpperInvariant();
+        bool speex = Is(codec, "vaudio_speex");
 
         // **Steam Voice picks its decoder by the payload's own audio record**, not by the init's name: the engine hands the
         // whole payload to Steam (B441), and an init naming `vaudio_speex` has been measured carrying SILK.
-        if (codec is "STEAM" or "VAUDIO_SPEEX" && SteamVoicePayload.TryDecode(body, out VoicePacket? steam))
+        if ((speex || Is(codec, "steam")) && SteamVoicePayload.TryDecode(body, out VoicePacket? steam))
         {
             return steam.Codec switch
             {
@@ -76,27 +76,29 @@ public static class VoiceDecoding
             };
         }
 
-        switch (codec)
+        if (speex)
         {
-            case "STEAM":
-                return default;
-
-            case "VAUDIO_SPEEX":
-                return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, body.Length / SpeexFrameBytes * SpeexFrameSamples);
-
-            case "VAUDIO_CELT":
-                return new VoiceFraming(VoiceKind.Celt, CeltVoiceDecoder.SampleRate, body.Length / CeltVoiceDecoder.CompressedFrameBytes * NativeCelt.FrameSize);
-
-            // `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for this name and hands every decoder quality 4,
-            // the mode table's entry 4 (findings/02).
-            case "VAUDIO_CELT_HIGH":
-                return new VoiceFraming(
-                    VoiceKind.CeltHigh, CeltVoiceDecoder.HighSampleRate, body.Length / CeltVoiceDecoder.HighCompressedFrameBytes * CeltVoiceDecoder.HighFrameSize);
-
-            default:
-                return default;
+            return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, body.Length / SpeexFrameBytes * SpeexFrameSamples);
         }
+
+        if (Is(codec, "vaudio_celt"))
+        {
+            return new VoiceFraming(VoiceKind.Celt, CeltVoiceDecoder.SampleRate, body.Length / CeltVoiceDecoder.CompressedFrameBytes * NativeCelt.FrameSize);
+        }
+
+        // `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for this name and hands every decoder quality 4, the
+        // mode table's entry 4 (findings/02).
+        if (Is(codec, "vaudio_celt_high"))
+        {
+            return new VoiceFraming(
+                VoiceKind.CeltHigh, CeltVoiceDecoder.HighSampleRate, body.Length / CeltVoiceDecoder.HighCompressedFrameBytes * CeltVoiceDecoder.HighFrameSize);
+        }
+
+        // `steam` with no Steam payload, or a codec this cannot frame.
+        return default;
     }
+
+    private static bool Is(string? codec, string name) => string.Equals(codec, name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Samples in one Opus packet at 24 kHz, from its TOC byte (RFC 6716 §3.1).</summary>
     /// <param name="packet">The Opus packet.</param>

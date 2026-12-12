@@ -1901,6 +1901,62 @@ in it, so a plan frame cannot add it, and an init read on a plan frame reaches t
 
 *Evidence classes:* the quality was read from the binary. The rest is conformance on hand-built packets. Nothing was heard.
 
+### Group C, voice: review round 2 fixes (2026-12-12)
+
+The second review found eleven items. Each was checked against the code, and nine were fixed as filed. R4 needed no
+change of its own, and R5's scope was narrower than filed.
+
+- **R1: a jump back across an init kept the later codec.** `Resume` freed the channels, but the count of inits already
+  run (`_channelsInit`) only moved forward. A jump back across a deinit therefore left the deinit in force, and the
+  next packet was dropped. `Resume` now rewinds that count and the init in force, so the next host frame runs the inits
+  again from the first, as far as the tick (`InitsReadBy`). There is one side effect: frames after a resume that the host
+  does not cover run with no init until the next host frame. The plan supplies their samples, so only the channel
+  records wait. Test: `Update_AJumpBackAcrossAnInit_RunsTheInitInForceAtTheTick`.
+- **R2: the plan treated a refused init as real.** `Voice_Init` (`0x180058700`) refuses an unknown codec before its
+  deinit. `VoicePlan.From` now uses only the inits that take effect: one predicate, `VoiceChannels.TakesEffect`, which
+  `VoiceChannels.Init` shares. It gives each packet the last such init at or before its own, and passes only those
+  ticks to `Build`. `EndDeinited` no longer ends a voice the records drive on a frame the host covers. There, the init
+  ends it as the init is read (`EndChanneled`), and that path knows a refused init. Tests:
+  `From_ARefusedCodecInit_EndsNothingAndKeepsTheCodecInForce` and
+  `Update_ARefusedInitOnAHostFrame_LeavesTheChanneledVoice`.
+- **R3: an init's removals never freed the held record.** `EndDeinited` now calls `FreeHeld` for each plan voice it
+  ends, whether playing or still to start. Test: `Update_APlanVoiceAnInitEnds_FreesItsHeldChannel`.
+- **R4: a hold's clock, subsumed by R6.** The finding is real: a hold stamped no clock, so the ring cap read everything
+  as consumed. But a held ring holds nothing, and R6's rule moves an empty ring's read point to its end at the first
+  packet. That rule writes the read point before anything reads it. A clock passed to `Hold` was measured unread: the
+  sabotage that dropped it reddened nothing. So `Hold` takes no clock. Test: `Add_AfterAHold_IsCappedAtTheRing`, which
+  reddens when R6's rule is broken.
+- **R5: the ponytail restart orphaned a start still in its pad.** This is real, but the start was not orphaned for ever.
+  Measured: the orphaned start stayed queued from 12 until the channel's free at 26, when `EndChanneled` removed it. The
+  restart now drops it at once. Test: `Update_ARestartOverAStartStillInItsPad_LeavesNothingQueued`.
+- **R6: an underrun was charged to the next packet.** `Voice_GetOutputData` (`0x180057dc0`) reads what the ring holds
+  and fills the rest. An empty read does not move the read pointer. `VoiceChannels.Add` now moves a started ring's read
+  point to the end of what arrived before adding. Test: `Add_AfterAnUnderrun_IsReadWhole`.
+- **R7: a played-out plan voice stayed in `_playing`.** `Starve` now removes it, then frees its held channel once. Test:
+  `Update_APlanVoicePlayedOut_LeavesNothingForALaterInit`. With R7 broken, `Update_HostFramesAfterAResume_KeepTheHeldChannel`
+  also fails, because the stale voice blocks the free.
+- **R8: a plan start could land on another speaker's engine channel.** When `Hold` is refused because the record still
+  sounds for another speaker, `ReslotPlan` moves the start to the channel its own packet was given by
+  `Voice_AssignChannel`, through `AddPlanned`'s add. Test: `Update_APlanStartOnAChannelTheRecordsGaveAnother_TakesItsOwn`.
+  In that test, entity 5 still sounds on channel 0 at 30 when entity 3's run arrives. The plan gives both spurts
+  channel 0.
+- **R9: a packet framed as nothing skipped the records.** `Voice_AssignChannel` runs before the decode, so the packet
+  is now added with no samples. `Speaking` now also follows the records: a started record that is not held is a
+  speaker, from `VoiceStatus( ent, 1 )` at the pad's crossing to the free. That covers a run with nothing to play. Test:
+  `Update_APacketAKnownCodecFramesAsNothing_AssignsAndSpeaks`, which uses a `steam` init and a body that is not a Steam
+  payload. The packet is assigned at 10 and speaking at 16, and nothing plays.
+- **R10: the `_high` mode, on a real frame.** The native build exports CELT's encoder, so `NativeCelt` now binds
+  `celt_encoder_create_custom`, `celt_encode` and `celt_encoder_destroy` for the test's use. The viewer itself encodes
+  nothing. The test encodes four 440 Hz frames at entry 4 (44100 Hz, 1024 samples, 128 bytes each) and decodes them on
+  the `_high` decoder. *Measured:* the correct mode gives 21 zero crossings at 5513 RMS, against 5657 encoded. Entry 3's
+  mode decodes the same frames to 20 crossings at 1778 RMS, so the **level** tells the two modes apart, not the pitch.
+  libcelt accepts the 1024-sample frame on either mode. Test: `Decode_AFrameEncodedAtEntry4_IsTheToneItCarried`.
+- **R11: nits.** `VoiceDecoding.Frame` compares names with `OrdinalIgnoreCase`, with no per-packet allocation.
+  `CeltVoiceDecoder.IsAvailable` now includes the `_high` mode's failure. `Idle`'s `now` default is gone.
+
+*Evidence classes:* R6 is read from the binary. R10 is a measurement on frames the native encoder wrote, not on demo
+bytes. The rest is conformance on hand-built packets. Nothing was heard.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

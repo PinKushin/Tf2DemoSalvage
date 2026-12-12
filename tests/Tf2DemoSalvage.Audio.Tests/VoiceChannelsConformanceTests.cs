@@ -38,7 +38,7 @@ public sealed class VoiceChannelsConformanceTests
         float half = VoicePlan.PadSeconds * 0.6f;
         Add(channels, 3);
 
-        string[] frames = [.. Enumerable.Range(0, 3).Select(_ => string.Join(",", channels.Idle(half)))];
+        string[] frames = [.. Enumerable.Range(0, 3).Select(_ => string.Join(",", channels.Idle(half, 0d)))];
 
         frames.ShouldBe(["", new VoiceChannelChange(0, 3, Started: true).ToString(), ""]);
     }
@@ -56,7 +56,7 @@ public sealed class VoiceChannelsConformanceTests
         (int channel, bool assigned) = Add(channels, 3);
 
         (channel, assigned).ShouldBe((0, false));
-        channels.Idle(1f).ShouldBeEmpty("neither freed nor started again");
+        channels.Idle(1f, 0d).ShouldBeEmpty("neither freed nor started again");
         channels.EntityOf(0).ShouldBe(3);
         channels.Arrived(0).ShouldBe(2 * Samples);
     }
@@ -71,7 +71,7 @@ public sealed class VoiceChannelsConformanceTests
         VoiceChannels channels = Started();
         channels.Starve(0);
 
-        string freed = string.Join(",", channels.Idle(0.01f));
+        string freed = string.Join(",", channels.Idle(0.01f, 0d));
         (int channel, bool assigned) = Add(channels, 3);
 
         freed.ShouldBe(new VoiceChannelChange(0, 3, Started: false).ToString());
@@ -125,7 +125,7 @@ public sealed class VoiceChannelsConformanceTests
         VoiceChannels channels = Speex();
         Add(channels, 3);
         channels.Add(4, 0, Rate, 0, 0d);
-        channels.Idle(VoicePlan.PadSeconds, now: 1d).Count.ShouldBe(2, "the control: both started at 1 s");
+        channels.Idle(VoicePlan.PadSeconds, 1d).Count.ShouldBe(2, "the control: both started at 1 s");
 
         channels.Drain(1d + (0.5d * Samples / Rate));
         string half = string.Join(",", channels.Idle(0.01f, 1.01d));
@@ -147,7 +147,7 @@ public sealed class VoiceChannelsConformanceTests
         channels.Drain(100d);
         channels.Starve(0);
 
-        channels.Idle(0f).ShouldBeEmpty();
+        channels.Idle(0f, 0d).ShouldBeEmpty();
         channels.EntityOf(0).ShouldBe(3);
     }
 
@@ -160,7 +160,7 @@ public sealed class VoiceChannelsConformanceTests
 
         channels.Drain(100d);
 
-        channels.Idle(0f).ShouldBeEmpty();
+        channels.Idle(0f, 0d).ShouldBeEmpty();
         channels.EntityOf(2).ShouldBe(5);
     }
 
@@ -176,7 +176,7 @@ public sealed class VoiceChannelsConformanceTests
         int under = channels.Arrived(0);
         channels.Add(3, 20000, Rate, Rate, 0d);
         int unread = channels.Arrived(0);
-        channels.Idle(VoicePlan.PadSeconds, now: 0d);
+        channels.Idle(VoicePlan.PadSeconds, 0d);
         channels.Add(3, 20000, Rate, Rate, 1d);
 
         (under, unread, channels.Arrived(0)).ShouldBe(
@@ -200,6 +200,40 @@ public sealed class VoiceChannelsConformanceTests
         (channels.EntityOf(0), channels.EntityOf(1), channels.EntityOf(2), channels.InUse).ShouldBe((3, -1, 4, 2));
     }
 
+    /// <summary>
+    /// A held ring is empty, so its read point is where the speaker's first packet lands (`Voice_GetOutputData`), and what
+    /// the packets add fills the 0xac44-byte ring and no more (`FUN_180016fd0`): nothing is read by 10 s.
+    /// </summary>
+    [Test]
+    public void Add_AfterAHold_IsCappedAtTheRing()
+    {
+        VoiceChannels channels = Speex();
+        channels.Hold(0, 3);
+
+        channels.Add(3, 20000, Rate, Rate, 10d);
+        channels.Add(3, 20000, Rate, Rate, 10d);
+
+        channels.Arrived(0).ShouldBe(VoicePlan.BufferSamples);
+    }
+
+    /// <summary>
+    /// The mixer's read of an empty ring takes nothing and leaves the read point where it is (`Voice_GetOutputData`,
+    /// `0x180057dc0`), so a packet after an underrun is read whole: 0.02 s arrived at 0 s, read by 0.02 s, and one more at
+    /// 1 s leaves 0.02 s to read, not none.
+    /// </summary>
+    [Test]
+    public void Add_AfterAnUnderrun_IsReadWhole()
+    {
+        VoiceChannels channels = Started();
+
+        Add(channels, 3);
+        double atOnce = channels.Left(0, 0d);
+        channels.Add(3, Samples, Rate, 0, 1d);
+
+        atOnce.ShouldBe(2d * Samples / Rate, 1e-9, "the control: two packets, nothing read yet");
+        channels.Left(0, 1d).ShouldBe((double)Samples / Rate, 1e-9);
+    }
+
     /// <summary>A new run started at once on a held channel reads its ring from the restart, not from the held voice's start.</summary>
     [Test]
     public void Restart_AHeldChannel_ReadsFromTheRestart()
@@ -211,11 +245,11 @@ public sealed class VoiceChannelsConformanceTests
 
         channels.Restart(0, Samples, 5d);
         channels.Drain(5d + (0.5d * Samples / Rate));
-        string kept = string.Join(",", channels.Idle(0f));
+        string kept = string.Join(",", channels.Idle(0f, 0d));
         channels.Drain(5d + (1.5d * Samples / Rate));
 
         (kept, channels.Arrived(0)).ShouldBe((string.Empty, Samples));
-        channels.Idle(0f).ShouldHaveSingleItem().ShouldBe(new VoiceChannelChange(0, 3, Started: false), "no longer held: its own drain");
+        channels.Idle(0f, 0d).ShouldHaveSingleItem().ShouldBe(new VoiceChannelChange(0, 3, Started: false), "no longer held: its own drain");
     }
 
     /// <summary>
@@ -234,7 +268,7 @@ public sealed class VoiceChannelsConformanceTests
         Add(channels, 3);
         int countdowns = 1;
 
-        while (channels.Idle(interval).Count == 0)
+        while (channels.Idle(interval, 0d).Count == 0)
         {
             countdowns++;
         }
@@ -256,7 +290,7 @@ public sealed class VoiceChannelsConformanceTests
     {
         VoiceChannels channels = Speex();
         Add(channels, 3);
-        channels.Idle(VoicePlan.PadSeconds).ShouldHaveSingleItem("the control: the pad drained and the sound started");
+        channels.Idle(VoicePlan.PadSeconds, 0d).ShouldHaveSingleItem("the control: the pad drained and the sound started");
         return channels;
     }
 }

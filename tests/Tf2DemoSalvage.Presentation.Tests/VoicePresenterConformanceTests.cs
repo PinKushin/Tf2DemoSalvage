@@ -928,6 +928,151 @@ public sealed class VoicePresenterConformanceTests
         (started, presenter.Channels.Assignments).ShouldBe((16, 0));
     }
 
+    /// <summary>
+    /// A jump back across a mid-demo init runs the inits again from the first (`ProcessVoiceInit` as each is read): the
+    /// deinit at 20 that the host read going forward is not in force at 12, so a packet at 13 is assigned.
+    /// </summary>
+    [Test]
+    public void Update_AJumpBackAcrossAnInit_RunsTheInitInForceAtTheTick()
+    {
+        HudHeard heard = Heard(new SceneVoice(13, 4, false, new byte[280], Init: 0));
+        heard.Add(new SceneVoiceInit(20, string.Empty, 4, null));
+        VoicePresenter presenter = Presenter(Spurt(proximity: false));
+
+        HostRun(presenter, new Recording(), heard, 9, 30);
+        int forward = presenter.Channels.InUse;
+        presenter.Update(new Recording(), 12, jumped: true, Origin, Ears, 0.5d, View, Nowhere, heard: heard);
+        HostRun(presenter, new Recording(), heard, 13, 13, from: 0.515d);
+
+        // Channel 0 is held for entity 3's plan voice, which the jump queued.
+        (forward, presenter.Channels.ChannelOf(5)).ShouldBe((0, 1), "the control: the deinit at 20 ended it going forward");
+    }
+
+    /// <summary>
+    /// An init `Voice_Init` refuses (`0x180058700`) ends nothing on a host frame: the records keep the channel and its voice
+    /// plays on, whatever end the plan carries.
+    /// </summary>
+    [Test]
+    public void Update_ARefusedInitOnAHostFrame_LeavesTheChanneledVoice()
+    {
+        HudHeard heard = Heard(new SceneVoice(10, 2, false, new byte[280], Init: 0), new SceneVoice(11, 2, false, new byte[280], Init: 0));
+        heard.Add(new SceneVoiceInit(18, "vaudio_miles", 4, null));
+        Recording sink = new();
+        VoicePresenter presenter = Presenter(EndingAt(18));
+
+        HostRun(presenter, sink, heard, 9, 17);
+        sink.Played.Count.ShouldBe(1, "the control: playing before the init");
+        HostRun(presenter, sink, heard, 18, 19, from: 0.135d);
+
+        (sink.Silenced.Count, presenter.Channels.InUse).ShouldBe((0, 1));
+    }
+
+    /// <summary>A plan voice an init ends gives back the channel it held: the records hold nothing after it.</summary>
+    [Test]
+    public void Update_APlanVoiceAnInitEnds_FreesItsHeldChannel()
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter(EndingAt(20));
+
+        HostRun(presenter, sink, null, 9, 19);
+        int held = presenter.Channels.InUse;
+        HostRun(presenter, sink, null, 20, 20, from: 0.165d);
+
+        (held, sink.Silenced.Count, presenter.Channels.InUse).ShouldBe((1, 1, 0));
+    }
+
+    /// <summary>
+    /// The ponytail restart empties the channel's pad, so a start queued on it still waiting for the pad would never be
+    /// promoted: it is dropped with the restart, and nothing is left queued. (Left in, it lasted until the channel's free,
+    /// measured at 26.)
+    /// </summary>
+    [Test]
+    public void Update_ARestartOverAStartStillInItsPad_LeavesNothingQueued()
+    {
+        VoiceSpurt first = Spurt(proximity: false);
+        VoiceSpurt second = VoicePlan.Build(
+            [new VoiceArrival(12, 3, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600), Array.Empty<byte>())], 0.015f).ShouldHaveSingleItem();
+        HudHeard heard = Heard(
+            new SceneVoice(10, 2, false, new byte[280], Init: 0),
+            new SceneVoice(11, 2, false, new byte[280], Init: 0),
+            new SceneVoice(12, 2, false, new byte[280], Init: 0));
+        Recording sink = new();
+        VoicePresenter presenter = new() { Plan = [first, second], Decoders = _ => new Steady(), Renderer = render => Task.FromResult(render()) };
+
+        HostRun(presenter, sink, heard, 9, 13);
+
+        (sink.Played.Count, presenter.PendingCount).ShouldBe((1, 0));
+    }
+
+    /// <summary>
+    /// A plan voice that has played out is gone with its channel: an init after it has nothing to silence. Two 0.2 s packets
+    /// started at 16 are read by 0.505 s on the mixer, past tick 42; the init is at 60.
+    /// </summary>
+    [Test]
+    public void Update_APlanVoicePlayedOut_LeavesNothingForALaterInit()
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter(EndingAt(60));
+
+        HostRun(presenter, sink, null, 9, 61);
+
+        (sink.Played.Count, sink.Silenced.Count, presenter.Channels.InUse).ShouldBe((1, 0, 0));
+    }
+
+    /// <summary>
+    /// A plan start whose channel the records still give another speaker (the mixer slower than the demo) starts on the
+    /// channel its own packet was given (`Voice_AssignChannel`), not over the other's sound: entity 5 on channel 0 still
+    /// sounds at 30 when entity 3's run, the plan's channel 0 again, arrives.
+    /// </summary>
+    [Test]
+    public void Update_APlanStartOnAChannelTheRecordsGaveAnother_TakesItsOwn()
+    {
+        VoiceSpurt[] plan = [.. VoicePlan.Build(
+            [new VoiceArrival(5, 5, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600), Array.Empty<byte>()),
+             new VoiceArrival(30, 3, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600), Array.Empty<byte>())],
+            0.015f)];
+        plan.Select(spurt => spurt.Channel).ShouldBe([0, 0], "the control: the plan gives both channel 0");
+        HudHeard heard = Heard(new SceneVoice(5, 4, false, new byte[280], Init: 0), new SceneVoice(30, 2, false, new byte[280], Init: 0));
+        Recording sink = new();
+        VoicePresenter presenter = new() { Plan = plan, Decoders = _ => new Steady(), Renderer = render => Task.FromResult(render()) };
+
+        HostRun(presenter, sink, heard, 4, 12, perTick: 0.0075d);
+        // Entity 5 started at 11, 0.0525 s on the mixer, and is read empty by 0.2525 s, at 38: run to 37.
+        HostRun(presenter, sink, null, 13, 37, from: 0.0675d, perTick: 0.0075d);
+
+        sink.Played.Select(played => played.Channel).ShouldBe([VoicePlan.EngineChannel(0), VoicePlan.EngineChannel(1)]);
+        sink.Silenced.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// `Voice_AssignChannel` runs before the decode (`0x1801fa0d0`), so a packet a known codec frames as nothing still takes
+    /// a channel, holds it through the pad and starts: `Voice_Idle` reports `VoiceStatus( ent, 1 )` at the crossing, so the
+    /// speaker is speaking with nothing to hear, until the first read frees it.
+    /// </summary>
+    [Test]
+    public void Update_APacketAKnownCodecFramesAsNothing_AssignsAndSpeaks()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "steam", 4, null));
+        heard.Add(new SceneVoice(10, 4, false, new byte[280], Init: 0));
+        Recording sink = new();
+        VoicePresenter presenter = Presenter(Spurt(proximity: false));
+
+        HostRun(presenter, sink, heard, 9, 10);
+        int assigned = presenter.Channels.Assignments;
+        int started = HostRunUntil(presenter, sink, heard, 11, 30, () => presenter.Speaking.Contains(5), from: 0.015d);
+
+        (assigned, started, sink.Played.Count).ShouldBe((1, 16, 0));
+    }
+
+    /// <summary>The <see cref="Spurt"/>, ended by an init at <paramref name="tick"/>.</summary>
+    private static VoiceSpurt EndingAt(int tick) =>
+        VoicePlan.Build(
+            [.. Enumerable.Range(0, 2).Select(i =>
+                new VoiceArrival(10 + i, 3, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600), Array.Empty<byte>()))],
+            0.015f,
+            [0, tick]).ShouldHaveSingleItem();
+
     /// <summary>A host that heard the given packets, after a Speex init at tick 0.</summary>
     private static HudHeard Heard(params SceneVoice[] voice)
     {

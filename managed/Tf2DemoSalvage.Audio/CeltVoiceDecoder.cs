@@ -107,8 +107,6 @@ public sealed class CeltVoiceDecoder : IDisposable
     /// <summary>Why the shared mode could not be built, or <c>null</c> if it was.</summary>
     private static readonly InvalidOperationException? ModeFailure;
 
-    /// <summary>Creates a decoder for one speaker's stream.</summary>
-    /// <exception cref="InvalidOperationException">libcelt failed to create a decoder.</exception>
     /// <summary>Whether the native celt library is present and usable on this machine.</summary>
     /// <remarks>
     /// **This must be answerable without throwing.** celt is built by
@@ -120,8 +118,24 @@ public sealed class CeltVoiceDecoder : IDisposable
     /// tests", because it bails its initial run early and a handful of executed tests then
     /// contains a majority of failures.
     /// </remarks>
-    public static bool IsAvailable => ModeFailure is null && SharedMode != 0;
+    public static bool IsAvailable => ModeFailure is null && SharedMode != 0 && HighModeOrZero() != 0;
 
+    /// <summary>`vaudio_celt_high`'s mode, or 0 when it cannot be made: asked without throwing, as <see cref="IsAvailable"/> must be.</summary>
+    private static nint HighModeOrZero()
+    {
+        try
+        {
+            return HighMode.Value;
+        }
+        catch (InvalidOperationException)
+        {
+            // The failure is the answer: the constructor re-raises it with its message when a decoder is asked for.
+            return 0;
+        }
+    }
+
+    /// <summary>Creates a decoder for one speaker's stream.</summary>
+    /// <exception cref="InvalidOperationException">libcelt failed to create a decoder.</exception>
     public CeltVoiceDecoder()
         : this(high: false)
     {

@@ -59,6 +59,11 @@ public sealed class VoiceChannels
     /// <returns>True once its pad crossed zero.</returns>
     public bool HasStarted(int channel) => _records[channel].Started;
 
+    /// <summary>Whether a channel is held for a plan voice (<see cref="Hold"/>) rather than driven by its own packets.</summary>
+    /// <param name="channel">The channel.</param>
+    /// <returns>True while held.</returns>
+    public bool IsHeld(int channel) => _records[channel].Held;
+
     /// <summary>The pad left on a channel, seconds.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The pad.</returns>
@@ -90,7 +95,7 @@ public sealed class VoiceChannels
     /// <returns>Whether the init took effect: false for a codec `Voice_Init` refuses.</returns>
     public bool Init(string codec)
     {
-        if (!string.IsNullOrEmpty(codec) && !Accepts(codec))
+        if (!TakesEffect(codec))
         {
             return false;
         }
@@ -100,10 +105,15 @@ public sealed class VoiceChannels
         return true;
     }
 
-    /// <summary>The four names `Voice_Init` compares (`FUN_180282b10`, case-insensitive) before it deinits.</summary>
+    /// <summary>
+    /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
+    /// `Voice_Init` (`0x180058700`) takes only the four names it compares (`FUN_180282b10`, case-insensitive), refusing any
+    /// other before its deinit.
+    /// </summary>
     /// <param name="codec">The codec name.</param>
-    /// <returns>Whether `Voice_Init` takes it.</returns>
-    private static bool Accepts(string codec) =>
+    /// <returns>True for an empty name or one `Voice_Init` takes.</returns>
+    public static bool TakesEffect(string? codec) =>
+        string.IsNullOrEmpty(codec) ||
         codec.Equals("vaudio_speex", StringComparison.OrdinalIgnoreCase) ||
         codec.Equals("vaudio_celt", StringComparison.OrdinalIgnoreCase) ||
         codec.Equals("vaudio_celt_high", StringComparison.OrdinalIgnoreCase) ||
@@ -140,6 +150,14 @@ public sealed class VoiceChannels
         // overflow the read point jumps to it, so the OLDEST unread samples are lost (`FUN_180016fd0`), as the plan cuts.
         Record record = _records[channel];
         record.Rate = sampleRate;
+
+        // An empty read does not move the read point (`Voice_GetOutputData`, `0x180057dc0`, reads what the ring holds and
+        // fills the rest): the time the ring sat empty is not charged to what arrives now.
+        if (record.Started && sampleRate > 0 && (now - record.StartedAt) * sampleRate > record.Arrived)
+        {
+            record.StartedAt = now - ((double)record.Arrived / sampleRate);
+        }
+
         int read = record.Started ? (int)Math.Clamp((now - record.StartedAt) * sampleRate, 0d, record.Arrived) : 0;
         int over = record.Arrived - read + samples - VoicePlan.Capacity(sampleRate, outputRate);
         record.Arrived += samples - Math.Max(0, over);
@@ -178,7 +196,7 @@ public sealed class VoiceChannels
     /// <param name="frameTime">`host_frametime`, seconds.</param>
     /// <param name="now">The mixer's clock, seconds: a start's ring is read from here.</param>
     /// <returns>What changed, in channel order; one list, reused by the next call.</returns>
-    public IReadOnlyList<VoiceChannelChange> Idle(float frameTime, double now = 0d)
+    public IReadOnlyList<VoiceChannelChange> Idle(float frameTime, double now)
     {
         _changes.Clear();
 
@@ -220,6 +238,10 @@ public sealed class VoiceChannels
     /// </summary>
     /// <param name="channel">The channel.</param>
     /// <param name="entity">The speaker.</param>
+    /// <remarks>
+    /// Its ring holds nothing and its read point is set by the speaker's first packet: <see cref="Add"/> holds an empty
+    /// ring's read point at its end (`Voice_GetOutputData`), so the hold's own clock is never read.
+    /// </remarks>
     public void Hold(int channel, int entity)
     {
         Record record = _records[channel];

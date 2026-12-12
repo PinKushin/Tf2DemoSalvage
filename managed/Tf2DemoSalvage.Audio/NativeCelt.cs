@@ -109,4 +109,19 @@ internal static partial class NativeCelt
     [DefaultDllImportSearchPaths(SearchPath)]
     internal static unsafe partial int Decode(
         nint decoder, byte* data, int length, short* pcm, int frameSize);
+
+    /// <summary>The custom-mode encoder, for a test to author frames the decoder must accept; nothing in the viewer encodes.</summary>
+    [LibraryImport(Library, EntryPoint = "celt_encoder_create_custom")]
+    [DefaultDllImportSearchPaths(SearchPath)]
+    internal static partial nint EncoderCreateCustom(nint mode, int channels, out int error);
+
+    [LibraryImport(Library, EntryPoint = "celt_encoder_destroy")]
+    [DefaultDllImportSearchPaths(SearchPath)]
+    internal static partial void EncoderDestroy(nint encoder);
+
+    /// <returns>The bytes written, or a negative libcelt error.</returns>
+    [LibraryImport(Library, EntryPoint = "celt_encode")]
+    [DefaultDllImportSearchPaths(SearchPath)]
+    internal static partial int Encode(
+        nint encoder, short[] pcm, int frameSize, [Out] byte[] compressed, int maxCompressedBytes);
 }
