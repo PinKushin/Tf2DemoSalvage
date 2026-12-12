@@ -1102,7 +1102,7 @@ renderer draws a monitor through `MonitorView.Fog`: `DrawnFog` where the host wa
 `C_PointCamera`'s constructor sets only `m_bActive`, `m_bFogEnable` and `m_bFogRadial` (`c_point_camera.cpp:39-46`), and
 the rest is the zeroed allocation.
 
-**How many times a frame `dirPrimary` is normalised depends on the map, and that is filed, not ported.** Every
+**How many times a frame `dirPrimary` is normalised depends on the map; the main view's count is ported.** Every
 `EnableWorldFog` call runs `GetFogColor`, whose blend normalises `m_CurrentFog.dirPrimary` in place. `viewrender.cpp` calls
 it from four places: `CSimpleWorldView::Draw` (`:5768`) unless the eye is in a fog volume, which also serves
 `CReflectiveGlassView` and `CRefractiveGlassView` through `BaseClass::Draw` (`:6329`, `:6394`); `CAboveWaterView::Draw`'s
@@ -1115,10 +1115,14 @@ ported (eighth review round): `ViewGates.WorldFogCalls`, which `ViewGates.WorldF
 and the glass, and `DemoHost.RenderView` calls the world fog that many times. With cheap water it is 0 with the eye in a
 volume, 3 with reflective glass in view (the two glass views, then the world), else 1. With expensive water and the eye
 out it is 2 when reflecting (the reflection, then the world) and 1 when not; with the eye in a volume, 1 when refracting
-(the refraction) and 0 when not. The world fog published is the last call's, the main pass's. Cheap water with reflection
-or refraction cannot occur (`m_bCheapWater = !reflect && !refract`, `:2641`, and every early return leaves the defaults,
-`:2493-2495`). Still not modelled: a monitor's own eye in a volume, and the water volume's fog colour (fifth round,
-below). Evidence class: read from published source; the count with water is not measured.
+(the refraction) and 0 when not. The world fog published is the last call's: the main pass's, except under water
+refracting, where it is `CRefractionView`'s (`:6232`). Cheap water with reflection or refraction cannot occur
+(`m_bCheapWater = !reflect && !refract`, `:2641`, and every early return leaves the defaults, `:2493-2495`). Still not
+modelled: a monitor's own eye in a volume; a monitor's own count, since its `ViewDrawScene` (`:3224`) runs
+`DrawWorldAndEntities` (`:2652`) too, so it makes 2 world fog calls above reflecting water and 3 with reflective glass,
+where the host makes 1 per monitor (it needs each monitor's water and glass, which the presentation has); and the water
+volume's fog colour (fifth round, below). Evidence class: read from published source; the count with water is not
+measured.
 
 **The render's fog runs only on a frame the render draws, and the wire's write is not a render step (fourth review
 round).** Until then the host ran `DrawMonitors`, `EnableWorldFog` and `Enable3dSkyboxFog` in its client frame, every
@@ -1128,9 +1132,10 @@ no monitor, no main view, no sky, so no fog call and no blend write-back that fr
 (`m_rbTakeFreezeFrame` set at `:2011-2014`, cleared after its draw at `:2220-2239`) is not one: it draws everything.
 `DrawMonitors` runs on `cl_drawmonitors` (`:168`, default 1), `GetDXSupportLevel() >= 70` and no
 `RENDERVIEW_SUPPRESSMONITORRENDERING` (`:2074-2081`), which the presentation folds into one gate. The 3D sky's view is
-set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`, `:4962-4973`): the sky visible from the view origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0,
-a local player, and `m_skybox3d.area != 255` (`:4843-4863`); only then does `DrawInternal` call `Enable3dSkyboxFog`
-(`:4894`). The order within a drawn frame is monitors, then the sky view, which `AddViewToScene` draws at once
+set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`, `:4962-4973`): the sky visible from the view
+origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0, a local player, and
+`m_skybox3d.area != 255` (`:4843-4863`); only then does `DrawInternal` call `Enable3dSkyboxFog` (`:4894`). The order
+within a drawn frame is monitors, then the sky view, which `AddViewToScene` draws at once
 (`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`), then `ViewDrawScene`'s world (`:2119`). So the host's fog
 moved into `DemoHost.RenderView(ViewGates)`, in that order, after `RunFrame`. `ViewGates.Skybox3dVisible` is the
 presentation's answer to the first two sky tests, because the visibility is a BSP question (`BspLeafTree.SkyboxVisibleFrom`
@@ -1162,11 +1167,12 @@ takes `m_CurrentFog.farz` when `r_farz` is below 1 and `farz` above 0 (`:609-615
 `UpdateFogController`, so `DemoHost.FogFarZ` is the value there, null where the engine does not take it: no local player,
 `farz` at or below 0, or a player created that frame, whose new entity is zeroed. Null means the engine falls back to
 `r_mapextents * 1.73205080757f` or `r_farz`, the presentation's convars. `ViewDrawScene` clears to the fog colour with
-no 3D sky drawn, the sky not visible and radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads the render context's last fog colour, which
-only an enabled `EnableWorldFog` or `Enable3dSkyboxFog` sets (`:4720-4725`, `:4817-4827`): `DemoHost.ClearFogColor` is it
-after the monitors and the sky, before the main view's world, and it persists across frames. And a player's unsent
-`m_skybox3d.fog.maxdensity` is 0: `fogparams_t` has no constructor (`playernet_vars.h:20-48`) and the entity is zeroed;
-only `C_FogController` sets 1 (`c_env_fog_controller.cpp:46`). Evidence class: read from published source.
+no 3D sky drawn, the sky not visible and radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads
+the render context's last fog colour, which only an enabled `EnableWorldFog` or `Enable3dSkyboxFog` sets
+(`:4720-4725`, `:4817-4827`): `DemoHost.ClearFogColor` is it after the monitors and the sky, before the main view's
+world, and it persists across frames. And a player's unsent `m_skybox3d.fog.maxdensity` is 0: `fogparams_t` has no
+constructor (`playernet_vars.h:20-48`) and the entity is zeroed; only `C_FogController` sets 1
+(`c_env_fog_controller.cpp:46`). Evidence class: read from published source.
 
 **Sixth review round: a held frame and the walk's gates.** The engine renders every frame, but D279 (owner, above Valve)
 holds a paused viewer's frame still. So an `AdvanceTo` that plays nothing (the tick already drawn, behind it but past the

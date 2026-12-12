@@ -430,12 +430,13 @@ public sealed class PlayerFogConformanceTests
     /// <summary>
     /// Each `EnableWorldFog` normalises the one millionth along +X in place (`viewrender.cpp:1562-1564`), and the main pass's is
     /// the last: no call publishes nothing and writes nothing back, so tick 2's one call is the first (0.55); one call draws
-    /// 0.55 and tick 2 draws 1; two (reflecting water) draw 1 already at tick 1, the second normalisation's.
+    /// 0.55 and tick 2 draws 1; two (reflecting water) draw 1 already at tick 1, the second normalisation's. A normalised
+    /// direction normalises to itself, so a third call or more is not observable in the output.
     /// </summary>
     [TestCase(0, null, 0.55f)]
     [TestCase(1, 0.55f, 1f)]
     [TestCase(2, 1f, 1f)]
-    public void RenderView_WorldFogCalls_NormaliseOncePerCall(int calls, float? redAt1, float redAt2)
+    public void RenderView_ZeroOneOrTwoWorldFogCalls_DrawNoneTheFirstOrTheSecondNormalisation(int calls, float? redAt1, float redAt2)
     {
         Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
         using DemoHost host = Host(Demo([blending], ControllerA, null));
@@ -750,13 +751,14 @@ public sealed class PlayerFogConformanceTests
     /// <summary>
     /// A seek to the landing's own tick restores the walk's snapshot and runs no frame: held with other gates it draws what
     /// a real frame at that tick with them would, from the fog before the walk's render. The landing tick resends the one
-    /// millionth along +X, so before that render the sky's direction is the wire's, red near 0.55, and after it 1.
+    /// millionth along +X, so before that render the sky's direction is the wire's, red near 0.55, and after it 1. The other
+    /// gates call no world fog, so with them the world fog is null where the walk's own gates drew it.
     /// </summary>
     [Test]
     public void Seek_ToTheLandingsTickWithOtherGates_DrawsAsARealFrameWithThem()
     {
         const int landingTick = 17;
-        ViewGates other = Drawn with { DrawMonitors = false, WorldFogCalls = 2 };
+        ViewGates other = Drawn with { WorldFogCalls = 0 };
         using DemoPlayback playback = LandedFromTheWalk(Drawn, landingTick);
         using DemoHost real = Host(SkyDemo(landingTick));
         Play(real, landingTick, gates: tick => tick == landingTick ? other : Drawn);
@@ -765,6 +767,7 @@ public sealed class PlayerFogConformanceTests
 
         (playback.Host.PlaybackTick, playback.RecordedFrames).ShouldBe((landingTick, 2));
         real.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        real.WorldFog.ShouldBeNull();
         (playback.Host.SkyFog, playback.Host.WorldFog, playback.Host.ClearFogColor).ShouldBe((real.SkyFog, real.WorldFog, real.ClearFogColor));
     }
 
