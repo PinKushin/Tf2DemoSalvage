@@ -22,6 +22,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="StyleScale">A light style's value now, for a surface's colour.</param>
 /// <param name="Walk">The map as the engine's light walk sees it, built once per map by whoever owns it.</param>
 /// <param name="DrawMonitors">`cl_drawmonitors`: whether the monitors' views run, and so their <c>DrawEffects</c> (B736).</param>
+/// <param name="Host">The host landed on this tick, whose received cameras stand in for the timeline's; null reads the timeline.</param>
 public readonly record struct ImpactFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -31,7 +32,8 @@ public readonly record struct ImpactFrame(
     int ViewportWidth,
     Func<int, float> StyleScale,
     Func<LoadedMap, DecalWorld> Walk,
-    bool DrawMonitors);
+    bool DrawMonitors,
+    DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that the impact effects read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Level">The map's geometry.</param>
@@ -172,7 +174,7 @@ public sealed class ImpactParticles
     /// player, as a demo always has one; and the monitor's own draw at the earlier step, as the effects step by ticks.
     /// </remarks>
     private int DrawEffectsAt(int tick) =>
-        1 + (_frame.DrawMonitors && _frame.Timeline is { } timeline ? timeline.PointCameras.At(tick).Count : 0);
+        1 + (_frame.DrawMonitors && (_frame.Host?.PointCameras ?? _frame.Timeline?.PointCameras) is { } cameras ? cameras.At(tick).Count : 0);
 
     /// <summary>The view's own: the model set it draws with.</summary>
     /// <param name="models">The posed entities, for a tracer's barrel.</param>

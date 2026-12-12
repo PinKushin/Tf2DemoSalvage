@@ -167,6 +167,18 @@ public sealed class DemoHost : IDisposable
     /// <returns>The panel's state.</returns>
     public SceneEscort EscortFor(int team) => _escort.For(team);
 
+    /// <summary>`env_tonemap_controller`'s overrides as each received packet left them.</summary>
+    public TonemapFeed Tonemap { get; } = new();
+
+    /// <summary>`shadow_control`'s globals as each received packet left them.</summary>
+    public ShadowControlFeed ShadowControl { get; } = new();
+
+    /// <summary>The `env_sun` overlays as each received packet left them.</summary>
+    public SunFeed Suns { get; } = new();
+
+    /// <summary>The cameras `DrawMonitors` walks, as each received packet left them (B511).</summary>
+    public PointCameraFeed PointCameras { get; } = new();
+
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
 
@@ -548,6 +560,24 @@ public sealed class DemoHost : IDisposable
 
         // `C_TeamTrainWatcher::OnDataChanged`'s client-side events, as received, on the same clock as the cap pulse.
         _escort.Note(table, command.Tick * IntervalPerTick);
+
+        // The four entity feeds, observed per received entity and sampled per packet, as the timeline's walk does.
+        foreach (DecodedEntity entity in applied)
+        {
+            EntityState? state = table.TryGet(entity.EntityIndex, out EntityState? found) ? found : null;
+            PointCameras.Observe(entity.EntityIndex, state?.ClassName ?? string.Empty, entity.UpdateType);
+            Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
+            ShadowControl.Observe(state, entity.UpdateType);
+            Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
+        }
+
+        Tonemap.Sample(command.Tick);
+        ShadowControl.Sample(command.Tick);
+        Suns.Sample(command.Tick, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)));
+        PointCameras.Sample(
+            command.Tick,
+            index => table.TryGet(index, out EntityState? camera) ? camera : null,
+            index => received?.Get(index) is { IsDormant: true });
 
         // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
         _fullyConnected |= !snapshot.IsDelta;

@@ -162,6 +162,28 @@ public sealed class DemoHostConformanceTests
         (timeline.TouchedPointAt(102), timeline.SpectatorGuiShownAt(102), timeline.ServerConVarsAt(102).Value("sv_maxspeed")).ShouldBe((2, true, "400"));
     }
 
+    /// <summary>
+    /// The entity feeds the view reads per frame are the received entities' (D283 group B): `C_ShadowControl::OnDataChanged`
+    /// sets the shadow globals as its packet is read (c_shadowcontrol.cpp:50-57). Before any packet the host holds none, the
+    /// client's defaults standing; once the controller's packet is read, what the timeline records at that tick.
+    /// </summary>
+    [Test]
+    public void RunFrame_AShadowControlEntity_HoldsItAsReceived()
+    {
+        byte[] demo = SyntheticProp.DemoWithMotionAs(ShadowControlFeed.ClassName, (1, 1001, 1001, 0f, true), (2, 1002, 1002, 10f, true));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        host.ShadowControl.At(int.MaxValue).ShouldBeNull("the control: before any packet");
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.ShadowControl.At(2).ShouldNotBeNull().ShouldBe(timeline.ShadowControl.At(2).ShouldNotBeNull());
+    }
+
     /// <summary>The host is where a frame's time is added: NaN, infinite and negative are refused there, before any tick.</summary>
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]

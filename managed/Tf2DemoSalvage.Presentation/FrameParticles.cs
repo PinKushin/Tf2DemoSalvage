@@ -27,6 +27,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
 /// <param name="Playing">Whether the frame runs (`gpGlobals->frametime` not 0): one that does not steps no trail back (B880 review 16, item 2).</param>
 /// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the timeline's.</param>
+/// <param name="Host">The host landed on this tick, whose received feeds stand in for the timeline's; null reads the timeline.</param>
 public readonly record struct ParticleFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -40,7 +41,8 @@ public readonly record struct ParticleFrame(
     bool Seeked = false,
     CollationView? View = null,
     bool Playing = true,
-    ClientClock? Clock = null);
+    ClientClock? Clock = null,
+    DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="RocketTrail">The rocket trail's definition, or null when the map loaded none.</param>
@@ -920,7 +922,7 @@ public sealed class FrameParticles
         // **`CGlowOverlay::DrawOverlays`, after the world and its entities and before `PixelVisibility_EndCurrentView`**
         // (`viewrender.cpp:1444-1450`): the sun's core and glow, asking the same gate with screen-space proxies (B378).
         IReadOnlyList<ParticleBatch> sunGlow = _sun.Build(
-            frame.Timeline?.Suns.At(frame.Tick) ?? [],
+            (frame.Host?.Suns ?? frame.Timeline?.Suns)?.At(frame.Tick) ?? [],
             new Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z),
             new Vector3(ahead, across, above),
             viewing.FarZ,

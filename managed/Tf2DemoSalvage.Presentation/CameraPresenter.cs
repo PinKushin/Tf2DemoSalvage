@@ -114,12 +114,18 @@ public sealed class CameraPresenter
     }
 
     /// <summary>The demo's feeds at the transport's tick, for the device, read where the window read them: after the camera.</summary>
-    public TickFeeds FeedsNow() =>
-        new(
-            _timeline?.FogAt(_window().Tick),
-            _timeline?.SkyFogAt(_window().Tick),
-            _timeline?.PointCameras.At(_window().Tick) ?? [],
-            _timeline?.Tonemap.At(_window().Tick) ?? default);
+    /// <param name="hostAt">The host landed on a tick, whose received cameras and tonemap stand in for the timeline's; null reads the timeline.</param>
+    public TickFeeds FeedsNow(Func<int, DemoHost?>? hostAt = null)
+    {
+        int tick = _window().Tick;
+        DemoHost? host = hostAt?.Invoke(tick);
+
+        return new(
+            _timeline?.FogAt(tick),
+            _timeline?.SkyFogAt(tick),
+            (host?.PointCameras ?? _timeline?.PointCameras)?.At(tick) ?? [],
+            (host?.Tonemap ?? _timeline?.Tonemap)?.At(tick) ?? default);
+    }
 
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
     public CameraMode Mode => _cameraMode;

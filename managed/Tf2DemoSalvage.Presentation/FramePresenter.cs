@@ -489,6 +489,9 @@ public sealed partial class FramePresenter
     internal bool SeekPending => _seekPending;
 
     /// <summary>What a bullet is traced against this frame.</summary>
+    /// <summary>The host landed on a tick (D283 group B), whose received feeds stand in for the timeline's; null otherwise.</summary>
+    private DemoHost? LandedHost(int tick) => (_moments.Source as TimelineMoments)?.LandedHost(tick);
+
     private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _frame.Playing);
 
     /// <summary>What the decals are stepped against at a tick this frame shows.</summary>
@@ -585,7 +588,8 @@ public sealed partial class FramePresenter
                 _frame.ViewportHeight,
                 _frame.BlobbyShadows,
                 _frame.ShadowMaxRendered,
-                _frame.Shadows),
+                _frame.Shadows,
+                LandedHost(_frame.Tick)),
             device,
             Parts);
 
@@ -648,7 +652,8 @@ public sealed partial class FramePresenter
         partAt = Part("camera particles/sounds", partAt);
 
         ImpactFrame impacts = new(
-            _frame.Timeline, _frame.Loaded, tick, BulletSceneNow, viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors);
+            _frame.Timeline, _frame.Loaded, tick, BulletSceneNow, viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
+            LandedHost(tick));
 
         _impacts.Step(impacts);
 
@@ -678,7 +683,8 @@ public sealed partial class FramePresenter
             seeked,
             _models.WorldView,
             _frame.Playing,
-            _moment.FrameClock);
+            _moment.FrameClock,
+            LandedHost(tick));
 
         bool trails = _frameParticles.Trails(particles);
 

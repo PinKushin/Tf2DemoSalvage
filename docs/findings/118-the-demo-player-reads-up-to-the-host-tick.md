@@ -1034,10 +1034,26 @@ handed, the halloween scenario and the server time from the landed host's frame,
 camera's server tick (FOV time, death and freeze cams) from the landed host's `net_Tick`. Each value they take was
 measured 0 apart above, so no output moves; what moved is the source.
 
+**The four entity feeds, on the host (2026-12-12).** The host now owns its own tonemap, shadow control, sun and point
+camera feeds. It observes each received entity and samples each feed once per packet, as the timeline's walk does. The
+device's tonemap and monitor cameras, the sun glow, the monitor effects count and the shadows read the landed host, and
+the timeline otherwise. The point cameras' dormancy is the host's own entity flag, where the timeline asks its dormancy
+record. `host-frame-state`, every landed tick, measured:
+
+| demo | ticks | tonemap | shadow control | suns | point cameras | set on the host (tonemap / shadows / suns / cameras) |
+|---|---|---|---|---|---|---|
+| POV pug | 143,355 | 0 | 0 | 0 | 0 | 143,305 / 143,355 / 0 / 0 |
+| cp_process f12 | 96,629 | 1 | 1 | 0 | 0 | 96,602 / 96,628 / 0 / 0 |
+| pl_upward f12 | 74,082 | 1 | 1 | 1 | 0 | 74,055 / 74,081 / 74,081 / 0 |
+
+The one tick apart is tick 0 on both SourceTV demos, the first landed tick, and every tick after it agrees. At tick 0 the
+timeline already holds the sign-on packet's controllers and the host does not yet. Why the host lands at tick 0 before
+the packet carrying them is read is not established here. No demo in the three exercises a point camera, so that feed's
+0 apart is not evidence. Its wiring is the same loop the other three use, and a control would need a map with a monitor.
+
 **Not moved yet in group B:** the dormant players, whose record carries the overhead icons, a state machine the timeline
 alone keeps (`OverheadEffects`, B765): it moves with the players' overhead port, not before. `ObserverCamera.BuildingOf`
-reads the building's drawn pose off its timeline track. The camera's fog, the tonemap, the point cameras and the shadow
-control. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
+reads the building's drawn pose off its timeline track. The camera's fog. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
 only, where the client runs `FogControllerChanged`'s transition on a handle change and `UpdateFogBlend` every frame
 (`c_baseplayer.cpp:2767-2873`), and the view blends `lerptime` at draw (`viewrender.cpp:1503-1655`): B139's open list.
 

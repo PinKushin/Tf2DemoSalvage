@@ -72,6 +72,10 @@ public sealed class HostFrameStateProbe : IProbe
             foreach ((string name, bool same) in Compare(host, hostFrame, timeline, at))
             {
                 off[name] = off.GetValueOrDefault(name) + (same ? 0 : 1);
+                if (!same && off[name] == 1)
+                {
+                    output.WriteLine($"  {name} first off at {at}");
+                }
             }
 
             // The control: a value that never leaves its default is 0 apart whatever the host does.
@@ -81,7 +85,11 @@ public sealed class HostFrameStateProbe : IProbe
                 ("spectator gui", host.SpectatorGuiShown),
                 ("touched point", host.TouchedPoint >= 0),
                 ("escort red", host.EscortFor(SceneTeams.Red) != default),
-                ("escort blue", host.EscortFor(EscortPanels.TeamBlue) != default)])
+                ("escort blue", host.EscortFor(EscortPanels.TeamBlue) != default),
+                ("tonemap", host.Tonemap.At(at) != default),
+                ("shadow control", host.ShadowControl.At(at) is not null),
+                ("suns", host.Suns.At(at).Count > 0),
+                ("point cameras", host.PointCameras.At(at).Count > 0)])
             {
                 exercised[name] = exercised.GetValueOrDefault(name) + (set ? 1 : 0);
             }
@@ -117,6 +125,10 @@ public sealed class HostFrameStateProbe : IProbe
         ("touched point", host.TouchedPoint == timeline.TouchedPointAt(at)),
         ("escort red", host.EscortFor(SceneTeams.Red) == timeline.EscortAt(at, SceneTeams.Red)),
         ("escort blue", host.EscortFor(EscortPanels.TeamBlue) == timeline.EscortAt(at, EscortPanels.TeamBlue)),
+        ("tonemap", host.Tonemap.At(at) == timeline.Tonemap.At(at)),
+        ("shadow control", host.ShadowControl.At(at) == timeline.ShadowControl.At(at)),
+        ("suns", host.Suns.At(at).SequenceEqual(timeline.Suns.At(at))),
+        ("point cameras", host.PointCameras.At(at).SequenceEqual(timeline.PointCameras.At(at))),
         ("round state", hostFrame.RoundState == timeline.RoundStateAt(at)),
         ("rules", hostFrame.Rules == timeline.RulesAt(at)),
         ("server tick", hostFrame.ServerTick == timeline.ServerTickAt(at)),

@@ -144,7 +144,7 @@ public sealed partial class ViewerPresenter
 
         // **The fog in force at this tick, from the demo** (B139) — `EnableWorldFog` runs in every
         // view setup, so this is set beside the camera rather than once per map.
-        TickFeeds feeds = _camera.FeedsNow();
+        TickFeeds feeds = _camera.FeedsNow(tick => (_moments.Source as TimelineMoments)?.LandedHost(tick));
 
         device.WorldFog = feeds.WorldFog;
         device.SkyFog = feeds.SkyFog;

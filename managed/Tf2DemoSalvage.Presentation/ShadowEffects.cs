@@ -21,6 +21,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Blobby">`cl_blobbyshadows`: a player casts the blob.</param>
 /// <param name="MaxRendered">`r_shadowmaxrendered`: the cells a view may redraw this frame.</param>
 /// <param name="Shadows">`r_shadows`: off, no shadow is drawn at all.</param>
+/// <param name="Host">The host landed on this tick, whose received controller stands in for the timeline's; null reads the timeline.</param>
 internal readonly record struct ShadowStep(
     bool Enabled,
     DemoTimeline? Timeline,
@@ -33,7 +34,8 @@ internal readonly record struct ShadowStep(
     int ViewportHeight,
     bool Blobby = false,
     int MaxRendered = ShadowCasters.MaxRendered,
-    bool Shadows = true);
+    bool Shadows = true,
+    DemoHost? Host = null);
 
 /// <summary>
 /// The frame's render-to-texture shadows (B702, finding 107): the casters (<see cref="ShadowCasters"/>), the world
@@ -142,7 +144,7 @@ internal sealed class ShadowEffects(EntityModelSet models)
 
         _handed = [];
 
-        SceneShadowControl? control = step.Timeline?.ShadowControl.At(step.Tick);
+        SceneShadowControl? control = (step.Host?.ShadowControl ?? step.Timeline?.ShadowControl)?.At(step.Tick);
 
         // `r_shadows 0`: `ComputeShadowTextures` draws no cell (`clientshadowmgr.cpp:4005`) and engine.dll draws no shadow
         // decal (`FUN_180120f00`, `FUN_18012aac0`), blobs included.
