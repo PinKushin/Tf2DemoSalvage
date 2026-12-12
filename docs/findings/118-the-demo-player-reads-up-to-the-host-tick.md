@@ -1374,6 +1374,43 @@ entity's world transform: `CalcAbsolutePosition` is not ported on the host (the 
 not `ClientEntity`). Until it is, a parented recorder's blend uses his un-rotated `v_angle`, as the anim state already
 does (`ClientEntityList.UpdateClientSideAnimations`). Filed as B936.
 
+### Group C, the engine's route for the event streams (2026-12-12)
+
+Read in the decompiler, engine.dll x64 as installed on 2026-12-12. The addresses differ from those cited in the section
+headings above (`ReadPacket` `0x1800741e0`, `SkipToTick` `0x180074e10`): in this database, `0x180074e10` is inside the
+timedemo summary (`SourceBench.csv`), and the functions below were found again by their strings. The headings' addresses
+belong to another build (`docs/memory/an-engine-address-belongs-to-one-build.md`).
+
+- **The skip.** `CDemoPlayer::SkipToTick` is `0x180073b10` (string `DemoPlayer: SkipToTick`). It stores the target at
+  `this+0x5bc`, with `0x88000000` set on a forward target after a reload. `CDemoPlayer::ReadPacket` is `0x180072ee0`
+  (string `DemoPlayer: SkipToTick done`). It clears the target to -1 once the playback tick reaches it, and a
+  `dem_synctick` strips the `0x88000000` bits. `IsSkipping` is vtable slot `+0x48` at `0x180072a90`:
+  `m_bPlayingBack (+0x5b0) && m_nSkipToTick (+0x5bc) != -1`. The demo player global is `0x180522e38`.
+- **Game events fire whatever the skip.** `CClientState::ProcessGameEvent` (`0x1801f9510`, string
+  `CClientState::ProcessGameEvent`) unserializes the event and hands it to the game event manager's client-side fire. It
+  has no skip check.
+- **User messages dispatch whatever the skip.** `CClientState::ProcessUserMessage` (`0x1801fa010`, in the message handler
+  vtable's slot at `0x180381340`, after `ProcessGameEvent`'s at `0x180381338`; `ProcessSounds` is at `0x180381310` and
+  `ProcessTempEntities` at `0x180381358`, in `IServerMessageHandler`'s declared order) calls the client DLL's `DispatchUserMessage`. It has no
+  skip check.
+- **Unreliable temp entities are dropped while skipping.** `CClientState::ProcessTempEntities` (`0x1801f9bc0`): a message
+  with zero entries is one reliable event, queued with flag 2. Any other message returns at once when `IsSkipping()`.
+  Each event that is queued goes to `CL_QueueEvent`, at a fire time of the message's received time plus its own delay.
+- **Sounds are dropped while skipping, except static ones and stops.** `CClientState::ProcessSounds` (`0x1801f98b0`) parses
+  each sound into a tick-sorted queue (`0x18008a870`). `CL_DispatchSounds` (`0x18008bb10`) walks the queue in order, then
+  empties it. `CL_DispatchSound` (`0x18008b7f0`) first offers the sound to the client DLL (`IVEngineClient` slot `+0x250`).
+  It then returns without playing when the channel is not `CHAN_STATIC` (6), `IsSkipping()` is true, and the flags lack
+  `SND_STOP` (4). B934's end jump already showed the other half: the static starts are played.
+
+**What follows for our seek.** Our replay plays every frame to the target (D270: a seek draws the playthrough). It is
+not a `demo_gototick` skip, so none of these skip gates apply to it, and the host must not take them. The streams that
+were dropped would have been dropped only by a skip the viewer never makes.
+
+**What follows for the migration.** Every stream is delivered as it is read, frame by frame. A consumer that today
+windows a whole-demo list by tick becomes a receiver that keeps what the engine's receiver keeps. The death notices are
+an example: they keep each entry for its display time. That retained state is client state. So it has to travel with the
+host's snapshot, or a restore would lose it. Each consumer's own engine receiver is still *to be read* before it moves.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
