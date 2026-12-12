@@ -1934,6 +1934,24 @@ once a frame from `FUN_1801a4570` under that label) is `FUN_1800ff260`. That fun
 3. Otherwise, when the queue is not empty and the loader is idle (`+0xa0`), it starts the head's load
    (`DAT_1807a8ca0` vtable `+0x58`, with the name stripped of its leading `models/`) and marks the record in flight.
 
+**Where a model joins the queue** is `AddRefDynamicModel`, not the registration. `IVModelInfo`'s vtable is at
+`0x1803af8b8` (the object at `0x18047bf30`). Slot `+0x1a0` is `RegisterDynamicModel` (`0x1801c9c10`). It handles
+only client-side names and calls the model loader's `GetDynamicModel` (`+0xe8`, `0x1800faf30`), which finds or makes
+the record and loads nothing. Slot `+0x1b0` is `AddRefDynamicModel` (`0x1801ca720`). It forwards to the loader's
+`+0xf8` (`0x1800fb080`), which counts the reference. Then, when the record is neither loaded nor queued (flags
+`& 5`), it inserts the model into the queue at `+0x328`. It appends, except that a client-side reference goes to
+position 1, just behind the load in flight. After that it marks the record queued and, **if no load is in flight,
+runs the load step at once.** So the first worn item starts loading in the frame that references it. It still
+cannot finish in that frame, because the step returns after starting a load. Slot `+0x1c0`,
+`RegisterModelLoadCallback`, forwards to the loader's `+0x108` (`0x1800fb270`). That function calls back at once
+when the model is loaded, and otherwise stores the callback. *Read from the binary;* the slot names come from
+`ivmodelinfo.h:192-202` by order, which is *interpolated* (no RTTI was read).
+
+The model loader has no synchronous mode. Its only `mod_dynamic*` cvars are `mod_dynamicmodeldebug`,
+`mod_dynamicunloadtime`, `mod_dynamicunloadtex`, `mod_dynamicloadpause`, `mod_dynamicloadthrottle` and
+`mod_dynamicloadspew` (strings at `0x1803914e0`..`0x180391790`). The load step has exactly two callers: the per-frame
+update and `AddRef`. *Read from the binary.*
+
 So at most one worn item's model is loading at any time. Each one takes at least the frame that starts it and the frame
 that finds it finished, and possibly many more. The unload pass frees a model nobody references after
 `mod_dynamicunloadtime` seconds, clamped to 1–600.
@@ -1951,6 +1969,16 @@ for asking (D89's standing note). It is also not yet established what TF2 does i
 These are three reads plus one TF2 measurement (record a demo, count the frames a new wearer's items take), before
 anything is ported or asked.
 
+**Measured in live TF2, 2026-12-12** (`mod_dynamicloadspew 1`, `mod_dynamicmodeldebug 1`, `developer 1`; demos
+`auto-20260817-1720-cp_process_f12.dem` and `tf2-2026-pub-pov-clean.dem`). The demo path takes the same route. Each
+worn item prints `registered` when its name first arrives, and `addref` when a wearer references it. There is no
+synchronous load at signon: on the 2026 public demo, items register and are referenced in bursts as each player
+`connected` line arrives, well after the level has loaded. Partway through that demo, the `mod_dynamicmodeldebug`
+listing held 72 client-side names. When a model's last reference goes, it prints `release`, and the unload pass
+prints `unload` later. No line prints a load's completion or its duration: `"Load of %s took %.3f msec"`
+(`0x1803923d8`) did not print under `developer 1`. So the number of frames before a hat appears is **not measured**.
+The read gives the floor: two frames per model, one model at a time. The 2020 STV demo (`etf2l-12030`) did not play
+at all (`CL_ParseClassInfo_EndClasses: CreateDecoders failed`). *Measured on live TF2.*
 
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
