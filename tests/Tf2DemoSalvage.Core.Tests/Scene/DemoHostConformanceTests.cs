@@ -430,6 +430,89 @@ public sealed class DemoHostConformanceTests
         host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
+    /// <summary>
+    /// A precache table's entries arrive as they are read (D283 group D): `ProcessCreateStringTable` (engine.dll x64
+    /// `0x1800694d0`) installs the callback before it parses the entries, and `DataChanged` (`0x1801e6810`) fires inside
+    /// the read. So a signon's create arrives at the signon's tick, and a model a mid-match update adds arrives at the
+    /// tick its packet is read at, with its preload flag. The control: the world entry (index 1) never arrives.
+    /// </summary>
+    [Test]
+    public void RunFrame_ModelPrecacheCreateAtSignonThenALateUpdate_ArriveAtTheTicksTheyAreRead()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        byte[] preload = [2];
+
+        commands.Insert(0, SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            0,
+            SyntheticDemo.StringTable(
+                ModelPrecache.TableName,
+                [(string.Empty, []), ("maps/cp_x.bsp", preload), ("models/a.mdl", preload)])) with { Type = DemoCommandType.Signon });
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            SyntheticDemo.UpdateTable(0, [(string.Empty, []), ("maps/cp_x.bsp", preload), ("models/a.mdl", preload), ("models/late.mdl", [])])));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.HudHeard.Precaches
+            .Select(arrival => $"{arrival.Tick} {arrival.Table} {arrival.Index} {arrival.Name} {arrival.Preload}")
+            .ShouldBe(["0 modelprecache 2 models/a.mdl True", "102 modelprecache 3 models/late.mdl False"]);
+    }
+
+    /// <summary>
+    /// A host resumed from a checkpoint keeps the precache tables as read, so the late update's unchanged entries fire
+    /// nothing and only the new one arrives, as when playing straight through (D270).
+    /// </summary>
+    [Test]
+    public void FromCheckpoint_BeforeALatePrecacheUpdate_ArrivesOnlyTheNewEntry()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        byte[] preload = [2];
+
+        commands.Insert(0, SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            0,
+            SyntheticDemo.StringTable(
+                ModelPrecache.TableName,
+                [(string.Empty, []), ("maps/cp_x.bsp", preload), ("models/a.mdl", preload)])) with { Type = DemoCommandType.Signon });
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            SyntheticDemo.UpdateTable(0, [(string.Empty, []), ("maps/cp_x.bsp", preload), ("models/a.mdl", preload), ("models/late.mdl", [])])));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        using DemoHost played = Host(demo, TwoTicks);
+
+        while (played.Entities is null || played.PlaybackTick < 101)
+        {
+            played.RunFrame(played.IntervalPerTick);
+        }
+
+        using DemoHost resumed = DemoHost.FromCheckpoint(played.Checkpoint());
+        while (!resumed.Stopped)
+        {
+            resumed.RunFrame(resumed.IntervalPerTick);
+        }
+
+        resumed.HudHeard.Precaches
+            .Where(arrival => arrival.Tick > 101)
+            .Select(arrival => arrival.Name)
+            .ShouldBe(["models/late.mdl"]);
+    }
+
     private static string Played(SceneSound sound) =>
         $"{sound.Tick} {sound.Name} {sound.Channel} {sound.IsStop} {sound.FromSignon}";
 

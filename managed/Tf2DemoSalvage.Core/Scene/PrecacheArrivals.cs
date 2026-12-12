@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Net;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>One precache entry a table callback fired on, as the engine's would have (D283 group D).</summary>
+/// <param name="Table">The table's name.</param>
+/// <param name="Index">The entry's index in the table.</param>
+/// <param name="Name">The entry's string: a model, sound, decal, particle system or material name.</param>
+/// <param name="Preload">
+/// Whether its user data carries <c>RES_PRELOAD</c> (flag 2), which <c>SetModel</c> (engine.dll x64 <c>0x1800a3d10</c>)
+/// and <c>SetSound</c> (<c>0x1800a4290</c>) read as "load now". Only those two tables read it; false for the rest.
+/// </param>
+/// <param name="Tick">The tick the message carrying it was read at.</param>
+public sealed record PrecacheArrival(string Table, int Index, string Name, bool Preload, int Tick);
+
+/// <summary>
+/// The precache string tables as the client holds them, and which entries each read fires a callback on (finding 118,
+/// "Group D, precache").
+/// </summary>
+/// <remarks>
+/// <c>DataChanged</c> (<c>0x1801e6810</c>) fires inside the message read, with no queue: <c>AddString</c>
+/// (<c>0x1801e61a0</c>) for a new string or an existing one whose user data changed, and <c>SetStringUserData</c>
+/// (<c>0x1801e8dd0</c>) when the data changed. The engine installs one callback per precache table
+/// (<c>CClientState::InstallStringTableCallback</c>, <c>0x1800a3270</c>), each with its own index guard; the client DLL
+/// installs <c>Materials</c> and <c>ParticleEffectNames</c> (<c>cdll_client_int.cpp:1843-1859</c>) with none. Any other
+/// table fires nothing here. A create, and the <c>dem_stringtables</c> block read as one, starts its table empty
+/// (<c>DeleteAllStrings</c>, <c>0x1801e6880</c>), so every entry it carries is new.
+/// </remarks>
+public sealed class PrecacheArrivals
+{
+    private readonly Dictionary<string, Dictionary<int, (string Name, byte[] Data)>> _tables = new(StringComparer.Ordinal);
+
+    /// <summary>The lowest index a table's callback acts on, or null for a table with no callback.</summary>
+    /// <param name="table">The table's name.</param>
+    /// <returns>The guard.</returns>
+    private static int? FirstIndex(string table) => table switch
+    {
+        ModelPrecache.TableName => 2,
+        SoundNames.TableName or GenericTableName => 1,
+        DecalTableName or ModelPrecache.DynamicTableName or ParticleTableName or MaterialsTableName => 0,
+        _ => null,
+    };
+
+    /// <summary>The generic precache table's name.</summary>
+    public const string GenericTableName = "genericprecache";
+
+    /// <summary>The decal precache table's name.</summary>
+    public const string DecalTableName = "decalprecache";
+
+    /// <summary>The particle system names table's name.</summary>
+    public const string ParticleTableName = "ParticleEffectNames";
+
+    /// <summary>The materials table's name.</summary>
+    public const string MaterialsTableName = "Materials";
+
+    /// <summary>Reads one message's entries into a table and returns those its callback fires on, in the order read.</summary>
+    /// <param name="table">The table's name.</param>
+    /// <param name="entries">The message's entries.</param>
+    /// <param name="replace">True for a create or a <c>dem_stringtables</c> block, which start the table empty.</param>
+    /// <param name="tick">The tick the message is read at.</param>
+    /// <returns>The arrivals; empty for a table with no callback.</returns>
+    public IReadOnlyList<PrecacheArrival> Read(string table, IReadOnlyList<StringTableEntry> entries, bool replace, int tick)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        if (FirstIndex(table) is not { } first)
+        {
+            return [];
+        }
+
+        if (!_tables.TryGetValue(table, out Dictionary<int, (string Name, byte[] Data)>? held))
+        {
+            held = [];
+            _tables[table] = held;
+        }
+
+        if (replace)
+        {
+            held.Clear();
+        }
+
+        bool readsPreload = table is ModelPrecache.TableName or SoundNames.TableName;
+        List<PrecacheArrival> arrived = [];
+        foreach (StringTableEntry entry in entries)
+        {
+            bool known = held.TryGetValue(entry.Index, out (string Name, byte[] Data) was);
+            if ((entry.Text ?? (known ? was.Name : null)) is not { } name)
+            {
+                continue;
+            }
+
+            byte[] data = [.. entry.UserData];
+            if (known && string.Equals(was.Name, name, StringComparison.Ordinal) && was.Data.AsSpan().SequenceEqual(data))
+            {
+                continue;
+            }
+
+            held[entry.Index] = (name, data);
+            if (entry.Index >= first)
+            {
+                arrived.Add(new PrecacheArrival(table, entry.Index, name, readsPreload && data.Length > 0 && (data[0] & 2) != 0, tick));
+            }
+        }
+
+        return arrived;
+    }
+}
