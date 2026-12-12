@@ -1436,6 +1436,12 @@ stops at 89 commands (`:1620`). The list and `Holds` remain for the timeline pat
 timeline's command list, sorted by read sequence. It differs from the ring only where a slot was read as another
 sequence, the same rare case. That goes with group G's fallback.
 
+Round five compared each statement of the loop and `GetUserCmd` with the host's walk and found one difference. A slot
+never written is the zeroed `CUserCmd` the buffer was allocated with (`in_main.cpp:1652`, `Reset` in
+`usercmd.h:41-43`). It answers sequence 0, so a packet acknowledging -1 runs command 0 before 1. `CommandBuffer.Get` now
+does the same. The timeline's list holds no unwritten slot and still runs only 1 there, which is the same group G
+fallback. Whether any real demo acknowledges -1 is not checked.
+
 **Not parity yet:** where no host has landed on the tick asked — the seek scan's earlier ticks above all — prediction
 still reads the timeline's whole lists. That fallback goes with group G, which gives a seek its own host at each tick.
 
