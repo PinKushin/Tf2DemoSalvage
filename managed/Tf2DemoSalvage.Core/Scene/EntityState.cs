@@ -621,7 +621,7 @@ public sealed partial class EntityState
 
             // **Absent means 1, not 0.** maxdensity caps the fog; a controller that does not send
             // it wants no cap, and defaulting to zero would switch fog off entirely while
-            // reporting that it is on.
+            // reporting that it is on. The host's sky reads 0 instead (SkyboxFogParams): the timeline's sky is group G.
             Number(Key(FogMaxDensityProperty)) ?? 1f,
 
             // Absent before the field existed — the 2007 table has no `m_fog.radial` — and absent

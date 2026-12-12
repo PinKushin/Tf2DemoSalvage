@@ -56,7 +56,7 @@ public sealed class PlaybackRenderHandleProbe : IProbe
         for (double tick = 1d; tick < timeline.LastTick && !playback.Host.Stopped; tick += 0.3 + (1.9 * phase))
         {
             phase = (phase + 0.6180339887) % 1d;
-            playback.AdvanceTo(tick, jumped: false);
+            playback.AdvanceTo(tick, jumped: false, ViewGates.Drawn);
             timeline.PropsAt(tick, props);
             foreach (SceneProp prop in props)
             {

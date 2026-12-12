@@ -82,7 +82,7 @@ public sealed class PlaybackDoorsProbe : IProbe
         for (double tick = 1d; tick < timeline.LastTick && !playback.Host.Stopped; tick += 0.3 + (1.9 * phase))
         {
             phase = (phase + 0.6180339887) % 1d;
-            playback.AdvanceTo(tick, jumped: false);
+            playback.AdvanceTo(tick, jumped: false, ViewGates.Drawn);
             timeline.PropsAt(tick, props);
             foreach (SceneProp prop in props)
             {
@@ -208,7 +208,7 @@ public sealed class PlaybackDoorsProbe : IProbe
         }
 
         System.Diagnostics.Stopwatch rewind = System.Diagnostics.Stopwatch.StartNew();
-        playback.AdvanceTo(timeline.LastTick / 2d, jumped: true);
+        playback.AdvanceTo(timeline.LastTick / 2d, jumped: true, ViewGates.Drawn);
         output.WriteLine(
             $"rewind to tick {timeline.LastTick / 2d:0} took {rewind.Elapsed.TotalMilliseconds:0} ms at {snapshotSeconds} s between snapshots");
     }

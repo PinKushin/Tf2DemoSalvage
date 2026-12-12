@@ -60,7 +60,7 @@ public sealed class DemoHost : IDisposable
     private readonly DemoPlayer? _view;
     private readonly NameTable _materials = new();
     private readonly EscortPanels _escort = new();
-    private readonly PlayerFog _fog = new();
+    private PlayerFog _fog = new();
     /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
     private const string SkyDirectionProperty = "m_skybox3d.fog.dirPrimary";
 
@@ -308,8 +308,10 @@ public sealed class DemoHost : IDisposable
 
         // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`
         // (`:598-622`, `:633`) reads `GetFogParams()->farz`, `&m_CurrentFog`: before this frame's data changes and
-        // `UpdateFogController` (`:2194`, `:2207`).
-        FogFarZ = TryLocal(out _) ? _fog.Current.FarZ : null;
+        // `UpdateFogController` (`:2194`, `:2207`). A player created this frame is a new, zeroed entity whose
+        // `DataChanged(created)` has not run yet: its farz is 0, which `GetZFar` does not take (`view.cpp:609-615`).
+        float farZ = TryLocal(out _) && Entities!.Get(_playerSlot + 1) is { DataChangeEventCreated: false } ? _fog.Current.FarZ : 0;
+        FogFarZ = farZ > 0 ? farZ : null;
         Entities?.UpdateClientSideAnimations(frame, (float)frameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
@@ -350,9 +352,10 @@ public sealed class DemoHost : IDisposable
     /// <param name="gates">
     /// The freeze frame, which draws none of the three (`:2059-2067`); the monitors' test; the 3D sky's visibility, to which
     /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`); and the main
-    /// view's eye in a fog volume, which makes no `EnableWorldFog` (`:5766-5781`). A monitor's own view decides its own eye in
-    /// a fog volume (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`' `DetermineWaterRenderInfo`,
-    /// `:2672`), which the host does not model: every monitor draws through `EnableWorldFog` (finding 118).
+    /// view's world fog, which the eye in a fog volume skips unless expensive water refracts (<see cref="ViewGates.WorldFogDrawn"/>).
+    /// A monitor's own view decides its own eye in a fog volume (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through
+    /// `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`), which the host does not model: every monitor draws through
+    /// `EnableWorldFog` (finding 118).
     /// </param>
     public void RenderView(ViewGates gates)
     {
@@ -361,6 +364,7 @@ public sealed class DemoHost : IDisposable
             _monitorsDrawn = [];
             SkyFog = null;
             WorldFog = null;
+            ClearFogColor = null;
             return;
         }
 
@@ -374,13 +378,36 @@ public sealed class DemoHost : IDisposable
         // `ViewDrawScene`'s clear to the fog colour (`:1417-1424`, `SetClearColorToFogColor` `:754-768`) reads the render
         // context's last fog colour, before the main view's world sets its own.
         ClearFogColor = _fog.FogColor;
-        WorldFog = hasLocal && !gates.EyeInFogVolume ? _fog.World(CurTime, eye) : null;
+        WorldFog = hasLocal && gates.WorldFogDrawn ? _fog.World(CurTime, eye) : null;
+        _rendered = gates;
     }
 
     /// <summary>
+    /// A frame the viewer holds still, D279 (`docs/memory/a-paused-frame-is-frozen.md`, above Valve, which renders every frame):
+    /// with the gates last rendered, nothing; with others, the fog <see cref="RenderView"/> would draw for them from the held
+    /// state, on a copy of it, so no blend normalisation, sky direction or fog colour is written back.
+    /// </summary>
+    public void RenderHeld(ViewGates gates)
+    {
+        if (gates == _rendered)
+        {
+            return;
+        }
+
+        PlayerFog held = _fog;
+        _fog = held.Copy();
+        RenderView(gates);
+        _fog = held;
+    }
+
+    /// <summary>The gates <see cref="RenderView"/> last drew with; null before its first.</summary>
+    private ViewGates? _rendered;
+
+    /// <summary>
     /// `GetZFar`'s fog half (`view.cpp:598-622`): the local player's `m_CurrentFog.farz` as `SetUpViews` read it at this frame's
-    /// render start, or null with no local player. The engine takes it when `r_farz` is below 1 and `farz` above 0, else
-    /// `r_mapextents · 1.73205080757f` or `r_farz`: those convars are the presentation's.
+    /// render start, when the engine takes it: `farz` above 0 (`:609-615`), and `r_farz` below 1, which is the presentation's.
+    /// Null with no local player, with a player created this frame (zeroed) or with `farz` at or below 0: the engine then
+    /// falls back to `r_mapextents · 1.73205080757f` or `r_farz`, both the presentation's.
     /// </summary>
     public float? FogFarZ { get; private set; }
 
@@ -388,7 +415,10 @@ public sealed class DemoHost : IDisposable
     /// The colour `SetClearColorToFogColor` (`viewrender.cpp:754-768`) would clear the main view to this frame: the render
     /// context's fog colour after the monitors and the 3D sky, which is the previous frame's last when neither set one;
     /// null before any fog was drawn. Used only when `ViewDrawScene` clears to fog (no 3D sky drawn, the sky not visible,
-    /// radial vis, `:1417-1424`), which the renderer decides; its HDR scale is the renderer's too.
+    /// radial vis, `:1417-1424`), which the renderer decides; its HDR scale is the renderer's too. Null on a frozen frame,
+    /// which draws no main view. The engine reads it back as <c>unsigned char ucFogColor[3]</c> (`:756-758`); the float to
+    /// byte conversion `FogColor3fv` makes is not in the SDK and was not found by the decompiler, so it is left to the
+    /// renderer, unverified.
     /// </summary>
     public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
 

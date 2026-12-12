@@ -30,6 +30,9 @@ public sealed class DemoPlaybackConformanceTests
 
     private static string Digest(DemoPlayback playback) => playback.Host.Digest();
 
+    /// <summary>Every frame drawn whole; the fog's gates are <see cref="PlayerFogConformanceTests"/>'.</summary>
+    private static readonly ViewGates Drawn = ViewGates.Drawn;
+
     /// <summary>A frame of between a third of a tick and two ticks, so frames run no tick, one, or two.</summary>
     private static double FrameTime(Random random) => (0.3 + (1.9 * random.NextDouble())) * ScenePropTrack.Tf2TickInterval;
 
@@ -39,7 +42,7 @@ public sealed class DemoPlaybackConformanceTests
         List<(int, bool, string)> played = [];
         while (!playback.Host.Stopped)
         {
-            playback.RunFrame(FrameTime(frames));
+            playback.RunFrame(FrameTime(frames), Drawn);
             played.Add((playback.Host.PlaybackTick, playback.Host.Synced, Digest(playback)));
         }
 
@@ -61,8 +64,8 @@ public sealed class DemoPlaybackConformanceTests
         PlayToTheEnd(playback, new Random(0));
         (int Tick, double Drawn, string Digest) last = (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback));
 
-        playback.RunFrame(ScenePropTrack.Tf2TickInterval);
-        playback.AdvanceTo(playback.Host.DrawnTick + 3.5, jumped: false);
+        playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.AdvanceTo(playback.Host.DrawnTick + 3.5, jumped: false, Drawn);
 
         (playback.Host.PlaybackTick, playback.Host.DrawnTick, Digest(playback)).ShouldBe(last);
     }
@@ -77,7 +80,7 @@ public sealed class DemoPlaybackConformanceTests
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
-        playback.Seek(40, viewerFrameTime);
+        playback.Seek(40, viewerFrameTime, Drawn);
 
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
@@ -95,7 +98,7 @@ public sealed class DemoPlaybackConformanceTests
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
-        Should.Throw<ArgumentOutOfRangeException>(() => playback.Seek(40, viewerFrameTime)).ParamName.ShouldBe("viewerFrameTime");
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.Seek(40, viewerFrameTime, Drawn)).ParamName.ShouldBe("viewerFrameTime");
     }
 
     /// <summary>
@@ -110,8 +113,8 @@ public sealed class DemoPlaybackConformanceTests
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
-        Should.Throw<ArgumentOutOfRangeException>(() => playback.RunFrame(frameTime));
-        playback.Seek(40, ScenePropTrack.Tf2TickInterval);
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.RunFrame(frameTime, Drawn));
+        playback.Seek(40, ScenePropTrack.Tf2TickInterval, Drawn);
 
         playback.Host.PlaybackTick.ShouldBeGreaterThanOrEqualTo(40);
     }
@@ -120,11 +123,13 @@ public sealed class DemoPlaybackConformanceTests
     /// The host adds a frame time as a float (`Host_FilterTime`'s `host_frametime`), so a frame time that differs from the
     /// recorded one only past a float's precision runs the host to the same state: the frames recorded after it are kept.
     /// One that differs as a float, by its last bit, discards them: the seek lands on the first synced frame, and the
-    /// record keeps the frames through the first synced frame, plus the new one.
+    /// record keeps the frames through the first synced frame, plus the new one. Other gates discard them too: the render
+    /// writes the fog back, so the frame renders the host to another state.
     /// </summary>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void RunFrame_AfterASeekBackAFrameTime_KeepsTheRecordedFramesOnlyWhenEqualAsAFloat(bool differsAsFloat)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void RunFrame_AfterASeekBack_KeepsTheRecordedFramesOnlyWhenTheFloatTimeAndGatesMatch(bool differsAsFloat, bool otherGates)
     {
         double recordedTime = ScenePropTrack.Tf2TickInterval;
         double again = differsAsFloat ? MathF.BitIncrement((float)recordedTime) : (float)recordedTime;
@@ -134,7 +139,7 @@ public sealed class DemoPlaybackConformanceTests
         {
             while (!fresh.Host.Synced && !fresh.Host.Stopped)
             {
-                fresh.RunFrame(recordedTime);
+                fresh.RunFrame(recordedTime, Drawn);
                 toSync++;
             }
 
@@ -146,13 +151,13 @@ public sealed class DemoPlaybackConformanceTests
         using DemoPlayback playback = Playback(Demo(0), double.PositiveInfinity);
         for (int frame = 0; frame < 60; frame++)
         {
-            playback.RunFrame(recordedTime);
+            playback.RunFrame(recordedTime, Drawn);
         }
 
-        playback.Seek(int.MinValue, recordedTime);
-        playback.RunFrame(again);
+        playback.Seek(int.MinValue, recordedTime, Drawn);
+        playback.RunFrame(again, otherGates ? Drawn with { DrawMonitors = false } : Drawn);
 
-        playback.RecordedFrames.ShouldBe(differsAsFloat ? toSync + 1 : 60);
+        playback.RecordedFrames.ShouldBe(differsAsFloat || otherGates ? toSync + 1 : 60);
     }
 
     /// <summary>A NaN or negative snapshot spacing is not a spacing (a NaN would silently act as infinity): refused at construction.</summary>
@@ -169,7 +174,7 @@ public sealed class DemoPlaybackConformanceTests
     {
         using DemoPlayback playback = Playback(Demo(0), 0.25);
 
-        Should.Throw<ArgumentOutOfRangeException>(() => playback.AdvanceTo(tick, jumped: false));
+        Should.Throw<ArgumentOutOfRangeException>(() => playback.AdvanceTo(tick, jumped: false, Drawn));
     }
 
     /// <summary>
@@ -182,13 +187,13 @@ public sealed class DemoPlaybackConformanceTests
         using DemoPlayback playback = Playback(Demo(0), 0.25);
         while (!playback.Host.Synced || playback.Host.PlaybackTick < 20)
         {
-            playback.RunFrame(2 * ScenePropTrack.Tf2TickInterval);
+            playback.RunFrame(2 * ScenePropTrack.Tf2TickInterval, Drawn);
         }
 
         DemoHost host = playback.Host;
         (double Drawn, string Digest) drawn = (host.DrawnTick, Digest(playback));
 
-        playback.AdvanceTo(drawn.Drawn - 1.5, jumped: false);
+        playback.AdvanceTo(drawn.Drawn - 1.5, jumped: false, Drawn);
 
         playback.Host.ShouldBeSameAs(host);
         (playback.Host.DrawnTick, Digest(playback)).ShouldBe(drawn);
@@ -212,7 +217,7 @@ public sealed class DemoPlaybackConformanceTests
         double target = playback.Host.DrawnTick + (0.8 / playback.Host.IntervalPerTick);
         target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
 
-        playback.AdvanceTo(target, jumped).ShouldBeTrue();
+        playback.AdvanceTo(target, jumped, Drawn).ShouldBeTrue();
 
         playback.RecordedFrames.ShouldBe(before + frames);
         if (!jumped)
@@ -240,7 +245,7 @@ public sealed class DemoPlaybackConformanceTests
             // Backward, forward past the current frame, the start, and the same tick twice.
             foreach (int target in (int[])[last / 2, last / 4, (3 * last) / 4, 0, last, last / 3, last / 3])
             {
-                playback.Seek(target, ScenePropTrack.Tf2TickInterval);
+                playback.Seek(target, ScenePropTrack.Tf2TickInterval, Drawn);
 
                 (playback.Host.PlaybackTick, Digest(playback)).ShouldBe(
                     (Landing(played, target).Tick, Landing(played, target).Digest), $"seed {seed}, target {target}");
@@ -262,14 +267,14 @@ public sealed class DemoPlaybackConformanceTests
         List<(int Tick, bool Synced, string Digest)> first = PlayToTheEnd(playback, new Random(1));
         int last = first.Where(frame => frame.Synced).Max(frame => frame.Tick);
 
-        playback.Seek(last / 3, ScenePropTrack.Tf2TickInterval);
+        playback.Seek(last / 3, ScenePropTrack.Tf2TickInterval, Drawn);
         int turn = playback.Host.PlaybackTick;
         List<(int Tick, bool Synced, string Digest)> second = PlayToTheEnd(playback, new Random(99));
 
-        playback.Seek((2 * last) / 3, ScenePropTrack.Tf2TickInterval);
+        playback.Seek((2 * last) / 3, ScenePropTrack.Tf2TickInterval, Drawn);
         Digest(playback).ShouldBe(Landing(second, (2 * last) / 3).Digest);
 
-        playback.Seek(turn - 5, ScenePropTrack.Tf2TickInterval);
+        playback.Seek(turn - 5, ScenePropTrack.Tf2TickInterval, Drawn);
         Digest(playback).ShouldBe(Landing(first, turn - 5).Digest);
     }
 
@@ -286,15 +291,15 @@ public sealed class DemoPlaybackConformanceTests
         using DemoPlayback straight = Playback(demo, snapshotSeconds: double.PositiveInfinity);
         foreach (double frame in opening)
         {
-            sought.RunFrame(frame);
-            straight.RunFrame(frame);
+            sought.RunFrame(frame, Drawn);
+            straight.RunFrame(frame, Drawn);
         }
 
         int target = straight.Host.PlaybackTick + 30;
-        sought.Seek(target, viewer);
+        sought.Seek(target, viewer, Drawn);
         while (!(straight.Host.Synced && straight.Host.PlaybackTick >= target) && !straight.Host.Stopped)
         {
-            straight.RunFrame(viewer);
+            straight.RunFrame(viewer, Drawn);
         }
 
         Digest(sought).ShouldBe(Digest(straight));
@@ -316,7 +321,7 @@ public sealed class DemoPlaybackConformanceTests
         Opening(sought, new Random(2));
         int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
 
-        sought.Seek(target, viewer).ShouldBeTrue();
+        sought.Seek(target, viewer, Drawn).ShouldBeTrue();
 
         (string landed, int jumped) = WalkLanding(demo, target, viewer);
         Digest(sought).ShouldBe(landed);
@@ -341,12 +346,12 @@ public sealed class DemoPlaybackConformanceTests
         DemoHost waiting = sought.Host;
         string drawn = Digest(sought);
 
-        sought.Seek(target, viewer).ShouldBeFalse();
-        sought.AdvanceTo(target, jumped: true).ShouldBeFalse();
+        sought.Seek(target, viewer, Drawn).ShouldBeFalse();
+        sought.AdvanceTo(target, jumped: true, Drawn).ShouldBeFalse();
 
         sought.Host.ShouldBeSameAs(waiting);
         Digest(sought).ShouldBe(drawn);
-        while (!sought.Seek(target, viewer))
+        while (!sought.Seek(target, viewer, Drawn))
         {
             sought.WalkFrame().ShouldBeTrue("the walk reaches the target before dem_stop");
             walked++;
@@ -379,7 +384,7 @@ public sealed class DemoPlaybackConformanceTests
         await sought.WalkAhead().ConfigureAwait(false);
         int target = LastTick(demo) / 2;
 
-        sought.Seek(target, viewer).ShouldBeTrue();
+        sought.Seek(target, viewer, Drawn).ShouldBeTrue();
 
         (string landed, int jumped) = WalkLanding(demo, target, viewer);
         Digest(sought).ShouldBe(landed);
@@ -397,7 +402,7 @@ public sealed class DemoPlaybackConformanceTests
         sought.WalkFrame().ShouldBeTrue();
         DemoHost waiting = sought.Host;
 
-        sought.Seek(LastTick(demo) / 2, ScenePropTrack.Tf2TickInterval).ShouldBeFalse();
+        sought.Seek(LastTick(demo) / 2, ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeFalse();
 
         sought.Host.ShouldBeSameAs(waiting);
         sought.RecordedFrames.ShouldBe(0);
@@ -425,17 +430,18 @@ public sealed class DemoPlaybackConformanceTests
             {
                 (landed, drawn) = (walk.PlaybackTick, walk.Digest());
                 walk.RunFrame(walk.IntervalPerTick);
+                walk.RenderView(Drawn);
             }
         }
 
-        sought.Seek(jump, viewer).ShouldBeTrue();
+        sought.Seek(jump, viewer, Drawn).ShouldBeTrue();
         string atJump = Digest(sought);
         int frames = sought.RecordedFrames;
-        sought.Seek(landed, viewer).ShouldBeTrue();
+        sought.Seek(landed, viewer, Drawn).ShouldBeTrue();
 
         Digest(sought).ShouldBe(drawn);
         sought.RecordedFrames.ShouldBe(frames, "the record after the landing is kept");
-        sought.Seek(jump, viewer).ShouldBeTrue();
+        sought.Seek(jump, viewer, Drawn).ShouldBeTrue();
         Digest(sought).ShouldBe(atJump);
     }
 
@@ -466,20 +472,21 @@ public sealed class DemoPlaybackConformanceTests
             {
                 (landed, drawn) = (walk.PlaybackTick, walk.Digest());
                 walk.RunFrame(walk.IntervalPerTick);
+                walk.RenderView(Drawn);
             }
         }
 
-        sought.Seek(jump, viewer).ShouldBeTrue();
+        sought.Seek(jump, viewer, Drawn).ShouldBeTrue();
         int frames = sought.RecordedFrames;
         if (fromTheGroundBefore)
         {
-            sought.AdvanceTo(openingEnd, jumped: true).ShouldBeTrue();
+            sought.AdvanceTo(openingEnd, jumped: true, Drawn).ShouldBeTrue();
             sought.RecordedFrames.ShouldBe(frames, "back on the ground before the jump, nothing forgotten");
-            sought.Seek(landed, viewer).ShouldBeTrue();
+            sought.Seek(landed, viewer, Drawn).ShouldBeTrue();
         }
         else
         {
-            sought.AdvanceTo(WalkDrawn(demo, landed) + offset, jumped: true).ShouldBeTrue();
+            sought.AdvanceTo(WalkDrawn(demo, landed) + offset, jumped: true, Drawn).ShouldBeTrue();
         }
 
         Digest(sought).ShouldBe(drawn);
@@ -503,15 +510,15 @@ public sealed class DemoPlaybackConformanceTests
         Opening(alone, new Random(2));
         int played = sought.Host.PlaybackTick;
         int jump = (played + LastTick(demo)) / 2;
-        sought.Seek(jump, viewer).ShouldBeTrue();
+        sought.Seek(jump, viewer, Drawn).ShouldBeTrue();
         for (int frame = 0; frame < 20; frame++)
         {
-            sought.RunFrame(viewer);
+            sought.RunFrame(viewer, Drawn);
         }
 
         int gap = (played + jump) / 2;
-        sought.Seek(gap, viewer).ShouldBeTrue();
-        alone.Seek(gap, viewer);
+        sought.Seek(gap, viewer, Drawn).ShouldBeTrue();
+        alone.Seek(gap, viewer, Drawn);
 
         (string landed, int jumped) = WalkLanding(demo, gap, viewer);
         Digest(alone).ShouldNotBe(landed, "the control: a replay here lands elsewhere");
@@ -520,11 +527,11 @@ public sealed class DemoPlaybackConformanceTests
 
         // The ground behind the new landing ends where playing stopped, not where the dropped jump's record did.
         int nearer = (played + gap) / 2;
-        sought.Seek(nearer, viewer).ShouldBeTrue();
+        sought.Seek(nearer, viewer, Drawn).ShouldBeTrue();
         Digest(sought).ShouldBe(WalkLanding(demo, nearer, viewer).Digest);
 
         // The dropped jump left nothing behind: past it is ground never drawn.
-        sought.Seek(jump + 10, viewer).ShouldBeTrue();
+        sought.Seek(jump + 10, viewer, Drawn).ShouldBeTrue();
         Digest(sought).ShouldBe(WalkLanding(demo, jump + 10, viewer).Digest);
     }
 
@@ -545,13 +552,13 @@ public sealed class DemoPlaybackConformanceTests
         int last = LastTick(demo);
         int first = played + ((last - played) / 2);
         double firstDrawn = WalkDrawn(demo, first);
-        sought.AdvanceTo(firstDrawn + 0.00001, jumped: true).ShouldBeTrue();
+        sought.AdvanceTo(firstDrawn + 0.00001, jumped: true, Drawn).ShouldBeTrue();
         int frames = sought.RecordedFrames;
-        sought.AdvanceTo(WalkDrawn(demo, played + ((last - played) * 3 / 4)) + 0.00001, jumped: true).ShouldBeTrue();
+        sought.AdvanceTo(WalkDrawn(demo, played + ((last - played) * 3 / 4)) + 0.00001, jumped: true, Drawn).ShouldBeTrue();
         sought.RecordedFrames.ShouldBe(frames, "neither jump ran a frame past its landing");
 
         int gap = (played + first) / 2;
-        sought.Seek(gap, viewer).ShouldBeTrue();
+        sought.Seek(gap, viewer, Drawn).ShouldBeTrue();
 
         (string landed, int jumped) = WalkLanding(demo, gap, viewer);
         Digest(sought).ShouldBe(landed);
@@ -577,8 +584,8 @@ public sealed class DemoPlaybackConformanceTests
         target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
         string before = Digest(walked);
 
-        walked.AdvanceTo(target, jumped: true).ShouldBe(plays);
-        alone.AdvanceTo(target, jumped: true).ShouldBeTrue();
+        walked.AdvanceTo(target, jumped: true, Drawn).ShouldBe(plays);
+        alone.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
 
         Digest(walked).ShouldBe(plays ? Digest(alone) : before);
     }
@@ -599,8 +606,8 @@ public sealed class DemoPlaybackConformanceTests
         walked.WalkFrame().ShouldBeTrue();
         int target = walked.Host.PlaybackTick + (int)Math.Ceiling(0.2 / walked.Host.IntervalPerTick);
 
-        walked.Seek(target, viewer).ShouldBeTrue();
-        alone.Seek(target, viewer);
+        walked.Seek(target, viewer, Drawn).ShouldBeTrue();
+        alone.Seek(target, viewer, Drawn);
 
         Digest(walked).ShouldBe(Digest(alone));
     }
@@ -620,11 +627,11 @@ public sealed class DemoPlaybackConformanceTests
         Opening(walked, new Random(2));
         Opening(alone, new Random(2));
         int target = walked.Host.PlaybackTick + 1;
-        walked.Seek(int.MinValue, viewer);
-        alone.Seek(int.MinValue, viewer);
+        walked.Seek(int.MinValue, viewer, Drawn);
+        alone.Seek(int.MinValue, viewer, Drawn);
 
-        walked.Seek(target, viewer).ShouldBeTrue();
-        alone.Seek(target, viewer);
+        walked.Seek(target, viewer, Drawn).ShouldBeTrue();
+        alone.Seek(target, viewer, Drawn);
 
         Digest(walked).ShouldBe(Digest(alone));
     }
@@ -679,7 +686,7 @@ public sealed class DemoPlaybackConformanceTests
         Should.Throw<InvalidOperationException>(() => playback.WalkAhead().GetAwaiter().GetResult());
         Opening(playback, new Random(2));
 
-        playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, ScenePropTrack.Tf2TickInterval).ShouldBeTrue();
+        playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
     }
 
     /// <summary>Commands that fail when read on any thread but one: the walk's own thread fails at its first read.</summary>
@@ -709,6 +716,7 @@ public sealed class DemoPlaybackConformanceTests
         {
             walk.Stopped.ShouldBeFalse("the target lies inside the demo");
             walk.RunFrame(walk.IntervalPerTick);
+            walk.RenderView(Drawn);
             if (walk.Synced && walk.PlaybackTick >= target)
             {
                 break;
@@ -722,6 +730,7 @@ public sealed class DemoPlaybackConformanceTests
         while (!(landed.Synced && landed.PlaybackTick >= target))
         {
             landed.RunFrame(viewer);
+            landed.RenderView(Drawn);
             jumped++;
         }
 
@@ -737,8 +746,8 @@ public sealed class DemoPlaybackConformanceTests
         List<(int Tick, bool Synced, string Digest)> opening = Opening(playback, new Random(2));
         int played = opening[^1].Tick;
 
-        playback.Seek((played + LastTick(Demo(2))) / 2, ScenePropTrack.Tf2TickInterval);
-        playback.Seek(played - 5, ScenePropTrack.Tf2TickInterval);
+        playback.Seek((played + LastTick(Demo(2))) / 2, ScenePropTrack.Tf2TickInterval, Drawn);
+        playback.Seek(played - 5, ScenePropTrack.Tf2TickInterval, Drawn);
 
         Digest(playback).ShouldBe(Landing(opening, played - 5).Digest);
     }
@@ -757,23 +766,23 @@ public sealed class DemoPlaybackConformanceTests
         await playback.WalkAhead().ConfigureAwait(false);
         for (int frame = 0; frame < OpeningFrames; frame++)
         {
-            playback.RunFrame(viewer);
+            playback.RunFrame(viewer, Drawn);
         }
 
         int played = playback.Host.PlaybackTick;
         int jump = (played + LastTick(Demo(2))) / 2;
-        playback.Seek(jump + 10, viewer);
+        playback.Seek(jump + 10, viewer, Drawn);
         string jumped = Digest(playback);
-        playback.Seek((played + jump) / 2, viewer);
+        playback.Seek((played + jump) / 2, viewer, Drawn);
 
         List<(int Tick, bool Synced, string Digest)> again = [];
         while (!playback.Host.Stopped && playback.Host.PlaybackTick < jump + 20)
         {
-            playback.RunFrame(viewer);
+            playback.RunFrame(viewer, Drawn);
             again.Add((playback.Host.PlaybackTick, playback.Host.Synced, Digest(playback)));
         }
 
-        playback.Seek(jump + 10, viewer);
+        playback.Seek(jump + 10, viewer, Drawn);
 
         Landing(again, jump + 10).Digest.ShouldNotBe(jumped, "the control: the jump's landing and the playthrough differ");
         Digest(playback).ShouldBe(Landing(again, jump + 10).Digest);
@@ -788,7 +797,7 @@ public sealed class DemoPlaybackConformanceTests
         List<(int, bool, string)> played = [];
         for (int frame = 0; frame < OpeningFrames; frame++)
         {
-            playback.RunFrame(FrameTime(rate));
+            playback.RunFrame(FrameTime(rate), Drawn);
             played.Add((playback.Host.PlaybackTick, playback.Host.Synced, Digest(playback)));
         }
 
@@ -856,7 +865,7 @@ public sealed class DemoPlaybackConformanceTests
             List<(double Tick, double Drawn, string Digest)> drawn = [];
             foreach (double tick in ViewerTicks(new Random(seed), 150d))
             {
-                playback.AdvanceTo(tick, jumped: false);
+                playback.AdvanceTo(tick, jumped: false, Drawn);
                 if (playback.Host.Stopped)
                 {
                     break;
@@ -870,7 +879,7 @@ public sealed class DemoPlaybackConformanceTests
             foreach (int index in Enumerable.Range(0, 8).Select(_ => pick.Next(drawn.Count)).OrderDescending())
             {
                 (double tick, double at, string digest) = drawn[index];
-                playback.AdvanceTo(tick, jumped: true);
+                playback.AdvanceTo(tick, jumped: true, Drawn);
 
                 (playback.Host.DrawnTick, Digest(playback)).ShouldBe((at, digest), $"seed {seed}, tick {tick}");
                 compared++;
@@ -912,7 +921,7 @@ public sealed class DemoPlaybackConformanceTests
 
         foreach (double tick in ViewerTicks(new Random(7), 58d))
         {
-            playback.AdvanceTo(tick, jumped: false);
+            playback.AdvanceTo(tick, jumped: false, Drawn);
             if (playback.Host.Entities?.Get(SyntheticProp.PropEntityIndex) is not { } entity)
             {
                 continue;

@@ -382,7 +382,7 @@ public sealed class PlayerFogConformanceTests
     /// so no `EnableWorldFog` or `Enable3dSkyboxFog` and no blend write-back. The next drawn frame is the first to
     /// normalise: its monitor (an unfogged camera, the first `EnableWorldFog` of the frame) and its sky both draw the one
     /// millionth along +X normalised once, a factor near 0.55, where a write-back on the frozen frame would leave 1. A
-    /// freeze after that drawn frame clears all three it had drawn.
+    /// freeze after that drawn frame clears all three it had drawn, and the clear colour, as it draws no main view.
     /// </summary>
     [Test]
     public void RenderView_AFreezeFrame_DrawsNoFogAndWritesNothingBack()
@@ -397,7 +397,8 @@ public sealed class PlayerFogConformanceTests
         host.WorldFog.ShouldNotBeNull();
         Play(host, 3, gates: FrozenAt1And3);
 
-        (host.MonitorsDrawn.Count, host.WorldFog, host.SkyFog).ShouldBe((0, (SceneFog?)null, (SceneFog?)null));
+        (host.MonitorsDrawn.Count, host.WorldFog, host.SkyFog, host.ClearFogColor)
+            .ShouldBe((0, (SceneFog?)null, (SceneFog?)null, ((float, float, float)?)null));
     }
 
     /// <summary>`cl_drawmonitors 0` skips `DrawMonitors` only (`viewrender.cpp:2074-2081`): the world fog is still drawn.</summary>
@@ -412,41 +413,46 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// With the main view's eye in a fog volume `CSimpleWorldView::Draw` sets the volume's fog and makes no `EnableWorldFog`
-    /// (`viewrender.cpp:5766-5781`): no world fog, and no blend write-back, so the next frame normalises the one millionth
-    /// along +X once, a factor near 0.55, not a second time, 1.
+    /// Tick 1's main view through each water case, folded as the presentation folds it (<see cref="ViewGates.WorldFogDrawn"/>):
+    /// cheap water with the eye in a volume is `CSimpleWorldView`, which sets the volume's fog and makes no `EnableWorldFog`
+    /// (`viewrender.cpp:5766-5781`); expensive water under the eye is `CUnderWaterView`, whose `CRefractionView` makes one only
+    /// when it refracts (`:6165-6169`, `:6222-6232`). Drawn, tick 1 normalises the one millionth along +X once (0.55) and
+    /// writes it back, so tick 2 normalises it again (1); not drawn, tick 1 publishes none and tick 2 is the first (0.55).
     /// </summary>
-    [Test]
-    public void RenderView_TheEyeInAFogVolume_DrawsNoWorldFogAndWritesNothingBack()
+    [TestCase(true, false, false, false, 0.55f, TestName = "RenderView_CheapWaterEyeInAVolume_DrawsNoWorldFogAndWritesNothingBack")]
+    [TestCase(true, true, true, true, 1f, TestName = "RenderView_UnderWaterRefracting_DrawsTheWorldFogAndWritesItBack")]
+    [TestCase(true, true, false, false, 0.55f, TestName = "RenderView_UnderWaterNotRefracting_DrawsNoWorldFogAndWritesNothingBack")]
+    public void RenderView_TheMainViewsWater_DecidesTheWorldFog(bool eyeInVolume, bool expensiveWater, bool refract, bool drawnAt1, float redAt2)
     {
         Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
         using DemoHost host = Host(Demo([blending], ControllerA, null));
+        ViewGates water = Drawn with { WorldFogDrawn = !eyeInVolume || (expensiveWater && refract) };
 
-        Dictionary<int, SceneFog?> drawn = Play(host, 2, gates: static tick => tick == 1 ? Drawn with { EyeInFogVolume = true } : Drawn);
+        Dictionary<int, SceneFog?> drawn = Play(host, 2, gates: tick => tick == 1 ? water : Drawn);
 
-        drawn[1].ShouldBeNull();
-        drawn[2].ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        (drawn[1] is not null).ShouldBe(drawnAt1);
+        drawn[2].ShouldNotBeNull().Red.ShouldBe(redAt2, 0.01f);
     }
 
-    /// <summary>A monitor runs its own view, so the main view's eye in a fog volume leaves it drawn through `EnableWorldFog`.</summary>
+    /// <summary>A monitor runs its own view, so the main view's world fog not drawn leaves it drawn through `EnableWorldFog`.</summary>
     [Test]
-    public void RenderView_TheEyeInAFogVolume_StillDrawsTheMonitorsFog()
+    public void RenderView_TheMainViewsWorldFogNotDrawn_StillDrawsTheMonitorsFog()
     {
         using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 0)]));
 
-        Play(host, 1, gates: static _ => Drawn with { EyeInFogVolume = true });
+        Play(host, 1, gates: static _ => Drawn with { WorldFogDrawn = false });
 
         (host.MonitorsDrawn.ShouldHaveSingleItem().DrawnFog, host.WorldFog).ShouldBe(((SceneFog?)Fog(100f, 1100f, 200, 100, 0), (SceneFog?)null));
     }
 
     /// <summary>
     /// `GetZFar` (`view.cpp:598-622`) reads `m_CurrentFog.farz` from `SetUpViews` at `OnRenderStart` (`cdll_client_int.cpp:2184`,
-    /// `view.cpp:503`, `:633`), before the frame's data changes and `UpdateFogController`: so the player's first frame reads
-    /// the zeroed 0, the next the controller's 500, or -1 with no controller (`c_baseplayer.cpp:2824-2832`); with no local
-    /// player, nothing.
+    /// `view.cpp:503`, `:633`), before the frame's data changes and `UpdateFogController`, and takes it only above 0
+    /// (`:609-615`): so the player's first frame reads the zeroed 0, which it does not take; the next the controller's 500,
+    /// or -1 with no controller (`c_baseplayer.cpp:2824-2832`), which it does not take either; with no local player, nothing.
     /// </summary>
-    [TestCase(ControllerA, true, 0f, 500f)]
-    [TestCase(null, true, 0f, -1f)]
+    [TestCase(ControllerA, true, null, 500f)]
+    [TestCase(null, true, null, null)]
     [TestCase(ControllerA, false, null, null)]
     public void RunFrame_TheFogsFarZ_IsWhatTheRenderStartRead(int? handle, bool withPlayer, float? first, float? second)
     {
@@ -457,6 +463,25 @@ public sealed class PlayerFogConformanceTests
         Play(host, 2);
 
         (atFirst, host.FogFarZ).ShouldBe((first, second));
+    }
+
+    /// <summary>
+    /// A player re-created at tick 2 is a new, zeroed entity at that frame's render start, before its `DataChanged(created)`:
+    /// its farz is 0, not the old player's 500, so `GetZFar` takes none; tick 3 reads the controller's 500 again.
+    /// </summary>
+    [Test]
+    public void RunFrame_ThePlayerRecreated_ReadsNoFarZThatFrame()
+    {
+        using DemoHost host = Host(Demo([A with { FarZ = 500f }], ControllerA, (2, ControllerA), recreated: true));
+
+        Dictionary<int, float?> farZ = [];
+        for (int tick = 1; tick <= 3; tick++)
+        {
+            Play(host, tick);
+            farZ[tick] = host.FogFarZ;
+        }
+
+        (farZ[1], farZ[2], farZ[3]).ShouldBe(((float?)null, (float?)null, (float?)500f));
     }
 
     /// <summary>
@@ -475,6 +500,55 @@ public sealed class PlayerFogConformanceTests
         Play(host, 2, gates: _ => Drawn with { DrawMonitors = monitorsAt2 });
 
         (first, host.ClearFogColor).ShouldBe((null, (Scaled(red), Scaled(green), Scaled(blue))));
+    }
+
+    /// <summary>
+    /// The 3D sky's view runs `Enable3dSkyboxFog` (`viewrender.cpp:4894`, its `FogColor3fv` at `:4817-4827`) before
+    /// `ViewDrawScene` clears: on the first frame, with no monitor and no world fog drawn, the clear colour is the sky's.
+    /// </summary>
+    [Test]
+    public void RenderView_OnlyTheSkysFogDrawn_ClearsToTheSkysColour()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, sky: A with { Colour = Azure }));
+
+        Play(host, 1, gates: static _ => Drawn with { WorldFogDrawn = false });
+
+        SceneFog sky = host.SkyFog.ShouldNotBeNull();
+        host.ClearFogColor.ShouldBe((sky.Red, sky.Green, sky.Blue));
+    }
+
+    /// <summary>
+    /// A paused viewer asks again for the tick drawn: the engine would render it, D279 holds it still. With other gates the
+    /// published fog follows them, drawn on a copy: the sky hidden through tick 1 leaves the one millionth along +X held
+    /// un-normalised, the held frame shown with the sky draws it once (0.55), hidden again draws none, and the next real
+    /// frame still normalises it once (0.55), not a second time (1), since nothing was written back.
+    /// </summary>
+    [Test]
+    public void AdvanceTo_TheTickDrawnWithOtherGates_FollowsThemAndWritesNothingBack()
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        List<DemoCommand> demo = SyntheticDemo.Synced(Demo([A], ControllerA, null, sky: sky));
+        using DemoPlayback playback = new(
+            demo, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
+            _ => new ClientEntityList(_ => false), snapshotSeconds: double.PositiveInfinity);
+        ViewGates hidden = Drawn with { Skybox3dVisible = false };
+        while (playback.Host.PlaybackTick < 1)
+        {
+            playback.RunFrame(playback.Host.IntervalPerTick, hidden);
+        }
+
+        double tick = playback.Host.DrawnTick;
+        SceneFog? before = playback.Host.SkyFog;
+        playback.AdvanceTo(tick, jumped: false, Drawn).ShouldBeTrue();
+        SceneFog? shown = playback.Host.SkyFog;
+        playback.AdvanceTo(tick, jumped: false, hidden).ShouldBeTrue();
+        SceneFog? hiddenAgain = playback.Host.SkyFog;
+        playback.RunFrame(playback.Host.IntervalPerTick, Drawn);
+
+        before.ShouldBeNull();
+        shown.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        hiddenAgain.ShouldBeNull();
+        playback.Host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
     }
 
     /// <summary>
@@ -512,10 +586,10 @@ public sealed class PlayerFogConformanceTests
             _ => new ClientEntityList(_ => false), snapshotSeconds: 0d);
         while (playback.Host.PlaybackTick < 4)
         {
-            playback.RunFrame(playback.Host.IntervalPerTick);
+            playback.RunFrame(playback.Host.IntervalPerTick, Drawn);
         }
 
-        playback.Seek(1, playback.Host.IntervalPerTick).ShouldBeTrue();
+        playback.Seek(1, playback.Host.IntervalPerTick, Drawn).ShouldBeTrue();
 
         (playback.Host.PlaybackTick, playback.Host.WorldFog, playback.Host.SkyFog, playback.Host.MonitorsDrawn.Single().DrawnFog)
             .ShouldBe((1, straight.WorldFog, straight.SkyFog, straight.MonitorsDrawn.Single().DrawnFog));
@@ -544,6 +618,60 @@ public sealed class PlayerFogConformanceTests
 
         playback.Host.PlaybackTick.ShouldBe(3);
         playback.Host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>
+    /// A jump into ground never drawn lands from the walk's snapshot and plays one frame to tick 18 (D284). The walk
+    /// renders its frames, so its sky has normalised the one millionth along +X many times: the landing frame draws red 1,
+    /// where a walk that rendered nothing would leave that frame the first normalisation, near 0.55.
+    /// </summary>
+    [Test]
+    public void Seek_LandingFromTheWalk_HoldsTheWalksRenders()
+    {
+        using DemoPlayback playback = LandedFromTheWalk(Drawn);
+
+        playback.Host.SkyFog.ShouldNotBeNull().Red.ShouldBe(1f, 0.01f);
+    }
+
+    /// <summary>
+    /// The walk renders through the gates the seek was called with: the sky hidden, so neither the walk nor the landing
+    /// frame normalises it, and the next frame drawn with the sky is the first, near 0.55, not 1 as a walk drawn whole
+    /// would leave it (finding 118 files the frames before the target as a D270 divergence).
+    /// </summary>
+    [Test]
+    public void Seek_LandingFromTheWalk_RendersTheWalkThroughTheSeeksGates()
+    {
+        using DemoPlayback playback = LandedFromTheWalk(Drawn with { Skybox3dVisible = false });
+        SceneFog? landed = playback.Host.SkyFog;
+
+        playback.RunFrame(playback.Host.IntervalPerTick, Drawn);
+
+        landed.ShouldBeNull();
+        playback.Host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>
+    /// A playback whose walk ran to `dem_stop` through <paramref name="gates"/>, set by an advance to the tick drawn before
+    /// it began, then a seek through them to tick 18, more than a quarter second from the host and so landed from the walk,
+    /// played to with frames of two ticks so that one frame reaches it, before `dem_stop` at tick 20.
+    /// </summary>
+    private static DemoPlayback LandedFromTheWalk(ViewGates gates)
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        List<DemoCommand> demo = SyntheticDemo.Synced(Demo([A], ControllerA, null, sky: sky));
+        DemoPlayback playback = new(
+            demo, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
+            _ => new ClientEntityList(_ => false), snapshotSeconds: 0d);
+        playback.AdvanceTo(playback.Host.DrawnTick, jumped: false, gates).ShouldBeTrue();
+        while (playback.WalkFrame())
+        {
+            // The walk plays to `dem_stop`.
+        }
+
+        playback.Seek(18, 2 * playback.Host.IntervalPerTick, gates).ShouldBeTrue();
+        playback.Host.PlaybackTick.ShouldBe(18);
+        playback.RecordedFrames.ShouldBe(2, "the opening frame and one landing frame");
+        return playback;
     }
 
     /// <summary>
@@ -763,8 +891,8 @@ public sealed class PlayerFogConformanceTests
         drawn.Blue.ShouldBe(expected.Blue, 0.000001f);
     }
 
-    /// <summary>A drawn frame: not frozen, `cl_drawmonitors 1`, the 3D sky visible.</summary>
-    private static readonly ViewGates Drawn = new(Frozen: false, DrawMonitors: true, Skybox3dVisible: true);
+    /// <summary>A drawn frame: not frozen, `cl_drawmonitors 1`, the 3D sky visible, the world fog drawn.</summary>
+    private static readonly ViewGates Drawn = ViewGates.Drawn;
 
     /// <summary>
     /// The drawn world fog, or what <paramref name="read"/> answers, of each frame, by its playback tick: each frame run and
@@ -805,10 +933,11 @@ public sealed class PlayerFogConformanceTests
     /// beside <paramref name="controllers"/>, optionally names another on a delta, and optionally carries an
     /// `m_skybox3d.fog` written as a controller's, which the change's delta can carry again; the player can be left out.
     /// <paramref name="skyArea"/> sends `m_skybox3d.area` on the enter and again on the change's delta; unsent it reads 0.
+    /// <paramref name="recreated"/> sends the change as a new player, an enter with the next serial.
     /// </summary>
     private static byte[] Demo(
         Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null, Camera[]? cameras = null,
-        bool resendSky = false, bool withPlayer = true, (int Entered, int Changed)? skyArea = null)
+        bool resendSky = false, bool withPlayer = true, (int Entered, int Changed)? skyArea = null, bool recreated = false)
     {
         DemoSchema schema = new(
             [
@@ -947,7 +1076,9 @@ public sealed class PlayerFogConformanceTests
 
             commands.Add(Entities(
                 decoder, changed.Tick, last,
-                [new DecodedEntity(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Delta, delta)]));
+                [recreated
+                    ? new DecodedEntity(PlayerIndex, PlayerClass, Serial + 1, EntityUpdateType.Enter, delta)
+                    : new DecodedEntity(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Delta, delta)]));
         }
 
         // A last packet past every tick read, so `dem_stop` comes after them.

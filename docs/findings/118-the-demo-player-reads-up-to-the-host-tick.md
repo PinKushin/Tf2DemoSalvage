@@ -1143,21 +1143,39 @@ normalisations blend at about 0.55 and 1.
 replay ran only the host frame, so a landed state lacked every render's write-back: `DemoPlayback.RunFrame` now renders
 each frame through its gates, records them beside the frame time, replays a recorded frame with its own gates (a frame
 played with other gates replaces the record from there), and snapshots after the render, as a playthrough holds it. The
-walk ahead renders with every gate open, its ground never having been drawn. With the main view's eye in a water fog volume
-`CSimpleWorldView::Draw` sets the volume's fog instead of calling `EnableWorldFog` (`:5766-5781`), as `CUnderWaterView`'s
-main view does (`:6158-6193`): `ViewGates.EyeInFogVolume`, the map's answer, publishes no world fog and makes no write-back.
-A monitor decides its own eye (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`'
-`DetermineWaterRenderInfo`, `:2672`) and could differ, a camera under water; filed, not modelled: every monitor draws
-through `EnableWorldFog`. So does the water volume's own fog colour, which `SetFogVolumeState` leaves in the render context.
-`GetZFar` (`view.cpp:598-622`) takes `m_CurrentFog.farz` when `r_farz` is below 1 and `farz` above 0; it is read by
-`SetUpViews` at `OnRenderStart` (`cdll_client_int.cpp:2184`, `view.cpp:503`, `:633`), before the frame's data changes and
-`UpdateFogController`, so `DemoHost.FogFarZ` is the value there (a new player's first frame reads the zeroed 0); the
-convars are the presentation's. `ViewDrawScene` clears to the fog colour with no 3D sky drawn, the sky not visible and
+walk ahead renders through the gates of the last seek or advance (sixth round, below). Whether the main view calls
+`EnableWorldFog` is `ViewGates.WorldFogDrawn`, which the presentation folds from the map's water as
+`!eyeInVolume || (expensiveWater && refract)`. `m_bEyeInFogVolume` is set from `render->GetVisibleFogVolume` (`:2668`). With
+cheap water (`:2704`) the eye in a volume is `CSimpleWorldView`, which sets the volume's fog instead (`:5766-5781`). With
+expensive water it is `CUnderWaterView`, whose own pass makes no world fog (`:6158-6193`) but whose `CRefractionView` calls
+`EnableWorldFog` when `m_bRefract` (`:2611-2616`, `:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`; that is
+the fourth caller in the paragraph above. A closed gate publishes no world fog and makes no write-back. A monitor decides
+its own eye (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`)
+and could differ, a camera under water; filed, not modelled: every monitor draws through `EnableWorldFog`. So does the
+water volume's own fog colour, which `SetFogVolumeState` leaves in the render context. `GetZFar` (`view.cpp:598-622`)
+takes `m_CurrentFog.farz` when `r_farz` is below 1 and `farz` above 0 (`:609-615`); it is read by `SetUpViews` at
+`OnRenderStart` (`cdll_client_int.cpp:2184`, `view.cpp:503`, `:633`), before the frame's data changes and
+`UpdateFogController`, so `DemoHost.FogFarZ` is the value there, null where the engine does not take it: no local player,
+`farz` at or below 0, or a player created that frame, whose new entity is zeroed. Null means the engine falls back to
+`r_mapextents * 1.73205080757f` or `r_farz`, the presentation's convars. `ViewDrawScene` clears to the fog colour with no 3D sky drawn, the sky not visible and
 radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads the render context's last fog colour, which
 only an enabled `EnableWorldFog` or `Enable3dSkyboxFog` sets (`:4720-4725`, `:4817-4827`): `DemoHost.ClearFogColor` is it
 after the monitors and the sky, before the main view's world, and it persists across frames. And a player's unsent
 `m_skybox3d.fog.maxdensity` is 0: `fogparams_t` has no constructor (`playernet_vars.h:20-48`) and the entity is zeroed;
 only `C_FogController` sets 1 (`c_env_fog_controller.cpp:46`). Evidence class: read from published source.
+
+**Sixth review round: a held frame and the walk's gates.** The engine renders every frame, but D279 (owner, above Valve)
+holds a paused viewer's frame still. So an `AdvanceTo` that plays nothing (the tick already drawn, behind it but past the
+frame before, or after `dem_stop`) calls `DemoHost.RenderHeld`: with the gates last rendered it does nothing; with others it
+renders those gates on a copy of the player's fog, so the published fog follows them while no blend normalisation, sky
+direction or fog colour is written back. A frozen frame now also nulls `ClearFogColor`, as it draws no main view.
+`SetClearColorToFogColor` reads the colour back as `unsigned char ucFogColor[3]` (`viewrender.cpp:756-758`); the float to
+byte conversion inside `FogColor3fv` is not in the SDK and was not found in the decompiler's database, so it is left to the
+renderer, unverified. **D270 divergence, filed:** the walk ahead renders through the gates of the last seek or advance,
+the camera at its target, but in a playthrough each frame before the target had its own gates (the sky hidden in one room,
+the eye under water in another), so a landing from the walk can hold a different write-back than playing there would.
+Closing it needs each walked frame's gates, which only the camera on that frame decides. Evidence class: read from
+published source; the divergence is arithmetic, not measured.
 
 **`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
 MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative

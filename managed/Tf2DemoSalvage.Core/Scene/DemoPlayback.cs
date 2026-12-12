@@ -51,6 +51,9 @@ public sealed class DemoPlayback : IDisposable
     private (int Tick, double Drawn) _walked = (int.MinValue, double.NegativeInfinity);
     private volatile bool _walkEnded;
 
+    // What the walk renders: the gates of the last seek or advance (guarded by `_aheadLock`).
+    private ViewGates _walkGates = ViewGates.Drawn;
+
     // The frames a jump landed at, each with the walk's snapshot it landed from and the end of the ground drawn before it,
     // and the snapshot the host was last restored from: reaching a landing frame any other way makes the record the latest
     // playthrough from there.
@@ -114,11 +117,10 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Runs one frame, then renders it (<see cref="DemoHost.RenderView"/>), and records both.</summary>
     /// <param name="frameTime">The frame's time in seconds, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
-    /// <param name="gates">What the frame's render draws; null for <see cref="ViewGates.Drawn"/>.</param>
-    public void RunFrame(double frameTime, ViewGates? gates = null)
+    /// <param name="drawn">What the frame's render draws.</param>
+    public void RunFrame(double frameTime, ViewGates drawn)
     {
         DemoHost.RequireFrameTime(frameTime, nameof(frameTime));
-        ViewGates drawn = gates ?? ViewGates.Drawn;
 
         // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds.
         if (Host.Stopped)
@@ -185,11 +187,15 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
     /// <param name="viewerFrameTime">The frame time past the frames played, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
-    /// <param name="gates">What a frame past the frames played renders; null for <see cref="ViewGates.Drawn"/>. A recorded frame replays with its own.</param>
+    /// <param name="gates">
+    /// What a frame past the frames played, and the walk from here on, renders (<see cref="WalkFrame"/>). A recorded frame
+    /// replays with its own.
+    /// </param>
     /// <returns>Whether it landed; false, with the host untouched, while the walk has yet to reach the target (D284).</returns>
-    public bool Seek(int tick, double viewerFrameTime, ViewGates? gates = null)
+    public bool Seek(int tick, double viewerFrameTime, ViewGates gates)
     {
         DemoHost.RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
+        WalkGates(gates);
         return Replay(tick, (at, _) => at < tick, (at, _) => at <= tick, host => host.PlaybackTick >= tick, viewerFrameTime, gates);
     }
 
@@ -208,13 +214,13 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="tick">The demo tick to draw: finite.</param>
     /// <param name="jumped">Whether the viewer jumped to it (a seek, a scrub, a load) rather than played to it.</param>
     /// <param name="gates">
-    /// What a played frame, or a frame past the frames played, renders; null for <see cref="ViewGates.Drawn"/>. A recorded
-    /// frame replays with its own.
+    /// What a played frame, a frame past the frames played, and the walk from here on, renders. A recorded frame replays
+    /// with its own; a frame already drawn is held (<see cref="DemoHost.RenderHeld"/>, D279).
     /// </param>
     /// <returns>
     /// Whether the host draws it; false, with the host untouched, while the walk has yet to reach a jump's target (D284).
     /// </returns>
-    public bool AdvanceTo(double tick, bool jumped, ViewGates? gates = null)
+    public bool AdvanceTo(double tick, bool jumped, ViewGates gates)
     {
         // A non-finite tick reaches no frame, so its replay would play to `dem_stop`.
         if (!double.IsFinite(tick))
@@ -222,19 +228,18 @@ public sealed class DemoPlayback : IDisposable
             throw new ArgumentOutOfRangeException(nameof(tick), tick, "A tick is finite.");
         }
 
-        // Within a millionth of a second is the tick already drawn: a paused viewer asks again for the tick it reached,
-        // which the host's remainder holds only to the last bit.
-        double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
-        if (Math.Abs(ahead) < SameFrameSeconds)
-        {
-            return true;
-        }
+        WalkGates(gates);
 
-        // Behind the tick drawn but past the frame before: the frame now drawn is the first to draw it. Ahead after
-        // `dem_stop`: nothing more is played. "Past" by a millionth of a second, as above: a frame landed on a tick
-        // through the float `host_frametime` stops a hair short of it, and a strict compare would keep the later frame.
-        if ((ahead < 0d && Host.Synced && (tick - _previousDrawn) * Host.IntervalPerTick >= SameFrameSeconds) || (ahead > 0d && Host.Stopped))
+        // Within a millionth of a second is the tick already drawn: a paused viewer asks again for the tick it reached,
+        // which the host's remainder holds only to the last bit. Behind the tick drawn but past the frame before: the
+        // frame now drawn is the first to draw it. Ahead after `dem_stop`: nothing more is played. "Past" by a millionth
+        // of a second: a frame landed on a tick through the float `host_frametime` stops a hair short of it, and a strict
+        // compare would keep the later frame. Each holds the frame drawn, which steps nothing (D279).
+        double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
+        if (Math.Abs(ahead) < SameFrameSeconds ||
+            (ahead < 0d && Host.Synced && (tick - _previousDrawn) * Host.IntervalPerTick >= SameFrameSeconds) || (ahead > 0d && Host.Stopped))
         {
+            Host.RenderHeld(gates);
             return true;
         }
 
@@ -274,7 +279,7 @@ public sealed class DemoPlayback : IDisposable
         Func<int, double, bool> notPast,
         Func<DemoHost, bool> reached,
         double viewerFrameTime,
-        ViewGates? gates)
+        ViewGates gates)
     {
         // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
         // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
@@ -353,7 +358,7 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="skipped">The landing of a later jump that skipped the ground this one lands in, or null.</param>
     /// <param name="viewerFrameTime">The frame time of a first frame, when none is recorded.</param>
     /// <param name="gates">What that first frame renders.</param>
-    private void Land(Snapshot ahead, int? skipped, double viewerFrameTime, ViewGates? gates)
+    private void Land(Snapshot ahead, int? skipped, double viewerFrameTime, ViewGates gates)
     {
         // Into ground a later jump skipped: what was drawn after that jump no longer follows from here, so this lands
         // where it did and the record from there is dropped, as playing through it would.
@@ -454,9 +459,16 @@ public sealed class DemoPlayback : IDisposable
             return false;
         }
 
-        // Ground never drawn, so no frame's gates to replay: rendered whole, as a playthrough with every gate open would be.
+        // Ground never drawn, so no frame's gates to replay: rendered with the gates of the last seek or advance, the
+        // camera at its target. A playthrough's frames before the target had their own (finding 118, D270 divergence).
         _walker.RunFrame(_walker.IntervalPerTick);
-        _walker.RenderView(ViewGates.Drawn);
+        ViewGates gates;
+        lock (_aheadLock)
+        {
+            gates = _walkGates;
+        }
+
+        _walker.RenderView(gates);
         _walkFrames++;
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))
@@ -475,6 +487,15 @@ public sealed class DemoPlayback : IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>Sets what the walk renders from its next frame.</summary>
+    private void WalkGates(ViewGates gates)
+    {
+        lock (_aheadLock)
+        {
+            _walkGates = gates;
+        }
     }
 
     /// <summary>Whether a walk has started, has not ended, and has yet to reach the target.</summary>

@@ -104,6 +104,9 @@ public sealed class PlayerFog
     /// <summary>`m_skybox3d.fog.dirPrimary` as the player holds it, with the blend's normalisation written back.</summary>
     private (float X, float Y, float Z) _skyDirection;
 
+    /// <summary>A copy to draw a held frame on, so its write-back is thrown away (<see cref="DemoHost.RenderHeld"/>).</summary>
+    internal PlayerFog Copy() => (PlayerFog)MemberwiseClone();
+
     /// <summary>`m_CurrentFog` as the last call left it.</summary>
     public FogParams Current => _current;
 
