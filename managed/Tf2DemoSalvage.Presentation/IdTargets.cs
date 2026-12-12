@@ -129,7 +129,8 @@ public sealed class IdTargets
         // A standing building's `SOLID_BBOX`: its origin plus the networked collision box; a blueprint is `FSOLID_NOT_SOLID`.
         List<IdTargetBox> boxes = [];
 
-        foreach (Core.Scene.SceneBuilding building in timeline.BuildingsAt(tick))
+        // The HUD state's, the landed host's when it has reached the tick (D283 group B).
+        foreach (Core.Scene.SceneBuilding building in state.Buildings ?? [])
         {
             if (building is { IsSolid: true, Position: { } at, Mins: { } mins, Maxs: { } maxs })
             {
@@ -143,7 +144,7 @@ public sealed class IdTargets
 
         // A `SOLID_BBOX` — a revive marker, or a dropped weapon whose `VPhysicsInitNormal` failed (tf_dropped_weapon.cpp:113-116)
         // — is its box, world-aligned; a `SOLID_VPHYSICS` weapon its model's collide, placed (`ClipRayToCollideable`).
-        foreach (Core.Scene.SceneIdEntity entity in timeline.IdEntitiesAt(tick))
+        foreach (Core.Scene.SceneIdEntity entity in state.IdEntities ?? [])
         {
             if (entity is { IsSolid: true, Position: { } at, Mins: { } mins, Maxs: { } maxs })
             {

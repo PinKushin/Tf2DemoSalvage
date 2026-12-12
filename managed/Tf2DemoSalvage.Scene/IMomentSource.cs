@@ -782,7 +782,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     };
 
     /// <inheritdoc />
-    public int HalloweenScenarioAt(double tick) => timeline.RulesAt((int)Math.Floor(tick)).HalloweenScenario;
+    public int HalloweenScenarioAt(double tick) =>
+        (LandedHost((int)Math.Floor(tick))?.Frame?.Rules ?? timeline.RulesAt((int)Math.Floor(tick))).HalloweenScenario;
 
     /// <inheritdoc />
     public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => timeline.DormantPlayersAt((int)Math.Floor(tick));
@@ -832,7 +833,15 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     private Func<double, float>? _frameTimeAt;
 
     /// <inheritdoc/>
-    public float ServerTimeAt(double tick) => timeline.ServerTimeAt(tick);
+    /// <remarks>The landed host's last `net_Tick` once it has reached the tick (D283 group B), the timeline's record otherwise.</remarks>
+    public float ServerTimeAt(double tick)
+    {
+        int whole = (int)Math.Floor(tick);
+
+        return LandedHost(whole) is { Frame: { } frame }
+            ? (float)(((frame.ServerTick ?? whole) + (tick - whole)) * timeline.IntervalPerTick)
+            : timeline.ServerTimeAt(tick);
+    }
 
     /// <inheritdoc/>
     public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);

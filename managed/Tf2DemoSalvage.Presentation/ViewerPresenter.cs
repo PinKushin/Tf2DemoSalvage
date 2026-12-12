@@ -245,7 +245,8 @@ public sealed partial class ViewerPresenter : IDisposable
             // holds, a building's position, which its track holds, and each tick's server tick.
             RagdollOf = CorpseOf,
             EntityOf = ObjectOf,
-            ServerTickAt = tick => _timeline?.ServerTickAt(tick),
+            // The landed host's last `net_Tick` once it has reached the tick (D283 group B), the timeline's record otherwise.
+            ServerTickAt = tick => (_moments?.Source as TimelineMoments)?.LandedHost(tick)?.Frame?.ServerTick ?? _timeline?.ServerTickAt(tick),
             ClientTickAt = tick => _timeline?.ClientTickAt(tick) ?? tick,
 
             // The moment samples its players with the window's `Playing`; the cameras follow those same bodies (B747).

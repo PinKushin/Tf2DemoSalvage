@@ -337,7 +337,8 @@ public sealed class CameraPresenter
         int tick = _window().Tick;
         float interval = _timeline is { IntervalPerTick: > 0f } timeline ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
 
-        return (_timeline?.ServerTickAt(tick) ?? tick) * interval;
+        // The spectator view's server tick, the landed host's where the presenter wires it (D283 group B).
+        return (_spectator.ServerTickAt?.Invoke(tick) ?? _timeline?.ServerTickAt(tick) ?? tick) * interval;
     }
 
     /// <summary>Enters or leaves the first-person view, saying why when it cannot be entered.</summary>

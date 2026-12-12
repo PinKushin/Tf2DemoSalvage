@@ -1029,8 +1029,15 @@ the payload map, one team's. The red panel is exercised by none of the three.
 it waits for group G's clock. The convar and rules readers stamped at an event's or a shot's own tick (`FindAt`,
 `ChristmasActiveAt`, `FixedWeaponSpreadAt`) are group C's.
 
-**Not moved yet in group B:** the camera's fog, the tonemap, the point cameras and the shadow control; the dormant
-players; the effect readers of the rules. Fog is a port, not a move: the timeline keeps the controller's current values
+**More readers of the frame, rerouted.** The ID trace's buildings and dropped weapons now come from the HUD state it is
+handed, the halloween scenario and the server time from the landed host's frame, and the spectator view's and the
+camera's server tick (FOV time, death and freeze cams) from the landed host's `net_Tick`. Each value they take was
+measured 0 apart above, so no output moves; what moved is the source.
+
+**Not moved yet in group B:** the dormant players, whose record carries the overhead icons, a state machine the timeline
+alone keeps (`OverheadEffects`, B765): it moves with the players' overhead port, not before. `ObserverCamera.BuildingOf`
+reads the building's drawn pose off its timeline track. The camera's fog, the tonemap, the point cameras and the shadow
+control. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
 only, where the client runs `FogControllerChanged`'s transition on a handle change and `UpdateFogBlend` every frame
 (`c_baseplayer.cpp:2767-2873`), and the view blends `lerptime` at draw (`viewrender.cpp:1503-1655`): B139's open list.
 
