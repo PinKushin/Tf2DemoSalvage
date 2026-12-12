@@ -431,7 +431,8 @@ public sealed class PlayerFogConformanceTests
     /// Each `EnableWorldFog` normalises the one millionth along +X in place (`viewrender.cpp:1562-1564`), and the main pass's is
     /// the last: no call publishes nothing and writes nothing back, so tick 2's one call is the first (0.55); one call draws
     /// 0.55 and tick 2 draws 1; two (reflecting water) draw 1 already at tick 1, the second normalisation's. A normalised
-    /// direction normalises to itself, so a third call or more is not observable in the output.
+    /// direction normalises to itself within this test's 0.01 tolerance (the rsqrt step can still move its last bit, finding
+    /// 118), so a third call or more is not observable here.
     /// </summary>
     [TestCase(0, null, 0.55f)]
     [TestCase(1, 0.55f, 1f)]

@@ -1109,8 +1109,8 @@ it from four places: `CSimpleWorldView::Draw` (`:5768`) unless the eye is in a f
 world (`:5948`); its `CReflectionView` (`:6011`), drawn before that world (`:5908-5912`); and `CUnderWaterView`'s
 `CRefractionView` (`:6232`). `CAboveWaterView::CRefractionView` sets the water volume's fog instead (`:6060`). Which of
 them run is `DrawWorldAndEntities`' choice (`:2652-2718`): cheap or expensive water from `DetermineWaterRenderInfo`,
-reflective glass in view, the eye in a fog volume; and a freeze frame (`:2059-2067`) or `cl_drawmonitors` 0
-(`:2075-2077`) skips the monitors and the main world view altogether (now ported, below). The main view's count is now
+reflective glass in view, the eye in a fog volume; a freeze frame (`:2059-2067`) skips the monitors and the main world
+view altogether, and `cl_drawmonitors` 0 (`:2075-2081`) skips the monitors only (both now ported, below). The main view's count is now
 ported (eighth review round): `ViewGates.WorldFogCalls`, which `ViewGates.WorldFogCallsFor` folds from the eye, the water
 and the glass, and `DemoHost.RenderView` calls the world fog that many times. With cheap water it is 0 with the eye in a
 volume, 3 with reflective glass in view (the two glass views, then the world), else 1. With expensive water and the eye
