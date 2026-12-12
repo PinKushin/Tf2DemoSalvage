@@ -1585,13 +1585,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
     private int? _lastSimulationTime;
 
-    /// <summary>Updates whose place or angles differed from the one before — production's latch input, counted where it
-    /// is decided (B880 review 10, for the <c>latch-drawn</c> probe, B243).</summary>
-    public int UpdatesMovedOrTurned { get; private set; }
-
-    /// <summary>Updates that took no simulation latch: place, angles and simulation time all held (B880 review 10).</summary>
-    public int UpdatesHeld { get; private set; }
-
     /// <summary>
     /// For each keyframe, the last tick the demo restated that same pose.
     /// </summary>
@@ -3060,7 +3053,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <remarks>
     /// **Not <c>Keyframes.Count</c> on a window** (D217 step 3): that is the keyframes still held, and this counts every
     /// one the track was given. On a whole build the two are equal. Its readers are whole-build counts (tests, corpus
-    /// tallies, <c>sample-cost</c>) and the trim test that compares the two on purpose.
+    /// tallies) and the trim test that compares the two on purpose.
     /// </remarks>
     public int KeyframeCount => _keyframes.Count;
 
@@ -3992,10 +3985,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             DiffersFrom(before.Z, received.Z) || DiffersFrom(before.Pitch, received.Pitch) ||
             DiffersFrom(before.Yaw, received.Yaw) || DiffersFrom(before.Roll, received.Roll);
 
-        // Counted for the `latch-drawn` probe (B880 review 10, B243): the decision this update made, not a recomputation.
         bool latches = movedOrTurned || _lastSimulationTime != simulationTime;
-        UpdatesMovedOrTurned += movedOrTurned ? 1 : 0;
-        UpdatesHeld += latches ? 0 : 1;
 
         if (latches)
         {

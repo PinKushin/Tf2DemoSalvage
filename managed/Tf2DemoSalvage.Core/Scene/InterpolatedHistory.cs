@@ -1200,7 +1200,7 @@ public sealed class InterpolatedHistory
         // copy is bounded by the tick (`arrivedBy`, a frame no later than it), and an entry received after that tick changes
         // nothing at or before it — its flush is stamped at its own arrival — so a copy built through any later entry answers
         // each tick as one built through it does (`PrunedFloorMemoTests`). Review 12 built the seed's whole generation at
-        // once: 13.7 ms for a first sample over 60,000 entries (the `anchored-copy-cost` probe), past a 1 ms frame. A tick past
+        // once: 13.7 ms for a first sample over 60,000 entries (measured with the `anchored-copy-cost` probe, deleted in D283 group H: finding 118), past a 1 ms frame. A tick past
         // what the kept copy holds builds a NEW copy over at least twice as many entries, published by reference, so no copy
         // another thread reads is ever mutated, and a generation of n entries costs at most 2n appends over all its
         // extensions. Any tick that needs a copy lies in that generation: an entry after the seed arrived after the reset,
@@ -1794,20 +1794,6 @@ public sealed class InterpolatedHistory
 
     /// <summary>Where each <see cref="Reset"/>'s three begin, ascending; a trim leaves a partly dropped one negative.</summary>
     private readonly List<int> _resetStarts = [];
-
-    /// <summary>How many <see cref="Reset"/> calls this history holds: counted by the call, for a probe's control (B243).</summary>
-    internal int ResetCount => _resetStarts.Count;
-
-    /// <summary>
-    /// One prune of the engine's list, carried for the same-tick-latch probe (B891 review 13): <see cref="Truncated"/>, the
-    /// replay's own step, rather than a second reading of it.
-    /// </summary>
-    /// <param name="start">The oldest entry still held.</param>
-    /// <param name="through">The newest append the list holds.</param>
-    /// <param name="frame">The frame.</param>
-    /// <param name="cut">Its cut.</param>
-    /// <returns>The new oldest entry, or null when the prune removed nothing.</returns>
-    internal int? PruneOnce(int start, int through, int frame, double cut) => Truncated(start, through, frame, cut);
 
     /// <summary>
     /// A stretch of entries the latest-change memo examined, from its first change through <see cref="End"/>, and every

@@ -170,7 +170,7 @@ the old set held a few dozen — with nothing yet measured about what that costs
 ## 9. Leaving the list is every variable's decision (B438)
 
 **Evidence class:** read-from-source for the engine; measured on the corpus for the divergence, with the
-`sample-history` probe (a stepped timeline against a second build rebuilt cold at every sample, two
+`sample-history` probe (probe deleted in D283 group H; finding 118 says how to restore it) (a stepped timeline against a second build rebuilt cold at every sample, two
 controls).
 
 Joining the list is `ShouldInterpolate` at a latch: `PostDataUpdate` calls `OnLatchInterpolatedVariables`

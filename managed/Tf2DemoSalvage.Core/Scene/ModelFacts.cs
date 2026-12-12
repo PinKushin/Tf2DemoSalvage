@@ -195,7 +195,7 @@ public interface IWeaponModelFacts
     /// <remarks>
     /// **Beside <see cref="IModelFacts.FactsOf"/> because the two travel together**: a walk handed one and not the other draws a weapon's
     /// histories unlike the whole timeline does (B872's lesson). **Abstract, with no default** (B873 review 1): a default
-    /// let a wrapper — the `pose-reset` probe's counting facts — drop it silently, so every implementer must answer.
+    /// let a wrapper — the counting facts of the `pose-reset` probe, since deleted (finding 118, group H) — drop it silently, so every implementer must answer.
     /// </remarks>
     public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question);
 

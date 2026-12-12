@@ -15,7 +15,8 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// **The prediction** (*read*, `tf_playeranimstate.cpp:414-417` and the stun branch the Core tests hold): while the
 /// player is stunned with `TF_STUN_CONTROLS`, its anim state keeps updating but writes neither the movement nor the aim
 /// pose parameters; before and after, it writes them. The control is the same player outside the stun, and the count of
-/// stunned ticks (309, *measured* with `control-stun-search`): a run over no stunned ticks asserts nothing.
+/// stunned ticks (309, *measured* with `control-stun-search`, a probe deleted in D283 group H; finding 118 "Group H,
+/// probes" says how to restore it): a run over no stunned ticks asserts nothing.
 /// </remarks>
 public sealed class ControlStunCorpusTests
 {
