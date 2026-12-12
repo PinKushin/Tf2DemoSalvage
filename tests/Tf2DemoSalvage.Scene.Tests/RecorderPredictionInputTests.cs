@@ -49,6 +49,18 @@ public sealed class RecorderPredictionInputTests
         (fromTimeline, fromOne, prediction.MotionAt(102, input)?.Velocity.Z).ShouldBe((-24f, -12f, -24f));
     }
 
+    /// <summary>
+    /// The host's path stops past `lastoutgoingcommand` (`prediction.cpp:1617`): 7 read before 6 leaves 6 the last sent, so
+    /// one command runs, 12 down. The control: read in order, both run, 24.
+    /// </summary>
+    /// <param name="first">The sequence read first.</param>
+    /// <param name="second">The sequence read last.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(7, 6, -12f)]
+    [TestCase(6, 7, -24f)]
+    public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen) =>
+        Prediction().FrameThrough(102, Buffer(first, second))?.Velocity.Z.ShouldBe(fallen);
+
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
         Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();

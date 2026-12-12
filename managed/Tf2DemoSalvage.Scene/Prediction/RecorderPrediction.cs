@@ -227,14 +227,19 @@ public sealed class RecorderPrediction
     private Inputs Read(CommandBuffer? input) =>
         input is null
             ? new(_timeline.UserCommands, _timeline.PacketAcknowledgements, null)
-            : new(input.Commands, input.Packets, input.LastOutgoing);
+            : new(input.Commands, input.Packets, input);
 
-    /// <summary>What prediction reads: the commands, the packets' acknowledgements, and `lastoutgoingcommand` when known.</summary>
+    /// <summary>What prediction reads: the commands, the packets' acknowledgements, and the host's ring when there is one.</summary>
     /// <param name="Commands">The usercmds held, in sequence order.</param>
     /// <param name="Packets">The packets' ticks and acknowledgements, in read order.</param>
-    /// <param name="Outgoing">The last command sent; null for the timeline's lists, where "read by now" stands for it.</param>
+    /// <param name="Buffer">The host's ring, asked as `PerformPrediction` asks `GetUserCmd`; null for the timeline's lists.</param>
     private readonly record struct Inputs(
-        IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets, int? Outgoing);
+        IReadOnlyList<RecordedUserCommand> Commands, IReadOnlyList<(int Tick, int Acknowledged)> Packets, CommandBuffer? Buffer)
+    {
+        /// <summary>The commands prediction re-runs past an acknowledgement, by now.</summary>
+        public IReadOnlyList<RecordedUserCommand> Queued(int acknowledged, int tick) =>
+            Buffer is { } ring ? RecorderPrediction.Pending(ring, acknowledged) : RecorderPrediction.Pending(Commands, acknowledged, tick);
+    }
 
     /// <summary>The recorder's predicted velocity and ground at a moment of playback (B768); null as for <see cref="VelocityAt"/>.</summary>
     /// <param name="tick">The playback position.</param>
@@ -294,7 +299,7 @@ public sealed class RecorderPrediction
             return null;
         }
 
-        if (Pending(read.Commands, packet.Acknowledged, tick, read.Outgoing).Count == 0)
+        if (read.Queued(packet.Acknowledged, tick).Count == 0)
         {
             return new PredictedFrame([], 0f, default);
         }
@@ -305,8 +310,7 @@ public sealed class RecorderPrediction
             : null;
     }
 
-    private PredictedMotion? Predict(
-        int tick, Inputs read) =>
+    private PredictedMotion? Predict(int tick, Inputs read) =>
         LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, _landings, null, read) : null;
 
     /// <summary>The velocity prediction reaches from one packet's state, over the timeline's lists.</summary>
@@ -338,7 +342,7 @@ public sealed class RecorderPrediction
             return null;
         }
 
-        IReadOnlyList<RecordedUserCommand> pending = Pending(read.Commands, packet.Acknowledged, tick, read.Outgoing);
+        IReadOnlyList<RecordedUserCommand> pending = read.Queued(packet.Acknowledged, tick);
 
         if (pending.Count == 0 || _world() is not { } level)
         {
@@ -751,21 +755,50 @@ public sealed class RecorderPrediction
     /// <param name="commands">The usercmds held, in sequence order.</param>
     /// <param name="acknowledged">The last command the packet's state includes.</param>
     /// <param name="tick">The playback tick; a usercmd is read when playback reaches its tick.</param>
-    /// <param name="outgoing">`lastoutgoingcommand` (no command is choked in playback); null for none known.</param>
     /// <returns>The commands to re-run.</returns>
-    public static IReadOnlyList<RecordedUserCommand> Pending(
-        IReadOnlyList<RecordedUserCommand> commands, int acknowledged, int tick, int? outgoing = null)
+    /// <remarks>
+    /// The timeline's lists, the control: "read by now" stands for `outgoing_command`, and the command read as each sequence
+    /// for the slot `GetUserCmd` looks in.
+    /// </remarks>
+    public static IReadOnlyList<RecordedUserCommand> Pending(IReadOnlyList<RecordedUserCommand> commands, int acknowledged, int tick)
     {
         ArgumentNullException.ThrowIfNull(commands);
 
         List<RecordedUserCommand> pending = [];
 
         for (int index = FirstAfter(commands, acknowledged), i = 1;
-            index < commands.Count && commands[index].Tick <= tick && acknowledged + i <= (outgoing ?? int.MaxValue) &&
+            index < commands.Count && commands[index].Tick <= tick &&
             i < CommandBuffer.MultiplayerBackup && CommandBuffer.Holds(commands[index], acknowledged + i);
             index++, i++)
         {
             pending.Add(commands[index]);
+        }
+
+        return pending;
+    }
+
+    /// <summary>
+    /// <c>PerformPrediction</c>'s loop over the host's ring (<c>prediction.cpp:1611-1628</c>): <c>incoming_acknowledged + i</c>
+    /// from <c>i = 1</c>, stopping past <c>outgoing_command</c> (`lastoutgoingcommand`; nothing is choked in playback), once
+    /// <c>i</c> reaches <c>MULTIPLAYER_BACKUP</c>, and where <c>GetUserCmd</c> answers NULL.
+    /// </summary>
+    /// <param name="ring">The host's commands.</param>
+    /// <param name="acknowledged">The last command the packet's state includes.</param>
+    /// <returns>The commands to re-run, in order.</returns>
+    public static IReadOnlyList<RecordedUserCommand> Pending(CommandBuffer ring, int acknowledged)
+    {
+        ArgumentNullException.ThrowIfNull(ring);
+
+        List<RecordedUserCommand> pending = [];
+
+        for (int i = 1; acknowledged + i <= (ring.LastOutgoing ?? int.MinValue) && i < CommandBuffer.MultiplayerBackup; i++)
+        {
+            if (ring.Get(acknowledged + i) is not { } command)
+            {
+                break;
+            }
+
+            pending.Add(command);
         }
 
         return pending;

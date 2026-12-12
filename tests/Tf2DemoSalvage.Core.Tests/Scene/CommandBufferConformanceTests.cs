@@ -59,7 +59,7 @@ public sealed class CommandBufferConformanceTests
     /// <param name="answered">Whether `GetUserCmd( 10 )` answers it.</param>
     [TestCase(10, true)]
     [TestCase(100, false)]
-    public void Get_ACommandInTheSlotNumberedAsAsked_IsAnsweredWhateverItWasReadAs(int number, bool answered)
+    public void Get_ACommandReadAsAnotherSequence_IsAnsweredByItsNumberAlone(int number, bool answered)
     {
         CommandBuffer buffer = new();
         RecordedUserCommand read = Command(1, 10 + CommandBuffer.MultiplayerBackup);

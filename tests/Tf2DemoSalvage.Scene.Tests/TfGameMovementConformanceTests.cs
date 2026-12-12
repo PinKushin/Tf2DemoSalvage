@@ -6,6 +6,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Prediction;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -475,18 +476,39 @@ public sealed class RecorderPredictionPendingTests
     }
 
     /// <summary>
-    /// `if ( current_command > outgoing_command ) break;` (`prediction.cpp:1617`): a command read but past the last one sent
-    /// is not run. The control: with no outgoing command known, all three run.
+    /// `if ( current_command > outgoing_command ) break;` (`prediction.cpp:1617`): the ring holds 11 to 13, but the last
+    /// command sent was 12, read last, so 13 is past it. The control: read in order, 13 is the last sent and all three run.
     /// </summary>
-    /// <param name="outgoing">`lastoutgoingcommand`, or null.</param>
-    /// <param name="expected">How many commands run.</param>
-    [TestCase(12, 2)]
-    [TestCase(null, 3)]
-    public void Pending_PastTheOutgoingCommand_StopsThere(int? outgoing, int expected)
+    /// <param name="last">The sequence read last, `lastoutgoingcommand`.</param>
+    /// <param name="expected">The sequences run.</param>
+    [TestCase(12, new[] { 11, 12 })]
+    [TestCase(13, new[] { 11, 12, 13 })]
+    public void Pending_PastTheOutgoingCommand_StopsThere(int last, int[] expected)
     {
-        List<RecordedUserCommand> commands = [Recorded(100, 11), Recorded(101, 12), Recorded(102, 13)];
+        CommandBuffer ring = new();
+        foreach (int sequence in new[] { 11, 12, 13 }.Where(sequence => sequence != last).Append(last))
+        {
+            ring.ReadUserCmd(Recorded(100, sequence));
+        }
 
-        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102, outgoing).Count.ShouldBe(expected);
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// `GetUserCmd` answers by slot and decoded number (`in_main.cpp:1401-1405`): a command read as 101 sits in 11's slot,
+    /// and numbered 11 it is run as 11. The control: numbered 101, the loop stops before it.
+    /// </summary>
+    /// <param name="number">Its decoded number.</param>
+    /// <param name="expected">How many commands run.</param>
+    [TestCase(11, 1)]
+    [TestCase(101, 0)]
+    public void Pending_TheRingsSlotNumberedAsAsked_IsRunWhateverItWasReadAs(int number, int expected)
+    {
+        CommandBuffer ring = new();
+        RecordedUserCommand read = Recorded(100, 11 + CommandBuffer.MultiplayerBackup);
+        ring.ReadUserCmd(read with { Command = read.Command with { RawCommandNumber = number } });
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Count.ShouldBe(expected);
     }
 
     /// <summary>`if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): at most 89 commands.</summary>
