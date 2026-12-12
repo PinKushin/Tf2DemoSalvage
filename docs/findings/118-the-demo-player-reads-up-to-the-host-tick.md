@@ -2013,6 +2013,30 @@ festivizers. Of the 1005 in the tables only, 308 are workshop cases and taunts, 
 player gibs. The control passed. The pattern holds across 2012 and 2026: worn items come from the client, and the
 server preloads far more than the timeline walk loads.
 
+### Group D, the plan after the measurements (2026-12-12)
+
+Steps 1 and 2 of the port landed (`6249d7554`): `PrecacheArrivals` and `HudHeard.Precaches`. What remains replaces
+`DemoModels.Needed`, `Worn`, `Sprites` and `ToPack` as the source of what loads. Three sources, each the engine's:
+
+1. **The tables, as they arrive.** A `RES_PRELOAD` model or sound loads in the frame that reads it (D286). Signon
+   arrivals all come before the first drawn frame, so the level load takes them. Without the flag, the slot is known
+   and loads on the first ask (`GetModel`, `0x1800a2da0`), which logs a cache miss.
+2. **The client's own level-init precaches**, which no table names: each class model's gibs (`PrecacheGibsForModel`,
+   already `DemoModels.GibsOf`), the weapon manifest (`W_Precache`), the HUD's, rope, head-label and sun materials.
+   Each needs its client call site cited before it is kept; `DemoModels.Needed` holds them today mixed with the
+   timeline walk.
+3. **The client's dynamic registrations, held from level load (D287).** Every item definition the recording's
+   entities carry, resolved through the schema as `C_EconEntity` resolves it, then registered and held. The source is
+   a pass over entity data. That is either the D284 background walk, if it finishes before the level load needs it,
+   or a header-only pre-pass over the same packets. It must read no timeline.
+
+The incremental add that a late `RES_PRELOAD` arrival needs (materials and textures joining a built table, since
+`LoadedMap.cs:396-399` builds once) is the largest piece. With 0 late arrivals measured in 13 demos it is exercised
+only by synthetic fixtures, which is where its tests live.
+
+**Cost.** Parity loads the server's preloads: 1013 models on z1800 and 1250 on the 2026 match, against 809 and 469
+today. Load time and memory both rise. That is parity (D89), not a choice, but both are measured before and after.
+
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
 and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.
