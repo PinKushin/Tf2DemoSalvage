@@ -79,7 +79,7 @@ public sealed class RoundTimerProbe : IProbe
                 $"tick {tick,7} curtime {curTime:0.##} shows {(shown is { } s ? s.TimeRemainingAt(curTime).ToString("0.#", CultureInfo.InvariantCulture) : "-")}: {state}"));
         }
 
-        output.WriteLine($"control: the named HUD timer was present on {found} of {named} ticks that named one; a timer was read on {withTimers} of {ticks} landed ticks");
+        output.WriteLine($"control: the named HUD timer was present on {found} of {named} ticks that named one; a timer was read on {withTimers} of {ticks} frames");
 
         if (withTimers == 0 || found != named)
         {

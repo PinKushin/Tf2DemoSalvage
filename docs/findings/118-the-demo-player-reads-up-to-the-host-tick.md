@@ -1838,8 +1838,9 @@ frame from the host's first frame state on, one tick a frame. Frames before the 
 and none is skipped after it: `DemoHost.Frame` is set by the first entity snapshot the host applies and never cleared.
 It throws only when a frame's tick is neither the next one nor 0, the tick a `dem_synctick` restarts at
 (`DemoPacketReader` sets `TickOffset` to the host tick). It has no stall guard: the playback tick is the host tick less
-that offset, and a frame of one interval runs exactly one host tick, so the tick rises every frame. Only a
-`dem_synctick` moves the offset, and the reader consumes each one, so the walk ends for every packet tick the host
+that offset, and a frame of one interval runs exactly one host tick, so the tick rises every frame. On this route
+only a `dem_synctick` moves the offset (a skip also moves it, `DemoPacketReader.cs:147`, and the walk never skips),
+and the reader consumes each one, so the walk ends for every packet tick the host
 count can reach. A packet tick near `int.MaxValue` is never reached, because the host count would wrap first.
 
 Round 6 dropped `Landed` from what the walk hands back. It was false only when a `dem_synctick` was read on two
@@ -1853,7 +1854,7 @@ Running two intervals a frame failed both tests ("skipped from tick 2 to 4", "fr
 force that skip on this route, because nothing in a file moves the offset forward. So the skip check is proven by
 breaking the walk, not by an authored demo.
 
-**Why five rounds (D269).** `HostTicks` was an instrument fixed by reading, with no test of its own. Each round added a
+**Why six rounds (D269).** `HostTicks` was an instrument fixed by reading, with no test of its own. Each round added a
 guard, and a later review showed it could not fire: the stall cap, `lastSeen`, `pending`, and then `Landed` itself. The method changed in
 round 5: delete what cannot fire, then pin what is left with synthetic tests that predict exact tick lists.
 

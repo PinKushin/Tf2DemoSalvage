@@ -102,7 +102,7 @@ public sealed class AutoExposureProbe : IProbe
         }
 
         output.WriteLine(Invariant(
-            $"control: {feed.Samples.Count} controller changes over {ticks} landed ticks, a {TonemapFeed.ClassName} held on {withController}"));
+            $"control: {feed.Samples.Count} controller changes over {ticks} frames, a {TonemapFeed.ClassName} held on {withController}"));
 
         // A controller the entity table holds that the feed never saw change is a read that dropped it.
         if (withController > 0 && feed.Samples.Count == 0)

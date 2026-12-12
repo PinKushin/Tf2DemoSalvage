@@ -86,7 +86,7 @@ public sealed class StaticSoundsProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(arguments[0])}: {sounds.Count} sounds heard over {ticks} landed ticks; static: {oneShots} one-shots ({oneShotSeconds:0.0} s of sound), " +
+            $"{Path.GetFileName(arguments[0])}: {sounds.Count} sounds heard over {ticks} frames; static: {oneShots} one-shots ({oneShotSeconds:0.0} s of sound), " +
             $"{loops} loop starts, {stops} stops, {unread} unread; {live.Count} loops live at the end; waves read {read.Values.Count(static s => s is not null)} of {read.Count}"));
     }
 

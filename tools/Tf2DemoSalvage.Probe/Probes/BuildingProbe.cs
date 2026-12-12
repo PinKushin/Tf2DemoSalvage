@@ -76,7 +76,7 @@ public sealed class BuildingProbe : IProbe
             }
         }
 
-        output.WriteLine($"control: the builder resolved to a player the host holds on {resolved} of {withBuilder} building-ticks with a builder; buildings on {withBuildings} of {ticks} landed ticks");
+        output.WriteLine($"control: the builder resolved to a player the host holds on {resolved} of {withBuilder} building-ticks with a builder; buildings on {withBuildings} of {ticks} frames");
 
         // A demo with no building measures nothing, and neither does a read that drops every builder: say so in the exit code.
         if (withBuildings == 0 || withBuilder == 0 || resolved != withBuilder)

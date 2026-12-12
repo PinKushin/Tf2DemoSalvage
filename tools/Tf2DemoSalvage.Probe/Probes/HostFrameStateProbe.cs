@@ -57,19 +57,17 @@ public sealed class HostFrameStateProbe : IProbe
         int fogShown = 0;
         Dictionary<string, int> off = [];
         Dictionary<string, int> exercised = [];
-        int last = int.MinValue;
 
         while (!host.Stopped && host.PlaybackTick < timeline.LastTick)
         {
             host.RunFrame(host.IntervalPerTick);
             host.RenderView(ViewGates.Drawn);
             int at = host.PlaybackTick;
-            if (host.Frame is not { } hostFrame || at == last)
+            if (host.Frame is not { } hostFrame)
             {
                 continue;
             }
 
-            last = at;
             frames++;
             foreach ((string name, bool same) in Compare(host, hostFrame, timeline, at))
             {
@@ -126,7 +124,7 @@ public sealed class HostFrameStateProbe : IProbe
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"  frame state: {frames} landed ticks to {host.PlaybackTick} (last {timeline.LastTick}), off the timeline: {string.Join(", ", off.Select(pair => $"{pair.Key} {pair.Value}"))}"));
+            $"  frame state: {frames} frames to {host.PlaybackTick} (last {timeline.LastTick}), off the timeline: {string.Join(", ", off.Select(pair => $"{pair.Key} {pair.Value}"))}"));
         output.WriteLine($"  ticks set on the host (the control): {string.Join(", ", exercised.Select(pair => $"{pair.Key} {pair.Value}"))}");
     }
 
