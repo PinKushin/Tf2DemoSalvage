@@ -2050,6 +2050,14 @@ Steps 1 and 2 of the port landed (`6249d7554`): `PrecacheArrivals` and `HudHeard
    wrong. Three seconds on f12 is above any frame but inside a level load, so the look-ahead is this pass, run beside
    the map load rather than in front of it.
 
+   **Landed (2026-12-12):** the pass is `ItemLookAhead.Collect` in Core (`3ce70f8d6`, the probe now calls it), and
+   `WeaponModels.AllWornIn` and `AllAttachmentsIn` take its pairs (`c883fe818`), the timeline overloads projecting their
+   tracks into the same pairs so the two routes share one walk. The worn walk now skips repeats by `(class, item)`: the
+   look-ahead's set has no order, and an item on two classes can name two stock models. **Not yet read by production.**
+   The next step is the consumer: `DecodedDemo` carries the pairs, and `DemoModels.Needed`, `ToPack` and `Worn` take
+   them in place of the timeline's items. `LoadedMap.Read` passes them through, which changes a signature with about
+   forty callers, most of them probes.
+
 The incremental add that a late `RES_PRELOAD` arrival needs (materials and textures joining a built table, since
 `LoadedMap.cs:396-399` builds once) is the largest piece. With 0 late arrivals measured in 13 demos it is exercised
 only by synthetic fixtures, which is where its tests live.
