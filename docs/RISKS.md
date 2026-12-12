@@ -50181,6 +50181,18 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
+
+**Read** (published source): `GetFogColor` and `GetSkyboxFogColor` take `forward` from `pbp->EyeVectors`
+(`viewrender.cpp:1560`, `:1764`), and `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns `pl.v_angle` only
+without a move parent; with one it returns `MatrixAngles( ConcatTransforms( parent->EntityToWorldTransform(),
+AngleMatrix( v_angle ) ) )`. The host's `PlayerFog` (D283 group B, finding 118) is handed
+`ClientEntityList.LocalViewAngles`, `pl.v_angle`, always. **What is missing:** the host knows the parent
+(`ClientEntity.MoveParent`) but no entity's `EntityToWorldTransform`, because `CalcAbsolutePosition` is not ported on the
+host; the anim state's eye angles carry the same gap (`ClientEntityList.UpdateClientSideAnimations`). Shows only for a
+recorder parented to a moving entity with a `blend` fog controller. Next step: the host's `CalcAbsolutePosition`, then
+both readers through it.
+
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — OPEN
 
 **Seen** in the same log as B934 (measurements/2026-12-09-b934-static-sound-skip.md): from the end jump to the end of the

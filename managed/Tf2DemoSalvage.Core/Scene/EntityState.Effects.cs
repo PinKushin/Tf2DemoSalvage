@@ -186,8 +186,8 @@ public sealed partial class EntityState
         float end = Number($"{table}.m_flFogEnd") ?? 0f;
         uint packed = (uint)(Integer($"{table}.m_FogColor") ?? 0);
 
-        // `end <= start` would divide by zero in the fog shader, the same guard the controller's read keeps.
-        SceneFog? fog = Integer($"{table}.m_bFogEnable") is 1 && end > start
+        // Any range, as the controller's read: shaderapi handles an empty or reversed one (FogConstants).
+        SceneFog? fog = Integer($"{table}.m_bFogEnable") is 1
             ? new SceneFog(
                 start, end, (packed & 0xFF) / 255f, ((packed >> 8) & 0xFF) / 255f, ((packed >> 16) & 0xFF) / 255f,
                 Number($"{table}.m_flFogMaxDensity") ?? 1f, Integer($"{table}.m_bFogRadial") is 1)

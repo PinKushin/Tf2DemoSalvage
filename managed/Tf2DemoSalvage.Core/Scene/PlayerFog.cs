@@ -1,9 +1,11 @@
 using System;
 
+using Tf2DemoSalvage.Core.Primitives;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 // Valve's own exact comparisons, ported as written: `fogparams_t::operator !=`, the -1 transition sentinel, `farz != -1`,
-// `CheckAndTransitionColor`'s colour test, `start != startLerpTo`, and `VectorNormalize`'s zero length.
+// `CheckAndTransitionColor`'s colour test, `start != startLerpTo`, and the received sky direction's change.
 #pragma warning disable S1244
 
 /// <summary>`fogparams_t` (`playernet_vars.h:20-48`), every field, the colours as `color32`s with red in the low byte.</summary>
@@ -85,6 +87,12 @@ public sealed class PlayerFog
     private float _newStart;
     private float _newEnd;
 
+    /// <summary>`m_skybox3d.fog.dirPrimary` as last received, null before the first.</summary>
+    private (float X, float Y, float Z)? _skyReceived;
+
+    /// <summary>`m_skybox3d.fog.dirPrimary` as the player holds it, with the blend's normalisation written back.</summary>
+    private (float X, float Y, float Z) _skyDirection;
+
     /// <summary>`m_CurrentFog` as the last call left it.</summary>
     public FogParams Current => _current;
 
@@ -140,10 +148,16 @@ public sealed class PlayerFog
     /// client mode drawing fog (`ClientModeShared::ShouldDrawFog`): `GetFogColor`, `GetFogStart`, `GetFogEnd` at `curtime`.
     /// </summary>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
-    /// <param name="eye">The local player's `EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`).</param>
-    /// <returns>The fog, or null when `enable` is off. A range of zero or less is null too, as <see cref="EntityState.Fog"/>.</returns>
+    /// <param name="eye">
+    /// The local player's `EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`). A parented player's are rotated
+    /// through his move parent (`:312-319`), which the host does not do: it holds no parent's world transform (finding 118).
+    /// </param>
+    /// <returns>
+    /// The fog, or null when `enable` is off. An end at or before the start is passed through, as `EnableWorldFog` passes it:
+    /// shaderapi's `SetPixelShaderFogParams` handles it (<c>FogConstants</c>).
+    /// </returns>
     /// <remarks>
-    /// `GetFogColor`'s blend normalises `dirPrimary` into `m_CurrentFog` (`:1559-1561`), so a later `!=` compares the
+    /// `GetFogColor`'s blend normalises `dirPrimary` into `m_CurrentFog` (`:1562-1564`), so a later `!=` compares the
     /// normalised vector. `GetFogStart`'s and `GetFogEnd`'s own `start = startLerpTo` is inside an `if` its outer `if`
     /// already decided, so it never runs and is not ported.
     /// </remarks>
@@ -173,32 +187,49 @@ public sealed class PlayerFog
         (float red, float green, float blue) = Color(_current, primary, secondary, eye);
         float start = Lerped(_current.Start, _current.StartLerpTo, curtime);
         float end = Lerped(_current.End, _current.EndLerpTo, curtime);
-        return end > start ? new SceneFog(start, end, red, green, blue, _current.MaxDensity, _current.Radial) : null;
+        return new SceneFog(start, end, red, green, blue, _current.MaxDensity, _current.Radial);
     }
 
     /// <summary>
     /// What `Enable3dSkyboxFog` sets (`viewrender.cpp:4807-4836`) from the player's `m_skybox3d.fog`, read as it stands with no
     /// transition or lerp: `GetSkyboxFogColor`'s blend (`:1729-1787`), `start`, `end`, `maxdensity`, `radial`.
     /// </summary>
-    /// <param name="sky">`m_skybox3d.fog`.</param>
+    /// <param name="sky">`m_skybox3d.fog` as received.</param>
     /// <param name="eye">The local player's `EyeAngles()`.</param>
-    /// <returns>The fog, or null when `enable` is off or the range is empty.</returns>
-    public static SceneFog? Sky(FogParams sky, (float Pitch, float Yaw) eye)
+    /// <returns>The fog, or null when `enable` is off.</returns>
+    /// <remarks>
+    /// The blend writes the normalised `dirPrimary` back into the player's `m_skybox3d.fog` (`:1766-1768`), where it stays
+    /// until the wire sends the property again: held here, and replaced only when the received value changes.
+    /// </remarks>
+    public SceneFog? Sky(FogParams sky, (float Pitch, float Yaw) eye)
     {
+        if (_skyReceived != sky.DirPrimary)
+        {
+            _skyReceived = sky.DirPrimary;
+            _skyDirection = sky.DirPrimary;
+        }
+
         if (!sky.Enable)
         {
             return null;
         }
 
+        if (sky.Blend)
+        {
+            _skyDirection = Normalized(_skyDirection);
+        }
+
         Span<float> primary = [FogParams.Channel(sky.ColorPrimary, 0), FogParams.Channel(sky.ColorPrimary, 1), FogParams.Channel(sky.ColorPrimary, 2)];
         Span<float> secondary = [FogParams.Channel(sky.ColorSecondary, 0), FogParams.Channel(sky.ColorSecondary, 1), FogParams.Channel(sky.ColorSecondary, 2)];
-        (float red, float green, float blue) = Color(sky with { DirPrimary = Normalized(sky.DirPrimary) }, primary, secondary, eye);
-        return sky.End > sky.Start ? new SceneFog(sky.Start, sky.End, red, green, blue, sky.MaxDensity, sky.Radial) : null;
+        (float red, float green, float blue) = Color(sky with { DirPrimary = _skyDirection }, primary, secondary, eye);
+        return new SceneFog(sky.Start, sky.End, red, green, blue, sky.MaxDensity, sky.Radial);
     }
 
     /// <summary>A new player's state (`fogplayerparams_t()`, `playernet_vars.h:77-87`, over a zeroed entity).</summary>
     private void Reset()
     {
+        _skyReceived = null;
+        _skyDirection = default;
         _current = default;
         _received = null;
         _oldController = null;
@@ -270,16 +301,18 @@ public sealed class PlayerFog
     private static uint WithRgb(uint color, float red, float green, float blue) =>
         (color & 0xFF000000u) | (byte)red | ((uint)(byte)green << 8) | ((uint)(byte)blue << 16);
 
-    /// <summary>`CheckAndTransitionColor` (`viewrender.cpp:1481-1501`), with `FLerp( a, b, t ) = a + ( b - a ) * t`.</summary>
+    /// <summary>
+    /// `CheckAndTransitionColor` (`viewrender.cpp:1481-1501`), with `FLerp( a, b, t ) = a + ( b - a ) * t`: the colour is
+    /// compared with the target once, before any channel is written.
+    /// </summary>
     private static void TransitionColor(float percent, Span<float> color, uint lerpTo)
     {
+        bool differs = color[0] != FogParams.Channel(lerpTo, 0) || color[1] != FogParams.Channel(lerpTo, 1) ||
+                       color[2] != FogParams.Channel(lerpTo, 2);
         for (int channel = 0; channel < 3; channel++)
         {
             float target = FogParams.Channel(lerpTo, channel);
-            color[channel] = color[0] != FogParams.Channel(lerpTo, 0) || color[1] != FogParams.Channel(lerpTo, 1) ||
-                             color[2] != FogParams.Channel(lerpTo, 2)
-                ? color[channel] + ((target - color[channel]) * percent)
-                : target;
+            color[channel] = differs ? color[channel] + ((target - color[channel]) * percent) : target;
         }
     }
 
@@ -316,11 +349,11 @@ public sealed class PlayerFog
         return (color[0] * Scale, color[1] * Scale, color[2] * Scale);
     }
 
-    /// <summary>`VectorNormalize` (`vector.h:1260-1275`): zero becomes (0, 0, 1).</summary>
-    private static (float X, float Y, float Z) Normalized((float X, float Y, float Z) vector)
-    {
-        float length = MathF.Sqrt((vector.X * vector.X) + (vector.Y * vector.Y) + (vector.Z * vector.Z));
-        return length != 0f ? (vector.X / length, vector.Y / length, vector.Z / length) : (0f, 0f, 1f);
-    }
+    /// <summary>
+    /// The live `VectorNormalize` (`vector.h:2239-2252`, `_SSE_RSqrtInline` at `:2224-2235`): `rsqrtss` and one Newton step
+    /// over the squared length plus `1.0e-10f`, so zero stays zero (<see cref="VectorMath"/>).
+    /// </summary>
+    private static (float X, float Y, float Z) Normalized((float X, float Y, float Z) vector) =>
+        VectorMath.Normalized(vector.X, vector.Y, vector.Z);
 }
 #pragma warning restore S1244

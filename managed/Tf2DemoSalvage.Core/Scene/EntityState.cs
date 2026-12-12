@@ -599,14 +599,8 @@ public sealed partial class EntityState
             return null;
         }
 
-        // **A range of zero would divide by zero in the shader's `1 / (end - start)`.** The engine
-        // guards this by never authoring one; guarding it here means a malformed demo draws no fog
-        // rather than a screen of NaN.
-        if (end <= start)
-        {
-            return null;
-        }
-
+        // An end at or before the start is drawn as the engine draws it: `EnableWorldFog` sets any range, and shaderapi's
+        // `SetPixelShaderFogParams` takes one over the range, or 1 for an empty one (FogConstants, finding 118).
         // `GetFogColor`'s `VectorScale( pColor, 1.0f / 255.0f )` (viewrender.cpp:1577), a multiply, which a division
         // misses by an ulp on some bytes.
         return new SceneFog(

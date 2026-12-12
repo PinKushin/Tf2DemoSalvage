@@ -1058,7 +1058,21 @@ the colour has reached its target and the start is back to `start`). With `blend
 mixed by `0.5 * forward · dirPrimary + 0.5`, `dirPrimary` normalised in place and `forward` the local player's
 `EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`, `c_tf_player.cpp:7280-7290`); then `VectorScale` by
 `1.0f / 255.0f`. The 3D sky reads the player's `m_skybox3d.fog` as it stands, with its own `blend` and no transition or lerp
-(`:1729-1836`).
+(`:1729-1836`); its blend writes the normalised direction back into `m_skybox3d.fog` (`:1766-1768`), as the world's does
+into `m_CurrentFog` (`:1562-1564`), and it stays there until the wire sends the property again.
+
+**The normalisation is the live `VectorNormalize`** (`vector.h:2239-2252`): the squared length plus `1.0e-10f`, then
+`_SSE_RSqrtInline` (`:2224-2235`, `rsqrtss` and one Newton step) and three multiplies, so a zero direction stays zero and
+blends half and half. The first port read `:1258-1276`, which is inside a `/* */` block and makes zero (0, 0, 1); a
+reviewer caught it (read from published source). The port is `VectorMath`, moved from Scene into Core for it.
+
+**Neither draw gates the range.** `EnableWorldFog` and `Enable3dSkyboxFog` set linear fog whenever `enable` is on
+(`viewrender.cpp:4718-4729`, `:4820-4832`). materialsystem's queued `FogStart`/`FogEnd` (`0x18002c3d0`/`0x18002c0c0`)
+store the float as given, and shaderapi's `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022b90`, read in the
+decompiler) packs `w = end != start ? 1 / (end - start) : 1`, `x = start * w`, `z` the max density clamped to 0..1: an
+empty range draws with `w` 1, a reversed one with `w` negative. The first port returned no fog for `end <= start`, as
+`EntityState.FogAt` and the point camera's read had since B139; all three gates are gone and `FogConstants` packs as
+shaderapi does, `x` now the product rather than `start / range`.
 
 **On the host.** `PlayerFog` holds `m_CurrentFog`, the old handle and the transition. `DemoHost.RunFrame` hands it the
 local player's queued data change (handle, the resolved controller's `m_fog`, whether it is the creation) at render
@@ -1075,7 +1089,12 @@ fades over the new controller's four-tick duration (start 100→325→550→775�
 creation snaps where a fade from the zeroed fog would draw none; no controller draws none; a `lerptime` 10.0625 with
 duration 0.125 draws start 500 and 600 at 10 and 10.015625, then 100 at 10.0625 while the colour has reached the target;
 `blend` with `dirPrimary` (-2, 0, 0) draws the secondary colour, which an unnormalised direction would not. Sabotage:
-`m_flTransitionTime` never -1 on a snap reddened the creation and lerp tests.
+`m_flTransitionTime` never -1 on a snap reddened the creation and lerp tests. The review round added: the copy under an
+unchanged handle, and its two refusals (mid-transition, and while `m_hOldFogController` still names the old controller);
+`operator !=` field by field with `dirPrimary` 0.009 the same and 0.011 different; red 201 fading to 0 a quarter of the
+way stored 150, not 150.75; the sky's own blend on the host; the blend at yaw 90, pitch 90 and yaw 60; a valid handle
+naming no entity and a controller deleted mid-play; a zero direction blending half and half; an empty and a reversed
+range drawn. The expected colours are the products' float bits, not the code's own multiply.
 
 **Measured** (`host-frame-state`, every landed tick, with world and sky fog in the control column):
 
@@ -1084,8 +1103,11 @@ duration 0.125 draws start 500 and 600 at 10 and 10.015625, then 100 at 10.0625 
 | POV match (`rgl-pug-2026-08-10-pov`) | 143,355 | 0 | 143,355 / 0 |
 | 2011 `koth_viaduct` POV | 8,287 | 8,287 | 8,287 / 8,287 |
 | 2009 `cp_badlands` POV | 37,397 | 0 | 37,397 / 37,397 |
+| f12 `cp_process` SourceTV (`demostf-cp_process_f12-2026-08-08-2207`), after the review round | 96,629 | 0 | 96,629 / 0 |
 
-Sky fog is 0 apart on all three. The viaduct column is all `blend`, which the timeline never applied: its controller sends
+Sky fog is 0 apart on all four. The SourceTV client's own entity names the map's controller, and its fog matches the
+timeline's on every tick; it sends no `m_skybox3d.fog` with `enable` on. The first three rows predate the review round
+(the live `VectorNormalize`, the ungated range); only the SourceTV row was taken after it. The viaduct column is all `blend`, which the timeline never applied: its controller sends
 `blend 1`, `dirPrimary (0.781, -0.594, 0)` and a secondary colour of (191, 170, 215) (`Cli -t -e`). The probe's host has
 no view, so its eye is +X; the factor is 0.5 · 0.796 + 0.5 ≈ 0.898, and red 213 · 0.898 + 191 · 0.102 = 210.76, which is
 the host's 0.8265 × 255 (arithmetic). In the viewer the eye is the recorder's, so the mix moves as he turns. No demo of the
@@ -1094,10 +1116,16 @@ the synthetic tests only.
 
 **Not ported:** `PreThink`'s `UpdateFogController` (`c_baseplayer.cpp:2062`), which runs only inside a predicted command;
 this host's `RunPrediction` latches the origin and runs no command, so the engine's prediction can end a transition up
-to the prediction lead earlier than here. `fog_override` and its cvars, `cl_leveloverview`. A parented player's eyes
-(`EyeAngles` through the move parent). `farz` is held in `PlayerFog.Current` but the renderer's far plane does not read it
-(`view.cpp:607-614`). `VectorNormalize` is `vector.h`'s inline; which of it and `mathlib`'s `_VectorNormalize` the shipped
-client links is not checked.
+to the prediction lead earlier than here. `fog_override` and its cvars, `cl_leveloverview`. `farz` is held in
+`PlayerFog.Current` but the renderer's far plane does not read it (`view.cpp:607-614`). `VectorNormalize` is `vector.h`'s
+inline; whether the shipped client's `GetFogColor` inlines it or calls `mathlib`'s `_VectorNormalize` is not checked.
+
+**A named ceiling: a parented local player's eyes.** `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns
+`pl.v_angle` only with no move parent; with one it is `MatrixAngles( ConcatTransforms( parent->EntityToWorldTransform(),
+AngleMatrix( v_angle ) ) )`. The host knows the local player's `m_pMoveParent` (`ClientEntity.MoveParent`) but holds no
+entity's world transform: `CalcAbsolutePosition` is not ported on the host (the timeline's `ScenePropTrack` composes it,
+not `ClientEntity`). Until it is, a parented recorder's blend uses his un-rotated `v_angle`, as the anim state already
+does (`ClientEntityList.UpdateClientSideAnimations`). Filed as B936.
 
 ## Not read here
 

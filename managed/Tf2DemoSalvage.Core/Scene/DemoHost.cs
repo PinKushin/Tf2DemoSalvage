@@ -314,7 +314,7 @@ public sealed class DemoHost : IDisposable
             (int? handle, FogParams? controller) = FogController(local!);
             _fog.Update(handle, controller, frame.CurTime);
             WorldFog = _fog.World(frame.CurTime, Entities!.LocalViewAngles);
-            SkyFog = PlayerFog.Sky(local!.SkyboxFogParams(), Entities.LocalViewAngles);
+            SkyFog = _fog.Sky(local!.SkyboxFogParams(), Entities.LocalViewAngles);
         }
         else
         {

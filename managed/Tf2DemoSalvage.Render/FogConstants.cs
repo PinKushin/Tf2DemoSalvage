@@ -9,7 +9,8 @@ namespace Tf2DemoSalvage.Render;
 /// <c>CRendering3dView::EnableWorldFog</c> (viewrender.cpp:4708) hands the material system a colour in
 /// gamma 0..1, a start, an end and a max density; the pixel shader reads <c>g_LinearFogColor</c>
 /// (common_ps_fxc.h:45) and <c>fogParams</c> as <c>CalcRangeFog</c> unpacks them
-/// (common_ps_fxc.h:250): x start/(end−start), y the water height, z max density, w 1/(end−start).
+/// (common_ps_fxc.h:250): x start·w, y the water height, z max density clamped to 0..1, w 1/(end−start), or 1 when
+/// end equals start (<c>SetPixelShaderFogParams</c>, <c>0x180022b90</c>).
 ///
 /// **The gamma-to-linear curve is the exact sRGB decode, read** (B653; <c>shaderapidx9.dll</c> <c>0x180025a50</c>, the c29
 /// upload, converts on the CPU): under range fog with sRGB writes on, as every lit shader sets them, and under height fog
@@ -135,7 +136,15 @@ public static class FogConstants
         }
 
         float start = on.Start * distanceScale;
-        float range = (on.End * distanceScale) - start;
+        float end = on.End * distanceScale;
+
+        // `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022b90`): one over the range, or 1 when the end equals the
+        // start; an end before the start goes through negative. x is the start times it, z the max density clamped to
+        // 0..1. `EnableWorldFog` and `Enable3dSkyboxFog` set whatever range they hold (`viewrender.cpp:4718-4729`,
+        // `:4820-4832`), and materialsystem's queued `FogStart`/`FogEnd` (`0x18002c3d0`/`0x18002c0c0`) store the float as given.
+#pragma warning disable S1244 // shaderapi's own exact comparison, ported as written.
+        float scale = end != start ? 1f / (end - start) : 1f;
+#pragma warning restore S1244
 
         return
         [
@@ -146,10 +155,10 @@ public static class FogConstants
             // Which PIXEL_FOG_TYPE the shader runs (common_ps_fxc.h:69-71): 1 range, 2 radial, and
             // 0 — every float of a null fog — off.
             on.Radial ? 2f : 1f,
-            start / range,
+            start * scale,
             0f,
-            on.MaxDensity,
-            1f / range,
+            Math.Clamp(on.MaxDensity, 0f, 1f),
+            scale,
         ];
     }
 }

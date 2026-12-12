@@ -95,10 +95,11 @@ public sealed class PlayerFogConformanceTests
 
     /// <summary>
     /// With no controller the handle names, `UpdateFogController` sets `enable` false and the view draws none
-    /// (`c_baseplayer.cpp:2824-2832`, `GetFogEnable`), however many controllers the map has. The same demo with the handle
-    /// is the control.
+    /// (`c_baseplayer.cpp:2824-2832`, `GetFogEnable`), however many controllers the map has: the invalid handle, or a valid
+    /// one naming a slot with no entity (B). The same demo with A's handle is the control.
     /// </summary>
     [TestCase(null, false)]
+    [TestCase(ControllerB, false)]
     [TestCase(ControllerA, true)]
     public void RunFrame_AHandleNamingNoController_DrawsNoFog(int? handle, bool fogged)
     {
@@ -125,10 +126,10 @@ public sealed class PlayerFogConformanceTests
         Dictionary<int, SceneFog?> drawn = Play(host, 7);
 
         (drawn[1], drawn[2], drawn[5], drawn[6]).ShouldBe((
-            Fog(500f, 1100f, 100f, 100f, 100f),
-            Fog(600f, 1100f, 75f, 100f, 125f),
-            Fog(100f, 1100f, 0f, 100f, 200f),
-            Fog(100f, 1100f, 200f, 100f, 0f)));
+            Fog(500f, 1100f, 100, 100, 100),
+            Fog(600f, 1100f, 75, 100, 125),
+            Fog(100f, 1100f, 0, 100, 200),
+            Fog(100f, 1100f, 200, 100, 0)));
     }
 
     /// <summary>
@@ -142,11 +143,200 @@ public sealed class PlayerFogConformanceTests
         Controller blending = A with { Blend = 1, Secondary = Azure, Direction = (-2f, 0f, 0f) };
         using DemoHost host = Host(Demo([blending], ControllerA, null));
 
-        Play(host, 3)[2].ShouldBe(Fog(100f, 1100f, 0f, 100f, 200f));
+        ShouldMatch(Play(host, 3)[2], Fog(100f, 1100f, 0, 100, 200));
     }
 
-    private static SceneFog Fog(float start, float end, float red, float green, float blue) =>
-        new(start, end, red * (1f / 255f), green * (1f / 255f), blue * (1f / 255f), 0f);
+    /// <summary>
+    /// `UpdateFogController`'s copy (`c_baseplayer.cpp:2807-2822`): with the handle unchanged since `OnPreDataChanged` and no
+    /// transition running, a controller whose `m_fog` changed is copied into `m_CurrentFog`. Mid-transition it is not (the
+    /// blend's start, 325, a quarter of the way from 100 to 1000), nor while `m_hOldFogController` still names the old
+    /// controller, which only the player's next data change replaces (the slammed 1000, not 9999).
+    /// </summary>
+    [Test]
+    public void Update_AChangedControllerUnderTheSameHandle_IsCopiedOnlyWhenSettled()
+    {
+        PlayerFog copied = new();
+        copied.DataChanged(ControllerA, Plain, created: true, 10f);
+        copied.Update(ControllerA, Plain, 10f);
+        copied.DataChanged(ControllerA, Plain, created: false, 10.25f);
+        copied.Update(ControllerA, Plain with { Start = 500f }, 10.25f);
+
+        PlayerFog fading = new();
+        fading.DataChanged(ControllerA, Plain, created: true, 10f);
+        fading.DataChanged(ControllerB, Plain with { Start = 1000f, Duration = 1f }, created: false, 10f);
+        fading.DataChanged(ControllerB, Plain with { Start = 1000f, Duration = 1f }, created: false, 10.25f);
+        fading.Update(ControllerB, Plain with { Start = 9999f, Duration = 1f }, 10.25f);
+
+        PlayerFog stale = new();
+        stale.DataChanged(ControllerA, Plain, created: true, 10f);
+        stale.DataChanged(ControllerB, Plain with { Start = 1000f }, created: false, 10f);
+        stale.Update(ControllerB, Plain with { Start = 9999f }, 10.25f);
+
+        (copied.Current.Start, fading.Current.Start, stale.Current.Start).ShouldBe((500f, 325f, 1000f));
+    }
+
+    /// <summary>
+    /// `fogparams_t::operator !=` (`baseplayer_shared.cpp:2075-2096`): `dirPrimary` within 0.01 a component is the same, any
+    /// other field differs exactly.
+    /// </summary>
+    [TestCaseSource(nameof(Changes))]
+    public void Differs_OneFieldChanged_IsTheEnginesInequality(FogParams other, bool differs)
+    {
+        Plain.Differs(other).ShouldBe(differs);
+    }
+
+    /// <summary>
+    /// `SetR` takes an `unsigned char`, so `UpdateFogBlend`'s float truncates (`c_baseplayer.cpp:2850-2852`): red 201 fading
+    /// to 0, a quarter of the way, is 150.75, stored 150.
+    /// </summary>
+    [Test]
+    public void Update_AQuarterOfAFadeFrom201To0_TruncatesTo150()
+    {
+        PlayerFog fog = new();
+        fog.DataChanged(ControllerA, Plain with { ColorPrimary = 201u }, created: true, 10f);
+        fog.DataChanged(ControllerB, Plain with { ColorPrimary = 0u, Duration = 1f }, created: false, 10f);
+        fog.Update(ControllerB, Plain with { ColorPrimary = 0u, Duration = 1f }, 10.25f);
+
+        FogParams.Channel(fog.Current.ColorPrimary, 0).ShouldBe(150f);
+    }
+
+    /// <summary>
+    /// `Enable3dSkyboxFog` draws the player's own `m_skybox3d.fog`, blended as the world's is (`GetSkyboxFogColor`,
+    /// `viewrender.cpp:1729-1787`): a direction of (-2, 0, 0) normalised against the +X forward is the secondary colour.
+    /// </summary>
+    [Test]
+    public void RunFrame_ABlendingSkyboxFog_IsTheSkyFogMixedByTheEye()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, sky: A with { Start = 50f, End = 500f, Blend = 1, Secondary = Azure, Direction = (-2f, 0f, 0f) }));
+
+        Play(host, 3);
+
+        ShouldMatch(host.SkyFog, Fog(50f, 500f, 0, 100, 200));
+    }
+
+    /// <summary>
+    /// The blend factor is `0.5 * forward · dirPrimary + 0.5` with `AngleVectors`' forward (cp·cy, cp·sy, −sp): yaw 90 faces
+    /// +Y and pitch 90 faces −Z, each the primary colour; yaw 60 against +X is cos 60, a factor of three quarters, red
+    /// 150 and blue 50.
+    /// </summary>
+    [TestCase(0f, 90f, 0f, 1f, 0f, 200, 0)]
+    [TestCase(90f, 0f, 0f, 0f, -1f, 200, 0)]
+    [TestCase(0f, 60f, 1f, 0f, 0f, 150, 50)]
+    public void World_ABlendAtAnEyeAngle_MixesByTheForwardVector(
+        float pitch, float yaw, float x, float y, float z, int red, int blue)
+    {
+        PlayerFog fog = Fogged(Plain with { Blend = true, ColorSecondary = Azure, DirPrimary = (x, y, z) });
+
+        ShouldMatch(fog.World(10f, (pitch, yaw)), Fog(100f, 1100f, red, 100, blue));
+    }
+
+    /// <summary>
+    /// A handle that names no entity draws none (`if ( m_hCtrl )` false); and a controller deleted mid-play sets `farz` −1
+    /// and `enable` false (`c_baseplayer.cpp:2824-2832`), so the view draws no fog.
+    /// </summary>
+    [Test]
+    public void Update_TheControllerDeletedMidPlay_SwitchesTheFogOff()
+    {
+        PlayerFog fog = Fogged(Plain);
+        fog.Update(ControllerA, null, 11f);
+
+        (fog.Current.FarZ, fog.Current.Enable, fog.World(11f, (0f, 0f))).ShouldBe((-1f, false, (SceneFog?)null));
+    }
+
+    /// <summary>
+    /// The live `VectorNormalize` (`vector.h:2239-2252`) leaves a zero vector zero, so a zero `dirPrimary` blends half and
+    /// half: red and blue 100. The commented-out reading (`:1258-1276`) made it (0, 0, 1), which against a pitch-90 eye is
+    /// the secondary colour.
+    /// </summary>
+    [Test]
+    public void World_AZeroDirectionWithBlend_MixesHalfAndHalf()
+    {
+        PlayerFog fog = Fogged(Plain with { Blend = true, ColorSecondary = Azure });
+
+        fog.World(10f, (90f, 0f)).ShouldBe(Fog(100f, 1100f, 100, 100, 100));
+    }
+
+    /// <summary>
+    /// `EnableWorldFog` sets linear fog whenever `enable` is on (`viewrender.cpp:4718-4729`), whatever the range: an end at
+    /// or before the start is drawn, and shaderapi handles it (`FogConstants`).
+    /// </summary>
+    [TestCase(100f)]
+    [TestCase(50f)]
+    public void World_AnEndAtOrBeforeTheStart_IsDrawn(float end)
+    {
+        Fogged(Plain with { End = end }).World(10f, (0f, 0f)).ShouldBe(Fog(100f, end, 200, 100, 0));
+    }
+
+    /// <summary>The controller's fog with no blend, red 200, green 100, blue 0, from 100 to 1100.</summary>
+    private static readonly FogParams Plain = new(
+        default, Amber, 0u, 0u, 0u, 100f, 1100f, 0f, 0f, 0f, 0f, 0f, 0f, Enable: true, Blend: false, Radial: false);
+
+    private static IEnumerable<TestCaseData> Changes()
+    {
+        yield return new TestCaseData(Plain with { DirPrimary = (0.009f, 0f, 0f) }, false).SetArgDisplayNames("dirPrimary.x 0.009");
+        yield return new TestCaseData(Plain with { DirPrimary = (0f, 0.011f, 0f) }, true).SetArgDisplayNames("dirPrimary.y 0.011");
+        yield return new TestCaseData(Plain with { DirPrimary = (0f, 0f, -0.011f) }, true).SetArgDisplayNames("dirPrimary.z -0.011");
+        yield return new TestCaseData(Plain with { ColorPrimary = Azure }, true).SetArgDisplayNames("colorPrimary");
+        yield return new TestCaseData(Plain with { ColorSecondary = 1u }, true).SetArgDisplayNames("colorSecondary");
+        yield return new TestCaseData(Plain with { ColorPrimaryLerpTo = 1u }, true).SetArgDisplayNames("colorPrimaryLerpTo");
+        yield return new TestCaseData(Plain with { ColorSecondaryLerpTo = 1u }, true).SetArgDisplayNames("colorSecondaryLerpTo");
+        yield return new TestCaseData(Plain with { Start = 101f }, true).SetArgDisplayNames("start");
+        yield return new TestCaseData(Plain with { End = 1101f }, true).SetArgDisplayNames("end");
+        yield return new TestCaseData(Plain with { FarZ = 1f }, true).SetArgDisplayNames("farz");
+        yield return new TestCaseData(Plain with { MaxDensity = 1f }, true).SetArgDisplayNames("maxdensity");
+        yield return new TestCaseData(Plain with { StartLerpTo = 1f }, true).SetArgDisplayNames("startLerpTo");
+        yield return new TestCaseData(Plain with { EndLerpTo = 1f }, true).SetArgDisplayNames("endLerpTo");
+        yield return new TestCaseData(Plain with { LerpTime = 1f }, true).SetArgDisplayNames("lerptime");
+        yield return new TestCaseData(Plain with { Duration = 1f }, true).SetArgDisplayNames("duration");
+        yield return new TestCaseData(Plain with { Enable = false }, true).SetArgDisplayNames("enable");
+        yield return new TestCaseData(Plain with { Blend = true }, true).SetArgDisplayNames("blend");
+        yield return new TestCaseData(Plain with { Radial = true }, true).SetArgDisplayNames("radial");
+        yield return new TestCaseData(Plain, false).SetArgDisplayNames("nothing");
+    }
+
+    /// <summary>A player created under controller A at curtime 10, run one frame.</summary>
+    private static PlayerFog Fogged(FogParams controller)
+    {
+        PlayerFog fog = new();
+        fog.DataChanged(ControllerA, controller, created: true, 10f);
+        fog.Update(ControllerA, controller, 10f);
+        return fog;
+    }
+
+    /// <summary>
+    /// A drawn fog whose colour is the engine's `VectorScale( pColor, 1.0f / 255.0f )` (`viewrender.cpp:1577`) of whole
+    /// bytes, given as each product's float bits rather than by repeating the multiply.
+    /// </summary>
+    private static SceneFog Fog(float start, float end, int red, int green, int blue) =>
+        new(start, end, Scaled(red), Scaled(green), Scaled(blue), 0f);
+
+    /// <summary>`byte * (1.0f / 255.0f)` as float bits; a division misses 50, 100, 125 and 200 by an ulp.</summary>
+    private static float Scaled(int value) => BitConverter.Int32BitsToSingle(value switch
+    {
+        0 => 0,
+        50 => 0x3E48C8CA,
+        75 => 0x3E969697,
+        100 => 0x3EC8C8CA,
+        125 => 0x3EFAFAFC,
+        150 => 0x3F169697,
+        200 => 0x3F48C8CA,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "no literal for this byte"),
+    });
+
+    /// <summary>
+    /// A blended fog against its prediction: the distances exact, each colour channel within a millionth. The blend runs
+    /// through `VectorNormalize`'s reciprocal-root estimate, which leaves a unit direction a few parts in a hundred million
+    /// off; one byte of colour is 0.0039, so the tolerance still tells every byte apart.
+    /// </summary>
+    private static void ShouldMatch(SceneFog? actual, SceneFog expected)
+    {
+        actual.HasValue.ShouldBeTrue();
+        SceneFog drawn = actual.GetValueOrDefault();
+        (drawn.Start, drawn.End, drawn.MaxDensity, drawn.Radial).ShouldBe((expected.Start, expected.End, expected.MaxDensity, expected.Radial));
+        drawn.Red.ShouldBe(expected.Red, 0.000001f);
+        drawn.Green.ShouldBe(expected.Green, 0.000001f);
+        drawn.Blue.ShouldBe(expected.Blue, 0.000001f);
+    }
 
     /// <summary>The drawn fog of each frame, by its playback tick.</summary>
     private static Dictionary<int, SceneFog?> Play(DemoHost host, int lastTick)
@@ -175,9 +365,10 @@ public sealed class PlayerFogConformanceTests
 
     /// <summary>
     /// A point-of-view demo whose player (entity 1, the local player) enters at tick 1 naming <paramref name="first"/>
-    /// beside <paramref name="controllers"/>, and optionally names another on a delta.
+    /// beside <paramref name="controllers"/>, optionally names another on a delta, and optionally carries an
+    /// `m_skybox3d.fog` written as a controller's.
     /// </summary>
-    private static byte[] Demo(Controller[] controllers, int? first, (int Tick, int Index)? change)
+    private static byte[] Demo(Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null)
     {
         DemoSchema schema = new(
             [
@@ -191,7 +382,14 @@ public sealed class PlayerFogConformanceTests
                     NoScale("m_fog.startLerpTo"), NoScale("m_fog.endLerpTo"), NoScale("m_fog.lerptime"),
                     NoScale("m_fog.duration"),
                 ]),
-                new SendTable("DT_Local", NeedsDecoder: true, [Int("m_PlayerFog.m_hCtrl", 21)]),
+                new SendTable("DT_Local", NeedsDecoder: true,
+                [
+                    Int("m_PlayerFog.m_hCtrl", 21),
+                    Int("m_skybox3d.fog.enable", 1), Int("m_skybox3d.fog.blend", 1),
+                    new SendProperty(SendPropType.Vector, "m_skybox3d.fog.dirPrimary", NoScaleFlag, string.Empty, 0f, 0f, 0, 0),
+                    Int("m_skybox3d.fog.colorPrimary", 32), Int("m_skybox3d.fog.colorSecondary", 32),
+                    NoScale("m_skybox3d.fog.start"), NoScale("m_skybox3d.fog.end"), NoScale("m_skybox3d.fog.maxdensity"),
+                ]),
                 new SendTable("DT_TFPlayer", NeedsDecoder: true,
                 [
                     new SendProperty(SendPropType.DataTable, "localdata", 0, "DT_Local", 0f, 0f, 0, 0),
@@ -206,7 +404,23 @@ public sealed class PlayerFogConformanceTests
         IReadOnlyList<FlatProperty> player = decoder.FlattenedFor(PlayerClass);
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ControllerClass);
 
-        List<DecodedEntity> entered = [new(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Enter, [Handle(player, first)])];
+        List<DecodedProperty> local = [Handle(player, first)];
+        if (sky is not null)
+        {
+            local.AddRange(
+            [
+                Property(player, "m_skybox3d.fog.enable", PropertyValue.FromInt(sky.Enable)),
+                Property(player, "m_skybox3d.fog.blend", PropertyValue.FromInt(sky.Blend)),
+                Property(player, "m_skybox3d.fog.dirPrimary", PropertyValue.FromVector(sky.Direction.X, sky.Direction.Y, sky.Direction.Z)),
+                Property(player, "m_skybox3d.fog.colorPrimary", PropertyValue.FromInt(sky.Colour)),
+                Property(player, "m_skybox3d.fog.colorSecondary", PropertyValue.FromInt(sky.Secondary)),
+                Property(player, "m_skybox3d.fog.start", PropertyValue.FromFloat(sky.Start)),
+                Property(player, "m_skybox3d.fog.end", PropertyValue.FromFloat(sky.End)),
+                Property(player, "m_skybox3d.fog.maxdensity", PropertyValue.FromFloat(0f)),
+            ]);
+        }
+
+        List<DecodedEntity> entered = [new(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Enter, local)];
         foreach (Controller controller in controllers)
         {
             entered.Add(new DecodedEntity(controller.Index, ControllerClass, Serial, EntityUpdateType.Enter,

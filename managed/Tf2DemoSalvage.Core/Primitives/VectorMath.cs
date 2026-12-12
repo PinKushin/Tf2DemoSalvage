@@ -2,7 +2,7 @@ using System;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-namespace Tf2DemoSalvage.Scene;
+namespace Tf2DemoSalvage.Core.Primitives;
 
 /// <summary>Valve's <c>VectorNormalize</c>, reproduced including its approximation.</summary>
 /// <remarks>
@@ -28,8 +28,11 @@ namespace Tf2DemoSalvage.Scene;
 ///
 /// **It lives here rather than inside its one caller because it already had three.** `PlayerGibs.Unit`,
 /// `ViewFrustum` and `StudioBones` each carry their own reading of this function — the same shape of duplication
-/// that <see cref="AngleVectors"/> exists to have ended (B204). Those three are not converted here; converting
+/// that Scene's `AngleVectors` exists to have ended (B204). Those three are not converted here; converting
 /// them changes what they answer in the last bits and wants its own change and its own sabotage.
+///
+/// **It lives in Core because the host's view fog normalises `dirPrimary` with it** (`PlayerFog`, D283 group B), and
+/// Core references no other project.
 /// </remarks>
 public static class VectorMath
 {
