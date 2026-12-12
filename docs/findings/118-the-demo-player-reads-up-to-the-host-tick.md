@@ -1059,7 +1059,39 @@ mixed by `0.5 * forward · dirPrimary + 0.5`, `dirPrimary` normalised in place a
 `EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`, `c_tf_player.cpp:7280-7290`); then `VectorScale` by
 `1.0f / 255.0f`. The 3D sky reads the player's `m_skybox3d.fog` as it stands, with its own `blend` and no transition or lerp
 (`:1729-1836`); its blend writes the normalised direction back into `m_skybox3d.fog` (`:1766-1768`), as the world's does
-into `m_CurrentFog` (`:1562-1564`), and it stays there until the wire sends the property again.
+into `m_CurrentFog` (`:1562-1564`), and it stays there until the wire writes the property again.
+
+**"Again" means a write, not a change.** The first port reset the held sky direction when the received value changed; the
+second review round read the receive side: a packet that carries `m_skybox3d.fog.dirPrimary` writes it, equal or not, and
+an entering entity's baseline writes every field. So the host now resets the hold when a packet's local-player entity
+carries the property or enters (`DemoHost.NoteReceived`), and a frame with neither normalises the held, already
+normalised, vector again. That is a real difference in the bits: (3, 4, 0) normalised once and twice gives red
+`0x3F4CCCCE` and `0x3F4CCCCD` at yaw 0 on this machine (measured; `rsqrtss` is the processor's own estimate, so the test
+carries the second normalise as its control and is inconclusive where it changes nothing). The world is not affected:
+`m_CurrentFog` is the player's own copy, never networked, and is replaced only by `UpdateFogController`'s copy.
+
+**`operator !=`'s direction test is `VectorsAreEqual`** (`vector.h:1303-1310`), which asks x and y `> tolerance` and z
+`<= tolerance`, so a NaN in x or y compares equal and a NaN in z does not. The first port wrote all three as `<=` under
+one negation, which made a NaN in any component unequal; ported as written.
+
+**Monitors draw through the player's fog, not their own** (read from published source). `DrawOneMonitor`
+(`viewrender.cpp:3180-3236`; `USE_MONITORS` is defined for TF, `:65-66`), for a camera with `m_bFogEnable`, saves the local
+player's `GetFogParams()` (`m_CurrentFog`), overwrites `enable`, `start`, `end`, `farz`, `maxdensity`, `radial` and
+`colorPrimary`'s red, green and blue (alpha kept) from the camera, sets the monitor view's `zFar` to the fog end, draws
+through `ViewDrawScene`, and restores the saved copy. So the monitor's fog is the camera's range and colour run through
+the player's `GetFogColor` (his `blend`, `dirPrimary` and `colorSecondary`), `GetFogColorTransition` (his `lerptime`,
+`duration`, `colorPrimaryLerpTo`) and `GetFogStart`/`GetFogEnd` (his `startLerpTo`, `endLerpTo`); and the draw's
+`dirPrimary` write-back does not persist. A camera without fog saves nothing: its view runs `EnableWorldFog` on the
+player's own fog, and that write-back stays. `DrawMonitors` runs before the main view (`:2074-2081`) and walks every
+active, non-dormant camera. The host does the same after `UpdateFogController` and before `WorldFog`:
+`PlayerFog.Monitor` evaluates a copy, and `DemoHost.MonitorFog(cameraIndex)` answers each camera drawn that frame. The
+renderer still reads the camera's own `SceneFog` (`Device3D`'s `pointCamera.Fog ?? WorldFog`) until the presentation side
+takes the host's.
+
+**Rejected in the same review, with reasons.** The monitor view's far plane at `fog.End` with an end at or before the near
+plane: the engine sets `monitorView.zFar = pCameraEnt->GetFogEnd()` the same way (`viewrender.cpp:3206`), and our
+`MatrixBuildPerspective` port divides in float and does not throw. The `0.5` in `ReciprocalSqrt`'s Newton step associated
+differently from `_SSE_RSqrtInline`: multiplying by 0.5 is exact, so the order cannot change a bit.
 
 **The normalisation is the live `VectorNormalize`** (`vector.h:2239-2252`): the squared length plus `1.0e-10f`, then
 `_SSE_RSqrtInline` (`:2224-2235`, `rsqrtss` and one Newton step) and three multiplies, so a zero direction stays zero and
@@ -1094,7 +1126,11 @@ unchanged handle, and its two refusals (mid-transition, and while `m_hOldFogCont
 `operator !=` field by field with `dirPrimary` 0.009 the same and 0.011 different; red 201 fading to 0 a quarter of the
 way stored 150, not 150.75; the sky's own blend on the host; the blend at yaw 90, pitch 90 and yaw 60; a valid handle
 naming no entity and a controller deleted mid-play; a zero direction blending half and half; an empty and a reversed
-range drawn. The expected colours are the products' float bits, not the code's own multiply.
+range drawn. The expected colours are the products' float bits, not the code's own multiply. The second review round
+added: `operator !=` with a NaN in each direction component; the monitor's blend (camera red 200, green 100, blue 0
+against the player's secondary at yaw 60 is 150, 100, 50) and lerp (half way to his targets) and the player's fog
+unchanged after it; both monitors on the host, fogged and unfogged; the sky's held direction with and without a resend;
+and the point camera's fog kept for an end at or before its start.
 
 **Measured** (`host-frame-state`, every landed tick, with world and sky fog in the control column):
 

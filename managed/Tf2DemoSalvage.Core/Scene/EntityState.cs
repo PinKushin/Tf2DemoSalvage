@@ -601,14 +601,12 @@ public sealed partial class EntityState
 
         // An end at or before the start is drawn as the engine draws it: `EnableWorldFog` sets any range, and shaderapi's
         // `SetPixelShaderFogParams` takes one over the range, or 1 for an empty one (FogConstants, finding 118).
-        // `GetFogColor`'s `VectorScale( pColor, 1.0f / 255.0f )` (viewrender.cpp:1577), a multiply, which a division
-        // misses by an ulp on some bytes.
         return new SceneFog(
             start,
             end,
-            ((uint)packed & 0xFF) * (1.0f / 255.0f),
-            (((uint)packed >> 8) & 0xFF) * (1.0f / 255.0f),
-            (((uint)packed >> 16) & 0xFF) * (1.0f / 255.0f),
+            FogParams.Scaled((uint)packed, 0),
+            FogParams.Scaled((uint)packed, 1),
+            FogParams.Scaled((uint)packed, 2),
 
             // **Absent means 1, not 0.** maxdensity caps the fog; a controller that does not send
             // it wants no cap, and defaulting to zero would switch fog off entirely while

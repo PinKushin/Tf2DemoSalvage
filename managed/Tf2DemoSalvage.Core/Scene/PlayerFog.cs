@@ -48,8 +48,7 @@ public readonly record struct FogParams(
     /// <returns>Whether any field differs.</returns>
     public bool Differs(in FogParams other) =>
         Enable != other.Enable || Blend != other.Blend || Radial != other.Radial ||
-        !(MathF.Abs(DirPrimary.X - other.DirPrimary.X) <= 0.01f && MathF.Abs(DirPrimary.Y - other.DirPrimary.Y) <= 0.01f &&
-          MathF.Abs(DirPrimary.Z - other.DirPrimary.Z) <= 0.01f) ||
+        !VectorsAreEqual(DirPrimary, other.DirPrimary, 0.01f) ||
         ColorPrimary != other.ColorPrimary || ColorSecondary != other.ColorSecondary || Start != other.Start ||
         End != other.End || FarZ != other.FarZ || MaxDensity != other.MaxDensity ||
         ColorPrimaryLerpTo != other.ColorPrimaryLerpTo || ColorSecondaryLerpTo != other.ColorSecondaryLerpTo ||
@@ -58,6 +57,21 @@ public readonly record struct FogParams(
 
     /// <summary>One byte of a `color32`: 0 red, 1 green, 2 blue.</summary>
     internal static float Channel(uint color, int channel) => (color >> (8 * channel)) & 0xFF;
+
+    /// <summary>
+    /// One byte of a `color32` as the fog draws it: `GetFogColor`'s `VectorScale( pColor, 1.0f / 255.0f )`
+    /// (`viewrender.cpp:1577`), a multiply, which a division misses by an ulp on some bytes.
+    /// </summary>
+    internal static float Scaled(uint color, int channel) => Channel(color, channel) * (1.0f / 255.0f);
+
+    /// <summary>
+    /// `VectorsAreEqual` (`vector.h:1303-1310`) as written: x and y are unequal only when `&gt; tolerance`, z equal only when
+    /// `&lt;= tolerance`, so a NaN in x or y compares equal and a NaN in z does not.
+    /// </summary>
+    private static bool VectorsAreEqual((float X, float Y, float Z) a, (float X, float Y, float Z) b, float tolerance) =>
+#pragma warning disable S1940 // The engine's own `>` and `<=`, which a NaN answers differently.
+        !(MathF.Abs(a.X - b.X) > tolerance) && !(MathF.Abs(a.Y - b.Y) > tolerance) && MathF.Abs(a.Z - b.Z) <= tolerance;
+#pragma warning restore S1940
 }
 
 /// <summary>
@@ -86,9 +100,6 @@ public sealed class PlayerFog
     private uint _newColor;
     private float _newStart;
     private float _newEnd;
-
-    /// <summary>`m_skybox3d.fog.dirPrimary` as last received, null before the first.</summary>
-    private (float X, float Y, float Z)? _skyReceived;
 
     /// <summary>`m_skybox3d.fog.dirPrimary` as the player holds it, with the blend's normalisation written back.</summary>
     private (float X, float Y, float Z) _skyDirection;
@@ -161,33 +172,65 @@ public sealed class PlayerFog
     /// normalised vector. `GetFogStart`'s and `GetFogEnd`'s own `start = startLerpTo` is inside an `if` its outer `if`
     /// already decided, so it never runs and is not ported.
     /// </remarks>
-    public SceneFog? World(float curtime, (float Pitch, float Yaw) eye)
+    public SceneFog? World(float curtime, (float Pitch, float Yaw) eye) => Drawn(ref _current, curtime, eye);
+
+    /// <summary>
+    /// A fogged monitor's world fog: `DrawOneMonitor` (`viewrender.cpp:3180-3236`, `USE_MONITORS` for TF, `:65-66`) saves
+    /// `m_CurrentFog`, overwrites `enable`, `start`, `end`, `farz`, `maxdensity`, `radial` and `colorPrimary`'s red, green
+    /// and blue from the camera, draws the monitor through `EnableWorldFog`, and restores the saved copy. So the camera's
+    /// colour still transitions toward the player's `colorPrimaryLerpTo`, blends with his `colorSecondary` by his
+    /// `dirPrimary`, and its start and end lerp toward his `*LerpTo`; and nothing the draw writes back persists.
+    /// </summary>
+    /// <param name="camera">
+    /// The camera's fog fields (<see cref="EntityState.PointCameraFog"/>): `start`, `end`, `maxdensity`, `radial` and the
+    /// red, green and blue of `colorPrimary`; the rest are not read.
+    /// </param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    /// <param name="eye">The local player's `EyeAngles()`.</param>
+    /// <returns>The monitor's fog: `enable` is set, so never null.</returns>
+    public SceneFog? Monitor(in FogParams camera, float curtime, (float Pitch, float Yaw) eye)
     {
-        if (!_current.Enable)
+        FogParams fog = _current with
+        {
+            Enable = true,
+            Start = camera.Start,
+            End = camera.End,
+            FarZ = camera.End,
+            MaxDensity = camera.MaxDensity,
+            Radial = camera.Radial,
+            ColorPrimary = (_current.ColorPrimary & 0xFF000000u) | (camera.ColorPrimary & 0x00FFFFFFu),
+        };
+        return Drawn(ref fog, curtime, eye);
+    }
+
+    /// <summary>`EnableWorldFog` over one `fogparams_t`, which the blend's normalisation writes back into.</summary>
+    private static SceneFog? Drawn(ref FogParams fog, float curtime, (float Pitch, float Yaw) eye)
+    {
+        if (!fog.Enable)
         {
             return null;
         }
 
-        Span<float> primary = [FogParams.Channel(_current.ColorPrimary, 0), FogParams.Channel(_current.ColorPrimary, 1), FogParams.Channel(_current.ColorPrimary, 2)];
-        Span<float> secondary = [FogParams.Channel(_current.ColorSecondary, 0), FogParams.Channel(_current.ColorSecondary, 1), FogParams.Channel(_current.ColorSecondary, 2)];
+        Span<float> primary = [FogParams.Channel(fog.ColorPrimary, 0), FogParams.Channel(fog.ColorPrimary, 1), FogParams.Channel(fog.ColorPrimary, 2)];
+        Span<float> secondary = [FogParams.Channel(fog.ColorSecondary, 0), FogParams.Channel(fog.ColorSecondary, 1), FogParams.Channel(fog.ColorSecondary, 2)];
 
         // `GetFogColorTransition` (`:1503-1518`): `>=`, where the start and end ask `>`.
-        if (_current.LerpTime >= curtime)
+        if (fog.LerpTime >= curtime)
         {
-            float percent = 1.0f - ((_current.LerpTime - curtime) / _current.Duration);
-            TransitionColor(percent, primary, _current.ColorPrimaryLerpTo);
-            TransitionColor(percent, secondary, _current.ColorSecondaryLerpTo);
+            float percent = 1.0f - ((fog.LerpTime - curtime) / fog.Duration);
+            TransitionColor(percent, primary, fog.ColorPrimaryLerpTo);
+            TransitionColor(percent, secondary, fog.ColorSecondaryLerpTo);
         }
 
-        if (_current.Blend)
+        if (fog.Blend)
         {
-            _current = _current with { DirPrimary = Normalized(_current.DirPrimary) };
+            fog = fog with { DirPrimary = Normalized(fog.DirPrimary) };
         }
 
-        (float red, float green, float blue) = Color(_current, primary, secondary, eye);
-        float start = Lerped(_current.Start, _current.StartLerpTo, curtime);
-        float end = Lerped(_current.End, _current.EndLerpTo, curtime);
-        return new SceneFog(start, end, red, green, blue, _current.MaxDensity, _current.Radial);
+        (float red, float green, float blue) = Color(fog, primary, secondary, eye);
+        float start = Lerped(fog, fog.Start, fog.StartLerpTo, curtime);
+        float end = Lerped(fog, fog.End, fog.EndLerpTo, curtime);
+        return new SceneFog(start, end, red, green, blue, fog.MaxDensity, fog.Radial);
     }
 
     /// <summary>
@@ -195,17 +238,18 @@ public sealed class PlayerFog
     /// transition or lerp: `GetSkyboxFogColor`'s blend (`:1729-1787`), `start`, `end`, `maxdensity`, `radial`.
     /// </summary>
     /// <param name="sky">`m_skybox3d.fog` as received.</param>
+    /// <param name="resent">Whether a packet since the last call carried `m_skybox3d.fog.dirPrimary`, or entered the player.</param>
     /// <param name="eye">The local player's `EyeAngles()`.</param>
     /// <returns>The fog, or null when `enable` is off.</returns>
     /// <remarks>
     /// The blend writes the normalised `dirPrimary` back into the player's `m_skybox3d.fog` (`:1766-1768`), where it stays
-    /// until the wire sends the property again: held here, and replaced only when the received value changes.
+    /// until the wire writes the property again: held here, and replaced whenever a packet carries it, changed or not (an
+    /// entering entity's baseline writes every field).
     /// </remarks>
-    public SceneFog? Sky(FogParams sky, (float Pitch, float Yaw) eye)
+    public SceneFog? Sky(FogParams sky, bool resent, (float Pitch, float Yaw) eye)
     {
-        if (_skyReceived != sky.DirPrimary)
+        if (resent)
         {
-            _skyReceived = sky.DirPrimary;
             _skyDirection = sky.DirPrimary;
         }
 
@@ -228,7 +272,6 @@ public sealed class PlayerFog
     /// <summary>A new player's state (`fogplayerparams_t()`, `playernet_vars.h:77-87`, over a zeroed entity).</summary>
     private void Reset()
     {
-        _skyReceived = null;
         _skyDirection = default;
         _current = default;
         _received = null;
@@ -317,9 +360,9 @@ public sealed class PlayerFog
     }
 
     /// <summary>`GetFogStart`/`GetFogEnd`'s lerp (`:1579-1631`): toward the target while `lerptime > curtime`.</summary>
-    private float Lerped(float value, float lerpTo, float curtime) =>
-        _current.LerpTime > curtime && value != lerpTo
-            ? value + ((lerpTo - value) * (1.0f - ((_current.LerpTime - curtime) / _current.Duration)))
+    private static float Lerped(in FogParams fog, float value, float lerpTo, float curtime) =>
+        fog.LerpTime > curtime && value != lerpTo
+            ? value + ((lerpTo - value) * (1.0f - ((fog.LerpTime - curtime) / fog.Duration)))
             : value;
 
     /// <summary>

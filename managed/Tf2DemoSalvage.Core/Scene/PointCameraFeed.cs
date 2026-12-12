@@ -48,6 +48,9 @@ public sealed class PointCameraFeed
 
     private readonly List<(int Tick, ScenePointCamera[] Cameras)> _samples = [];
 
+    /// <summary>The cameras the client holds, oldest-constructed first: <c>DrawMonitors</c> walks it from the end.</summary>
+    public IReadOnlyList<int> Constructed => _constructed;
+
     /// <summary>Every change of the cameras drawn, in tick order; each is in the walk's order.</summary>
     public IReadOnlyList<(int Tick, ScenePointCamera[] Cameras)> Samples => _samples;
 

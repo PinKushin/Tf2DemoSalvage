@@ -61,6 +61,14 @@ public sealed class DemoHost : IDisposable
     private readonly NameTable _materials = new();
     private readonly EscortPanels _escort = new();
     private readonly PlayerFog _fog = new();
+    /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
+    private const string SkyDirectionProperty = "m_skybox3d.fog.dirPrimary";
+
+    private readonly PointCameraFeed _cameras = new();
+    private readonly Dictionary<int, SceneFog?> _monitorFogs = [];
+
+    /// <summary>Whether a packet since the last frame wrote the local player's `m_skybox3d.fog.dirPrimary`.</summary>
+    private bool _skyDirectionResent;
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -168,6 +176,15 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>The fog `Enable3dSkyboxFog` draws the 3D sky through this frame, or null for none.</summary>
     public SceneFog? SkyFog { get; private set; }
+
+    /// <summary>
+    /// The world fog the monitor of a `point_camera` draws through this frame (`DrawOneMonitor`, `viewrender.cpp:3180-3236`):
+    /// a fogged camera's through the local player's fog state (<see cref="PlayerFog.Monitor"/>), an unfogged one's the
+    /// player's own. Null for a camera `DrawMonitors` did not draw this frame, or one drawn with no fog.
+    /// </summary>
+    /// <param name="cameraIndex">The camera's entity index, <see cref="ScenePointCamera.EntityIndex"/>.</param>
+    /// <returns>The fog, or null.</returns>
+    public SceneFog? MonitorFog(int cameraIndex) => _monitorFogs.GetValueOrDefault(cameraIndex);
 
     /// <summary>`CTFHudEscort`'s state for a team, as the train watchers received have left it.</summary>
     /// <param name="team">`m_nTeam`.</param>
@@ -309,12 +326,15 @@ public sealed class DemoHost : IDisposable
         // `Enable3dSkyboxFog` with the local player's `pl.v_angle` (`viewrender.cpp:4708-4836`).
         Entities?.PerformThinkFunctions(frame.CurTime, (float)frameTime);
         Entities?.Simulate(frame, (float)frameTime);
+        _monitorFogs.Clear();
         if (hasLocal)
         {
             (int? handle, FogParams? controller) = FogController(local!);
             _fog.Update(handle, controller, frame.CurTime);
-            WorldFog = _fog.World(frame.CurTime, Entities!.LocalViewAngles);
-            SkyFog = _fog.Sky(local!.SkyboxFogParams(), Entities.LocalViewAngles);
+            MonitorFogs(frame.CurTime, Entities!.LocalViewAngles);
+            WorldFog = _fog.World(frame.CurTime, Entities.LocalViewAngles);
+            SkyFog = _fog.Sky(local!.SkyboxFogParams(), _skyDirectionResent, Entities.LocalViewAngles);
+            _skyDirectionResent = false;
         }
         else
         {
@@ -325,6 +345,26 @@ public sealed class DemoHost : IDisposable
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect) => host.Fire(effect));
+    }
+
+    /// <summary>
+    /// `DrawMonitors` before the main view (`viewrender.cpp:2074-2081`, `:3240-3287`): every active, non-dormant camera,
+    /// newest-constructed first. A fogged camera draws through a restored copy of the player's fog; an unfogged one through
+    /// `EnableWorldFog` on the player's own, whose blend normalisation stays, as the engine saves nothing then.
+    /// </summary>
+    private void MonitorFogs(float curtime, (float Pitch, float Yaw) eye)
+    {
+        IReadOnlyList<int> constructed = _cameras.Constructed;
+        for (int i = constructed.Count - 1; i >= 0; i--)
+        {
+            int index = constructed[i];
+            if (Entities!.Get(index) is { IsDormant: true } || !_table!.TryGet(index, out EntityState? camera) || camera?.PointCamera() is null)
+            {
+                continue;
+            }
+
+            _monitorFogs[index] = camera.PointCameraFog() is { } own ? _fog.Monitor(own, curtime, eye) : _fog.World(curtime, eye);
+        }
     }
 
     /// <summary>
@@ -571,6 +611,7 @@ public sealed class DemoHost : IDisposable
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
+        NoteReceived(applied);
 
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
         // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
@@ -589,6 +630,34 @@ public sealed class DemoHost : IDisposable
 
         // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
         _fullyConnected |= !snapshot.IsDelta;
+    }
+
+    /// <summary>
+    /// What a packet's entities leave for the frame: each camera's construction or deletion (<see cref="PointCameraFeed"/>),
+    /// and whether the local player's `m_skybox3d.fog.dirPrimary` was written, by the property on the wire or by an enter's
+    /// baseline (`viewrender.cpp:1766-1768`'s write-back lasts only until then).
+    /// </summary>
+    private void NoteReceived(List<DecodedEntity> applied)
+    {
+        foreach (DecodedEntity entity in applied)
+        {
+            _cameras.Observe(
+                entity.EntityIndex,
+                _table!.TryGet(entity.EntityIndex, out EntityState? observed) ? observed?.ClassName ?? string.Empty : string.Empty,
+                entity.UpdateType);
+
+            if (entity.EntityIndex != _playerSlot + 1 || entity.UpdateType == EntityUpdateType.Delete)
+            {
+                continue;
+            }
+
+            _skyDirectionResent |= entity.UpdateType == EntityUpdateType.Enter;
+            foreach (DecodedProperty property in entity.Properties)
+            {
+                _skyDirectionResent |= property.Definition.Property.Name == SkyDirectionProperty &&
+                                       property.Definition.OwnerTable == "DT_Local";
+            }
+        }
     }
 
     /// <summary>`CClientState::ProcessTempEntities` to `CL_QueueEvent`: each event, an interpolation window late.</summary>

@@ -19,7 +19,7 @@ public sealed class PointCameraConformanceTests
 {
     private const string Camera = "DT_PointCamera";
 
-    private static EntityState Mirror(int index = 747, bool active = true, bool fog = true)
+    private static EntityState Mirror(int index = 747, bool active = true, bool fog = true, float end = 1024f)
     {
         EntityState camera = new(index, 0, 0, PointCameraFeed.ClassName);
 
@@ -29,7 +29,7 @@ public sealed class PointCameraConformanceTests
         camera.Set($"{Camera}.m_bFogEnable", PropertyValue.FromInt(fog ? 1 : 0));
         camera.Set($"{Camera}.m_FogColor", PropertyValue.FromInt(0x00402010));
         camera.Set($"{Camera}.m_flFogStart", PropertyValue.FromFloat(192f));
-        camera.Set($"{Camera}.m_flFogEnd", PropertyValue.FromFloat(1024f));
+        camera.Set($"{Camera}.m_flFogEnd", PropertyValue.FromFloat(end));
         camera.Set($"{Camera}.m_flFogMaxDensity", PropertyValue.FromFloat(1f));
         camera.Set($"{Camera}.m_bFogRadial", PropertyValue.FromInt(0));
         camera.Set($"{Camera}.m_bActive", PropertyValue.FromInt(active ? 1 : 0));
@@ -52,6 +52,17 @@ public sealed class PointCameraConformanceTests
     public void PointCamera_WithFogOff_CarriesNoFog()
     {
         Mirror(fog: false).PointCamera().ShouldNotBeNull().Fog.ShouldBeNull();
+    }
+
+    /// <remarks>
+    /// **Any range is the camera's fog**: <c>DrawOneMonitor</c> copies <c>m_flFogEnd</c> whatever it is
+    /// (`viewrender.cpp:3196-3197`), and shaderapi handles an end at or before the start (<c>FogConstants</c>).
+    /// </remarks>
+    [TestCase(192f)]
+    [TestCase(100f)]
+    public void PointCamera_AFogEndAtOrBeforeItsStart_IsStillItsFog(float end)
+    {
+        Mirror(end: end).PointCamera().ShouldNotBeNull().Fog.ShouldNotBeNull().End.ShouldBe(end);
     }
 
     /// <remarks><c>!IsActive()</c> is skipped; and anything that is not a camera is not one.</remarks>

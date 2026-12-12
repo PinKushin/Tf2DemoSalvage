@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.TestSupport;
@@ -35,6 +36,8 @@ public sealed class PlayerFogConformanceTests
     private const int PlayerClass = 0;
 
     private const int ControllerClass = 1;
+
+    private const int CameraClass = 2;
 
     private const int Unsigned = 1 << 0;
 
@@ -267,6 +270,93 @@ public sealed class PlayerFogConformanceTests
         Fogged(Plain with { End = end }).World(10f, (0f, 0f)).ShouldBe(Fog(100f, end, 200, 100, 0));
     }
 
+    /// <summary>
+    /// `DrawOneMonitor` writes only the camera's `start`, `end`, `farz`, `maxdensity`, `radial` and colour into the player's
+    /// `m_CurrentFog` (`viewrender.cpp:3194-3205`), so `GetFogColor` still blends with his `colorSecondary` by his
+    /// `dirPrimary`: the camera's red 200, green 100, blue 0 against his secondary 0, 100, 200 at yaw 60 to +X, a factor of
+    /// three quarters, is 150, 100, 50 from the camera's 50 to 500. His own world fog is his primary, 0, 100, 200.
+    /// </summary>
+    [Test]
+    public void Monitor_ABlendingPlayerAndAFoggedCamera_MixesTheCamerasColourByTheEye()
+    {
+        PlayerFog fog = Fogged(Plain with { Blend = true, ColorPrimary = Azure, ColorSecondary = Azure, DirPrimary = (1f, 0f, 0f) });
+
+        ShouldMatch(fog.Monitor(CameraFog, 10f, (0f, 60f)), Fog(50f, 500f, 150, 100, 50));
+        ShouldMatch(fog.World(10f, (0f, 60f)), Fog(100f, 1100f, 0, 100, 200));
+    }
+
+    /// <summary>
+    /// The monitor's colour and range go through the player's `GetFogColorTransition` and `GetFogStart`/`GetFogEnd`
+    /// (`viewrender.cpp:1503-1631`): with his lerp half done (lerp time 10.0625, duration 0.125, at 10) the camera's red
+    /// 200, green 100, blue 0 is half way to his `colorPrimaryLerpTo` 0, 100, 200, and its 200 to 900 half way to his
+    /// `startLerpTo` and `endLerpTo` of 0.
+    /// </summary>
+    [Test]
+    public void Monitor_ALerpingPlayer_LerpsTheCamerasFogTowardHisTargets()
+    {
+        PlayerFog fog = Fogged(Plain with { ColorPrimary = 0u, ColorPrimaryLerpTo = Azure, LerpTime = 10.0625f, Duration = 0.125f });
+
+        fog.Monitor(CameraFog with { Start = 200f, End = 900f }, 10f, (0f, 0f)).ShouldBe(Fog(100f, 450f, 100, 100, 100));
+    }
+
+    /// <summary>
+    /// `DrawOneMonitor` restores `*pFogParams = oldFogParams` after the draw (`viewrender.cpp:3226-3233`), so the blend's
+    /// normalised `dirPrimary` written back during it (`:1562-1564`) does not persist: (-2, 0, 0) is still (-2, 0, 0).
+    /// </summary>
+    [Test]
+    public void Monitor_ABlendingPlayer_LeavesHisFogAsItWas()
+    {
+        PlayerFog fog = Fogged(Plain with { Blend = true, ColorSecondary = Azure, DirPrimary = (-2f, 0f, 0f) });
+        FogParams before = fog.Current;
+
+        fog.Monitor(CameraFog, 10f, (0f, 0f));
+
+        fog.Current.ShouldBe(before);
+    }
+
+    /// <summary>
+    /// The sky's blend writes the normalised `dirPrimary` back into the player's `m_skybox3d.fog` (`viewrender.cpp:1766-1768`),
+    /// so a frame with no packet writing the property normalises the held, already normalised, vector again, and one whose
+    /// packet carries it, changed or not, starts again from the wire's. (3, 4, 0) normalised once and twice differs in the
+    /// last bit of red at yaw 0 (0x3F4CCCCE and 0x3F4CCCCD on the machine this was written on); the third reading is that
+    /// control, since `rsqrtss` is the processor's own estimate.
+    /// </summary>
+    [Test]
+    public void Sky_ASecondFrameWithAndWithoutAResend_NormalisesTheHeldOrTheReceivedDirection()
+    {
+        FogParams sky = Plain with { Blend = true, ColorPrimary = 255u, ColorSecondary = 0u, DirPrimary = (3f, 4f, 0f) };
+        PlayerFog held = new();
+        SceneFog? first = held.Sky(sky, resent: true, (0f, 0f));
+        PlayerFog resent = new();
+        resent.Sky(sky, resent: true, (0f, 0f));
+        SceneFog? twice = new PlayerFog().Sky(sky with { DirPrimary = VectorMath.Normalized(3f, 4f, 0f) }, resent: true, (0f, 0f));
+        Assume.That(twice, Is.Not.EqualTo(first), "a second normalise changes nothing on this processor");
+
+        (held.Sky(sky, resent: false, (0f, 0f)), resent.Sky(sky, resent: true, (0f, 0f))).ShouldBe((twice, first));
+    }
+
+    /// <summary>
+    /// The host's monitors (`DrawMonitors`, `viewrender.cpp:3240-3287`): a fogged camera's is its own range and colour through
+    /// the player's state, an unfogged one's the player's own world fog, and a camera not drawn has none.
+    /// </summary>
+    [Test]
+    public void RunFrame_AFoggedAndAnUnfoggedPointCamera_GiveEachMonitorsFog()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 1), new Camera(201, FogOn: 0)]));
+
+        Play(host, 3);
+
+        (host.MonitorFog(200), host.MonitorFog(201), host.MonitorFog(202)).ShouldBe(
+            (Fog(50f, 500f, 0, 100, 200), Fog(100f, 1100f, 200, 100, 0), (SceneFog?)null));
+    }
+
+    /// <summary>A camera's fog fields as <see cref="EntityState.PointCameraFog"/> reads them: red 200, green 100, blue 0, 50 to 500.</summary>
+    private static readonly FogParams CameraFog = new(
+        default, Amber, 0u, 0u, 0u, 50f, 500f, 500f, 0f, 0f, 0f, 0f, 0f, Enable: true, Blend: false, Radial: false);
+
+    /// <summary>A `point_camera`, active, its fog red 0, green 100, blue 200 from 50 to 500 when on.</summary>
+    private sealed record Camera(int Index, int FogOn);
+
     /// <summary>The controller's fog with no blend, red 200, green 100, blue 0, from 100 to 1100.</summary>
     private static readonly FogParams Plain = new(
         default, Amber, 0u, 0u, 0u, 100f, 1100f, 0f, 0f, 0f, 0f, 0f, 0f, Enable: true, Blend: false, Radial: false);
@@ -276,6 +366,12 @@ public sealed class PlayerFogConformanceTests
         yield return new TestCaseData(Plain with { DirPrimary = (0.009f, 0f, 0f) }, false).SetArgDisplayNames("dirPrimary.x 0.009");
         yield return new TestCaseData(Plain with { DirPrimary = (0f, 0.011f, 0f) }, true).SetArgDisplayNames("dirPrimary.y 0.011");
         yield return new TestCaseData(Plain with { DirPrimary = (0f, 0f, -0.011f) }, true).SetArgDisplayNames("dirPrimary.z -0.011");
+
+        // `VectorsAreEqual` (`vector.h:1303-1310`) asks x and y `> tolerance` and z `<= tolerance`, so NaN compares equal in
+        // x and y and unequal in z.
+        yield return new TestCaseData(Plain with { DirPrimary = (float.NaN, 0f, 0f) }, false).SetArgDisplayNames("dirPrimary.x NaN");
+        yield return new TestCaseData(Plain with { DirPrimary = (0f, float.NaN, 0f) }, false).SetArgDisplayNames("dirPrimary.y NaN");
+        yield return new TestCaseData(Plain with { DirPrimary = (0f, 0f, float.NaN) }, true).SetArgDisplayNames("dirPrimary.z NaN");
         yield return new TestCaseData(Plain with { ColorPrimary = Azure }, true).SetArgDisplayNames("colorPrimary");
         yield return new TestCaseData(Plain with { ColorSecondary = 1u }, true).SetArgDisplayNames("colorSecondary");
         yield return new TestCaseData(Plain with { ColorPrimaryLerpTo = 1u }, true).SetArgDisplayNames("colorPrimaryLerpTo");
@@ -368,7 +464,8 @@ public sealed class PlayerFogConformanceTests
     /// beside <paramref name="controllers"/>, optionally names another on a delta, and optionally carries an
     /// `m_skybox3d.fog` written as a controller's.
     /// </summary>
-    private static byte[] Demo(Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null)
+    private static byte[] Demo(
+        Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null, Camera[]? cameras = null)
     {
         DemoSchema schema = new(
             [
@@ -394,15 +491,22 @@ public sealed class PlayerFogConformanceTests
                 [
                     new SendProperty(SendPropType.DataTable, "localdata", 0, "DT_Local", 0f, 0f, 0, 0),
                 ]),
+                new SendTable(PointCameraFeed.Table, NeedsDecoder: true,
+                [
+                    NoScale("m_FOV"), Int("m_bActive", 1), Int("m_bFogEnable", 1), Int("m_FogColor", 32),
+                    NoScale("m_flFogStart"), NoScale("m_flFogEnd"), NoScale("m_flFogMaxDensity"),
+                ]),
             ],
             [
                 new ServerClass(PlayerClass, "CTFPlayer", "DT_TFPlayer"),
                 new ServerClass(ControllerClass, "CFogController", "DT_FogController"),
+                new ServerClass(CameraClass, PointCameraFeed.ClassName, PointCameraFeed.Table),
             ]);
 
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         IReadOnlyList<FlatProperty> player = decoder.FlattenedFor(PlayerClass);
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ControllerClass);
+        IReadOnlyList<FlatProperty> lens = decoder.FlattenedFor(CameraClass);
 
         List<DecodedProperty> local = [Handle(player, first)];
         if (sky is not null)
@@ -438,6 +542,20 @@ public sealed class PlayerFogConformanceTests
                 Property(flat, "m_fog.endLerpTo", PropertyValue.FromFloat(controller.EndLerpTo)),
                 Property(flat, "m_fog.lerptime", PropertyValue.FromFloat(controller.LerpTime)),
                 Property(flat, "m_fog.duration", PropertyValue.FromFloat(controller.Duration)),
+            ]));
+        }
+
+        foreach (Camera camera in cameras ?? [])
+        {
+            entered.Add(new DecodedEntity(camera.Index, CameraClass, Serial, EntityUpdateType.Enter,
+            [
+                Property(lens, "m_FOV", PropertyValue.FromFloat(90f)),
+                Property(lens, "m_bActive", PropertyValue.FromInt(1)),
+                Property(lens, "m_bFogEnable", PropertyValue.FromInt(camera.FogOn)),
+                Property(lens, "m_FogColor", PropertyValue.FromInt(Azure)),
+                Property(lens, "m_flFogStart", PropertyValue.FromFloat(50f)),
+                Property(lens, "m_flFogEnd", PropertyValue.FromFloat(500f)),
+                Property(lens, "m_flFogMaxDensity", PropertyValue.FromFloat(0f)),
             ]));
         }
 

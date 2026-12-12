@@ -182,20 +182,38 @@ public sealed partial class EntityState
             return null;
         }
 
-        float start = Number($"{table}.m_flFogStart") ?? 0f;
-        float end = Number($"{table}.m_flFogEnd") ?? 0f;
-        uint packed = (uint)(Integer($"{table}.m_FogColor") ?? 0);
-
         // Any range, as the controller's read: shaderapi handles an empty or reversed one (FogConstants).
-        SceneFog? fog = Integer($"{table}.m_bFogEnable") is 1
+        SceneFog? fog = PointCameraFog() is { } own
             ? new SceneFog(
-                start, end, (packed & 0xFF) / 255f, ((packed >> 8) & 0xFF) / 255f, ((packed >> 16) & 0xFF) / 255f,
-                Number($"{table}.m_flFogMaxDensity") ?? 1f, Integer($"{table}.m_bFogRadial") is 1)
+                own.Start, own.End, FogParams.Scaled(own.ColorPrimary, 0), FogParams.Scaled(own.ColorPrimary, 1),
+                FogParams.Scaled(own.ColorPrimary, 2), own.MaxDensity, own.Radial)
             : null;
 
         return new ScenePointCamera(
             EntityIndex, Origin() ?? (0f, 0f, 0f), Angles() ?? (0f, 0f, 0f), fov,
             Integer($"{table}.m_bUseScreenAspectRatio") is 1, fog);
+    }
+
+    /// <summary>
+    /// The fog fields <c>DrawOneMonitor</c> copies off a camera into the player's (`viewrender.cpp:3194-3205`), or null when
+    /// <c>m_bFogEnable</c> is off: <c>start</c>, <c>end</c> (also <c>farz</c>), <c>maxdensity</c>, <c>radial</c> and the
+    /// colour as received, the rest left at their defaults (<see cref="PlayerFog.Monitor"/>).
+    /// </summary>
+    /// <returns>The camera's fog, or null.</returns>
+    public FogParams? PointCameraFog()
+    {
+        const string table = PointCameraFeed.Table;
+
+        if (Integer($"{table}.m_bFogEnable") is not 1)
+        {
+            return null;
+        }
+
+        float end = Number($"{table}.m_flFogEnd") ?? 0f;
+        return new FogParams(
+            default, (uint)(Integer($"{table}.m_FogColor") ?? 0), 0u, 0u, 0u, Number($"{table}.m_flFogStart") ?? 0f, end, end,
+            Number($"{table}.m_flFogMaxDensity") ?? 1f, 0f, 0f, 0f, 0f, Enable: true, Blend: false,
+            Radial: Integer($"{table}.m_bFogRadial") is 1);
     }
 
     /// <summary><c>RecvProxy_Beam_ScrollSpeed</c>'s <c>val *= 0.1</c> (`beam_shared.cpp:90`).</summary>

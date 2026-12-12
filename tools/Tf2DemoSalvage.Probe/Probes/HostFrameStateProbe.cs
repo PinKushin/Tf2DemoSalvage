@@ -94,7 +94,7 @@ public sealed class HostFrameStateProbe : IProbe
             {
                 fogShown++;
                 output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"  fog off at {at} (curtime {host.CurTime:0.000}): host {host.WorldFog} / {host.SkyFog}; tl {timeline.FogAt(at)} / {timeline.SkyFogAt(at)}"));
+                    $"  fog differs at {at} (curtime {host.CurTime:0.000}): host {host.WorldFog} / {host.SkyFog}; tl {timeline.FogAt(at)} / {timeline.SkyFogAt(at)}"));
             }
 
             if (printed < shown && hostFrame.Objectives is { } hosted && timeline.ObjectivesAt(at) is { } recorded &&
