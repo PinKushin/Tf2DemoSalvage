@@ -1849,6 +1849,109 @@ departure from the engine. Parity is the table, which loads more models and draw
 
 `0x1801e6880` and the `DynamicModels` forward are still *to be read*.
 
+### Group D, measured: no precache arrives mid-match in the sample (2026-12-12)
+
+`precache-arrivals` (`tools/Tf2DemoSalvage.Probe/Probes/PrecacheArrivalsProbe.cs`) walks a demo with the production
+`NetMessageReader`. For each precache table it counts the arrivals the engine's `DataChanged` fires on: a new index, or an
+existing one whose user data changed. It splits signon commands from game packets, and counts flag 2 (`RES_PRELOAD`).
+
+**The control.** `modelprecache[1]` named the level's `.bsp`, and a `*N` brush entry was present in every demo.
+`userinfo` changed in game packets in 8 of the 13 demos, for example 41 times on `z1800` between ticks 19322 and 52621.
+So the probe does see mid-match table updates. The 5 without a `userinfo` change are ones nobody joined or left during.
+
+**The sample.** 13 demos: `z1800` (koth, 2013), the live-build granary SourceTV specimen, and 11 from lcor. The lcor
+demos are 2011–2012 pubs on `cp_granary` and `cp_quay`, a 2010s POV on `cp_process`, demos.tf competitive matches on
+`cp_snakewater`, `cp_gullywash`, `pass_coastal` and `koth_harvest_event`, and three `pl_pier` recordings.
+
+**Measured.**
+
+| table | signon entries (z1800) | with preload | mid-match arrivals, all 13 demos |
+|---|---|---|---|
+| `modelprecache` | 893 | 892; only `[0] ""` lacks it | 0 |
+| `soundprecache` | 6,803 | 6,802; only `[0] ""` lacks it | 0 |
+| `DynamicModels` | 123 | 0: the cosmetics, none flagged | 0 |
+| `ParticleEffectNames` | 3,095 | 0 (no preload rule) | 0 |
+| `decalprecache` | 133 | 0 (no preload rule) | 0 |
+| `genericprecache`, `Materials` | 1, 7 | 0 | 0 |
+
+The other demos show the same shape, with 615 to 1,158 models and 3,762 to 6,803 sounds.
+
+**What it changes.**
+
+- **D286's hitch has no case in this sample.** Every model and sound a demo names arrives at signon, and every one except
+  the empty index 0 carries `RES_PRELOAD`. So the engine loads all of them in `SetModel` / `SetSound` before the first
+  frame. The late path stays in the port, because the engine has it, but nothing in the sample exercises it.
+  *Measured on 13 demos*, not a census.
+- **Lazy `GetModel` has no case in the sample either**, except index 0, which is never drawn.
+- **The open question is `DynamicModels`.** It holds the worn items and carries no preload flag. When TF2 loads those
+  models is decided by the forward at vtable `+0x1d0` (`0x18008ebe0`), which is still *to be read*. Its answer — at
+  arrival, on first use, or on a loader thread — sets whether the cosmetics follow the same signon rule. It is the next
+  engine read before any group D code.
+
+### Group D, the worn items: TF2 loads them asynchronously, one at a time (2026-12-12, read)
+
+The `DynamicModels` forward (`0x18008ebe0`) tail-calls vtable `+0x1d0` on the object at `0x18047beb0`. That slot is
+`IVModelInfo::OnDynamicModelsStringTableChange( int nStringIndex, const char *pString, const void *pData )`
+(`ivmodelinfo.h:211`). Below it, `FUN_1800fb770` finds the model's dynamic record and sets or clears one flag from the
+entry's data. It prints *"dynamic model [%s] loaded on client but not server! is this bad? unknown..."*. So **the
+table says whether the SERVER has the model loaded. It does not start a client load.** *Read from the binary.* That
+`param_3` is the user data's first byte is *interpolated* from the call shape.
+
+**What starts a client load is an entity referencing the model.** `C_BaseAnimating::OnNewModel`
+(`c_baseanimating.cpp:1045-1067`):
+
+```cpp
+	m_AutoRefModelIndex = nNewIndex;
+	if ( IsDynamicModelIndex( nNewIndex ) && modelinfo->IsDynamicModelLoading( nNewIndex ) )
+	{
+		m_bDynamicModelPending = true;
+		modelinfo->RegisterModelLoadCallback( nNewIndex, this );
+	}
+
+	if ( IsDynamicModelLoading() )
+	{
+		// Called while dynamic model still loading -> new model, clear deferred state
+		m_bResetSequenceInfoOnLoad = false;
+		return NULL;
+	}
+```
+
+While the model is pending, the entity draws nothing: `ShouldDraw` returns `!IsDynamicModelLoading() &&
+BaseClass::ShouldDraw()` (`:3158`). The bodygroup queries answer defaults (`:5646-5671`). *Read from source.* A dynamic
+model index is negative (`IsDynamicModelIndex`, `ivmodelinfo.h:98`). That matches what the project already found
+(`docs/memory/negative-model-indices-are-dynamic.md`).
+
+**The load is asynchronous and serial.** `modelloader->UpdateDynamicModels` (vtable `+0xd0` on `0x180471748`, called
+once a frame from `FUN_1801a4570` under that label) is `FUN_1800ff260`. That function first runs the load step
+`FUN_180105910`, then the unload pass. The load step works like this:
+
+1. It does nothing while `mod_dynamicloadpause` is set. It also does nothing until `mod_dynamicloadthrottle` seconds
+   have passed since the last completion; the throttle's default is `"0"` (string at `0x18035de18`).
+2. If a load is in flight (`+0x348`), it asks the loader (`DAT_1807a8ca0` vtable `+0x68`) whether it has finished.
+   When it has, it pops the queue head (`+0x328`), finishes the model (`FUN_1800ff630`), and fires the waiting callbacks
+   (`FUN_1800fe960`). Each waiting entity then leaves `m_bDynamicModelPending` and draws. If the load is still running,
+   it returns.
+3. Otherwise, when the queue is not empty and the loader is idle (`+0xa0`), it starts the head's load
+   (`DAT_1807a8ca0` vtable `+0x58`, with the name stripped of its leading `models/`) and marks the record in flight.
+
+So at most one worn item's model is loading at any time. Each one takes at least the frame that starts it and the frame
+that finds it finished, and possibly many more. The unload pass frees a model nobody references after
+`mod_dynamicunloadtime` seconds, clamped to 1–600.
+
+**What this means for us — not yet decided.** In TF2, a worn item whose model is not already loaded appears some
+frames after its wearer, one model at a time. The viewer loads every worn item before the first frame (the
+`DemoModels.Worn` scan), so it never shows that pop-in. That is a difference the owner can SEE, which is the condition
+for asking (D89's standing note). It is also not yet established what TF2 does in a demo:
+
+- Whether the loader at `DAT_1807a8ca0` is the queued loader running on another thread, or one that finishes within
+  `+0x58` when demo playback or a loading screen forces it. Its class is *to be read*.
+- Whether signon-time references, while the loading plaque is up, are finished before the first frame.
+- How long a typical load takes.
+
+These are three reads plus one TF2 measurement (record a demo, count the frames a new wearer's items take), before
+anything is ported or asked.
+
+
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
 and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.
