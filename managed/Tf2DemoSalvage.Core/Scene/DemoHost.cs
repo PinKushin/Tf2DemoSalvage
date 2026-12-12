@@ -170,8 +170,9 @@ public sealed class DemoHost : IDisposable
     public SceneSoundscape? Soundscape { get; private set; }
 
     /// <summary>
-    /// The fog the last <see cref="RenderView"/>'s `EnableWorldFog` drew through, or null for none or not drawn. Under water
-    /// refracting it is `CRefractionView`'s; the main underwater pass draws with the volume's fog (<see cref="ViewGates.WorldFogDrawn"/>).
+    /// The fog the last <see cref="RenderView"/>'s last `EnableWorldFog` drew through, the main world pass's, or null for none
+    /// or not drawn. Under water refracting it is `CRefractionView`'s; the main underwater pass draws with the volume's fog
+    /// (<see cref="ViewGates.WorldFogCalls"/>).
     /// </summary>
     public SceneFog? WorldFog { get; private set; }
 
@@ -253,6 +254,10 @@ public sealed class DemoHost : IDisposable
     public void RunFrame(double frameTime)
     {
         RequireFrameTime(frameTime, nameof(frameTime));
+
+        // A new frame, not rendered yet (RenderView, RenderHeld).
+        _rendered = null;
+        _preRender = null;
 
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
@@ -354,8 +359,8 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     /// <param name="gates">
     /// The freeze frame, which draws none of the three (`:2059-2067`); the monitors' test; the 3D sky's visibility, to which
-    /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`); and the main
-    /// view's world fog, which the eye in a fog volume skips unless expensive water refracts (<see cref="ViewGates.WorldFogDrawn"/>).
+    /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`); and how many times
+    /// the main view calls `EnableWorldFog` (<see cref="ViewGates.WorldFogCalls"/>), the last of which is published.
     /// A monitor's own view decides its own eye in a fog volume (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through
     /// `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`), which the host does not model: every monitor draws through
     /// `EnableWorldFog` (finding 118).
@@ -379,21 +384,21 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
+        // A frame run without a render has nothing written back yet: its state now is its state before a render.
+        _preRender ??= _fog.Drawable;
         PlayerFog held = _fog;
         _fog = held.Copy();
-        if (_preRender is { } before)
-        {
-            _fog.Drawable = before;
-        }
-
+        _fog.Drawable = _preRender.Value;
         Draw(gates);
         _fog = held;
     }
 
-    /// <summary>The gates <see cref="RenderView"/> or <see cref="RenderHeld"/> last drew with; null before the first.</summary>
+    /// <summary>
+    /// The gates <see cref="RenderView"/> or <see cref="RenderHeld"/> last drew this frame with; null before the frame's first.
+    /// </summary>
     private ViewGates? _rendered;
 
-    /// <summary>The fog state before the last <see cref="RenderView"/>; null before the first.</summary>
+    /// <summary>The fog state before this frame's <see cref="RenderView"/>; null before it, as <see cref="RunFrame"/> leaves it.</summary>
     private (FogParams, (float, float, float), (float, float, float)?)? _preRender;
 
     /// <summary>The render <see cref="RenderView"/> and <see cref="RenderHeld"/> share.</summary>
@@ -417,9 +422,15 @@ public sealed class DemoHost : IDisposable
             : null;
 
         // `ViewDrawScene`'s clear to the fog colour (`:1417-1424`, `SetClearColorToFogColor` `:754-768`) reads the render
-        // context's last fog colour, before the main view's world sets its own.
+        // context's last fog colour before `DrawWorldAndEntities` (`:1434`) adds any view, so before every world fog call.
         ClearFogColor = _fog.FogColor;
-        WorldFog = hasLocal && gates.WorldFogDrawn ? _fog.World(CurTime, eye) : null;
+
+        // Each call normalises the blend's direction again; the last is the main world pass's (ViewGates.WorldFogCallsFor).
+        WorldFog = null;
+        for (int call = 0; hasLocal && call < gates.WorldFogCalls; call++)
+        {
+            WorldFog = _fog.World(CurTime, eye);
+        }
     }
 
     /// <summary>

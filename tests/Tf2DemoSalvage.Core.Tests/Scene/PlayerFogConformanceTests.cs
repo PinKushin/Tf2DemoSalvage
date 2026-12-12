@@ -413,25 +413,44 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// Tick 1's main view through each water case, folded by <see cref="ViewGates.WorldFogDrawnFor"/>: out of any volume the
-    /// world view draws it; cheap water with the eye in a volume is `CSimpleWorldView`, which sets the volume's fog and makes
-    /// no `EnableWorldFog` (`viewrender.cpp:5766-5781`), refraction or not; expensive water under the eye is
-    /// `CUnderWaterView`, whose `CRefractionView` makes one only when it refracts (`:6165-6169`, `:6222-6232`). Drawn, tick 1 normalises the one millionth along +X once (0.55) and
-    /// writes it back, so tick 2 normalises it again (1); not drawn, tick 1 publishes none and tick 2 is the first (0.55).
+    /// `DrawWorldAndEntities`' `EnableWorldFog` calls, one case per branch (<see cref="ViewGates.WorldFogCallsFor"/>): cheap
+    /// water calls through each `CSimpleWorldView` with the eye out of a volume, three with the glass views; above expensive
+    /// water the reflection adds one to the world's; under it only the refraction calls.
     /// </summary>
-    [TestCase(false, true, false, true, 1f, TestName = "RenderView_EyeOutOfAnyVolume_DrawsTheWorldFogAndWritesItBack")]
-    [TestCase(true, true, true, false, 0.55f, TestName = "RenderView_CheapWaterEyeInAVolume_DrawsNoWorldFogAndWritesNothingBack")]
-    [TestCase(true, false, true, true, 1f, TestName = "RenderView_UnderWaterRefracting_DrawsTheWorldFogAndWritesItBack")]
-    [TestCase(true, false, false, false, 0.55f, TestName = "RenderView_UnderWaterNotRefracting_DrawsNoWorldFogAndWritesNothingBack")]
-    public void RenderView_TheMainViewsWater_DecidesTheWorldFog(bool eyeInVolume, bool cheapWater, bool refract, bool drawnAt1, float redAt2)
+    [TestCase(false, true, false, false, false, 1, TestName = "WorldFogCallsFor_CheapWaterEyeOut_IsOne")]
+    [TestCase(false, true, false, false, true, 3, TestName = "WorldFogCallsFor_CheapWaterEyeOutWithReflectiveGlass_IsThree")]
+    [TestCase(true, true, false, false, true, 0, TestName = "WorldFogCallsFor_CheapWaterEyeInAVolume_IsZero")]
+    [TestCase(false, false, true, true, false, 2, TestName = "WorldFogCallsFor_AboveReflectingWater_IsTwo")]
+    [TestCase(false, false, false, true, false, 1, TestName = "WorldFogCallsFor_AboveRefractOnlyWater_IsOne")]
+    [TestCase(true, false, true, true, false, 1, TestName = "WorldFogCallsFor_UnderRefractingWater_IsOne")]
+    [TestCase(true, false, true, false, false, 0, TestName = "WorldFogCallsFor_UnderReflectOnlyWater_IsZero")]
+    public void WorldFogCallsFor_EachView_IsTheEnginesCount(bool eyeInVolume, bool cheapWater, bool reflect, bool refract, bool glass, int calls) =>
+        ViewGates.WorldFogCallsFor(eyeInVolume, cheapWater, reflect, refract, glass).ShouldBe(calls);
+
+    /// <summary>
+    /// Each `EnableWorldFog` normalises the one millionth along +X in place (`viewrender.cpp:1562-1564`), and the main pass's is
+    /// the last: no call publishes nothing and writes nothing back, so tick 2's one call is the first (0.55); one call draws
+    /// 0.55 and tick 2 draws 1; two (reflecting water) draw 1 already at tick 1, the second normalisation's.
+    /// </summary>
+    [TestCase(0, null, 0.55f)]
+    [TestCase(1, 0.55f, 1f)]
+    [TestCase(2, 1f, 1f)]
+    public void RenderView_WorldFogCalls_NormaliseOncePerCall(int calls, float? redAt1, float redAt2)
     {
         Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
         using DemoHost host = Host(Demo([blending], ControllerA, null));
-        ViewGates water = Drawn with { WorldFogDrawn = ViewGates.WorldFogDrawnFor(eyeInVolume, cheapWater, refract) };
 
-        Dictionary<int, SceneFog?> drawn = Play(host, 2, gates: tick => tick == 1 ? water : Drawn);
+        Dictionary<int, SceneFog?> drawn = Play(host, 2, gates: tick => tick == 1 ? Drawn with { WorldFogCalls = calls } : Drawn);
 
-        (drawn[1] is not null).ShouldBe(drawnAt1);
+        if (redAt1 is { } red)
+        {
+            drawn[1].ShouldNotBeNull().Red.ShouldBe(red, 0.01f);
+        }
+        else
+        {
+            drawn[1].ShouldBeNull();
+        }
+
         drawn[2].ShouldNotBeNull().Red.ShouldBe(redAt2, 0.01f);
     }
 
@@ -441,7 +460,7 @@ public sealed class PlayerFogConformanceTests
     {
         using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 0)]));
 
-        Play(host, 1, gates: static _ => Drawn with { WorldFogDrawn = false });
+        Play(host, 1, gates: static _ => Drawn with { WorldFogCalls = 0 });
 
         (host.MonitorsDrawn.ShouldHaveSingleItem().DrawnFog, host.WorldFog).ShouldBe(((SceneFog?)Fog(100f, 1100f, 200, 100, 0), (SceneFog?)null));
     }
@@ -512,7 +531,7 @@ public sealed class PlayerFogConformanceTests
     {
         using DemoHost host = Host(Demo([A], ControllerA, null, sky: A with { Colour = Azure }));
 
-        Play(host, 1, gates: static _ => Drawn with { WorldFogDrawn = false });
+        Play(host, 1, gates: static _ => Drawn with { WorldFogCalls = 0 });
 
         SceneFog sky = host.SkyFog.ShouldNotBeNull();
         host.ClearFogColor.ShouldBe((sky.Red, sky.Green, sky.Blue));
@@ -711,8 +730,8 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
-    /// The walk renders whole whatever the seek's gates, so a landing does not depend on when its thread ran; the landed
-    /// frame follows the seek's gates. The sky hidden: the landing draws no sky fog, and the next frame drawn with the sky
+    /// The walk renders whole, so a landing does not depend on when its thread ran; the landed frame follows the seek's
+    /// gates. The sky hidden: the landing draws no sky fog, and the next frame drawn with the sky
     /// normalises the walk's already normalised direction again, 1, where a playthrough with the sky hidden would draw
     /// 0.55 (finding 118 files that as a D270 divergence).
     /// </summary>
@@ -729,16 +748,59 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
+    /// A seek to the landing's own tick restores the walk's snapshot and runs no frame: held with other gates it draws what
+    /// a real frame at that tick with them would, from the fog before the walk's render. The landing tick resends the one
+    /// millionth along +X, so before that render the sky's direction is the wire's, red near 0.55, and after it 1.
+    /// </summary>
+    [Test]
+    public void Seek_ToTheLandingsTickWithOtherGates_DrawsAsARealFrameWithThem()
+    {
+        const int landingTick = 17;
+        ViewGates other = Drawn with { DrawMonitors = false, WorldFogCalls = 2 };
+        using DemoPlayback playback = LandedFromTheWalk(Drawn, landingTick);
+        using DemoHost real = Host(SkyDemo(landingTick));
+        Play(real, landingTick, gates: tick => tick == landingTick ? other : Drawn);
+
+        playback.Seek(landingTick, playback.Host.IntervalPerTick, other).ShouldBeTrue();
+
+        (playback.Host.PlaybackTick, playback.RecordedFrames).ShouldBe((landingTick, 2));
+        real.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        (playback.Host.SkyFog, playback.Host.WorldFog, playback.Host.ClearFogColor).ShouldBe((real.SkyFog, real.WorldFog, real.ClearFogColor));
+    }
+
+    /// <summary>
+    /// A frame run and not rendered has nothing written back: held, it draws from the state it ran to, as its own render
+    /// would, not the frame before's. The one millionth along +X: tick 1's render normalises it once, so tick 2's draws 1.
+    /// </summary>
+    [Test]
+    public void RenderHeld_AfterAFrameRunWithoutARender_DrawsFromThatFrame()
+    {
+        Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        byte[] demo = Demo([blending], ControllerA, null, sky: blending);
+        using DemoHost held = Host(demo);
+        using DemoHost real = Host(demo);
+        Play(held, 1);
+        Play(real, 2);
+
+        held.RunFrame(held.IntervalPerTick);
+        held.RenderHeld(Drawn);
+
+        (held.PlaybackTick, real.PlaybackTick).ShouldBe((2, 2));
+        held.SkyFog.ShouldNotBeNull().Red.ShouldBe(1f, 0.01f);
+        (held.SkyFog, held.WorldFog, held.ClearFogColor).ShouldBe((real.SkyFog, real.WorldFog, real.ClearFogColor));
+    }
+
+    /// <summary>
     /// A playback whose walk ran to `dem_stop`, then a seek through <paramref name="gates"/> to tick 18, more than a quarter
     /// second from the host and so landed from the walk,
     /// played to with frames of two ticks so that one frame reaches it, before `dem_stop` at tick 20.
     /// </summary>
-    private static DemoPlayback LandedFromTheWalk(ViewGates gates)
+    /// <param name="gates">The seek's gates.</param>
+    /// <param name="resendAt">A tick whose delta resends the sky's direction, or null.</param>
+    private static DemoPlayback LandedFromTheWalk(ViewGates gates, int? resendAt = null)
     {
-        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
-        List<DemoCommand> demo = SyntheticDemo.Synced(Demo([A], ControllerA, null, sky: sky));
         DemoPlayback playback = new(
-            demo, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
+            SkyDemo(resendAt), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
             _ => new ClientEntityList(_ => false), snapshotSeconds: 0d);
         while (playback.WalkFrame())
         {
@@ -749,6 +811,15 @@ public sealed class PlayerFogConformanceTests
         playback.Host.PlaybackTick.ShouldBe(18);
         playback.RecordedFrames.ShouldBe(2, "the opening frame and one landing frame");
         return playback;
+    }
+
+    /// <summary>
+    /// A synced demo whose sky blends the one millionth along +X, resent by a delta at <paramref name="resendAt"/> if any.
+    /// </summary>
+    private static List<DemoCommand> SkyDemo(int? resendAt)
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        return SyntheticDemo.Synced(Demo([A], ControllerA, resendAt is { } tick ? (tick, ControllerA) : null, sky: sky, resendSky: resendAt is not null));
     }
 
     /// <summary>

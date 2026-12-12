@@ -1110,12 +1110,15 @@ world (`:5948`); its `CReflectionView` (`:6011`), drawn before that world (`:590
 `CRefractionView` (`:6232`). `CAboveWaterView::CRefractionView` sets the water volume's fog instead (`:6060`). Which of
 them run is `DrawWorldAndEntities`' choice (`:2652-2718`): cheap or expensive water from `DetermineWaterRenderInfo`,
 reflective glass in view, the eye in a fog volume; and a freeze frame (`:2059-2067`) or `cl_drawmonitors` 0
-(`:2075-2077`) skips the monitors and the main world view altogether (now ported, below). The water and glass are the
-map's or the renderer's settings at the eye, none of which the host holds, so the host normalises once per monitor drawn
-(fogged ones on a restored copy) and once for the main view, which is exactly the count with no water or glass in any
-view, the common case. A water or glass view adds a normalisation per extra call: at most a last-bit difference in the
-blended colour (the measurement above). Evidence class: read from published source; the count with water is not
-measured.
+(`:2075-2077`) skips the monitors and the main world view altogether (now ported, below). The main view's count is now
+ported (eighth review round): `ViewGates.WorldFogCalls`, which `ViewGates.WorldFogCallsFor` folds from the eye, the water
+and the glass, and `DemoHost.RenderView` calls the world fog that many times. With cheap water it is 0 with the eye in a
+volume, 3 with reflective glass in view (the two glass views, then the world), else 1. With expensive water and the eye
+out it is 2 when reflecting (the reflection, then the world) and 1 when not; with the eye in a volume, 1 when refracting
+(the refraction) and 0 when not. The world fog published is the last call's, the main pass's. Cheap water with reflection
+or refraction cannot occur (`m_bCheapWater = !reflect && !refract`, `:2641`, and every early return leaves the defaults,
+`:2493-2495`). Still not modelled: a monitor's own eye in a volume, and the water volume's fog colour (fifth round,
+below). Evidence class: read from published source; the count with water is not measured.
 
 **The render's fog runs only on a frame the render draws, and the wire's write is not a render step (fourth review
 round).** Until then the host ran `DrawMonitors`, `EnableWorldFog` and `Enable3dSkyboxFog` in its client frame, every
@@ -1124,8 +1127,8 @@ frame. The engine runs all three inside `CViewRender::RenderView`, and each is g
 no monitor, no main view, no sky, so no fog call and no blend write-back that frame. The frame that takes the freeze
 (`m_rbTakeFreezeFrame` set at `:2011-2014`, cleared after its draw at `:2220-2239`) is not one: it draws everything.
 `DrawMonitors` runs on `cl_drawmonitors` (`:168`, default 1), `GetDXSupportLevel() >= 70` and no
-`RENDERVIEW_SUPPRESSMONITORRENDERING` (`:2074-2081`), which the presentation folds into one gate. The 3D sky's view is set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`,
-`:4962-4973`): the sky visible from the view origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0,
+`RENDERVIEW_SUPPRESSMONITORRENDERING` (`:2074-2081`), which the presentation folds into one gate. The 3D sky's view is
+set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`, `:4962-4973`): the sky visible from the view origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0,
 a local player, and `m_skybox3d.area != 255` (`:4843-4863`); only then does `DrawInternal` call `Enable3dSkyboxFog`
 (`:4894`). The order within a drawn frame is monitors, then the sky view, which `AddViewToScene` draws at once
 (`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`), then `ViewDrawScene`'s world (`:2119`). So the host's fog
@@ -1143,14 +1146,14 @@ normalisations blend at about 0.55 and 1.
 replay ran only the host frame, so a landed state lacked every render's write-back: `DemoPlayback.RunFrame` now renders
 each frame through its gates, records them beside the frame time, replays a recorded frame with its own gates (a frame
 played with other gates replaces the record from there), and snapshots after the render, as a playthrough holds it. The
-walk ahead renders every frame whole (seventh round, below). Whether the main view's frame calls `EnableWorldFog` is
-`ViewGates.WorldFogDrawn`, which `ViewGates.WorldFogDrawnFor` folds from the map's water as
-`!eyeInVolume || (!cheapWater && refract)`. `m_bEyeInFogVolume` is set from `render->GetVisibleFogVolume` (`:2668`). With
-cheap water (`if ( info.m_bCheapWater )`, `:2674`) the eye in a volume is `CSimpleWorldView`, which sets the volume's fog
-instead (`:5766-5781`). With expensive water it is `CUnderWaterView`, whose own pass draws with the volume's fog
-(`SetFogVolumeState`, `:6182`) but whose `CRefractionView` calls `EnableWorldFog` when `m_bRefract` (`:2610-2617`,
-`:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`; that is the fourth caller in the paragraph above, so under
-water refracting `DemoHost.WorldFog` is the refraction's fog, not the main world's. A closed gate publishes no world fog and makes no write-back. A monitor decides
+walk ahead renders every frame whole (seventh round, below). Whether the main view's frame calls `EnableWorldFog` became
+`ViewGates.WorldFogCalls`, the count (eighth round, above). `m_bEyeInFogVolume` is set from
+`render->GetVisibleFogVolume` (`:2668`). With cheap water (`if ( info.m_bCheapWater )`, `:2674`) the eye in a volume is
+`CSimpleWorldView`, which sets the volume's fog instead (`:5766-5781`). With expensive water it is `CUnderWaterView`,
+whose own pass draws with the volume's fog (`SetFogVolumeState`, `:6182`) but whose `CRefractionView` calls
+`EnableWorldFog` when `m_bRefract` (`:2611-2618`, `:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`; that is
+the fourth caller in the paragraph above, so under water refracting `DemoHost.WorldFog` is the refraction's fog, not the
+main world's. No call publishes no world fog and makes no write-back. A monitor decides
 its own eye (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`)
 and could differ, a camera under water; filed, not modelled: every monitor draws through `EnableWorldFog`. So does the
 water volume's own fog colour, which `SetFogVolumeState` leaves in the render context. `GetZFar` (`view.cpp:598-622`)
@@ -1158,8 +1161,8 @@ takes `m_CurrentFog.farz` when `r_farz` is below 1 and `farz` above 0 (`:609-615
 `OnRenderStart` (`cdll_client_int.cpp:2184`, `view.cpp:503`, `:633`), before the frame's data changes and
 `UpdateFogController`, so `DemoHost.FogFarZ` is the value there, null where the engine does not take it: no local player,
 `farz` at or below 0, or a player created that frame, whose new entity is zeroed. Null means the engine falls back to
-`r_mapextents * 1.73205080757f` or `r_farz`, the presentation's convars. `ViewDrawScene` clears to the fog colour with no 3D sky drawn, the sky not visible and
-radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads the render context's last fog colour, which
+`r_mapextents * 1.73205080757f` or `r_farz`, the presentation's convars. `ViewDrawScene` clears to the fog colour with
+no 3D sky drawn, the sky not visible and radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads the render context's last fog colour, which
 only an enabled `EnableWorldFog` or `Enable3dSkyboxFog` sets (`:4720-4725`, `:4817-4827`): `DemoHost.ClearFogColor` is it
 after the monitors and the sky, before the main view's world, and it persists across frames. And a player's unsent
 `m_skybox3d.fog.maxdensity` is 0: `fogparams_t` has no constructor (`playernet_vars.h:20-48`) and the entity is zeroed;
