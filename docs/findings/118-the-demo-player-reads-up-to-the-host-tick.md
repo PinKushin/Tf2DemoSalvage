@@ -1573,6 +1573,150 @@ timeline's table notes both. Only `Hear`'s tick was aligned in round 2. This is 
 packet before its schema, and goes with group G too. The first-frame test now carries a game event beside the sound, and
 the host's event tick equals the timeline's, 0.
 
+### Group C, voice: the engine's route and the plan (2026-12-12)
+
+Voice is the last group C stream still on a whole-demo structure. Read in the decompiler, engine.dll x64 as installed
+on 2026-12-12 (the build the sounds section above read). The voice functions sit at the same addresses that
+findings/31's "Demo voice" section (B549) cites, re-found here by their strings: `ProcessVoiceData: Voice_AssignChannel
+failed` is in `0x1801fa0d0`, `Voice - %d incoming samples added` in `0x180056eb0`, and `Voice - mixed %d samples` in
+`0x180057dc0`. That section owns the gain, the fade arithmetic, the sound's channel and level, and the ConVar defaults.
+This one adds the route and the per-frame order, and does not restate those. *Read from the binary* unless marked.
+
+**The containers.** Five channel records, an array at `0x1804e8e00` with a stride of `0xacc0` bytes. The offsets are
+from the record's start:
+
+| offset | what | written by |
+|---|---|---|
+| `+0x0` | the speaker entity, -1 when free | `Voice_AssignChannel` (`0x180057350`); the free (`0x1800578c0`) |
+| `+0x4` | a byte ring: count, read, write, size, then `0xac44` bytes of 16-bit samples at the output rate | `FUN_180016ed0` resets it; `FUN_180016fd0` writes; `FUN_180016ef0` reads |
+| `+0xac60` | the resampler's fractional read position, a double, reset to 0.999 (`0x3feff7ced916872b`) | assign; each `Voice_AddIncomingData` |
+| `+0xac68` | the last sample, carried for the next packet's interpolation | assign (0); each add |
+| `+0xac6a` | the starved flag | cleared by assign and by each add; set by the mixer's read when the ring is empty |
+| `+0xac6c` | the pad, seconds, `clamp(voice_buffer_ms, 1, 5000) × 0.001` | assign; counted down by `Voice_Idle` |
+| `+0xac70` | the channel's own decoder | made per channel by `Voice_Init` (`0x180058700`); `ResetState` (vtable `+0x28`) on assign |
+| `+0xac78` | the channel's `CAutoGain` | reset on assign (`FUN_1800591d0`) |
+| `+0xacb0` | the proximity byte | assign |
+| `+0xacb4`, `+0xacb8` | the view entity at the start, and the sound's handle | `Voice_Idle` at the start; -1 on the free |
+
+Global, outside the records: the output rate (`0x1804611bc`) and the codec flags that `Voice_Init` sets.
+
+**Per packet, in `CL_ReadPackets` (as each message is read).**
+
+1. `CClientState::ProcessVoiceData` (`0x1801fa0d0`) reads the body into a 4,096-byte stack buffer. The speaker is
+   `client + 1`. When the speaker is the local player (`this+0x1b8`, the player slot, plus one), it calls
+   `FUN_180058ab0`. That function sets the local "talking" flag and `VoiceStatus(-2, 1)`, and `Voice_Idle` clears both
+   0.2 s later. It then applies `cl_voice_filter`.
+2. **The one gate, `replay_voice_during_playback`.** The packet is dropped only when the engine is playing back a
+   replay (vtable `+0x260` of the engine client, and the replay system's own `+0x40`) and that ConVar is 0. A plain
+   demo never takes it. **There is no `IsSkipping` check**, unlike `ProcessSounds` and `ProcessTempEntities` (the
+   event-streams section above). So voice is decoded during a `demo_gototick` skip too. Besides that gate, it needs a
+   non-empty body and `voice_enable` (`FUN_180057640`).
+3. `Voice_GetChannel` (`0x180057a60`) looks for the speaker's channel. If there is none, `Voice_AssignChannel` takes the
+   first record whose entity is -1 and that has a decoder (or any free one under Steam voice). If none is free, the
+   packet is dropped.
+4. `Voice_AddIncomingData` (`0x180056eb0`) runs at once, in the same call. It decodes the packet through the channel's
+   decoder, or through Steam's `DecompressVoice` at the output rate. Then it runs `CAutoGain::ProcessSamples`, then
+   resamples linearly from the codec rate to the output rate, carrying the fractional position and the last sample
+   across packets. Each output sample goes into the ring one at a time. **The decode is per packet, as it arrives; no
+   whole-spurt state exists.**
+
+`CClientState::ProcessVoiceInit` (`0x1801fa2b0`) calls `Voice_Deinit` (`0x180057510`) alone for an empty codec name,
+and `Voice_Init` otherwise. `Voice_Init` deinits first, then makes all five decoders afresh.
+
+**Per frame, in `_Host_RunFrame_Client` (`0x1801a5860`).** The order is fixed. First `CL_ReadPackets`
+(`FUN_18008d1f0`), so every packet of the frame is already added. Then `Voice_Idle` (`0x180058090`), once, with
+`host_frametime` (`0x1807551b0`). For each channel in use:
+
+- **not starved:** `pad -= frametime`. On the frame the pad crosses from above zero to zero or below, it starts the
+  sound (`VoiceSE_StartChannel`, `0x18005a670`) and reports `VoiceStatus(ent, 1)`.
+- **starved:** it frees the channel (`0x1800578c0`). That ends its sound, reports `VoiceStatus(ent, 0)` and sets the
+  entity to -1.
+
+Then the mixer (`S_Update`, later in the frame, on the mixer's clock) pulls through `Voice_GetOutputData`
+(`0x180057dc0`), the voice sound's data source. It reads what the ring holds, up to what is asked, and fades the tail.
+When it reads less than it was asked for, it fills the gap by **copying the last samples it read again, then zeros**
+(`FUN_18034f4d0` then `FUN_18034fb70`). When the ring is empty after the read, it sets the starved flag.
+
+**So a channel ends only when the mixer empties its ring and no packet arrives before the next `Voice_Idle`.** The
+packet clears the flag. This is a race between the mixer's clock and the packet clock, decided once a frame. It is not
+a schedule.
+
+**State per channel, against per frame.** Per packet: the assignment, the decode, the gain, the resample and the ring
+write. Per frame: the pad, the start, the free and the local-talking timer. Per mix: the read, the fade and the
+starve flag.
+
+**How our voice diverges.**
+
+- `VoicePlan.From` / `Build` (`managed/Tf2DemoSalvage.Audio/VoicePlan.cs:129`, `:191`) lay out the whole demo's channels
+  ahead of playback, at 1x. They decide each starve and overflow in demo time from the framing alone. The engine decides
+  them per frame against the mixer (above). findings/31's "ours" item 1 lists this choice.
+- Its input is the timeline's whole list. `DemoTimeline` records each `svc_VoiceData` at `command.Tick`
+  (`managed/Tf2DemoSalvage.Core/Scene/DemoTimeline.cs:4939-4946`), not at the read placement the host's sounds use
+  (`EntityStateTable.ReadAt`). Before `dem_datatables`, the two can differ (sounds, review round 2).
+- The plan is laid out off the frame once per demo and once per `cl_voice_filter` change
+  (`managed/Tf2DemoSalvage.Presentation/ViewerPresenter.Sound.cs:215-236`). A filter change withdraws everything at
+  once (`:227`). The engine lets each channel drain and judges only the packets still to come.
+- `VoicePresenter.Arrive` / `Resume` (`managed/Tf2DemoSalvage.Presentation/VoicePresenter.cs:379`, `:446`) walk the
+  plan's spurts by tick. `Resume` places a jump inside a spurt by the playthrough at normal speed (`PlaysOutBy`). That
+  is the timeline's knowledge, not a channel's state.
+- Each start renders a whole spurt with a fresh decoder (`VoicePlan.Render`, `VoicePlan.cs:276`; findings/31 items 2 and
+  4). The engine keeps one decoder per channel, made at `Voice_Init`, and only `ResetState`s it on assign. For a frame
+  codec (CELT, Speex) a fresh decoder and a reset one should agree. *Interpolated, not tested.*
+- Not ported: the underrun's copy of the last samples read, the resampler's 0.999 start and its carry across packets
+  (the device resamples, item 3), and the local player's talking flag. No skip gate is missing: the engine has none
+  for voice.
+
+**The port, smallest first.**
+
+1. **The host hears voice (Core).** `DemoHost.Hear` takes each `VoiceDataMessage { BodyBits: > 0 }` and each
+   `VoiceInitMessage` as `Process` reads them. Each is kept as a `SceneVoice` / `SceneVoiceInit` built the way the
+   timeline builds them, through one shared function, as `SoundsOf` is shared. The speaker's name comes from the host's
+   own roster at that read. The items go into `HudHeard` beside the sounds, under the same forgetting. The host does
+   not decode: decoding is native and belongs to Audio, and Core references neither. So the host holds compressed packets
+   and the init ordinal, which `StateCopy`'s deep copy already carries. Which tick to stamp is decided first: the read
+   placement (as sounds) or `command.Tick` (as the timeline). The first test shows whether any real-shaped demo tells
+   them apart. If one does, the timeline moves to the read placement in the same change.
+2. **The presenter assigns channels as packets arrive (Audio).** A `VoiceChannels` type replaces `VoicePlan.Build`. It
+   holds five records of entity, proximity, pad, started, starved, decoder and gain, plus the init in force. It has two
+   calls in the engine's order. `Add(packet)` runs `GetChannel`, then `AssignChannel`, then `AddIncomingData`, given the
+   frame's span of host-heard packets. `Idle(frameTime)` counts the pads, starts sounds and frees starved channels. The
+   `SoundPresenter.Update` span rule (half-open, each item to one frame) hands each packet on once. `cl_voice_filter`
+   is then judged per packet as it is handed on, so a filter change no longer re-plans.
+3. **The mixer's side stays on today's sink, behind the channel.** `IAudioSink` has no streaming source. Every start
+   hands a whole sample over. So step 2 still renders a run at its start, decoded from the packets it has so far. The
+   starve test stays `Starve`'s: what arrived against the mixer clock. It moves from a planned spurt to the channel
+   record. A streaming voice source, so that the device pulls `GetOutputData`'s ring with the underrun copy and the
+   per-sample fade, is a sink change. It is filed here, not designed.
+
+The decoder and the gain cannot sit in a host snapshot, because they are native state. So a restore cannot rebuild
+the engine's channel exactly. This is why seek stays group G's.
+
+**Tests, red first.**
+
+- *Conformance, Audio* (`VoiceConformanceTests`, citations above): a sixth speaker is dropped with no decode. A packet
+  after the mixer emptied a channel but before `Idle` re-arms it with no fresh pad, because the flag is cleared and the
+  channel is kept. A starved channel with no packet by `Idle` is freed, and its next packet gets a fresh pad, gain and
+  `ResetState`. The pad crossing starts the sound exactly once. An init with an empty codec deinits and assigns
+  nothing after it.
+- *Differential, Core* (synthetic, `SyntheticDemo`): `RunFrame_VoiceDataAndInit_KeepsEachAsTheTimelineRecordsIt`.
+  The host's voice equals the timeline's in tick, client, proximity, body, init ordinal and speaker. The timeline's own
+  list is the control, as in the sounds test. One case puts a packet before `dem_datatables`, for the tick question.
+- *Presenter* (`VoicePresenterConformanceTests`): `Update_VoiceTheHostHeard_AssignsAsItArrives`. With no host, the
+  plan plays (the control). With a host, each packet is assigned on the frame it is read, a paused frame adds none, and
+  the plan's copy is not played beside it.
+- Output level: `CorpusVoicePlaybackTests` on `z1800.dem` keeps its assertion. The set of (entity, channel, start tick)
+  started must not change at 1x, where the plan and the engine agree by construction.
+
+**Deferred to group G (seek).** The engine voices a `demo_gototick` skip, because `ProcessVoiceData` has no skip check.
+Our seek is a replay (D270), so it would voice every packet it plays through, unless the replay is silent, as it is for
+sounds. Today, `Resume` places a jump inside a spurt by the playthrough (D270, above Valve). The host can keep that
+rule only by holding the packets of every channel that is live at the snapshot. The native decoder and gain have to be
+rebuilt from those packets on restore. Both wait for the snapshot design. Until then, the plan stays the fallback for
+any frame the host's span does not cover, as the timeline is for sounds.
+
+*Evidence classes.* The containers, the per-packet steps, the per-frame order and the absent skip gate were read from
+the binary. The equivalence of a fresh decoder and a reset one is interpolated. Nothing was heard, and no test was run.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
