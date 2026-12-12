@@ -535,6 +535,36 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
+    /// A played frame renders with the gates its own view decides, after it ran (`RenderView` follows `SetUpViews`), not
+    /// the gates last given: the sky hidden through tick 1 and the frame then held with it shown, the next played frame
+    /// rendered with it hidden normalises nothing, so the frame after still normalises the one millionth along +X once
+    /// (0.55). Rendered when played, with the gates last given (shown), it would be normalised twice (1).
+    /// </summary>
+    [Test]
+    public void Render_APlayedFrame_RendersWithTheGatesGivenAfterItRan()
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        List<DemoCommand> demo = SyntheticDemo.Synced(Demo([A], ControllerA, null, sky: sky));
+        using DemoPlayback playback = new(
+            demo, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
+            _ => new ClientEntityList(_ => false), snapshotSeconds: double.PositiveInfinity);
+        ViewGates hidden = Drawn with { Skybox3dVisible = false };
+        while (playback.Host.PlaybackTick < 1)
+        {
+            playback.RunFrame(playback.Host.IntervalPerTick, hidden);
+        }
+
+        playback.Render(Drawn);
+        playback.AdvanceTo(playback.Host.DrawnTick + 1d, jumped: false).ShouldBeTrue();
+        playback.Render(hidden);
+        SceneFog? rendered = playback.Host.SkyFog;
+        playback.RunFrame(playback.Host.IntervalPerTick, Drawn);
+
+        rendered.ShouldBeNull();
+        playback.Host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>
     /// A held frame draws from the fog as it stood before that frame's own render (D279): held with gates B it shows what a
     /// real frame with B would have, and held again with the frame's own gates A it shows exactly the first A, not a second
     /// normalisation of the one millionth along +X. B hides the sky and the monitors, so its clear colour is the one before

@@ -142,15 +142,6 @@ public sealed partial class ViewerPresenter
 
         long deviceAt = Stopwatch.GetTimestamp();
 
-        // **The fog in force at this tick, from the demo** (B139) — `EnableWorldFog` runs in every
-        // view setup, so this is set beside the camera rather than once per map.
-        TickFeeds feeds = _camera.FeedsNow(tick => (_moments.Source as TimelineMoments)?.LandedHost(tick));
-
-        device.WorldFog = feeds.WorldFog;
-        device.SkyFog = feeds.SkyFog;
-        device.MonitorCameras = feeds.MonitorCameras;
-        device.Tonemap = feeds.Tonemap;
-
         // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
         WindowFrame frame = Window.Frame();
         device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline, _jumps.Jumps);
@@ -160,6 +151,22 @@ public sealed partial class ViewerPresenter
         device.ObserverTarget = _camera.FollowedEntity();
 
         device.SetCamera(viewing, surfaceColours);
+
+        // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,
+        // and its freeze frame, `DrawMonitors`, 3D sky and world fog calls are this frame's view's.
+        TimelineMoments? moments = _moments.Source as TimelineMoments;
+        moments?.Playback?.Render(device.ViewGates);
+
+        // **The fog in force at this tick, from the demo** (B139): the landed host's render, else the timeline's record.
+        TickFeeds feeds = _camera.FeedsNow(tick => moments?.LandedHost(tick));
+
+        device.WorldFog = feeds.WorldFog;
+        device.SkyFog = feeds.SkyFog;
+        device.MonitorCameras = feeds.MonitorCameras;
+        device.Tonemap = feeds.Tonemap;
+
+        // The monitors `DrawMonitors` drew, culled on the view just set, before the pose collates over them.
+        device.CullMonitors();
 
         // **Posed before the particles read a single attachment** (D221, B539): `view->OnRenderStart()` places the
         // player and the view models (cdll_client_int.cpp:2184) before `ParticleMgr()->Simulate` (`:2234`) reads

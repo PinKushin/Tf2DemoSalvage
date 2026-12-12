@@ -1233,6 +1233,26 @@ the blend's normalisation (a last-bit difference after the second), the sky's he
 clear reads. A landing from the walk holds the all-open write-back. Closing it needs each walked frame's gates, which only
 the camera on that frame decides. Evidence class: read from published source; the divergence is arithmetic, not measured.
 
+**The viewer's own gates, wired at the merge (D283 group B).** Until the merge every frame rendered through
+`ViewGates.Drawn`, because `DemoPlayback.AdvanceTo` took its gates before the frame ran, and the gates are this frame's
+view's: the freeze frame is decided in `CalcView`, and the 3D sky's visibility and the water plan come from the main view's
+cull. The engine's order is `SetUpViews`, then `RenderView` (`viewrender.cpp:2059-2081`, `:4843-4863`, `:2652-2718`). So
+the render now waits: `AdvanceTo(tick, jumped)` runs a played frame and leaves its render pending, and `Render(gates)`
+renders it after the device's `SetCamera` has culled the view, with `Device3D.ViewGates`. Those gates are the freeze frame
+held, `cl_drawmonitors`, `SkyboxView.Visible` of the eye's leaf and `r_3dsky`, and the world fog calls folded from the
+water plan the cull USED (its eye in a fog volume, cheap, reflect, refract). A frame past the frames played during a replay
+renders with the gates last given. Two device steps moved to make room, because both read the host's render:
+- The world fog is taken at the hand-off from the half's feeds, no longer recorded at the cull (`CameraUpload` and the
+  main view's `WaterDraw`).
+- The monitor views are culled in `CullMonitors`, after the render, as `DrawMonitors` runs inside `RenderView`.
+
+Tested by `Render_APlayedFrame_RendersWithTheGatesGivenAfterItRan` (sabotaged: rendering the played frame at once with
+the last gates turns it red) and by the presenter's call-order test. **Not modelled, filed:** reflective glass
+(`IsReflectiveGlassInView`, `c_func_reflective_glass.cpp:68`) is not drawn, so it is never in view. That is exact on any
+demo with no non-dormant `CFuncReflectiveGlass`; on one that has it, the cheap-water count is 1 where the engine's is 3.
+`DemoHost.FogFarZ` and `ClearFogColor` are still not read by the renderer. Evidence class: read from published source;
+nothing drawn was compared by eye.
+
 **`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
 MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative
 `flScale`) wraps: -5.5 truncates to -5 and stores 251. The host converts through `int` explicitly. Observed: net10 x64's

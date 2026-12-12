@@ -136,6 +136,19 @@ internal sealed class FakeViewerDevice : IViewerDevice
         Camera = (camera, surfaceColours);
     }
 
+    /// <summary>What the view decided, which a test sets; written down when read, as its place in the frame is the point.</summary>
+    public ViewGates ViewGates
+    {
+        get
+        {
+            _set.Add(nameof(ViewGates) + " read");
+            return field;
+        }
+        set;
+    } = ViewGates.Drawn;
+
+    public void CullMonitors() => _set.Add(nameof(CullMonitors));
+
     /// <summary>Drains <see cref="Queue"/>, as the device does, and writes the call down.</summary>
     public void FinishDrawBeforeEffects()
     {

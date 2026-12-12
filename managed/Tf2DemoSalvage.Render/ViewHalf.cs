@@ -179,10 +179,9 @@ internal sealed class ViewHalf
 /// <param name="Fullbright"><c>mat_fullbright</c>.</param>
 /// <param name="Debug">The debug views.</param>
 /// <param name="Phong"><c>mat_phong</c>.</param>
-/// <param name="Fog">The main view's fog.</param>
+/// <remarks>Without the fog, which the draw takes from the half's feeds: the host renders it after the cull (D283 group B).</remarks>
 internal readonly record struct CameraUpload(
-    float[] Matrix, bool Colours, bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong,
-    Tf2DemoSalvage.Core.Scene.SceneFog? Fog);
+    float[] Matrix, bool Colours, bool Specular, Fullbright Fullbright, DebugModes Debug, bool Phong);
 
 /// <summary>What the game thread fed the device for one frame, as the draw of that frame reads it (finding 98 §9 step 4).</summary>
 /// <remarks>Taken whole at the hand-off (<see cref="ViewHalves.Hand"/>), so a setter for the next frame never reaches a draw

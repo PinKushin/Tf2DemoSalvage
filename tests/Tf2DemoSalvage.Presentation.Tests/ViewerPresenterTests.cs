@@ -1630,9 +1630,11 @@ public sealed class ViewerPresenterTests
     /// <remarks>
     /// **The pose comes between the camera and the effects** (D221): `view->OnRenderStart()` places the view models
     /// (cdll_client_int.cpp:2184) before `ParticleMgr()->Simulate` reads any attachment (`:2234`). A spy on the pose marks it.
+    /// **The demo's feeds come after the camera** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`, so the host
+    /// renders its fog and monitors through the gates that view decided, and the monitors are culled once they are known.
     /// </remarks>
     [Test]
-    public void UploadCameraOver_AFrame_SetsTheDemosFeedsThenTheExposureThenTheCameraThenPosesThenTheEffects()
+    public void UploadCameraOver_AFrame_SetsTheExposureThenTheCameraThenTheDemosFeedsThenTheMonitorsThenPosesThenTheEffects()
     {
         WriteMap();
         (ViewerPresenter loader, _, _) = Loader();
@@ -1650,10 +1652,12 @@ public sealed class ViewerPresenterTests
 
             device.Set.ShouldBe(
             [
-                "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
                 "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
                 "ExposureSeconds 0.25", "ObserverTarget nobody",
                 nameof(IViewerDevice.SetCamera),
+                "ViewGates read",
+                "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
+                nameof(IViewerDevice.CullMonitors),
                 "DrawsMonitor read True",
                 "posed",
                 nameof(IViewerDevice.FinishDrawBeforeEffects),
