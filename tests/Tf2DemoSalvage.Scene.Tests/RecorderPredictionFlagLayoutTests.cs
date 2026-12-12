@@ -49,7 +49,7 @@ public sealed class RecorderPredictionFlagLayoutTests
         new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
 
     /// <summary>One node whose every point is in front of its plane, over one empty leaf.</summary>
-    private static MapLevel EmptyWorld()
+    internal static MapLevel EmptyWorld()
     {
         byte[] planes = new byte[20];
 

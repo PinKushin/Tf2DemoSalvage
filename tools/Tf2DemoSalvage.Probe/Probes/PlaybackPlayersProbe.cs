@@ -86,7 +86,7 @@ public sealed class PlaybackPlayersProbe : IProbe
                 ScenePlans = appearance.TauntForScene,
                 ItemDefinitionAttribute = (definition, name) =>
                     game.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
-                LocalPrediction = tick => prediction?.FrameThrough(tick),
+                LocalPrediction = (tick, input) => prediction?.FrameThrough(tick, input),
             },
             snapshotSeconds: 5d,
             view: () => new DemoPlayer(timeline));

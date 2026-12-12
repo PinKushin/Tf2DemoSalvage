@@ -1,0 +1,115 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.TestSupport;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// Prediction's inputs as the demo player reads them (D283 group E, finding 118): each `dem_usercmd` into
+/// `m_pCommands[ sequence % MULTIPLAYER_BACKUP ]` (`in_main.cpp:1313-1319`, `c_baseentity.h:109`), which `GetUserCmd`
+/// answers only while the slot still holds that sequence (`:1399-1410`), and each packet's acknowledgement as it is read
+/// (`CDemoPlayer::ReadPacket`, engine.dll `0x180072ee0`).
+/// </summary>
+public sealed class CommandBufferConformanceTests
+{
+    private static RecordedUserCommand Command(int tick, int sequence) =>
+        new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
+
+    [Test]
+    public void Get_ASequenceANewerCommandOverwrote_IsNull()
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadUserCmd(Command(1, 10));
+        buffer.ReadUserCmd(Command(2, 10 + CommandBuffer.MultiplayerBackup));
+
+        (buffer.Get(10), buffer.Get(10 + CommandBuffer.MultiplayerBackup)?.Sequence, buffer.LastOutgoing)
+            .ShouldBe((null, 100, 100));
+    }
+
+    [Test]
+    public void Commands_MoreThanTheRingHolds_AreTheLast90InSequenceOrder()
+    {
+        CommandBuffer buffer = new();
+        for (int sequence = 1; sequence <= 200; sequence++)
+        {
+            buffer.ReadUserCmd(Command(sequence, sequence));
+        }
+
+        buffer.Commands.Select(command => command.Sequence).ShouldBe(Enumerable.Range(111, 90));
+    }
+
+    [Test]
+    public void Packets_MoreThanItKeeps_AreTheLast90InReadOrder()
+    {
+        CommandBuffer buffer = new();
+        for (int tick = 1; tick <= 200; tick++)
+        {
+            buffer.ReadPacket(tick, tick + 1000);
+        }
+
+        buffer.Packets.ShouldBe(Enumerable.Range(111, 90).Select(tick => (tick, tick + 1000)));
+    }
+
+    /// <summary>
+    /// The host's buffer against the timeline's lists, the control: a POV demo of 151 packets, each acknowledging the
+    /// usercmd before the one read just ahead of it, played to its end. The host holds the last 90 of each the timeline
+    /// recorded, at the same ticks.
+    /// </summary>
+    [Test]
+    public void Input_APlayedPovDemo_IsTheLast90OfTheTimelinesLists()
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 250));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        // The two packets at tick 0 (the empty full snapshot and svc_ServerInfo) carry a zeroed acknowledgement too.
+        (timeline.UserCommands.Count, timeline.PacketAcknowledgements.Count).ShouldBe((151, 153));
+        host.Input.Commands.ShouldBe(timeline.UserCommands.TakeLast(CommandBuffer.MultiplayerBackup));
+        host.Input.Packets.ShouldBe(timeline.PacketAcknowledgements.TakeLast(CommandBuffer.MultiplayerBackup));
+    }
+
+    /// <summary>Before each packet past the first full one, a usercmd; the packet acknowledges the one before it.</summary>
+    private static byte[] WithInput(byte[] demo)
+    {
+        ReadOnlyMemory<byte> file = demo;
+        List<DemoCommand> commands = [];
+        int sequence = 5000;
+
+        foreach (DemoCommand command in DemoCommandReader.Read(file[DemoHeader.SizeBytes..]))
+        {
+            if (command.Type != DemoCommandType.Packet || command.Tick < 100)
+            {
+                commands.Add(command);
+                continue;
+            }
+
+            sequence++;
+            byte[] outgoing = new byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(outgoing, sequence);
+            commands.Add(new DemoCommand(DemoCommandType.UserCmd, command.Tick, Command(command.Tick, sequence).Command.Encode(), outgoing));
+
+            byte[] prologue = new byte[RecordedView.SizeBytes + (2 * sizeof(int))];
+            command.Prologue.Span[..Math.Min(command.Prologue.Length, RecordedView.SizeBytes)].CopyTo(prologue);
+            BinaryPrimitives.WriteInt32LittleEndian(prologue.AsSpan(RecordedView.SizeBytes + sizeof(int)), sequence - 1);
+            commands.Add(command with { Prologue = prologue });
+        }
+
+        return DemoWriter.Write(SyntheticDemo.Header(), commands);
+    }
+}

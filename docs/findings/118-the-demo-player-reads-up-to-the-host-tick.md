@@ -1374,6 +1374,49 @@ entity's world transform: `CalcAbsolutePosition` is not ported on the host (the 
 not `ClientEntity`). Until it is, a parented recorder's blend uses his un-rotated `v_angle`, as the anim state already
 does (`ClientEntityList.UpdateClientSideAnimations`). Filed as B936.
 
+### Group E, recorder prediction (2026-12-12)
+
+**The engine's route, read before any code.** Prediction's inputs reach the client as the demo player reads them, one
+command at a time; nothing asks the whole recording.
+
+- **`dem_usercmd`** (`CDemoPlayer::ReadPacket`, engine.dll `0x180072ee0` in the program the decompiler holds, case 5;
+  `0x1800741e0` above is the same function in the build the earlier sections cite): reads the outgoing sequence and the
+  command bytes (`"CDemo::ReadUserCmd"`), hands them to the client's `DecodeUserCmdFromBuffer` (client vtable `+200`),
+  and stores the sequence in `0x18053f484`, `cl.lastoutgoingcommand`. The client's `CInput::DecodeUserCmdFromBuffer`
+  writes the command into `m_pCommands[ sequence_number % MULTIPLAYER_BACKUP ]` (`in_main.cpp:1313-1319`), a ring of
+  `MULTIPLAYER_BACKUP` 90 commands (`c_baseentity.h:109`, allocated `in_main.cpp:1652`). `GetUserCmd` answers a sequence
+  only while its slot still holds it, NULL once a newer command has overwritten it (`in_main.cpp:1399-1410`).
+- **A packet's acknowledgement**: the same function's default case reads the `democmdinfo_t` and then the two sequence
+  numbers (`0x1800be7d0`) and hands them to the net channel (`+0x198`) before the packet's bytes. The second is the last
+  command the packet's state includes (measured, `RecordedUserCommandTests`). It reaches `cl.command_ack`
+  (`0x18053f490`) through the channel's packet start; that write goes through the client state's `this` and was not
+  located (*interpolated* from the reads below). `0x1800881c0` hands `command_ack - last_command_ack` (`0x18053f48c`) to
+  prediction as the commands acknowledged, and runs `CL_RunPrediction` first while a demo plays.
+- **`CL_RunPrediction`** (`0x180092710`): with sign-on state 6, `m_nDeltaTick >= 0` and the demo not skipping, it calls
+  `IPrediction::Update( m_nDeltaTick, m_nDeltaTick > 0, last_command_ack, lastoutgoingcommand + chokedcommands )`
+  (`0x18053f48c`, `0x18053f484 + 0x18053f488`). `PerformPrediction` (`prediction.cpp:1570-1650`) then runs
+  `incoming_acknowledged + i` from `i = 1` until it passes the outgoing command, `i` reaches `MULTIPLAYER_BACKUP`, or
+  `GetUserCmd` answers NULL (`:1611-1628`).
+
+**So the reach is bounded by the engine.** The client holds the last 90 commands by sequence and the last
+acknowledgement; prediction runs at most 89 of them, and stops at the first it no longer holds. `RecorderPrediction`
+reaches back further in two places, both reconstructing client state the demo does not carry:
+
+- `LastDeployTime` (`m_flLastDeployTime`) walks the commands before the acknowledgement for `CanAirDash`'s 0.7 seconds,
+  47 commands at 66.67 ticks, and `ActiveBefore` asks the last packet before each of them. Both fit inside 90 commands
+  and 90 packets.
+- `StunExpireTime` walks packets back for as long as the stun lasts, which can be seconds. The engine has no such walk:
+  `CTFPlayerShared::OnDataChanged` stamps `m_flStunEnd` with `curtime` when `m_iMovementStunParity` changes
+  (`tf_player_shared.cpp:1440-1450`). That is player state, group A's, not prediction input; it stays on the timeline's
+  packet list until the player's stun state is ported, filed.
+
+**On the host.** `DemoHost.Input`, a `CommandBuffer`: the 90-slot ring by sequence, `lastoutgoingcommand`, and the
+last 90 packets' tick and acknowledgement, written as `ReadPacket` hands each command over, each at the tick the timeline
+places it (`EntityStateTable.ReadAt`), so the two agree. `RecorderPrediction` reads the landed host's buffer where one is
+landed and the timeline's lists otherwise, the timeline the control; the host's own prediction (`ClientEntityList.LocalPrediction`)
+always reads its own buffer, as `CL_RunPrediction` reads `cl`. `Pending` now stops where the engine's loop stops: at
+the first missing sequence and after 89 commands.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

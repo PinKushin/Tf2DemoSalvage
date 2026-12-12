@@ -1,0 +1,67 @@
+using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene.Prediction;
+
+namespace Tf2DemoSalvage.Scene.Tests;
+
+/// <summary>
+/// D283 group E: prediction reads the commands and acknowledgements the host has read (<see cref="CommandBuffer"/>), as
+/// `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`), where it is given one, and the timeline's lists, the control,
+/// where not. A recorder in an empty world, airborne, a packet at 100 acknowledging command 5, commands 6 and 7 read at
+/// 101 and 102: two ticks of gravity, <c>800 × 0.015 × 2 = 24</c> down; one tick, 12.
+/// </summary>
+public sealed class RecorderPredictionInputTests
+{
+    private const float Interval = 0.015f;
+
+    [Test]
+    public void VelocityThrough_TheHostsBufferHoldingWhatTheTimelineHolds_AgreesWithTheTimeline()
+    {
+        RecorderPrediction prediction = Prediction();
+        CommandBuffer input = Buffer(6, 7);
+
+        (prediction.VelocityThrough(102), prediction.VelocityThrough(102, input)).ShouldBe(((0f, 0f, -24f), (0f, 0f, -24f)));
+    }
+
+    [Test]
+    public void FrameThrough_TheHostsBufferHoldingOneCommand_RunsOnlyThatOne()
+    {
+        RecorderPrediction prediction = Prediction();
+
+        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Velocity.Z).ShouldBe((2, -12f));
+    }
+
+    [Test]
+    public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
+        Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
+
+    private static RecorderPrediction Prediction()
+    {
+        ScenePlayer recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(100, [recorder])],
+            PlayerFlagLayout.Current,
+            [Command(101, 6), Command(102, 7)],
+            [(100, 5)],
+            Interval);
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+
+        return new RecorderPrediction(timeline, () => level);
+    }
+
+    private static CommandBuffer Buffer(params int[] sequences)
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadPacket(100, 5);
+        foreach (int sequence in sequences)
+        {
+            buffer.ReadUserCmd(Command(95 + sequence, sequence));
+        }
+
+        return buffer;
+    }
+
+    private static RecordedUserCommand Command(int tick, int sequence) =>
+        new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
+}

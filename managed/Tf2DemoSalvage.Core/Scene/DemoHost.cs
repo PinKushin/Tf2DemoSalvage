@@ -209,6 +209,12 @@ public sealed class DemoHost : IDisposable
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
 
+    /// <summary>
+    /// Prediction's inputs as read (D283 group E): each `dem_usercmd` and each packet's acknowledgement, at the tick the
+    /// timeline places it (`EntityStateTable.ReadAt`).
+    /// </summary>
+    public CommandBuffer Input { get; } = new();
+
     /// <summary>`MINIMUM_TICK_INTERVAL` (`const.h:32`), a double.</summary>
     private const double MinimumTickInterval = 0.001;
 
@@ -309,7 +315,7 @@ public sealed class DemoHost : IDisposable
             predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
             if (!_reader.IsSkipping)
             {
-                predicted.RunPrediction(predicted.LocalPrediction?.Invoke(PlaybackTick));
+                predicted.RunPrediction(predicted.LocalPrediction?.Invoke(PlaybackTick, Input));
             }
         }
 
@@ -611,6 +617,20 @@ public sealed class DemoHost : IDisposable
         if (command.Type == DemoCommandType.Packet)
         {
             _table?.NotePacket(command.Tick);
+        }
+
+        // Prediction's inputs (`CDemoPlayer::ReadPacket`, `0x180072ee0`): the usercmd into the client's ring, the packet's
+        // acknowledgement before its messages. Placed as the timeline places them; with no table nothing is FULL yet.
+        int readAt = _table?.ReadAt(command.Type, command.Tick) ?? Math.Min(command.Tick, 0);
+        if (command.Type == DemoCommandType.UserCmd && command.Prologue.Length >= sizeof(int))
+        {
+            Input.ReadUserCmd(RecordedUserCommand.From(command with { Tick = readAt }));
+            return;
+        }
+
+        if (command.Type == DemoCommandType.Packet && RecordedUserCommand.Acknowledged(command.Prologue.Span) is { } acknowledged)
+        {
+            Input.ReadPacket(readAt, acknowledged);
         }
 
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])

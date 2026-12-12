@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
@@ -449,6 +450,25 @@ public sealed class RecorderPredictionPendingTests
     [Test]
     public void Pending_WhenThePacketAcknowledgesEverything_IsEmpty() =>
         RecorderPrediction.Pending([Recorded(100, 10)], acknowledged: 10, tick: 100).ShouldBeEmpty();
+
+    /// <summary>`GetUserCmd` answers NULL for a sequence the client does not hold, and the loop breaks (`prediction.cpp:1623-1628`).</summary>
+    [Test]
+    public void Pending_AMissingSequence_StopsBeforeIt()
+    {
+        List<RecordedUserCommand> commands = [Recorded(100, 11), Recorded(101, 12), Recorded(102, 14)];
+
+        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 102).ShouldBe([commands[0], commands[1]]);
+    }
+
+    /// <summary>`if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): at most 89 commands.</summary>
+    [Test]
+    public void Pending_MoreThanTheBackupPastTheAcknowledgement_Is89Commands()
+    {
+        List<RecordedUserCommand> commands = [.. Enumerable.Range(11, 120).Select(sequence => Recorded(sequence, sequence))];
+
+        RecorderPrediction.Pending(commands, acknowledged: 10, tick: 200).Select(command => command.Sequence)
+            .ShouldBe(Enumerable.Range(11, 89));
+    }
 
     private static RecordedUserCommand Recorded(int tick, int sequence) =>
         new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
