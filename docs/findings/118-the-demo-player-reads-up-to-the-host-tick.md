@@ -1760,7 +1760,21 @@ change is needed before G, restore the probe from git: the deleting commit is na
 
 **The four moves, with their controls.** Each probe was run on gcor `z1800.dem` before and after the move. The
 moved probes play the host one tick a frame, `HostTicks.Landed`, the loop `host-frame-state` uses. Before the move,
-each ran over every tick from `FirstTick` to `LastTick`.
+each ran over every tick from `FirstTick` to `LastTick`. *Measured:*
+
+| probe | the control: something that must be present | before (timeline) | after (host, 57,550 landed ticks) |
+|---|---|---|---|
+| `buildings` | each builder resolves to a player held on that tick | 207,915 of 207,915 building-ticks; 4,669 change lines | 207,915 of 207,915; the same 4,669 lines, byte for byte |
+| `round-timer` | a timer is read (z1800 is KOTH and names no HUD timer, so the old control is 0 of 0) | 0 of 0 named; 94 change lines | 0 of 0 named, a timer on 57,550 of 57,550 ticks; the same 94 lines |
+| `autoexposure` | the controller changes | 5 changes | 5 changes, the same 5 lines |
+| `static-sounds` | the sounds heard, and the waves read | 32,144 sounds; 6,674 one-shots, 49 loop starts, 1,604 stops; waves 125 of 126 | the same numbers |
+
+No probe disagrees with its answer before the move. `static-sounds` collects what the host forgets each frame by
+counting, per tick, how many sounds it has already taken. A tick's run only grows at its end (`AddInTickOrder`). The
+total of 32,144 equals the timeline's, which is the check that nothing was taken twice or missed.
+
+The deletions and the moves are one commit. To restore a deleted probe, find that commit with
+`git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs` and check out the file from its parent.
 
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

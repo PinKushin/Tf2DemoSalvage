@@ -2,16 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
-/// <summary>Every Engineer building, each time it changes.</summary>
+/// <summary>Every Engineer building, each time it changes, as the demo player's host holds it (D283 group B).</summary>
 /// <remarks>
-/// The control: on every tick a building exists, its builder must resolve to a player entity that
-/// tick's frame actually lists. A builder that never resolves means the read is broken, not the demo.
+/// The control: on every tick a building exists, its builder must resolve to a `CTFPlayer` the host's entity table
+/// holds on that tick. A builder that never resolves means the read is broken, not the demo. Played one tick a frame
+/// (<see cref="HostTicks.Landed"/>); before D283 group H it read the timeline's `BuildingsAt` over every tick.
 /// </remarks>
 public sealed class BuildingProbe : IProbe
 {
@@ -33,22 +33,23 @@ public sealed class BuildingProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
         Dictionary<int, string> last = [];
         int withBuilder = 0;
         int resolved = 0;
+        int ticks = 0;
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Landed(path, File.ReadAllBytes(path), ProbeInstall.Game(output)))
         {
-            IReadOnlyList<SceneBuilding> buildings = timeline.BuildingsAt(tick);
-            IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
+            int tick = host.PlaybackTick;
+            ticks++;
 
-            foreach (SceneBuilding building in buildings)
+            foreach (SceneBuilding building in frame.Buildings ?? [])
             {
                 if (building.BuilderEntityIndex is { } builder)
                 {
                     withBuilder++;
-                    resolved += players.Any(player => player.EntityIndex == builder) ? 1 : 0;
+                    resolved += host.Table?.TryGet(builder, out EntityState? owner) == true &&
+                        string.Equals(owner.ClassName, "CTFPlayer", StringComparison.Ordinal) ? 1 : 0;
                 }
 
                 string state = string.Create(
@@ -71,6 +72,6 @@ public sealed class BuildingProbe : IProbe
             }
         }
 
-        output.WriteLine($"control: the builder resolved to a listed player on {resolved} of {withBuilder} ticks with a builder");
+        output.WriteLine($"control: the builder resolved to a player the host holds on {resolved} of {withBuilder} building-ticks with a builder, over {ticks} landed ticks");
     }
 }
