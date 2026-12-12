@@ -70,6 +70,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
 
+    public (float Red, float Green, float Blue)? ClearFogColor { get => null; set => Note(nameof(ClearFogColor), value is null ? "none" : "set"); }
+
     public SceneFog? SkyFog { get => null; set => Note(nameof(SkyFog), value is null ? "none" : "set"); }
 
     public IReadOnlyList<ScenePointCamera> MonitorCameras { get => []; set => Note(nameof(MonitorCameras), value.Count); }

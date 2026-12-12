@@ -414,6 +414,24 @@ public sealed class BspLeafTree
     public bool AdmitsSkyLight(float x, float y, float z) =>
         _leaves.IsEmpty || (Flags(LeafAt(x, y, z)) & (LeafHasSky | LeafHasSky2D)) != 0;
 
+    /// <summary>
+    /// Whether the vis origin's leaf uses radial vis: <c>ViewSetupVisEx</c>'s <c>VIEW_SETUP_VIS_EX_RETURN_FLAGS_USES_RADIAL_VIS</c>
+    /// (<c>ivrenderview.h:298</c>), which <c>ViewDrawScene</c> reads (<c>viewrender.cpp:1417-1424</c>).
+    /// </summary>
+    /// <param name="x">The vis origin.</param>
+    /// <param name="y">The vis origin.</param>
+    /// <param name="z">The vis origin.</param>
+    /// <returns>True when the leaf there carries <c>LEAF_FLAGS_RADIAL</c>.</returns>
+    /// <remarks>
+    /// *Read in the decompiler*, <c>engine.dll</c> <c>0x1801c9190</c> (the vis setup <c>0x1801c8cb0</c> follows): for each
+    /// origin, its leaf's flags (<c>0x180169ae0</c>, the short at offset 6 shifted by 9, as <see cref="Flags"/>) with bit 2
+    /// set ORs 1 into the return flags. The main view passes one origin, its own (<c>SetupVis</c>, <c>:1908</c>).
+    /// </remarks>
+    public bool UsesRadialVisFrom(float x, float y, float z) => (Flags(LeafAt(x, y, z)) & LeafUsesRadialVis) != 0;
+
+    /// <summary><c>LEAF_FLAGS_RADIAL</c> — <c>bspfile.h:792</c>.</summary>
+    private const int LeafUsesRadialVis = 0x02;
+
     /// <summary><c>LEAF_FLAGS_SKY</c> — <c>bspfile.h:789</c>.</summary>
     private const int LeafHasSky = 0x01;
 

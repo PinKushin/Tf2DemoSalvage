@@ -64881,6 +64881,9 @@ query has three callers:
 skybox is visible and radial vis clipped the far plane (`viewrender.cpp:1417-1424`). Ours has no radial vis
 (`VIEW_SETUP_VIS_EX_RETURN_FLAGS_USES_RADIAL_VIS`, a map's `env_fog_controller` far Z), so it never takes this clear.
 Who it reaches: a map whose fog controller sets a far Z, from a camera that sees no sky. Unmeasured.
+**Main view modelled (2026-12-12, finding 118 "The far plane and the radial-vis clear, wired"):** the flag is the eye
+leaf's `LEAF_FLAGS_RADIAL` (engine.dll `0x1801c9190`), and the simple view clears to the host's fog colour. Still open: a
+monitor's own `ViewDrawScene`, and the second clear below.
 
 **A second unmodelled fog clear (fog-open-items-2):** from inside a volume whose material has `$fogenable 0`, the simple
 view still clears colour (`viewrender.cpp:5772`, unconditional), but `R_SetFogVolumeState` sets no colour (engine.dll

@@ -667,7 +667,7 @@ internal sealed unsafe partial class WorldRenderer
 
     /// <summary>
     /// Whether a view's fog clear is <c>SetClearColorToFogColor</c>'s, scaled: the above-water refraction view (<c>:6061</c>)
-    /// and the intersection view (<c>:6097</c>), as the radial-vis main view (<c>:1423</c>, not modelled) would be. The
+    /// and the intersection view (<c>:6097</c>), as the radial-vis main view (<c>:1423</c>, <see cref="RadialVisFogClear"/>) is. The
     /// eye-in-volume simple view (<c>:5780</c>), the under-water main view (<c>:6178</c>) and its refraction view
     /// (<c>:6228</c>) put <c>GetFogColor</c> into <c>ClearColor4ub</c> unscaled.
     /// </summary>
@@ -702,6 +702,40 @@ internal sealed unsafe partial class WorldRenderer
         return (WaterClearColour(inside.Color.Red, 1f, scaled: false), WaterClearColour(inside.Color.Green, 1f, scaled: false),
             WaterClearColour(inside.Color.Blue, 1f, scaled: false));
     }
+
+    /// <summary>
+    /// Whether <c>ViewDrawScene</c> clears the main view to the fog colour (<c>viewrender.cpp:1417-1424</c>): no 3D sky drawn,
+    /// no sky visible from the eye, and the eye's vis radial. Only a <c>CSimpleWorldView</c> takes the clear flags it adds
+    /// (<c>DrawWorldAndEntities</c>, <c>:2689-2691</c>); the water views set their own.
+    /// </summary>
+    /// <param name="drew3dSkybox"><c>bDrew3dSkybox</c>, <c>CSkyboxView::Setup</c>'s answer (<c>:2101</c>).</param>
+    /// <param name="visible"><c>nSkyboxVisible</c>, <c>IsSkyboxVisibleFromPoint</c> of the eye (<c>:4775</c>).</param>
+    /// <param name="usesRadialVis"><c>VIEW_SETUP_VIS_EX_RETURN_FLAGS_USES_RADIAL_VIS</c> from <c>SetupVis</c>.</param>
+    /// <returns>True when the clear is taken.</returns>
+    internal static bool ClearsMainViewToFog(bool drew3dSkybox, SkyboxVisibility visible, bool usesRadialVis) =>
+        !drew3dSkybox && visible == SkyboxVisibility.None && usesRadialVis;
+
+    /// <summary>
+    /// <c>SetClearColorToFogColor</c> (<c>viewrender.cpp:754-768</c>) as the sRGB-view values that store its bytes: the render
+    /// context's last fog colour, scaled by the tone map under <c>HDR_TYPE_INTEGER</c> only (<see cref="WaterClearColour"/>).
+    /// </summary>
+    /// <param name="fogColor">The colour the last <c>FogColor3fv</c> stored, gamma 0..1, or null before any fog was drawn.</param>
+    /// <param name="scale">The frame's tone-map scale.</param>
+    /// <param name="integerHdr">The map is integer HDR.</param>
+    /// <returns>The clear, or null with no colour.</returns>
+    /// <remarks>Null before any fog stands for the material system's initial colour, which is not read (not modelled).</remarks>
+    internal static (float Red, float Green, float Blue)? RadialVisFogClear(
+        (float Red, float Green, float Blue)? fogColor, float scale, bool integerHdr) =>
+        fogColor is { } colour
+            ? (WaterClearColour(colour.Red, scale, integerHdr), WaterClearColour(colour.Green, scale, integerHdr),
+                WaterClearColour(colour.Blue, scale, integerHdr))
+            : null;
+
+    /// <summary>The main view's radial-vis fog clear at this frame's scale and HDR type (<see cref="RadialVisFogClear"/>).</summary>
+    /// <param name="fogColor">The colour, or null.</param>
+    /// <returns>The clear, or null.</returns>
+    internal (float Red, float Green, float Blue)? MainViewRadialFogClear((float Red, float Green, float Blue)? fogColor) =>
+        RadialVisFogClear(fogColor, LinearLightScale, HdrType == HdrType.IntegerHdr);
 
     /// <summary>Whether the draws that follow write the height fog factor to alpha — only fully opaque ones do.</summary>
     /// <param name="context">The context.</param>

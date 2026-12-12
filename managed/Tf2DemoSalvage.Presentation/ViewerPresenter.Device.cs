@@ -132,7 +132,12 @@ public sealed partial class ViewerPresenter
         // has a camera of its own and no business culling against the world's.
         // **The one per-frame view setup, so this is what advances the chase camera's recovery** —
         // `CViewRender::SetUpView` computes the view once and everything downstream reads it.
-        FreeCamera viewing = _camera.ViewCameraNow(Window.Frame().DemoFrameSeconds);
+        // **Its far plane is `GetZFar`** (`view.cpp:598-622`, `:633-638`): `SetUpViews` reads the local player's fog `farz` at
+        // render start, before this frame's `RenderView`, which the landed host captured when it ran the frame.
+        TimelineMoments? moments = _moments.Source as TimelineMoments;
+        WindowFrame frame = Window.Frame();
+        FreeCamera viewing = _camera.ViewCameraNow(frame.DemoFrameSeconds)
+            .WithFarZ(TickFeeds.MainViewFarZ(moments?.LandedHost(frame.Tick)));
 
         _lastViewing = viewing;
 
@@ -143,7 +148,6 @@ public sealed partial class ViewerPresenter
         long deviceAt = Stopwatch.GetTimestamp();
 
         // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
-        WindowFrame frame = Window.Frame();
         device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline, _jumps.Jumps);
 
         // The exposure walks by game frame time and resets when the followed player changes (B514).
@@ -154,13 +158,13 @@ public sealed partial class ViewerPresenter
 
         // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,
         // and its freeze frame, `DrawMonitors`, 3D sky and world fog calls are this frame's view's.
-        TimelineMoments? moments = _moments.Source as TimelineMoments;
         moments?.Playback?.Render(device.ViewGates);
 
         // **The fog in force at this tick, from the demo** (B139): the landed host's render, else the timeline's record.
         TickFeeds feeds = _camera.FeedsNow(tick => moments?.LandedHost(tick));
 
         device.WorldFog = feeds.WorldFog;
+        device.ClearFogColor = feeds.ClearFogColor;
         device.SkyFog = feeds.SkyFog;
         device.MonitorCameras = feeds.MonitorCameras;
         device.Tonemap = feeds.Tonemap;

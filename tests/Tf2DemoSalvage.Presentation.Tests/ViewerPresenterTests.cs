@@ -1656,7 +1656,7 @@ public sealed class ViewerPresenterTests
                 "ExposureSeconds 0.25", "ObserverTarget nobody",
                 nameof(IViewerDevice.SetCamera),
                 "ViewGates read",
-                "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
+                "WorldFog none", "ClearFogColor none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
                 nameof(IViewerDevice.CullMonitors),
                 "DrawsMonitor read True",
                 "posed",
@@ -1664,7 +1664,9 @@ public sealed class ViewerPresenterTests
                 nameof(IFrameDevice.SetParticles),
             ]);
             device.Camera.SurfaceColours.ShouldBeTrue();
-            device.Camera.Camera.ShouldNotBeNull();
+
+            // `GetZFar` with no landed host: `r_mapextents · 1.73205080757f` (`view.cpp:605`), not the camera's own default.
+            device.Camera.Camera.ShouldNotBeNull().FarZ.ShouldBe(16384f * 1.73205080757f);
         }
     }
 

@@ -129,6 +129,22 @@ public sealed class BspLeafAreaTests
             SkyboxVisibility.None, "LEAF_FLAGS_RADIAL is not a sky flag");
     }
 
+    /// <summary>
+    /// `ViewSetupVisEx`'s `VIEW_SETUP_VIS_EX_RETURN_FLAGS_USES_RADIAL_VIS` (`ivrenderview.h:298`): engine.dll `0x1801c9190`
+    /// sets bit 1 of the return flags when the vis origin's leaf flags (`0x180169ae0`, the short at offset 6 shifted by 9)
+    /// carry 2, `LEAF_FLAGS_RADIAL` (`bspfile.h:792`). The sky flags beside it are not radial vis.
+    /// </summary>
+    [TestCase(0x02, true)]
+    [TestCase(0x07, true)]
+    [TestCase(0x05, false)]
+    [TestCase(0x00, false)]
+    public void UsesRadialVisFrom_ALeafsFlags_IsItsRadialBit(int flags, bool expected)
+    {
+        BspLeafTree tree = WithAreas((Leaf: 1, Area: 3, Flags: flags), (Leaf: 2, Area: 0, Flags: 0x02));
+
+        tree.UsesRadialVisFrom(0f, 0f, 10f).ShouldBe(expected);
+    }
+
     /// <summary>A tree whose leaf lump carries the given areas and flags.</summary>
     /// <remarks>
     /// The node and plane are the same one-split shape the other leaf-tree tests use; only the leaf

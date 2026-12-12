@@ -78,6 +78,48 @@ public sealed class FreeCamera
     /// <summary>Furthest drawn distance.</summary>
     public float FarZ { get; init; } = 28_000f;
 
+    /// <summary>`r_farz`'s shipped value (`view.cpp:126`): -1, "use the value in env_fog_controller".</summary>
+    public const float FarZConVar = -1f;
+
+    /// <summary>`r_mapextents`'s shipped value (`view.cpp:119`).</summary>
+    public const float MapExtentsConVar = 16384f;
+
+    /// <summary>
+    /// `CViewRender::GetZFar` (`view.cpp:598-622`): `r_farz` when at least 1, else the local player's fog `farz` when above 0,
+    /// else `r_mapextents · 1.73205080757f`.
+    /// </summary>
+    /// <param name="farZConVar">`r_farz`.</param>
+    /// <param name="mapExtents">`r_mapextents`.</param>
+    /// <param name="fogFarZ">The local player's `GetFogParams()->farz` as `SetUpViews` read it, or null with no player.</param>
+    /// <returns>The main view's `zFar`.</returns>
+    public static float GetZFar(float farZConVar, float mapExtents, float? fogFarZ)
+    {
+        if (farZConVar >= 1f)
+        {
+            return farZConVar;
+        }
+
+        return fogFarZ is float fog && fog > 0f ? fog : mapExtents * 1.73205080757f;
+    }
+
+    /// <summary><see cref="GetZFar"/> at the shipped `r_farz` and `r_mapextents`, which this viewer does not let a user set.</summary>
+    /// <param name="fogFarZ">The local player's fog `farz`, or null.</param>
+    /// <returns>The main view's `zFar`.</returns>
+    public static float MainViewFarZ(float? fogFarZ) => GetZFar(FarZConVar, MapExtentsConVar, fogFarZ);
+
+    /// <summary>This camera with another far plane: `m_View.zFar = GetZFar()` (`view.cpp:633-638`).</summary>
+    /// <param name="farZ">The far plane.</param>
+    /// <returns>A copy.</returns>
+    public FreeCamera WithFarZ(float farZ) => new()
+    {
+        Origin = Origin,
+        Angles = Angles,
+        FieldOfView = FieldOfView,
+        NearZ = NearZ,
+        FarZ = farZ,
+        Aspect = Aspect,
+    };
+
     /// <summary>Viewport width over height.</summary>
     public float Aspect { get; init; } = 16f / 9f;
 

@@ -21,9 +21,23 @@ public readonly record struct CameraWindow(int Tick, double ShownTick, int Width
 /// <param name="SkyFog">The 3D sky's fog.</param>
 /// <param name="MonitorCameras">The `point_camera`s the monitors render, in `DrawMonitors`' order; the last is the one shown.</param>
 /// <param name="Tonemap">The tonemap controller's state.</param>
+/// <param name="ClearFogColor">
+/// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`): a landed host's
+/// <see cref="DemoHost.ClearFogColor"/>; null from the timeline, which records no render-context history.
+/// </param>
 public readonly record struct TickFeeds(
-    SceneFog? WorldFog, SceneFog? SkyFog, IReadOnlyList<ScenePointCamera> MonitorCameras, SceneTonemap Tonemap)
+    SceneFog? WorldFog, SceneFog? SkyFog, IReadOnlyList<ScenePointCamera> MonitorCameras, SceneTonemap Tonemap,
+    (float Red, float Green, float Blue)? ClearFogColor = null)
 {
+    /// <summary>
+    /// The main view's `zFar`, `GetZFar` at the shipped convars (<see cref="FreeCamera.MainViewFarZ"/>): a landed host's fog
+    /// `farz` as its render start read it (<see cref="DemoHost.FogFarZ"/>), else `r_mapextents · 1.73205080757f`. The
+    /// timeline records no `farz`, so with no landed host it is the fallback.
+    /// </summary>
+    /// <param name="host">The host landed on the tick, or null.</param>
+    /// <returns>The far plane.</returns>
+    public static float MainViewFarZ(DemoHost? host) => FreeCamera.MainViewFarZ(host?.FogFarZ);
+
     /// <summary>The feeds at a tick: a landed host's render when there is one, else the timeline's record.</summary>
     /// <param name="host">The host landed on the tick (D283 group B), or null.</param>
     /// <param name="timeline">The open demo's timeline, or null.</param>
@@ -36,7 +50,7 @@ public readonly record struct TickFeeds(
                 timeline?.SkyFogAt(tick),
                 timeline?.PointCameras.At(tick) ?? [],
                 timeline?.Tonemap.At(tick) ?? default)
-            : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick));
+            : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick), host.ClearFogColor);
     }
 }
 

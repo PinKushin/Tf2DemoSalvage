@@ -931,7 +931,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         DrawFeeds feeds = new(
             _specular, _fullbright, _debug, _phong, _worldFog, _skyFog, Tonemap, ExposureSeconds,
-            ResetToneMapping: false, _freezeFrameDraw, BloomHold);
+            ResetToneMapping: false, _freezeFrameDraw, BloomHold, ClearFogColor);
 
         // The take is sent with this draw; what follows it is the hold.
         if (_freezeFrameDraw == FreezeFrameDraw.Take)
@@ -2742,8 +2742,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 else
                 {
                     // A simple view still draws only its sides of the water (CSimpleWorldView::Setup, viewrender.cpp:5710),
-                    // and from inside a volume clears to its fog after the 3D sky (:5772-5780).
-                    _world.BeginSimpleView(_context, _backBufferView, view.Water.SimpleViewDraws, view.Water.WaterMainClear);
+                    // and from inside a volume clears to its fog after the 3D sky (:5772-5780), which overrides the colour
+                    // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424).
+                    _world.BeginSimpleView(
+                        _context, _backBufferView, view.Water.SimpleViewDraws,
+                        view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null));
                 }
 
                 Passed(profile, RenderPass.WaterViews);
@@ -3834,6 +3837,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private Tf2DemoSalvage.Core.Scene.SceneFog? _worldFog;
+
+    /// <summary>
+    /// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`), or null: the main view
+    /// clears to it where `ViewDrawScene` says (<see cref="WorldRenderer.ClearsMainViewToFog"/>). The game thread's, with no
+    /// lock, like <see cref="WorldFog"/>, and set after <see cref="SetCamera(FreeCamera, bool)"/> for the same reason.
+    /// </summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; set; }
 
     /// <summary>The 3D skybox's own fog, <c>m_skybox3d.fog</c>, or null for none (B139).</summary>
     /// <remarks>
@@ -5842,6 +5852,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 half.SkyView = null;
                 half.SkyLists = null;
             }
+
+            // `ViewDrawScene`'s fog clear (`viewrender.cpp:1417-1424`): `bDrew3dSkybox` is the branch above, `SkyboxView.Draws`.
+            half.ClearsToFog = WorldRenderer.ClearsMainViewToFog(
+                _skyRoom is not null && culling is { } skyCull && SkyboxView.Draws(Draw3dSky, half.SkyVisible, skyCull.SkyArea),
+                half.SkyVisible,
+                culling?.UsesRadialVisFrom(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) ?? false);
 
             ReportWorldCull(half);
 

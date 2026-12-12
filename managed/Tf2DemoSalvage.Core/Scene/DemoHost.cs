@@ -449,7 +449,7 @@ public sealed class DemoHost : IDisposable
     /// `GetZFar`'s fog half (`view.cpp:598-622`): the local player's `m_CurrentFog.farz` as `SetUpViews` read it at this frame's
     /// render start, when the engine takes it: `farz` above 0 (`:609-615`), and `r_farz` below 1, which is the presentation's.
     /// Null with no local player, with a player created this frame (zeroed) or with `farz` at or below 0: the engine then
-    /// falls back to `r_mapextents · 1.73205080757f` or `r_farz`, both the presentation's.
+    /// falls back to `r_mapextents · 1.73205080757f` or `r_farz`, both the presentation's (`TickFeeds.MainViewFarZ`).
     /// </summary>
     public float? FogFarZ { get; private set; }
 
@@ -459,8 +459,8 @@ public sealed class DemoHost : IDisposable
     /// null before any fog was drawn. Used only when `ViewDrawScene` clears to fog (no 3D sky drawn, the sky not visible,
     /// radial vis, `:1417-1424`), which the renderer decides; its HDR scale is the renderer's too. Null on a frozen frame,
     /// which draws no main view. The engine reads it back as <c>unsigned char ucFogColor[3]</c> (`:756-758`); the float to
-    /// byte conversion `FogColor3fv` makes is not in the SDK and was not found by the decompiler, so it is left to the
-    /// renderer, unverified.
+    /// byte conversion `FogColor3fv` makes is not in the SDK, so it is left to the renderer (`WorldRenderer.RadialVisFogClear`,
+    /// through its `FogConstants.StoredByte`), which decides the clear too (`WorldRenderer.ClearsMainViewToFog`).
     /// </summary>
     public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
 

@@ -71,6 +71,9 @@ public interface IViewerDevice
     /// <summary>The fog in force this frame (B139).</summary>
     public SceneFog? WorldFog { get; set; }
 
+    /// <summary>The fog colour the main view clears to where `ViewDrawScene` clears to fog (`viewrender.cpp:1417-1424`), or null.</summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; set; }
+
     /// <summary>The 3D sky's fog this frame.</summary>
     public SceneFog? SkyFog { get; set; }
 

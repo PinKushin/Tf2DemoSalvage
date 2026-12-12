@@ -1251,8 +1251,42 @@ Tested by `Render_APlayedFrame_RendersWithTheGatesGivenAfterItRan` (sabotaged: r
 the last gates turns it red) and by the presenter's call-order test. **Not modelled, filed:** reflective glass
 (`IsReflectiveGlassInView`, `c_func_reflective_glass.cpp:68`) is not drawn, so it is never in view. That is exact on any
 demo with no non-dormant `CFuncReflectiveGlass`; on one that has it, the cheap-water count is 1 where the engine's is 3.
-`DemoHost.FogFarZ` and `ClearFogColor` are still not read by the renderer. Evidence class: read from published source;
-nothing drawn was compared by eye.
+Evidence class: read from published source; nothing drawn was compared by eye.
+
+**The far plane and the radial-vis clear, wired.** Both host outputs above are now read by production.
+- **`GetZFar`** (`view.cpp:598-622`) is ported whole as `FreeCamera.GetZFar`: `r_farz` when it is at least 1, else the
+  player's fog `farz` when it is above 0, else `r_mapextents * 1.73205080757f`. `SetUpViews` puts that in `m_View.zFar`
+  (`:633-638`), and nothing in `CalcView` changes it. `ViewerPresenter.UploadCameraOver` builds the main camera with
+  `TickFeeds.MainViewFarZ(landed host)` before `SetCamera`. The host captured `FogFarZ` in `RunFrame`, at its render
+  start, which is when the engine reads it. With no landed host, the timeline is not asked, because it records no `farz`,
+  so the far plane is the fallback, 28377.92 (arithmetic). The camera's old default was 28000.
+- **The radial-vis clear.** `ViewDrawScene` clears to the fog colour when there is no 3D sky (`bDrew3dSkybox`), the sky is
+  not visible and the vis is radial (`viewrender.cpp:1417-1424`). The radial flag comes from the closed engine.
+  *Decompiled*: `engine.dll` `0x1801c9190`, the vis setup before `0x1801c8cb0`, ORs `USES_RADIAL_VIS` (1) into the return
+  flags when the vis origin's leaf flags carry 2, `LEAF_FLAGS_RADIAL` (`bspfile.h:792`). Those flags are read by
+  `0x180169ae0` from the short at leaf offset 6, shifted right by 9. So the flag is `BspLeafTree.UsesRadialVisFrom` of the
+  eye. The device decides `half.ClearsToFog` at the cull (`WorldRenderer.ClearsMainViewToFog`), with `bDrew3dSkybox` as its
+  own sky branch (`SkyboxView.Draws`). Only a `CSimpleWorldView` takes the flags `ViewDrawScene` adds (`:2689-2691`); the
+  water views set their own. So the clear is applied where the simple view begins (`BeginSimpleView`), and the
+  eye-in-volume clear (`:5772-5780`) still overrides its colour. The colour is the host's `ClearFogColor`. It reaches the
+  device as `TickFeeds.ClearFogColor`, then `IViewerDevice.ClearFogColor`, set after `Render(device.ViewGates)`, and is
+  taken at the hand-off into `DrawFeeds`. The host keeps it as a float. The renderer turns it into bytes with its existing
+  `WaterClearColour`: `FogColor3fv`'s truncation (`FogConstants.StoredByte`, cited there to `materialsystem.dll`
+  `0x18002bf40`), then the `HDR_TYPE_INTEGER` tone-map scale with its wrap.
+
+The host's own note above, that the byte conversion "was not found", predates that citation. The two were not
+reconciled by a fresh read. Evidence class: the conditions and `GetZFar` are read from published source. The radial flag
+was read in the decompiler. The pure functions are tested on synthetic values. Nothing drawn was compared by eye, and no
+corpus map was checked for a radial leaf.
+
+**Not modelled:**
+- `r_farz` and `r_mapextents` are fixed at their shipped -1 and 16384. They are cheat convars, and the viewer declares
+  neither.
+- Without a landed host, the clear colour is null, because the timeline keeps no render-context history. So there is no
+  radial clear there.
+- Before any fog is drawn, the colour is null, where the engine would clear to the material system's initial colour.
+- `DrawOneMonitor`'s own `ViewDrawScene` (`:3224`) can take the same clear from the camera's origin. Monitors do not
+  model it.
 
 **`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
 MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative
@@ -1325,8 +1359,8 @@ the synthetic tests only.
 
 **Not ported:** `PreThink`'s `UpdateFogController` (`c_baseplayer.cpp:2062`), which runs only inside a predicted command;
 this host's `RunPrediction` latches the origin and runs no command, so the engine's prediction can end a transition up
-to the prediction lead earlier than here. `fog_override` and its cvars, `cl_leveloverview`. `farz` is held in
-`PlayerFog.Current` but the renderer's far plane does not read it (`view.cpp:607-614`). `VectorNormalize` is `vector.h`'s
+to the prediction lead earlier than here. `fog_override` and its cvars, `cl_leveloverview`. `farz` reaches the main view's far plane through `DemoHost.FogFarZ` (see "The far plane and the
+radial-vis clear, wired"). `VectorNormalize` is `vector.h`'s
 inline; whether the shipped client's `GetFogColor` inlines it or calls `mathlib`'s `_VectorNormalize` is not checked.
 
 **A named ceiling: a parented local player's eyes.** `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns
