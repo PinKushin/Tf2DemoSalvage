@@ -1,7 +1,13 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.TestSupport;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -263,6 +269,40 @@ public sealed class ObserverRagdollsTests
     public void SpawnedGibs_AnOrdinaryCorpse_IsEmpty()
     {
         ObserverRagdolls.SpawnedGibs([Corpse(10)], Player, 300, new Dictionary<int, Vector3>()).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The death cam aims at the building where it is drawn (`GetAbsOrigin()`, B860 review 13; D283 group B): with the
+    /// landed host, its client entity. A sentry rebuilt at a reused index is a created entity, whose interpolation history
+    /// starts at its first origin, so from the frame that reads it the host draws it at the new place on every tick.
+    /// </summary>
+    /// <remarks>
+    /// This fixture's timeline answers the same, so the test pins the host's answer, not which source is read: the 13-unit
+    /// slide the timeline draws on a real demo (finding 118, sentry 383 at tick 41622) is not reproduced here.
+    /// </remarks>
+    [Test]
+    public void BuildingOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithBuilding((110, 928.5f));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false, null));
+        List<float> aimed = [];
+
+        while (!host.Stopped && host.PlaybackTick < 119)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            if (host.PlaybackTick >= 110 && ObserverRagdolls.BuildingOf(timeline, 55, host.PlaybackTick, host) is { } building)
+            {
+                aimed.Add(building.Origin.X);
+            }
+        }
+
+        aimed.ShouldBe(Enumerable.Repeat(928.5f, 10), "every landed tick from 110 to 119");
     }
 
     private const int Decapitation = DamageCustoms.Decapitation;

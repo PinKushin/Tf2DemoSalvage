@@ -2229,7 +2229,12 @@ internal static class SyntheticPlayer
     }
 
     /// <summary>A demo carrying one player (the builder) and one `CObjectSentrygun`, every field of the object set to a distinctive value.</summary>
-    public static byte[] DemoWithBuilding()
+    /// <param name="rebuilt">
+    /// When set, a delta at that tick re-creates the sentry at the same index with a new serial, moved along X, and an empty
+    /// delta ten ticks later carries the demo past it: a new object at a reused index.
+    /// </param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoWithBuilding((int Tick, float X)? rebuilt = null)
     {
         const int BuilderClassId = PlayerClassId;
         const int SentrygunClassId = 1;
@@ -2278,7 +2283,10 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                 ["m_lifeState"] = PropertyValue.FromInt(0),
             }),
-            Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
+            Sentry(128.5f),
+        ];
+
+        DecodedEntity Sentry(float x) => Entity(decoder, SentrygunClassId, 55, new Dictionary<string, PropertyValue>
             {
                 ["m_iHealth"] = PropertyValue.FromInt(111),
                 ["m_iMaxHealth"] = PropertyValue.FromInt(150),
@@ -2298,7 +2306,7 @@ internal static class SyntheticPlayer
                 ["m_iObjectMode"] = PropertyValue.FromInt(1),
                 ["m_bDisposableBuilding"] = PropertyValue.FromInt(1),
                 ["m_flPercentageConstructed"] = PropertyValue.FromFloat(0.75f),
-                ["m_vecOrigin"] = PropertyValue.FromVectorXY(128.5f, -64.25f),
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(x, -64.25f),
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(32.75f),
                 ["m_iAmmoShells"] = PropertyValue.FromInt(140),
                 ["m_iAmmoRockets"] = PropertyValue.FromInt(6),
@@ -2306,27 +2314,42 @@ internal static class SyntheticPlayer
                 ["m_vecMaxs"] = PropertyValue.FromVector(20f, 20f, 66f),
                 ["m_nSolidType"] = PropertyValue.FromInt(2), // SOLID_BBOX
                 ["m_usSolidFlags"] = PropertyValue.FromInt(4), // FSOLID_NOT_SOLID
-            }),
-        ];
+                ["m_nModelIndex"] = PropertyValue.FromInt(1),
+            });
 
-        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+        PacketEntitiesMessage Snapshot(IReadOnlyList<DecodedEntity> changed, int? deltaFrom)
+        {
+            byte[] body = decoder.EncodeEntities(changed, [], isDelta: deltaFrom is not null, 0, out int bits);
+            return new PacketEntitiesMessage(
+                MaxEntries: 64,
+                IsDelta: deltaFrom is not null,
+                DeltaFromTick: deltaFrom,
+                BaselineIndex: false,
+                UpdatedEntries: changed.Count,
+                LengthBits: bits,
+                UpdateBaseline: false,
+                Body: body);
+        }
 
-        return SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
-            SyntheticDemo.DataTables(schema),
+        List<DemoCommand> commands =
+        [
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
-                100,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64,
-                    IsDelta: false,
-                    DeltaFromTick: null,
-                    BaselineIndex: false,
-                    UpdatedEntries: entities.Count,
-                    LengthBits: bits,
-                    UpdateBaseline: false,
-                    Body: body)));
+                0,
+                ServerInfo(),
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "models/buildables/sentry1.mdl"], maxEntries: 8)),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, Snapshot(entities, null)),
+        ];
+
+        if (rebuilt is { } again)
+        {
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, again.Tick, Snapshot([Sentry(again.X) with { SerialNumber = 56 }], 100)));
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, again.Tick + 10, Snapshot([], again.Tick)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
     /// <summary>
