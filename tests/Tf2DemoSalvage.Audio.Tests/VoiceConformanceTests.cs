@@ -262,6 +262,15 @@ public sealed class VoiceConformanceTests
     public void Frame_TwoCeltFrames_Are1024SamplesAt22050() =>
         VoiceDecoding.Frame("vaudio_celt", new byte[128]).ShouldBe(new VoiceFraming(VoiceKind.Celt, 22050, 1024));
 
+    /// <summary>`Voice_Init` (`0x180058700`) matches the codec name case-insensitively, so an upper-case name frames alike.</summary>
+    [Test]
+    public void Frame_AnUpperCaseCodecName_FramesAsTheLowerCase() =>
+        VoiceDecoding.Frame("VAUDIO_CELT", new byte[128]).ShouldBe(new VoiceFraming(VoiceKind.Celt, 22050, 1024));
+
+    [Test]
+    public void OutputRate_AnUpperCaseSteamWithNoRate_Is44100() =>
+        VoicePlan.OutputRate(new SceneVoiceInit(0, "STEAM", 5, null), 24000).ShouldBe(44100);
+
     /// <summary>
     /// `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for `vaudio_celt_high` and passes quality 4, not 3,
     /// to the encoder and to every channel's decoder (`EDX = EDI` before each `Init` at `0x1800589ce` and `0x1800589f9`);

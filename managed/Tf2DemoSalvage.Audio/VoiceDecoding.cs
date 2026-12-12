@@ -59,9 +59,12 @@ public static class VoiceDecoding
     /// <returns>Its framing; <see cref="VoiceKind.None"/> for a codec or a body this cannot frame.</returns>
     public static VoiceFraming Frame(string? codec, ReadOnlySpan<byte> body)
     {
+        // `Voice_Init` (`0x180058700`) matches the codec name case-insensitively, as `VoiceChannels.Init` does.
+        codec = codec?.ToUpperInvariant();
+
         // **Steam Voice picks its decoder by the payload's own audio record**, not by the init's name: the engine hands the
         // whole payload to Steam (B441), and an init naming `vaudio_speex` has been measured carrying SILK.
-        if (codec is "steam" or "vaudio_speex" && SteamVoicePayload.TryDecode(body, out VoicePacket? steam))
+        if (codec is "STEAM" or "VAUDIO_SPEEX" && SteamVoicePayload.TryDecode(body, out VoicePacket? steam))
         {
             return steam.Codec switch
             {
@@ -75,18 +78,18 @@ public static class VoiceDecoding
 
         switch (codec)
         {
-            case "steam":
+            case "STEAM":
                 return default;
 
-            case "vaudio_speex":
+            case "VAUDIO_SPEEX":
                 return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, body.Length / SpeexFrameBytes * SpeexFrameSamples);
 
-            case "vaudio_celt":
+            case "VAUDIO_CELT":
                 return new VoiceFraming(VoiceKind.Celt, CeltVoiceDecoder.SampleRate, body.Length / CeltVoiceDecoder.CompressedFrameBytes * NativeCelt.FrameSize);
 
             // `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for this name and hands every decoder quality 4,
             // the mode table's entry 4 (findings/02).
-            case "vaudio_celt_high":
+            case "VAUDIO_CELT_HIGH":
                 return new VoiceFraming(
                     VoiceKind.CeltHigh, CeltVoiceDecoder.HighSampleRate, body.Length / CeltVoiceDecoder.HighCompressedFrameBytes * CeltVoiceDecoder.HighFrameSize);
 

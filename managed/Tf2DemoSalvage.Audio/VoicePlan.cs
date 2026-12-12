@@ -148,7 +148,7 @@ public static class VoicePlan
     public static int OutputRate(SceneVoiceInit? init, int codecRate) =>
         init switch
         {
-            { Codec: "steam", SampleRate: null or 0 } => 44100,
+            { SampleRate: null or 0 } when string.Equals(init.Codec, "steam", StringComparison.OrdinalIgnoreCase) => 44100,
             { SampleRate: > 0 and int rate } => rate,
             _ => codecRate,
         };
