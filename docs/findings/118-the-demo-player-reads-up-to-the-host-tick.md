@@ -2286,6 +2286,56 @@ since the non-`steam` path above hands it to the plugin. Both need `vaudio_speex
 control that the landing decoded both packets again. `Update_ALandingWithNoHeardListAfterOneWithPackets_ReportsNothing`
 tests the `(0, 0)` branch.
 
+### Group C, voice: step 3 review, round 5 (2026-12-12): which build, and what the plugins say
+
+**Which build every address in this finding belongs to.** All the `engine.dll` addresses in this finding, rounds 1 to
+4 included, were read in the Ghidra program `engine.dll`. Its PE `TimeDateStamp` is `0x6A0CF620`, from 2026-05-19
+(`docs/memory/an-engine-address-belongs-to-one-build.md`). TF2 updated on 2026-12-12 to `PatchVersion=11336148`. The new
+`bin/x64/engine.dll` has `TimeDateStamp` `0x6B1C58E9` (2026-12-11 20:11 UTC). A copy of it is under
+`D:\ghidra-proj\build-11336148`. The new build was checked against the old bytes (*measured*, a byte comparison):
+
+- **`Voice_Init`** (old `0x180058700`) is in the new file at file offset `0x59a10`. Of its 928 bytes, 107 differ, in 56
+  runs, none longer than 3 bytes: only the RIP-relative and call displacements moved. The code is the same.
+- **`Voice_AddIncomingData`'s write loop** was recompiled. Its bytes are not found, so it was read again by hand from
+  the new file, at file offset `0x58370` onward. The floor of `p` is now a call, where it used to be inlined as
+  `cvttsd2si` with a `movmskpd` sign fix. Other registers are used. The arithmetic is unchanged:
+  - the step is `movd xmm8, [rsp+0x40]` over the output rate, by `divsd`;
+  - the bound is `lea eax, [rsi-1]`, with a strict `comisd` and `jb` back;
+  - each sample is `(p - floor p) × (s[i+1] - s[i]) + s[i]`, truncated by `cvttsd2si` and written 2 bytes at a time;
+  - the carry `p - floor p` is stored at record `+0xac60`, and the byte store at `+0xac68` is still there.
+- **The 11025 override and its byte** are both still there. The `jz` / `mov dword [rcx], 0x2b11` / `ret` body is at file
+  offset `0x222017`. The `+0x13d` set to 1 is at `0x222bce` and the clear to 0 at `0x222cde`.
+
+**How the engine picks the decoder: by the codec's name, not the payload.** *Read from the binary* (the May build, its
+bytes unchanged as above). `Voice_Init` sets `DAT_18051ee50` to "the name is `steam`" (`DAT_18051ee50 = iVar6 == 0`).
+`Voice_AddIncomingData` takes Steam's `DecompressVoice` only when that byte is set. For any other name it calls the
+plugin `Voice_Init` loaded by that name (`FUN_180191390`: the filesystem's `LoadModule`). So a `vaudio_speex` init
+whose packets carry a Steam payload with SILK inside (B441) is not decoded as SILK by the engine. It goes to the Speex
+plugin.
+
+**The 64-bit client cannot load the Speex plugin.** `bin/x64` ships `vaudio_celt.dll` and `vaudio_minimp3.dll`, and no
+`vaudio_speex.dll`. `bin/` has a 32-bit `vaudio_speex.dll` (318,104 bytes, 2026-12-09), which a 64-bit process cannot
+load. This was already measured on the live client: `vaudio_speex` printed "Unable to load voice codec 'vaudio_speex'.
+Voice disabled." (`docs/measurements/2026-10-28-era-specimens-v2-plan.md`, and findings/06, "The 64-bit client ships no
+`vaudio_speex.dll`"). On that failure `Voice_Init` deinits and returns, so no channel has a decoder. Every later packet
+is dropped before any decode.
+
+**So in today's TF2, a `vaudio_speex` demo has no voice at all.** That covers every 2007 to 2013 era specimen, and every
+B441 demo that carries SILK. Parity would silence them. Findings/06 names decoding Speex as this project's founding
+argument: it "reads voice the live game no longer can". So parity here would remove a feature, which D246 says goes to
+the owner before any code. This round stops there. The questions only the owner can answer:
+
+1. Does Speex voice stay as an addition above the engine? It would go in `docs/ABOVE-VALVE.md` with a test.
+2. If it stays, what reference does it follow, since the live client gives none? The 32-bit client's `vaudio_speex.dll`
+   could give its decode rate.
+
+**CELT, from the plugin.** The new `bin/x64/vaudio_celt.dll` (`TimeDateStamp` `0x6B162769`, 2026-12-07) differs from
+the copy read in August (`0x6A0CF5DD`, under `D:\ghidra-proj\celt-analysis`). It still holds 22050 three times at a
+12-byte stride (file offsets `0x3c214`, `0x3c220`, `0x3c22c`). That is the shape of findings/02's mode table, whose
+`{22050, 512, 64}` entry is quality 3. *Measured* (a byte search), not decompiled again. A CELT init in the corpus
+carries 22050, so for CELT the ring's rate, the plugin's rate and the init's rate are all the same. That leaves the write
+loop as CELT's only divergence: `n - 1` samples a packet.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
