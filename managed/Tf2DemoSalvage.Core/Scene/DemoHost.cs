@@ -558,7 +558,11 @@ public sealed class DemoHost : IDisposable
     public void Dispose() => _reader.Dispose();
 
     /// <summary>What a copy shares: the schema's graph once read, the commands, the callbacks' owners, and the view's inputs.</summary>
-    private HashSet<object> Shared()
+    /// <remarks>
+    /// Shared across threads too: a walk's snapshot restored by the playback shares these with the walk's own host, so
+    /// nothing a frame runs may write them (held by <c>Shared_AfterPlayingAPovDemo_IsUnchanged</c>).
+    /// </remarks>
+    internal HashSet<object> Shared()
     {
         HashSet<object> shared = new(_shared, ReferenceEqualityComparer.Instance) { _shared, _reader.Source, _entities };
         if (_view is not null)

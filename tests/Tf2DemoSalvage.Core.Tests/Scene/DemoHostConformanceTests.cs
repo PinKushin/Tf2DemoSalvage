@@ -24,6 +24,41 @@ public sealed class DemoHostConformanceTests
     /// </summary>
     private static readonly ClientInterp TwoTicks = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
 
+    /// <summary>
+    /// A checkpoint shares the schema's graph, the decoder's schema-derived tables, the commands, the entity factory and the
+    /// demo player's inputs (<c>DemoHost.Shared</c>), and a walk's snapshot restored by the playback shares them with the
+    /// walk's host on another thread (D284). So playing writes none of them: everything they reach hashes the same after
+    /// 180 frames, each rendered, as once the schema was read.
+    /// </summary>
+    [Test]
+    public void Shared_AfterPlayingAPovDemo_IsUnchanged()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, localYawPerTick: 2f);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            new DemoPlayer(timeline));
+        HashSet<object> nothing = new(ReferenceEqualityComparer.Instance);
+        while (host.Entities is null)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        HashSet<object> shared = host.Shared();
+        string before = StateCopy.Digest(shared, nothing);
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            host.RenderView(ViewGates.Drawn);
+        }
+
+        (shared.Count > 10, StateCopy.Digest(shared, nothing)).ShouldBe((true, before));
+    }
+
     private static DemoHost Host(byte[] demo, ClientInterp client, IModelFacts? models = null)
     {
         ReadOnlyMemory<byte> file = demo;
