@@ -1957,6 +1957,82 @@ change of its own, and R5's scope was narrower than filed.
 *Evidence classes:* R6 is read from the binary. R10 is a measurement on frames the native encoder wrote, not on demo
 bytes. The rest is conformance on hand-built packets. Nothing was heard.
 
+### Group C, voice: step 3, the ring (2026-12-12)
+
+**Why the method changed (D269, at round 3).** Rounds 1 to 3 kept finding defects at one seam. The channel records were
+driven by the host's packets, but the samples came from the plan's spurts. Each round's fixes sat on that seam:
+resume and init rewinds wiped the records, a plan-to-host transition had no reslot, a plan start with no voice never
+freed its held record, `_decoders` went stale after a clear, and the restart raced a decode in flight. The lead ruled on
+2026-12-12: patching the seam is over, so remove it. The played path becomes the engine's state machine end to end, and
+`VoicePlan` leaves it.
+
+**The shape, as read above.** Per packet: `ProcessVoiceData`, then `Voice_GetChannel` / `Voice_AssignChannel`, then
+`Voice_AddIncomingData`, which decodes the packet into the channel's ring. Per frame: `Voice_Idle` counts the pad down,
+starts the sound at the crossing, and frees a starved channel. The mixer pulls the ring through `Voice_GetOutputData`
+(`0x180057dc0`). It fades over `voice_fadeouttime`, and it sets the starved flag on an empty read, which does not move
+the read pointer.
+
+**The port.**
+
+1. **`VoiceChannels` owns the rings and the decoders (Audio).** Each record holds a ring of decoded samples and its
+   count. Each record also holds a decoder per kind and its `CAutoGain`. `Init` makes the decoders afresh, as
+   `Voice_Init` does. `Voice_AssignChannel` resets the decoder and the gain, and reads `voice_scale`. Our decoders have
+   no reset, so the reset is a fresh decoder (*interpolated*, filed in step 2). `Add(entity, body)` frames the packet by
+   the codec in force, decodes it through the channel's decoder, runs the gain, and writes the ring. On overflow, the
+   oldest unread samples are lost (`FUN_180016fd0`). A packet framed as nothing writes nothing and moves no pointer, but
+   it still clears the starved flag, as each add does. `Read(channel, into)` is `Voice_GetOutputData`. It reads up to
+   what is asked, fades the samples whose ring count is inside the fade window, and fills the rest with silence. When
+   the ring is empty after the read, it sets the starved flag. The ring is at the codec's rate and holds
+   `0xac44 / 2 × codec rate / output rate` samples. The engine resamples into a ring at the output rate (`+0xac60`,
+   `+0xac68`), but the device resamples here (findings/31, item 3). Not ported: the underrun's copy of the last samples
+   read, and the resampler's 0.999 start and carry.
+2. **The sink streams a voice (`IAudioSink.PlayStream` / `Feed`).** A started channel's sound is a stream voice. It goes
+   through the same dynamic channel pick, steal and spatialisation as any start (B730, B731), and the presenter feeds it
+   what each mixer pass reads from the ring. `AudioOutput` queues those samples as OpenAL buffers on both ear sources and
+   deletes them as they are played. A stream voice ends only when it is silenced, as the engine's voice sound ends only
+   at the channel's free. The first pass after a start reads `snd_mixahead` (0.1 s) ahead, as the mixer paints ahead of
+   the device; later passes read what the mixer's clock advanced.
+3. **The presenter runs the engine's order and nothing else.** Each pass on a frame the host covers does the following:
+   the mixer's read since the last pass (`Read` per started channel, fed to its stream), each packet the host heard in
+   `(last, tick]` through `cl_voice_filter`, its init and `Add`, then `Idle` once. A start makes the stream voice. A
+   free silences it. `Speaking` is the records' started set (`VoiceStatus`). The overdrive counts the records in use.
+   There is no spurt lookup, no `_byArrival`, no reslot, no hold, and no restart.
+
+**Seek and jump: where the state lives, and the honest limit.** D270 says a seek draws the playthrough, and B928 says
+engine state per frame comes from a stepper and checkpoints, never from f(tick). The voice state's input is already
+host state: the landed host's `HudHeard` holds every packet and init it read, compressed, and `StateCopy` checkpoints
+them with the host. The voice state itself (records, rings, decoders) cannot be: Core references no Audio, and the
+decoders are native, so `StateCopy` cannot copy them. libcelt 0.11, Speex and Opus expose no state copy. So a landing
+**steps** the state rather than restoring it. On the first pass the host covers after a jump, a step back, or a frame
+it did not cover, the presenter frees every channel. It then runs the heard packets from the first tick the host still
+holds (`HudHeard.CoveredAfter`) to the tick, silently, through `Add`, `Idle` and a read at demo time. That read is the
+playthrough's mixer at 1x, which is D270's oracle. The channels, the pads, the rings and the speakers land where the
+playthrough has them, **except** for what happened before the host's window:
+
+- **Decoders reset at the window's start.** A frame codec's first frames after it decode from a fresh state, where the
+  playthrough's decoder carried state from earlier packets. *Interpolated:* CELT and Speex converge within a few
+  frames.
+- **A channel assigned before the window** is assigned again by its first packet inside it, with a fresh pad. The
+  playthrough would have it started, with the same speaker, and possibly on another slot.
+
+Both are **group G's open item**: a checkpoint of the voice state at the host's checkpoints would need the native
+decoders' state carried. The closest alternative is to keep each live channel's packets since its assignment in the host
+and replay them on restore.
+
+**What stays of `VoicePlan`.** One consumer is off the played path: the seek HUD's speaker replay
+(`VguiHud.VoiceBefore`, through `VoicePresenter.SpeakingAt`). That replay is group G's (seek UI). It keeps the plan's
+layout (`From`, `Build`, `PlaysOutBy`) until group G moves it to the stepped records. `Render`, the fade arithmetic on
+a whole spurt, `KeptOffset`'s use on the played path, and every presenter path that reads spurts are deleted.
+
+**Tests, red first.** *Conformance, Audio* (`VoiceChannelsConformanceTests`): an add decodes into the ring, and a read
+returns exactly what was decoded. An empty read starves and moves nothing, so the next packet is read whole. The fade
+scales the tail by `1 - k / (N - 1)`. A packet framed as nothing on a started record keeps the ring. An assign resets
+the decoder. Overflow loses the oldest samples. *Presenter* (`VoicePresenterConformanceTests`, rewritten against the
+records): a heard packet starts a stream at the pad's crossing, and its samples are the decoded packet's. A starve
+silences it. A jump lands on the stepped records. A filter drops before assignment. *Output level:*
+`CorpusVoicePlaybackTests` plays z1800 through the host's heard packets, the records and a recording sink, and asserts
+that every stream carries speech.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
