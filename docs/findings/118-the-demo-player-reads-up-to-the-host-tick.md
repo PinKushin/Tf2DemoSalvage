@@ -1723,3 +1723,132 @@ the binary. The equivalence of a fresh decoder and a reset one is interpolated. 
   packet. The client half's order is quoted from `cdll_client_int.cpp:2270`; the engine's call sites are not yet read.
 - The player's own state beyond the fields named above. (How `demo_timescale` scales the frame time in
   `Host_FilterTime` was read in round 5 of the review; see the guard bullet.)
+
+## Group D, precache: the engine's route and the plan (2026-12-12)
+
+Group D moves the load-time precache off a whole-timeline scan and onto the precache string tables, read as their
+entries arrive. The engine half was read in the decompiler, from TF2's x64 engine.dll as installed on 2026-12-12 (the
+build the sounds and voice sections read). The client half is the published SDK. Everything below is *read from the
+binary* unless marked otherwise.
+
+**The owner's decision (D286).** A precache entry that arrives mid-match loads in the frame that reads it, so the viewer
+hitches there as TF2 does. Signon entries still load before the first frame. The owner picked "Match TF2, hitch" over a
+whole-demo look-ahead.
+
+**Installing the callbacks.** `CBaseClientState::ProcessCreateStringTable` (`0x1800694d0`) works in three steps:
+
+1. It creates the table (container vtable `+0x30`, `CreateStringTable` at `0x1801e6660`).
+2. It calls the client state's vtable `+0xa0` with the table's name.
+3. Only then does it parse the entries (`ParseUpdate`, `0x1801e7b60`).
+
+So a callback sees every entry the create carries. The `+0xa0` call is *interpolated* to be the hook at `0x1800a3480`.
+That hook first tries the engine's `CClientState::InstallStringTableCallback` (`0x1800a3270`). When that returns false,
+it hands the name to the client DLL's `InstallStringTableCallback` (vtable `+0x110`, `cdll_client_int.cpp:1889-1944`).
+The engine's install compares names case-insensitively and installs one callback per table through
+`SetStringChangedCallback` (`0x1801e8dc0`):
+
+| table | callback | guard | calls |
+|---|---|---|---|
+| `modelprecache` | `0x18008ec30` | index **> 1** | `SetModel` `0x1800a3d10` |
+| `soundprecache` | `0x18008ec50` | index **>= 1** | `SetSound` `0x1800a4290` |
+| `genericprecache` | `0x18008ec10` | index >= 1 | `SetGeneric` `0x1800a3c90` |
+| `decalprecache` | `0x18008ebc0` | the table only | `SetDecal` `0x1800a3bf0` |
+| `DynamicModels` | `0x18008ebe0` | none | forwarded to vtable `+0x1d0` of the object at `0x18047beb0`, *to be read* |
+
+The client DLL installs its own:
+
+- `Materials` → `OnMaterialStringTableChanged` (`:1843-1848`), which calls `PrecacheMaterial` and then
+  `RequestCacheUsedMaterials`.
+- `ParticleEffectNames` → `OnParticleSystemStringTableChanged` (`:1854-1859`).
+- `Scenes` → an empty callback (`:1881-1883`).
+
+**Firing is synchronous, inside the message read.** `DataChanged` (`0x1801e6810`) is called the moment an entry is read:
+
+- `AddString` (`0x1801e61a0`) calls it for a new string, or for an existing one whose user data changed.
+- `SetStringUserData` (`0x1801e8dd0`) calls it when the data changed.
+- `ParseUpdate` sends each entry to one of those two.
+- `dem_stringtables` takes the same route through `ReadStringTables` (`0x1801e86a0`), which calls `AddString` once per
+  entry.
+
+There is no queue between reading an entry and acting on it.
+
+**What each callback does with one entry.**
+
+- `SetModel` reads the entry's user data. Flag `2` (`RES_PRELOAD`) loads the model now, through
+  `GetModelForName(name, FMODELLOADER_CLIENT)`. Otherwise the slot is stored empty.
+- `GetModel` (`0x1800a2da0`) loads an entry that was not preloaded, lazily and synchronously, on the first call that asks
+  for it. It logs "client model cache miss" when `host_showcachemiss` is set. Flag `1` (`RES_FATALIFMISSING`) disconnects
+  on a failed load.
+- `SetSound` follows the same preload rule through `S_PrecacheSound`. `GetSound` (`0x1800a2ef0`) loads a sound on its
+  first ask when it was not preloaded.
+- `SetGeneric` stores the name. `SetDecal` stores the name and calls `0x1800bdbb0`.
+
+**Which entries carry preload.** Read from source: the server's `CBaseEntity::PrecacheModel` defaults `bPreload = true`
+(`baseentity.h:1947`), and `PrecacheSound` always passes `true` (`SoundEmitterSystem.cpp:1507`). A late precache is
+allowed (`baseentity.cpp:5430-5434`). How many entries in a real demo carry flag 2, and how many arrive after signon, is
+*not measured*. That is the first probe, with a control: the world entry and a `*N` brush entry must be present.
+
+**The client's own level-init precache is not table-driven.** `W_Precache` reads every weapon script in
+`scripts/weapon_manifest.txt` at level load (`c_world.cpp:147-149`, `weapon_parse.cpp:163-189`).
+
+**Ours.** `DemoHost` already holds the model names (`_precache`) and `SoundNames`, and `StringTableEntry.UserData`
+carries the preload flag. Nothing loads from either. The consumers below scan the whole timeline instead:
+
+| consumer | file:line | the engine's route |
+|---|---|---|
+| models loaded | `DemoModels.Needed`, `DemoModels.cs:348-442`, at `LoadedMap.cs:404` | `modelprecache` ∪ `DynamicModels`: preloaded on arrival, else on first `GetModel` |
+| models packed | `DemoModels.ToPack` `:467-530`, `Precache` `:276-326`, at `ViewerPresenter.cs:694` | the same entries |
+| worn and skinned | `DemoModels.Worn` `:630-670` | the same entries, decided when the model loads |
+| sprites | `DemoModels.Sprites` `:547-618` | `modelprecache` entries; rope, head label and sun materials are client precaches, *to be read* |
+| sounds | `DemoSounds.Precache`, `DemoTimeline.SoundsToPrecache` | `soundprecache` through `SetSound` / `GetSound`; surface, script and soundscape sounds stay client level-init |
+| appearance | `DemoAppearance.Ensure` `:62-190` | the whole weapon manifest at level init; scenes on arrival, *to be read*; face lengths from `S_PrecacheSound` |
+| particle systems | `LoadedMap.ParticleSystemsUsed` `:173-187` | `ParticleEffectNames` on arrival, plus the client's level-init calls |
+| decal materials | `LoadedMap.cs:318-362` | `decalprecache` → `SetDecal` on arrival |
+| shot traces | `LoadedMap.cs:272-370` | traced when fired (`TE_FireBullets`): a group C stream |
+| war paint | `LoadedMap.cs:452` | composited when the item is created, *to be read* |
+
+`DemoModels.cs:271-274` records a choice of the timeline over `modelprecache` because the timeline is narrower. That is a
+departure from the engine. Parity is the table, which loads more models and draws the same picture.
+
+**The port.**
+
+1. **The host holds** each precache table's entries and flags (`_precache`, `SoundNames`, plus `ParticleEffectNames` and
+   `decalprecache`), copied into each checkpoint.
+2. **The host records arrivals** — (table, index, name, preload flag, read tick) — for each entry that `AddString` or
+   `SetStringUserData` would have fired on, with the engine's index guards. The presentation receives them over the same
+   half-open span the sounds use (`Hear`): each arrival goes to exactly one frame, and a paused frame takes none.
+3. **The viewer**, on each arrival, loads it in that frame when it is preloaded (decode, pack, add materials, sounds and
+   particle systems), and otherwise marks the slot known. Signon arrivals all come before the first drawn frame.
+4. **A model asked for before it is loaded** loads synchronously on the ask, as `GetModel` does, and logs a cache miss.
+   This needs an incremental add of materials and textures, because `LoadedMap.cs:396-399` builds the table once. That
+   is the main work.
+5. **Weapon scripts** are read for the whole manifest at level init.
+
+**Tests to write red first.**
+
+- **Conformance**, `Core.Tests`, on `SyntheticDemo`:
+  - `Hear_ModelPrecacheCreate_OffersEveryEntryAboveTheWorld`
+  - `Hear_SoundPrecacheCreate_OffersFromIndexOne`
+  - `Hear_LatePrecacheUpdate_ArrivesInTheFrameThatReadsIt`
+  - `Hear_UserDataChangedOnAnExistingEntry_ArrivesAgain`, with a control: unchanged data does not arrive again
+  - `Hear_DemStringTables_OffersItsEntries`
+  - `Restore_Checkpoint_KeepsTheTablesAndRepeatsNoArrival`
+- **Presentation**:
+  - `Update_PreloadedArrival_LoadsTheModelInThatFrame`
+  - `Model_AskedBeforeLoaded_LoadsOnTheAskAndLogsAMiss`
+  - `Appearance_AtLevelInit_ReadsEveryManifestScript`
+- **Output level**: on `z1800`, every model the frame draws is in the tables or the client's level-init set. The
+  difference is recorded as a measurement, not asserted.
+
+**Deferred to group G.**
+
+- A seek's pre-roll.
+- A seek landing past a late precache.
+- The shot traces' tracer counter as host state.
+- The B814 reload after a lost world.
+
+`0x1801e6880` and the `DynamicModels` forward are still *to be read*.
+
+*Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
+defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
+and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.

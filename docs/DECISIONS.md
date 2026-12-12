@@ -12335,3 +12335,24 @@ would come from.
 block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 is done; the block
 is rewritten then to say what a beta.71 user sees change.
 
+## D286 — a precache that arrives mid-match loads in the frame that reads it, as TF2's does (2026-12-12)
+
+**The question** (D283 step 6, group D). TF2 loads a model or sound whose precache string-table entry first arrives
+MID-MATCH (a string-table update after signon) inside the frame that reads that update, so TF2 hitches there. The
+viewer holds the whole recording and could look ahead and load every such entry before the first frame, which would
+be above Valve. Asked which the viewer should do, **the owner picked "Match TF2, hitch"** (a picked option, D183; no
+reasoning was given beyond the standing parity rule, D89).
+
+**A follow-up question, not a decision.** Later the same day the owner asked: *"shouldnt tf2 prechache, all be during
+load too? its literally called a PREchache"*. Answered: almost all of it is; the precache tables are filled at signon,
+before the first frame. The engine still lets a server add an entry mid-match, which reaches the client as a table
+update and is loaded by the table's callback then (finding 118, "Group D, precache"). This decision covers only those
+late entries. How many a real demo carries is measured by the group D probe before anything is built.
+
+**What it changes.**
+- D87 (load at load time) is narrowed, not reversed: every entry present at signon still loads before the first frame.
+  Its reasoning, *"the set is known before the first frame, because the recording already happened"*, is the
+  whole-demo look-ahead this decision declines for the late entries.
+- The source of what loads is the engine's precache tables, as the engine reads them, rather than the timeline's
+  narrower model list (`DemoModels.cs`). That part is the standing parity rule, not this decision.
+

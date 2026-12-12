@@ -47,6 +47,14 @@ returning true, so a set grown elsewhere never reached the device.
 
 See [[instrument-bugs-outnumber-decoder-bugs]], [[output-level-assertion-or-it-is-not-done]].
 
+**Late precache hitches, as TF2 does (owner decision 2026-12-12, D286, D283 group D).** Asked whether a
+string-table entry first precached MID-MATCH should load in the frame that reads it (TF2 hitches
+there) or be pre-loaded by a whole-demo look-ahead (above Valve), the owner picked "Match TF2, hitch".
+Signon entries still load before the first frame. The source of the list is the precache TABLE, not
+the timeline's narrower model list (`DemoModels.cs`). Engine route: the table callbacks installed at
+`ProcessCreateStringTable`, `SetModel`/`SetSound` on `RES_PRELOAD`, lazy `GetModel`/`GetSound`
+otherwise (finding 118, group D). Recorded as a picked option ([[a-picked-option-is-not-a-voiced-decision]]).
+
 ---
 
 ## `a-derived-path-is-in-no-load-list` — a model named by an item is named by no track
