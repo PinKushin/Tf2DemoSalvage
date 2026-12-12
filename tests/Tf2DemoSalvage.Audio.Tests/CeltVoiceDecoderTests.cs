@@ -46,7 +46,7 @@ public sealed class CeltVoiceDecoderTests
     {
         nint mode = NativeCelt.ModeCreate(CeltVoiceDecoder.HighSampleRate, CeltVoiceDecoder.HighFrameSize, out int error);
         error.ShouldBe(NativeCelt.Ok);
-        nint encoder = NativeCelt.EncoderCreateCustom(mode, 1, out error);
+        nint encoder = CeltEncoder.CreateCustom(mode, 1, out error);
         error.ShouldBe(NativeCelt.Ok);
         using CeltVoiceDecoder decoder = new(high: true);
         short[] decoded = [];
@@ -63,13 +63,13 @@ public sealed class CeltVoiceDecoderTests
                 }
 
                 byte[] compressed = new byte[CeltVoiceDecoder.HighCompressedFrameBytes];
-                NativeCelt.Encode(encoder, tone, tone.Length, compressed, compressed.Length).ShouldBe(compressed.Length);
+                CeltEncoder.Encode(encoder, tone, tone.Length, compressed, compressed.Length).ShouldBe(compressed.Length);
                 decoded = decoder.Decode(compressed);
             }
         }
         finally
         {
-            NativeCelt.EncoderDestroy(encoder);
+            CeltEncoder.Destroy(encoder);
             NativeCelt.ModeDestroy(mode);
         }
 

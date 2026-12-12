@@ -14,6 +14,8 @@
          about is exactly the property being relied on here. Same justification, same wording, as
          Core.Tests and Content.Tests, which carry it for the same suites. -->
     <NoWarn>$(NoWarn);CA5394</NoWarn>
+    <!-- The CELT encoder's LibraryImport (CeltEncoder.cs) generates unsafe marshalling. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
