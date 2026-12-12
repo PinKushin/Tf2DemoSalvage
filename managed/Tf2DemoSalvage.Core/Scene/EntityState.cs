@@ -539,6 +539,39 @@ public sealed partial class EntityState
     /// </remarks>
     public SceneFog? SkyboxFog() => FogAt(LocalTable, "m_skybox3d.fog");
 
+    /// <summary>A controller's whole <c>m_fog</c> (<c>c_env_fog_controller.cpp:18-37</c>), for the local player's fog.</summary>
+    /// <returns>The fields as received; one never sent keeps <c>C_FogController</c>'s constructor value (<c>:42-48</c>).</returns>
+    public FogParams ControllerFog() => FogParamsAt(FogControllerTable, "m_fog");
+
+    /// <summary>The local player's whole <c>m_skybox3d.fog</c>, which the 3D sky reads as it stands.</summary>
+    /// <returns>The fields as received, an unsent <c>maxdensity</c> 1 as <see cref="SkyboxFog"/> reads it.</returns>
+    public FogParams SkyboxFogParams() => FogParamsAt(LocalTable, "m_skybox3d.fog");
+
+    private FogParams FogParamsAt(string table, string path)
+    {
+        string Key(string field) => $"{table}.{path}.{field}";
+        uint Colour(string field) => (uint)(Integer(Key(field)) ?? 0);
+        float Float(string field) => Number(Key(field)) ?? 0f;
+
+        return new FogParams(
+            Vector(Key("dirPrimary")) ?? default,
+            Colour("colorPrimary"),
+            Colour("colorSecondary"),
+            Colour("colorPrimaryLerpTo"),
+            Colour("colorSecondaryLerpTo"),
+            Float("start"),
+            Float("end"),
+            Float("farz"),
+            Number(Key("maxdensity")) ?? 1f,
+            Float("startLerpTo"),
+            Float("endLerpTo"),
+            Float("lerptime"),
+            Float("duration"),
+            Integer(Key("enable")) is not (null or 0),
+            Integer(Key("blend")) is not (null or 0),
+            Integer(Key("radial")) is not (null or 0));
+    }
+
     /// <summary>The handle of the fog controller this player views through, <c>m_PlayerFog.m_hCtrl</c>.</summary>
     /// <remarks>DT_Local (c_baseplayer.cpp:201); null on every entity but the recording's own player.</remarks>
     public int? FogControllerHandle() => Integer($"{LocalTable}.m_PlayerFog.m_hCtrl");
@@ -574,12 +607,14 @@ public sealed partial class EntityState
             return null;
         }
 
+        // `GetFogColor`'s `VectorScale( pColor, 1.0f / 255.0f )` (viewrender.cpp:1577), a multiply, which a division
+        // misses by an ulp on some bytes.
         return new SceneFog(
             start,
             end,
-            ((uint)packed & 0xFF) / 255f,
-            (((uint)packed >> 8) & 0xFF) / 255f,
-            (((uint)packed >> 16) & 0xFF) / 255f,
+            ((uint)packed & 0xFF) * (1.0f / 255.0f),
+            (((uint)packed >> 8) & 0xFF) * (1.0f / 255.0f),
+            (((uint)packed >> 16) & 0xFF) * (1.0f / 255.0f),
 
             // **Absent means 1, not 0.** maxdensity caps the fog; a controller that does not send
             // it wants no cap, and defaulting to zero would switch fog off entirely while

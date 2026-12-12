@@ -54,6 +54,7 @@ public sealed class HostFrameStateProbe : IProbe
 
         int frames = 0;
         int printed = 0;
+        int fogShown = 0;
         Dictionary<string, int> off = [];
         Dictionary<string, int> exercised = [];
         int last = int.MinValue;
@@ -81,9 +82,19 @@ public sealed class HostFrameStateProbe : IProbe
                 ("spectator gui", host.SpectatorGuiShown),
                 ("touched point", host.TouchedPoint >= 0),
                 ("escort red", host.EscortFor(SceneTeams.Red) != default),
-                ("escort blue", host.EscortFor(EscortPanels.TeamBlue) != default)])
+                ("escort blue", host.EscortFor(EscortPanels.TeamBlue) != default),
+                ("world fog", host.WorldFog is not null),
+                ("sky fog", host.SkyFog is not null)])
             {
                 exercised[name] = exercised.GetValueOrDefault(name) + (set ? 1 : 0);
+            }
+
+            // The fog's differences are the transition and the lerp the timeline does not run: each is printed.
+            if (fogShown < shown && (host.WorldFog != timeline.FogAt(at) || host.SkyFog != timeline.SkyFogAt(at)))
+            {
+                fogShown++;
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"  fog off at {at} (curtime {host.CurTime:0.000}): host {host.WorldFog} / {host.SkyFog}; tl {timeline.FogAt(at)} / {timeline.SkyFogAt(at)}"));
             }
 
             if (printed < shown && hostFrame.Objectives is { } hosted && timeline.ObjectivesAt(at) is { } recorded &&
@@ -130,6 +141,8 @@ public sealed class HostFrameStateProbe : IProbe
         ("flags", Equals(hostFrame.Flags, timeline.FlagsAt(at))),
         ("passtime", Equals(hostFrame.Passtime, timeline.PasstimeAt(at))),
         ("robot destruction", Equals(hostFrame.RobotDestruction, timeline.RobotDestructionAt(at))),
+        ("world fog", host.WorldFog == timeline.FogAt(at)),
+        ("sky fog", host.SkyFog == timeline.SkyFogAt(at)),
     ];
 
     /// <summary>The convars by value: every name either side's server changed, read on both.</summary>

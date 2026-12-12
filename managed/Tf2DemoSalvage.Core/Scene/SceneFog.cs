@@ -26,11 +26,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// both 2011 koth_viaduct recordings. A demo without one draws no fog rather than a default, which
 /// is the honest reading — the alternative invents weather.
 ///
-/// **Not carried here: the lerp targets.** <c>m_fog.startLerpTo</c>, <c>endLerpTo</c>,
-/// <c>colorPrimaryLerpTo</c>, <c>lerptime</c> and <c>duration</c> let the server animate a fog
-/// change over time, and the client interpolates between the two sets. This takes the current values
-/// only, so a fog transition arrives as a step at the tick the server finished it rather than as a
-/// fade. Recorded as a known limit rather than discovered from a screenshot later.
+/// **The timeline's record takes the current values only**; the host's (<see cref="PlayerFog"/>) runs the
+/// handle-change transition, the <c>lerptime</c> lerp and the <c>blend</c> mix as the client does, and the
+/// camera draws the host's where it has landed (finding 118).
 /// </remarks>
 public readonly record struct SceneFog(
     float Start,

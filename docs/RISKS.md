@@ -11757,7 +11757,10 @@ exactly this and it had never been run on the overlay lump.
 > none where Valve fogs them to grey (`decalmodulate_dx9.cpp:80`) — named ceiling. The view's fog is the controller the
 > local player's `m_PlayerFog.m_hCtrl` names (`ViewFog`, `UpdateFogController`); the 3D skybox draws through the
 > player's `m_skybox3d.fog` with its distances over the sky scale (`Enable3dSkyboxFog`). POV demos carry the handle in
-> `dem_stringtables` — B452, fixed. Not done: the `lerptime` transition, `blend`'s two-colour view-angle mix, `fog_override` and its cvars, fog on
+> `dem_stringtables` — B452, fixed. **Done 2026-12-12 (D283 group B, finding 118 "the local player's fog"):** the
+> handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
+> two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
+> `farz` on the far plane, `fog_override` and its cvars, fog on
 > detail sprites, particles and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.

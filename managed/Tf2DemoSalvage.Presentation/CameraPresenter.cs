@@ -114,10 +114,14 @@ public sealed class CameraPresenter
     }
 
     /// <summary>The demo's feeds at the transport's tick, for the device, read where the window read them: after the camera.</summary>
-    public TickFeeds FeedsNow() =>
+    /// <param name="landed">
+    /// The host landed on the tick (D283 group B), whose local player's fog is the drawn one: the transition and the lerp
+    /// run on its frame clock. Null reads the timeline's record.
+    /// </param>
+    public TickFeeds FeedsNow(DemoHost? landed = null) =>
         new(
-            _timeline?.FogAt(_window().Tick),
-            _timeline?.SkyFogAt(_window().Tick),
+            landed is null ? _timeline?.FogAt(_window().Tick) : landed.WorldFog,
+            landed is null ? _timeline?.SkyFogAt(_window().Tick) : landed.SkyFog,
             _timeline?.PointCameras.At(_window().Tick) ?? [],
             _timeline?.Tonemap.At(_window().Tick) ?? default);
 

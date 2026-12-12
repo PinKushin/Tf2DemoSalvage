@@ -60,6 +60,7 @@ public sealed class DemoHost : IDisposable
     private readonly DemoPlayer? _view;
     private readonly NameTable _materials = new();
     private readonly EscortPanels _escort = new();
+    private readonly PlayerFog _fog = new();
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -161,6 +162,12 @@ public sealed class DemoHost : IDisposable
     /// null before one carrying an index. The system's own early return on an unchanged index and entity is the mixer's.
     /// </summary>
     public SceneSoundscape? Soundscape { get; private set; }
+
+    /// <summary>The fog `EnableWorldFog` draws this frame through, or null for none.</summary>
+    public SceneFog? WorldFog { get; private set; }
+
+    /// <summary>The fog `Enable3dSkyboxFog` draws the 3D sky through this frame, or null for none.</summary>
+    public SceneFog? SkyFog { get; private set; }
 
     /// <summary>`CTFHudEscort`'s state for a team, as the train watchers received have left it.</summary>
     /// <param name="team">`m_nTeam`.</param>
@@ -284,22 +291,53 @@ public sealed class DemoHost : IDisposable
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
         Entities?.UpdateClientSideAnimations(frame, (float)frameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
-        // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )` (`c_baseplayer.cpp:1025-1051`).
-        if (Entities?.Get(_playerSlot + 1) is { DataChangeEventQueued: true } && _table is not null &&
-            _table.TryGet(_playerSlot + 1, out EntityState? local))
+        // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
+        // `FogControllerChanged` on a new handle (`c_baseplayer.cpp:1025-1056`).
+        EntityState? local = null;
+        bool hasLocal = Entities?.Get(_playerSlot + 1) is not null && _table is not null && _table.TryGet(_playerSlot + 1, out local);
+        if (hasLocal && Entities!.Get(_playerSlot + 1) is { DataChangeEventQueued: true } changed)
         {
-            Soundscape = SceneSoundscape.Of(local) ?? Soundscape;
+            Soundscape = SceneSoundscape.Of(local!) ?? Soundscape;
+            (int? handle, FogParams? controller) = FogController(local!);
+            _fog.DataChanged(handle, controller, changed.DataChangeEventCreated, frame.CurTime);
         }
 
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
-        // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).
+        // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
+        // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). Then the render's `EnableWorldFog` and
+        // `Enable3dSkyboxFog` with the local player's `pl.v_angle` (`viewrender.cpp:4708-4836`).
         Entities?.PerformThinkFunctions(frame.CurTime, (float)frameTime);
         Entities?.Simulate(frame, (float)frameTime);
+        if (hasLocal)
+        {
+            (int? handle, FogParams? controller) = FogController(local!);
+            _fog.Update(handle, controller, frame.CurTime);
+            WorldFog = _fog.World(frame.CurTime, Entities!.LocalViewAngles);
+            SkyFog = PlayerFog.Sky(local!.SkyboxFogParams(), Entities.LocalViewAngles);
+        }
+        else
+        {
+            WorldFog = null;
+            SkyFog = null;
+        }
 
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect) => host.Fire(effect));
+    }
+
+    /// <summary>
+    /// The local player's `m_hCtrl`, null for the invalid handle, and the `m_fog` of the controller it resolves to, null for
+    /// none (`if ( m_Local.m_PlayerFog.m_hCtrl )`).
+    /// </summary>
+    private (int? Handle, FogParams? Controller) FogController(EntityState local)
+    {
+        int? handle = local.FogControllerHandle() is { } raw && raw != EntityState.NoHandle ? raw : null;
+        FogParams? controller = _table!.Resolve(handle) is { } slot && _table.TryGet(slot, out EntityState? found)
+            ? found.ControllerFog()
+            : null;
+        return (handle, controller);
     }
 
     /// <summary>A due event's `PostDataUpdate`: only the player animation event has a receiver here yet.</summary>

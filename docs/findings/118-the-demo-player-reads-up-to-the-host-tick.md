@@ -1033,6 +1033,71 @@ it waits for group G's clock. The convar and rules readers stamped at an event's
 players; the effect readers of the rules. Fog is a port, not a move: the timeline keeps the controller's current values
 only, where the client runs `FogControllerChanged`'s transition on a handle change and `UpdateFogBlend` every frame
 (`c_baseplayer.cpp:2767-2873`), and the view blends `lerptime` at draw (`viewrender.cpp:1503-1655`): B139's open list.
+The fog is now ported; see the next section.
+
+### Group B, the local player's fog (2026-12-12)
+
+**The engine, read** (source, every branch quoted in the session). `C_BasePlayer::OnPreDataChanged` saves
+`m_hOldFogController = m_Local.m_PlayerFog.m_hCtrl` once a frame (`c_baseplayer.cpp:799`, through `AddDataChangeEvent`'s
+dedupe), and the local player's `OnDataChanged` calls `FogControllerChanged( updateType == DATA_UPDATE_CREATED )` when the
+two differ (`:1051-1056`). That copies the old `m_CurrentFog` colour, start and end and the new controller's, stamps
+`m_flTransitionTime` with `curtime` (or -1 to snap), copies the controller whole into `m_CurrentFog` and runs
+`UpdateFogController` (`:2767-2797`). `UpdateFogController` runs again in the local player's `Simulate` every frame
+(`:2174-2180`): with a controller and no transition it copies the controller only while the old handle equals the current
+one and `fogparams_t::operator !=` says it changed (`baseplayer_shared.cpp:2075-2096`, `dirPrimary` within 0.01); with no
+controller it sets `farz` -1 and `enable` false; then `UpdateFogBlend` fades the colour, start and end from old to new by
+`(curtime - m_flTransitionTime) / duration` and slams the new values once that reaches the duration (`:2840-2873`). The
+colour is a `color32`, so each frame's blend truncates to a byte (`SetR`). A new player object starts with
+`m_CurrentFog` zeroed (`C_BaseEntity::operator new` clears the allocation) and `m_flTransitionTime` -1
+(`playernet_vars.h:77-87`).
+
+At draw, `EnableWorldFog` (`viewrender.cpp:4708-4736`) reads `m_CurrentFog`: `GetFogColorTransition` moves both colours
+toward their `*LerpTo` by `1 - (lerptime - curtime) / duration` while `lerptime >= curtime`, and `GetFogStart` and
+`GetFogEnd` move toward `startLerpTo` and `endLerpTo` while `lerptime > curtime` (`>`, not `>=`: at `curtime == lerptime`
+the colour has reached its target and the start is back to `start`). With `blend`, the colour is primary and secondary
+mixed by `0.5 * forward · dirPrimary + 0.5`, `dirPrimary` normalised in place and `forward` the local player's
+`EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`, `c_tf_player.cpp:7280-7290`); then `VectorScale` by
+`1.0f / 255.0f`. The 3D sky reads the player's `m_skybox3d.fog` as it stands, with its own `blend` and no transition or lerp
+(`:1729-1836`).
+
+**On the host.** `PlayerFog` holds `m_CurrentFog`, the old handle and the transition. `DemoHost.RunFrame` hands it the
+local player's queued data change (handle, the resolved controller's `m_fog`, whether it is the creation) at render
+start, as the soundscape is taken, runs `UpdateFogController` after `Simulate`, and then draws `WorldFog` and `SkyFog` at
+the frame's `curtime` with `ClientEntityList.LocalViewAngles` as the eye. The old handle before a frame's packets is the
+one the last data change read: the handle changes only by a packet the player is in, and each such frame queues a change.
+The camera's feeds take the landed host's fog (`CameraPresenter.FeedsNow(landed)`), the timeline's otherwise.
+
+**A correction found on the way.** `EntityState.FogAt` scaled the colour by dividing by 255; the engine multiplies by
+`1.0f / 255.0f`, which differs in the last bit on some bytes. Changed to the engine's form, with `FogSampleDecodeTests`.
+
+**Tested** (`PlayerFogConformanceTests`, synthetic, 1/64 s ticks so every clock is exact): a handle change on a delta
+fades over the new controller's four-tick duration (start 100→325→550→775→1000, red 200→150→100→50→0); the player's
+creation snaps where a fade from the zeroed fog would draw none; no controller draws none; a `lerptime` 10.0625 with
+duration 0.125 draws start 500 and 600 at 10 and 10.015625, then 100 at 10.0625 while the colour has reached the target;
+`blend` with `dirPrimary` (-2, 0, 0) draws the secondary colour, which an unnormalised direction would not. Sabotage:
+`m_flTransitionTime` never -1 on a snap reddened the creation and lerp tests.
+
+**Measured** (`host-frame-state`, every landed tick, with world and sky fog in the control column):
+
+| demo | ticks | world fog off the timeline | world / sky fog set on the host |
+|---|---|---|---|
+| POV match (`rgl-pug-2026-08-10-pov`) | 143,355 | 0 | 143,355 / 0 |
+| 2011 `koth_viaduct` POV | 8,287 | 8,287 | 8,287 / 8,287 |
+| 2009 `cp_badlands` POV | 37,397 | 0 | 37,397 / 37,397 |
+
+Sky fog is 0 apart on all three. The viaduct column is all `blend`, which the timeline never applied: its controller sends
+`blend 1`, `dirPrimary (0.781, -0.594, 0)` and a secondary colour of (191, 170, 215) (`Cli -t -e`). The probe's host has
+no view, so its eye is +X; the factor is 0.5 · 0.796 + 0.5 ≈ 0.898, and red 213 · 0.898 + 191 · 0.102 = 210.76, which is
+the host's 0.8265 × 255 (arithmetic). In the viewer the eye is the recorder's, so the mix moves as he turns. No demo of the
+three changes its fog controller or sends a `lerptime` ahead of the clock, so the transition and the lerp are exercised by
+the synthetic tests only.
+
+**Not ported:** `PreThink`'s `UpdateFogController` (`c_baseplayer.cpp:2062`), which runs only inside a predicted command;
+this host's `RunPrediction` latches the origin and runs no command, so the engine's prediction can end a transition up
+to the prediction lead earlier than here. `fog_override` and its cvars, `cl_leveloverview`. A parented player's eyes
+(`EyeAngles` through the move parent). `farz` is held in `PlayerFog.Current` but the renderer's far plane does not read it
+(`view.cpp:607-614`). `VectorNormalize` is `vector.h`'s inline; which of it and `mathlib`'s `_VectorNormalize` the shipped
+client links is not checked.
 
 ## Not read here
 
