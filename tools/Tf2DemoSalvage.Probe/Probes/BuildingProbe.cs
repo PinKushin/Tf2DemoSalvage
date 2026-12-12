@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// The control: on every tick a building exists, its builder must resolve to a `CTFPlayer` the host's entity table
 /// holds on that tick. A builder that never resolves means the read is broken, not the demo; so does no building at all,
 /// and either exits 1. The host's frame lists no players (`DemoHost` reads its frame state with none), so the builder is
-/// checked against the entity table rather than the frame. Played one tick a frame (<see cref="HostTicks.Frames"/>);
+/// checked against the entity table rather than the frame. Played one tick a frame (<see cref="HostTicks.Frames(string, Tf2DemoSalvage.Scene.GameContent)"/>);
 /// before D283 group H it read the timeline's `BuildingsAt` over every tick.
 /// </remarks>
 public sealed class BuildingProbe : IProbe

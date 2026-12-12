@@ -1806,8 +1806,8 @@ Each control was broken once, run, and restored with an inverse edit. Each failu
 - `static-sounds`, taking one sound fewer per span: 23,130 of 32,144.
 - `HostTicks`, expecting a tick two ahead: the skip assertion threw at tick 0 to 1.
 - The stall cap: set to 0, it did not fire, because every frame on `z1800` lands a new tick, the stopping frame
-  included. So neither the stall nor the stopping-frame case occurs on this demo. With the comparison also made
-  `>=`, the throw path fired: "the walk stalled at tick 0".
+  included. With the comparison also made `>=`, the throw path fired: "the walk stalled at tick 0". (Round 5 deleted
+  the cap: it cannot fire, see below.)
 
 **References to the deleted probes.** Production counters that only the deleted probes read are removed (D180):
 `ScenePropTrack.UpdatesMovedOrTurned` and `UpdatesHeld` (`latch-drawn`), and `InterpolatedHistory.PruneOnce` and
@@ -1828,15 +1828,29 @@ written.
   insert test; making the span's end `<` failed both bound tests.
 - `static-sounds` also fails when the host added no sound, where an equal count proves nothing. Its count of
   forgotten spans is gone: on a walk of one tick a frame it cannot fire, and the count check already catches a loss.
-- `HostTicks` counts a stall on every frame, before the check for frame state, so a walk stuck before its first frame
-  state is caught. `last` moves on every landed tick, frame state or not, so a tick landed without frame state cannot
-  fake a skip on the next one. With the stall count never reset, `z1800` threw "the walk stalled at tick 10000";
-  restored, `static-sounds` reads 32,144 of 32,144 again.
+- `HostTicks` stall and skip guards were reworked; rounds 3 to 5 replaced them, see below.
 
-**Review round 3 (2026-12-12).** `HostTicks` keeps one tick tracker. A tick landed on a frame with no frame state is
-carried to the next frame that has one, so counting `Landed` counts every tick. A tick back to 0 is the `dem_synctick`
-restart (`DemoPacketReader` sets `TickOffset` to the host tick) and is not a skip. `HudStates.Interval` has a test for a
-negative interval, which falls back like 0. Reruns on `z1800` are unchanged, landed ticks included: 57,550 in all four.
+**Review round 3 (2026-12-12).** `HudStates.Interval` has a test for a negative interval, which falls back like 0. The
+`HostTicks` changes of rounds 2 to 4 are superseded by round 5.
+
+**Review rounds 4 and 5 (2026-12-12): what `HostTicks` does now.** It hands back every frame from the host's first
+frame state on, with `Landed` true when the playback tick differs from the frame before. Frames before the first frame
+state are not handed back, and none is skipped after it: `DemoHost.Frame` is set by the first packet read and never
+cleared. It throws only when a landed tick is neither the next one nor 0, the tick a `dem_synctick` restarts at
+(`DemoPacketReader` sets `TickOffset` to the host tick). It has no stall guard: the playback tick is the host tick less
+that offset, and a frame of one interval runs exactly one host tick, so the tick rises every frame. Only a
+`dem_synctick` moves the offset, and the reader consumes each one, so the walk always ends.
+
+`HostTicksTests` (Corpus.Tests, which references the probe tool) walks synthetic demos through a bytes overload, which
+the path overload calls. A plain walk yields ticks 1 to 5, each landed. A `dem_synctick` after packet 2 yields 1, 0, 1,
+2, 3, 4, 5 and does not throw. Removing the `at != 0` allowance failed the sync test with "skipped from tick 1 to 0".
+Running two intervals a frame failed both tests ("skipped from tick 2 to 4", "from tick 0 to 2"). A demo file cannot
+force that skip on this route, because nothing in a file moves the offset forward. So the skip check is proven by
+breaking the walk, not by an authored demo.
+
+**Why five rounds (D269).** `HostTicks` was an instrument fixed by reading, with no test of its own. Each round added a
+guard, and a later review showed it could not fire: the stall cap, `lastSeen`, and `pending`. The method changed in
+round 5: delete what cannot fire, then pin what is left with synthetic tests that predict exact tick lists.
 
 **Restoring a deleted probe.** The deletions and the first moves are one commit. Find it with
 `git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs`, then check the file out from its

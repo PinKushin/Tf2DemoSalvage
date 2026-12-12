@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// The control is `m_iTimerToShowInHUD`: a round-based map names a timer for the HUD, and that timer must be among those
 /// read. A named timer missing from the list means the read is broken, not the demo. A map that names none (KOTH) makes
 /// that control 0 of 0, so the ticks holding any timer are counted beside it: a timer entity every round map carries.
-/// Either failing exits 1. Read off the demo player's host, one tick a frame (<see cref="HostTicks.Frames"/>, D283 group
+/// Either failing exits 1. Read off the demo player's host, one tick a frame (<see cref="HostTicks.Frames(string, Tf2DemoSalvage.Scene.GameContent)"/>, D283 group
 /// B); before group H it read the timeline over every tick.
 /// </remarks>
 public sealed class RoundTimerProbe : IProbe
