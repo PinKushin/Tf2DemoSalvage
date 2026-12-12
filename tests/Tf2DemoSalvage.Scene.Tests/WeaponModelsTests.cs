@@ -626,6 +626,32 @@ public sealed class WeaponModelsTests
             .ShouldContain(GloveWorldModel);
     }
 
+    /// <remarks>
+    /// **D287's look-ahead hands pairs, not tracks** (`ItemLookAhead.Collect`, finding 118 group D): the same per-class walk
+    /// as <see cref="AllWornIn_ForAnItemWhoseModelDiffersPerClass_NamesEveryClasssVariant"/>, asked of a pair.
+    /// </remarks>
+    [Test]
+    public void AllWornIn_ForAPairCarryingAPerClassItem_NamesEveryClasssVariant()
+    {
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", HatItem)])];
+
+        worn.ShouldContain(ScoutHatModel);
+        worn.ShouldContain(SoldierHatModel);
+    }
+
+    /// <remarks>
+    /// **One item on two classes is asked twice, because `For` falls back to each class's stock route.** The look-ahead's set
+    /// has no order, so a walk keyed on the item alone would ask whichever class came first — here one with no stock route —
+    /// and lose the rocket launcher's stock model.
+    /// </remarks>
+    [Test]
+    public void AllWornIn_ForAnUnknownItemOnTwoClasses_AsksEachClasssStockRoute()
+    {
+        Weapons()
+            .AllWornIn([("CTFNoSuchWeapon", UnknownItem), (RocketLauncherServerClass, UnknownItem)])
+            .ShouldContain(StockRocketLauncherModel);
+    }
+
     /// <summary>A resolver over a hand-authored schema, a rocket launcher's script, a shovel's and the objects file.</summary>
     private static WeaponModels Weapons() => new(Files, new RecordingLogger());
 
