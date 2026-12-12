@@ -547,6 +547,13 @@ public sealed partial class EntityState
     /// <returns>The fields as received, an unsent <c>maxdensity</c> 1 as <see cref="SkyboxFog"/> reads it.</returns>
     public FogParams SkyboxFogParams() => FogParamsAt(LocalTable, "m_skybox3d.fog");
 
+    /// <summary>
+    /// The local player's `m_skybox3d.area` (`playerlocaldata.cpp:64`, 8 bits unsigned), 255 on a map with no 3D sky
+    /// (`:243`); unsent it is 0, as the zeroed entity holds it.
+    /// </summary>
+    /// <returns>The area.</returns>
+    public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
+
     private FogParams FogParamsAt(string table, string path)
     {
         string Key(string field) => $"{table}.{path}.{field}";

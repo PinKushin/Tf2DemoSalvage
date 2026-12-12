@@ -1110,12 +1110,39 @@ world (`:5948`); its `CReflectionView` (`:6011`), drawn before that world (`:590
 `CRefractionView` (`:6232`). `CAboveWaterView::CRefractionView` sets the water volume's fog instead (`:6060`). Which of
 them run is `DrawWorldAndEntities`' choice (`:2652-2718`): cheap or expensive water from `DetermineWaterRenderInfo`,
 reflective glass in view, the eye in a fog volume; and a freeze frame (`:2059-2067`) or `cl_drawmonitors` 0
-(`:2075-2077`) skips the monitors and the main world view altogether. Every one of those is the map's water and glass
-or the renderer's settings at the eye, none of which the host holds, so the host normalises once per monitor drawn
+(`:2075-2077`) skips the monitors and the main world view altogether (now ported, below). The water and glass are the
+map's or the renderer's settings at the eye, none of which the host holds, so the host normalises once per monitor drawn
 (fogged ones on a restored copy) and once for the main view, which is exactly the count with no water or glass in any
 view, the common case. A water or glass view adds a normalisation per extra call: at most a last-bit difference in the
 blended colour (the measurement above). Evidence class: read from published source; the count with water is not
 measured.
+
+**The render's fog runs only on a frame the render draws, and the wire's write is not a render step (fourth review
+round).** Until then the host ran `DrawMonitors`, `EnableWorldFog` and `Enable3dSkyboxFog` in its client frame, every
+frame. The engine runs all three inside `CViewRender::RenderView`, and each is gated. A freeze frame
+(`m_flFreezeFrameUntil > curtime`, `viewrender.cpp:2059-2067`) draws only the saved texture: no monitor, no main view, no
+sky, so no fog call and no blend write-back that frame. `cl_drawmonitors` (`:168`, default 1) gates `DrawMonitors` alone
+(`:2074-2081`). The 3D sky's view is set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`,
+`:4962-4973`): the sky visible from the view origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0,
+a local player, and `m_skybox3d.area != 255` (`:4843-4863`); only then does `DrawInternal` call `Enable3dSkyboxFog`
+(`:4894`). The order within a drawn frame is monitors, then the sky view, which `AddViewToScene` draws at once
+(`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`), then `ViewDrawScene`'s world (`:2119`). So the host's fog
+moved into `DemoHost.RenderView(ViewGates)`, in that order, after `RunFrame`. `ViewGates.Skybox3dVisible` is the
+presentation's answer to the first two sky tests, because the visibility is a BSP question (`BspLeafTree.SkyboxVisibleFrom`
+in Content) that Core cannot reference; the host adds the local player and the area itself. A frame the sky does not
+draw leaves the held `dirPrimary` un-normalised, so the next drawn frame normalises once: a hidden sky is not a frame of
+write-back. The resend is the other way round: `RecvPropVector( m_skybox3d.fog.dirPrimary )` (`c_baseplayer.cpp:193`)
+writes the held direction as the packet is read, so `PlayerFog.SkyReceived` runs from the host's packet handling and a
+resend on a frozen or sky-hidden frame still replaces what the last draw wrote back. Evidence class: read from published
+source, held by PlayerFogConformanceTests with a direction of one millionth along +X, whose first and second
+normalisations blend at about 0.55 and 1.
+
+**`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
+MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative
+`flScale`) wraps: -5.5 truncates to -5 and stores 251. The host converts through `int` explicitly. Observed: net10 x64's
+own float-to-`byte` also gave 251 here, so the old code was not wrong on this runtime, only unspecified by C#; a saturating
+conversion (0) fails the test (sabotaged), and a floor would store 250 (arithmetic). Evidence class: read from published source; the MSVC instruction is
+the compiler's documented conversion, not disassembled from `client.dll`.
 
 **Rejected in the same review, with reasons.** The monitor view's far plane at `fog.End` with an end at or before the near
 plane: the engine sets `monitorView.zFar = pCameraEnt->GetFogEnd()` the same way (`viewrender.cpp:3207`), and our

@@ -200,8 +200,7 @@ public sealed class PlayerFog
             Radial = camera.Radial,
             ColorPrimary = (_current.ColorPrimary & 0xFF000000u) | (camera.ColorPrimary & 0x00FFFFFFu),
         };
-        // `enable` is true, so `Drawn` answers a fog.
-        return Drawn(ref fog, curtime, eye).GetValueOrDefault();
+        return Drawn(ref fog, curtime, eye) ?? throw new InvalidOperationException("A monitor's fog has enable set, so it is drawn.");
     }
 
     /// <summary>`EnableWorldFog` over one `fogparams_t`, which the blend's normalisation writes back into.</summary>
@@ -239,21 +238,14 @@ public sealed class PlayerFog
     /// transition or lerp: `GetSkyboxFogColor`'s blend (`:1729-1786`), `start`, `end`, `maxdensity`, `radial`.
     /// </summary>
     /// <param name="sky">`m_skybox3d.fog` as received.</param>
-    /// <param name="resent">Whether a packet since the last call carried `m_skybox3d.fog.dirPrimary`, or entered the player.</param>
     /// <param name="eye">The local player's `EyeAngles()`.</param>
     /// <returns>The fog, or null when `enable` is off.</returns>
     /// <remarks>
     /// The blend writes the normalised `dirPrimary` back into the player's `m_skybox3d.fog` (`:1766-1768`), where it stays
-    /// until the wire writes the property again: held here, and replaced whenever a packet carries it, changed or not (an
-    /// entering entity's baseline writes every field).
+    /// until the wire writes the property again (<see cref="SkyReceived"/>): `sky.DirPrimary` is not read.
     /// </remarks>
-    public SceneFog? Sky(FogParams sky, bool resent, (float Pitch, float Yaw) eye)
+    public SceneFog? Sky(FogParams sky, (float Pitch, float Yaw) eye)
     {
-        if (resent)
-        {
-            _skyDirection = sky.DirPrimary;
-        }
-
         if (!sky.Enable)
         {
             return null;
@@ -270,10 +262,20 @@ public sealed class PlayerFog
         return new SceneFog(sky.Start, sky.End, red, green, blue, sky.MaxDensity, sky.Radial);
     }
 
-    /// <summary>A new player's state (`fogplayerparams_t()`, `playernet_vars.h:77-87`, over a zeroed entity).</summary>
+    /// <summary>
+    /// The wire's write of `m_skybox3d.fog.dirPrimary` (`RecvPropVector`, `c_baseplayer.cpp:193`), as the packet carrying it
+    /// is read, whether or not anything is drawn: it replaces the held direction, changed or not (an entering entity's
+    /// baseline writes every field).
+    /// </summary>
+    /// <param name="direction">The direction as received.</param>
+    public void SkyReceived((float X, float Y, float Z) direction) => _skyDirection = direction;
+
+    /// <summary>
+    /// A new player's state (`fogplayerparams_t()`, `playernet_vars.h:77-87`, over a zeroed entity). The held sky direction
+    /// is not reset: the enter that creates the player has already written it (<see cref="SkyReceived"/>).
+    /// </summary>
     private void Reset()
     {
-        _skyDirection = default;
         _current = default;
         _received = null;
         _oldController = null;
@@ -341,9 +343,16 @@ public sealed class PlayerFog
         }
     }
 
-    /// <summary>`color32::SetR`/`SetG`/`SetB`: each float to an `unsigned char`, which truncates; alpha kept.</summary>
+    /// <summary>
+    /// `SetR`/`SetG`/`SetB( byte )` (`networkvar.h:388`): MSVC x64 takes a float to an `unsigned char` by `cvttss2si` to an
+    /// int, truncating toward zero, and keeps its low byte, so -5.5 stores 251. C# leaves a float to `byte` outside 0..255
+    /// unspecified in an unchecked context (net10 x64 happened to give 251, observed); float to int then int to `byte` is
+    /// the engine's by definition. Alpha kept.
+    /// </summary>
     private static uint WithRgb(uint color, float red, float green, float blue) =>
-        (color & 0xFF000000u) | (byte)red | ((uint)(byte)green << 8) | ((uint)(byte)blue << 16);
+        (color & 0xFF000000u) | LowByte(red) | (LowByte(green) << 8) | (LowByte(blue) << 16);
+
+    private static uint LowByte(float value) => unchecked((uint)(byte)(int)value);
 
     /// <summary>
     /// `CheckAndTransitionColor` (`viewrender.cpp:1481-1501`), with `FLerp( a, b, t ) = a + ( b - a ) * t`: the colour is

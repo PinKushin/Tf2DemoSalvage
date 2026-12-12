@@ -62,6 +62,7 @@ public sealed class HostFrameStateProbe : IProbe
         while (!host.Stopped && host.PlaybackTick < timeline.LastTick)
         {
             host.RunFrame(host.IntervalPerTick);
+            host.RenderView(new ViewGates(Frozen: false, DrawMonitors: true, Skybox3dVisible: true));
             int at = host.PlaybackTick;
             if (host.Frame is not { } hostFrame || at == last)
             {

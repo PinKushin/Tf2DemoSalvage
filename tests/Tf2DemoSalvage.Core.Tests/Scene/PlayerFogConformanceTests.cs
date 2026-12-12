@@ -204,6 +204,23 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
+    /// `SetR( byte )` (`networkvar.h:388`) takes `UpdateFogBlend`'s float through MSVC x64's float to `unsigned char`,
+    /// `cvttss2si` to an int and its low byte (`c_baseplayer.cpp:2850-2852`). A curtime a quarter second before the
+    /// transition time leaves `flScale` at -0.25, so red fading from 0 to 22 is 22 · -0.25 + 0 · 1.25 = -5.5, truncated
+    /// toward zero to -5, whose low byte is 251; a saturating conversion would store 0, a floor 250.
+    /// </summary>
+    [Test]
+    public void Update_ACurtimeBeforeTheTransition_StoresTheTruncatedIntsLowByte()
+    {
+        PlayerFog fog = new();
+        fog.DataChanged(ControllerA, Plain with { ColorPrimary = 0u }, created: true, 10f);
+        fog.DataChanged(ControllerB, Plain with { ColorPrimary = 22u, Duration = 1f }, created: false, 10f);
+        fog.Update(ControllerB, Plain with { ColorPrimary = 22u, Duration = 1f }, 9.75f);
+
+        FogParams.Channel(fog.Current.ColorPrimary, 0).ShouldBe(251f);
+    }
+
+    /// <summary>
     /// `Enable3dSkyboxFog` draws the player's own `m_skybox3d.fog`, blended as the world's is (`GetSkyboxFogColor`,
     /// `viewrender.cpp:1729-1786`): a direction of (-2, 0, 0) normalised against the +X forward is the secondary colour.
     /// </summary>
@@ -317,49 +334,129 @@ public sealed class PlayerFogConformanceTests
     /// <summary>
     /// The sky's blend writes the normalised `dirPrimary` back into the player's `m_skybox3d.fog` (`viewrender.cpp:1766-1768`),
     /// so a frame with no packet writing the property normalises the held, already normalised, vector again, and one whose
-    /// packet carries it, changed or not, starts again from the wire's. (3, 4, 0) normalised once and twice differs in the
-    /// last bit of red at yaw 0 (0x3F4CCCCE and 0x3F4CCCCD on the machine this was written on), but `rsqrtss` is the
-    /// processor's own estimate, so the held reading is also checked against a different direction on the wire: it is
-    /// ignored without a resend, red the held 0.8 and not (-3, 0, 0)'s 0, on any processor.
+    /// packet carries it, changed or not, starts again from the wire's. One millionth along +X normalised once meets
+    /// `VectorNormalize`'s added `1.0e-10f` and gives about 0.0995, a blend factor near 0.55; twice gives 1, red 255, on any
+    /// processor. A different direction on the wire that was not received, (-3, 0, 0), is not read.
     /// </summary>
     [Test]
     public void Sky_ASecondFrameWithAndWithoutAResend_NormalisesTheHeldOrTheReceivedDirection()
     {
-        FogParams sky = Plain with { Blend = true, ColorPrimary = 255u, ColorSecondary = 0u, DirPrimary = (3f, 4f, 0f) };
+        FogParams sky = Plain with { Blend = true, ColorPrimary = 255u, ColorSecondary = 0u, DirPrimary = (0.000001f, 0f, 0f) };
         PlayerFog held = new();
-        SceneFog? first = held.Sky(sky, resent: true, (0f, 0f));
+        held.SkyReceived(sky.DirPrimary);
+        SceneFog? first = held.Sky(sky, (0f, 0f));
         PlayerFog resent = new();
-        resent.Sky(sky, resent: true, (0f, 0f));
-        PlayerFog ignoring = new();
-        ignoring.Sky(sky, resent: true, (0f, 0f));
-        SceneFog? twice = new PlayerFog().Sky(sky with { DirPrimary = VectorMath.Normalized(3f, 4f, 0f) }, resent: true, (0f, 0f));
+        resent.SkyReceived(sky.DirPrimary);
+        resent.Sky(sky, (0f, 0f));
+        resent.SkyReceived(sky.DirPrimary);
 
-        SceneFog? heldAgain = held.Sky(sky, resent: false, (0f, 0f));
-        (heldAgain, resent.Sky(sky, resent: true, (0f, 0f))).ShouldBe((twice, first));
-        ignoring.Sky(sky with { DirPrimary = (-3f, 0f, 0f) }, resent: false, (0f, 0f)).ShouldBe(heldAgain);
-        heldAgain.ShouldNotBe(new PlayerFog().Sky(sky with { DirPrimary = (-3f, 0f, 0f) }, resent: true, (0f, 0f)));
+        // A different direction on the wire, not received, is not read: the held one is, normalised a second time.
+        ShouldMatch(held.Sky(sky with { DirPrimary = (-3f, 0f, 0f) }, (0f, 0f)), Fog(100f, 1100f, 255, 0, 0));
+        resent.Sky(sky, (0f, 0f)).ShouldBe(first);
+        first.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
     }
 
     /// <summary>
     /// The host's resend rule (`NoteReceived`): a delta that carries `DT_Local`'s `m_skybox3d.fog.dirPrimary`, unchanged,
-    /// starts the hold again from the wire's (3, 4, 0), so the frame reading it is normalised once, as the first frame was;
-    /// a delta without it normalises the held vector a second time. Each is predicted by <see cref="PlayerFog.Sky"/> driven
-    /// one call a frame, the enter's frame resent. The delta is the second frame's: on the machine this was written on a
-    /// third normalise gives back the first's bits, so a delta on the third frame could not tell the two apart.
+    /// starts the hold again from the wire's one millionth along +X, so the frame reading it is normalised once, as the
+    /// first frame was, a blend factor near 0.55; a delta without it normalises the held, already normalised, vector a
+    /// second time, a factor of 1, red 255 (as <see cref="RunFrame_FourPointCameras_DrawTheActiveAwakeOnesNewestFirstThroughThePlayersFog"/>).
     /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void RunFrame_ADeltaWithOrWithoutTheSkyDirection_NormalisesTheReceivedOrTheHeldOne(bool resend)
+    [Test]
+    public void RunFrame_ADeltaWithOrWithoutTheSkyDirection_NormalisesTheReceivedOrTheHeldOne()
     {
-        Controller sky = A with { Colour = 255, Blend = 1, Direction = (3f, 4f, 0f) };
-        using DemoHost host = Host(Demo([A], ControllerA, (2, ControllerA), sky: sky, resendSky: resend));
-        FogParams wire = Plain with { Blend = true, ColorPrimary = 255u, ColorSecondary = 0u, DirPrimary = (3f, 4f, 0f) };
-        PlayerFog predicted = new();
-        predicted.Sky(wire, resent: true, (0f, 0f));
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost resent = Host(Demo([A], ControllerA, (2, ControllerA), sky: sky, resendSky: true));
+        using DemoHost held = Host(Demo([A], ControllerA, (2, ControllerA), sky: sky, resendSky: false));
+
+        SceneFog? again = Play(resent, 2, static played => played.SkyFog)[2];
+        SceneFog? twice = Play(held, 2, static played => played.SkyFog)[2];
+
+        again.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        ShouldMatch(twice, Fog(100f, 1100f, 255, 0, 0));
+    }
+
+    /// <summary>
+    /// A freeze frame draws only the saved texture (`viewrender.cpp:2059-2067`): no `DrawMonitors`, no main view, no 3D sky,
+    /// so no `EnableWorldFog` or `Enable3dSkyboxFog` and no blend write-back. The next drawn frame is the first to
+    /// normalise: its monitor (an unfogged camera, the first `EnableWorldFog` of the frame) and its sky both draw the one
+    /// millionth along +X normalised once, a factor near 0.55, where a write-back on the frozen frame would leave 1.
+    /// </summary>
+    [Test]
+    public void RenderView_AFreezeFrame_DrawsNoFogAndWritesNothingBack()
+    {
+        Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost host = Host(Demo([blending], ControllerA, null, sky: blending, cameras: [new Camera(200, FogOn: 0)]));
+
+        Play(host, 1, gates: static tick => tick == 1 ? Drawn with { Frozen = true } : Drawn);
+        (host.MonitorsDrawn.Count, host.WorldFog, host.SkyFog).ShouldBe((0, (SceneFog?)null, (SceneFog?)null));
+        Play(host, 2);
+
+        host.MonitorsDrawn.ShouldHaveSingleItem().DrawnFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>`cl_drawmonitors 0` skips `DrawMonitors` only (`viewrender.cpp:2074-2081`): the world fog is still drawn.</summary>
+    [Test]
+    public void RenderView_MonitorsOff_DrawsNoMonitorButTheWorldFog()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 0)]));
+
+        Play(host, 2, gates: static _ => Drawn with { DrawMonitors = false });
+
+        (host.MonitorsDrawn.Count, host.WorldFog).ShouldBe((0, (SceneFog?)Fog(100f, 1100f, 200, 100, 0)));
+    }
+
+    /// <summary>
+    /// `PreRender3dSkyboxWorld` (`viewrender.cpp:4843-4863`) returns NULL when the 3D sky is not visible (and `r_3dsky` is
+    /// not 2), so `CSkyboxView::Setup` adds no view (`:4964-4973`) and `Enable3dSkyboxFog` (`:4894`) does not run: no sky
+    /// fog, and the held direction is not normalised, so the first visible frame normalises it once, a factor near 0.55.
+    /// </summary>
+    [Test]
+    public void RenderView_TheSkyNotVisible_DrawsNoSkyFogAndLeavesTheHeldDirection()
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost host = Host(Demo([A], ControllerA, null, sky: sky));
+
+        SceneFog? hidden = Play(host, 1, static played => played.SkyFog, static _ => Drawn with { Skybox3dVisible = false })[1];
+        SceneFog? shown = Play(host, 2, static played => played.SkyFog)[2];
+
+        hidden.ShouldBeNull();
+        shown.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>
+    /// `m_skybox3d.area == 255` (`viewrender.cpp:4859-4860`) is a map with no 3D sky: as not visible, whatever the
+    /// presenter answers. A delta at tick 2 sends area 8, and that frame is the first to normalise.
+    /// </summary>
+    [Test]
+    public void RenderView_SkyArea255_DrawsNoSkyFogAndLeavesTheHeldDirection()
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost host = Host(Demo([A], ControllerA, (2, ControllerA), sky: sky, skyArea: (255, 8)));
 
         Dictionary<int, SceneFog?> drawn = Play(host, 2, static played => played.SkyFog);
 
-        drawn[2].ShouldBe(predicted.Sky(wire, resend, (0f, 0f)));
+        drawn[1].ShouldBeNull();
+        drawn[2].ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>
+    /// The resend is the wire's write (`RecvPropVector`, `c_baseplayer.cpp:193`), not a render step: a delta carrying the
+    /// direction on a frame whose sky is not drawn still replaces the held, already normalised one, so the next drawn frame
+    /// normalises the wire's once, a factor near 0.55, not the held a second time, 1.
+    /// </summary>
+    [Test]
+    public void RunFrame_AResendOnAFrameWithoutTheSky_ReplacesTheHeldDirection()
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost host = Host(Demo([A], ControllerA, (2, ControllerA), sky: sky, resendSky: true));
+
+        Dictionary<int, SceneFog?> drawn = Play(host, 3, static played => played.SkyFog, static tick => tick == 2 ? Drawn with { Skybox3dVisible = false } : Drawn);
+
+        drawn[1].ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        drawn[2].ShouldBeNull();
+        drawn[3].ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
     }
 
     /// <summary>
@@ -527,14 +624,22 @@ public sealed class PlayerFogConformanceTests
         drawn.Blue.ShouldBe(expected.Blue, 0.000001f);
     }
 
-    /// <summary>The drawn world fog, or what <paramref name="read"/> answers, of each frame, by its playback tick.</summary>
-    private static Dictionary<int, SceneFog?> Play(DemoHost host, int lastTick, Func<DemoHost, SceneFog?>? read = null)
+    /// <summary>A drawn frame: not frozen, `cl_drawmonitors 1`, the 3D sky visible.</summary>
+    private static readonly ViewGates Drawn = new(Frozen: false, DrawMonitors: true, Skybox3dVisible: true);
+
+    /// <summary>
+    /// The drawn world fog, or what <paramref name="read"/> answers, of each frame, by its playback tick: each frame run and
+    /// then rendered through <paramref name="gates"/> at its tick, <see cref="Drawn"/> by default.
+    /// </summary>
+    private static Dictionary<int, SceneFog?> Play(
+        DemoHost host, int lastTick, Func<DemoHost, SceneFog?>? read = null, Func<int, ViewGates>? gates = null)
     {
         Dictionary<int, SceneFog?> drawn = [];
         while (!host.Stopped && host.PlaybackTick < lastTick)
         {
             // The host's own interval, so the frame before `svc_ServerInfo` leaves no remainder.
             host.RunFrame(host.IntervalPerTick);
+            host.RenderView(gates is null ? Drawn : gates(host.PlaybackTick));
             drawn[host.PlaybackTick] = read is null ? host.WorldFog : read(host);
         }
 
@@ -556,10 +661,11 @@ public sealed class PlayerFogConformanceTests
     /// A point-of-view demo whose player (entity 1, the local player) enters at tick 1 naming <paramref name="first"/>
     /// beside <paramref name="controllers"/>, optionally names another on a delta, and optionally carries an
     /// `m_skybox3d.fog` written as a controller's, which the change's delta can carry again; the player can be left out.
+    /// <paramref name="skyArea"/> sends `m_skybox3d.area` on the enter and again on the change's delta; unsent it reads 0.
     /// </summary>
     private static byte[] Demo(
         Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null, Camera[]? cameras = null,
-        bool resendSky = false, bool withPlayer = true)
+        bool resendSky = false, bool withPlayer = true, (int Entered, int Changed)? skyArea = null)
     {
         DemoSchema schema = new(
             [
@@ -575,7 +681,7 @@ public sealed class PlayerFogConformanceTests
                 ]),
                 new SendTable("DT_Local", NeedsDecoder: true,
                 [
-                    Int("m_PlayerFog.m_hCtrl", 21),
+                    Int("m_PlayerFog.m_hCtrl", 21), Int("m_skybox3d.area", 8),
                     Int("m_skybox3d.fog.enable", 1), Int("m_skybox3d.fog.blend", 1),
                     new SendProperty(SendPropType.Vector, "m_skybox3d.fog.dirPrimary", NoScaleFlag, string.Empty, 0f, 0f, 0, 0),
                     Int("m_skybox3d.fog.colorPrimary", 32), Int("m_skybox3d.fog.colorSecondary", 32),
@@ -603,6 +709,11 @@ public sealed class PlayerFogConformanceTests
         IReadOnlyList<FlatProperty> lens = decoder.FlattenedFor(CameraClass);
 
         List<DecodedProperty> local = [Handle(player, first)];
+        if (skyArea is { } areas)
+        {
+            local.Add(Property(player, "m_skybox3d.area", PropertyValue.FromInt(areas.Entered)));
+        }
+
         if (sky is not null)
         {
             local.AddRange(
@@ -680,6 +791,11 @@ public sealed class PlayerFogConformanceTests
         if (change is { } changed)
         {
             List<DecodedProperty> delta = [Handle(player, changed.Index)];
+            if (skyArea is { } later)
+            {
+                delta.Add(Property(player, "m_skybox3d.area", PropertyValue.FromInt(later.Changed)));
+            }
+
             if (resendSky && sky is not null)
             {
                 delta.Add(Property(player, "m_skybox3d.fog.dirPrimary", PropertyValue.FromVector(sky.Direction.X, sky.Direction.Y, sky.Direction.Z)));
