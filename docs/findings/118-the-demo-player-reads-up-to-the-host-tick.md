@@ -1983,6 +1983,30 @@ at all (`CL_ParseClassInfo_EndClasses: CreateDecoders failed`). *Measured on liv
 **Decided (owner, D287):** the viewer keeps loading every worn item before the first frame, above Valve. Only that
 timing differs; how each model is loaded and drawn stays the engine's.
 
+### Group D, measured: what the tables name against what the viewer loads (2026-12-12)
+
+Probe `precache-vs-needed`, on `z1800.dem`. It compares `DemoModels.Needed`, the timeline walk the viewer loads today,
+with the `modelprecache` and `DynamicModels` arrivals, read through the production `PrecacheArrivals` with slashes
+normalised. The control passed: both sets name a class model.
+
+| set | models |
+|---|---|
+| `Needed` | 809 |
+| the tables | 1013 |
+| both | 409 |
+| `Needed` only | 400: 271 `models/workshop`, 88 `models/player` (items), 22 `models/workshop_partner`, 19 `models/weapons` (festivizers) |
+| tables only | 604: weapons 103, player gibs 106, workshop cases and taunts 159, bots 23, buildables 14, brush models 39, HUD and effect materials 60 |
+
+**Correction to the plan, and to D287's design.** Most worn items are in NEITHER table. The client resolves an item's
+model from the item schema and registers it itself: `RegisterDynamicModel( name, bClientSide )` (`ivmodelinfo.h:192`)
+with `bClientSide` true, which is the slot-`+0x1a0` path read above. So the tables cannot be the whole worn set, and a
+look-ahead over `DynamicModels` alone would miss up to 381 on z1800 (the three item families above; how many of the 88 `models/player` are items is read
+from the sample names, not counted). The look-ahead D287 needs is over the client's
+own registrations: every item definition the recording's entities carry, resolved as the client resolves it. That is a
+walk over entity data, not over a string table. The background walk (D284) already reads every entity, so it is the
+place to collect them. The 604 tables-only models are what the engine preloads at signon (`RES_PRELOAD`), and parity
+loads them too. *Measured on the corpus* (one demo; a modern match is still to measure).
+
 *Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
 defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
 and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.

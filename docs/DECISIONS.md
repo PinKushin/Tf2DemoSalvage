@@ -12380,9 +12380,12 @@ grew into a parallel model of the game, and D283 is the cost of taking it out. T
 `DemoModels.Worn` reads the TIMELINE's props, so it is one of the timeline's readers. So the port is built like this:
 - The engine's dynamic-model loader is ported whole: the records, `AddRef`/`Release`, the queue, the callbacks,
   `IsDynamicModelLoading`, an entity that draws nothing while pending, and the unload pass.
-- The extra is ONE step on top of it. At level load, every name the recording's `DynamicModels` table ever carries
-  is referenced, finished synchronously, and held by the session. That is a look-ahead over the string table, not
-  the timeline. Because the hold is never released, the unload pass never frees those models, and nothing is ever
+- The extra is ONE step on top of it. At level load, every dynamic model the recording will ever register is
+  referenced, finished synchronously, and held by the session. That means the `DynamicModels` table's names AND the
+  client's own registrations, which come from each item's definition through the item schema
+  (`RegisterDynamicModel( name, bClientSide )`). Measured on z1800, the client's own registrations are most worn items
+  (finding 118, "what the tables name"), so the look-ahead is the background walk (D284) collecting item definitions,
+  not the timeline. Because the hold is never released, the unload pass never frees those models, and nothing is ever
   pending.
 - Taking the extra out is then removing that one step, and the engine's path is already there and already tested.
   No reader of the timeline is added, and `DemoModels.Worn`'s timeline scan goes when the port lands.
