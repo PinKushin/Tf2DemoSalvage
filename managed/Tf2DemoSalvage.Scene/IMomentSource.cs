@@ -489,7 +489,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // jump the walk ahead has yet to reach keeps the timeline's props until it does (D284), and stays a jump until then:
         // taken as landed while waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
-        if (!playback.AdvanceTo(tick, jumps != _jumps))
+        // lead wires at merge: the presenter's freeze frame, monitors test, sky visibility and eye in a fog volume.
+        if (!playback.AdvanceTo(tick, jumps != _jumps, new ViewGates(false, true, true)))
         {
             return false;
         }

@@ -172,7 +172,25 @@ public sealed class PlayerFog
     /// normalised vector. `GetFogStart`'s and `GetFogEnd`'s own `start = startLerpTo` is inside an `if` its outer `if`
     /// already decided, so it never runs and is not ported.
     /// </remarks>
-    public SceneFog? World(float curtime, (float Pitch, float Yaw) eye) => Drawn(ref _current, curtime, eye);
+    public SceneFog? World(float curtime, (float Pitch, float Yaw) eye) => Set(Drawn(ref _current, curtime, eye));
+
+    /// <summary>
+    /// The material system's fog colour as the last fog that set one left it: `EnableWorldFog` and `Enable3dSkyboxFog` call
+    /// `FogColor3fv` only when their fog is on (`viewrender.cpp:4720-4725`, `:4817-4827`); null before any. It persists across
+    /// frames, as the render context's does, and is not the player's, so a new player keeps it.
+    /// </summary>
+    public (float Red, float Green, float Blue)? FogColor { get; private set; }
+
+    /// <summary>`FogColor3fv` when a fog is drawn.</summary>
+    private SceneFog? Set(SceneFog? fog)
+    {
+        if (fog is { } drawn)
+        {
+            FogColor = (drawn.Red, drawn.Green, drawn.Blue);
+        }
+
+        return fog;
+    }
 
     /// <summary>
     /// A fogged monitor's world fog: `DrawOneMonitor` (`viewrender.cpp:3168-3238`, `USE_MONITORS` for TF, `:65-66`) saves
@@ -200,7 +218,7 @@ public sealed class PlayerFog
             Radial = camera.Radial,
             ColorPrimary = (_current.ColorPrimary & 0xFF000000u) | (camera.ColorPrimary & 0x00FFFFFFu),
         };
-        return Drawn(ref fog, curtime, eye) ?? throw new InvalidOperationException("A monitor's fog has enable set, so it is drawn.");
+        return Set(Drawn(ref fog, curtime, eye)) ?? throw new InvalidOperationException("A monitor's fog has enable set, so it is drawn.");
     }
 
     /// <summary>`EnableWorldFog` over one `fogparams_t`, which the blend's normalisation writes back into.</summary>
@@ -259,7 +277,7 @@ public sealed class PlayerFog
         Span<float> primary = [FogParams.Channel(sky.ColorPrimary, 0), FogParams.Channel(sky.ColorPrimary, 1), FogParams.Channel(sky.ColorPrimary, 2)];
         Span<float> secondary = [FogParams.Channel(sky.ColorSecondary, 0), FogParams.Channel(sky.ColorSecondary, 1), FogParams.Channel(sky.ColorSecondary, 2)];
         (float red, float green, float blue) = Color(sky with { DirPrimary = _skyDirection }, primary, secondary, eye);
-        return new SceneFog(sky.Start, sky.End, red, green, blue, sky.MaxDensity, sky.Radial);
+        return Set(new SceneFog(sky.Start, sky.End, red, green, blue, sky.MaxDensity, sky.Radial));
     }
 
     /// <summary>
@@ -346,8 +364,10 @@ public sealed class PlayerFog
     /// <summary>
     /// `SetR`/`SetG`/`SetB( byte )` (`networkvar.h:388`): MSVC x64 takes a float to an `unsigned char` by `cvttss2si` to an
     /// int, truncating toward zero, and keeps its low byte, so -5.5 stores 251. C# leaves a float to `byte` outside 0..255
-    /// unspecified in an unchecked context (net10 x64 happened to give 251, observed); float to int then int to `byte` is
-    /// the engine's by definition. Alpha kept.
+    /// unspecified in an unchecked context (net10 x64 happened to give 251, observed). Float to int truncates as
+    /// `cvttss2si` does within the int's range, and int to `byte` keeps the low byte; beyond ±2^31 the two differ (.NET
+    /// saturates, `cvttss2si` gives 0x80000000), which a blend of bytes reaches only at a scale past eight million (a duration of microseconds against a curtime
+    /// seconds off): not handled. Alpha kept.
     /// </summary>
     private static uint WithRgb(uint color, float red, float green, float blue) =>
         (color & 0xFF000000u) | LowByte(red) | (LowByte(green) << 8) | (LowByte(blue) << 16);

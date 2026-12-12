@@ -305,6 +305,11 @@ public sealed class DemoHost : IDisposable
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
+
+        // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`
+        // (`:598-622`, `:633`) reads `GetFogParams()->farz`, `&m_CurrentFog`: before this frame's data changes and
+        // `UpdateFogController` (`:2194`, `:2207`).
+        FogFarZ = TryLocal(out _) ? _fog.Current.FarZ : null;
         Entities?.UpdateClientSideAnimations(frame, (float)frameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
@@ -343,8 +348,11 @@ public sealed class DemoHost : IDisposable
     /// blend's normalisation back, so a frame not drawn writes nothing.
     /// </summary>
     /// <param name="gates">
-    /// The freeze frame, which draws none of the three (`:2059-2067`); `cl_drawmonitors`; and the 3D sky's visibility, to which
-    /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`).
+    /// The freeze frame, which draws none of the three (`:2059-2067`); the monitors' test; the 3D sky's visibility, to which
+    /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`); and the main
+    /// view's eye in a fog volume, which makes no `EnableWorldFog` (`:5766-5781`). A monitor's own view decides its own eye in
+    /// a fog volume (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`' `DetermineWaterRenderInfo`,
+    /// `:2672`), which the host does not model: every monitor draws through `EnableWorldFog` (finding 118).
     /// </param>
     public void RenderView(ViewGates gates)
     {
@@ -362,8 +370,27 @@ public sealed class DemoHost : IDisposable
         SkyFog = hasLocal && gates.Skybox3dVisible && local!.Skybox3dArea() != NoSkyArea
             ? _fog.Sky(local.SkyboxFogParams(), eye)
             : null;
-        WorldFog = hasLocal ? _fog.World(CurTime, eye) : null;
+
+        // `ViewDrawScene`'s clear to the fog colour (`:1417-1424`, `SetClearColorToFogColor` `:754-768`) reads the render
+        // context's last fog colour, before the main view's world sets its own.
+        ClearFogColor = _fog.FogColor;
+        WorldFog = hasLocal && !gates.EyeInFogVolume ? _fog.World(CurTime, eye) : null;
     }
+
+    /// <summary>
+    /// `GetZFar`'s fog half (`view.cpp:598-622`): the local player's `m_CurrentFog.farz` as `SetUpViews` read it at this frame's
+    /// render start, or null with no local player. The engine takes it when `r_farz` is below 1 and `farz` above 0, else
+    /// `r_mapextents · 1.73205080757f` or `r_farz`: those convars are the presentation's.
+    /// </summary>
+    public float? FogFarZ { get; private set; }
+
+    /// <summary>
+    /// The colour `SetClearColorToFogColor` (`viewrender.cpp:754-768`) would clear the main view to this frame: the render
+    /// context's fog colour after the monitors and the 3D sky, which is the previous frame's last when neither set one;
+    /// null before any fog was drawn. Used only when `ViewDrawScene` clears to fog (no 3D sky drawn, the sky not visible,
+    /// radial vis, `:1417-1424`), which the renderer decides; its HDR scale is the renderer's too.
+    /// </summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
 
     /// <summary>`m_skybox3d.area`'s "no 3D sky" (`viewrender.cpp:4859`, `playerlocaldata.cpp:243`).</summary>
     private const int NoSkyArea = 255;

@@ -26,7 +26,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 public sealed class DemoPlayback : IDisposable
 {
-    private readonly List<double> _frames = [];
+    // Each frame's time and the gates its `RenderView` drew through: the render writes the fog's normalisation back
+    // (`viewrender.cpp:1562-1564`, `:1766-1768`), so a replay renders as the frame did.
+    private readonly List<(double Time, ViewGates Gates)> _frames = [];
     private readonly List<Snapshot> _snapshots = [];
     private readonly double _snapshotSeconds;
     private readonly IEnumerable<DemoCommand> _commands;
@@ -110,11 +112,13 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The frames recorded, played or not: what a replay can run again.</summary>
     internal int RecordedFrames => _frames.Count;
 
-    /// <summary>Runs one frame and records it.</summary>
+    /// <summary>Runs one frame, then renders it (<see cref="DemoHost.RenderView"/>), and records both.</summary>
     /// <param name="frameTime">The frame's time in seconds, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
-    public void RunFrame(double frameTime)
+    /// <param name="gates">What the frame's render draws; null for <see cref="ViewGates.Drawn"/>.</param>
+    public void RunFrame(double frameTime, ViewGates? gates = null)
     {
         DemoHost.RequireFrameTime(frameTime, nameof(frameTime));
+        ViewGates drawn = gates ?? ViewGates.Drawn;
 
         // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds.
         if (Host.Stopped)
@@ -132,19 +136,21 @@ public sealed class DemoPlayback : IDisposable
         }
 
         // Bit for bit, as the host sees it (the float `host_frametime`): a frame a hair longer runs the host to another
-        // state, and two times with one float run it to the same one.
+        // state, and two times with one float run it to the same one. Other gates render it to another state too.
         if (_frame < _frames.Count &&
-            BitConverter.SingleToInt32Bits((float)_frames[_frame]) != BitConverter.SingleToInt32Bits((float)frameTime))
+            (BitConverter.SingleToInt32Bits((float)_frames[_frame].Time) != BitConverter.SingleToInt32Bits((float)frameTime) ||
+             _frames[_frame].Gates != drawn))
         {
             Forget(_frame, landing: null);
         }
 
         if (_frame == _frames.Count)
         {
-            _frames.Add(frameTime);
+            _frames.Add((frameTime, drawn));
         }
 
         Host.RunFrame(frameTime);
+        Host.RenderView(drawn);
         _frame++;
         if (_frame == _frames.Count)
         {
@@ -179,11 +185,12 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
     /// <param name="viewerFrameTime">The frame time past the frames played, as <see cref="DemoHost.RequireFrameTime"/> takes it.</param>
+    /// <param name="gates">What a frame past the frames played renders; null for <see cref="ViewGates.Drawn"/>. A recorded frame replays with its own.</param>
     /// <returns>Whether it landed; false, with the host untouched, while the walk has yet to reach the target (D284).</returns>
-    public bool Seek(int tick, double viewerFrameTime)
+    public bool Seek(int tick, double viewerFrameTime, ViewGates? gates = null)
     {
         DemoHost.RequireFrameTime(viewerFrameTime, nameof(viewerFrameTime));
-        return Replay(tick, (at, _) => at < tick, (at, _) => at <= tick, host => host.PlaybackTick >= tick, viewerFrameTime);
+        return Replay(tick, (at, _) => at < tick, (at, _) => at <= tick, host => host.PlaybackTick >= tick, viewerFrameTime, gates);
     }
 
     /// <summary>
@@ -200,10 +207,14 @@ public sealed class DemoPlayback : IDisposable
     /// </summary>
     /// <param name="tick">The demo tick to draw: finite.</param>
     /// <param name="jumped">Whether the viewer jumped to it (a seek, a scrub, a load) rather than played to it.</param>
+    /// <param name="gates">
+    /// What a played frame, or a frame past the frames played, renders; null for <see cref="ViewGates.Drawn"/>. A recorded
+    /// frame replays with its own.
+    /// </param>
     /// <returns>
     /// Whether the host draws it; false, with the host untouched, while the walk has yet to reach a jump's target (D284).
     /// </returns>
-    public bool AdvanceTo(double tick, bool jumped)
+    public bool AdvanceTo(double tick, bool jumped, ViewGates? gates = null)
     {
         // A non-finite tick reaches no frame, so its replay would play to `dem_stop`.
         if (!double.IsFinite(tick))
@@ -233,7 +244,7 @@ public sealed class DemoPlayback : IDisposable
         if (!jumped && Host.Synced && ahead > 0d)
         {
             _frameTime = ahead;
-            RunFrame(ahead);
+            RunFrame(ahead, gates);
             return true;
         }
 
@@ -242,7 +253,8 @@ public sealed class DemoPlayback : IDisposable
             (_, drawn) => drawn < tick,
             (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds,
             host => (tick - host.DrawnTick) * host.IntervalPerTick < SameFrameSeconds,
-            _frameTime ?? Host.IntervalPerTick);
+            _frameTime ?? Host.IntervalPerTick,
+            gates);
     }
 
     /// <summary>
@@ -254,13 +266,15 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="notPast">Whether a playback tick and drawn tick are not past the target, as a landing's own frame.</param>
     /// <param name="reached">Whether a host has reached the target.</param>
     /// <param name="viewerFrameTime">The frame time past the frames recorded.</param>
+    /// <param name="gates">What a frame past the frames recorded renders.</param>
     /// <returns>Whether it landed; false while a walk under way has yet to reach a target in ground never drawn.</returns>
     private bool Replay(
         double target,
         Func<int, double, bool> before,
         Func<int, double, bool> notPast,
         Func<DemoHost, bool> reached,
-        double viewerFrameTime)
+        double viewerFrameTime,
+        ViewGates? gates)
     {
         // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
         // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
@@ -299,7 +313,7 @@ public sealed class DemoPlayback : IDisposable
 
         if (ahead is not null && !hostNear)
         {
-            Land(ahead, skipped, viewerFrameTime);
+            Land(ahead, skipped, viewerFrameTime, gates);
         }
         else
         {
@@ -319,7 +333,14 @@ public sealed class DemoPlayback : IDisposable
         double pastPlayed = Math.Max(viewerFrameTime, ShortestReplayFrameSeconds);
         while (!Host.Stopped && !(Host.Synced && reached(Host)))
         {
-            RunFrame(_frame < _frames.Count ? _frames[_frame] : pastPlayed);
+            if (_frame < _frames.Count)
+            {
+                RunFrame(_frames[_frame].Time, _frames[_frame].Gates);
+            }
+            else
+            {
+                RunFrame(pastPlayed, gates);
+            }
         }
 
         return true;
@@ -331,7 +352,8 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="ahead">The walk's snapshot.</param>
     /// <param name="skipped">The landing of a later jump that skipped the ground this one lands in, or null.</param>
     /// <param name="viewerFrameTime">The frame time of a first frame, when none is recorded.</param>
-    private void Land(Snapshot ahead, int? skipped, double viewerFrameTime)
+    /// <param name="gates">What that first frame renders.</param>
+    private void Land(Snapshot ahead, int? skipped, double viewerFrameTime, ViewGates? gates)
     {
         // Into ground a later jump skipped: what was drawn after that jump no longer follows from here, so this lands
         // where it did and the record from there is dropped, as playing through it would.
@@ -344,7 +366,7 @@ public sealed class DemoPlayback : IDisposable
         // A landing at frame 0 would share the start snapshot's frame: the opening frame is this playback's own.
         if (_frames.Count == 0)
         {
-            RunFrame(Math.Max(viewerFrameTime, ShortestReplayFrameSeconds));
+            RunFrame(Math.Max(viewerFrameTime, ShortestReplayFrameSeconds), gates);
         }
 
         // A landing already at that frame ran no frame of its own, so this one replaces it, after the same drawn ground.
@@ -432,7 +454,9 @@ public sealed class DemoPlayback : IDisposable
             return false;
         }
 
+        // Ground never drawn, so no frame's gates to replay: rendered whole, as a playthrough with every gate open would be.
         _walker.RunFrame(_walker.IntervalPerTick);
+        _walker.RenderView(ViewGates.Drawn);
         _walkFrames++;
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))

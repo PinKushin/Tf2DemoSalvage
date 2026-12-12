@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Primitives;
@@ -56,7 +57,7 @@ public sealed class PlayerFogConformanceTests
     private sealed record Controller(
         int Index, int Colour, float Start, float End, float Duration = 0f, int Enable = 1, float StartLerpTo = 0f,
         float EndLerpTo = 0f, int ColourLerpTo = 0, float LerpTime = 0f, int Blend = 0, int Secondary = 0,
-        (float X, float Y, float Z) Direction = default);
+        (float X, float Y, float Z) Direction = default, float FarZ = 0f);
 
     private static readonly Controller A = new(ControllerA, Amber, 100f, 1100f);
 
@@ -380,20 +381,23 @@ public sealed class PlayerFogConformanceTests
     /// A freeze frame draws only the saved texture (`viewrender.cpp:2059-2067`): no `DrawMonitors`, no main view, no 3D sky,
     /// so no `EnableWorldFog` or `Enable3dSkyboxFog` and no blend write-back. The next drawn frame is the first to
     /// normalise: its monitor (an unfogged camera, the first `EnableWorldFog` of the frame) and its sky both draw the one
-    /// millionth along +X normalised once, a factor near 0.55, where a write-back on the frozen frame would leave 1.
+    /// millionth along +X normalised once, a factor near 0.55, where a write-back on the frozen frame would leave 1. A
+    /// freeze after that drawn frame clears all three it had drawn.
     /// </summary>
     [Test]
     public void RenderView_AFreezeFrame_DrawsNoFogAndWritesNothingBack()
     {
         Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
         using DemoHost host = Host(Demo([blending], ControllerA, null, sky: blending, cameras: [new Camera(200, FogOn: 0)]));
+        static ViewGates FrozenAt1And3(int tick) => tick is 1 or 3 ? Drawn with { Frozen = true } : Drawn;
 
-        Play(host, 1, gates: static tick => tick == 1 ? Drawn with { Frozen = true } : Drawn);
-        (host.MonitorsDrawn.Count, host.WorldFog, host.SkyFog).ShouldBe((0, (SceneFog?)null, (SceneFog?)null));
-        Play(host, 2);
-
+        Play(host, 2, gates: FrozenAt1And3);
         host.MonitorsDrawn.ShouldHaveSingleItem().DrawnFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
         host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+        host.WorldFog.ShouldNotBeNull();
+        Play(host, 3, gates: FrozenAt1And3);
+
+        (host.MonitorsDrawn.Count, host.WorldFog, host.SkyFog).ShouldBe((0, (SceneFog?)null, (SceneFog?)null));
     }
 
     /// <summary>`cl_drawmonitors 0` skips `DrawMonitors` only (`viewrender.cpp:2074-2081`): the world fog is still drawn.</summary>
@@ -405,6 +409,141 @@ public sealed class PlayerFogConformanceTests
         Play(host, 2, gates: static _ => Drawn with { DrawMonitors = false });
 
         (host.MonitorsDrawn.Count, host.WorldFog).ShouldBe((0, (SceneFog?)Fog(100f, 1100f, 200, 100, 0)));
+    }
+
+    /// <summary>
+    /// With the main view's eye in a fog volume `CSimpleWorldView::Draw` sets the volume's fog and makes no `EnableWorldFog`
+    /// (`viewrender.cpp:5766-5781`): no world fog, and no blend write-back, so the next frame normalises the one millionth
+    /// along +X once, a factor near 0.55, not a second time, 1.
+    /// </summary>
+    [Test]
+    public void RenderView_TheEyeInAFogVolume_DrawsNoWorldFogAndWritesNothingBack()
+    {
+        Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        using DemoHost host = Host(Demo([blending], ControllerA, null));
+
+        Dictionary<int, SceneFog?> drawn = Play(host, 2, gates: static tick => tick == 1 ? Drawn with { EyeInFogVolume = true } : Drawn);
+
+        drawn[1].ShouldBeNull();
+        drawn[2].ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
+    }
+
+    /// <summary>A monitor runs its own view, so the main view's eye in a fog volume leaves it drawn through `EnableWorldFog`.</summary>
+    [Test]
+    public void RenderView_TheEyeInAFogVolume_StillDrawsTheMonitorsFog()
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 0)]));
+
+        Play(host, 1, gates: static _ => Drawn with { EyeInFogVolume = true });
+
+        (host.MonitorsDrawn.ShouldHaveSingleItem().DrawnFog, host.WorldFog).ShouldBe(((SceneFog?)Fog(100f, 1100f, 200, 100, 0), (SceneFog?)null));
+    }
+
+    /// <summary>
+    /// `GetZFar` (`view.cpp:598-622`) reads `m_CurrentFog.farz` from `SetUpViews` at `OnRenderStart` (`cdll_client_int.cpp:2184`,
+    /// `view.cpp:503`, `:633`), before the frame's data changes and `UpdateFogController`: so the player's first frame reads
+    /// the zeroed 0, the next the controller's 500, or -1 with no controller (`c_baseplayer.cpp:2824-2832`); with no local
+    /// player, nothing.
+    /// </summary>
+    [TestCase(ControllerA, true, 0f, 500f)]
+    [TestCase(null, true, 0f, -1f)]
+    [TestCase(ControllerA, false, null, null)]
+    public void RunFrame_TheFogsFarZ_IsWhatTheRenderStartRead(int? handle, bool withPlayer, float? first, float? second)
+    {
+        using DemoHost host = Host(Demo([A with { FarZ = 500f }], handle, null, withPlayer: withPlayer));
+
+        Play(host, 1);
+        float? atFirst = host.FogFarZ;
+        Play(host, 2);
+
+        (atFirst, host.FogFarZ).ShouldBe((first, second));
+    }
+
+    /// <summary>
+    /// `ViewDrawScene`'s clear to the fog colour (`viewrender.cpp:1417-1424`, `SetClearColorToFogColor` `:754-768`) reads the
+    /// render context's last fog colour, which the main view has not set yet: a fogged monitor's this frame (the camera's
+    /// red 0, green 100, blue 200), else the last frame's world (the controller's 200, 100, 0). Nothing before the first fog.
+    /// </summary>
+    [TestCase(true, 0, 100, 200)]
+    [TestCase(false, 200, 100, 0)]
+    public void RenderView_TheClearToFogColour_IsTheLastFogColourSetBeforeTheMainView(bool monitorsAt2, int red, int green, int blue)
+    {
+        using DemoHost host = Host(Demo([A], ControllerA, null, cameras: [new Camera(200, FogOn: 1)]));
+
+        Play(host, 1, gates: static _ => Drawn with { DrawMonitors = false });
+        (float Red, float Green, float Blue)? first = host.ClearFogColor;
+        Play(host, 2, gates: _ => Drawn with { DrawMonitors = monitorsAt2 });
+
+        (first, host.ClearFogColor).ShouldBe((null, (Scaled(red), Scaled(green), Scaled(blue))));
+    }
+
+    /// <summary>
+    /// `fogparams_t` has no constructor (`playernet_vars.h:20-48`) and a client entity is zeroed, so the player's unsent
+    /// `m_skybox3d.fog.maxdensity` is 0; only `C_FogController`'s constructor sets its `m_fog.maxdensity` to 1
+    /// (`c_env_fog_controller.cpp:46`).
+    /// </summary>
+    [Test]
+    public void FogParams_AnUnsentMaxDensity_IsZeroForTheSkyAndOneForAController()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        table.Apply(new DecodedEntity(1, ClassId: 0, SerialNumber: 1, EntityUpdateType.Enter, []));
+        table.TryGet(1, out EntityState? entity).ShouldBeTrue();
+
+        (entity.SkyboxFogParams().MaxDensity, entity.ControllerFog().MaxDensity).ShouldBe((0f, 1f));
+    }
+
+    /// <summary>
+    /// A seek lands on the state playing reached (D270): the replay renders each frame as it was rendered
+    /// (<see cref="DemoPlayback.RunFrame"/>), so the blend's write-back is the playthrough's. A direction of one millionth
+    /// along +X separates the first normalisation from the rest. With `dem_synctick` first, the player's packet is read in the
+    /// synctick's frame at playback tick 0, before the client is fully connected (finding 118), so that frame's render is the
+    /// first normalisation; a snapshot every frame lands the seek to tick 1 from the snapshot after it, which must hold its
+    /// write-back.
+    /// </summary>
+    [Test]
+    public void Seek_ABlendingPlayer_LandsOnThePlaythroughsFog()
+    {
+        Controller blending = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        List<DemoCommand> demo = SyntheticDemo.Synced(Demo([blending], ControllerA, null, sky: blending, cameras: [new Camera(200, FogOn: 0)]));
+        using DemoHost straight = Host(demo);
+        Play(straight, 1);
+        using DemoPlayback playback = new(
+            demo, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
+            _ => new ClientEntityList(_ => false), snapshotSeconds: 0d);
+        while (playback.Host.PlaybackTick < 4)
+        {
+            playback.RunFrame(playback.Host.IntervalPerTick);
+        }
+
+        playback.Seek(1, playback.Host.IntervalPerTick).ShouldBeTrue();
+
+        (playback.Host.PlaybackTick, playback.Host.WorldFog, playback.Host.SkyFog, playback.Host.MonitorsDrawn.Single().DrawnFog)
+            .ShouldBe((1, straight.WorldFog, straight.SkyFog, straight.MonitorsDrawn.Single().DrawnFog));
+    }
+
+    /// <summary>
+    /// A replayed frame renders through the gates it was played with, not the seek's: tick 2 resends the one millionth
+    /// along +X with the sky hidden, so tick 3 normalises it once, red near 0.55. Replayed with the sky drawn at tick 2 it
+    /// would be normalised there and tick 3 would draw 1. Only the first synced frame is snapshotted, so the seek replays
+    /// ticks 1 to 3.
+    /// </summary>
+    [Test]
+    public void Seek_OverAFrameWithTheSkyHidden_ReplaysItWithItsOwnGates()
+    {
+        Controller sky = A with { Colour = 255, Blend = 1, Direction = (0.000001f, 0f, 0f) };
+        List<DemoCommand> demo = SyntheticDemo.Synced(Demo([A], ControllerA, (2, ControllerA), sky: sky, resendSky: true));
+        using DemoPlayback playback = new(
+            demo, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 64f),
+            _ => new ClientEntityList(_ => false), snapshotSeconds: double.PositiveInfinity);
+        while (playback.Host.PlaybackTick < 5)
+        {
+            playback.RunFrame(playback.Host.IntervalPerTick, playback.Host.PlaybackTick == 1 ? Drawn with { Skybox3dVisible = false } : Drawn);
+        }
+
+        playback.Seek(3, playback.Host.IntervalPerTick, Drawn).ShouldBeTrue();
+
+        playback.Host.PlaybackTick.ShouldBe(3);
+        playback.Host.SkyFog.ShouldNotBeNull().Red.ShouldBe(0.55f, 0.01f);
     }
 
     /// <summary>
@@ -649,7 +788,11 @@ public sealed class PlayerFogConformanceTests
     private static DemoHost Host(byte[] demo)
     {
         ReadOnlyMemory<byte> file = demo;
-        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        return Host([.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])]);
+    }
+
+    private static DemoHost Host(List<DemoCommand> commands)
+    {
         return new DemoHost(
             commands,
             SyntheticDemo.DefaultProtocol,
@@ -742,6 +885,7 @@ public sealed class PlayerFogConformanceTests
                 Property(flat, "m_fog.start", PropertyValue.FromFloat(controller.Start)),
                 Property(flat, "m_fog.end", PropertyValue.FromFloat(controller.End)),
                 Property(flat, "m_fog.maxdensity", PropertyValue.FromFloat(0f)),
+                Property(flat, "m_fog.farz", PropertyValue.FromFloat(controller.FarZ)),
                 Property(flat, "m_fog.colorPrimaryLerpTo", PropertyValue.FromInt(controller.ColourLerpTo)),
                 Property(flat, "m_fog.startLerpTo", PropertyValue.FromFloat(controller.StartLerpTo)),
                 Property(flat, "m_fog.endLerpTo", PropertyValue.FromFloat(controller.EndLerpTo)),

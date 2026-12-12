@@ -1120,9 +1120,11 @@ measured.
 **The render's fog runs only on a frame the render draws, and the wire's write is not a render step (fourth review
 round).** Until then the host ran `DrawMonitors`, `EnableWorldFog` and `Enable3dSkyboxFog` in its client frame, every
 frame. The engine runs all three inside `CViewRender::RenderView`, and each is gated. A freeze frame
-(`m_flFreezeFrameUntil > curtime`, `viewrender.cpp:2059-2067`) draws only the saved texture: no monitor, no main view, no
-sky, so no fog call and no blend write-back that frame. `cl_drawmonitors` (`:168`, default 1) gates `DrawMonitors` alone
-(`:2074-2081`). The 3D sky's view is set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`,
+(`!m_rbTakeFreezeFrame[eye] && m_flFreezeFrameUntil > curtime`, `viewrender.cpp:2059-2067`) draws only the saved texture:
+no monitor, no main view, no sky, so no fog call and no blend write-back that frame. The frame that takes the freeze
+(`m_rbTakeFreezeFrame` set at `:2011-2014`, cleared after its draw at `:2220-2239`) is not one: it draws everything.
+`DrawMonitors` runs on `cl_drawmonitors` (`:168`, default 1), `GetDXSupportLevel() >= 70` and no
+`RENDERVIEW_SUPPRESSMONITORRENDERING` (`:2074-2081`), which the presentation folds into one gate. The 3D sky's view is set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`,
 `:4962-4973`): the sky visible from the view origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0,
 a local player, and `m_skybox3d.area != 255` (`:4843-4863`); only then does `DrawInternal` call `Enable3dSkyboxFog`
 (`:4894`). The order within a drawn frame is monitors, then the sky view, which `AddViewToScene` draws at once
@@ -1136,6 +1138,26 @@ writes the held direction as the packet is read, so `PlayerFog.SkyReceived` runs
 resend on a frozen or sky-hidden frame still replaces what the last draw wrote back. Evidence class: read from published
 source, held by PlayerFogConformanceTests with a direction of one millionth along +X, whose first and second
 normalisations blend at about 0.55 and 1.
+
+**Fifth review round: a seek renders, the eye can be in water, and three readers of the fog state (D270).** A seek's
+replay ran only the host frame, so a landed state lacked every render's write-back: `DemoPlayback.RunFrame` now renders
+each frame through its gates, records them beside the frame time, replays a recorded frame with its own gates (a frame
+played with other gates replaces the record from there), and snapshots after the render, as a playthrough holds it. The
+walk ahead renders with every gate open, its ground never having been drawn. With the main view's eye in a water fog volume
+`CSimpleWorldView::Draw` sets the volume's fog instead of calling `EnableWorldFog` (`:5766-5781`), as `CUnderWaterView`'s
+main view does (`:6158-6193`): `ViewGates.EyeInFogVolume`, the map's answer, publishes no world fog and makes no write-back.
+A monitor decides its own eye (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`'
+`DetermineWaterRenderInfo`, `:2672`) and could differ, a camera under water; filed, not modelled: every monitor draws
+through `EnableWorldFog`. So does the water volume's own fog colour, which `SetFogVolumeState` leaves in the render context.
+`GetZFar` (`view.cpp:598-622`) takes `m_CurrentFog.farz` when `r_farz` is below 1 and `farz` above 0; it is read by
+`SetUpViews` at `OnRenderStart` (`cdll_client_int.cpp:2184`, `view.cpp:503`, `:633`), before the frame's data changes and
+`UpdateFogController`, so `DemoHost.FogFarZ` is the value there (a new player's first frame reads the zeroed 0); the
+convars are the presentation's. `ViewDrawScene` clears to the fog colour with no 3D sky drawn, the sky not visible and
+radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads the render context's last fog colour, which
+only an enabled `EnableWorldFog` or `Enable3dSkyboxFog` sets (`:4720-4725`, `:4817-4827`): `DemoHost.ClearFogColor` is it
+after the monitors and the sky, before the main view's world, and it persists across frames. And a player's unsent
+`m_skybox3d.fog.maxdensity` is 0: `fogparams_t` has no constructor (`playernet_vars.h:20-48`) and the entity is zeroed;
+only `C_FogController` sets 1 (`c_env_fog_controller.cpp:46`). Evidence class: read from published source.
 
 **`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
 MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative

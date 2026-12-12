@@ -541,11 +541,15 @@ public sealed partial class EntityState
 
     /// <summary>A controller's whole <c>m_fog</c> (<c>c_env_fog_controller.cpp:18-37</c>), for the local player's fog.</summary>
     /// <returns>The fields as received; one never sent keeps <c>C_FogController</c>'s constructor value (<c>:42-48</c>).</returns>
-    public FogParams ControllerFog() => FogParamsAt(FogControllerTable, "m_fog");
+    public FogParams ControllerFog() => FogParamsAt(FogControllerTable, "m_fog", unsentMaxDensity: 1f);
 
     /// <summary>The local player's whole <c>m_skybox3d.fog</c>, which the 3D sky reads as it stands.</summary>
-    /// <returns>The fields as received, an unsent <c>maxdensity</c> 1 as <see cref="SkyboxFog"/> reads it.</returns>
-    public FogParams SkyboxFogParams() => FogParamsAt(LocalTable, "m_skybox3d.fog");
+    /// <returns>
+    /// The fields as received. An unsent <c>maxdensity</c> is 0: <c>fogparams_t</c> has no constructor
+    /// (<c>playernet_vars.h:20-48</c>) and the client entity is zeroed; only <c>C_FogController</c> sets 1
+    /// (<c>c_env_fog_controller.cpp:46</c>).
+    /// </returns>
+    public FogParams SkyboxFogParams() => FogParamsAt(LocalTable, "m_skybox3d.fog", unsentMaxDensity: 0f);
 
     /// <summary>
     /// The local player's `m_skybox3d.area` (`playerlocaldata.cpp:64`, 8 bits unsigned), 255 on a map with no 3D sky
@@ -554,7 +558,7 @@ public sealed partial class EntityState
     /// <returns>The area.</returns>
     public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
 
-    private FogParams FogParamsAt(string table, string path)
+    private FogParams FogParamsAt(string table, string path, float unsentMaxDensity)
     {
         string Key(string field) => $"{table}.{path}.{field}";
         uint Colour(string field) => (uint)(Integer(Key(field)) ?? 0);
@@ -569,7 +573,7 @@ public sealed partial class EntityState
             Float("start"),
             Float("end"),
             Float("farz"),
-            Number(Key("maxdensity")) ?? 1f,
+            Number(Key("maxdensity")) ?? unsentMaxDensity,
             Float("startLerpTo"),
             Float("endLerpTo"),
             Float("lerptime"),
