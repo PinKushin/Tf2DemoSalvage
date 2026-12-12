@@ -15,6 +15,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`in_main.cpp:1313-1319`), and sets `cl.lastoutgoingcommand` (`0x18053f484`). `GetUserCmd` answers a sequence only while
 /// its slot still holds it (`:1399-1410`). Each packet's acknowledgement becomes `cl.command_ack`; this keeps the last
 /// <see cref="MultiplayerBackup"/> packets with their ticks, as many as prediction can reach back through (finding 118).
+///
+/// Not synchronised: each host writes and reads its own buffer on its own thread, as the engine's one `cl` has one.
 /// </remarks>
 public sealed class CommandBuffer
 {
@@ -25,8 +27,15 @@ public sealed class CommandBuffer
     private readonly (int Tick, int Acknowledged)[] _packets = new (int, int)[MultiplayerBackup];
     private int _packetsRead;
 
+    /// <summary>The lists last handed out, until the next read changes them; built at most once a read.</summary>
+    private List<RecordedUserCommand>? _commandsHeld;
+    private (int Tick, int Acknowledged)[]? _packetsHeld;
+
     /// <summary>`cl.lastoutgoingcommand`: the last usercmd's sequence; null before one.</summary>
     public int? LastOutgoing { get; private set; }
+
+    /// <summary>How many reads changed the buffer: an answer computed from it is current while this is unchanged.</summary>
+    public int Version { get; private set; }
 
     /// <summary>A `dem_usercmd` read: into its slot.</summary>
     /// <param name="command">The command.</param>
@@ -36,6 +45,8 @@ public sealed class CommandBuffer
         ArgumentNullException.ThrowIfNull(command);
         _commands[Slot(command.Sequence)] = command;
         LastOutgoing = command.Sequence;
+        _commandsHeld = null;
+        Version++;
     }
 
     /// <summary>A packet read, with the last command its state includes.</summary>
@@ -45,18 +56,35 @@ public sealed class CommandBuffer
     {
         _packets[_packetsRead % MultiplayerBackup] = (tick, acknowledged);
         _packetsRead++;
+        _packetsHeld = null;
+        Version++;
     }
 
-    /// <summary>`CInput::GetUserCmd`: the command, or null once a newer one has taken its slot.</summary>
+    /// <summary>
+    /// `CInput::GetUserCmd`: the command in the sequence's slot when its DECODED `command_number` is the sequence
+    /// (`in_main.cpp:1405`), else null — overwritten by a newer one, or decoded from `nullcmd` without a number (1).
+    /// </summary>
     /// <param name="sequence">Its sequence.</param>
     /// <returns>The command, or null.</returns>
-    public RecordedUserCommand? Get(int sequence) => _commands[Slot(sequence)] is { } held && held.Sequence == sequence ? held : null;
+    public RecordedUserCommand? Get(int sequence) => _commands[Slot(sequence)] is { } held && Holds(held, sequence) ? held : null;
+
+    /// <summary>Whether a command answers `GetUserCmd` for a sequence: read into its slot, and numbered as it.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="sequence">The sequence asked for.</param>
+    /// <returns>True when `GetUserCmd( sequence )` would return it.</returns>
+    public static bool Holds(RecordedUserCommand command, int sequence) =>
+        command is not null && command.Sequence == sequence && command.Command.CommandNumber == sequence;
 
     /// <summary>The commands held, in sequence order.</summary>
     public IReadOnlyList<RecordedUserCommand> Commands
     {
         get
         {
+            if (_commandsHeld is { } built)
+            {
+                return built;
+            }
+
             List<RecordedUserCommand> held = new(MultiplayerBackup);
             foreach (RecordedUserCommand? command in _commands)
             {
@@ -67,6 +95,7 @@ public sealed class CommandBuffer
             }
 
             held.Sort(static (left, right) => left.Sequence.CompareTo(right.Sequence));
+            _commandsHeld = held;
             return held;
         }
     }
@@ -76,6 +105,11 @@ public sealed class CommandBuffer
     {
         get
         {
+            if (_packetsHeld is { } built)
+            {
+                return built;
+            }
+
             int count = Math.Min(_packetsRead, MultiplayerBackup);
             (int Tick, int Acknowledged)[] read = new (int, int)[count];
             for (int index = 0; index < count; index++)
@@ -83,6 +117,7 @@ public sealed class CommandBuffer
                 read[index] = _packets[(_packetsRead - count + index) % MultiplayerBackup];
             }
 
+            _packetsHeld = read;
             return read;
         }
     }

@@ -39,6 +39,10 @@ public sealed class RecorderPrediction
     private MapLevel? _brushLevel;
     private IReadOnlyList<(ScenePropTrack Track, int HeadNode)> _brushTracks = [];
     private double _askedTick = double.NaN;
+
+    /// <summary>The inputs <see cref="_answer"/> was predicted from, and their version then: null for the timeline's.</summary>
+    private CommandBuffer? _askedInput;
+    private int _askedVersion;
     private PredictedMotion? _answer;
 
     /// <summary>The last frame's landings, by command (B172).</summary>
@@ -229,7 +233,10 @@ public sealed class RecorderPrediction
     /// <returns>What movement left him with, or null when prediction has nothing to add or cannot run.</returns>
     public PredictedMotion? MotionAt(double tick, CommandBuffer? input = null)
     {
-        if (BitConverter.DoubleToInt64Bits(tick) == BitConverter.DoubleToInt64Bits(_askedTick))
+        // The same tick from the same inputs, unchanged since: a restored or rebuilt host, or the timeline in its place,
+        // is asked again.
+        if (BitConverter.DoubleToInt64Bits(tick) == BitConverter.DoubleToInt64Bits(_askedTick) &&
+            ReferenceEquals(input, _askedInput) && (input?.Version ?? 0) == _askedVersion)
         {
             return _answer;
         }
@@ -240,6 +247,7 @@ public sealed class RecorderPrediction
         }
 
         _askedTick = tick;
+        (_askedInput, _askedVersion) = (input, input?.Version ?? 0);
         _landings.Clear();
         _lastPending = null;
         _answer = Predict((int)Math.Floor(tick), Read(input));
@@ -743,7 +751,7 @@ public sealed class RecorderPrediction
         List<RecordedUserCommand> pending = [];
 
         for (int index = FirstAfter(commands, acknowledged), i = 1;
-            index < commands.Count && commands[index].Tick <= tick && commands[index].Sequence == acknowledged + i &&
+            index < commands.Count && commands[index].Tick <= tick && CommandBuffer.Holds(commands[index], acknowledged + i) &&
             i < CommandBuffer.MultiplayerBackup;
             index++, i++)
         {

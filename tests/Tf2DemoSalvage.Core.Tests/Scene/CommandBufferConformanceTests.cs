@@ -32,6 +32,60 @@ public sealed class CommandBufferConformanceTests
             .ShouldBe((null, 100, 100));
     }
 
+    /// <summary>
+    /// `GetUserCmd` compares the DECODED `command_number` (`in_main.cpp:1405`), and `DecodeUserCmdFromBuffer` decodes from
+    /// `nullcmd` (`:1315-1318`), so a command the writer left unnumbered is number 1 (`usercmd.cpp:211`) and answers no
+    /// other sequence. The control: the same command numbered as its sequence is answered.
+    /// </summary>
+    /// <param name="number">The decoded command number; null for one the writer omitted.</param>
+    /// <param name="answered">Whether `GetUserCmd( 10 )` answers it.</param>
+    [TestCase(10, true)]
+    [TestCase(null, false)]
+    [TestCase(11, false)]
+    public void Get_ACommandNumberedOtherThanItsSequence_IsNull(int? number, bool answered)
+    {
+        CommandBuffer buffer = new();
+        RecordedUserCommand read = Command(1, 10);
+        buffer.ReadUserCmd(read with { Command = read.Command with { RawCommandNumber = number } });
+
+        (buffer.Get(10) is not null).ShouldBe(answered);
+    }
+
+    /// <summary>A negative sequence, which no engine writes and a damaged demo can carry, lands in a slot rather than throwing.</summary>
+    [Test]
+    public void Get_ANegativeSequence_IsHeldInItsSlot()
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadUserCmd(Command(1, -5));
+
+        buffer.Get(-5)?.Sequence.ShouldBe(-5);
+    }
+
+    /// <summary>`CL_RunPrediction` reads the client's own `cl` (engine.dll `0x180092710`): the host hands prediction its own buffer.</summary>
+    [Test]
+    public void RunFrame_ThePrediction_IsHandedTheHostsOwnInput()
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        CommandBuffer? handed = null;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input) =>
+                {
+                    handed = input;
+                    return null;
+                },
+            });
+
+        host.RunFrame(host.IntervalPerTick);
+
+        handed.ShouldBeSameAs(host.Input);
+    }
+
     [Test]
     public void Commands_MoreThanTheRingHolds_AreTheLast90InSequenceOrder()
     {

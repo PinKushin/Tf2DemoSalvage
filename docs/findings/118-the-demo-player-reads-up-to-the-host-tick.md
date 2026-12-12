@@ -1417,6 +1417,17 @@ landed and the timeline's lists otherwise, the timeline the control; the host's 
 always reads its own buffer, as `CL_RunPrediction` reads `cl`. `Pending` now stops where the engine's loop stops: at
 the first missing sequence and after 89 commands.
 
+**The review round (2026-12-12), four seats.** Two corrections came out of it, both read from the SDK:
+
+- **`GetUserCmd` compares the DECODED number, not the slot's sequence** (`in_main.cpp:1405`, Fable). The engine decodes
+  each command from `nullcmd` (`:1315-1318`), so a command the writer left unnumbered is number 1 (`usercmd.cpp:211`)
+  and answers no other sequence. `CommandBuffer.Holds` asks both, and the timeline's list path asks the same.
+- **`MotionAt`'s cache was keyed on the tick alone** while its answer now depends on whose inputs it read (all four
+  seats). It is keyed on the inputs and their `Version` too.
+
+**Not parity yet:** where no host has landed on the tick asked — the seek scan's earlier ticks above all — prediction
+still reads the timeline's whole lists. That fallback goes with group G, which gives a seek its own host at each tick.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

@@ -32,6 +32,23 @@ public sealed class RecorderPredictionInputTests
         (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Velocity.Z).ShouldBe((2, -12f));
     }
 
+    /// <summary>
+    /// The answer is cached per tick AND per inputs: the same tick asked of the timeline, then of a buffer holding one
+    /// command, then of that buffer once it has read the second, predicts each afresh (two ticks, one, two).
+    /// </summary>
+    [Test]
+    public void MotionAt_TheSameTickFromOtherOrChangedInputs_PredictsAgain()
+    {
+        RecorderPrediction prediction = Prediction();
+        CommandBuffer input = Buffer(6);
+        float? fromTimeline = prediction.MotionAt(102)?.Velocity.Z;
+        float? fromOne = prediction.MotionAt(102, input)?.Velocity.Z;
+
+        input.ReadUserCmd(Command(102, 7));
+
+        (fromTimeline, fromOne, prediction.MotionAt(102, input)?.Velocity.Z).ShouldBe((-24f, -12f, -24f));
+    }
+
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
         Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
