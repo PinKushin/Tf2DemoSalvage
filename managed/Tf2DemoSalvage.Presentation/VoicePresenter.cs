@@ -29,6 +29,18 @@ public sealed class VoicePresenter : IDisposable
     private int _next;
     private int? _lastTick;
 
+    /// <summary>The engine's five channel records, driven by what the landed host heard (D283 group C, voice step 2).</summary>
+    private readonly VoiceChannels _channels = new();
+
+    /// <summary>The ordinal of the `svc_VoiceInit` <see cref="_channels"/> was last initialised with, or -1 for none.</summary>
+    private int _channelsInit = -1;
+
+    /// <summary>Each plan packet by speaker and tick: the samples a channel's start renders (the sink takes whole runs).</summary>
+    private readonly Dictionary<(int Entity, int Tick), (VoiceSpurt Spurt, int Packet)> _byArrival = [];
+
+    /// <summary>The channel records, for a test.</summary>
+    internal VoiceChannels Channels => _channels;
+
     /// <summary>The demo's voice, laid out by <see cref="VoicePlan"/>, in order of first packet; setting it starts over.</summary>
     public IReadOnlyList<VoiceSpurt> Plan
     {
@@ -43,8 +55,25 @@ public sealed class VoicePresenter : IDisposable
             ClearRenders();
             _next = 0;
             _lastTick = null;
+            _channels.Clear();
+            _channelsInit = -1;
+            _byArrival.Clear();
+
+            foreach (VoiceSpurt spurt in _plan)
+            {
+                for (int packet = 0; packet < spurt.Packets.Count; packet++)
+                {
+                    _byArrival.TryAdd((spurt.Entity, spurt.Packets[packet].Tick), (spurt, packet));
+                }
+            }
         }
     }
+
+    /// <summary>
+    /// `cl_voice_filter`, which `ProcessVoiceData` asks of each packet the host heard as it is handed on: a speaker whose
+    /// name does not contain it (`strstr`, case-sensitive) is dropped before any channel is assigned.
+    /// </summary>
+    public string Filter { get; set; } = string.Empty;
 
     /// <summary>Silences every voice this started, then drops the plan, for a plan about to be laid out again.</summary>
     /// <param name="output">Where those voices went.</param>
@@ -104,6 +133,11 @@ public sealed class VoicePresenter : IDisposable
     /// Whether a jump's reload already stopped every channel (`S_StopAllSounds`, B550). A skip ahead stops nothing, so its voices play on
     /// and are still followed.
     /// </param>
+    /// <param name="heard">
+    /// What the host landed on <paramref name="tick"/> has read (`DemoHost.HudHeard`), or null for none. While it still holds
+    /// the span since the last pass, that span's packets drive the channels as they arrive; otherwise, and on a jump, the
+    /// plan is played (group G's fallback).
+    /// </param>
     public void Update(
         IAudioSink output,
         int tick,
@@ -113,7 +147,8 @@ public sealed class VoicePresenter : IDisposable
         double now,
         int viewEntity,
         Func<int, (float X, float Y, float Z, float Radius)?> speakerAt,
-        bool stopped = true)
+        bool stopped = true,
+        HudHeard? heard = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(speakerAt);
@@ -127,6 +162,7 @@ public sealed class VoicePresenter : IDisposable
             SilencePlaying(output);
             _pending.Clear();
             _starved.Clear();
+            _channels.Clear();
             Prune();
             _lastTick = null;
             output.VoiceIdle(Overdriving, 0, 0f, enabled: false);
@@ -139,6 +175,7 @@ public sealed class VoicePresenter : IDisposable
         // the call at engine.dll x64 PE stamp 0x6AC41507, 0x1801a730e, passes `host_frametime` (0x1807571ac), which only
         // `Host_FilterTime` (0x1801a1920) writes, scaled and clamped with no `IsPaused` read, so a server pause runs it on.
         float frameTime = !jumped && _lastTick is { } previous && tick > previous ? (tick - previous) * Interval : 0f;
+        bool host = false;
 
         if (_lastTick is not { } last || jumped || tick < last)
         {
@@ -154,6 +191,16 @@ public sealed class VoicePresenter : IDisposable
             }
 
             Resume(tick);
+        }
+        else if (heard is not null && last >= heard.CoveredAfter)
+        {
+            // `_Host_RunFrame_Client`'s order: the mixer's read since the last pass, then `CL_ReadPackets` hands on the span
+            // (last, tick] (`ProcessVoiceData` per packet), then `Voice_Idle` once. A paused frame's span is empty.
+            host = true;
+            StarveChannels(output, now);
+            Hear(output, heard, last, tick);
+            IdleChannels(output, frameTime, tick);
+            Starve(output, tick, now);
         }
         else if (tick == last)
         {
@@ -191,10 +238,10 @@ public sealed class VoicePresenter : IDisposable
             }
 
             int skip = (int)Math.Round((tick - due.AtTick) * (double)Interval * due.Spurt.SampleRate);
-            Start(output, due.Spurt, due.Packet, due.Sound.Result, skip, now, listener, right, viewEntity, speakerAt);
+            Start(output, due, due.Sound.Result, skip, now, listener, right, viewEntity, speakerAt);
         }
 
-        output.VoiceIdle(Overdriving, Assigned(tick, now), frameTime);
+        output.VoiceIdle(Overdriving, host ? _channels.InUse : Assigned(tick, now), frameTime);
         UpdateSpeaking(now);
     }
 
@@ -313,7 +360,11 @@ public sealed class VoicePresenter : IDisposable
     /// mixer reads from its start. Skipping what the mixer would have read since is the nearest match.
     /// A queued decode that nothing will play — superseded by a jump — is cancelled.
     /// </remarks>
-    private void Queue(VoiceSpurt spurt, int packet, int atTick)
+    /// <param name="spurt">The plan's spurt holding the samples.</param>
+    /// <param name="packet">The packet the channel was assigned at.</param>
+    /// <param name="atTick">The tick it starts; <see cref="int.MaxValue"/> for a channel whose `Voice_Idle` start is to come.</param>
+    /// <param name="slot">The voice channel <see cref="_channels"/> assigned, or -1 for the plan's own.</param>
+    private void Queue(VoiceSpurt spurt, int packet, int atTick, int slot = -1)
     {
         // Keyed with the scale too: each start reads `voice_scale` afresh, as `Voice_AssignChannel` does.
         float scale = Scale;
@@ -350,7 +401,7 @@ public sealed class VoicePresenter : IDisposable
             _renders[(spurt, packet, scale)] = rendering;
         }
 
-        _pending.Add(new Pending(spurt, packet, atTick, rendering.Sound, scale));
+        _pending.Add(new Pending(spurt, packet, atTick, rendering.Sound, scale, slot < 0 ? spurt.Channel : slot, slot >= 0));
     }
 
     /// <summary>Cancels and drops the decodes nothing pending still needs; a started sound holds its own samples.</summary>
@@ -411,11 +462,23 @@ public sealed class VoicePresenter : IDisposable
         for (int i = _playing.Count - 1; i >= 0; i--)
         {
             Playing playing = _playing[i];
+
+            if (playing.Channeled)
+            {
+                // The channel record's own starve (StarveChannels).
+                continue;
+            }
+
             int next = NextPacket(playing.Spurt, tick + 1);
 
             if (next < 0)
             {
-                // Everything arrived; the sound plays out and ends of itself.
+                // Everything arrived; the sound plays out and ends of itself, and its channel with it.
+                if (!Sounding(playing, now))
+                {
+                    FreeHeld(playing);
+                }
+
                 continue;
             }
 
@@ -438,7 +501,158 @@ public sealed class VoicePresenter : IDisposable
                 output.Silence(playing.Entity, playing.Channel, playing.Sample);
                 _playing.RemoveAt(i);
                 _starved.Add((playing.Spurt, next));
+                FreeHeld(playing);
             }
+        }
+    }
+
+    /// <summary>Frees the channel record a plan voice held since a resume, once that voice has ended.</summary>
+    private void FreeHeld(Playing playing)
+    {
+        if (_channels.EntityOf(playing.Slot) == playing.Spurt.Entity &&
+            !_pending.Exists(pending => pending.Channeled && pending.Slot == playing.Slot) &&
+            !_playing.Exists(other => other.Channeled && other.Slot == playing.Slot))
+        {
+            _channels.Free(playing.Slot);
+        }
+    }
+
+    /// <summary>
+    /// The mixer's read of each channel record since the last pass (`Voice_GetOutputData`, engine.dll x64 `0x180057dc0`):
+    /// a started channel whose sound has read every sample added since its assignment is starved, for `Voice_Idle` to free
+    /// unless a packet arrives first. The fade over the end of what arrived follows it, as <see cref="Starve"/>'s does.
+    /// </summary>
+    private void StarveChannels(IAudioSink output, double now)
+    {
+        foreach (Playing playing in _playing)
+        {
+            if (!playing.Channeled || _channels.EntityOf(playing.Slot) != playing.Spurt.Entity)
+            {
+                continue;
+            }
+
+            double left = ((double)_channels.Arrived(playing.Slot) / playing.Spurt.SampleRate) - (now - playing.StartedAt);
+
+            if (playing.Voice != 0 && left > 0d)
+            {
+                output.SetVoiceFade(playing.Voice, (float)Math.Min(1d, left / FadeSeconds));
+            }
+
+            if (left <= 0d)
+            {
+                _channels.Starve(playing.Slot);
+            }
+        }
+    }
+
+    /// <summary>
+    /// `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) for each packet the host heard in <c>(last, tick]</c>,
+    /// in the order read: `cl_voice_filter`, then the init it arrived under, then `Voice_GetChannel` /
+    /// `Voice_AssignChannel` / `Voice_AddIncomingData` (<see cref="VoiceChannels.Add"/>). A fresh assignment queues the
+    /// channel's start for `Voice_Idle`; its samples are the plan's from that packet on, because the sink takes whole runs
+    /// (finding 118, voice step 3).
+    /// </summary>
+    private void Hear(IAudioSink output, HudHeard heard, int last, int tick)
+    {
+        IReadOnlyList<SceneVoice> held = heard.Voice;
+        int start = held.Count;
+        while (start > 0 && held[start - 1].Tick > last)
+        {
+            start--;
+        }
+
+        for (int index = start; index < held.Count && held[index].Tick <= tick; index++)
+        {
+            SceneVoice packet = held[index];
+
+            if (Filter is { Length: > 0 } && !(packet.Speaker ?? string.Empty).Contains(Filter, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            SceneVoiceInit? init = packet.Init >= 0 && packet.Init < heard.VoiceInits.Count ? heard.VoiceInits[packet.Init] : null;
+
+            if (packet.Init != _channelsInit)
+            {
+                // `ProcessVoiceInit` read since the last packet: `Voice_Deinit` ends every channel, then the new decoders.
+                _channelsInit = packet.Init;
+                _channels.Init(init?.Codec ?? string.Empty);
+                EndChanneled(output, _ => true);
+            }
+
+            VoiceFraming framing = VoiceDecoding.Frame(init?.Codec, packet.Body.Span);
+
+            if (framing.Kind == VoiceKind.None)
+            {
+                continue;
+            }
+
+            (int slot, bool assigned) = _channels.Add(packet.Entity, framing.Samples);
+
+            if (slot < 0 || !_byArrival.TryGetValue((packet.Entity, packet.Tick), out (VoiceSpurt Spurt, int Packet) planned))
+            {
+                // Dropped, or no plan samples for it yet: the channel is held as the engine holds it, silent.
+                continue;
+            }
+
+            if (assigned)
+            {
+                Queue(planned.Spurt, planned.Packet, int.MaxValue, slot);
+            }
+            else if (planned.Packet == 0 && !HoldsRun(slot, planned.Spurt))
+            {
+                // ponytail: the plan opened a new run where this channel held on, so the sound in hand ends with the samples it
+                // rendered; the new run starts at once rather than going unheard. Goes with the streaming source (step 3).
+                Queue(planned.Spurt, 0, tick, slot);
+            }
+        }
+    }
+
+    /// <summary>Whether a channel's start or sound is already this run.</summary>
+    private bool HoldsRun(int slot, VoiceSpurt spurt) =>
+        _pending.Exists(pending => pending.Channeled && pending.Slot == slot && ReferenceEquals(pending.Spurt, spurt)) ||
+        _playing.Exists(playing => playing.Channeled && playing.Slot == slot && ReferenceEquals(playing.Spurt, spurt));
+
+    /// <summary>`Voice_Idle` (engine.dll x64 `0x180058090`) once, after the frame's packets: starts a channel whose pad crossed zero, frees a starved one.</summary>
+    private void IdleChannels(IAudioSink output, float frameTime, int tick)
+    {
+        foreach (VoiceChannelChange change in _channels.Idle(frameTime))
+        {
+            if (change.Started)
+            {
+                for (int i = 0; i < _pending.Count; i++)
+                {
+                    if (_pending[i].Channeled && _pending[i].Slot == change.Channel && _pending[i].AtTick == int.MaxValue)
+                    {
+                        _pending[i] = _pending[i] with { AtTick = tick };
+                    }
+                }
+            }
+            else
+            {
+                // The free (`0x1800578c0`) ends the channel's sound.
+                EndChanneled(output, slot => slot == change.Channel);
+            }
+        }
+    }
+
+    /// <summary>Ends the channel-driven voices and starts on the slots chosen.</summary>
+    private void EndChanneled(IAudioSink output, Func<int, bool> slots)
+    {
+        for (int i = _playing.Count - 1; i >= 0; i--)
+        {
+            Playing playing = _playing[i];
+
+            if (playing.Channeled && slots(playing.Slot))
+            {
+                output.Silence(playing.Entity, playing.Channel, playing.Sample);
+                _playing.RemoveAt(i);
+            }
+        }
+
+        if (_pending.RemoveAll(pending => pending.Channeled && slots(pending.Slot)) > 0)
+        {
+            Prune();
         }
     }
 
@@ -470,6 +684,21 @@ public sealed class VoicePresenter : IDisposable
             }
 
             Queue(spurt, 0, spurt.StartTick);
+        }
+
+        // The channel records the playthrough holds at this tick (group G's fallback): each voice kept or queued holds its
+        // channel, so its speaker's next packet the host hears lands on it rather than on a second channel. A voice the
+        // records drove before the skip goes on as the plan's.
+        _channels.Clear();
+        for (int i = 0; i < _playing.Count; i++)
+        {
+            _playing[i] = _playing[i] with { Channeled = false };
+            _channels.Hold(_playing[i].Slot, _playing[i].Spurt.Entity);
+        }
+
+        foreach (Pending pending in _pending)
+        {
+            _channels.Hold(pending.Slot, pending.Spurt.Entity);
         }
 
         Prune();
@@ -540,8 +769,7 @@ public sealed class VoicePresenter : IDisposable
 
     private void Start(
         IAudioSink output,
-        VoiceSpurt spurt,
-        int packet,
+        Pending due,
         SoundSample rendered,
         int skip,
         double now,
@@ -550,6 +778,8 @@ public sealed class VoicePresenter : IDisposable
         int viewEntity,
         Func<int, (float X, float Y, float Z, float Radius)?> speakerAt)
     {
+        VoiceSpurt spurt = due.Spurt;
+
         // Proximity: SNDLVL_80dB from the speaker. Otherwise SNDLVL_60dB with the view entity as the source.
         // **A proximity start is spatialised as every later pass re-spatialises it** (B731): the speaker where the client
         // puts it, with its model radius, and the view entity's rule while the ears are its own (`ActiveLoops.ViewEntity`),
@@ -564,7 +794,7 @@ public sealed class VoicePresenter : IDisposable
             spatial = spurt.Proximity ? at : spatial with { Radius = at.Radius };
         }
         (float X, float Y, float Z) source = (spatial.X, spatial.Y, spatial.Z);
-        int channel = VoicePlan.EngineChannel(spurt.Channel);
+        int channel = VoicePlan.EngineChannel(due.Slot);
         bool local = spurt.Proximity ? Loops?.ViewEntity == entity : entity == viewEntity;
 
         // A voice channel's wave is mono and unnamed, at a soundlevel of 80 or 60.
@@ -618,14 +848,16 @@ public sealed class VoicePresenter : IDisposable
         // A channel holds one spurt at a time, so whatever last played on it has ended.
         _playing.RemoveAll(playing => playing.Channel == channel);
         _playing.Add(new Playing(
-            spurt, entity, channel, sample, now - ((double)skip / spurt.SampleRate), spurt.Packets[packet].Offset, voice));
+            spurt, entity, channel, sample, now - ((double)skip / spurt.SampleRate), spurt.Packets[due.Packet].Offset, voice, due.Slot, due.Channeled));
         Prune();
     }
 
-    private readonly record struct Pending(VoiceSpurt Spurt, int Packet, int AtTick, Task<SoundSample> Sound, float Scale);
+    /// <summary>A start to come: <c>Slot</c> is its voice channel, <c>Channeled</c> whether <see cref="_channels"/> assigned it rather than the plan.</summary>
+    private readonly record struct Pending(VoiceSpurt Spurt, int Packet, int AtTick, Task<SoundSample> Sound, float Scale, int Slot, bool Channeled);
 
+    /// <summary>A started voice: <c>Slot</c> is its voice channel, <c>Channeled</c> whether <see cref="_channels"/> assigned it rather than the plan.</summary>
     private readonly record struct Playing(
-        VoiceSpurt Spurt, int Entity, int Channel, SoundSample Sample, double StartedAt, int FirstSample, int Voice);
+        VoiceSpurt Spurt, int Entity, int Channel, SoundSample Sample, double StartedAt, int FirstSample, int Voice, int Slot, bool Channeled);
 
     /// <summary><c>voice_fadeouttime</c>, the mixer's fade over the end of what is buffered, read once per pass.</summary>
     private double FadeSeconds => _fadeSeconds;

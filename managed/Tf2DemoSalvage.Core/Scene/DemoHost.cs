@@ -933,6 +933,16 @@ public sealed class DemoHost : IDisposable
                 HearSounds(DemoTimeline.SoundsOf(played, _soundNames, _state.NetworkProtocol, tick, command.Type == DemoCommandType.Signon));
                 break;
 
+            // `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) and `ProcessVoiceInit` (`0x1801fa2b0`), as read:
+            // no skip gate. Kept compressed; the channels and the decode are the presenter's.
+            case VoiceDataMessage { BodyBits: > 0 } spoken:
+                HudHeard.Add(DemoTimeline.VoiceOf(spoken, tick, HudHeard.VoiceInits.Count - 1, _roster));
+                break;
+
+            case VoiceInitMessage init:
+                HudHeard.Add(DemoTimeline.VoiceInitOf(init, tick));
+                break;
+
             default:
                 break;
         }

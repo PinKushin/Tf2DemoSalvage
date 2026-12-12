@@ -35,9 +35,32 @@ public sealed class HudHeard
     /// </summary>
     public IReadOnlyList<SceneSound> Sounds => _sounds;
 
+    /// <summary>
+    /// The voice packets read (`svc_VoiceData` with a body), in the order read, each as the timeline records it, compressed:
+    /// decoding is the presenter's (D283 group C).
+    /// </summary>
+    public IReadOnlyList<SceneVoice> Voice => _voice;
+
+    /// <summary>
+    /// Every `svc_VoiceInit` read, in stream order, never forgotten: <see cref="SceneVoice.Init"/> is an ordinal into it, and
+    /// a session carries one or two.
+    /// </summary>
+    public IReadOnlyList<SceneVoiceInit> VoiceInits => _voiceInits;
+
+    private readonly List<SceneVoice> _voice = [];
+    private readonly List<SceneVoiceInit> _voiceInits = [];
+
     /// <summary>A sound read.</summary>
     /// <param name="sound">The sound.</param>
     internal void Add(SceneSound sound) => _sounds.Add(sound);
+
+    /// <summary>A voice packet read.</summary>
+    /// <param name="voice">The packet.</param>
+    internal void Add(SceneVoice voice) => _voice.Add(voice);
+
+    /// <summary>A voice init read.</summary>
+    /// <param name="init">The init.</param>
+    internal void Add(SceneVoiceInit init) => _voiceInits.Add(init);
 
     /// <summary>An event read.</summary>
     /// <param name="fired">The event.</param>
@@ -73,5 +96,6 @@ public sealed class HudHeard
         _events.RemoveAll(fired => fired.Tick <= through);
         _messages.RemoveAll(message => message.Tick <= through);
         _sounds.RemoveAll(sound => sound.Tick <= through);
+        _voice.RemoveAll(voice => voice.Tick <= through);
     }
 }

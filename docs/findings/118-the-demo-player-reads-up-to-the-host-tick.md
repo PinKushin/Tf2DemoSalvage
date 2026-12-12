@@ -1717,6 +1717,76 @@ any frame the host's span does not cover, as the timeline is for sounds.
 *Evidence classes.* The containers, the per-packet steps, the per-frame order and the absent skip gate were read from
 the binary. The equivalence of a fresh decoder and a reset one is interpolated. Nothing was heard, and no test was run.
 
+### Group C, voice: steps 1 and 2 landed (2026-12-12)
+
+**Step 1, the host hears voice.** `DemoHost.Hear` keeps each `svc_VoiceData` with a body and each `svc_VoiceInit` in
+`HudHeard.Voice` and `HudHeard.VoiceInits`, compressed, built by `DemoTimeline.VoiceOf` and `VoiceInitOf`, the functions the
+timeline now builds its own with. The speaker's name comes from the host's roster at that read. The packets are forgotten
+with the HUD's other items. The inits are never forgotten, because `SceneVoice.Init` is an ordinal into them and a session
+carries one or two.
+
+**The tick question had no divergence to fix.** The plan above says the timeline records voice at `command.Tick` where
+sounds use the read placement. That was a misreading: the timeline rewrites every packet's `command` to
+`EntityStateTable.ReadAt` before it reads a message (`DemoTimeline.cs`, the `read with { Tick = entities.ReadAt(...) }`
+line at the top of the command loop), so `command.Tick` there IS the read placement, and a signon keeps its own tick in
+both. The host's `Hear` already used the same rule, so both agree, and the engine needs nothing else: `ProcessVoiceData`
+runs per packet as it is read. The test with a packet ahead of `dem_datatables` confirms it: both stamp 0, not the demo
+tick 100.
+
+Tested by `RunFrame_VoiceDataAndInit_KeepsEachAsTheTimelineRecordsIt` (tick, client, proximity, body, init ordinal and
+speaker equal the timeline's, the timeline the control, with an empty body excluded and an init in mid-demo) and
+`RunFrame_VoiceInAPacketBeforeTheSchema_KeepsTheTimelinesTick`. Two sabotages: stamping `command.Tick` reddened the
+second test, and an init ordinal one too high reddened both.
+
+**Step 2, channels assigned as packets arrive.** `VoiceChannels` (Audio) holds the five records: entity, pad, started,
+starved, and the samples arrived since assignment. `Add` is `Voice_GetChannel` then `Voice_AssignChannel` then
+`Voice_AddIncomingData`, which clears the starved flag. `Idle` is `Voice_Idle`: it frees a starved channel, otherwise it
+counts the pad down and starts the sound on the frame the pad crosses zero. `Init` deinits, and an empty codec leaves no
+decoder, so nothing is assigned after it. `Starve` is the mixer's read emptying the ring.
+
+`VoicePresenter.Update` takes the landed host's `HudHeard`. On a frame where the host still covers the span since the last
+pass (`last >= CoveredAfter`, the sound presenter's rule), it runs `_Host_RunFrame_Client`'s order. First the mixer's read
+since the last pass: a started channel whose sound has read every sample that arrived is starved. Then each packet the
+host heard in `(last, tick]`, in read order, through `cl_voice_filter`, the init it arrived under and `Add`. Then `Idle`
+once. A paused frame's span is empty, so it adds nothing. On a jump, and on any frame the host does not cover, the plan
+plays as before. `Resume` now marks the channel each kept or queued plan voice holds (`VoiceChannels.Hold`), so that
+speaker's next heard packet lands on the same channel rather than a second one.
+
+**The samples are still the plan's.** The sink takes whole runs (step 3, a streaming source, is filed and not done).
+So a channel's start renders the plan's spurt from the packet that assigned it, found by speaker and tick. The channel,
+not the plan, decides when the run starts, when it is freed and which packets are dropped. Two limits follow. A packet
+the plan has no spurt for, before the plan lands or under a refusal, holds its channel silent, as the engine holds it.
+A new plan run whose first packet lands on a channel the records still hold is started at once (a `ponytail:` in
+`Hear`), because the sound in hand ends with the samples it rendered. Both go with the streaming source.
+
+**A divergence found: the plan starts one frame late.** `Voice_Idle` runs after `CL_ReadPackets` in the same frame, so
+the assigning frame already counts the pad down. At one tick a frame of 15 ms, a 0.1 s pad crosses zero on the seventh
+`Idle`, the assigning frame included, which is the assigning tick plus 6. `VoicePlan.Build` places `StartTick` at the
+assigning tick plus `PadTicks`, `ceil(0.1 / 0.015)`, which is plus 7. The host path follows the engine and starts at
+plus 6; the plan, the fallback, still starts at plus 7, and the existing presenter and corpus tests pin the plan's
+tick. *Arithmetic from the order read in the binary*; not yet fixed in the plan, filed for the lead.
+
+Tested by `VoiceChannelsConformanceTests` (Audio, five tests): a sixth speaker is dropped; the pad starts the sound once;
+a packet between the starve and `Idle` keeps the channel with no fresh pad; a starved channel with no packet is freed and
+the next packet assigns afresh with a fresh pad and ring; an empty-codec init deinits and nothing is assigned after it
+until a codec's init. And by `Update_VoiceTheHostHeard_AssignsAsItArrives` (Presentation): with no host the plan's spurt
+plays at 17 (the control); with a host the channel is assigned on frame 10, the paused frame adds nothing, the second
+packet arrives on 11, the sound starts on 16, on channel 8, and nothing else plays. Each was broken on purpose and went
+red: the starve clear in `Add` (the between-starve test), the decoder gate (the init test), the free in `Idle` (the starved
+test), the pad's once-only guard (the crossing and the between-starve tests), a sixth speaker given channel 0 (the
+sixth-speaker test), the host branch disabled and the span's lower bound made inclusive (the presenter test each time).
+
+*Evidence class:* the order and the records were read from the binary (above). The host equality is differential, on
+synthetic demos, with the timeline as the control. The channel behaviour is conformance against the read, on hand-built
+packets. `CorpusVoicePlaybackTests` was not changed and runs the plan path. Nothing was heard.
+
+**Not parity yet.** The samples are the plan's (step 3). The local player's talking flag, the underrun's copy of the last
+samples and the resampler's carry are not ported. The overdrive's channel count is the records' on a host frame and the
+plan's estimate otherwise. A `cl_voice_filter` change still lays the plan out again and withdraws every voice, because
+the plan is still the fallback and the source of samples; the host path judges each packet by the filter as it arrives.
+An init read with no packet after it reaches the records only with the next packet; the plan's `EndTick` ends the sound
+on time either way. Seek stays group G's.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

@@ -3093,6 +3093,28 @@ public sealed class DemoTimeline
         _ => null,
     };
 
+    /// <summary>An `svc_VoiceData` with a body, as the timeline records it (shared with <see cref="DemoHost"/>, D283 group C).</summary>
+    /// <param name="spoken">The message.</param>
+    /// <param name="tick">The tick it is read at.</param>
+    /// <param name="init">The ordinal of the `svc_VoiceInit` in force, by stream order, or -1 for none.</param>
+    /// <param name="roster">The `userinfo` table by entity as read so far.</param>
+    /// <returns>The packet.</returns>
+    internal static SceneVoice VoiceOf(VoiceDataMessage spoken, int tick, int init, IReadOnlyDictionary<int, PlayerInfo> roster) =>
+        new(
+            tick,
+            spoken.Client,
+            spoken.Proximity != 0,
+            spoken.Body,
+            init,
+            // `GetPlayerInfo( m_nFromClient + 1 )`: the roster is keyed by entity, the slot plus one.
+            roster.TryGetValue(spoken.Client + 1, out PlayerInfo speaker) ? speaker.Name : null);
+
+    /// <summary>An `svc_VoiceInit`, as the timeline records it (shared with <see cref="DemoHost"/>).</summary>
+    /// <param name="init">The message.</param>
+    /// <param name="tick">The tick it is read at.</param>
+    /// <returns>The init.</returns>
+    internal static SceneVoiceInit VoiceInitOf(VoiceInitMessage init, int tick) => new(tick, init.Codec, init.Quality, init.SampleRate);
+
     /// <summary>The sounds an `svc_Sounds` carries, each as the timeline records it (shared with <see cref="DemoHost"/>, D283 group C).</summary>
     /// <param name="played">The message.</param>
     /// <param name="soundNames">The `soundprecache` table as read so far.</param>
@@ -4936,18 +4958,11 @@ public sealed class DemoTimeline
                     // HUD needs what `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all.
                     // **Voice, for the client's voice path** — `CClientState::ProcessVoiceData` and `Voice_Init`.
                     case VoiceDataMessage { BodyBits: > 0 } spoken:
-                        voice.Add(new SceneVoice(
-                            command.Tick,
-                            spoken.Client,
-                            spoken.Proximity != 0,
-                            spoken.Body,
-                            voiceInits.Count - 1,
-                            // `GetPlayerInfo( m_nFromClient + 1 )`: the roster is keyed by entity, the slot plus one.
-                            bySlot.TryGetValue(spoken.Client + 1, out PlayerInfo speaker) ? speaker.Name : null));
+                        voice.Add(VoiceOf(spoken, command.Tick, voiceInits.Count - 1, bySlot));
                         continue;
 
                     case VoiceInitMessage init:
-                        voiceInits.Add(new SceneVoiceInit(command.Tick, init.Codec, init.Quality, init.SampleRate));
+                        voiceInits.Add(VoiceInitOf(init, command.Tick));
                         continue;
 
                     case ChatMessage or UserMessage when HudMessageOf(message, command.Tick) is { } chat:

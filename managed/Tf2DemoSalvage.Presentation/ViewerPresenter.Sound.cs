@@ -166,7 +166,7 @@ public sealed partial class ViewerPresenter
             landed?.HudHeard);
 
         long voiceAt = Stopwatch.GetTimestamp();
-        PlayVoice(output, tick, ears.Origin, ears.Right);
+        PlayVoice(output, tick, ears.Origin, ears.Right, landed?.HudHeard);
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
@@ -205,7 +205,7 @@ public sealed partial class ViewerPresenter
         _voice.Dispose();
     }
 
-    private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right)
+    private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right, HudHeard? heard)
     {
         // `cl_voice_filter` as the client has it now (B549 item 4): `ProcessVoiceData` asks it of each packet as it arrives,
         // so a change lays the plan out again, as every packet would have been judged under the new filter.
@@ -267,6 +267,7 @@ public sealed partial class ViewerPresenter
         _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
         _voice.VoiceSteal = _settingsOwner.VoiceSteal;
         _voice.Enabled = _settingsOwner.VoiceEnable;
+        _voice.Filter = filter;
         _voiceTick = tick;
         _voice.Update(
             output,
@@ -281,7 +282,10 @@ public sealed partial class ViewerPresenter
             _speakerAt ??= SpeakerAt,
 
             // Only a reload stopped the voices (B550); a skip ahead leaves them playing, still followed.
-            stopped: _sound.Reloaded);
+            stopped: _sound.Reloaded,
+
+            // What the landed host heard drives the channels as it arrives (D283 group C); the plan is the fallback.
+            heard: heard);
 
         if (_voice.Failure is { } failure && !string.Equals(failure, _voiceFailure, StringComparison.Ordinal))
         {

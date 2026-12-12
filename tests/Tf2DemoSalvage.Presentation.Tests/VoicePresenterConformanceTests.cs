@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -638,6 +639,42 @@ public sealed class VoicePresenterConformanceTests
         presenter.Update(sink, 30, jumped: true, Origin, Ears, 0.12d, View, Nowhere, stopped: false);
 
         sink.Silenced.Count.ShouldBe(silenced);
+    }
+
+    /// <summary>
+    /// Voice the landed host heard is assigned as it arrives (D283 group C, voice step 2): `ProcessVoiceData` (engine.dll x64
+    /// `0x1801fa0d0`) assigns the channel and adds the packet as it is read, and `Voice_Idle` (`0x180058090`), after the
+    /// frame's packets, counts the pad down from that same frame, so a 0.1 s pad at 15 ms frames starts on the seventh
+    /// frame, 16. With no host the plan's spurt plays at its own start (the control); with one, a paused frame adds
+    /// nothing, and the plan's copy is not played beside it.
+    /// </summary>
+    [Test]
+    public void Update_VoiceTheHostHeard_AssignsAsItArrives()
+    {
+        int[] ticks = [9, 10, 10, 11, 12, 13, 14, 15, 16, 17];
+        Recording planned = new();
+        VoicePresenter withoutHost = Presenter(Spurt(proximity: false));
+        foreach (int tick in ticks)
+        {
+            Step(withoutHost, planned, tick, tick * 0.015d);
+        }
+
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_speex", 4, null));
+        heard.Add(new SceneVoice(10, 2, false, new byte[280], Init: 0));
+        heard.Add(new SceneVoice(11, 2, false, new byte[280], Init: 0));
+        Recording sink = new();
+        VoicePresenter hosted = Presenter(Spurt(proximity: false));
+        List<string> frames = [];
+        foreach (int tick in ticks)
+        {
+            hosted.Update(sink, tick, jumped: false, Origin, Ears, tick * 0.015d, View, Nowhere, heard: heard);
+            frames.Add($"{tick}:{hosted.Channels.Assignments}:{hosted.Channels.Arrived(0)}:{sink.Played.Count}");
+        }
+
+        planned.Played.ShouldHaveSingleItem("the control: with no host, the plan's spurt starts at its own tick, 17");
+        frames.ShouldBe(["9:0:0:0", "10:1:1600:0", "10:1:1600:0", "11:1:3200:0", "12:1:3200:0", "13:1:3200:0", "14:1:3200:0", "15:1:3200:0", "16:1:3200:1", "17:1:3200:1"]);
+        (sink.Played[0].Entity, sink.Played[0].Channel).ShouldBe((View, 8));
     }
 
     /// <summary>Holds a tick from one wall time to another in 50 ms frames, as a paused viewer keeps drawing.</summary>
