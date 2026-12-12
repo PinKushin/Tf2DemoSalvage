@@ -58,6 +58,7 @@ public sealed class DemoHost : IDisposable
     private readonly ClientEvents _events = new();
     private readonly Dictionary<int, string> _classNames = [];
     private readonly DemoPlayer? _view;
+    private readonly NameTable _materials = new();
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -136,6 +137,14 @@ public sealed class DemoHost : IDisposable
     /// player's `pl.v_angle`, one call a rendered frame on the client's one `demoplayer`; null while it sets nothing.
     /// </summary>
     public RecordedView? Viewpoint { get; private set; }
+
+    /// <summary>
+    /// What the HUD, camera and effects read this frame off the entities received (D283 group B): `TFGameRules()`, the
+    /// player and objective resources, the teams, the timers, the buildings and the rest are client entities, read where
+    /// they stand when drawn. Read again after each packet's entities, the cap pulse stamped at the packet's tick
+    /// (the receive stamps it); null before the first. Its players are empty: they are the entity list's (group A).
+    /// </summary>
+    public TimelineFrame? Frame { get; private set; }
 
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
@@ -444,6 +453,15 @@ public sealed class DemoHost : IDisposable
                 _scenes.Apply(update.Entries);
                 break;
 
+            // The names `m_iTeamIcons` and `m_iTeamOverlays` index (B709): `GetMaterialNameFromIndex`, `g_pStringTableMaterials`.
+            case CreateStringTableMessage { Name: SceneObjectives.MaterialsTable } materials:
+                _materials.Replace(materials.Entries);
+                break;
+
+            case UpdateStringTableMessage update when _state.StringTableName(update.TableId) == SceneObjectives.MaterialsTable:
+                _materials.Apply(update.Entries);
+                break;
+
             default:
                 break;
         }
@@ -467,6 +485,18 @@ public sealed class DemoHost : IDisposable
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
+
+        // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
+        // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
+        // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is on the clock
+        // the HUD compares it with, `HudState.CurTime`, which counts demo ticks (`ClientClock.CurTickAt`, B880): the packet's
+        // own tick. That clock's pause and slam corrections are not applied to the stamp, as the timeline's walk applies none.
+        EntityStateTable table = _table;
+        ClientEntityList? received = Entities;
+        Frame = DemoTimeline.ReadFrame(
+            command.Tick, table, Frame, [], DemoTimeline.LocalTeam(table, _playerSlot),
+            index => received?.Get(index) is { IsDormant: true }, index => _precache.Path(ModelPrecache.Unpack(index, _state.NetworkProtocol)),
+            _materials, command.Tick * IntervalPerTick, null);
 
         // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
         _fullyConnected |= !snapshot.IsDelta;

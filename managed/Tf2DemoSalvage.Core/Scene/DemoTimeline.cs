@@ -6106,9 +6106,70 @@ public sealed class DemoTimeline
                 });
             }
 
+            NoteTrainWatchers(entities, command.Tick);
+            TimelineFrame? lastFrame = frames.Count > 0 ? frames[^1] : null;
+
+            // Kept for the life of the demo, so not at `Add`'s doubled capacity (B433).
+            players.TrimExcess();
+
+            // **One array while the dormant set holds** (B725 review): a dormant player's origin and life do not change until
+            // he re-enters, so most frames repeat the last one's list, and a list per frame was tens of MB over a match.
+            IReadOnlyList<SceneDormantPlayer>? dormantNow = null;
+
+            if (dormantPlayers is not null)
+            {
+                dormantNow = lastFrame?.DormantPlayers is { } stillDormant && stillDormant.SequenceEqual(dormantPlayers)
+                    ? stillDormant
+                    : [.. dormantPlayers];
+            }
+
+            TimelineFrame frame = ReadFrameState(
+                command.Tick, entities, lastFrame, players, recorderTeam, index => dormancy.IsDormant(index, command.Tick),
+                index => precache.Path(ModelPrecache.Unpack(index, protocol)), materials,
+                command.Tick * (interval > 0f ? interval : (float)ScenePropTrack.Tf2TickInterval), dormantNow);
+            frameTicks += Stopwatch.GetTimestamp() - frameFrom;
+
             // **Only when the tick advanced.** Several commands can share a tick, and recording a
             // frame for each would make the timeline's own ordering ambiguous — PlayersAt would
             // then depend on which of them it happened to find first.
+            if (lastFrame is { } sameTick && sameTick.Tick >= command.Tick)
+            {
+                frames[^1] = frame with { Tick = sameTick.Tick };
+                continue;
+            }
+
+            // The frame before is final now — only the last frame is ever replaced — so the roster may read it.
+            if (lastFrame is { } final)
+            {
+                firstStated.Observe(final);
+            }
+
+            firstFrameTick ??= command.Tick;
+            frames.Add(frame);
+        }
+        }
+
+    /// <summary>
+    /// The state a frame's HUD, camera and effects read off the entities received so far: the game rules, the round
+    /// timers, the buildings, the teams, the scoreboard, the objective resource, the flags, Pass Time and robot destruction.
+    /// The timeline's walk records one a packet; the host reads one a frame off its own table (D283 group B).
+    /// </summary>
+    /// <param name="tick">The frame's tick.</param>
+    /// <param name="entities">The entities received so far.</param>
+    /// <param name="last">The frame before, whose objectives, flags, Pass Time and robot destruction carry client state.</param>
+    /// <param name="players">The frame's players.</param>
+    /// <param name="recorderTeam">The local player's team.</param>
+    /// <param name="isDormant">Whether an entity is out of the PVS.</param>
+    /// <param name="modelPath">A model index's path.</param>
+    /// <param name="materials">The names the objective resource's icons are interned in.</param>
+    /// <param name="now">The frame's time, in seconds.</param>
+    /// <param name="dormant">The players out of the PVS.</param>
+    /// <returns>The frame.</returns>
+    internal static TimelineFrame ReadFrameState(
+        int tick, EntityStateTable entities, TimelineFrame? last, IReadOnlyList<ScenePlayer> players, int? recorderTeam,
+        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now,
+        IReadOnlyList<SceneDormantPlayer>? dormant)
+    {
             // **The round, from the game rules entity there is exactly one of.** `m_iRoundState`
             // is declared in `DT_TeamplayRoundBasedRules` and reaches `CTFGameRulesProxy` through
             // `teamplayroundbased_gamerules_data` — confirmed present in a modern demo's own
@@ -6163,52 +6224,16 @@ public sealed class DemoTimeline
                     : null,
             };
 
-            int? serverTick = entities.PacketTick > 0 ? entities.PacketTick : null;
-            IReadOnlyList<SceneRoundTimer>? roundTimers = RoundTimers(entities);
-            IReadOnlyList<SceneBuilding>? buildings = Buildings(entities);
-            IReadOnlyList<SceneTeam>? teams = Teams(entities);
-            IReadOnlyList<SceneScoreboardPlayer>? scoreboardPlayers = ScoreboardPlayers(entities);
-            IReadOnlyList<SceneIdEntity>? idEntities = IdEntities(entities, index => precache.Path(ModelPrecache.Unpack(index, protocol)));
-            SceneObjectives? objectives = SceneObjectives.Read(
-                entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), frames.Count > 0 ? frames[^1].Objectives : null, materials, command.Tick * (interval > 0f ? interval : (float)ScenePropTrack.Tf2TickInterval), recorderTeam);
-            NoteTrainWatchers(entities, command.Tick);
-            Func<int, bool> isDormant = index => dormancy.IsDormant(index, command.Tick);
-            SceneFlags? flags = SceneFlags.Read(entities, frames.Count > 0 ? frames[^1].Flags : null, isDormant);
-            ScenePasstime? passtime = ScenePasstime.Read(entities, frames.Count > 0 ? frames[^1].Passtime : null);
-            SceneRobotDestruction? robotDestruction = SceneRobotDestruction.Read(entities, frames.Count > 0 ? frames[^1].RobotDestruction : null, isDormant);
-            frameTicks += Stopwatch.GetTimestamp() - frameFrom;
-
-            // Kept for the life of the demo, so not at `Add`'s doubled capacity (B433).
-            players.TrimExcess();
-
-            // **One array while the dormant set holds** (B725 review): a dormant player's origin and life do not change until
-            // he re-enters, so most frames repeat the last one's list, and a list per frame was tens of MB over a match.
-            IReadOnlyList<SceneDormantPlayer>? dormantNow = null;
-
-            if (dormantPlayers is not null)
-            {
-                dormantNow = frames.Count > 0 && frames[^1].DormantPlayers is { } stillDormant && stillDormant.SequenceEqual(dormantPlayers)
-                    ? stillDormant
-                    : [.. dormantPlayers];
-            }
-
-            if (frames.Count > 0 && frames[^1].Tick >= command.Tick)
-            {
-                frames[^1] = new TimelineFrame(
-                    frames[^1].Tick, players, recorderTeam, roundState, rules, serverTick, roundTimers, buildings, teams, scoreboardPlayers, idEntities, objectives, flags, passtime, robotDestruction, dormantNow);
-                continue;
-            }
-
-            // The frame before is final now — only the last frame is ever replaced — so the roster may read it.
-            if (frames.Count > 0)
-            {
-                firstStated.Observe(frames[^1]);
-            }
-
-            firstFrameTick ??= command.Tick;
-            frames.Add(new TimelineFrame(command.Tick, players, recorderTeam, roundState, rules, serverTick, roundTimers, buildings, teams, scoreboardPlayers, idEntities, objectives, flags, passtime, robotDestruction, dormantNow));
-        }
-        }
+            return new TimelineFrame(
+                tick, players, recorderTeam, roundState, rules, entities.PacketTick > 0 ? entities.PacketTick : null,
+                RoundTimers(entities), Buildings(entities), Teams(entities), ScoreboardPlayers(entities),
+                IdEntities(entities, modelPath),
+                SceneObjectives.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Objectives, materials, now, recorderTeam),
+                SceneFlags.Read(entities, last?.Flags, isDormant),
+                ScenePasstime.Read(entities, last?.Passtime),
+                SceneRobotDestruction.Read(entities, last?.RobotDestruction, isDormant),
+                dormant);
+    }
 
         /// <summary>The lists the pass only appends to, or replaces the LAST element of — its output so far.</summary>
         /// <remarks>
@@ -10946,6 +10971,17 @@ public sealed class DemoTimeline
     /// `IsEnemyPlayer`'s local team (`c_tf_player.cpp:5391-5397`): the coached student's, else the local player's, each
     /// by <see cref="PlayerTeam"/>. The one route the living players and the death capture both take (B766).
     /// </summary>
+    /// <summary>The frame state the host reads off its own table: <c>Builder.ReadFrame</c>, the walk's.</summary>
+    internal static TimelineFrame ReadFrame(
+        int tick, EntityStateTable entities, TimelineFrame? last, IReadOnlyList<ScenePlayer> players, int? recorderTeam,
+        Func<int, bool> isDormant, Func<int, string?> modelPath, NameTable materials, float now,
+        IReadOnlyList<SceneDormantPlayer>? dormant) =>
+        Builder.ReadFrameState(tick, entities, last, players, recorderTeam, isDormant, modelPath, materials, now, dormant);
+
+    /// <summary>The local player's team, with the player resource found in <paramref name="entities"/>.</summary>
+    internal static int? LocalTeam(EntityStateTable entities, int? recorderSlot) =>
+        LocalTeam(entities, entities.OfClass(ResourceClass).FirstOrDefault(), recorderSlot);
+
     private static int? LocalTeam(EntityStateTable entities, EntityState? resource, int? recorderSlot) =>
         recorderSlot is { } recording && entities.TryGet(recording + 1, out EntityState? recorder)
             ? Coached(entities, recorder, resource) ?? PlayerTeam(recorder, resource)
@@ -11210,6 +11246,11 @@ public sealed class DemoTimeline
     /// <summary>A player's track sampled as the frame draws him, under the frame's clock.</summary>
     private ScenePose? PlayerPoseAt(ScenePropTrack track, double tick) =>
         track.At(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
+
+    /// <summary>The frame state recorded at or before <paramref name="tick"/>, or null before the first frame.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>The frame.</returns>
+    public TimelineFrame? FrameStateAt(int tick) => FrameAt(tick);
 
     /// <summary>The round the game rules were in, or <c>null</c> when the demo does not say.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -11644,7 +11685,7 @@ public sealed class DemoTimeline
 
     /// <summary>
     /// `InCond( TF_COND_DISGUISED ) &amp;&amp; IsEnemyPlayer()`, the pair `ValidateModelIndex` and `ShouldDrawSpyAsDisguised`
-    /// both open with (`c_tf_player.cpp:8999`, `:10656-10675`), against the local player's team (<see cref="LocalTeam"/>,
+    /// both open with (`c_tf_player.cpp:8999`, `:10656-10675`), against the local player's team (<see cref="LocalTeam(EntityStateTable, EntityState?, int?)"/>,
     /// which takes a coach's student's).
     /// </summary>
     /// <param name="player">The player.</param>

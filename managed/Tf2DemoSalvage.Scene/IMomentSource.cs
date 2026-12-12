@@ -552,6 +552,15 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         return held with { Sequence = entity.Sequence, PlaybackRate = entity.PlaybackRate, HostCycle = entity.CurrentCycle };
     }
 
+    /// <summary>
+    /// What the HUD reads off the host's entities once it has landed on <paramref name="tick"/> (D283 group B,
+    /// <see cref="DemoHost.Frame"/>); null where it has not, which leaves the timeline's record of the tick.
+    /// </summary>
+    /// <param name="tick">The HUD's tick.</param>
+    /// <returns>The host's frame state, or null.</returns>
+    public TimelineFrame? HostFrame(int tick) =>
+        Playback is { Host: { } host } && host.PlaybackTick == tick ? host.Frame : null;
+
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
 

@@ -95,6 +95,30 @@ public sealed class DemoHostConformanceTests
         host.Entities!.Get(Prop)!.AlwaysInterpolate.ShouldBe(always);
     }
 
+    /// <summary>
+    /// The HUD reads `TFGameRules()` where it stands as received (D283 group B): once the packet carrying the game rules is
+    /// read, <see cref="DemoHost.Frame"/> holds its round state and winning team, the game rules the timeline records.
+    /// </summary>
+    [Test]
+    public void RunFrame_AGameRulesEntity_HoldsTheRulesAsReceived()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: (RoundState: 5, WinningTeam: 2, MatchGroup: -1), alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped && host.Frame is null)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        TimelineFrame frame = host.Frame.ShouldNotBeNull();
+        (frame.RoundState, frame.Rules.WinningTeam, frame.Rules.Present).ShouldBe(((int?)5, (int?)2, true));
+        frame.Rules.ShouldBe(timeline.RulesAt(frame.Tick));
+    }
+
     /// <summary>The host is where a frame's time is added: NaN, infinite and negative are refused there, before any tick.</summary>
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]

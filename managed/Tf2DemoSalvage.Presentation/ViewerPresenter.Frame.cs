@@ -151,7 +151,8 @@ public sealed partial class ViewerPresenter
             _camera.Followed(hudTick),
             _lastViewing,
             SpeakingAtHud(hudTick),
-            Window.ClientConVarsAt),
+            Window.ClientConVarsAt,
+            Hosted: (_moments.Source as TimelineMoments)?.HostFrame(hudTick)),
          _camera.ViewMatrix(),
          ViewFrameNow);
 

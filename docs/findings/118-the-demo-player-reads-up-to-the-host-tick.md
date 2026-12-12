@@ -964,6 +964,41 @@ ahead of the server's clock as TF2's does. TF2 has not been asked.
 (`SendViewModelMatchingSequence` inside `RunCommand`), which is not ported, so they start where the server's sequence
 arrives. `engine->IsPaused()` is not ported; the host never pauses.
 
+### Group B, the frame state the HUD reads (2026-12-11)
+
+**The engine's route, read.** The HUD asks client entities where they stand: `TFGameRules()`, the player and objective
+resources, the teams, the round timers. They are networked entities, so what the HUD reads is what the client has
+received. One piece is stamped in the receive itself rather than read at draw time. `RecvProxy_CappingTeam` calls
+`C_BaseTeamObjectiveResource::SetCappingTeam` (`c_team_objectiveresource.cpp:36-40`, `:324-343`), which stamps
+`gpGlobals->curtime` and fires `controlpoint_updatecapping`, and the control-point icons start their pulse from it
+(`hud_controlpointicons.cpp:845-865`).
+
+**One reader.** The timeline's walk built this state per packet inline. It is now `ReadFrameState`, and the walk and the
+host call the same code. The host reads it after each packet's entities into `DemoHost.Frame`, with its own previous frame
+for the parts that carry client state (objectives, flags, Pass Time, robot destruction), and its own `Materials` string
+table for the icon names. The HUD takes the host's frame once the host has landed on its tick
+(`TimelineMoments.HostFrame`), and the timeline's record of the tick otherwise.
+
+**Two wrong turns, both caught by the probe.** The first host read was once a frame. On the POV demo the objectives then
+differed on 59,701 of 114,684 frames, every time by the pulse start: 320.4 on the host, 320.385 on the timeline, the host
+stamping the tick it landed on rather than the packet's. Reading per packet fixed the moment. The second turn stamped the
+pulse on `net_Tick`, the clock `curtime` holds during a packet read, which gave 511.98 and 97,259 frames apart. The HUD
+does not compare the pulse with that clock: `HudState.CurTime` is `ClientClock.CurTickAt`, which counts demo ticks (B880).
+A stamp on the server's clock would sit 191 seconds in the HUD's future and never pulse. The stamp is the packet's demo
+tick, the clock the HUD reads, as the walk's was. *Not ported:* that clock's pause and slam corrections are not applied to
+the stamp, as the walk applies none.
+
+**Measured** (`host-frame-state`, one tick a frame, every landed tick): the POV demo, 143,355 ticks, and the f12
+`cp_process` SourceTV demo, 96,629 ticks, both 0 apart on all thirteen values (round state, rules, server tick, recorder
+team, round timers, buildings, teams, scoreboard, ID targets, objectives, flags, Pass Time, robot destruction). The
+instrument's control is the run above that found 59,701. The first objectives count, 114,684 of 114,684, was the probe:
+it compared the point list and the icon names by reference. The host's missing `Materials` table was found in the same
+look and is read now.
+
+**Not moved yet in group B:** the touched point and the payload carts (`TouchedPointAt`, `EscortAt`), the spectator GUI
+and the server's convars. They come from user messages and `net_SetConVar`, not entities, and are read off the timeline
+still. The camera's fog and soundscape, the dormant players, the sound and effect readers of the rules are next.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
