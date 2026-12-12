@@ -59,7 +59,7 @@ public sealed class RecorderPredictionInputTests
     [TestCase(7, 6, -12f)]
     [TestCase(6, 7, -24f)]
     public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen) =>
-        Prediction().FrameThrough(102, Buffer(first, second))?.Velocity.Z.ShouldBe(fallen);
+        (Prediction().FrameThrough(102, Buffer(first, second))?.Velocity.Z).ShouldBe(fallen);
 
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>

@@ -1425,6 +1425,17 @@ the first missing sequence and after 89 commands.
 - **`MotionAt`'s cache was keyed on the tick alone** while its answer now depends on whose inputs it read (all four
   seats). It is keyed on the inputs and their `Version` too.
 
+Rounds three and four moved the host's walk onto the ring itself. `PerformPrediction` asks `GetUserCmd` per slot
+(`prediction.cpp:1611-1628`), and `GetUserCmd` answers by slot and decoded number alone (`in_main.cpp:1399-1405`). A
+command read as 101 but numbered 11 sits in slot 11 and is run, which the list's `Holds` (sequence and number both)
+refused. It is run AS 11, `current_command`, so the landing threshold and `ProcessMovement` see the engine's number.
+The walk stops past `lastoutgoingcommand` (`:1617`), which is the sequence read last, not the highest one held. It also
+stops at 89 commands (`:1620`). The list and `Holds` remain for the timeline path only.
+
+**Still keyed by the read sequence:** `LastDeployTime` reconstructs the deploy time before the pending commands from the
+timeline's command list, sorted by read sequence. It differs from the ring only where a slot was read as another
+sequence, the same rare case. That goes with group G's fallback.
+
 **Not parity yet:** where no host has landed on the tick asked — the seek scan's earlier ticks above all — prediction
 still reads the timeline's whole lists. That fallback goes with group G, which gives a seek its own host at each tick.
 

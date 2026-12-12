@@ -791,14 +791,15 @@ public sealed class RecorderPrediction
 
         List<RecordedUserCommand> pending = [];
 
-        for (int i = 1; acknowledged + i <= (ring.LastOutgoing ?? int.MinValue) && i < CommandBuffer.MultiplayerBackup; i++)
+        for (int i = 1; (long)acknowledged + i <= (ring.LastOutgoing ?? long.MinValue) && i < CommandBuffer.MultiplayerBackup; i++)
         {
             if (ring.Get(acknowledged + i) is not { } command)
             {
                 break;
             }
 
-            pending.Add(command);
+            // Run as `current_command` (prediction.cpp:1614), which a slot read as another sequence is not.
+            pending.Add(command with { Sequence = acknowledged + i });
         }
 
         return pending;

@@ -496,19 +496,20 @@ public sealed class RecorderPredictionPendingTests
 
     /// <summary>
     /// `GetUserCmd` answers by slot and decoded number (`in_main.cpp:1401-1405`): a command read as 101 sits in 11's slot,
-    /// and numbered 11 it is run as 11. The control: numbered 101, the loop stops before it.
+    /// and numbered 11 it is run as 11, `current_command` (`prediction.cpp:1614`), whatever sequence it was read as. The
+    /// control: numbered 101, the loop stops before it.
     /// </summary>
     /// <param name="number">Its decoded number.</param>
-    /// <param name="expected">How many commands run.</param>
-    [TestCase(11, 1)]
-    [TestCase(101, 0)]
-    public void Pending_TheRingsSlotNumberedAsAsked_IsRunWhateverItWasReadAs(int number, int expected)
+    /// <param name="expected">The sequences run.</param>
+    [TestCase(11, new[] { 11 })]
+    [TestCase(101, new int[0])]
+    public void Pending_TheRingsSlotNumberedAsAsked_IsRunAsTheCommandAsked(int number, int[] expected)
     {
         CommandBuffer ring = new();
         RecordedUserCommand read = Recorded(100, 11 + CommandBuffer.MultiplayerBackup);
         ring.ReadUserCmd(read with { Command = read.Command with { RawCommandNumber = number } });
 
-        RecorderPrediction.Pending(ring, acknowledged: 10).Count.ShouldBe(expected);
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(expected);
     }
 
     /// <summary>`if ( i >= MULTIPLAYER_BACKUP ) break;` with `i` from 1 (`prediction.cpp:1620-1621`): at most 89 commands.</summary>
@@ -519,6 +520,22 @@ public sealed class RecorderPredictionPendingTests
 
         RecorderPrediction.Pending(commands, acknowledged: 10, tick: 200).Select(command => command.Sequence)
             .ShouldBe(Enumerable.Range(11, 89));
+    }
+
+    /// <summary>
+    /// The same bound on the host's ring: it holds 11 to 100, a full ring, and 100 is the last sent, so only the backup
+    /// stops the walk, at 99.
+    /// </summary>
+    [Test]
+    public void Pending_AFullRingPastTheAcknowledgement_Is89Commands()
+    {
+        CommandBuffer ring = new();
+        foreach (int sequence in Enumerable.Range(11, CommandBuffer.MultiplayerBackup))
+        {
+            ring.ReadUserCmd(Recorded(sequence, sequence));
+        }
+
+        RecorderPrediction.Pending(ring, acknowledged: 10).Select(command => command.Sequence).ShouldBe(Enumerable.Range(11, 89));
     }
 
     private static RecordedUserCommand Recorded(int tick, int sequence) =>
