@@ -113,8 +113,13 @@ public static class HudStates
         mode is CameraMode.FirstPerson or CameraMode.ThirdPerson ? followed ?? 0 : 0;
 
     /// <summary>The recording server's own interval — the clock the event feed stamps notices with.</summary>
-    private static float Interval(DemoTimeline timeline) =>
-        timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
+    private static float Interval(DemoTimeline timeline) => Interval(timeline.IntervalPerTick);
+
+    /// <summary>The interval the HUD's clocks run on: the server's, or TF2's 66.67 a second where the demo states none.</summary>
+    /// <param name="serverInterval">The interval the demo's `svc_ServerInfo` stated, or 0.</param>
+    /// <returns>The interval in seconds.</returns>
+    public static float Interval(float serverInterval) =>
+        serverInterval > 0f ? serverInterval : (float)ScenePropTrack.Tf2TickInterval;
 
     /// <summary>The local player's state at a tick with the demo's clock, rules, kind, spectator GUI and server ConVars.</summary>
     private static HudState Local(

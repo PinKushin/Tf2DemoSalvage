@@ -6324,7 +6324,10 @@ public sealed class DemoTimeline
 
         /// <summary>What one snapshot allocates, in all and by field (each field copied alone, so shared parts count twice).</summary>
         /// <returns>The whole snapshot's bytes, then each field's, largest first.</returns>
-        /// <remarks>The `timeline-resume` probe's instrument for D217's question of what a checkpoint costs.</remarks>
+        /// <remarks>
+        /// D217's instrument for what a checkpoint costs, read by <see cref="MeasureSnapshot"/>. The `timeline-resume` probe
+        /// that printed it is deleted (D283 group H; finding 118 restores it).
+        /// </remarks>
         public (long Total, IReadOnlyList<(string Field, long Bytes)> Fields) SnapshotCost()
         {
             long before = GC.GetAllocatedBytesForCurrentThread();

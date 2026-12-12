@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Render;
@@ -80,10 +81,12 @@ public sealed class AutoExposureProbe : IProbe
         // The demo player's host, played to the end one tick a frame (D283 group B): its feed keeps every change it read.
         TonemapFeed? feed = null;
         int ticks = 0;
-        foreach ((DemoHost host, TimelineFrame _) in HostTicks.Landed(path, File.ReadAllBytes(path), ProbeInstall.Game(output)))
+        int withController = 0;
+        foreach ((DemoHost host, TimelineFrame _, bool landed) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
             feed = host.Tonemap;
-            ticks++;
+            ticks += landed ? 1 : 0;
+            withController += landed && host.Table?.OfClass(TonemapFeed.ClassName).Any() == true ? 1 : 0;
         }
 
         if (feed is null)
@@ -98,7 +101,15 @@ public sealed class AutoExposureProbe : IProbe
             output.WriteLine(Invariant($"tick {tick,7}: {tonemap}"));
         }
 
-        output.WriteLine(Invariant($"control: {feed.Samples.Count} controller changes over {ticks} landed ticks"));
+        output.WriteLine(Invariant(
+            $"control: {feed.Samples.Count} controller changes over {ticks} landed ticks, a {TonemapFeed.ClassName} held on {withController}"));
+
+        // A controller the entity table holds that the feed never saw change is a read that dropped it.
+        if (withController > 0 && feed.Samples.Count == 0)
+        {
+            output.WriteLine("error: control failed: the demo holds a tone-map controller and the feed read no change.");
+            Environment.ExitCode = 1;
+        }
 
         if (arguments.Count > 1)
         {

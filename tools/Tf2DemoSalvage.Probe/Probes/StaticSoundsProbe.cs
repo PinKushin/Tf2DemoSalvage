@@ -39,7 +39,7 @@ public sealed class StaticSoundsProbe : IProbe
             return;
         }
 
-        List<SceneSound> sounds = Heard(arguments[0], game, out int ticks);
+        List<SceneSound> sounds = Heard(arguments[0], game, output, out int ticks);
         Dictionary<string, SoundSample?> read = new(StringComparer.OrdinalIgnoreCase);
         HashSet<(int Entity, string Name)> live = [];
         int oneShots = 0;
@@ -91,32 +91,48 @@ public sealed class StaticSoundsProbe : IProbe
     }
 
     /// <summary>
-    /// Every sound the demo player's host heard (D283 group C, <see cref="HudHeard.Sounds"/>), played one tick a frame, in the
-    /// order the host holds them. The host keeps only the HUD's reach and forgets the rest each frame, so each frame takes what
-    /// is new: a tick's sounds only ever grow at the end of that tick's run (<c>AddInTickOrder</c>), so the count already
-    /// taken per tick says which are new.
+    /// Every sound the demo player's host heard (D283 group C, <see cref="HudHeard.Sounds"/>), played one tick a frame, taken
+    /// as the sound presenter takes a played frame's: the span (last tick taken, tick now played], <see cref="HudHeard.SoundSpan"/>.
+    /// Every frame is taken, the last one included, where the demo stops without the tick moving.
     /// </summary>
-    private static List<SceneSound> Heard(string path, GameContent game, out int ticks)
+    /// <remarks>
+    /// **The control is the host's own count of sounds added** (<see cref="HudHeard.SoundsAdded"/>), carried rather than
+    /// recounted: a take that misses any — a late signon sound placed at a tick already taken or forgotten, a sound appended
+    /// out of tick order below the span, one read on the stopping frame at a tick already taken — leaves the total short,
+    /// and the probe exits 1. A frame whose span the host already forgot (`CoveredAfter` past the last tick taken) is counted.
+    /// </remarks>
+    private static List<SceneSound> Heard(string path, GameContent game, TextWriter output, out int ticks)
     {
         List<SceneSound> heard = [];
-        Dictionary<int, int> takenAt = [];
         ticks = 0;
+        int after = int.MinValue;
+        long added = 0;
+        int forgotten = 0;
 
-        foreach ((DemoHost host, TimelineFrame _) in HostTicks.Landed(path, File.ReadAllBytes(path), game))
+        foreach ((DemoHost host, TimelineFrame _, bool landed) in HostTicks.Frames(path, game))
         {
-            ticks++;
-            int run = 0;
-            int runTick = int.MinValue;
-            foreach (SceneSound sound in host.HudHeard.Sounds)
+            ticks += landed ? 1 : 0;
+            HudHeard held = host.HudHeard;
+            // The first take has taken nothing before it, so a prune already made is no span lost; the count catches any that is.
+            forgotten += after != int.MinValue && after < held.CoveredAfter ? 1 : 0;
+            int tick = host.PlaybackTick;
+            (int start, int end) = held.SoundSpan(after, tick);
+            for (int index = start; index < end; index++)
             {
-                run = sound.Tick == runTick ? run + 1 : 1;
-                runTick = sound.Tick;
-                if (run > takenAt.GetValueOrDefault(sound.Tick))
-                {
-                    takenAt[sound.Tick] = run;
-                    heard.Add(sound);
-                }
+                heard.Add(held.Sounds[index]);
             }
+
+            after = tick;
+            added = held.SoundsAdded;
+        }
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"control: {heard.Count} sounds taken of {added} the host added; {forgotten} frames whose span the host had forgotten"));
+        if (heard.Count != added || forgotten > 0)
+        {
+            output.WriteLine("error: control failed: the frame-by-frame take missed sounds the host read.");
+            Environment.ExitCode = 1;
         }
 
         return heard;

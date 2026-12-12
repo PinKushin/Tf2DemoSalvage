@@ -35,6 +35,8 @@ pwsh C:/Users/pinku/source/repos/PinKushin/run-exclusive.ps1 -Shared \
   dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- latch-lead <lcor>/rgl-pug-2026-08-10-pov.dem 55000 56000
 ```
 
+`latch-lead` was deleted in D283 group H. Finding 118, "Group H, probes", gives the git command that restores it.
+
 The probe as in the earlier record. Main is not rerun: its code is unchanged since `7dfaeb5b0`, and its numbers are
 the earlier record's, taken the same day on the same machine.
 

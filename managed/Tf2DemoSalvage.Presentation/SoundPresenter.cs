@@ -709,20 +709,16 @@ public sealed partial class SoundPresenter(
 
         // The span (after, tick] found from the end: the host's sounds are in tick order and a frame's span is at its tail.
         IReadOnlyList<SceneSound> held = heard.Sounds;
-        int start = held.Count;
-        while (start > 0 && held[start - 1].Tick > after)
-        {
-            start--;
-        }
+        (int start, int end) = heard.SoundSpan(after, tick);
 
         // A silent frame, the usual one, allocates nothing.
-        if (scheduled.Count == 0 && (start == held.Count || held[start].Tick > tick))
+        if (scheduled.Count == 0 && start == end)
         {
             return scheduled;
         }
 
         List<SceneSound> fromHost = [];
-        for (int index = start; index < held.Count && held[index].Tick <= tick; index++)
+        for (int index = start; index < end; index++)
         {
             fromHost.Add(held[index]);
         }

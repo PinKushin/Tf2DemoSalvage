@@ -10,8 +10,10 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>Every Engineer building, each time it changes, as the demo player's host holds it (D283 group B).</summary>
 /// <remarks>
 /// The control: on every tick a building exists, its builder must resolve to a `CTFPlayer` the host's entity table
-/// holds on that tick. A builder that never resolves means the read is broken, not the demo. Played one tick a frame
-/// (<see cref="HostTicks.Landed"/>); before D283 group H it read the timeline's `BuildingsAt` over every tick.
+/// holds on that tick. A builder that never resolves means the read is broken, not the demo; so does no building at all,
+/// and either exits 1. The host's frame lists no players (`DemoHost` reads its frame state with none), so the builder is
+/// checked against the entity table rather than the frame. Played one tick a frame (<see cref="HostTicks.Frames"/>);
+/// before D283 group H it read the timeline's `BuildingsAt` over every tick.
 /// </remarks>
 public sealed class BuildingProbe : IProbe
 {
@@ -37,11 +39,18 @@ public sealed class BuildingProbe : IProbe
         int withBuilder = 0;
         int resolved = 0;
         int ticks = 0;
+        int withBuildings = 0;
 
-        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Landed(path, File.ReadAllBytes(path), ProbeInstall.Game(output)))
+        foreach ((DemoHost host, TimelineFrame frame, bool landed) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
+            if (!landed)
+            {
+                continue;
+            }
+
             int tick = host.PlaybackTick;
             ticks++;
+            withBuildings += frame.Buildings is { Count: > 0 } ? 1 : 0;
 
             foreach (SceneBuilding building in frame.Buildings ?? [])
             {
@@ -72,6 +81,13 @@ public sealed class BuildingProbe : IProbe
             }
         }
 
-        output.WriteLine($"control: the builder resolved to a player the host holds on {resolved} of {withBuilder} building-ticks with a builder, over {ticks} landed ticks");
+        output.WriteLine($"control: the builder resolved to a player the host holds on {resolved} of {withBuilder} building-ticks with a builder; buildings on {withBuildings} of {ticks} landed ticks");
+
+        // A demo with no building measures nothing, and neither does a read that drops every builder: say so in the exit code.
+        if (withBuildings == 0 || withBuilder == 0 || resolved != withBuilder)
+        {
+            output.WriteLine("error: control failed: no building, no builder, or a builder the host does not hold.");
+            Environment.ExitCode = 1;
+        }
     }
 }

@@ -64,8 +64,8 @@ public sealed class TimelineWindowsProbe : IProbe
         // opening the install or running the configs. **The three do the same work** (review 4): with `cost`, each takes a
         // census of what it creates, the warming ones into a dictionary thrown away, so the cold and warm times differ by
         // what is warm, not by what is done — the install's first reads, JIT and static initializers, and the OS file
-        // cache, a third cold cost neither line separates (review 5; why the cold gap here and `timeline-cost`'s differ is
-        // open, B874). The retained heap is the kept walk's alone: what a first walk left is its own line, with the second
+        // cache, a third cold cost neither line separates (review 5; why the cold gap here and the deleted `timeline-cost`
+        // probe's differed is open, B874; finding 118 group H). The retained heap is the kept walk's alone: what a first walk left is its own line, with the second
         // walk's as its control.
         GameContent game = ProbeInstall.Game(output);
         WindowSettings settings = new(ProbeInstall.Interp());
@@ -274,7 +274,7 @@ public sealed class TimelineWindowsProbe : IProbe
         return text.Length > 700 ? text[..700] : text;
     }
 
-    // As `timeline-holders` measures: the heap after a full compacting collection.
+    // The heap after a full compacting collection.
     private static long Live()
     {
 #pragma warning disable S1215 // the forced collection is the measurement: live heap after a full compacting GC.

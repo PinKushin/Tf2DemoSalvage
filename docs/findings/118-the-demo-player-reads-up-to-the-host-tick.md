@@ -1759,8 +1759,10 @@ The deleted latch and stamp probes were before-and-after diff tools for that sam
 change is needed before G, restore the probe from git: the deleting commit is named below.
 
 **The four moves, with their controls.** Each probe was run on gcor `z1800.dem` before and after the move. The
-moved probes play the host one tick a frame, `HostTicks.Landed`, the loop `host-frame-state` uses. Before the move,
-each ran over every tick from `FirstTick` to `LastTick`. *Measured:*
+moved probes play the host as the snapshot walk does (`DemoPlayback.WalkFrame`): one tick a frame, every frame drawn,
+through `HostTicks.Frames`. That is not the live viewer's route, `DemoPlayback.AdvanceTo`. The walk throws if a landed
+tick is not the one after the last, or if 10,000 frames pass without a new tick. Before the move, each probe ran over
+every tick from `FirstTick` to `LastTick`. *Measured:*
 
 | probe | the control: something that must be present | before (timeline) | after (host, 57,550 landed ticks) |
 |---|---|---|---|
@@ -1769,12 +1771,59 @@ each ran over every tick from `FirstTick` to `LastTick`. *Measured:*
 | `autoexposure` | the controller changes | 5 changes | 5 changes, the same 5 lines |
 | `static-sounds` | the sounds heard, and the waves read | 32,144 sounds; 6,674 one-shots, 49 loop starts, 1,604 stops; waves 125 of 126 | the same numbers |
 
-No probe disagrees with its answer before the move. `static-sounds` collects what the host forgets each frame by
-counting, per tick, how many sounds it has already taken. A tick's run only grows at its end (`AddInTickOrder`). The
-total of 32,144 equals the timeline's, which is the check that nothing was taken twice or missed.
+No probe disagrees with its answer before the move.
 
-The deletions and the moves are one commit. To restore a deleted probe, find that commit with
-`git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs` and check out the file from its parent.
+**Review round 1 (2026-12-12).** Four seats reviewed the moves. What changed:
+
+- Every control can now fail, and a failure exits 1. `buildings` fails on no building, no builder, or a builder the host
+  does not hold. `round-timer` fails when no timer is read. `autoexposure` fails when the entity table holds an
+  `env_tonemap_controller` but the feed read no change.
+- The review asked `buildings` to check the builder against the frame's own player list. That is not possible: the
+  host reads its frame state with no players (`DemoHost`, the `ReadFrame` call passes `[]`). The probe checks the
+  builder against the host's entity table instead.
+- `round-timer` takes its interval through the HUD's own route, `HudStates.Interval`.
+- `static-sounds` takes each frame's sounds as the sound presenter takes them: the span (last tick taken, tick played],
+  `HudHeard.SoundSpan`, which `SoundPresenter.FromHost` now calls too. Its control is the host's own count of sounds
+  added, `HudHeard.SoundsAdded`. Three cases would leave that count short: a late signon sound placed by
+  `AddInTickOrder` at a tick already taken, a sound appended below the span, and a sound read on a stopping frame that
+  does not move the tick. The control also counts every frame whose span the host had already forgotten, apart from
+  the first take.
+
+The four probes, rerun after the round on `z1800`:
+
+| probe | the control |
+|---|---|
+| `buildings` | 207,915 of 207,915 builders resolved; buildings on 50,867 of 57,550 landed ticks; the same 4,669 lines |
+| `round-timer` | a timer on 57,550 of 57,550 ticks; the same 94 lines |
+| `autoexposure` | 5 changes; a controller held on 57,550 of 57,550 ticks; the same 5 lines |
+| `static-sounds` | 32,144 sounds taken of 32,144 added; 0 forgotten spans after the first take; every tally the same |
+
+Each control was broken once, run, and restored with an inverse edit. Each failure exited 1 for its own reason:
+
+- `buildings`, with the class name changed to `CTFPlayerX`: 0 of 207,915 resolved.
+- `round-timer`, counting only lists over 99 timers: a timer on 0 of 57,550 ticks.
+- `autoexposure`, with an empty feed: 0 changes.
+- `static-sounds`, taking one sound fewer per span: 23,130 of 32,144.
+- `HostTicks`, expecting a tick two ahead: the skip assertion threw at tick 0 to 1.
+- The stall cap: set to 0, it did not fire, because every frame on `z1800` lands a new tick, the stopping frame
+  included. So neither the stall nor the stopping-frame case occurs on this demo. With the comparison also made
+  `>=`, the throw path fired: "the walk stalled at tick 0".
+
+**References to the deleted probes.** Production counters that only the deleted probes read are removed (D180):
+`ScenePropTrack.UpdatesMovedOrTurned` and `UpdatesHeld` (`latch-drawn`), and `InterpolatedHistory.PruneOnce` and
+`ResetCount` (`same-tick-latch`). Comments that cited a deleted probe as live now say that it was deleted. Every test,
+manifest entry and document that cites a deleted probe as how a number was measured now points here. Those are
+`ControlStunCorpusTests`, `KeptSimulationTimeCorpusTests`, `DemoTimelineSampleOrderTests`, `TimelineBuilderSnapshotTests`,
+`tools/corpus/manifest.json`, the two 2026-12-07 B920 measurement records, the memory entry
+`a-cached-timeline-samples-for-everyone`, `docs/RISKS.md` and `docs/verification/README.md`. The protected hook
+`.claude/hooks/tf2-measurement-gate.ps1` still names deleted probes. It is not edited here, and the lead is telling the
+owner.
+
+**Restoring a deleted probe.** The deletions and the first moves are one commit. Find it with
+`git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs`, then check the file out from its
+parent.
+
+## Not read here
 
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

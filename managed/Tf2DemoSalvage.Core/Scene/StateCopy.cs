@@ -735,7 +735,7 @@ internal static class StateCopy
     /// **A <see cref="ReadOnlyMemory{T}"/> is here, and that is a decision about the input, not about the type.**
     /// `DemoCommandReader` slices the demo's own bytes, and nothing writes through a read-only view; following one would
     /// copy the backing array — the whole FILE if it is a slice of it — and would clone a `MemoryManager`'s handle (a
-    /// mapped view). So the view and what it views are shared. *Measured* (`timeline-resume … cost`, 2026-10-15): the
+    /// mapped view). So the view and what it views are shared. *Measured* (`timeline-resume … cost`, 2026-10-15; the probe is deleted, finding 118 group H restores it): the
     /// builder's state reaches no slice of the file at the half-way snapshot — following or sharing gave the same bytes
     /// on movement-test (103.6 vs 103.7 MB) and f12 (780.4 both) — so this guards a later field, not a present cost.
     /// </remarks>

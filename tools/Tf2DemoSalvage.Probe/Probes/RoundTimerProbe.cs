@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -13,8 +14,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// The control is `m_iTimerToShowInHUD`: a round-based map names a timer for the HUD, and that timer must be among those
 /// read. A named timer missing from the list means the read is broken, not the demo. A map that names none (KOTH) makes
 /// that control 0 of 0, so the ticks holding any timer are counted beside it: a timer entity every round map carries.
-/// Read off the demo player's host, one tick a frame (<see cref="HostTicks.Landed"/>, D283 group B); before group H it
-/// read the timeline over every tick.
+/// Either failing exits 1. Read off the demo player's host, one tick a frame (<see cref="HostTicks.Frames"/>, D283 group
+/// B); before group H it read the timeline over every tick.
 /// </remarks>
 public sealed class RoundTimerProbe : IProbe
 {
@@ -42,12 +43,19 @@ public sealed class RoundTimerProbe : IProbe
         int ticks = 0;
         int withTimers = 0;
 
-        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Landed(path, File.ReadAllBytes(path), ProbeInstall.Game(output)))
+        foreach ((DemoHost host, TimelineFrame frame, bool landed) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
+            if (!landed)
+            {
+                continue;
+            }
+
             int tick = host.PlaybackTick;
             SceneGameRules rules = frame.Rules;
             IReadOnlyList<SceneRoundTimer> timers = frame.RoundTimers ?? [];
-            float curTime = (frame.ServerTick ?? tick) * host.IntervalPerTick;
+
+            // The HUD's own server clock (`HudStates.For`'s `ServerTime`), on the recording server's interval.
+            float curTime = (frame.ServerTick ?? tick) * HudStates.Interval(host.IntervalPerTick);
             ticks++;
             withTimers += timers.Count > 0 ? 1 : 0;
 
@@ -77,5 +85,11 @@ public sealed class RoundTimerProbe : IProbe
         }
 
         output.WriteLine($"control: the named HUD timer was present on {found} of {named} ticks that named one; a timer was read on {withTimers} of {ticks} landed ticks");
+
+        if (withTimers == 0 || found != named)
+        {
+            output.WriteLine("error: control failed: no timer read, or a named HUD timer missing.");
+            Environment.ExitCode = 1;
+        }
     }
 }

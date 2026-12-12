@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Container;
@@ -10,33 +12,58 @@ namespace Tf2DemoSalvage.Probe;
 /// <summary>A demo played on the demo player's host one tick a frame, for the probes moved off the timeline (D283 group H).</summary>
 public static class HostTicks
 {
+    /// <summary>Frames the host may run without landing on a new tick before the walk is called stalled.</summary>
+    private const int StallFrames = 10_000;
+
     /// <summary>
-    /// Plays <paramref name="path"/> on a host, one tick a frame and drawn, as `host-frame-state` plays it, and hands back the
-    /// host once per tick it lands on with that tick's frame state (<see cref="DemoHost.Frame"/>).
+    /// Plays <paramref name="path"/> on a host as the snapshot walk plays it (<c>DemoPlayback.WalkFrame</c>): one tick a
+    /// frame, every frame drawn. It is not the live viewer's route (<c>DemoPlayback.AdvanceTo</c>), whose frames are the
+    /// viewer's own and can jump. Hands back every frame once the host holds its frame state, the last one included, with
+    /// whether it landed on a new tick.
     /// </summary>
-    /// <param name="path">The demo.</param>
-    /// <param name="file">Its bytes.</param>
+    /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
-    /// <returns>The host and its frame, once per landed tick, until the demo stops. The host is disposed when the walk ends.</returns>
-    public static IEnumerable<(DemoHost Host, TimelineFrame Frame)> Landed(string path, byte[] file, GameContent game)
+    /// <returns>The host, its frame state and whether the frame landed on a new tick. The host is disposed when the walk ends.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A landed tick is not the one after the last, so the walk skipped a tick; or <see cref="StallFrames"/> frames ran
+    /// without landing on a new tick.
+    /// </exception>
+    public static IEnumerable<(DemoHost Host, TimelineFrame Frame, bool Landed)> Frames(string path, GameContent game)
     {
+        byte[] file = File.ReadAllBytes(path);
         StudioModelFacts facts = ProbeInstall.LevelFacts(file, game);
         DemoHeader header = DemoHeader.Parse(file);
 
         using DemoHost host = new(
-            DemoCommandReader.ReadFile(path), (ushort)header.NetworkProtocol, ProbeInstall.Interp(),
+            DemoCommandReader.Read(file.AsMemory(DemoHeader.SizeBytes)), (ushort)header.NetworkProtocol, ProbeInstall.Interp(),
             _ => new ClientEntityList(_ => false, facts.FactsOf));
 
         int last = int.MinValue;
+        int sinceLanded = 0;
         while (!host.Stopped)
         {
             host.RunFrame(host.IntervalPerTick);
             host.RenderView(ViewGates.Drawn);
-            if (host.Frame is { } frame && host.PlaybackTick != last)
+            int at = host.PlaybackTick;
+            bool landed = at != last;
+            sinceLanded = landed ? 0 : sinceLanded + 1;
+            if (sinceLanded > StallFrames)
             {
-                last = host.PlaybackTick;
-                yield return (host, frame);
+                throw new InvalidOperationException($"the walk stalled at tick {at}: {StallFrames} frames without a new tick");
             }
+
+            if (host.Frame is not { } frame)
+            {
+                continue;
+            }
+
+            if (landed && last != int.MinValue && at != last + 1)
+            {
+                throw new InvalidOperationException($"the walk skipped from tick {last} to {at}, one frame");
+            }
+
+            last = landed ? at : last;
+            yield return (host, frame, landed);
         }
     }
 }
