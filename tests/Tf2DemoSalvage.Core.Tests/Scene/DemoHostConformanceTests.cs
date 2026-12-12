@@ -319,6 +319,107 @@ public sealed class DemoHostConformanceTests
         host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
+    /// <summary>
+    /// A sound in a packet read on the first frame takes the tick that packet is read at, 0, not its demo tick 100, in the
+    /// host and the timeline alike (`EntityStateTable.ReadAt`): `CDemoPlayer::ReadPacket` (engine.dll x64 `0x1800741e0`)
+    /// reads every command through the first full entities on frame 0, and `CL_DispatchSounds` (`0x18008bb10`) hands on
+    /// what it queued that frame.
+    /// </summary>
+    [Test]
+    public void RunFrame_ASoundInAPacketReadOnTheFirstFrame_KeepsTheTimelinesTick()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(
+            commands.FindIndex(command => command.Type == DemoCommandType.Packet),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, SyntheticDemo.StringTable(SoundNames.TableName, ["weapons/shot.wav"]), Sounds(Sound(0, 1, flags: 0))));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        timeline.Sounds.Select(Played).ShouldBe(["0 weapons/shot.wav 1 False False"], "the control: read at 0, not its demo tick 100");
+        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+    }
+
+    /// <summary>
+    /// A signon's sound read after the first packet sound takes that sound's tick and sits where the timeline's stable sort
+    /// puts it: after the sounds read at that tick, before a later tick's.
+    /// </summary>
+    [Test]
+    public void RunFrame_ASignonSoundReadAfterThePacketsSounds_IsPlacedAsTheTimelinePlacesIt()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(0, SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            0,
+            SyntheticDemo.StringTable(SoundNames.TableName, [")ambient/hum.wav", "weapons/shot.wav"])));
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 102, Sounds(Sound(1, 1, flags: 0))));
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 104, Sounds(Sound(1, 1, flags: 0))));
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 104, Sounds(Sound(0, 6, flags: 0))) with { Type = DemoCommandType.Signon });
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        string.Join(" | ", timeline.Sounds.Select(Played))
+            .ShouldBe("102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 False True | 104 weapons/shot.wav 1 False False", "the control");
+        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+    }
+
+    /// <summary>
+    /// An update to another string table names no sound: `SoundNames` takes an update only for the table its id resolves to.
+    /// The second table's entry 0 says another name, and the sound numbered 0 keeps the `soundprecache` table's.
+    /// </summary>
+    [Test]
+    public void RunFrame_AnUpdateToAnotherTable_LeavesTheSoundsNamed()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(0, SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            0,
+            SyntheticDemo.StringTable(SoundNames.TableName, ["weapons/shot.wav"]),
+            SyntheticDemo.StringTable("downloadables", ["maps/other.bsp"])));
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            SyntheticDemo.UpdateTable(1, [("weapons/wrong.wav", [])]),
+            Sounds(Sound(0, 1, flags: 0))));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        timeline.Sounds.Select(Played).ShouldBe(["102 weapons/shot.wav 1 False False"], "the control");
+        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+    }
+
     private static string Played(SceneSound sound) =>
         $"{sound.Tick} {sound.Name} {sound.Channel} {sound.IsStop} {sound.FromSignon}";
 

@@ -871,7 +871,9 @@ public sealed class DemoHost : IDisposable
     private void Hear(INetMessage message, DemoCommand command)
     {
         // A signon's messages carry the command's own tick; a packet's, the tick it is read at (`EntityStateTable.ReadAt`).
-        int tick = command.Type == DemoCommandType.Signon ? command.Tick : _table?.ReadAt(command.Type, command.Tick) ?? command.Tick;
+        // Before `dem_datatables` there is no table, and nothing is full yet: the first frame's 0 or less, as a fresh table
+        // (the timeline's) answers.
+        int tick = command.Type == DemoCommandType.Signon ? command.Tick : _table?.ReadAt(command.Type, command.Tick) ?? Math.Min(command.Tick, 0);
 
         switch (message)
         {
@@ -898,8 +900,9 @@ public sealed class DemoHost : IDisposable
                 _soundNames.Add(soundTable);
                 break;
 
-            case UpdateStringTableMessage soundUpdate when _state.StringTableName(soundUpdate.TableId) == SoundNames.TableName:
-                _soundNames.Add(soundUpdate, SoundNames.TableName);
+            // Any other table's update falls through: `SoundNames` takes only its own table's, by the name the id resolves to.
+            case UpdateStringTableMessage soundUpdate:
+                _soundNames.Add(soundUpdate, _state.StringTableName(soundUpdate.TableId));
                 break;
 
             case SoundsMessage { Count: > 0 } played:
@@ -942,9 +945,9 @@ public sealed class DemoHost : IDisposable
             }
             else if (_firstPacketSoundTick is { } first)
             {
-                // ponytail: a signon read after the first packet sound is appended, where the timeline's sort places it
-                // among that tick's sounds; no demo has been seen to carry one.
-                HudHeard.Add(sound with { Tick = first });
+                // A signon read after the first packet sound goes where the timeline's stable sort puts it: after every
+                // held sound at or before that tick. No demo has been seen to carry one.
+                HudHeard.AddInTickOrder(sound with { Tick = first });
             }
             else
             {

@@ -47,6 +47,19 @@ public sealed class HudHeard
     /// <param name="message">The message.</param>
     internal void Add(SceneUserMessage message) => _messages.Add(message);
 
+    /// <summary>A sound placed after every held sound at or before its tick, where a stable sort by tick puts it.</summary>
+    /// <param name="sound">The sound.</param>
+    internal void AddInTickOrder(SceneSound sound)
+    {
+        int index = _sounds.Count;
+        while (index > 0 && _sounds[index - 1].Tick > sound.Tick)
+        {
+            index--;
+        }
+
+        _sounds.Insert(index, sound);
+    }
+
     /// <summary>Drops every item at or before a tick, which is then no longer covered.</summary>
     /// <param name="through">The last tick to drop.</param>
     internal void Forget(int through)
