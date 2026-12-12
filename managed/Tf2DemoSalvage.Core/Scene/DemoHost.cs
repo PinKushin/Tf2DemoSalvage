@@ -85,6 +85,15 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>The roster events read since its last change carry, shared between them as the timeline shares it.</summary>
     private Dictionary<int, PlayerInfo>? _rosterAtEvent;
+
+    /// <summary>The `soundprecache` table as read, which names each sound's number.</summary>
+    private readonly SoundNames _soundNames = new();
+
+    /// <summary>The signon's sounds, held until the first packet sound places them (<see cref="HearSounds"/>).</summary>
+    private readonly List<SceneSound> _signonSounds = [];
+
+    /// <summary>The first packet sound's tick, or null before one is read.</summary>
+    private int? _firstPacketSoundTick;
     private float _interpolation;
 
     /// <summary>Starts playback of a demo's commands.</summary>
@@ -885,8 +894,62 @@ public sealed class DemoHost : IDisposable
                 HudHeard.Add(kept);
                 break;
 
+            case CreateStringTableMessage { Name: SoundNames.TableName } soundTable:
+                _soundNames.Add(soundTable);
+                break;
+
+            case UpdateStringTableMessage soundUpdate when _state.StringTableName(soundUpdate.TableId) == SoundNames.TableName:
+                _soundNames.Add(soundUpdate, SoundNames.TableName);
+                break;
+
+            case SoundsMessage { Count: > 0 } played:
+                HearSounds(DemoTimeline.SoundsOf(played, _soundNames, _state.NetworkProtocol, tick, command.Type == DemoCommandType.Signon));
+                break;
+
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`): each sound as it is read, for `CL_DispatchSounds`
+    /// (`0x18008bb10`) to hand on in order. No skip gate: our seek plays every frame (D270), so `CL_DispatchSound`'s
+    /// (`0x18008b7f0`) is never taken here.
+    /// </summary>
+    /// <remarks>
+    /// A signon's sounds are placed at the first packet sound's tick, as the timeline places them: its tick is the server's
+    /// at the moment recording began, not the demo's.
+    /// </remarks>
+    private void HearSounds(IEnumerable<SceneSound> read)
+    {
+        foreach (SceneSound sound in read)
+        {
+            if (!sound.FromSignon && _firstPacketSoundTick is null)
+            {
+                _firstPacketSoundTick = sound.Tick;
+
+                foreach (SceneSound waiting in _signonSounds)
+                {
+                    HudHeard.Add(waiting with { Tick = sound.Tick });
+                }
+
+                _signonSounds.Clear();
+            }
+
+            if (!sound.FromSignon)
+            {
+                HudHeard.Add(sound);
+            }
+            else if (_firstPacketSoundTick is { } first)
+            {
+                // ponytail: a signon read after the first packet sound is appended, where the timeline's sort places it
+                // among that tick's sounds; no demo has been seen to carry one.
+                HudHeard.Add(sound with { Tick = first });
+            }
+            else
+            {
+                _signonSounds.Add(sound);
+            }
         }
     }
 

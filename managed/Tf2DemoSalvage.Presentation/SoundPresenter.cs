@@ -466,6 +466,7 @@ public sealed partial class SoundPresenter(
     /// <param name="now">Seconds on the caller's audio clock, for the soundscape fade.</param>
     /// <param name="recorded">The recorder's networked soundscape when the ears are its own — <see cref="RecordedSoundscape"/>.</param>
     /// <param name="move">The frame's skip decision, or null to let the schedule decide.</param>
+    /// <param name="heard">What the host landed on <paramref name="tick"/> has read (<see cref="DemoHost.HudHeard"/>), or null to play the schedule's.</param>
     /// <returns>What each phase cost, for the caller's own ledger.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
     public SoundPhases Update(
@@ -475,7 +476,8 @@ public sealed partial class SoundPresenter(
         (float X, float Y, float Z) right,
         double now,
         SceneSoundscape? recorded = null,
-        FrameSkip? move = null)
+        FrameSkip? move = null,
+        HudHeard? heard = null)
     {
         ArgumentNullException.ThrowIfNull(output);
 
@@ -510,7 +512,7 @@ public sealed partial class SoundPresenter(
             Pass(move);
         }
 
-        IReadOnlyList<SceneSound> starting = schedule.Advance(tick, skipped);
+        IReadOnlyList<SceneSound> starting = FromHost(schedule.Advance(tick, skipped), schedule.Repositioned, heard, tick);
 
         // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
         // batch deals on top of the playthrough's deck.
@@ -682,6 +684,32 @@ public sealed partial class SoundPresenter(
             looped - reclaimed,
             soundscaped - looped,
             Stopwatch.GetTimestamp() - soundscaped);
+    }
+
+    /// <summary>
+    /// A played frame's sounds with the demo's own (`svc_Sounds`) taken from what the landed host read since the last pass
+    /// (D283 group C), when it still holds that span; otherwise, and on a skip, the schedule's as they are.
+    /// </summary>
+    /// <param name="scheduled">The schedule's sounds this frame crossed.</param>
+    /// <param name="repositioned">Whether the schedule took the move for a skip (<see cref="SoundSchedule.Repositioned"/>).</param>
+    /// <param name="heard">What the host landed on <paramref name="tick"/> has read, or null for none.</param>
+    /// <param name="tick">The tick now played.</param>
+    /// <remarks>
+    /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
+    /// (`0x18008bb10`) hands the queue on once a frame, in order, and empties it. A skip's dispatch (B550) stays on the
+    /// schedule: the static sounds and stops it starts can be older than anything the host still holds. The client-made
+    /// sounds stay on the schedule and are merged as it merges them (<see cref="ExplosionSounds.Merged"/>).
+    /// </remarks>
+    private IReadOnlyList<SceneSound> FromHost(IReadOnlyList<SceneSound> scheduled, bool repositioned, HudHeard? heard, int tick)
+    {
+        if (repositioned || heard is null || _playedTo is not { } after || after < heard.CoveredAfter)
+        {
+            return scheduled;
+        }
+
+        return ExplosionSounds.Merged(
+            [.. heard.Sounds.Where(sound => sound.Tick > after && sound.Tick <= tick)],
+            [.. scheduled.Where(sound => !sound.FromServer)]);
     }
 
     /// <summary>One frame's sounds in the order the client makes them: phase first, then tick, then place (B505).</summary>

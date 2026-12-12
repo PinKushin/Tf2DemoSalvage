@@ -1441,6 +1441,38 @@ they are not read yet. **Found on the way:** a `userinfo` create appended after 
 reaches the timeline's roster, while the same create at the demo's start does. The cause is not traced; the test
 places its create at the start.
 
+### Group C, sounds (2026-12-12)
+
+The demo's own sounds moved next. `DemoHost.Hear` reads the `soundprecache` table's create and updates into its own
+`SoundNames`, and each `svc_Sounds` through `DemoTimeline.SoundsOf`, the one function the timeline now builds its sounds
+with, so the two cannot disagree on a field. This is where `CClientState::ProcessSounds` (`0x1801f98b0`) queues each sound
+(read in the decompiler, above). The tick is the read placement `Hear` already uses. A signon's sounds are held until the
+first packet sound is read and are then placed at its tick, which is the timeline's rule for the signon's ambience
+(its tick is the server's, not the demo's). They are kept in `HudHeard.Sounds`, under the same forgetting as the HUD's
+items. The HUD's reach is at least twelve seconds, against the sound schedule's two-second catch-up.
+
+`SoundPresenter.Update` takes the landed host's `HudHeard`. On a played frame, when the host still holds the span since
+the last pass, the frame's demo sounds are the host's in that span, merged with the schedule's client-made sounds by
+`ExplosionSounds.Merged`, the merge the schedule was built with. `CL_DispatchSounds` (`0x18008bb10`) hands its queue on
+once a frame, in order, and empties it, and the half-open span is what gives each sound to one frame only. On a skip the
+schedule is played as before. B550's dispatch of static sounds and stops can reach back past anything the host holds, so
+it stays on the timeline's list, and so does a seek's pre-roll deck.
+
+Tested by `RunFrame_SignonAndPacketSounds_KeepsEachAsTheTimelineRecordsIt`: the host's sounds equal the timeline's in tick,
+name, channel, stop and signon flag, with the timeline's own list as the control. Also tested by
+`Update_SoundsTheHostHeard_StartsEachOnceInOrder`: with no host, the schedule's sound plays (the control). With a host,
+its three sounds play in order across frames, a paused frame repeats none, and the schedule's copy is not played beside
+them. Each test was broken on purpose and went red. For the first, the signon's placement was dropped. For the second,
+the span's lower bound was made inclusive, and then the host was ignored. *Evidence class:* the engine route was read
+from the decompiler. The equality and the once-each delivery are differential, on synthetic demos. No corpus demo was
+run and nothing was heard.
+
+**Not parity yet.** The skip dispatch and the pre-roll still read the timeline's whole-demo list. The engine's skip has
+the mixer's channels to keep a static sound playing, and our seek has no equivalent yet. The client-made sounds
+(explosions, impacts, mediguns, decapitations) are still a schedule built from the whole demo. A signon read after the
+first packet sound is appended in read order, where the timeline's sort would place it among that tick's sounds. No
+demo has been seen to carry one.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

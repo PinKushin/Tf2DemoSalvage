@@ -251,6 +251,59 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// The demo's own sounds are read as they arrive (D283 group C): `CClientState::ProcessSounds` (engine.dll x64
+    /// `0x1801f98b0`) queues each sound `svc_Sounds` carries, for `CL_DispatchSounds` (`0x18008bb10`) to hand on in order.
+    /// The host keeps each as the timeline records it: its tick, name from the `soundprecache` table, flags, and the
+    /// signon's ambience placed at the first packet sound's tick.
+    /// </summary>
+    [Test]
+    public void RunFrame_SignonAndPacketSounds_KeepsEachAsTheTimelineRecordsIt()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(0, SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            0,
+            SyntheticDemo.StringTable(SoundNames.TableName, [")ambient/hum.wav", "weapons/shot.wav"])));
+        commands.Insert(1, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, Sounds(Sound(0, 6, flags: 0))) with { Type = DemoCommandType.Signon });
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 102, Sounds(Sound(1, 1, flags: 0), Sound(0, 6, flags: SoundDecoder.StopFlag))));
+        commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 104, Sounds(Sound(1, 1, flags: 0))));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        string.Join(" | ", timeline.Sounds.Select(Played))
+            .ShouldBe("102 )ambient/hum.wav 6 False True | 102 weapons/shot.wav 1 False False | 102 )ambient/hum.wav 6 True False | 104 weapons/shot.wav 1 False False",
+                "the control: the timeline names all four, the signon's at the first packet sound's tick");
+        host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
+
+        static string Played(SceneSound sound) =>
+            $"{sound.Tick} {sound.Name} {sound.Channel} {sound.IsStop} {sound.FromSignon}";
+
+        static SoundsMessage Sounds(params DecodedSound[] sounds)
+        {
+            (byte[] body, int bits) = SoundEncoder.Encode(sounds, SyntheticDemo.DefaultProtocol);
+            return new SoundsMessage(IsReliable: false, Count: sounds.Length, BodyBits: bits, Body: body);
+        }
+
+        static DecodedSound Sound(int number, int channel, int flags) => new(
+            EntityIndex: 1, SoundNumber: number, Flags: flags, Channel: channel,
+            IsAmbient: false, IsSentence: false, SequenceNumber: 0, Volume: 1f,
+            SoundLevel: 75, Pitch: 100, DelaySeconds: 0f,
+            OriginX: 0f, OriginY: 0f, OriginZ: 0f, SpeakerEntity: -1,
+            Sent: SoundFields.Entity | SoundFields.SoundNumber | SoundFields.Flags | SoundFields.Channel);
+    }
+
+    /// <summary>
     /// The entity feeds the view reads per frame are the received entities' (D283 group B): `C_ShadowControl::OnDataChanged`
     /// sets the shadow globals as its packet is read (c_shadowcontrol.cpp:50-57). Before any packet the host holds none, the
     /// client's defaults standing; once the controller's packet is read, what the timeline records at that tick.

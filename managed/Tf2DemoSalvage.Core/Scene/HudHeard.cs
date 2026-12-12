@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
-/// The game events and HUD user messages a host has read, in the order read, kept for the HUD's reach (D283 group C).
+/// The game events, HUD user messages and sounds a host has read, in the order read, kept for the HUD's reach (D283 group C).
 /// </summary>
 /// <remarks>
 /// `CClientState::ProcessGameEvent` (engine.dll x64 `0x1801f9510`) fires each event and `ProcessUserMessage`
@@ -15,6 +15,7 @@ public sealed class HudHeard
 {
     private readonly List<SceneGameEvent> _events = [];
     private readonly List<SceneUserMessage> _messages = [];
+    private readonly List<SceneSound> _sounds = [];
 
     /// <summary>The events read, in the order read.</summary>
     public IReadOnlyList<SceneGameEvent> Events => _events;
@@ -27,6 +28,16 @@ public sealed class HudHeard
     /// first prune, when everything read since the file's start is held.
     /// </summary>
     public int CoveredAfter { get; private set; } = int.MinValue;
+
+    /// <summary>
+    /// The demo's own sounds read (`svc_Sounds`), in the order read, each as the timeline records it (D283 group C). The HUD's
+    /// reach is far longer than a frame, so this also covers every frame the sound presenter takes them for.
+    /// </summary>
+    public IReadOnlyList<SceneSound> Sounds => _sounds;
+
+    /// <summary>A sound read.</summary>
+    /// <param name="sound">The sound.</param>
+    internal void Add(SceneSound sound) => _sounds.Add(sound);
 
     /// <summary>An event read.</summary>
     /// <param name="fired">The event.</param>
@@ -48,5 +59,6 @@ public sealed class HudHeard
         CoveredAfter = through;
         _events.RemoveAll(fired => fired.Tick <= through);
         _messages.RemoveAll(message => message.Tick <= through);
+        _sounds.RemoveAll(sound => sound.Tick <= through);
     }
 }

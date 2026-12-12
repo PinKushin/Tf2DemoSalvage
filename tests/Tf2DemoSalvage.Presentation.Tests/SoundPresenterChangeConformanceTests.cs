@@ -87,9 +87,38 @@ public sealed class SoundPresenterChangeConformanceTests
         sink.Played.ShouldBe([Loop, Loop]);
     }
 
-    private static Recording Run(params SceneSound[] sounds) => Run(static _ => { }, sounds);
+    /// <summary>
+    /// The demo's own sounds come from what the landed host read (D283 group C): `CL_DispatchSounds` (engine.dll x64
+    /// `0x18008bb10`) hands each queued sound on once, in order, the frame after it is read. The schedule's copy of the
+    /// demo's sounds is not played beside them; a paused frame starts nothing again.
+    /// </summary>
+    [Test]
+    public void Update_SoundsTheHostHeard_StartsEachOnceInOrder()
+    {
+        HudHeard heard = new();
+        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
+        heard.Add(Sound(55, Loop, volume: 1f) with { FromServer = true });
+        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
 
-    private static Recording Run(Action<Recording> between, params SceneSound[] sounds)
+        Played([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard: null)
+            .ShouldBe([Loop], "the control: with no host, the schedule's own");
+        Played([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Other, Loop, Other]);
+
+        static List<string> Played(SceneSound[] scheduled, HudHeard? heard)
+        {
+            Recording sink = new(sample => sample.Samples.Span[0] > 0.3f ? Loop : Other);
+            SoundPresenter presenter = Presenter(scheduled);
+
+            foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
+            {
+                presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, heard: heard);
+            }
+
+            return sink.Played;
+        }
+    }
+
+    private static SoundPresenter Presenter(SceneSound[] sounds)
     {
         Dictionary<string, SoundSample> samples = new(StringComparer.Ordinal)
         {
@@ -97,7 +126,7 @@ public sealed class SoundPresenterChangeConformanceTests
             [Other] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.25f, -0.25f }, Loops: true),
         };
 
-        SoundPresenter presenter = new(
+        return new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
             new ActiveLoops(),
             name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
@@ -108,6 +137,13 @@ public sealed class SoundPresenterChangeConformanceTests
             // Everything these tests open stays held; a stop asks what is held and loads nothing.
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,
         };
+    }
+
+    private static Recording Run(params SceneSound[] sounds) => Run(static _ => { }, sounds);
+
+    private static Recording Run(Action<Recording> between, params SceneSound[] sounds)
+    {
+        SoundPresenter presenter = Presenter(sounds);
 
         Recording sink = new(sample => sample.Samples.Span[0] > 0.3f ? Loop : Other);
 
