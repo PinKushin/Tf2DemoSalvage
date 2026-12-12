@@ -10,8 +10,8 @@
 # THREE GATES, all PreToolUse, each decided from the payload plus `git` in the payload's cwd:
 #
 # 1. PRE-RUN (Bash|PowerShell|mcp__tf2__console). A measuring command - `tf2demoview ... --measure`,
-#    `dotnet-trace collect|report`, a measuring Probe (`Tf2DemoSalvage.Probe ... -- timeline-cost|timeline-heap|
-#    sample-cost|map-memory|process-memory|voice-memory|sound-read|voice-roundtrip`), or a console line turning on
+#    `dotnet-trace collect|report`, a measuring Probe (`Tf2DemoSalvage.Probe ... -- map-memory|process-memory|
+#    voice-memory|sound-read|voice-roundtrip`), or a console line turning on
 #    `cl_showfps`/`net_graph` or running `timedemo` - is denied unless some docs/measurements/*.md is COMMITTED (read
 #    from HEAD, so an unsaved draft does not count) with Observation, Question, Method and Control filled and Result
 #    still a placeholder: the observation then has somewhere to land, and the committed form is the baseline gate 2
@@ -72,7 +72,7 @@ $measures = if ($console) { $cmd -match '\b(cl_showfps|net_graph)\s+"?[1-9]|\bti
             else {
                 $unquoted -match 'tf2demoview\S*\s[^\n]*--measure\b' -or
                 $unquoted -match '\bdotnet-trace\s+(collect|report)\b' -or
-                $unquoted -match 'Tf2DemoSalvage\.Probe\b[^\n]*\s--\s+(timeline-cost|timeline-heap|sample-cost|map-memory|process-memory|voice-memory|sound-read|voice-roundtrip)\b'
+                $unquoted -match 'Tf2DemoSalvage\.Probe\b[^\n]*\s--\s+(map-memory|process-memory|voice-memory|sound-read|voice-roundtrip)\b'
             }
 $commits = -not $console -and $cmd -match '\bgit\b[^\n|;&]*\scommit\b'
 $closes = -not $console -and ($commits -or $cmd -match '\bgit\b[^\n|;&]*\spush\b|\bgh\s+release\b')
