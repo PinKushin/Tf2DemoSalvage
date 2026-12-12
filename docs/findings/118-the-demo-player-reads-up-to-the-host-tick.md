@@ -1833,6 +1833,11 @@ written.
   fake a skip on the next one. With the stall count never reset, `z1800` threw "the walk stalled at tick 10000";
   restored, `static-sounds` reads 32,144 of 32,144 again.
 
+**Review round 3 (2026-12-12).** `HostTicks` keeps one tick tracker. A tick landed on a frame with no frame state is
+carried to the next frame that has one, so counting `Landed` counts every tick. A tick back to 0 is the `dem_synctick`
+restart (`DemoPacketReader` sets `TickOffset` to the host tick) and is not a skip. `HudStates.Interval` has a test for a
+negative interval, which falls back like 0. Reruns on `z1800` are unchanged, landed ticks included: 57,550 in all four.
+
 **Restoring a deleted probe.** The deletions and the first moves are one commit. Find it with
 `git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs`, then check the file out from its
 parent.

@@ -19,7 +19,8 @@ public static class HostTicks
     /// Plays <paramref name="path"/> on a host as the snapshot walk plays it (<c>DemoPlayback.WalkFrame</c>): one tick a
     /// frame, every frame drawn. It is not the live viewer's route (<c>DemoPlayback.AdvanceTo</c>), whose frames are the
     /// viewer's own and can jump. Hands back every frame once the host holds its frame state, the last one included, with
-    /// whether it landed on a new tick.
+    /// whether it landed on a new tick: a tick landed on a frame with no frame state is reported on the next frame that has
+    /// one, so counting <c>Landed</c> counts every tick.
     /// </summary>
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
@@ -39,36 +40,39 @@ public static class HostTicks
             _ => new ClientEntityList(_ => false, facts.FactsOf));
 
         int last = int.MinValue;
-        int lastSeen = int.MinValue;
         int sinceLanded = 0;
+        bool pending = false;
         while (!host.Stopped)
         {
             host.RunFrame(host.IntervalPerTick);
             host.RenderView(ViewGates.Drawn);
             int at = host.PlaybackTick;
+            bool landed = at != last;
 
-            // The stall is counted on every frame, frame state or not, so a walk stuck before its first frame state is caught.
-            sinceLanded = at != lastSeen ? 0 : sinceLanded + 1;
-            lastSeen = at;
+            // Counted on every frame, frame state or not, so a walk stuck before its first frame state is caught.
+            sinceLanded = landed ? 0 : sinceLanded + 1;
             if (sinceLanded > StallFrames)
             {
                 throw new InvalidOperationException($"the walk stalled at tick {at}: {StallFrames} frames without a new tick");
             }
 
-            bool landed = at != last;
-            if (landed && last != int.MinValue && at != last + 1)
+            // `dem_synctick` restarts the tick at 0 (`DemoPacketReader`, TickOffset = hostTick), which is no skip.
+            if (landed && last != int.MinValue && at != 0 && at != last + 1)
             {
                 throw new InvalidOperationException($"the walk skipped from tick {last} to {at}, one frame");
             }
 
-            // Every landed tick moves `last`, frame state or not, so a tick landed without one cannot fake a skip later.
+            // Every landed tick moves `last`, frame state or not, so a tick landed without one cannot fake a skip later; its
+            // landing is carried to the next frame that has frame state.
             last = at;
+            pending |= landed;
             if (host.Frame is not { } frame)
             {
                 continue;
             }
 
-            yield return (host, frame, landed);
+            yield return (host, frame, pending);
+            pending = false;
         }
     }
 }
