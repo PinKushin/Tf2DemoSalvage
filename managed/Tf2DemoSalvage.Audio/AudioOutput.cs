@@ -73,7 +73,8 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         int Slot = -1,
         bool FromLocalPlayer = false,
         bool Delayed = false,
-        bool FromServer = false)
+        bool FromServer = false,
+        bool Stream = false)
     {
         /// <summary>Whether this voice plays <paramref name="sample"/>'s sfx.</summary>
         /// <remarks>
@@ -329,7 +330,125 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         float pitch = 1f,
         int entity = 0,
         int channel = AutoChannel,
-        SoundPlace place = default)
+        SoundPlace place = default) =>
+        Start(sample, leftPan, rightPan, gain, pitch, entity, channel, place, stream: false);
+
+    /// <inheritdoc cref="IAudioSink.PlayStream"/>
+    /// <remarks>
+    /// **Each ear's source is a queue** (`AL_STREAMING`) rather than one buffer: <see cref="Feed"/> queues each pass's
+    /// samples behind what plays and unqueues what has played. A queue played dry stops the source, which the engine's
+    /// channel never does — its mixer reads the ring, or silence — so the next <see cref="Feed"/> starts it again, and a
+    /// stream voice is a channel until it is silenced, as the engine's is until <c>Voice_Idle</c> frees it.
+    /// </remarks>
+    public int PlayStream(
+        SoundSample first,
+        float leftPan,
+        float rightPan,
+        float gain,
+        int entity,
+        int channel,
+        SoundPlace place) =>
+        Start(first with { IsVoiceSource = true, Loops = false }, leftPan, rightPan, gain, 1f, entity, channel, place, stream: true);
+
+    /// <inheritdoc cref="IAudioSink.Feed"/>
+    public bool Feed(int voice, ReadOnlyMemory<short> samples)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (!_byId.TryGetValue(voice, out Voice found) || !_streams.TryGetValue(voice, out StreamQueue? stream))
+        {
+            return false;
+        }
+
+        stream.Dequeued += Unqueue(found.Left, stream.Left);
+        _ = Unqueue(found.Right, stream.Right);
+
+        if (samples.IsEmpty)
+        {
+            return true;
+        }
+
+        SoundSample chunk = new(found.Sound.SampleRate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = samples };
+
+        if (_stereo.Length < samples.Length * 2)
+        {
+            _stereo = new short[samples.Length * 2];
+        }
+
+        _ = ToStereo16(chunk, 1f, 0f, _stereo);
+        Enqueue(found.Left, stream.Left, samples.Length, chunk.SampleRate);
+        _ = ToStereo16(chunk, 0f, 1f, _stereo);
+        Enqueue(found.Right, stream.Right, samples.Length, chunk.SampleRate);
+        stream.Fed += samples.Length;
+
+        // A queue played dry (a hitch longer than the lead) stopped both ears; started again, as the engine's channel plays on.
+        _al.GetSourceProperty(found.Left, GetSourceInteger.SourceState, out int state);
+
+        if (state == (int)SourceState.Stopped && !_startAt.ContainsKey(voice))
+        {
+            StartBoth(found.Left, found.Right);
+        }
+
+        return true;
+    }
+
+    /// <summary>A stream voice's queued buffers per ear, and its frames queued in all and unqueued as played.</summary>
+    private sealed class StreamQueue
+    {
+        public Queue<(uint Buffer, int Frames)> Left { get; } = new();
+
+        public Queue<(uint Buffer, int Frames)> Right { get; } = new();
+
+        public long Fed { get; set; }
+
+        public long Dequeued { get; set; }
+    }
+
+    /// <summary>The stream voices' queues, by handle.</summary>
+    private readonly Dictionary<int, StreamQueue> _streams = [];
+
+    /// <summary>Unqueues and deletes the buffers an ear has played; answers their frames.</summary>
+    private int Unqueue(uint source, Queue<(uint Buffer, int Frames)> queued)
+    {
+        _al.GetSourceProperty(source, GetSourceInteger.BuffersProcessed, out int processed);
+        int frames = 0;
+
+        for (int i = 0; i < processed && queued.Count > 0; i++)
+        {
+            uint name;
+            _al.SourceUnqueueBuffers(source, 1, &name);
+            (uint _, int count) = queued.Dequeue();
+            _al.DeleteBuffer(name);
+            frames += count;
+        }
+
+        return frames;
+    }
+
+    /// <summary>Queues what <see cref="_stereo"/> holds on one ear.</summary>
+    private void Enqueue(uint source, Queue<(uint Buffer, int Frames)> queued, int frames, int rate)
+    {
+        uint buffer = _al.GenBuffer();
+
+        fixed (short* data = _stereo)
+        {
+            _al.BufferData(buffer, BufferFormat.Stereo16, data, frames * 2 * sizeof(short), rate);
+        }
+
+        _al.SourceQueueBuffers(source, 1, &buffer);
+        queued.Enqueue((buffer, frames));
+    }
+
+    private int Start(
+        SoundSample sample,
+        float leftPan,
+        float rightPan,
+        float gain,
+        float pitch,
+        int entity,
+        int channel,
+        SoundPlace place,
+        bool stream)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -469,9 +588,9 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         Level level = new() { Gain = gain, Pan = (leftPan, rightPan), Origin = place.Origin };
         level.Aim();
 
-        uint left = Source(sample, pitch, Heard(sample, level.Left, level), out uint leftBuffer);
+        uint left = Source(sample, pitch, Heard(sample, level.Left, level), stream, out uint leftBuffer);
         _ = ToStereo16(sample, 0f, 1f, _stereo);
-        uint right = Source(sample, pitch, Heard(sample, level.Right, level), out uint rightBuffer);
+        uint right = Source(sample, pitch, Heard(sample, level.Right, level), stream, out uint rightBuffer);
 
         // An ear the library could not give a source would be half a sound, never reclaimed: neither plays.
         if (left == 0 || right == 0)
@@ -503,8 +622,19 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             StartBoth(left, right);
         }
 
-        Voice started = new(
-            left, right, leftBuffer, rightBuffer, entity, channel, sample, id, level, slot, place.FromLocalPlayer, delayed, place.FromServer);
+        // A stream's buffers are its queue's, which unqueues and deletes them as they play.
+        Voice started = stream
+            ? new(left, right, 0, 0, entity, channel, sample, id, level, slot, place.FromLocalPlayer, delayed, place.FromServer, Stream: true)
+            : new(left, right, leftBuffer, rightBuffer, entity, channel, sample, id, level, slot, place.FromLocalPlayer, delayed, place.FromServer);
+
+        if (stream)
+        {
+            StreamQueue queue = new() { Fed = sample.FrameCount };
+            queue.Left.Enqueue((leftBuffer, sample.FrameCount));
+            queue.Right.Enqueue((rightBuffer, sample.FrameCount));
+            _streams[id] = queue;
+        }
+
         _playing.Add(started);
         _byId[id] = started;
 
@@ -661,7 +791,10 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
 
                 // `(int)max(0, the speaker volumes)`: the current ones, ramping, as S_Update's ducker reads them too.
                 (int)Math.Max(0f, Math.Max(voice.Level.Left.Current, voice.Level.Right.Current)),
-                (uint)Math.Max(0, voice.Sound.FrameCount - played),
+                // A stream's: what is queued and unplayed (*interpolated*: `CAudioSourceVoice`'s count is not read).
+                voice.Stream && _streams.TryGetValue(voice.Id, out StreamQueue? stream)
+                    ? (uint)Math.Max(0L, stream.Fed - stream.Dequeued - played)
+                    : (uint)Math.Max(0, voice.Sound.FrameCount - played),
                 voice.Sound.SampleRate,
                 voice.Sound.Loops,
                 place.DistanceSquared(voice.Level.Origin),
@@ -729,7 +862,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     }
 
     /// <summary>One ear's source, playing what <see cref="_stereo"/> holds now, not yet started.</summary>
-    private uint Source(SoundSample sample, float pitch, float gain, out uint buffer)
+    private uint Source(SoundSample sample, float pitch, float gain, bool stream, out uint buffer)
     {
         buffer = _al.GenBuffer();
         uint source = _al.GenSource();
@@ -739,7 +872,16 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             _al.BufferData(buffer, BufferFormat.Stereo16, data, sample.FrameCount * 2 * sizeof(short), sample.SampleRate);
         }
 
-        _al.SetSourceProperty(source, SourceInteger.Buffer, (int)buffer);
+        if (stream)
+        {
+            // Queued, so the source streams and later buffers queue behind it (`Feed`).
+            uint first = buffer;
+            _al.SourceQueueBuffers(source, 1, &first);
+        }
+        else
+        {
+            _al.SetSourceProperty(source, SourceInteger.Buffer, (int)buffer);
+        }
 
         // **Listener-relative at the origin, which is how the distance model is neutralised.**
         // Every inverse-distance curve OpenAL offers computes a gain of one at zero distance, so
@@ -1071,6 +1213,12 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     /// <summary>Whether a voice is still a channel: playing, paused or not yet started. Only a stopped source has ended.</summary>
     private bool IsPlaying(Voice voice)
     {
+        if (voice.Stream)
+        {
+            // A voice channel's sound ends when it is silenced, never of itself (`PlayStream`).
+            return true;
+        }
+
         // The two ears start together, at one pitch, from buffers of one length, so they end together.
         _al.GetSourceProperty(voice.Left, GetSourceInteger.SourceState, out int state);
 
@@ -1423,6 +1571,18 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             }
 
             _al.DeleteBuffer(buffer);
+        }
+
+        if (voice.Stream && _streams.Remove(voice.Id, out StreamQueue? stream))
+        {
+            // Detached above with the sources; what each queue still held is deleted now.
+            foreach (Queue<(uint Buffer, int Frames)> ear in (ReadOnlySpan<Queue<(uint Buffer, int Frames)>>)[stream.Left, stream.Right])
+            {
+                foreach ((uint buffer, int _) in ear)
+                {
+                    _al.DeleteBuffer(buffer);
+                }
+            }
         }
     }
 

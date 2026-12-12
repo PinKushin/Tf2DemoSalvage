@@ -13,8 +13,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>A demo's voice through the production mixer with the speech ducker on, and the gain it applied (B719).</summary>
 /// <remarks>
-/// **The production path end to end:** the demo's <see cref="VoicePlan"/>, <see cref="VoicePresenter"/> starting each
-/// spurt as the viewer does, into a real <see cref="AudioOutput"/> on an OpenAL Soft loopback device rendered tick by
+/// **The production path end to end:** the demo's heard voice (<see cref="VoiceHeard"/>), <see cref="VoicePresenter"/>
+/// driving the channels and streaming each as the viewer does, into a real <see cref="AudioOutput"/> on an OpenAL Soft loopback device rendered tick by
 /// tick, stepped by <see cref="AudioOutput.Update"/> as <c>PlaySoundsOver</c> steps it. A looping non-speech tone plays
 /// throughout as the subject; its gain is READ BACK FROM THE DEVICE each tick, the value the mixer used.
 ///
@@ -66,11 +66,11 @@ public sealed class SpeechDuckProbe : IProbe
         }
 
         int view = timeline.RecorderEntityIndex ?? 0;
+        HudHeard heard = VoiceHeard.From(timeline);
         using VoicePresenter voice = new()
         {
             Plan = plan.Spurts,
             Interval = timeline.IntervalPerTick,
-            Renderer = render => System.Threading.Tasks.Task.FromResult(render()),
         };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
@@ -92,7 +92,7 @@ public sealed class SpeechDuckProbe : IProbe
 
         for (int tick = first; tick <= last; tick++)
         {
-            voice.Update(device, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)timeline.IntervalPerTick, view, _ => null);
+            voice.Update(device, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)timeline.IntervalPerTick, view, _ => null, heard);
             device.Update(ducking, timeline.IntervalPerTick);
             _ = device.Render(frames);
 

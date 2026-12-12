@@ -1,255 +1,275 @@
+using System;
 using System.Linq;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Audio.Tests;
 
-/// <summary>The engine's five voice channels, as packets arrive and frames pass (D283 group C, voice step 2).</summary>
+/// <summary>The engine's five voice channels with their rings and decoders, as packets arrive, frames pass and the mixer reads.</summary>
 /// <remarks>
 /// Read from TF2's x64 engine.dll (finding 118, "Group C, voice"): `CClientState::ProcessVoiceData` (`0x1801fa0d0`) runs
-/// `Voice_GetChannel` (`0x180057a60`), then `Voice_AssignChannel` (`0x180057350`) when the speaker holds none, then
-/// `Voice_AddIncomingData` (`0x180056eb0`), which clears the starved flag. Once a frame, after every packet is read,
-/// `Voice_Idle` (`0x180058090`) counts each pad down by the frame time and starts the sound as it crosses zero, or frees
-/// a channel the mixer starved (`0x1800578c0`). `ProcessVoiceInit` (`0x1801fa2b0`) deinits for an empty codec, and
-/// `Voice_Init` (`0x180058700`) refuses an unknown codec before it deinits. The ring is 0xac44 bytes (`FUN_180016fd0`).
+/// `Voice_GetChannel` (`0x180057a60`), then `Voice_AssignChannel` (`0x180057350`) when the speaker holds none — a fresh
+/// ring, pad, `CAutoGain::Reset` and decoder `ResetState` — then `Voice_AddIncomingData` (`0x180056eb0`), which clears the
+/// starved flag, decodes, gains (`CAutoGain::ProcessSamples`, `0x180058fe0`) and writes the ring (`FUN_180016fd0`, the
+/// oldest unread samples lost on overflow). The mixer pulls through `Voice_GetOutputData` (`0x180057dc0`): the fade over
+/// the last `voice_fadeouttime`, the starved flag on an empty ring, no pointer moved by an empty read. Once a frame,
+/// `Voice_Idle` (`0x180058090`) counts each pad down and starts the sound as it crosses zero, or frees a starved channel
+/// (`0x1800578c0`). `ProcessVoiceInit` (`0x1801fa2b0`) deinits for an empty codec; `Voice_Init` (`0x180058700`) refuses an
+/// unknown codec before it deinits.
 /// </remarks>
 public sealed class VoiceChannelsConformanceTests
 {
     private const int Samples = 160;
     private const int Rate = 8000;
 
+    /// <summary>Two raw Speex frames' worth is 56 bytes; one is 28, 160 samples at 8 kHz.</summary>
+    private static readonly byte[] OneFrame = new byte[28];
+
     /// <summary>`Voice_AssignChannel` finds no free record: the sixth speaker's packet is dropped, never decoded.</summary>
     [Test]
     public void Add_ASixthSpeaker_IsDropped()
     {
-        VoiceChannels channels = Speex();
+        Fake fake = new();
+        VoiceChannels channels = Speex(fake);
 
         int[] assigned = [.. Enumerable.Range(1, 6).Select(entity => Add(channels, entity).Channel)];
 
         assigned.ShouldBe([0, 1, 2, 3, 4, -1]);
-        channels.InUse.ShouldBe(5);
+        (channels.InUse, fake.Made).ShouldBe((5, 5), "the sixth is never decoded");
+    }
+
+    /// <summary>With no init's decoders in force, `ProcessVoiceData` drops every packet before any channel is assigned.</summary>
+    [Test]
+    public void Add_BeforeAnyInit_AssignsNothing()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+
+        Add(channels, 3).ShouldBe((-1, false));
+        channels.InUse.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A packet is decoded as it arrives, by its channel's decoder, and gained into the ring; the mixer's read hands back
+    /// exactly that. The first 128 samples pass `CAutoGain` unchanged (its reset gain is 1.0 with no ramp), and a fade of
+    /// nought (N = 2) touches only the last two buffered, which this read does not reach.
+    /// </summary>
+    [Test]
+    public void Read_AStartedChannel_ReturnsWhatThePacketDecodedTo()
+    {
+        Fake fake = new() { Value = index => (short)(index * 3) };
+        VoiceChannels channels = Started(fake);
+        short[] read = new short[100];
+
+        int count = channels.Read(0, read, fadeSeconds: 0f);
+
+        (count, read[0], read[1], read[99], fake.Kind).ShouldBe((100, (short)0, (short)3, (short)297, VoiceKind.Speex));
+        channels.Buffered(0).ShouldBe(Samples - 100);
+    }
+
+    /// <summary>
+    /// The fade: each sample read while the ring holds <c>N = max(2, rate × voice_fadeouttime)</c> or fewer is scaled by
+    /// <c>1 - k / (N - 1)</c>, <c>k</c> how many short of <c>N</c> it holds. 160 samples of 1000 at 8 kHz, N = 800: the first
+    /// is read at k = 640, <c>(int)((1 - 640 / 799) × 1000) = 198</c>, and the last at k = 799, silence.
+    /// </summary>
+    [Test]
+    public void Read_TheLastBufferedSamples_FadeToSilence()
+    {
+        VoiceChannels channels = Started(new Fake { Value = _ => 1000 });
+        short[] read = new short[Samples];
+
+        channels.Read(0, read, fadeSeconds: 0.1f);
+
+        (read[0], read[Samples - 1]).ShouldBe(((short)198, (short)0));
+    }
+
+    /// <summary>
+    /// What the ring does not hold is silence, and a read that empties the ring starves the channel for `Voice_Idle` to free;
+    /// an empty read moves no pointer, so a packet after it is read from its first sample.
+    /// </summary>
+    [Test]
+    public void Read_AnEmptyRing_StarvesAndMovesNothing()
+    {
+        Fake fake = new() { Value = index => (short)(index + 1) };
+        VoiceChannels channels = Started(fake);
+        short[] read = new short[Samples + 10];
+
+        int whole = channels.Read(0, read, fadeSeconds: 0f);
+        int empty = channels.Read(0, read.AsSpan(0, 5), fadeSeconds: 0f);
+        Add(channels, 3);
+        short[] after = new short[1];
+        channels.Read(0, after, fadeSeconds: 0f);
+
+        // The control: the channel's gain run alone over both packets' samples.
+        short[] gained = [.. Enumerable.Range(0, 2 * Samples).Select(fake.Value)];
+        new VoiceAutoGain(1f).Process(gained);
+
+        (whole, read[Samples], empty).ShouldBe((Samples, (short)0, 0), "the rest of the read is silence, and the empty read takes none");
+        after[0].ShouldBe(gained[Samples], "the second packet's first sample");
+        channels.Idle(0f).ShouldBeEmpty("the packet cleared the starve");
+    }
+
+    /// <summary>
+    /// A packet that frames no samples on a started channel writes nothing and moves nothing: the ring keeps what it holds
+    /// at the rate it holds it.
+    /// </summary>
+    [Test]
+    public void Add_APacketOfNoSamplesOnAStartedChannel_KeepsTheRing()
+    {
+        VoiceChannels channels = Started(new Fake { Value = index => (short)(index + 1) });
+
+        channels.Add(3, proximity: false, ReadOnlySpan<byte>.Empty, scale: 1f).ShouldBe((0, false));
+        short[] read = new short[1];
+        channels.Read(0, read, fadeSeconds: 0f);
+
+        (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((Samples - 1, Rate, (short)1));
+    }
+
+    /// <summary>
+    /// Under <c>steam</c>, a body that is no Steam Voice payload frames as nothing, at no rate: it writes nothing and moves
+    /// nothing, and the ring keeps its SILK samples at 16 kHz. Three SILK frames are 960 samples.
+    /// </summary>
+    [Test]
+    public void Add_APacketFramedAsNothingOnAStartedChannel_KeepsTheRingAndItsRate()
+    {
+        VoiceChannels channels = new(new Fake { Value = index => (short)(index + 1) }.Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, null));
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(3), scale: 1f);
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: the SILK packet started the channel");
+
+        channels.Add(3, proximity: false, new byte[] { 1, 2, 3, 4, 5 }, scale: 1f).ShouldBe((0, false));
+        short[] read = new short[1];
+        channels.Read(0, read, fadeSeconds: 0f);
+
+        (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((959, 16000, (short)1));
+    }
+
+    /// <summary>
+    /// Each `Voice_AssignChannel` resets its channel's decoder (`ResetState`): a fresh one here, the first disposed when the
+    /// channel is freed. Packets on one assignment share one.
+    /// </summary>
+    [Test]
+    public void Add_AFreshAssignment_ResetsTheDecoder()
+    {
+        Fake fake = new();
+        VoiceChannels channels = Started(fake);
+        Add(channels, 3);
+        int shared = fake.Made;
+
+        channels.Read(0, new short[2 * Samples], 0f);
+        channels.Idle(0f).ShouldHaveSingleItem().ShouldBe(new VoiceChannelChange(0, 3, Started: false), "the control: starved and freed");
+        Add(channels, 3).ShouldBe((0, true));
+
+        (shared, fake.Made, fake.Disposed).ShouldBe((1, 2, 1));
+    }
+
+    /// <summary>
+    /// The ring is 0xac44 bytes of 16-bit samples at the output rate, 22050 at 8 kHz, and its write always lands: past it the
+    /// read point jumps (`FUN_180016fd0`), so the OLDEST unread samples are lost. 140 packets are 22400 samples, 350 over.
+    /// </summary>
+    [Test]
+    public void Add_PastTheRing_DropsTheOldest()
+    {
+        Fake fake = new() { Value = index => (short)(index % 2 == 0 ? 0 : 1) };
+        VoiceChannels channels = Speex(fake, outputRate: Rate);
+
+        for (int packet = 0; packet < 140; packet++)
+        {
+            Add(channels, 3);
+        }
+
+        channels.Idle(VoiceChannels.PadSeconds);
+        short[] gained = new short[140 * Samples];
+        for (int i = 0; i < gained.Length; i++)
+        {
+            gained[i] = fake.Value(i);
+        }
+
+        // The control: the gain the channel ran, run alone over the same samples.
+        new VoiceAutoGain(1f).Process(gained);
+        short[] read = new short[4];
+        channels.Read(0, read, 0f);
+
+        channels.Buffered(0).ShouldBe(VoiceChannels.BufferSamples - 4);
+        read.ShouldBe(gained[350..354]);
     }
 
     /// <summary>`Voice_Idle` starts the sound on the frame the pad crosses from above zero to zero or below, once.</summary>
     [Test]
     public void Idle_APadCrossingZero_StartsTheSoundOnce()
     {
-        VoiceChannels channels = Speex();
-        float half = VoicePlan.PadSeconds * 0.6f;
+        VoiceChannels channels = Speex(new Fake());
+        float half = VoiceChannels.PadSeconds * 0.6f;
         Add(channels, 3);
 
-        string[] frames = [.. Enumerable.Range(0, 3).Select(_ => string.Join(",", channels.Idle(half, 0d)))];
+        string[] frames = [.. Enumerable.Range(0, 3).Select(_ => string.Join(",", channels.Idle(half)))];
 
         frames.ShouldBe(["", new VoiceChannelChange(0, 3, Started: true).ToString(), ""]);
     }
 
-    /// <summary>
-    /// A packet after the mixer emptied the ring but before `Voice_Idle` clears the flag (`Voice_AddIncomingData`), so the
-    /// channel is kept: no fresh assignment, no fresh pad, no second start.
-    /// </summary>
+    /// <summary>A channel in its pad is not read: the mixer has no sound to pull it, so nothing starves it.</summary>
     [Test]
-    public void Add_APacketBetweenStarveAndIdle_KeepsTheChannel()
+    public void Read_AChannelInItsPad_ReadsNothingAndStarvesNothing()
     {
-        VoiceChannels channels = Started();
-        channels.Starve(0);
+        VoiceChannels channels = Speex(new Fake());
+        Add(channels, 3);
 
-        (int channel, bool assigned) = Add(channels, 3);
+        int read = channels.Read(0, new short[Samples], 0f);
 
-        (channel, assigned).ShouldBe((0, false));
-        channels.Idle(1f, 0d).ShouldBeEmpty("neither freed nor started again");
-        channels.EntityOf(0).ShouldBe(3);
-        channels.Arrived(0).ShouldBe(2 * Samples);
+        read.ShouldBe(0);
+        channels.Idle(0f).ShouldBeEmpty();
+        channels.Buffered(0).ShouldBe(Samples);
     }
 
     /// <summary>
-    /// A channel the mixer starved with no packet by `Voice_Idle` is freed; the speaker's next packet assigns afresh, with a
-    /// fresh pad, gain and decoder state (`Voice_AssignChannel`).
+    /// A starved channel with no packet by `Voice_Idle` is freed; the speaker's next packet assigns afresh, with a fresh pad
+    /// and an empty ring holding only it.
     /// </summary>
     [Test]
     public void Idle_AStarvedChannelWithNoPacket_FreesItAndTheNextPacketAssignsAfresh()
     {
-        VoiceChannels channels = Started();
-        channels.Starve(0);
+        VoiceChannels channels = Started(new Fake());
+        channels.Read(0, new short[Samples], 0f);
 
-        string freed = string.Join(",", channels.Idle(0.01f, 0d));
+        string freed = string.Join(",", channels.Idle(0.01f));
         (int channel, bool assigned) = Add(channels, 3);
 
         freed.ShouldBe(new VoiceChannelChange(0, 3, Started: false).ToString());
-        (channel, assigned).ShouldBe((0, true));
-        channels.Pad(0).ShouldBe(VoicePlan.PadSeconds);
-        channels.Arrived(0).ShouldBe(Samples, "the ring was reset");
+        (channel, assigned, channels.Pad(0), channels.Buffered(0), channels.HasStarted(0)).ShouldBe(
+            (0, true, VoiceChannels.PadSeconds, Samples, false));
     }
 
     /// <summary>`ProcessVoiceInit` with an empty codec calls `Voice_Deinit` alone: every channel ends, and none is assigned after.</summary>
     [Test]
     public void Init_AnEmptyCodec_DeinitsAndAssignsNothingAfter()
     {
-        VoiceChannels channels = Started();
+        VoiceChannels channels = Started(new Fake());
 
-        channels.Init(string.Empty);
+        channels.Init(new SceneVoiceInit(0, string.Empty, 0, null));
         int ended = channels.EntityOf(0);
         int after = Add(channels, 4).Channel;
-        channels.Init("vaudio_speex");
+        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, null));
         int again = Add(channels, 4).Channel;
 
-        (ended, after, again).ShouldBe((-1, -1, 0), "the control: a codec's init assigns again");
+        (ended, after, again, channels.InForce?.Codec).ShouldBe((-1, -1, 0, "vaudio_speex"), "the control: a codec's init assigns again");
     }
 
     /// <summary>
-    /// `Voice_Init` (`0x180058700`) compares the name to `vaudio_speex`, `vaudio_celt_high`, `vaudio_celt` and `steam` and,
-    /// for none of them, prints "Voice_Init Failed: invalid voice codec" and returns before `Voice_Deinit`: the channels and
-    /// the decoders stay as they were.
+    /// `Voice_Init` compares the name to `vaudio_speex`, `vaudio_celt_high`, `vaudio_celt` and `steam` and, for none of them,
+    /// prints "Voice_Init Failed: invalid voice codec" and returns before `Voice_Deinit`: channels and decoders stay.
     /// </summary>
     [Test]
     public void Init_AnUnknownCodec_ChangesNothing()
     {
-        VoiceChannels channels = Started();
+        Fake fake = new();
+        VoiceChannels channels = Started(fake);
 
-        bool unknown = channels.Init("vaudio_miles");
-        int kept = channels.EntityOf(0);
-        int assigned = Add(channels, 4).Channel;
-        bool known = channels.Init("VAUDIO_CELT_HIGH");
+        bool unknown = channels.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null));
+        (int kept, int buffered, int disposed) = (channels.EntityOf(0), channels.Buffered(0), fake.Disposed);
+        bool known = channels.Init(new SceneVoiceInit(0, "VAUDIO_CELT_HIGH", 4, null));
 
-        (unknown, kept, assigned, known, channels.EntityOf(0)).ShouldBe(
-            (false, 3, 1, true, -1), "the control: a known name, in any case, deinits");
-    }
-
-    /// <summary>
-    /// The mixer reads a started channel's ring whether or not anything plays it (`Voice_GetOutputData`): once it has read
-    /// every sample that arrived the channel is starved, and the next `Voice_Idle` frees it to a fresh record. A run of no
-    /// samples (Steam's silence records) is starved by the first read after its start.
-    /// </summary>
-    [Test]
-    public void Drain_AStartedChannelReadEmpty_IsFreedByTheNextIdle()
-    {
-        VoiceChannels channels = Speex();
-        Add(channels, 3);
-        channels.Add(4, 0, Rate, 0, 0d);
-        channels.Idle(VoicePlan.PadSeconds, 1d).Count.ShouldBe(2, "the control: both started at 1 s");
-
-        channels.Drain(1d + (0.5d * Samples / Rate));
-        string half = string.Join(",", channels.Idle(0.01f, 1.01d));
-        channels.Drain(1d + ((double)Samples / Rate));
-        string read = string.Join(",", channels.Idle(0.01f, 1.02d));
-
-        half.ShouldBe(new VoiceChannelChange(1, 4, Started: false).ToString(), "the silent run starves at its first read");
-        read.ShouldBe(new VoiceChannelChange(0, 3, Started: false).ToString(), "0.02 s arrived, read by 1.02 s");
-        (channels.InUse, channels.Pad(0), channels.HasStarted(0), channels.Arrived(0)).ShouldBe((0, VoicePlan.PadSeconds, false, 0));
-    }
-
-    /// <summary>A channel still in its pad has no read to empty it: nothing starves it, by the drain or by hand.</summary>
-    [Test]
-    public void Starve_AChannelNotYetStarted_IsIgnored()
-    {
-        VoiceChannels channels = Speex();
-        Add(channels, 3);
-
-        channels.Drain(100d);
-        channels.Starve(0);
-
-        channels.Idle(0f, 0d).ShouldBeEmpty();
-        channels.EntityOf(0).ShouldBe(3);
-    }
-
-    /// <summary>A held channel is its plan voice's to free: the records' drain leaves it however long it has sounded.</summary>
-    [Test]
-    public void Drain_AHeldChannel_IsLeftToItsVoice()
-    {
-        VoiceChannels channels = Speex();
-        channels.Hold(2, 5);
-
-        channels.Drain(100d);
-
-        channels.Idle(0f, 0d).ShouldBeEmpty();
-        channels.EntityOf(2).ShouldBe(5);
-    }
-
-    /// <summary>
-    /// The ring is 0xac44 bytes of 16-bit samples at the output rate, and its write always lands: on overflow the read point
-    /// jumps to it, so the oldest unread samples are lost (`FUN_180016fd0`), as <see cref="VoicePlan"/>'s cut is.
-    /// </summary>
-    [Test]
-    public void Add_PastTheRing_KeepsOnlyWhatItHolds()
-    {
-        VoiceChannels channels = Speex();
-        channels.Add(3, 20000, Rate, Rate, 0d);
-        int under = channels.Arrived(0);
-        channels.Add(3, 20000, Rate, Rate, 0d);
-        int unread = channels.Arrived(0);
-        channels.Idle(VoicePlan.PadSeconds, 0d);
-        channels.Add(3, 20000, Rate, Rate, 1d);
-
-        (under, unread, channels.Arrived(0)).ShouldBe(
-            (20000, VoicePlan.BufferSamples, Rate + VoicePlan.BufferSamples), "after a second's read, the read plus the ring");
-    }
-
-    /// <summary>
-    /// `Voice_GetChannel` (`0x180057a60`) finds one record per speaker, so a hold never gives a speaker a second channel, nor
-    /// takes one in use; a free channel for a speaker with none is the control.
-    /// </summary>
-    [Test]
-    public void Hold_ASpeakerOrAChannelInUse_HoldsNothingMore()
-    {
-        VoiceChannels channels = Speex();
-        Add(channels, 3);
-
-        channels.Hold(1, 3);
-        channels.Hold(0, 4);
-        channels.Hold(2, 4);
-
-        (channels.EntityOf(0), channels.EntityOf(1), channels.EntityOf(2), channels.InUse).ShouldBe((3, -1, 4, 2));
-    }
-
-    /// <summary>
-    /// A held ring is empty, so its read point is where the speaker's first packet lands (`Voice_GetOutputData`), and what
-    /// the packets add fills the 0xac44-byte ring and no more (`FUN_180016fd0`): nothing is read by 10 s.
-    /// </summary>
-    [Test]
-    public void Add_AfterAHold_IsCappedAtTheRing()
-    {
-        VoiceChannels channels = Speex();
-        channels.Hold(0, 3);
-
-        channels.Add(3, 20000, Rate, Rate, 10d);
-        channels.Add(3, 20000, Rate, Rate, 10d);
-
-        channels.Arrived(0).ShouldBe(VoicePlan.BufferSamples);
-    }
-
-    /// <summary>
-    /// The mixer's read of an empty ring takes nothing and leaves the read point where it is (`Voice_GetOutputData`,
-    /// `0x180057dc0`), so a packet after an underrun is read whole: 0.02 s arrived at 0 s, read by 0.02 s, and one more at
-    /// 1 s leaves 0.02 s to read, not none.
-    /// </summary>
-    [Test]
-    public void Add_AfterAnUnderrun_IsReadWhole()
-    {
-        VoiceChannels channels = Started();
-
-        Add(channels, 3);
-        double atOnce = channels.Left(0, 0d);
-        channels.Add(3, Samples, Rate, 0, 1d);
-
-        atOnce.ShouldBe(2d * Samples / Rate, 1e-9, "the control: two packets, nothing read yet");
-        channels.Left(0, 1d).ShouldBe((double)Samples / Rate, 1e-9);
-    }
-
-    /// <summary>A new run started at once on a held channel reads its ring from the restart, not from the held voice's start.</summary>
-    [Test]
-    public void Restart_AHeldChannel_ReadsFromTheRestart()
-    {
-        VoiceChannels channels = Speex();
-        channels.Hold(0, 3);
-        Add(channels, 3);
-        Add(channels, 3);
-
-        channels.Restart(0, Samples, 5d);
-        channels.Drain(5d + (0.5d * Samples / Rate));
-        string kept = string.Join(",", channels.Idle(0f, 0d));
-        channels.Drain(5d + (1.5d * Samples / Rate));
-
-        (kept, channels.Arrived(0)).ShouldBe((string.Empty, Samples));
-        channels.Idle(0f, 0d).ShouldHaveSingleItem().ShouldBe(new VoiceChannelChange(0, 3, Started: false), "no longer held: its own drain");
+        (unknown, kept, buffered, disposed, known, channels.EntityOf(0)).ShouldBe(
+            (false, 3, Samples, 0, true, -1), "the control: a known name, in any case, deinits");
     }
 
     /// <summary>
@@ -264,11 +284,11 @@ public sealed class VoiceChannelsConformanceTests
     [TestCase(1f / 66f)]
     public void PadTicks_AnyInterval_AgreesWithIdle(float interval)
     {
-        VoiceChannels channels = Speex();
+        VoiceChannels channels = Speex(new Fake());
         Add(channels, 3);
         int countdowns = 1;
 
-        while (channels.Idle(interval, 0d).Count == 0)
+        while (channels.Idle(interval).Count == 0)
         {
             countdowns++;
         }
@@ -276,21 +296,68 @@ public sealed class VoiceChannelsConformanceTests
         VoicePlan.PadTicks(interval).ShouldBe(countdowns - 1, "the assigning frame's own countdown is not a tick after it");
     }
 
-    private static (int Channel, bool Assigned) Add(VoiceChannels channels, int entity) => channels.Add(entity, Samples, Rate, 0, 0d);
+    [Test]
+    public void EngineChannel_ForTheThirdSlot_IsTen() =>
+        VoiceChannels.EngineChannel(2).ShouldBe(10, "VoiceSE_StartChannel: entchannel = index + 8, CHAN_VOICE_BASE");
 
-    private static VoiceChannels Speex()
+    [TestCase("steam")]
+    [TestCase("STEAM")]
+    public void OutputRate_SteamWithNoRate_Is44100(string codec) =>
+        VoiceChannels.OutputRate(new SceneVoiceInit(0, codec, 5, null), 24000).ShouldBe(44100, "Voice_Init: 0xac44 when steam and no rate");
+
+    private static (int Channel, bool Assigned) Add(VoiceChannels channels, int entity) =>
+        channels.Add(entity, proximity: false, OneFrame, scale: 1f);
+
+    private static VoiceChannels Speex(Fake fake, int? outputRate = null)
     {
-        VoiceChannels channels = new();
-        channels.Init("vaudio_speex");
+        VoiceChannels channels = new(fake.Make);
+        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, outputRate));
         return channels;
     }
 
-    /// <summary>Entity 3 on channel 0, its sound started.</summary>
-    private static VoiceChannels Started()
+    /// <summary>Entity 3 on channel 0, one packet buffered, its sound started.</summary>
+    private static VoiceChannels Started(Fake fake)
     {
-        VoiceChannels channels = Speex();
+        VoiceChannels channels = Speex(fake);
         Add(channels, 3);
-        channels.Idle(VoicePlan.PadSeconds, 0d).ShouldHaveSingleItem("the control: the pad drained and the sound started");
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: the pad drained and the sound started");
         return channels;
+    }
+
+    /// <summary>Makes decoders that write <see cref="Value"/> of a running sample index, counting what it made and disposed.</summary>
+    private sealed class Fake
+    {
+        public Func<int, short> Value { get; init; } = _ => 1000;
+
+        public int Made { get; private set; }
+
+        public int Disposed { get; private set; }
+
+        /// <summary>The kind the last decoder was made for.</summary>
+        public VoiceKind Kind { get; private set; }
+
+        public IVoiceStreamDecoder Make(VoiceKind kind)
+        {
+            Made++;
+            Kind = kind;
+            return new Decoder(this);
+        }
+
+        private sealed class Decoder(Fake owner) : IVoiceStreamDecoder
+        {
+            private int _index;
+
+            public int Decode(ReadOnlySpan<byte> body, Span<short> into)
+            {
+                for (int i = 0; i < into.Length; i++)
+                {
+                    into[i] = owner.Value(_index++);
+                }
+
+                return into.Length;
+            }
+
+            public void Dispose() => owner.Disposed++;
+        }
     }
 }

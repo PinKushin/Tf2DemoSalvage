@@ -208,7 +208,7 @@ public sealed partial class ViewerPresenter
     private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right, HudHeard? heard)
     {
         // `cl_voice_filter` as the client has it now (B549 item 4): `ProcessVoiceData` asks it of each packet as it arrives,
-        // so a change lays the plan out again, as every packet would have been judged under the new filter.
+        // which the channels do; a change lays the seek HUD's plan out again, as every packet would have been judged under it.
         // No window attached (a sound-only caller) is the default "", which keeps everyone.
         string filter = _viewerWindow?.ClientConVars("cl_voice_filter") ?? string.Empty;
 
@@ -216,15 +216,18 @@ public sealed partial class ViewerPresenter
         {
             _voiceFilter = filter;
             // Laid out once per demo from the framing alone, off the frame: 46 ms on the heaviest lcor voice demo
-            // (voice-memory probe, 6,861 packets). Until it lands no voice plays; decoding happens per start.
+            // (voice-memory probe, 6,861 packets). Read only by the seek HUD's speaker list; what plays is the channels'.
             //
             // `Voice` and `VoiceInits` are the builder's lists handed out whole (`TailList.HandOut`), not streamed
             // (B449), and nothing writes them after the build, so a pool thread may read them.
+            if (!ReferenceEquals(_timeline, _voiceTimeline))
+            {
+                // A new demo: what the old one's channels play is silenced. A filter change cuts nothing: the channels
+                // judge each packet as it arrives, and what is buffered drains, as the engine's does.
+                _voice.Withdraw(output);
+            }
+
             _voiceTimeline = _timeline;
-            // What the old plan started is silenced, or a filter change would leave it on the device while the new
-            // plan's resume starts its speaker again. The engine instead lets each channel drain its buffered ~100 ms
-            // and judges only packets yet to arrive; a re-plan cannot tell those apart, so it cuts at once.
-            _voice.Withdraw(output);
             CancelVoicePlan();
 
             if (_timeline is { } demo)
@@ -281,16 +284,13 @@ public sealed partial class ViewerPresenter
             timeline.RecorderEntityIndex ?? 0,
             _speakerAt ??= SpeakerAt,
 
-            // Only a reload stopped the voices (B550); a skip ahead leaves them playing, still followed.
-            stopped: _sound.Reloaded,
-
-            // What the landed host heard drives the channels as it arrives (D283 group C); the plan is the fallback.
+            // What the landed host heard drives the channels as it arrives (D283 group C, voice step 3).
             heard: heard);
 
         if (_voice.Failure is { } failure && !string.Equals(failure, _voiceFailure, StringComparison.Ordinal))
         {
             _voiceFailure = failure;
-            _audioLog.LogWarning("{Message}", "voice: a start could not be decoded: " + failure);
+            _audioLog.LogWarning("{Message}", "voice: a packet could not be decoded: " + failure);
         }
     }
 

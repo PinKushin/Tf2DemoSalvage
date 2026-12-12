@@ -200,10 +200,6 @@ public sealed class VoiceConformanceTests
     }
 
     [Test]
-    public void EngineChannel_ForTheThirdSlot_IsTen() =>
-        VoicePlan.EngineChannel(2).ShouldBe(10, "VoiceSE_StartChannel: entchannel = index + 8, CHAN_VOICE_BASE");
-
-    [Test]
     public void Build_APacketBeforeTheBufferEmpties_JoinsTheSameSpurt()
     {
         VoiceSpurt spurt = VoicePlan.Build([Packet(10, 3, 160), Packet(11, 3, 160)], Interval).ShouldHaveSingleItem();
@@ -257,12 +253,7 @@ public sealed class VoiceConformanceTests
         VoiceSpurt spurt = VoicePlan.Build([Packet(10, 3, 30000)], Interval)[0];
 
         spurt.Cuts.ShouldBe([new VoiceCut(0, 7950)]);
-        VoicePlan.Render(spurt, 0, 0, 1f, Steady).FrameCount.ShouldBe(22050);
     }
-
-    [Test]
-    public void OutputRate_SteamWithNoRate_Is44100() =>
-        VoicePlan.OutputRate(new SceneVoiceInit(0, "steam", 5, null), 24000).ShouldBe(44100, "Voice_Init: 0xac44 when steam and no rate");
 
     // ── Framing, with no native library ───────────────────────────────────────────────────────────
 
@@ -281,10 +272,6 @@ public sealed class VoiceConformanceTests
     [Test]
     public void Frame_AnUpperCaseCodecName_FramesAsTheLowerCase() =>
         VoiceDecoding.Frame("VAUDIO_CELT", new byte[128]).ShouldBe(new VoiceFraming(VoiceKind.Celt, 22050, 1024));
-
-    [Test]
-    public void OutputRate_AnUpperCaseSteamWithNoRate_Is44100() =>
-        VoicePlan.OutputRate(new SceneVoiceInit(0, "STEAM", 5, null), 24000).ShouldBe(44100);
 
     /// <summary>
     /// `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for `vaudio_celt_high` and passes quality 4, not 3,
@@ -336,48 +323,8 @@ public sealed class VoiceConformanceTests
         plan.Refusal.ShouldBe("Celt is missing");
     }
 
-    // ── Voice_GetOutputData: the fade ───────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// The last <c>N = max(2, rate × voice_fadeouttime)</c> samples fall as <c>1 - k / (N - 1)</c>. A 100-sample spurt at 8 kHz
-    /// is inside the 800-sample fade, so it starts 700 steps down: <c>(int)((1 - 700 / 799) × 1000) = (int)123.9 = 123</c>.
-    /// </summary>
-    [Test]
-    public void Render_AShortSpurt_StartsPartWayDownTheFadeAndEndsSilent()
-    {
-        SoundSample sample = VoicePlan.Render(VoicePlan.Build([Packet(10, 3, 100)], Interval)[0], 0, 0, 1f, Steady);
-
-        sample.Samples.Span[0].ShouldBe(123 / 32768f);
-        sample.Samples.Span[99].ShouldBe(0f);
-        (sample.SampleRate, sample.Channels, sample.Loops).ShouldBe((8000, 1, false));
-    }
-
-    [Test]
-    public void Render_FromALaterPacket_StartsAtItsSamples() =>
-        VoicePlan.Render(VoicePlan.Build([Packet(10, 3, 1600), Packet(11, 3, 1600)], Interval)[0], 1, 0, 1f, Steady)
-            .FrameCount.ShouldBe(1600);
-
-    [Test]
-    public void Render_WithSamplesAlreadyRead_SkipsThem() =>
-        VoicePlan.Render(VoicePlan.Build([Packet(10, 3, 1600)], Interval)[0], 0, 360, 1f, Steady).FrameCount.ShouldBe(1240);
-
-    /// <summary>A fresh decoder per start: <c>Voice_AssignChannel</c> resets the channel's codec.</summary>
-    [Test]
-    public void Render_EachStart_MakesAFreshDecoder()
-    {
-        VoiceSpurt spurt = VoicePlan.Build([Packet(10, 3, 160)], Interval)[0];
-        int made = 0;
-
-        VoicePlan.Render(spurt, 0, 0, 1f, _ => { made++; return new SteadyDecoder(); });
-        VoicePlan.Render(spurt, 0, 0, 1f, _ => { made++; return new SteadyDecoder(); });
-
-        made.ShouldBe(2);
-    }
-
-    private static IVoiceStreamDecoder Steady(VoiceKind kind) => new SteadyDecoder();
-
     /// <summary>A Steam Voice payload: steamID, a 16 kHz rate record, a SILK record of two-byte frames, its CRC32 tail.</summary>
-    private static byte[] SteamSilk(int frames)
+    internal static byte[] SteamSilk(int frames)
     {
         List<byte> block = [];
 
@@ -402,19 +349,4 @@ public sealed class VoiceConformanceTests
         new(tick, entity, Proximity: false, new VoiceFraming(VoiceKind.Speex, 8000, samples), Array.Empty<byte>());
 
     private static short[] Constant(int count, short value) => [.. Enumerable.Repeat(value, count)];
-
-    /// <summary>Decodes every packet to a steady 1000, so a test needs no native library.</summary>
-    private sealed class SteadyDecoder : IVoiceStreamDecoder
-    {
-        public int Decode(ReadOnlySpan<byte> body, Span<short> into)
-        {
-            into.Fill(1000);
-            return 0;
-        }
-
-        public void Dispose()
-        {
-            // Nothing native to release.
-        }
-    }
 }

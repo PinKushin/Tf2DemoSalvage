@@ -71,31 +71,16 @@ public sealed record VoiceSpurt(
 /// <param name="Refusal">Why some or all voice cannot be played, or null.</param>
 public sealed record VoicePlanResult(IReadOnlyList<VoiceSpurt> Spurts, string? Refusal);
 
-/// <summary>The engine's client voice path, laid out ahead of playback: which channel plays what, from when.</summary>
+/// <summary>
+/// A demo's voice laid out at 1x from the framing alone: who speaks when. **Off the played path** (finding 118, "Group C,
+/// voice: step 3, the ring"): the seek HUD's speaker replay reads it until group G moves that to the stepped records.
+/// </summary>
 /// <remarks>
 /// **Read from TF2's x64 engine.dll** — citations per behaviour in <c>VoiceConformanceTests</c>; the choices that are
-/// ours are listed in findings/31, "Demo voice". The layout assumes playback at the recording's own speed; the
-/// presenter follows the real transport.
+/// ours are listed in findings/31, "Demo voice". What plays is <see cref="VoiceChannels"/>.
 /// </remarks>
 public static class VoicePlan
 {
-    /// <summary><c>CHAN_VOICE_BASE</c>: <c>VoiceSE_StartChannel</c> (FUN_18005a670) starts channel <c>index + 8</c>.</summary>
-    public const int ChannelBase = 8;
-
-    /// <summary>The engine's voice channels: <c>Voice_AddIncomingData</c> refuses an index above 4.</summary>
-    public const int Channels = 5;
-
-    /// <summary>Each channel's buffer: 0xac44 bytes of 16-bit samples at the output rate (FUN_180002bb0).</summary>
-    public const int BufferSamples = 0xac44 / 2;
-
-    /// <summary>The <c>entchannel</c> a voice channel's sound plays on.</summary>
-    /// <param name="channel">The voice channel index.</param>
-    /// <returns><c>index + 8</c>.</returns>
-    public static int EngineChannel(int channel) => ChannelBase + channel;
-
-    /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
-    public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
-
     /// <summary>
     /// Ticks from a channel's assignment to its sound. <c>Voice_Idle</c> (<c>0x180058090</c>) runs after the frame's packets,
     /// so the assigning frame already counts the pad down once; the sound starts on the countdown that takes the pad to
@@ -107,7 +92,7 @@ public static class VoicePlan
     /// <returns>The pad's countdowns less the assigning frame's own.</returns>
     public static int PadTicks(float interval)
     {
-        float pad = PadSeconds;
+        float pad = VoiceChannels.PadSeconds;
         int countdowns = 0;
 
         do
@@ -119,39 +104,6 @@ public static class VoicePlan
 
         return countdowns - 1;
     }
-
-    /// <summary>A channel's ring in samples at the codec's rate: 0xac44 bytes of 16-bit samples at the output rate.</summary>
-    /// <param name="codecRate">The codec's rate.</param>
-    /// <param name="outputRate">The output rate the init set, or 0 for the codec's own.</param>
-    /// <returns>The samples it holds.</returns>
-    public static int Capacity(int codecRate, int outputRate) =>
-        (int)((long)BufferSamples * codecRate / (outputRate > 0 ? outputRate : Math.Max(1, codecRate)));
-
-    /// <summary>
-    /// `cl_voice_filter`: when not empty, a packet whose speaker's name does not contain it — `strstr`, case-sensitive
-    /// (engine.dll FUN_18031b9dc), against `GetPlayerInfo`'s name — is dropped by `ProcessVoiceData` before any channel is
-    /// assigned. A speaker with no player info is read as no name (`ProcessVoiceData` `strstr`s an uninitialised buffer then).
-    /// </summary>
-    /// <param name="filter">The filter.</param>
-    /// <param name="speaker">The speaker's name, or null.</param>
-    /// <returns>True when the packet is dropped.</returns>
-    public static bool Filtered(string? filter, string? speaker) =>
-        filter is { Length: > 0 } && !(speaker ?? string.Empty).Contains(filter, StringComparison.Ordinal);
-
-    /// <summary>
-    /// The output rate <c>Voice_Init</c> (FUN_180058700) sets: 44100 for <c>steam</c> with no rate, otherwise the rate
-    /// the init carried. With neither, the codec's own rate — ours, since such an init sends none to read.
-    /// </summary>
-    /// <param name="init">The init in force.</param>
-    /// <param name="codecRate">The codec's decode rate.</param>
-    /// <returns>Samples per second.</returns>
-    public static int OutputRate(SceneVoiceInit? init, int codecRate) =>
-        init switch
-        {
-            { SampleRate: null or 0 } when string.Equals(init.Codec, "steam", StringComparison.OrdinalIgnoreCase) => 44100,
-            { SampleRate: > 0 and int rate } => rate,
-            _ => codecRate,
-        };
 
     /// <summary>Frames a demo's voice and lays it out. Nothing is decoded.</summary>
     /// <param name="inits">The demo's <c>svc_VoiceInit</c>s.</param>
@@ -199,7 +151,7 @@ public static class VoicePlan
         {
             cancel.ThrowIfCancellationRequested();
 
-            if (Filtered(filter, packet.Speaker))
+            if (VoiceChannels.Filtered(filter, packet.Speaker))
             {
                 continue;
             }
@@ -224,7 +176,7 @@ public static class VoicePlan
             }
 
             arrivals.Add(new VoiceArrival(
-                packet.Tick, packet.Entity, packet.Proximity, framing, packet.Body, ordinal, OutputRate(init, framing.SampleRate)));
+                packet.Tick, packet.Entity, packet.Proximity, framing, packet.Body, ordinal, VoiceChannels.OutputRate(init, framing.SampleRate)));
         }
 
         IReadOnlyList<VoiceSpurt> spurts = Build(arrivals, interval, [.. taken.Select(init => init.Tick)]);
@@ -246,7 +198,7 @@ public static class VoicePlan
 
         int padTicks = PadTicks(interval);
         float pad = padTicks * interval;
-        Open?[] slots = new Open?[Channels];
+        Open?[] slots = new Open?[VoiceChannels.Channels];
         List<Open> done = [];
         int? lastInit = null;
 
@@ -279,7 +231,7 @@ public static class VoicePlan
                     continue;
                 }
 
-                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, Capacity(packet.Framing.SampleRate, packet.OutputRate));
+                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, VoiceChannels.Capacity(packet.Framing.SampleRate, packet.OutputRate));
             }
 
             slots[slot]!.Add(packet, now);
@@ -313,93 +265,6 @@ public static class VoicePlan
             ? Math.Max(initTicks[open.Init + 1], open.Packets[^1].Tick)
             : null;
 
-    /// <summary>A spurt's sound from one packet on, decoded with a fresh decoder, gained and faded as the engine mixes it.</summary>
-    /// <param name="spurt">The spurt.</param>
-    /// <param name="fromPacket">The packet the channel was assigned at — 0, or the next one after a jump or a starve.</param>
-    /// <param name="skip">Samples the mixer would already have read when playback overshot the start.</param>
-    /// <param name="scale"><c>voice_scale</c>.</param>
-    /// <returns>Mono samples at the spurt's rate.</returns>
-    /// <remarks>
-    /// **A fresh decoder and a fresh <see cref="VoiceAutoGain"/> per start**, because each start is a fresh
-    /// <c>Voice_AssignChannel</c>, which resets both. **The fade** is <c>Voice_GetOutputData</c>'s (FUN_180057dc0): the
-    /// last <c>N = max(2, rate × voice_fadeouttime)</c> buffered samples are multiplied by <c>1 - k / (N - 1)</c>.
-    /// </remarks>
-    public static SoundSample Render(VoiceSpurt spurt, int fromPacket, int skip, float scale) =>
-        Render(spurt, fromPacket, skip, scale, kind => new VoiceStreamDecoder(kind));
-
-    /// <summary><see cref="Render(VoiceSpurt, int, int, float)"/> with the decoder supplied, for a test with no native library.</summary>
-    /// <param name="spurt">The spurt.</param>
-    /// <param name="fromPacket">The packet the channel was assigned at.</param>
-    /// <param name="skip">Samples already read by the mixer.</param>
-    /// <param name="scale"><c>voice_scale</c>.</param>
-    /// <param name="decoders">Makes a fresh decoder for a kind.</param>
-    /// <returns>Mono samples at the spurt's rate.</returns>
-    public static SoundSample Render(VoiceSpurt spurt, int fromPacket, int skip, float scale, Func<VoiceKind, IVoiceStreamDecoder> decoders) =>
-        Render(spurt, fromPacket, skip, scale, decoders, System.Threading.CancellationToken.None);
-
-    /// <summary>A cancellable <see cref="Render(VoiceSpurt, int, int, float, Func{VoiceKind, IVoiceStreamDecoder})"/>, checked per packet.</summary>
-    /// <param name="spurt">The spurt.</param>
-    /// <param name="fromPacket">The packet the channel was assigned at.</param>
-    /// <param name="skip">Samples already read by the mixer.</param>
-    /// <param name="scale"><c>voice_scale</c>.</param>
-    /// <param name="decoders">Makes a fresh decoder for a kind.</param>
-    /// <param name="cancel">Abandons a render nothing will play.</param>
-    /// <returns>Mono samples at the spurt's rate.</returns>
-    public static SoundSample Render(
-        VoiceSpurt spurt, int fromPacket, int skip, float scale, Func<VoiceKind, IVoiceStreamDecoder> decoders, System.Threading.CancellationToken cancel)
-    {
-        ArgumentNullException.ThrowIfNull(spurt);
-        ArgumentNullException.ThrowIfNull(decoders);
-
-        int first = spurt.Packets[fromPacket].Offset;
-        short[] pcm = new short[spurt.Length - first];
-
-        using (IVoiceStreamDecoder decoder = decoders(spurt.Kind))
-        {
-            for (int i = fromPacket; i < spurt.Packets.Count; i++)
-            {
-                cancel.ThrowIfCancellationRequested();
-                VoiceSpurtPacket packet = spurt.Packets[i];
-                decoder.Decode(packet.Body.Span, pcm.AsSpan(packet.Offset - first, packet.Samples));
-            }
-        }
-
-        new VoiceAutoGain(scale).Process(pcm);
-
-        // What the buffer overwrote never reaches the mixer, and what the mixer has already read is skipped.
-        List<short> kept = new(pcm.Length);
-        int cut = 0;
-
-        for (int i = 0; i < pcm.Length; i++)
-        {
-            int at = first + i;
-
-            while (cut < spurt.Cuts.Count && at >= spurt.Cuts[cut].Offset + spurt.Cuts[cut].Count)
-            {
-                cut++;
-            }
-
-            if (cut == spurt.Cuts.Count || at < spurt.Cuts[cut].Offset)
-            {
-                kept.Add(pcm[i]);
-            }
-        }
-
-        int start = Math.Min(Math.Max(skip, 0), kept.Count);
-        int fade = Math.Max(2, (int)(spurt.SampleRate * EngineConVars.ByName("voice_fadeouttime").Number));
-        float step = 1f / (fade - 1);
-        float[] samples = new float[kept.Count - start];
-
-        for (int i = start; i < kept.Count; i++)
-        {
-            int k = i - (kept.Count - fade);
-            int value = k < 0 ? kept[i] : (int)((1f - (k * step)) * kept[i]);
-            samples[i - start] = value / 32768f;
-        }
-
-        return new SoundSample(spurt.SampleRate, 1, samples);
-    }
-
     /// <summary>Where a spurt sample lands once the runs the buffer overwrote are taken out.</summary>
     /// <param name="spurt">The spurt.</param>
     /// <param name="offset">A sample offset in the spurt.</param>
@@ -423,7 +288,7 @@ public static class VoicePlan
 
     private static void Close(Open?[] slots, List<Open> done, Func<Open, bool> ends)
     {
-        for (int i = 0; i < Channels; i++)
+        for (int i = 0; i < VoiceChannels.Channels; i++)
         {
             if (slots[i] is { } open && ends(open))
             {

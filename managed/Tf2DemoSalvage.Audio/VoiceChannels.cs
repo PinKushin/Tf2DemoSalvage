@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+
 namespace Tf2DemoSalvage.Audio;
 
 /// <summary>What <see cref="VoiceChannels.Idle"/> did to one channel: started its sound, or freed it.</summary>
@@ -10,21 +13,97 @@ namespace Tf2DemoSalvage.Audio;
 public readonly record struct VoiceChannelChange(int Channel, int Entity, bool Started);
 
 /// <summary>
-/// The engine's five voice channel records, driven as packets arrive and frames pass (D283 group C, voice step 2).
+/// The engine's five voice channel records, with their rings and decoders, driven as packets arrive, frames pass and the
+/// mixer reads (D283 group C, voice step 3).
 /// </summary>
 /// <remarks>
 /// Read from TF2's x64 engine.dll (finding 118, "Group C, voice"). Per packet, `CClientState::ProcessVoiceData`
 /// (`0x1801fa0d0`) runs `Voice_GetChannel` (`0x180057a60`), `Voice_AssignChannel` (`0x180057350`) when the speaker holds
-/// none, and `Voice_AddIncomingData` (`0x180056eb0`): <see cref="Add"/>. Once a frame after the packets, `Voice_Idle`
-/// (`0x180058090`): <see cref="Idle"/>. The mixer's read sets the starved flag when the ring empties
-/// (`Voice_GetOutputData`, `0x180057dc0`): <see cref="Drain"/>, on the mixer's clock, per record. The decoder and the
-/// gain are native and stay with the renderer; <see cref="Assignments"/> counts the resets `Voice_AssignChannel` makes.
+/// none, and `Voice_AddIncomingData` (`0x180056eb0`), which decodes the packet through the channel's decoder and its
+/// `CAutoGain` into the ring: <see cref="Add"/>. Once a frame after the packets, `Voice_Idle` (`0x180058090`):
+/// <see cref="Idle"/>. The mixer pulls the ring through `Voice_GetOutputData` (`0x180057dc0`): <see cref="Read"/>.
+///
+/// **The ring is at the codec's rate**, holding the samples 0xac44 bytes hold at the output rate (<see cref="Capacity"/>):
+/// the engine resamples into it (`+0xac60`, `+0xac68`), and here the device resamples (findings/31, item 3).
 /// </remarks>
-public sealed class VoiceChannels
+public sealed class VoiceChannels : IDisposable
 {
+    /// <summary>Each channel's ring: 0xac44 bytes of 16-bit samples at the output rate (FUN_180002bb0).</summary>
+    public const int BufferSamples = 0xac44 / 2;
+
+    /// <summary>The engine's voice channels: <c>Voice_AddIncomingData</c> refuses an index above 4.</summary>
+    public const int Channels = 5;
+
+    /// <summary><c>CHAN_VOICE_BASE</c>: <c>VoiceSE_StartChannel</c> (FUN_18005a670) starts channel <c>index + 8</c>.</summary>
+    public const int ChannelBase = 8;
+
+    /// <summary>The default decoders, so the availability check is asked of the native ones only.</summary>
+    private static readonly Func<VoiceKind, IVoiceStreamDecoder> Native = kind => new VoiceStreamDecoder(kind);
+
     private readonly Record[] _records = [new(), new(), new(), new(), new()];
     private readonly List<VoiceChannelChange> _changes = [];
-    private bool _decoders;
+    private readonly Func<VoiceKind, IVoiceStreamDecoder> _decoders;
+    private short[] _decoded = [];
+    private SceneVoiceInit? _init;
+
+    /// <summary>The records, each making its decoders with <paramref name="decoders"/>.</summary>
+    /// <param name="decoders">Makes a decoder for a kind; the native one by default, a fake for a test.</param>
+    public VoiceChannels(Func<VoiceKind, IVoiceStreamDecoder>? decoders = null) => _decoders = decoders ?? Native;
+
+    /// <summary>The <c>entchannel</c> a voice channel's sound plays on.</summary>
+    /// <param name="channel">The voice channel index.</param>
+    /// <returns><c>index + 8</c>.</returns>
+    public static int EngineChannel(int channel) => ChannelBase + channel;
+
+    /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
+    public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
+
+    /// <summary>A channel's ring in samples at the codec's rate: 0xac44 bytes of 16-bit samples at the output rate.</summary>
+    /// <param name="codecRate">The codec's rate.</param>
+    /// <param name="outputRate">The output rate the init set, or 0 for the codec's own.</param>
+    /// <returns>The samples it holds.</returns>
+    public static int Capacity(int codecRate, int outputRate) =>
+        (int)((long)BufferSamples * codecRate / (outputRate > 0 ? outputRate : Math.Max(1, codecRate)));
+
+    /// <summary>
+    /// The output rate <c>Voice_Init</c> (FUN_180058700) sets: 44100 for <c>steam</c> with no rate, otherwise the rate
+    /// the init carried. With neither, the codec's own rate — ours, since such an init sends none to read.
+    /// </summary>
+    /// <param name="init">The init in force.</param>
+    /// <param name="codecRate">The codec's decode rate.</param>
+    /// <returns>Samples per second.</returns>
+    public static int OutputRate(SceneVoiceInit? init, int codecRate) =>
+        init switch
+        {
+            { SampleRate: null or 0 } when string.Equals(init.Codec, "steam", StringComparison.OrdinalIgnoreCase) => 44100,
+            { SampleRate: > 0 and int rate } => rate,
+            _ => codecRate,
+        };
+
+    /// <summary>
+    /// `cl_voice_filter`: when not empty, a packet whose speaker's name does not contain it — `strstr`, case-sensitive
+    /// (engine.dll FUN_18031b9dc), against `GetPlayerInfo`'s name — is dropped by `ProcessVoiceData` before any channel is
+    /// assigned. A speaker with no player info is read as no name (`ProcessVoiceData` `strstr`s an uninitialised buffer then).
+    /// </summary>
+    /// <param name="filter">The filter.</param>
+    /// <param name="speaker">The speaker's name, or null.</param>
+    /// <returns>True when the packet is dropped.</returns>
+    public static bool Filtered(string? filter, string? speaker) =>
+        filter is { Length: > 0 } && !(speaker ?? string.Empty).Contains(filter, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
+    /// `Voice_Init` (`0x180058700`) takes only the four names it compares (`FUN_180282b10`, case-insensitive), refusing any
+    /// other before its deinit.
+    /// </summary>
+    /// <param name="codec">The codec name.</param>
+    /// <returns>True for an empty name or one `Voice_Init` takes.</returns>
+    public static bool TakesEffect(string? codec) =>
+        string.IsNullOrEmpty(codec) ||
+        codec.Equals("vaudio_speex", StringComparison.OrdinalIgnoreCase) ||
+        codec.Equals("vaudio_celt", StringComparison.OrdinalIgnoreCase) ||
+        codec.Equals("vaudio_celt_high", StringComparison.OrdinalIgnoreCase) ||
+        codec.Equals("steam", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The channels assigned to a speaker.</summary>
     public int InUse
@@ -41,13 +120,24 @@ public sealed class VoiceChannels
         }
     }
 
-    /// <summary>`Voice_AssignChannel` calls so far, each a fresh ring, pad, gain and `ResetState` of the channel's decoder.</summary>
+    /// <summary>`Voice_AssignChannel` calls so far, each a fresh ring, pad, gain and decoder state.</summary>
     public int Assignments { get; private set; }
+
+    /// <summary>The init whose decoders are in force (the last `Voice_Init` took), or null after a deinit or before any.</summary>
+    public SceneVoiceInit? InForce => _init;
+
+    /// <summary>Why a packet could not be decoded on this machine, or null: a missing native library.</summary>
+    public string? Refusal { get; private set; }
 
     /// <summary>The speaker on a channel, or -1 when free.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The entity.</returns>
     public int EntityOf(int channel) => _records[channel].Entity;
+
+    /// <summary>Whether a channel's speaker is heard from where they stand: the proximity byte its assignment set (`+0xacb0`).</summary>
+    /// <param name="channel">The channel.</param>
+    /// <returns>True for proximity.</returns>
+    public bool ProximityOf(int channel) => _records[channel].Proximity;
 
     /// <summary>`Voice_GetChannel` (`0x180057a60`): the channel a speaker holds, or -1.</summary>
     /// <param name="entity">The speaker.</param>
@@ -59,31 +149,20 @@ public sealed class VoiceChannels
     /// <returns>True once its pad crossed zero.</returns>
     public bool HasStarted(int channel) => _records[channel].Started;
 
-    /// <summary>Whether a channel is held for a plan voice (<see cref="Hold"/>) rather than driven by its own packets.</summary>
-    /// <param name="channel">The channel.</param>
-    /// <returns>True while held.</returns>
-    public bool IsHeld(int channel) => _records[channel].Held;
-
     /// <summary>The pad left on a channel, seconds.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The pad.</returns>
     public float Pad(int channel) => _records[channel].Pad;
 
-    /// <summary>Samples added to a channel's ring since it was assigned and kept, at the codec's rate: what the mixer will read.</summary>
+    /// <summary>Samples in a channel's ring the mixer has not read.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The count.</returns>
-    public int Arrived(int channel) => _records[channel].Arrived;
+    public int Buffered(int channel) => _records[channel].Count;
 
-    /// <summary>Seconds of a started channel's ring the mixer has not read by <paramref name="now"/>; what arrived, before its start.</summary>
+    /// <summary>The codec rate a channel's ring holds, or 0 before its first decoded packet.</summary>
     /// <param name="channel">The channel.</param>
-    /// <param name="now">The mixer's clock, seconds.</param>
-    /// <returns>The seconds left; zero or below once the ring is empty.</returns>
-    public double Left(int channel, double now)
-    {
-        Record record = _records[channel];
-        double arrived = record.Rate > 0 ? (double)record.Arrived / record.Rate : 0d;
-        return record.Started ? arrived - (now - record.StartedAt) : arrived;
-    }
+    /// <returns>Samples per second.</returns>
+    public int RateOf(int channel) => _records[channel].Rate;
 
     /// <summary>
     /// `ProcessVoiceInit` (`0x1801fa2b0`): `Voice_Deinit` (`0x180057510`) alone for an empty codec, else `Voice_Init`
@@ -91,112 +170,122 @@ public sealed class VoiceChannels
     /// `vaudio_speex`, `vaudio_celt`, `vaudio_celt_high` or `steam` before its deinit ("Voice_Init Failed: invalid voice
     /// codec"), so such an init changes nothing.
     /// </summary>
-    /// <param name="codec">The codec name.</param>
+    /// <param name="init">The init.</param>
     /// <returns>Whether the init took effect: false for a codec `Voice_Init` refuses.</returns>
-    public bool Init(string codec)
+    public bool Init(SceneVoiceInit init)
     {
-        if (!TakesEffect(codec))
+        ArgumentNullException.ThrowIfNull(init);
+
+        if (!TakesEffect(init.Codec))
         {
             return false;
         }
 
         Clear();
-        _decoders = !string.IsNullOrEmpty(codec);
+        _init = init.Codec.Length > 0 ? init : null;
         return true;
     }
 
-    /// <summary>
-    /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
-    /// `Voice_Init` (`0x180058700`) takes only the four names it compares (`FUN_180282b10`, case-insensitive), refusing any
-    /// other before its deinit.
-    /// </summary>
-    /// <param name="codec">The codec name.</param>
-    /// <returns>True for an empty name or one `Voice_Init` takes.</returns>
-    public static bool TakesEffect(string? codec) =>
-        string.IsNullOrEmpty(codec) ||
-        codec.Equals("vaudio_speex", StringComparison.OrdinalIgnoreCase) ||
-        codec.Equals("vaudio_celt", StringComparison.OrdinalIgnoreCase) ||
-        codec.Equals("vaudio_celt_high", StringComparison.OrdinalIgnoreCase) ||
-        codec.Equals("steam", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>One packet, as `ProcessVoiceData` hands it on.</summary>
+    /// <summary>One packet, as `ProcessVoiceData` hands it on: assigned, decoded and written to the ring.</summary>
     /// <param name="entity">The speaker, `client + 1`.</param>
-    /// <param name="samples">Its samples at the codec's rate.</param>
-    /// <param name="sampleRate">The codec's rate.</param>
-    /// <param name="outputRate">The output rate `Voice_Init` set, which sizes the ring (<see cref="VoicePlan.Capacity"/>).</param>
-    /// <param name="now">The mixer's clock, seconds, for how much of the ring it has read.</param>
+    /// <param name="proximity">Whether it is spatialised from the speaker, which an assignment keeps.</param>
+    /// <param name="body">The `svc_VoiceData` body.</param>
+    /// <param name="scale">`voice_scale`, which an assignment's `CAutoGain` reset reads.</param>
     /// <returns>Its channel, or -1 when dropped; and whether this packet assigned it.</returns>
-    public (int Channel, bool Assigned) Add(int entity, int samples, int sampleRate, int outputRate, double now)
+    public (int Channel, bool Assigned) Add(int entity, bool proximity, ReadOnlySpan<byte> body, float scale)
     {
         int channel = ChannelOf(entity);
         bool assigned = false;
 
         if (channel < 0)
         {
-            // The first free record with a decoder; with none, the packet is dropped before any decode.
-            channel = _decoders ? Array.FindIndex(_records, record => record.Entity < 0) : -1;
+            // The first free record, while an init's decoders are in force; with none, the packet is dropped before any decode.
+            channel = _init is not null ? Array.FindIndex(_records, record => record.Entity < 0) : -1;
 
             if (channel < 0)
             {
                 return (-1, false);
             }
 
-            _records[channel].Reset(entity);
+            _records[channel].Reset(entity, proximity, scale);
             Assignments++;
             assigned = true;
         }
 
-        // `Voice_AddIncomingData`: into the ring, and the starved flag cleared. The ring's write always lands, and on
-        // overflow the read point jumps to it, so the OLDEST unread samples are lost (`FUN_180016fd0`), as the plan cuts.
+        // `Voice_AddIncomingData`: the starved flag cleared, whatever the decode yields.
         Record record = _records[channel];
-        record.Rate = sampleRate;
+        record.Starved = false;
 
-        // An empty read does not move the read point (`Voice_GetOutputData`, `0x180057dc0`, reads what the ring holds and
-        // fills the rest): the time the ring sat empty is not charged to what arrives now.
-        if (record.Started && sampleRate > 0 && (now - record.StartedAt) * sampleRate > record.Arrived)
+        VoiceFraming framing = VoiceDecoding.Frame(_init?.Codec, body);
+
+        if (framing.Kind == VoiceKind.None || framing.Samples <= 0)
         {
-            record.StartedAt = now - ((double)record.Arrived / sampleRate);
+            // Nothing decoded: nothing written, no pointer moved.
+            return (channel, assigned);
         }
 
-        int read = record.Started ? (int)Math.Clamp((now - record.StartedAt) * sampleRate, 0d, record.Arrived) : 0;
-        int over = record.Arrived - read + samples - VoicePlan.Capacity(sampleRate, outputRate);
-        record.Arrived += samples - Math.Max(0, over);
-        record.Starved = false;
+        if (ReferenceEquals(_decoders, Native) && VoiceDecoding.Unavailable(framing.Kind) is { } why)
+        {
+            Refusal = why;
+            return (channel, assigned);
+        }
+
+        if (_decoded.Length < framing.Samples)
+        {
+            _decoded = new short[framing.Samples];
+        }
+
+        Span<short> decoded = _decoded.AsSpan(0, framing.Samples);
+        record.Decoder(framing.Kind, _decoders).Decode(body, decoded);
+        record.Gain.Process(decoded);
+        record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
 
         return (channel, assigned);
     }
 
-    /// <summary>The mixer read a started channel's ring empty: its starved flag, for the next <see cref="Idle"/>.</summary>
-    /// <param name="channel">The channel.</param>
-    public void Starve(int channel)
-    {
-        if (_records[channel] is { Entity: >= 0, Started: true })
-        {
-            _records[channel].Starved = true;
-        }
-    }
-
     /// <summary>
-    /// The mixer's read since the last pass (`Voice_GetOutputData`, `0x180057dc0`): every started channel whose ring is
-    /// empty by <paramref name="now"/> is starved, whether or not anything plays it. A held channel is its voice's own.
+    /// `Voice_GetOutputData` (`0x180057dc0`), the mixer's read of a started channel: what the ring holds, up to what is
+    /// asked, each sample read while the ring holds <c>N = max(2, rate × voice_fadeouttime)</c> or fewer faded by
+    /// <c>1 - k / (N - 1)</c>, <c>k</c> being how many short of <c>N</c> it holds, and silence for the rest. The ring empty
+    /// after the read starves the channel, for the next <see cref="Idle"/>; an empty read moves nothing.
     /// </summary>
-    /// <param name="now">The mixer's clock, seconds.</param>
-    public void Drain(double now)
+    /// <param name="channel">The channel.</param>
+    /// <param name="into">The samples asked for, overwritten.</param>
+    /// <param name="fadeSeconds">`voice_fadeouttime`.</param>
+    /// <returns>How many came from the ring.</returns>
+    public int Read(int channel, Span<short> into, float fadeSeconds)
     {
-        for (int channel = 0; channel < _records.Length; channel++)
+        Record record = _records[channel];
+        into.Clear();
+
+        if (record is not { Entity: >= 0, Started: true })
         {
-            if (!_records[channel].Held && Left(channel, now) <= 0d)
-            {
-                Starve(channel);
-            }
+            return 0;
         }
+
+        int fade = Math.Max(2, (int)(record.Rate * fadeSeconds));
+        float step = 1f / (fade - 1);
+        int read = Math.Min(record.Count, into.Length);
+
+        for (int i = 0; i < read; i++)
+        {
+            int k = fade - record.Count;
+            short sample = record.Take();
+            into[i] = k < 0 ? sample : (short)(int)((1f - (k * step)) * sample);
+        }
+
+        if (record.Count == 0)
+        {
+            record.Starved = true;
+        }
+
+        return read;
     }
 
     /// <summary>`Voice_Idle`, once a frame after the frame's packets: counts the pads, starts sounds, frees starved channels.</summary>
     /// <param name="frameTime">`host_frametime`, seconds.</param>
-    /// <param name="now">The mixer's clock, seconds: a start's ring is read from here.</param>
     /// <returns>What changed, in channel order; one list, reused by the next call.</returns>
-    public IReadOnlyList<VoiceChannelChange> Idle(float frameTime, double now)
+    public IReadOnlyList<VoiceChannelChange> Idle(float frameTime)
     {
         _changes.Clear();
 
@@ -212,7 +301,7 @@ public sealed class VoiceChannels
             if (record.Starved)
             {
                 _changes.Add(new VoiceChannelChange(channel, record.Entity, Started: false));
-                record.Reset(-1);
+                record.Free();
                 continue;
             }
 
@@ -223,7 +312,6 @@ public sealed class VoiceChannels
                 if (record.Pad <= 0f)
                 {
                     record.Started = true;
-                    record.StartedAt = now;
                     _changes.Add(new VoiceChannelChange(channel, record.Entity, Started: true));
                 }
             }
@@ -232,92 +320,130 @@ public sealed class VoiceChannels
         return _changes;
     }
 
-    /// <summary>
-    /// A channel held by a voice already sounding, as a resume finds it (group G's fallback): that voice frees it. A channel
-    /// in use, or a speaker already on one, is left as it is: `Voice_GetChannel` finds one record per speaker.
-    /// </summary>
-    /// <param name="channel">The channel.</param>
-    /// <param name="entity">The speaker.</param>
-    /// <remarks>
-    /// Its ring holds nothing and its read point is set by the speaker's first packet: <see cref="Add"/> holds an empty
-    /// ring's read point at its end (`Voice_GetOutputData`), so the hold's own clock is never read.
-    /// </remarks>
-    public void Hold(int channel, int entity)
-    {
-        Record record = _records[channel];
-
-        if (record.Entity >= 0 || ChannelOf(entity) >= 0)
-        {
-            return;
-        }
-
-        record.Reset(entity);
-        record.Pad = 0f;
-        record.Started = true;
-        record.Held = true;
-    }
-
-    /// <summary>
-    /// A new run's sound started at once on a channel still held (the presenter's `ponytail:` restart): the ring is read
-    /// from <paramref name="now"/> and holds the one packet that opened it.
-    /// </summary>
-    /// <param name="channel">The channel.</param>
-    /// <param name="samples">The opening packet's samples.</param>
-    /// <param name="now">The mixer's clock, seconds.</param>
-    public void Restart(int channel, int samples, double now)
-    {
-        Record record = _records[channel];
-        record.Arrived = samples;
-        record.StartedAt = now;
-        record.Started = true;
-        record.Pad = 0f;
-        record.Held = false;
-        record.Starved = false;
-    }
-
-    /// <summary>Frees one channel at once (the free, `0x1800578c0`).</summary>
-    /// <param name="channel">The channel.</param>
-    public void Free(int channel) => _records[channel].Reset(-1);
-
-    /// <summary>Frees every channel; the decoders stay as the last init made them.</summary>
+    /// <summary>Frees every channel; the init in force stays.</summary>
     public void Clear()
     {
         foreach (Record record in _records)
         {
-            record.Reset(-1);
+            record.Free();
         }
     }
 
+    /// <summary>Frees every channel and forgets the init, as before the first: the next init is run afresh.</summary>
+    public void Reset()
+    {
+        Clear();
+        _init = null;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => Clear();
+
     private sealed class Record
     {
+        private readonly Dictionary<VoiceKind, IVoiceStreamDecoder> _decoders = [];
+        private short[] _ring = [];
+        private int _readAt;
+
         public int Entity { get; private set; } = -1;
 
-        public float Pad { get; set; }
+        public bool Proximity { get; private set; }
+
+        public float Pad { get; set; } = PadSeconds;
 
         public bool Started { get; set; }
 
         public bool Starved { get; set; }
 
-        public int Arrived { get; set; }
+        /// <summary>Unread samples in the ring.</summary>
+        public int Count { get; private set; }
 
-        public int Rate { get; set; }
+        public int Rate { get; private set; }
 
-        public double StartedAt { get; set; }
+        /// <summary>The channel's `CAutoGain`, reset by each assignment.</summary>
+        public VoiceAutoGain Gain { get; private set; } = new(1f);
 
-        /// <summary>Held for a voice the plan plays (a resume): freed by that voice, not by the records' own drain.</summary>
-        public bool Held { get; set; }
-
-        /// <summary>`Voice_AssignChannel`'s reset, or the free's with -1: a fresh ring, pad and flags.</summary>
-        public void Reset(int entity)
+        /// <summary>The channel's decoder for a kind, made at its first packet of that kind since the assignment.</summary>
+        public IVoiceStreamDecoder Decoder(VoiceKind kind, Func<VoiceKind, IVoiceStreamDecoder> make)
         {
+            if (!_decoders.TryGetValue(kind, out IVoiceStreamDecoder? decoder))
+            {
+                decoder = make(kind);
+                _decoders[kind] = decoder;
+            }
+
+            return decoder;
+        }
+
+        /// <summary>
+        /// `Voice_AssignChannel`'s reset: a fresh ring, pad and flags, `CAutoGain::Reset` with `voice_scale`, and the
+        /// decoder's `ResetState`, a fresh decoder here, ours having no reset (*interpolated*: the two agree).
+        /// </summary>
+        public void Reset(int entity, bool proximity, float scale)
+        {
+            Free();
             Entity = entity;
-            Pad = VoicePlan.PadSeconds;
+            Proximity = proximity;
+            Gain = new VoiceAutoGain(scale);
+        }
+
+        /// <summary>The free (`0x1800578c0`): the record is empty and its decoders released.</summary>
+        public void Free()
+        {
+            Entity = -1;
+            Proximity = false;
+            Pad = PadSeconds;
             Started = false;
             Starved = false;
-            Arrived = 0;
+            Count = 0;
+            _readAt = 0;
             Rate = 0;
-            StartedAt = 0d;
-            Held = false;
+
+            foreach (IVoiceStreamDecoder decoder in _decoders.Values)
+            {
+                decoder.Dispose();
+            }
+
+            _decoders.Clear();
+        }
+
+        /// <summary>
+        /// The ring's write, which always lands: on overflow the read point jumps to it, so the OLDEST unread samples are
+        /// lost (`FUN_180016fd0`: `param_1[1] = param_1[2]; *param_1 = param_1[3]`).
+        /// </summary>
+        public void Write(ReadOnlySpan<short> samples, int rate, int capacity)
+        {
+            if (Rate == 0)
+            {
+                // ponytail: the ring takes its first packet's rate; a run whose codec changes mid-stream keeps it.
+                Rate = rate;
+                _ring = _ring.Length == Math.Max(1, capacity) ? _ring : new short[Math.Max(1, capacity)];
+                _readAt = 0;
+                Count = 0;
+            }
+
+            foreach (short sample in samples)
+            {
+                _ring[(_readAt + Count) % _ring.Length] = sample;
+
+                if (Count == _ring.Length)
+                {
+                    _readAt = (_readAt + 1) % _ring.Length;
+                }
+                else
+                {
+                    Count++;
+                }
+            }
+        }
+
+        /// <summary>The next unread sample.</summary>
+        public short Take()
+        {
+            short sample = _ring[_readAt];
+            _readAt = (_readAt + 1) % _ring.Length;
+            Count--;
+            return sample;
         }
     }
 }

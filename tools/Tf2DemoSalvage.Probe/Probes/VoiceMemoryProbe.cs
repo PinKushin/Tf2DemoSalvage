@@ -56,14 +56,13 @@ public sealed class VoiceMemoryProbe : IProbe
         long after = DemoCensus.LiveHeap();
         output.WriteLine($"  plan time        {took.TotalMilliseconds:0.0} ms");
 
-        long[] renders = [.. plan.Spurts.Select(spurt => (long)spurt.Length * sizeof(float))];
         long bodies = timeline.Voice.Sum(voice => (long)voice.Body.Length);
+        long largest = plan.Spurts.Count == 0 ? 0 : plan.Spurts.Max(spurt => (long)spurt.Length * sizeof(short));
 
         output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} packets ({bodies:N0} body bytes, held by the timeline), {plan.Spurts.Count} spurts");
         output.WriteLine($"  plan heap        {after - before:N0} bytes");
-        output.WriteLine($"  largest render   {(renders.Length == 0 ? 0 : renders.Max()):N0} bytes");
-        output.WriteLine($"  five largest     {renders.OrderByDescending(bytes => bytes).Take(VoicePlan.Channels).Sum():N0} bytes (the most five channels hold at once)");
-        output.WriteLine($"  every render     {renders.Sum():N0} bytes (what holding the whole demo's PCM would cost)");
+        output.WriteLine($"  channel rings    {VoiceChannels.Channels * (long)VoiceChannels.BufferSamples * sizeof(short):N0} bytes at most (five rings: all the PCM the played path holds)");
+        output.WriteLine($"  largest spurt    {largest:N0} bytes of 16-bit PCM (what one decoded whole would cost)");
         output.WriteLine($"  refusal          {plan.Refusal ?? "none"}");
         GC.KeepAlive(plan);
     }

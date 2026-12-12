@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -5,65 +6,71 @@ using System.Linq;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
+using Tf2DemoSalvage.Probe;
 
 namespace Tf2DemoSalvage.Core.Tests.Net;
 
 /// <summary>The output-level check for demo voice: a real recording's speech reaching a sink through the viewer's path.</summary>
 /// <remarks>
 /// **z1800 because it is committed and carries voice** — 806 <c>vaudio_celt</c> packets (findings/02), so this runs on
-/// every machine with the CELT library. The unit tests prove the plan and the presenter with values they chose; this is
-/// the only one that fails if the timeline, the framing, the decoder and the presenter are not wired to each other.
+/// every machine with the CELT library. The unit tests prove the channels and the presenter with values they chose; this
+/// is the only one that fails if the timeline, the framing, the native decoder, the rings and the presenter are not wired
+/// to each other. Played at 1x through the heard packets a host that covered the whole file holds (<see cref="VoiceHeard"/>).
 /// </remarks>
 public sealed class CorpusVoicePlaybackTests
 {
     [Test]
-    public void Update_PlayingZ1800ThroughItsVoice_StartsEachSpurtWhereThePlanPutsIt()
+    public void Update_PlayingZ1800ThroughItsVoice_StreamsSpeechOnEveryChannelStarted()
     {
         DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo("z1800")));
-        VoicePlanResult plan = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
 
-        if (plan.Refusal is { } refusal && plan.Spurts.Count == 0)
+        if (VoiceDecoding.Unavailable(VoiceKind.Celt) is { } refusal)
         {
             Assert.Ignore("voice could not be decoded on this machine: " + refusal);
         }
 
+        HudHeard heard = VoiceHeard.From(timeline);
         int view = timeline.RecorderEntityIndex ?? 0;
         Sink sink = new();
-        VoicePresenter presenter = new()
-        {
-            Plan = plan.Spurts,
-            Interval = timeline.IntervalPerTick,
-
-            // Inline, so each start lands on its own tick; the viewer decodes off the frame.
-            Renderer = render => System.Threading.Tasks.Task.FromResult(render()),
-        };
+        using VoicePresenter presenter = new() { Interval = timeline.IntervalPerTick };
+        int first = timeline.Frames[0].Tick;
         int last = timeline.Frames[^1].Tick;
 
-        for (int tick = timeline.Frames[0].Tick; tick <= last; tick++)
+        for (int tick = first; tick <= last; tick++)
         {
-            sink.Tick = tick;
-            presenter.Update(sink, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), tick * (double)timeline.IntervalPerTick, view, _ => null);
+            presenter.Update(sink, tick, jumped: false, (0f, 0f, 0f), (0f, -1f, 0f), (tick - first) * (double)timeline.IntervalPerTick, view, _ => null, heard);
         }
 
-        plan.Spurts.ShouldNotBeEmpty("z1800 carries 806 voice packets");
-        sink.Played.Select(played => (played.Entity, played.Channel, played.Tick)).ShouldBe(
-            plan.Spurts.Where(spurt => spurt.Length > 0).Select(spurt => (spurt.Proximity ? spurt.Entity : view, VoicePlan.EngineChannel(spurt.Channel), spurt.StartTick)),
-            ignoreOrder: true);
-        sink.Played.ShouldAllBe(played => played.Peak > 0f, "every spurt carries speech, not silence");
+        presenter.Failure.ShouldBeNull();
+        sink.Streams.Count.ShouldBeGreaterThan(0, "z1800 carries 806 voice packets");
+        sink.Streams.ShouldAllBe(stream => stream.Channel >= VoiceChannels.ChannelBase && stream.Channel < VoiceChannels.ChannelBase + VoiceChannels.Channels);
+        sink.Streams.ShouldAllBe(stream => stream.Peak > 0, "every channel started streams speech, not silence");
+        sink.Streams.Sum(stream => stream.Samples).ShouldBeGreaterThan(sink.Streams.Count * 800, "each streamed past its first read");
     }
 
     private sealed class Sink : IAudioSink
     {
-        public int Tick { get; set; }
+        private readonly Dictionary<int, Stream> _byVoice = [];
 
-        public List<(int Entity, int Channel, int Tick, float Peak)> Played { get; } = [];
+        public List<Stream> Streams { get; } = [];
 
         public float MasterGain { get; set; } = 1f;
 
+        bool IAudioSink.HandsOutVoices => true;
+
         public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {
-            Played.Add((entity, channel, Tick, sample.Samples.ToArray().Max(System.MathF.Abs)));
-            return 0;
+            Stream stream = new(channel);
+            stream.Take(sample.Pcm16.Span);
+            Streams.Add(stream);
+            _byVoice[Streams.Count] = stream;
+            return Streams.Count;
+        }
+
+        bool IAudioSink.Feed(int voice, ReadOnlyMemory<short> samples)
+        {
+            _byVoice[voice].Take(samples.Span);
+            return true;
         }
 
         public bool SetGain(int entity, int channel, float gain) => false;
@@ -83,9 +90,29 @@ public sealed class CorpusVoicePlaybackTests
 
         public void Silence(int entity, int channel)
         {
-            // Only starts are asserted.
+            // Only what streams is asserted.
         }
 
         public int Silence(int entity, int channel, SoundSample sample) => 0;
+    }
+
+    /// <summary>One channel's stream: its engine channel, the loudest sample it carried and how many.</summary>
+    private sealed class Stream(int channel)
+    {
+        public int Channel { get; } = channel;
+
+        public int Peak { get; private set; }
+
+        public long Samples { get; private set; }
+
+        public void Take(ReadOnlySpan<short> samples)
+        {
+            foreach (short sample in samples)
+            {
+                Peak = Math.Max(Peak, Math.Abs((int)sample));
+            }
+
+            Samples += samples.Length;
+        }
     }
 }

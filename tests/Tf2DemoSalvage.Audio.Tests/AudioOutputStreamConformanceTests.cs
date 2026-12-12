@@ -1,0 +1,75 @@
+using System;
+using System.Linq;
+
+using Tf2DemoSalvage.Audio;
+
+namespace Tf2DemoSalvage.Audio.Tests;
+
+/// <summary>A voice channel's streaming sound on the loopback mix (D283 group C, voice step 3).</summary>
+/// <remarks>
+/// `VoiceSE_StartChannel` (engine.dll x64 FUN_18005a670) starts a sound whose source, `CAudioSourceVoice`, pulls the
+/// channel's ring as the mixer paints (`Voice_GetOutputData`, `0x180057dc0`), and the channel lasts until `Voice_Idle`
+/// frees it. Here the first read starts the sound and each later read is queued behind it: the device plays the reads end
+/// to end, and the voice is a channel until it is silenced, however long it waits for its next read.
+/// </remarks>
+[NonParallelizable]
+public sealed class AudioOutputStreamConformanceTests
+{
+    private const int Rate = 44100;
+    private const int Frames = 441;
+
+    private static SoundSample First(short value) => new(Rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = Constant(value) };
+
+    private static short[] Constant(short value) => [.. Enumerable.Repeat(value, Frames)];
+
+    /// <summary>The first read plays, then each fed read after it, in order: the left ear carries the mono samples.</summary>
+    [Test]
+    public void Feed_AfterTheFirstRead_PlaysEndToEnd()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        int voice = output.PlayStream(First(8192), 1f, 0f, 1f, entity: 3, channel: 8, default);
+
+        output.Feed(voice, Constant(-16384)).ShouldBeTrue();
+        float[] mix = output.Render(2 * Frames);
+
+        // Interleaved stereo: frame f's left ear is mix[2f]. 8192 / 32768 is 0.25, -16384 is -0.5, as stored at 16 bits.
+        mix[2 * 10].ShouldBe(0.25f, 0.001f);
+        mix[2 * (Frames + 10)].ShouldBe(-0.5f, 0.001f);
+    }
+
+    /// <summary>
+    /// A stream played dry is still a channel: nothing reclaims it, and the next read starts it again, as the engine's
+    /// channel plays on through a hitch. The control is the silence while it waits.
+    /// </summary>
+    [Test]
+    public void Feed_AStreamPlayedDry_IsKeptAndStartsAgain()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        int voice = output.PlayStream(First(8192), 1f, 0f, 1f, entity: 3, channel: 8, default);
+        _ = output.Render(2 * Frames);
+
+        // Past the 64 frames OpenAL Soft's mixer still paints of a source it has just run out of (measured on the loopback).
+        float waiting = Peak(output.Render(Frames)[(2 * 128)..]);
+        int reclaimed = output.Reclaim();
+        bool fed = output.Feed(voice, Constant(8192));
+        float resumed = Peak(output.Render(Frames / 2));
+
+        (waiting, reclaimed, fed, output.Playing).ShouldBe((0f, 0, true, 1));
+        resumed.ShouldBe(0.25f, 0.001f);
+    }
+
+    private static float Peak(float[] mix) => mix.Max(MathF.Abs);
+
+    /// <summary>A stream silenced is gone: its handle takes no more reads.</summary>
+    [Test]
+    public void Feed_AfterTheStreamIsSilenced_IsRefused()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        SoundSample first = First(8192);
+        int voice = output.PlayStream(first, 1f, 0f, 1f, entity: 3, channel: 8, default);
+
+        int stopped = ((IAudioSink)output).Silence(3, 8, first);
+
+        (stopped, output.Feed(voice, Constant(8192)), output.Playing).ShouldBe((voice, false, 0));
+    }
+}
