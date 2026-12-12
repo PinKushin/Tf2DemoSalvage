@@ -1471,7 +1471,14 @@ run and nothing was heard.
 the mixer's channels to keep a static sound playing, and our seek has no equivalent yet. The client-made sounds
 (explosions, impacts, mediguns, decapitations) are still a schedule built from the whole demo. A signon read after the
 first packet sound is appended in read order, where the timeline's sort would place it among that tick's sounds. No
-demo has been seen to carry one.
+demo has been seen to carry one. A demo whose signon carries sounds and whose packets carry none never has those sounds
+placed by the host. The timeline keeps them at the signon's own tick, because it sees the whole demo and the host cannot
+know that no packet sound will come. The engine needs neither rule: `ProcessSounds` queues the signon's sounds as they are
+read, and the first frame's `CL_DispatchSounds` hands them on. Both of our rules are the timeline's approximation of that
+first frame, and are replaced when the signon is played as a frame (group G). No demo has been seen with no packet sound.
+
+`SoundNames` is copied into each checkpoint, as `_precache` is. The table is a few hundred names, written once at signon
+and rarely updated after. It is not measured.
 
 ## Not read here
 

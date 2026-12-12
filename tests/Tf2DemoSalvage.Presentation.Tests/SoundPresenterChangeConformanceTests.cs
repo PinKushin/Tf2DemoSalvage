@@ -100,22 +100,54 @@ public sealed class SoundPresenterChangeConformanceTests
         heard.Add(Sound(55, Loop, volume: 1f) with { FromServer = true });
         heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
 
-        Played([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard: null)
+        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard: null)
             .ShouldBe([Loop], "the control: with no host, the schedule's own");
-        Played([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Other, Loop, Other]);
+        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Other, Loop, Other]);
+    }
 
-        static List<string> Played(SceneSound[] scheduled, HudHeard? heard)
+    /// <summary>
+    /// A span reaching back past what the host still holds is the schedule's (D283 group C): the host forgot through 55, so
+    /// the frames that begin at 40 and at 50 play the schedule's sound at 50 and nothing of the host's.
+    /// </summary>
+    [Test]
+    public void Update_ASpanThePrunedHostNoLongerCovers_PlaysTheSchedules()
+    {
+        HudHeard heard = new();
+        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
+        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
+        heard.Forget(55);
+
+        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }], heard).ShouldBe([Loop]);
+    }
+
+    /// <summary>
+    /// The client's own sounds stay on the schedule and are merged into the host's in tick order (D283 group C,
+    /// <see cref="ExplosionSounds.Merged"/>): a blast at 57 sounds between the host's 55 and 60.
+    /// </summary>
+    [Test]
+    public void Update_AClientMadeSoundBesideTheHosts_IsMergedInTickOrder()
+    {
+        HudHeard heard = new();
+        heard.Add(Sound(50, Other, volume: 1f) with { FromServer = true });
+        heard.Add(Sound(55, Loop, volume: 1f) with { FromServer = true });
+        heard.Add(Sound(60, Other, volume: 1f) with { FromServer = true });
+
+        PlayedWith([Sound(50, Loop, volume: 1f) with { FromServer = true }, Sound(57, Loop, volume: 1f)], heard)
+            .ShouldBe([Other, Loop, Loop, Other]);
+    }
+
+    /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard handed to each.</summary>
+    private static List<string> PlayedWith(SceneSound[] scheduled, HudHeard? heard)
+    {
+        Recording sink = new(sample => sample.Samples.Span[0] > 0.3f ? Loop : Other);
+        SoundPresenter presenter = Presenter(scheduled);
+
+        foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
         {
-            Recording sink = new(sample => sample.Samples.Span[0] > 0.3f ? Loop : Other);
-            SoundPresenter presenter = Presenter(scheduled);
-
-            foreach ((int tick, double now) in new[] { (40, 0d), (50, 0.15d), (60, 0.3d), (60, 0.45d) })
-            {
-                presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, heard: heard);
-            }
-
-            return sink.Played;
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now, heard: heard);
         }
+
+        return sink.Played;
     }
 
     private static SoundPresenter Presenter(SceneSound[] sounds)

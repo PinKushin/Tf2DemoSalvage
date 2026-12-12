@@ -178,7 +178,7 @@ public sealed class DemoHost : IDisposable
     /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
     public bool SpectatorGuiShown { get; private set; }
 
-    /// <summary>The game events and HUD user messages read, for the HUD's reach (D283 group C).</summary>
+    /// <summary>The game events, HUD user messages and the demo's own sounds read, kept for the HUD's reach (D283 group C).</summary>
     public HudHeard HudHeard { get; } = new();
 
     /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
