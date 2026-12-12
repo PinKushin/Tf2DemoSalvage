@@ -66,12 +66,12 @@ public sealed class EntityFogTests
     }
 
     [Test]
-    public void Fog_ARangeThatIsNotPositive_IsNotRead()
+    public void Fog_ARangeThatIsNotPositive_IsRead()
     {
-        // The shader divides by `end - start`. A degenerate range reaching the GPU is a screen of
-        // NaN, so it is refused here where it can be seen.
-        Controller(enable: 1, start: 6500f, end: 6500f, colour: 1, density: 1f).Fog().ShouldBeNull();
-        Controller(enable: 1, start: 9000f, end: 6500f, colour: 1, density: 1f).Fog().ShouldBeNull();
+        // `EnableWorldFog` sets any range (viewrender.cpp:4720-4729); shaderapi's `SetPixelShaderFogParams` packs one over
+        // it, or 1 for an empty one (`0x180022b90`, FogConstants). A gate here was a divergence (finding 118).
+        (Controller(enable: 1, start: 6500f, end: 6500f, colour: 1, density: 1f).Fog()?.End,
+         Controller(enable: 1, start: 9000f, end: 6500f, colour: 1, density: 1f).Fog()?.End).ShouldBe(((float?)6500f, (float?)6500f));
     }
 
     [Test]

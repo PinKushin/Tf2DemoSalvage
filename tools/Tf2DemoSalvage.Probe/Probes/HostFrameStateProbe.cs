@@ -54,6 +54,7 @@ public sealed class HostFrameStateProbe : IProbe
 
         int frames = 0;
         int printed = 0;
+        int fogShown = 0;
         Dictionary<string, int> off = [];
         Dictionary<string, int> exercised = [];
         int last = int.MinValue;
@@ -61,6 +62,7 @@ public sealed class HostFrameStateProbe : IProbe
         while (!host.Stopped && host.PlaybackTick < timeline.LastTick)
         {
             host.RunFrame(host.IntervalPerTick);
+            host.RenderView(ViewGates.Drawn);
             int at = host.PlaybackTick;
             if (host.Frame is not { } hostFrame || at == last)
             {
@@ -91,9 +93,19 @@ public sealed class HostFrameStateProbe : IProbe
                 ("shadow control", host.ShadowControl.At(at) is not null),
                 ("suns", host.Suns.At(at).Count > 0),
                 ("point cameras", host.PointCameras.At(at).Count > 0),
-                ("buildings", hostFrame.Buildings is { Count: > 0 })])
+                ("buildings", hostFrame.Buildings is { Count: > 0 }),
+                ("world fog", host.WorldFog is not null),
+                ("sky fog", host.SkyFog is not null)])
             {
                 exercised[name] = exercised.GetValueOrDefault(name) + (set ? 1 : 0);
+            }
+
+            // The fog's differences are the transition and the lerp the timeline does not run: each is printed.
+            if (fogShown < shown && (host.WorldFog != timeline.FogAt(at) || host.SkyFog != timeline.SkyFogAt(at)))
+            {
+                fogShown++;
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"  fog differs at {at} (curtime {host.CurTime:0.000}): host {host.WorldFog} / {host.SkyFog}; tl {timeline.FogAt(at)} / {timeline.SkyFogAt(at)}"));
             }
 
             if (printed < shown && hostFrame.Objectives is { } hosted && timeline.ObjectivesAt(at) is { } recorded &&
@@ -145,6 +157,8 @@ public sealed class HostFrameStateProbe : IProbe
         ("passtime", Equals(hostFrame.Passtime, timeline.PasstimeAt(at))),
         ("robot destruction", Equals(hostFrame.RobotDestruction, timeline.RobotDestructionAt(at))),
         ("building origins", SameBuildingOrigins(host, hostFrame, timeline, at)),
+        ("world fog", host.WorldFog == timeline.FogAt(at)),
+        ("sky fog", host.SkyFog == timeline.SkyFogAt(at)),
     ];
 
     /// <summary>Each building's interpolated origin on the host against the timeline's drawn pose (`ObserverRagdolls.BuildingOf`).</summary>

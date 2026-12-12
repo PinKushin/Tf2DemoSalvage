@@ -114,17 +114,23 @@ public sealed class CameraPresenter
     }
 
     /// <summary>The demo's feeds at the transport's tick, for the device, read where the window read them: after the camera.</summary>
-    /// <param name="hostAt">The host landed on a tick, whose received cameras and tonemap stand in for the timeline's; null reads the timeline.</param>
+    /// <param name="hostAt">
+    /// The host landed on a tick (D283 group B), or null. A landed host's render stands in for the timeline's record: its local
+    /// player's world and sky fog (the transition and the lerp on its frame clock), the monitors `DrawMonitors` drew with the
+    /// fog each drew through, and its received tonemap. Null reads the timeline.
+    /// </param>
     public TickFeeds FeedsNow(Func<int, DemoHost?>? hostAt = null)
     {
         int tick = _window().Tick;
         DemoHost? host = hostAt?.Invoke(tick);
 
-        return new(
-            _timeline?.FogAt(tick),
-            _timeline?.SkyFogAt(tick),
-            (host?.PointCameras ?? _timeline?.PointCameras)?.At(tick) ?? [],
-            (host?.Tonemap ?? _timeline?.Tonemap)?.At(tick) ?? default);
+        return host is null
+            ? new(
+                _timeline?.FogAt(tick),
+                _timeline?.SkyFogAt(tick),
+                _timeline?.PointCameras.At(tick) ?? [],
+                _timeline?.Tonemap.At(tick) ?? default)
+            : new(host.WorldFog, host.SkyFog, host.MonitorsDrawn, host.Tonemap.At(tick));
     }
 
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>

@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// <remarks>
 /// Layout cited in FogConformanceTests: colour is <c>g_LinearFogColor</c> (common_ps_fxc.h:45) with w
 /// saying whether fog is on; parameters are <c>fogParams</c> as <c>CalcRangeFog</c> unpacks them —
-/// x start/(end-start), y the water height (unused, zero), z max density, w 1/(end-start).
+/// x start·w, y the water height (unused, zero), z max density clamped to 0..1, w 1/(end-start), or 1 for an empty range.
 /// </remarks>
 public sealed class FogConstantsTests
 {
@@ -202,5 +202,27 @@ public sealed class FogConstantsTests
     public void For_AMaxDensityBelowOne_IsCarriedUnchanged()
     {
         FogConstants.For(Process with { MaxDensity = 0.6f })[6].ShouldBe(0.6f);
+    }
+
+    /// <summary>
+    /// `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022b90`) takes one over the range only when the end differs from
+    /// the start, and 1 otherwise; x is the start times it, so an empty range at 100 packs x 100, w 1, and a reversed one
+    /// from 100 to 50 packs w −1/50 and x −2.
+    /// </summary>
+    [TestCase(100f, 100f, 1f)]
+    [TestCase(50f, -2f, -0.02f)]
+    public void For_AnEndAtOrBeforeTheStart_PacksShaderApisRange(float end, float x, float w)
+    {
+        float[] packed = FogConstants.For(Process with { End = end });
+
+        (packed[4], packed[7]).ShouldBe((x, w));
+    }
+
+    /// <summary>The same function clamps the max density to 0..1 before packing it in z.</summary>
+    [TestCase(1.5f, 1f)]
+    [TestCase(-0.5f, 0f)]
+    public void For_AMaxDensityOutsideZeroToOne_IsClamped(float density, float packed)
+    {
+        FogConstants.For(Process with { MaxDensity = density })[6].ShouldBe(packed);
     }
 }

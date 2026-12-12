@@ -1067,6 +1067,253 @@ yet re-creates an entity at a reused index, which is the only case that tells th
 alone keeps (`OverheadEffects`, B765): it moves with the players' overhead port, not before. The camera's fog. The readers of the rules at an event's own tick are group C's. Fog is a port, not a move: the timeline keeps the controller's current values
 only, where the client runs `FogControllerChanged`'s transition on a handle change and `UpdateFogBlend` every frame
 (`c_baseplayer.cpp:2767-2873`), and the view blends `lerptime` at draw (`viewrender.cpp:1503-1655`): B139's open list.
+The fog is now ported; see the next section.
+
+### Group B, the local player's fog (2026-12-12)
+
+**The engine, read** (source, every branch quoted in the session). `C_BasePlayer::OnPreDataChanged` saves
+`m_hOldFogController = m_Local.m_PlayerFog.m_hCtrl` once a frame (`c_baseplayer.cpp:799`, through `AddDataChangeEvent`'s
+dedupe), and the local player's `OnDataChanged` calls `FogControllerChanged( updateType == DATA_UPDATE_CREATED )` when the
+two differ (`:1051-1056`). That copies the old `m_CurrentFog` colour, start and end and the new controller's, stamps
+`m_flTransitionTime` with `curtime` (or -1 to snap), copies the controller whole into `m_CurrentFog` and runs
+`UpdateFogController` (`:2767-2797`). `UpdateFogController` runs again in the local player's `Simulate` every frame
+(`:2174-2180`): with a controller and no transition it copies the controller only while the old handle equals the current
+one and `fogparams_t::operator !=` says it changed (`baseplayer_shared.cpp:2077-2097`, `dirPrimary` within 0.01); with no
+controller it sets `farz` -1 and `enable` false; then `UpdateFogBlend` fades the colour, start and end from old to new by
+`(curtime - m_flTransitionTime) / duration` and slams the new values once that reaches the duration (`:2840-2873`). The
+colour is a `color32`, so each frame's blend truncates to a byte (`SetR`). A new player object starts with
+`m_CurrentFog` zeroed (`C_BaseEntity::operator new` clears the allocation) and `m_flTransitionTime` -1
+(`playernet_vars.h:77-87`).
+
+At draw, `EnableWorldFog` (`viewrender.cpp:4708-4735`) reads `m_CurrentFog`: `GetFogColorTransition` moves both colours
+toward their `*LerpTo` by `1 - (lerptime - curtime) / duration` while `lerptime >= curtime`, and `GetFogStart` and
+`GetFogEnd` move toward `startLerpTo` and `endLerpTo` while `lerptime > curtime` (`>`, not `>=`: at `curtime == lerptime`
+the colour has reached its target and the start is back to `start`). With `blend`, the colour is primary and secondary
+mixed by `0.5 * forward · dirPrimary + 0.5`, `dirPrimary` normalised in place and `forward` the local player's
+`EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`, `c_tf_player.cpp:7280-7290`); then `VectorScale` by
+`1.0f / 255.0f`. The 3D sky reads the player's `m_skybox3d.fog` as it stands, with its own `blend` and no transition or lerp
+(`:1729-1836`); its blend writes the normalised direction back into `m_skybox3d.fog` (`:1766-1768`), as the world's does
+into `m_CurrentFog` (`:1562-1564`), and it stays there until the wire writes the property again.
+
+**"Again" means a write, not a change.** The first port reset the held sky direction when the received value changed; the
+second review round read the receive side: a packet that carries `m_skybox3d.fog.dirPrimary` writes it, equal or not, and
+an entering entity's baseline writes every field. So the host now resets the hold when a packet's local-player entity
+carries the property or enters (`DemoHost.NoteReceived`), and a frame with neither normalises the held, already
+normalised, vector again. That is a real difference in the bits: (3, 4, 0) normalised once and twice gives red
+`0x3F4CCCCE` and `0x3F4CCCCD` at yaw 0 on this machine (measured). `rsqrtss` is the processor's own estimate, so on
+another processor the two may agree; the round-2 test was then `Assume`-inconclusive, which drops the suite's count. The
+third review round replaced that with a control that holds on any processor: without a resend a different direction on
+the wire is ignored, red the held 0.8 and not (-3, 0, 0)'s 0. The host's own rule has a `RunFrame` test of its own: a
+delta re-sending the unchanged direction draws the once-normalised sky, one without it the held one. The world is not affected:
+`m_CurrentFog` is the player's own copy, never networked, and is replaced only by `UpdateFogController`'s copy.
+
+**`operator !=`'s direction test is `VectorsAreEqual`** (`vector.h:1303-1310`), which asks x and y `> tolerance` and z
+`<= tolerance`, so a NaN in x or y compares equal and a NaN in z does not. The first port wrote all three as `<=` under
+one negation, which made a NaN in any component unequal; ported as written.
+
+**Monitors draw through the player's fog, not their own** (read from published source). `DrawOneMonitor`
+(`viewrender.cpp:3168-3238`; `USE_MONITORS` is defined for TF, `:65-66`), for a camera with `m_bFogEnable`, saves the local
+player's `GetFogParams()` (`m_CurrentFog`), overwrites `enable`, `start`, `end`, `farz`, `maxdensity`, `radial` and
+`colorPrimary`'s red, green and blue (alpha kept) from the camera, sets the monitor view's `zFar` to the fog end, draws
+through `ViewDrawScene`, and restores the saved copy. So the monitor's fog is the camera's range and colour run through
+the player's `GetFogColor` (his `blend`, `dirPrimary` and `colorSecondary`), `GetFogColorTransition` (his `lerptime`,
+`duration`, `colorPrimaryLerpTo`) and `GetFogStart`/`GetFogEnd` (his `startLerpTo`, `endLerpTo`); and the draw's
+`dirPrimary` write-back does not persist. A camera without fog saves nothing: its view runs `EnableWorldFog` on the
+player's own fog, and that write-back stays. `DrawMonitors` runs before the main view (`:2074-2081`) and walks every
+active, non-dormant camera (`:3276-3277`).
+
+**With no local player a fogged camera is not drawn at all.** `DrawOneMonitor` returns false before anything else
+(`:3183-3186`), so `DrawMonitors` skips it without advancing `cameraNum` (`:3289-3292`) and the shared target keeps what
+an earlier camera drew; an unfogged camera still draws, and its `EnableWorldFog` with no player draws no fog
+(`:4713-4734`, `GetFogEnable`'s `if ( pFogParams )`, `:1675-1678`). The second round's `DemoHost.MonitorFog(cameraIndex)`
+skipped the walk without a local player and answered null for both "not drawn" and "drawn with no fog"; the third review
+round caught it. The host now walks every frame through `PointCameraFeed.Walk` (the same filters the timeline uses) and
+publishes `DemoHost.MonitorsDrawn`: the cameras drawn, in the walk's order, a fogged one left out without a local player,
+each a `ScenePointCamera` with `HasDrawnFog` set and the fog it drew through in `DrawnFog`, null meaning no fog. The
+renderer draws a monitor through `MonitorView.Fog`: `DrawnFog` where the host walked, else the timeline's
+`pointCamera.Fog ?? WorldFog`; the far plane stays the camera's own fog end (`:3207`). The presentation side maps
+`MonitorsDrawn` into the feeds' `MonitorCameras` at merge. A camera that never sends `m_flFogMaxDensity` reads 0, not 1:
+`C_PointCamera`'s constructor sets only `m_bActive`, `m_bFogEnable` and `m_bFogRadial` (`c_point_camera.cpp:39-46`), and
+the rest is the zeroed allocation.
+
+**How many times a frame `dirPrimary` is normalised depends on the map; the main view's count is ported.** Every
+`EnableWorldFog` call runs `GetFogColor`, whose blend normalises `m_CurrentFog.dirPrimary` in place. `viewrender.cpp` calls
+it from four places: `CSimpleWorldView::Draw` (`:5768`) unless the eye is in a fog volume, which also serves
+`CReflectiveGlassView` and `CRefractiveGlassView` through `BaseClass::Draw` (`:6329`, `:6394`); `CAboveWaterView::Draw`'s
+world (`:5948`); its `CReflectionView` (`:6011`), drawn before that world (`:5908-5912`); and `CUnderWaterView`'s
+`CRefractionView` (`:6232`). `CAboveWaterView::CRefractionView` sets the water volume's fog instead (`:6060`). Which of
+them run is `DrawWorldAndEntities`' choice (`:2652-2718`): cheap or expensive water from `DetermineWaterRenderInfo`,
+reflective glass in view, the eye in a fog volume; a freeze frame (`:2059-2067`) skips the monitors and the main world
+view altogether, and `cl_drawmonitors` 0 (`:2075-2081`) skips the monitors only (both now ported, below). The main view's count is now
+ported (eighth review round): `ViewGates.WorldFogCalls`, which `ViewGates.WorldFogCallsFor` folds from the eye, the water
+and the glass, and `DemoHost.RenderView` calls the world fog that many times. With cheap water it is 0 with the eye in a
+volume, 3 with reflective glass in view (the two glass views, then the world), else 1. With expensive water and the eye
+out it is 2 when reflecting (the reflection, then the world) and 1 when not; with the eye in a volume, 1 when refracting
+(the refraction) and 0 when not. The world fog published is the last call's: the main pass's, except under water
+refracting, where it is `CRefractionView`'s (`:6232`). Cheap water with reflection or refraction cannot occur
+(`m_bCheapWater = !reflect && !refract`, `:2641`, and every early return leaves the defaults, `:2493-2495`). Still not
+modelled: a monitor's own eye in a volume; a monitor's own count, since its `ViewDrawScene` (`:3224`) runs
+`DrawWorldAndEntities` (`:2652`) too, so it makes 2 world fog calls above reflecting water and 3 with reflective glass,
+where the host makes 1 per monitor (it needs each monitor's water and glass, which the presentation has); and the water
+volume's fog colour (fifth round, below). Evidence class: read from published source; the count with water is not
+measured.
+
+**The render's fog runs only on a frame the render draws, and the wire's write is not a render step (fourth review
+round).** Until then the host ran `DrawMonitors`, `EnableWorldFog` and `Enable3dSkyboxFog` in its client frame, every
+frame. The engine runs all three inside `CViewRender::RenderView`, and each is gated. A freeze frame
+(`!m_rbTakeFreezeFrame[eye] && m_flFreezeFrameUntil > curtime`, `viewrender.cpp:2059-2067`) draws only the saved texture:
+no monitor, no main view, no sky, so no fog call and no blend write-back that frame. The frame that takes the freeze
+(`m_rbTakeFreezeFrame` set at `:2011-2014`, cleared after its draw at `:2220-2239`) is not one: it draws everything.
+`DrawMonitors` runs on `cl_drawmonitors` (`:168`, default 1), `GetDXSupportLevel() >= 70` and no
+`RENDERVIEW_SUPPRESSMONITORRENDERING` (`:2074-2081`), which the presentation folds into one gate. The 3D sky's view is
+set up only when `PreRender3dSkyboxWorld` answers (`CSkyboxView::Setup`, `:4962-4973`): the sky visible from the view
+origin (`IsSkyboxVisibleFromPoint`, `:4775`) or `r_3dsky 2`, `r_3dsky` not 0, a local player, and
+`m_skybox3d.area != 255` (`:4843-4863`); only then does `DrawInternal` call `Enable3dSkyboxFog` (`:4894`). The order
+within a drawn frame is monitors, then the sky view, which `AddViewToScene` draws at once
+(`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`), then `ViewDrawScene`'s world (`:2119`). So the host's fog
+moved into `DemoHost.RenderView(ViewGates)`, in that order, after `RunFrame`. `ViewGates.Skybox3dVisible` is the
+presentation's answer to the first two sky tests, because the visibility is a BSP question (`BspLeafTree.SkyboxVisibleFrom`
+in Content) that Core cannot reference; the host adds the local player and the area itself. A frame the sky does not
+draw leaves the held `dirPrimary` un-normalised, so the next drawn frame normalises once: a hidden sky is not a frame of
+write-back. The resend is the other way round: `RecvPropVector( m_skybox3d.fog.dirPrimary )` (`c_baseplayer.cpp:193`)
+writes the held direction as the packet is read, so `PlayerFog.SkyReceived` runs from the host's packet handling and a
+resend on a frozen or sky-hidden frame still replaces what the last draw wrote back. Evidence class: read from published
+source, held by PlayerFogConformanceTests with a direction of one millionth along +X, whose first and second
+normalisations blend at about 0.55 and 1.
+
+**Fifth review round: a seek renders, the eye can be in water, and three readers of the fog state (D270).** A seek's
+replay ran only the host frame, so a landed state lacked every render's write-back: `DemoPlayback.RunFrame` now renders
+each frame through its gates, records them beside the frame time, replays a recorded frame with its own gates (a frame
+played with other gates replaces the record from there), and snapshots after the render, as a playthrough holds it. The
+walk ahead renders every frame whole (seventh round, below). Whether the main view's frame calls `EnableWorldFog` became
+`ViewGates.WorldFogCalls`, the count (eighth round, above). `m_bEyeInFogVolume` is set from
+`render->GetVisibleFogVolume` (`:2668`). With cheap water (`if ( info.m_bCheapWater )`, `:2674`) the eye in a volume is
+`CSimpleWorldView`, which sets the volume's fog instead (`:5766-5781`). With expensive water it is `CUnderWaterView`,
+whose own pass draws with the volume's fog (`SetFogVolumeState`, `:6182`) but whose `CRefractionView` calls
+`EnableWorldFog` when `m_bRefract` (`:2611-2618`, `:6165-6169`, `:6222-6232`), drawn at once by `AddViewToScene`; that is
+the fourth caller in the paragraph above, so under water refracting `DemoHost.WorldFog` is the refraction's fog, not the
+main world's. No call publishes no world fog and makes no write-back. A monitor decides
+its own eye (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`)
+and could differ, a camera under water; filed, not modelled: every monitor draws through `EnableWorldFog`. So does the
+water volume's own fog colour, which `SetFogVolumeState` leaves in the render context. `GetZFar` (`view.cpp:598-622`)
+takes `m_CurrentFog.farz` when `r_farz` is below 1 and `farz` above 0 (`:609-615`); it is read by `SetUpViews` at
+`OnRenderStart` (`cdll_client_int.cpp:2184`, `view.cpp:503`, `:633`), before the frame's data changes and
+`UpdateFogController`, so `DemoHost.FogFarZ` is the value there, null where the engine does not take it: no local player,
+`farz` at or below 0, or a player created that frame, whose new entity is zeroed. Null means the engine falls back to
+`r_mapextents * 1.73205080757f` or `r_farz`, the presentation's convars. `ViewDrawScene` clears to the fog colour with
+no 3D sky drawn, the sky not visible and radial vis (`:1417-1424`), and `SetClearColorToFogColor` (`:754-768`) reads
+the render context's last fog colour, which only an enabled `EnableWorldFog` or `Enable3dSkyboxFog` sets
+(`:4720-4725`, `:4817-4827`): `DemoHost.ClearFogColor` is it after the monitors and the sky, before the main view's
+world, and it persists across frames. And a player's unsent `m_skybox3d.fog.maxdensity` is 0: `fogparams_t` has no
+constructor (`playernet_vars.h:20-48`) and the entity is zeroed; only `C_FogController` sets 1
+(`c_env_fog_controller.cpp:46`). Evidence class: read from published source.
+
+**Sixth review round: a held frame and the walk's gates.** The engine renders every frame, but D279 (owner, above Valve)
+holds a paused viewer's frame still. So an `AdvanceTo` that plays nothing (the tick already drawn, behind it but past the
+frame before, or after `dem_stop`) calls `DemoHost.RenderHeld`: with the gates last rendered it does nothing; with others it
+renders those gates on a copy of the player's fog, so the published fog follows them while no blend normalisation, sky
+direction or fog colour is written back. A frozen frame now also nulls `ClearFogColor`, as it draws no main view.
+`SetClearColorToFogColor` reads the colour back as `unsigned char ucFogColor[3]` (`viewrender.cpp:756-758`); the float to
+byte conversion inside `FogColor3fv` is not in the SDK and was not found in the decompiler's database, so it is left to the
+renderer, unverified.
+
+**Seventh review round: a held frame draws from before its render, and the walk renders whole.** A held frame copied the
+fog after the frame's own render had written back, so holding gates A, then B, then A again drew A with a second
+normalisation, and its clear colour was that frame's world colour. `DemoHost.RenderView` now keeps the state its render
+writes back (`m_CurrentFog`, the sky direction, the fog colour: `PlayerFog.Drawable`, three value fields, no allocation)
+before it renders, and `RenderHeld` draws from a copy of that, so any held gates show exactly what the frame's own render
+would have drawn with them. A frozen frame records its gates too, so a held frame after it with the earlier gates draws.
+`DemoPlayback` also holds with the viewer's gates where it returns without rendering: `RunFrame` after `dem_stop`, and
+every replay's landed frame (a restored snapshot, a recorded frame with its own gates, or a host already at the target or
+stopped). The sixth round had the walk render through the gates of the last seek or advance, read on the walk's thread
+at whatever moment it ran, so a landing snapshot depended on thread timing. The walk renders every frame whole again,
+which is repeatable, and the landed frame is held with the seek's gates. **D270 divergence, filed:** a playthrough whose
+frames before the target had closed gates (the sky hidden, the eye under water, the monitors off) writes back otherwise:
+the blend's normalisation (a last-bit difference after the second), the sky's held direction, and the fog colour the
+clear reads. A landing from the walk holds the all-open write-back. Closing it needs each walked frame's gates, which only
+the camera on that frame decides. Evidence class: read from published source; the divergence is arithmetic, not measured.
+
+**`UpdateFogBlend`'s colour is a float to `unsigned char`** (`SetR( byte )`, `networkvar.h:388`; `c_baseplayer.cpp:2850-2852`):
+MSVC x64 converts with `cvttss2si` to an int and keeps the low byte, so a curtime before `m_flTransitionTime` (a negative
+`flScale`) wraps: -5.5 truncates to -5 and stores 251. The host converts through `int` explicitly. Observed: net10 x64's
+own float-to-`byte` also gave 251 here, so the old code was not wrong on this runtime, only unspecified by C#; a saturating
+conversion (0) fails the test (sabotaged), and a floor would store 250 (arithmetic). Evidence class: read from published source; the MSVC instruction is
+the compiler's documented conversion, not disassembled from `client.dll`.
+
+**Rejected in the same review, with reasons.** The monitor view's far plane at `fog.End` with an end at or before the near
+plane: the engine sets `monitorView.zFar = pCameraEnt->GetFogEnd()` the same way (`viewrender.cpp:3207`), and our
+`MatrixBuildPerspective` port divides in float and does not throw. The `0.5` in `ReciprocalSqrt`'s Newton step associated
+differently from `_SSE_RSqrtInline`: multiplying by 0.5 is exact, so the order cannot change a bit.
+
+**The normalisation is the live `VectorNormalize`** (`vector.h:2239-2252`): the squared length plus `1.0e-10f`, then
+`_SSE_RSqrtInline` (`:2224-2235`, `rsqrtss` and one Newton step) and three multiplies, so a zero direction stays zero and
+blends half and half. The first port read `:1258-1276`, which is inside a `/* */` block and makes zero (0, 0, 1); a
+reviewer caught it (read from published source). The port is `VectorMath`, moved from Scene into Core for it.
+
+**Neither draw gates the range.** `EnableWorldFog` and `Enable3dSkyboxFog` set linear fog whenever `enable` is on
+(`viewrender.cpp:4720-4729`, `:4817-4831`). materialsystem's queued `FogStart`/`FogEnd` (`0x18002c3d0`/`0x18002c0c0`)
+store the float as given, and shaderapi's `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022b90`, read in the
+decompiler) packs `w = end != start ? 1 / (end - start) : 1`, `x = start * w`, `z` the max density clamped to 0..1: an
+empty range draws with `w` 1, a reversed one with `w` negative. The first port returned no fog for `end <= start`, as
+`EntityState.FogAt` and the point camera's read had since B139; all three gates are gone and `FogConstants` packs as
+shaderapi does, `x` now the product rather than `start / range`.
+
+**On the host.** `PlayerFog` holds `m_CurrentFog`, the old handle and the transition. `DemoHost.RunFrame` hands it the
+local player's queued data change (handle, the resolved controller's `m_fog`, whether it is the creation) at render
+start, as the soundscape is taken, runs `UpdateFogController` after `Simulate`, and then draws `WorldFog` and `SkyFog` at
+the frame's `curtime` with `ClientEntityList.LocalViewAngles` as the eye. The old handle before a frame's packets is the
+one the last data change read: the handle changes only by a packet the player is in, and each such frame queues a change.
+The camera's feeds take the landed host's fog (`CameraPresenter.FeedsNow(landed)`), the timeline's otherwise.
+
+**A correction found on the way.** `EntityState.FogAt` scaled the colour by dividing by 255; the engine multiplies by
+`1.0f / 255.0f`, which differs in the last bit on some bytes. Changed to the engine's form, with `FogSampleDecodeTests`.
+
+**Tested** (`PlayerFogConformanceTests`, synthetic, 1/64 s ticks so every clock is exact): a handle change on a delta
+fades over the new controller's four-tick duration (start 100→325→550→775→1000, red 200→150→100→50→0); the player's
+creation snaps where a fade from the zeroed fog would draw none; no controller draws none; a `lerptime` 10.0625 with
+duration 0.125 draws start 500 and 600 at 10 and 10.015625, then 100 at 10.0625 while the colour has reached the target;
+`blend` with `dirPrimary` (-2, 0, 0) draws the secondary colour, which an unnormalised direction would not. Sabotage:
+`m_flTransitionTime` never -1 on a snap reddened the creation and lerp tests. The review round added: the copy under an
+unchanged handle, and its two refusals (mid-transition, and while `m_hOldFogController` still names the old controller);
+`operator !=` field by field with `dirPrimary` 0.009 the same and 0.011 different; red 201 fading to 0 a quarter of the
+way stored 150, not 150.75; the sky's own blend on the host; the blend at yaw 90, pitch 90 and yaw 60; a valid handle
+naming no entity and a controller deleted mid-play; a zero direction blending half and half; an empty and a reversed
+range drawn. The expected colours are the products' float bits, not the code's own multiply. The second review round
+added: `operator !=` with a NaN in each direction component; the monitor's blend (camera red 200, green 100, blue 0
+against the player's secondary at yaw 60 is 150, 100, 50) and lerp (half way to his targets) and the player's fog
+unchanged after it; both monitors on the host, fogged and unfogged; the sky's held direction with and without a resend;
+and the point camera's fog kept for an end at or before its start.
+
+**Measured** (`host-frame-state`, every landed tick, with world and sky fog in the control column):
+
+| demo | ticks | world fog off the timeline | world / sky fog set on the host |
+|---|---|---|---|
+| POV match (`rgl-pug-2026-08-10-pov`) | 143,355 | 0 | 143,355 / 0 |
+| 2011 `koth_viaduct` POV | 8,287 | 8,287 | 8,287 / 8,287 |
+| 2009 `cp_badlands` POV | 37,397 | 0 | 37,397 / 37,397 |
+| f12 `cp_process` SourceTV (`demostf-cp_process_f12-2026-08-08-2207`), after the review round | 96,629 | 0 | 96,629 / 0 |
+
+Sky fog is 0 apart on all four. The SourceTV client's own entity names the map's controller, and its fog matches the
+timeline's on every tick; it sends no `m_skybox3d.fog` with `enable` on. The first three rows predate the review round
+(the live `VectorNormalize`, the ungated range); only the SourceTV row was taken after it. The viaduct column is all `blend`, which the timeline never applied: its controller sends
+`blend 1`, `dirPrimary (0.781, -0.594, 0)` and a secondary colour of (191, 170, 215) (`Cli -t -e`). The probe's host has
+no view, so its eye is +X; the factor is 0.5 · 0.796 + 0.5 ≈ 0.898, and red 213 · 0.898 + 191 · 0.102 = 210.76, which is
+the host's 0.8265 × 255 (arithmetic). In the viewer the eye is the recorder's, so the mix moves as he turns. No demo of the
+three changes its fog controller or sends a `lerptime` ahead of the clock, so the transition and the lerp are exercised by
+the synthetic tests only.
+
+**Not ported:** `PreThink`'s `UpdateFogController` (`c_baseplayer.cpp:2062`), which runs only inside a predicted command;
+this host's `RunPrediction` latches the origin and runs no command, so the engine's prediction can end a transition up
+to the prediction lead earlier than here. `fog_override` and its cvars, `cl_leveloverview`. `farz` is held in
+`PlayerFog.Current` but the renderer's far plane does not read it (`view.cpp:607-614`). `VectorNormalize` is `vector.h`'s
+inline; whether the shipped client's `GetFogColor` inlines it or calls `mathlib`'s `_VectorNormalize` is not checked.
+
+**A named ceiling: a parented local player's eyes.** `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns
+`pl.v_angle` only with no move parent; with one it is `MatrixAngles( ConcatTransforms( parent->EntityToWorldTransform(),
+AngleMatrix( v_angle ) ) )`. The host knows the local player's `m_pMoveParent` (`ClientEntity.MoveParent`) but holds no
+entity's world transform: `CalcAbsolutePosition` is not ported on the host (the timeline's `ScenePropTrack` composes it,
+not `ClientEntity`). Until it is, a parented recorder's blend uses his un-rotated `v_angle`, as the anim state already
+does (`ClientEntityList.UpdateClientSideAnimations`). Filed as B936.
 
 ## Not read here
 

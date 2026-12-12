@@ -11757,7 +11757,10 @@ exactly this and it had never been run on the overlay lump.
 > none where Valve fogs them to grey (`decalmodulate_dx9.cpp:80`) — named ceiling. The view's fog is the controller the
 > local player's `m_PlayerFog.m_hCtrl` names (`ViewFog`, `UpdateFogController`); the 3D skybox draws through the
 > player's `m_skybox3d.fog` with its distances over the sky scale (`Enable3dSkyboxFog`). POV demos carry the handle in
-> `dem_stringtables` — B452, fixed. Not done: the `lerptime` transition, `blend`'s two-colour view-angle mix, `fog_override` and its cvars, fog on
+> `dem_stringtables` — B452, fixed. **Done 2026-12-12 (D283 group B, finding 118 "the local player's fog"):** the
+> handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
+> two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
+> `farz` on the far plane, `fog_override` and its cvars, fog on
 > detail sprites, particles and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.
@@ -50178,6 +50181,18 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
+
+**Read** (published source): `GetFogColor` and `GetSkyboxFogColor` take `forward` from `pbp->EyeVectors`
+(`viewrender.cpp:1560`, `:1764`), and `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns `pl.v_angle` only
+without a move parent; with one it returns `MatrixAngles( ConcatTransforms( parent->EntityToWorldTransform(),
+AngleMatrix( v_angle ) ) )`. The host's `PlayerFog` (D283 group B, finding 118) is handed
+`ClientEntityList.LocalViewAngles`, `pl.v_angle`, always. **What is missing:** the host knows the parent
+(`ClientEntity.MoveParent`) but no entity's `EntityToWorldTransform`, because `CalcAbsolutePosition` is not ported on the
+host; the anim state's eye angles carry the same gap (`ClientEntityList.UpdateClientSideAnimations`). Shows only for a
+recorder parented to a moving entity with a `blend` fog controller. Next step: the host's `CalcAbsolutePosition`, then
+both readers through it.
+
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — OPEN
 
 **Seen** in the same log as B934 (measurements/2026-12-09-b934-static-sound-skip.md): from the end jump to the end of the
@@ -50342,6 +50357,9 @@ building its host, since building a host reads nothing from the demo and the ord
 `AdvanceTo` judging a landing by its drawn tick rather than its playback tick. The walk runs one tick a frame, so a
 landing's drawn tick equals its playback tick and those two measures cannot be told apart.
 *Not measured*: the walk's memory over a whole match, and how long the gap lasts on one.
+*Open, D270 divergence*: the walk renders every frame's fog whole, which is repeatable, where a playthrough with closed
+gates before the target writes back otherwise (blend, sky direction, fog colour); the landed frame is held with the
+seek's gates (finding 118, seventh review round).
 
 **Seen at the gate**: gate phase 2 on `feat/d283-packet-reader` at `5c91a6547` failed `Transport_JumpBackToTheStart_ShowsIt`
 (1 of 95; 85 passed, 9 skipped) with a UI Automation `FindFirst` timeout right after the End button. Rerunning

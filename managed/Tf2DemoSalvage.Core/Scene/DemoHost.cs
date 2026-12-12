@@ -60,6 +60,13 @@ public sealed class DemoHost : IDisposable
     private readonly DemoPlayer? _view;
     private readonly NameTable _materials = new();
     private readonly EscortPanels _escort = new();
+    private PlayerFog _fog = new();
+    /// <summary>`DT_Local`'s `m_skybox3d.fog.dirPrimary`, a `SENDINFO_STRUCTELEM` named with its dots.</summary>
+    private const string SkyDirectionProperty = "m_skybox3d.fog.dirPrimary";
+
+    /// <summary>The cameras the client holds; a new schema is a new client entity list, so it starts empty again.</summary>
+    private PointCameraFeed _cameras = new();
+    private ScenePointCamera[] _monitorsDrawn = [];
 
     private HashSet<object> _shared = new(ReferenceEqualityComparer.Instance);
     private EntityDecoder? _decoder;
@@ -162,6 +169,26 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     public SceneSoundscape? Soundscape { get; private set; }
 
+    /// <summary>
+    /// The fog the last <see cref="RenderView"/>'s last `EnableWorldFog` drew through, the main world pass's, or null for none
+    /// or not drawn. Under water refracting it is `CRefractionView`'s; the main underwater pass draws with the volume's fog
+    /// (<see cref="ViewGates.WorldFogCalls"/>).
+    /// </summary>
+    public SceneFog? WorldFog { get; private set; }
+
+    /// <summary>The fog the last <see cref="RenderView"/>'s `Enable3dSkyboxFog` drew the 3D sky through, or null for none or not drawn.</summary>
+    public SceneFog? SkyFog { get; private set; }
+
+    /// <summary>
+    /// The monitors the last <see cref="RenderView"/>'s `DrawMonitors` drew (`viewrender.cpp:3240-3293`), in its order, the last the one left in the
+    /// target: every active, non-dormant camera newest-constructed first (<see cref="PointCameraFeed.Walk"/>), less a fogged
+    /// one with no local player, which `DrawOneMonitor` returns from before drawing (`:3183-3186`). Each carries the world
+    /// fog it drew through in <see cref="ScenePointCamera.DrawnFog"/> (<see cref="ScenePointCamera.HasDrawnFog"/> set): a
+    /// fogged camera's through the local player's fog state (<see cref="PlayerFog.Monitor"/>), an unfogged one's the
+    /// player's own, null for none.
+    /// </summary>
+    public IReadOnlyList<ScenePointCamera> MonitorsDrawn => _monitorsDrawn;
+
     /// <summary>`CTFHudEscort`'s state for a team, as the train watchers received have left it.</summary>
     /// <param name="team">`m_nTeam`.</param>
     /// <returns>The panel's state.</returns>
@@ -177,7 +204,7 @@ public sealed class DemoHost : IDisposable
     public SunFeed Suns { get; } = new();
 
     /// <summary>The cameras `DrawMonitors` walks, as each received packet left them (B511).</summary>
-    public PointCameraFeed PointCameras { get; } = new();
+    public PointCameraFeed PointCameras => _cameras;
 
     /// <summary>The received entity state, once `dem_datatables` is read.</summary>
     public EntityStateTable? Table => _table;
@@ -240,6 +267,10 @@ public sealed class DemoHost : IDisposable
     {
         RequireFrameTime(frameTime, nameof(frameTime));
 
+        // A new frame, not rendered yet (RenderView, RenderHeld).
+        _rendered = null;
+        _preRender = null;
+
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
         // a bound read by this frame's packets applies from the next frame.
@@ -294,24 +325,203 @@ public sealed class DemoHost : IDisposable
         ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
+
+        // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`
+        // (`:598-622`, `:633`) reads `GetFogParams()->farz`, `&m_CurrentFog`: before this frame's data changes and
+        // `UpdateFogController` (`:2194`, `:2207`). A player created this frame is a new, zeroed entity whose
+        // `DataChanged(created)` has not run yet: its farz is 0, which `GetZFar` does not take (`view.cpp:609-615`).
+        float farZ = TryLocal(out _) && Entities!.Get(_playerSlot + 1) is { DataChangeEventCreated: false } ? _fog.Current.FarZ : 0;
+        FogFarZ = farZ > 0 ? farZ : null;
         Entities?.UpdateClientSideAnimations(frame, (float)frameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
-        // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )` (`c_baseplayer.cpp:1025-1051`).
-        if (Entities?.Get(_playerSlot + 1) is { DataChangeEventQueued: true } && _table is not null &&
-            _table.TryGet(_playerSlot + 1, out EntityState? local))
+        // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
+        // `FogControllerChanged` on a new handle (`c_baseplayer.cpp:1025-1056`).
+        bool hasLocal = TryLocal(out EntityState? local);
+        if (hasLocal && Entities!.Get(_playerSlot + 1) is { DataChangeEventQueued: true } changed)
         {
-            Soundscape = SceneSoundscape.Of(local) ?? Soundscape;
+            Soundscape = SceneSoundscape.Of(local!) ?? Soundscape;
+            (int? handle, FogParams? controller) = FogController(local!);
+            _fog.DataChanged(handle, controller, changed.DataChangeEventCreated, frame.CurTime);
         }
 
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
 
-        // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`).
+        // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
+        // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(frame.CurTime, (float)frameTime);
         Entities?.Simulate(frame, (float)frameTime);
+        if (hasLocal)
+        {
+            (int? handle, FogParams? controller) = FogController(local!);
+            _fog.Update(handle, controller, frame.CurTime);
+        }
 
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect) => host.Fire(effect));
+    }
+
+    /// <summary>
+    /// The fog `CViewRender::RenderView` draws after the last <see cref="RunFrame"/>, on its `curtime` and the local player's
+    /// `pl.v_angle`, in the engine's order: `DrawMonitors` (`viewrender.cpp:2074-2081`), then the 3D sky's view, which
+    /// `AddViewToScene` draws at once (`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`) and whose `DrawInternal`
+    /// runs `Enable3dSkyboxFog` (`:4894`), then `ViewDrawScene`'s `EnableWorldFog` (`:2119`, `:4708-4735`). Sets
+    /// <see cref="MonitorsDrawn"/>, <see cref="SkyFog"/> and <see cref="WorldFog"/>; each `EnableWorldFog` writes the
+    /// blend's normalisation back, so a frame not drawn writes nothing.
+    /// </summary>
+    /// <param name="gates">
+    /// The freeze frame, which draws none of the three (`:2059-2067`); the monitors' test; the 3D sky's visibility, to which
+    /// the host adds a local player and `m_skybox3d.area != 255` (`PreRender3dSkyboxWorld`, `:4843-4863`); and how many times
+    /// the main view calls `EnableWorldFog` (<see cref="ViewGates.WorldFogCalls"/>), the last of which is published.
+    /// A monitor's own view decides its own eye in a fog volume (`DrawOneMonitor`'s `ViewDrawScene`, `:3224`, through
+    /// `DrawWorldAndEntities`' `GetVisibleFogVolume`, `:2668`), which the host does not model: every monitor draws through
+    /// `EnableWorldFog` (finding 118).
+    /// </param>
+    public void RenderView(ViewGates gates)
+    {
+        _preRender = _fog.Drawable;
+        Draw(gates);
+    }
+
+    /// <summary>
+    /// A frame the viewer holds still, D279 (`docs/memory/a-paused-frame-is-frozen.md`, above Valve, which renders every frame):
+    /// with the gates last rendered, nothing; with others, what this frame's <see cref="RenderView"/> would have drawn with
+    /// them, from the fog state before that render and on a copy of it, so no blend normalisation, sky direction or fog
+    /// colour is written back.
+    /// </summary>
+    public void RenderHeld(ViewGates gates)
+    {
+        if (gates == _rendered)
+        {
+            return;
+        }
+
+        // A frame run without a render has nothing written back yet: its state now is its state before a render.
+        _preRender ??= _fog.Drawable;
+        PlayerFog held = _fog;
+        _fog = held.Copy();
+        _fog.Drawable = _preRender.Value;
+        Draw(gates);
+        _fog = held;
+    }
+
+    /// <summary>
+    /// The gates <see cref="RenderView"/> or <see cref="RenderHeld"/> last drew this frame with; null before the frame's first.
+    /// </summary>
+    private ViewGates? _rendered;
+
+    /// <summary>The fog state before this frame's <see cref="RenderView"/>; null before it, as <see cref="RunFrame"/> leaves it.</summary>
+    private (FogParams, (float, float, float), (float, float, float)?)? _preRender;
+
+    /// <summary>The render <see cref="RenderView"/> and <see cref="RenderHeld"/> share.</summary>
+    private void Draw(ViewGates gates)
+    {
+        _rendered = gates;
+        if (gates.Frozen)
+        {
+            _monitorsDrawn = [];
+            SkyFog = null;
+            WorldFog = null;
+            ClearFogColor = null;
+            return;
+        }
+
+        bool hasLocal = TryLocal(out EntityState? local);
+        (float Pitch, float Yaw) eye = hasLocal ? Entities!.LocalViewAngles : default;
+        _monitorsDrawn = gates.DrawMonitors ? DrawMonitors(hasLocal, CurTime, eye) : [];
+        SkyFog = hasLocal && gates.Skybox3dVisible && local!.Skybox3dArea() != NoSkyArea
+            ? _fog.Sky(local.SkyboxFogParams(), eye)
+            : null;
+
+        // `ViewDrawScene`'s clear to the fog colour (`:1417-1424`, `SetClearColorToFogColor` `:754-768`) reads the render
+        // context's last fog colour before `DrawWorldAndEntities` (`:1434`) adds any view, so before every world fog call.
+        ClearFogColor = _fog.FogColor;
+
+        // Each call normalises the blend's direction again; the last is the main world pass's (ViewGates.WorldFogCallsFor).
+        WorldFog = null;
+        for (int call = 0; hasLocal && call < gates.WorldFogCalls; call++)
+        {
+            WorldFog = _fog.World(CurTime, eye);
+        }
+    }
+
+    /// <summary>
+    /// `GetZFar`'s fog half (`view.cpp:598-622`): the local player's `m_CurrentFog.farz` as `SetUpViews` read it at this frame's
+    /// render start, when the engine takes it: `farz` above 0 (`:609-615`), and `r_farz` below 1, which is the presentation's.
+    /// Null with no local player, with a player created this frame (zeroed) or with `farz` at or below 0: the engine then
+    /// falls back to `r_mapextents · 1.73205080757f` or `r_farz`, both the presentation's.
+    /// </summary>
+    public float? FogFarZ { get; private set; }
+
+    /// <summary>
+    /// The colour `SetClearColorToFogColor` (`viewrender.cpp:754-768`) would clear the main view to this frame: the render
+    /// context's fog colour after the monitors and the 3D sky, which is the previous frame's last when neither set one;
+    /// null before any fog was drawn. Used only when `ViewDrawScene` clears to fog (no 3D sky drawn, the sky not visible,
+    /// radial vis, `:1417-1424`), which the renderer decides; its HDR scale is the renderer's too. Null on a frozen frame,
+    /// which draws no main view. The engine reads it back as <c>unsigned char ucFogColor[3]</c> (`:756-758`); the float to
+    /// byte conversion `FogColor3fv` makes is not in the SDK and was not found by the decompiler, so it is left to the
+    /// renderer, unverified.
+    /// </summary>
+    public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
+
+    /// <summary>`m_skybox3d.area`'s "no 3D sky" (`viewrender.cpp:4859`, `playerlocaldata.cpp:243`).</summary>
+    private const int NoSkyArea = 255;
+
+    /// <summary>The local player, when the client has him and the table holds his state.</summary>
+    private bool TryLocal(out EntityState? local)
+    {
+        local = null;
+        return Entities?.Get(_playerSlot + 1) is not null && _table is not null && _table.TryGet(_playerSlot + 1, out local);
+    }
+
+    /// <summary>
+    /// `DrawMonitors` before the main view (`viewrender.cpp:2074-2081`, `:3240-3293`): every active, non-dormant camera,
+    /// newest-constructed first. A fogged camera draws through a restored copy of the player's fog (`:3183-3235`), and with
+    /// no local player is not drawn at all; an unfogged one through `EnableWorldFog` on the player's own, whose blend
+    /// normalisation stays, as the engine saves nothing then, or with no player through no fog (`:4713-4734`).
+    /// </summary>
+    private ScenePointCamera[] DrawMonitors(bool hasLocal, float curtime, (float Pitch, float Yaw) eye)
+    {
+        // "Early out if no cameras" (`:3248-3251`).
+        if (_cameras.Constructed.Count == 0 || _table is not { } table || Entities is not { } list)
+        {
+            return [];
+        }
+
+        ScenePointCamera[] walked = PointCameraFeed.Walk(
+            _cameras.Constructed,
+            index => table.TryGet(index, out EntityState? camera) ? camera : null,
+            index => list.Get(index) is { IsDormant: true });
+
+        List<ScenePointCamera> drawn = new(walked.Length);
+        foreach (ScenePointCamera camera in walked)
+        {
+            if (camera.Fog is null)
+            {
+                drawn.Add(camera with { HasDrawnFog = true, DrawnFog = hasLocal ? _fog.World(curtime, eye) : null });
+            }
+            // The camera's own fields again, not `camera.Fog`: that carries the colour scaled to 0..1, and `GetFogColor`
+            // blends the `color32` bytes `DrawOneMonitor` copied (`:3194-3205`, `:1548-1581`).
+            else if (hasLocal && table.TryGet(camera.EntityIndex, out EntityState? state) && state.PointCameraFog() is { } own)
+            {
+                drawn.Add(camera with { HasDrawnFog = true, DrawnFog = _fog.Monitor(own, curtime, eye) });
+            }
+        }
+
+        return [.. drawn];
+    }
+
+    /// <summary>
+    /// The local player's `m_hCtrl`, null for the invalid handle, and the `m_fog` of the controller it resolves to, null for
+    /// none (`if ( m_Local.m_PlayerFog.m_hCtrl )`).
+    /// </summary>
+    private (int? Handle, FogParams? Controller) FogController(EntityState local)
+    {
+        int? handle = local.FogControllerHandle() is { } raw && raw != EntityState.NoHandle ? raw : null;
+        FogParams? controller = _table!.Resolve(handle) is { } slot && _table.TryGet(slot, out EntityState? found)
+            ? found.ControllerFog()
+            : null;
+        return (handle, controller);
     }
 
     /// <summary>A due event's `PostDataUpdate`: only the player animation event has a receiver here yet.</summary>
@@ -545,6 +755,7 @@ public sealed class DemoHost : IDisposable
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
+        NoteReceived(applied);
 
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
         // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
@@ -565,7 +776,6 @@ public sealed class DemoHost : IDisposable
         foreach (DecodedEntity entity in applied)
         {
             EntityState? state = table.TryGet(entity.EntityIndex, out EntityState? found) ? found : null;
-            PointCameras.Observe(entity.EntityIndex, state?.ClassName ?? string.Empty, entity.UpdateType);
             Tonemap.Observe(entity.EntityIndex, state, entity.UpdateType);
             ShadowControl.Observe(state, entity.UpdateType);
             Suns.Observe(entity.EntityIndex, state, entity.UpdateType);
@@ -581,6 +791,37 @@ public sealed class DemoHost : IDisposable
 
         // `CL_ProcessPacketEntities` sets sign-on state 6 on the first full update.
         _fullyConnected |= !snapshot.IsDelta;
+    }
+
+    /// <summary>
+    /// What a packet's entities leave for the frame: each camera's construction or deletion (<see cref="PointCameraFeed"/>),
+    /// and the local player's `m_skybox3d.fog.dirPrimary` where the packet wrote it, by the property on the wire or by an
+    /// enter's baseline (<see cref="PlayerFog.SkyReceived"/>; `viewrender.cpp:1766-1768`'s write-back lasts only until then),
+    /// whether or not the frame draws the sky.
+    /// </summary>
+    private void NoteReceived(List<DecodedEntity> applied)
+    {
+        foreach (DecodedEntity entity in applied)
+        {
+            bool held = _table!.TryGet(entity.EntityIndex, out EntityState? observed);
+            _cameras.Observe(entity.EntityIndex, held ? observed?.ClassName ?? string.Empty : string.Empty, entity.UpdateType);
+
+            if (!held || entity.EntityIndex != _playerSlot + 1 || entity.UpdateType == EntityUpdateType.Delete)
+            {
+                continue;
+            }
+
+            bool written = entity.UpdateType == EntityUpdateType.Enter;
+            foreach (DecodedProperty property in entity.Properties)
+            {
+                written |= property.Definition.Property.Name == SkyDirectionProperty && property.Definition.OwnerTable == "DT_Local";
+            }
+
+            if (written)
+            {
+                _fog.SkyReceived(observed!.SkyboxFogParams().DirPrimary);
+            }
+        }
     }
 
     /// <summary>`CClientState::ProcessTempEntities` to `CL_QueueEvent`: each event, an interpolation window late.</summary>
@@ -628,6 +869,7 @@ public sealed class DemoHost : IDisposable
         DemoSchema schema = SendTableParser.Parse(command.Payload.Span, _state.NetworkProtocol);
         _decoder = new EntityDecoder(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         _table = new EntityStateTable(_decoder);
+        _cameras = new PointCameraFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
         HashSet<int> mergesItself = [];

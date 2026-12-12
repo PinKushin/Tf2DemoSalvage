@@ -539,6 +539,50 @@ public sealed partial class EntityState
     /// </remarks>
     public SceneFog? SkyboxFog() => FogAt(LocalTable, "m_skybox3d.fog");
 
+    /// <summary>A controller's whole <c>m_fog</c> (<c>c_env_fog_controller.cpp:18-37</c>), for the local player's fog.</summary>
+    /// <returns>The fields as received; one never sent keeps <c>C_FogController</c>'s constructor value (<c>:42-48</c>).</returns>
+    public FogParams ControllerFog() => FogParamsAt(FogControllerTable, "m_fog", unsentMaxDensity: 1f);
+
+    /// <summary>The local player's whole <c>m_skybox3d.fog</c>, which the 3D sky reads as it stands.</summary>
+    /// <returns>
+    /// The fields as received. An unsent <c>maxdensity</c> is 0: <c>fogparams_t</c> has no constructor
+    /// (<c>playernet_vars.h:20-48</c>) and the client entity is zeroed; only <c>C_FogController</c> sets 1
+    /// (<c>c_env_fog_controller.cpp:46</c>).
+    /// </returns>
+    public FogParams SkyboxFogParams() => FogParamsAt(LocalTable, "m_skybox3d.fog", unsentMaxDensity: 0f);
+
+    /// <summary>
+    /// The local player's `m_skybox3d.area` (`playerlocaldata.cpp:64`, 8 bits unsigned), 255 on a map with no 3D sky
+    /// (`:243`); unsent it is 0, as the zeroed entity holds it.
+    /// </summary>
+    /// <returns>The area.</returns>
+    public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
+
+    private FogParams FogParamsAt(string table, string path, float unsentMaxDensity)
+    {
+        string Key(string field) => $"{table}.{path}.{field}";
+        uint Colour(string field) => (uint)(Integer(Key(field)) ?? 0);
+        float Float(string field) => Number(Key(field)) ?? 0f;
+
+        return new FogParams(
+            Vector(Key("dirPrimary")) ?? default,
+            Colour("colorPrimary"),
+            Colour("colorSecondary"),
+            Colour("colorPrimaryLerpTo"),
+            Colour("colorSecondaryLerpTo"),
+            Float("start"),
+            Float("end"),
+            Float("farz"),
+            Number(Key("maxdensity")) ?? unsentMaxDensity,
+            Float("startLerpTo"),
+            Float("endLerpTo"),
+            Float("lerptime"),
+            Float("duration"),
+            Integer(Key("enable")) is not (null or 0),
+            Integer(Key("blend")) is not (null or 0),
+            Integer(Key("radial")) is not (null or 0));
+    }
+
     /// <summary>The handle of the fog controller this player views through, <c>m_PlayerFog.m_hCtrl</c>.</summary>
     /// <remarks>DT_Local (c_baseplayer.cpp:201); null on every entity but the recording's own player.</remarks>
     public int? FogControllerHandle() => Integer($"{LocalTable}.m_PlayerFog.m_hCtrl");
@@ -566,24 +610,18 @@ public sealed partial class EntityState
             return null;
         }
 
-        // **A range of zero would divide by zero in the shader's `1 / (end - start)`.** The engine
-        // guards this by never authoring one; guarding it here means a malformed demo draws no fog
-        // rather than a screen of NaN.
-        if (end <= start)
-        {
-            return null;
-        }
-
+        // An end at or before the start is drawn as the engine draws it: `EnableWorldFog` sets any range, and shaderapi's
+        // `SetPixelShaderFogParams` takes one over the range, or 1 for an empty one (FogConstants, finding 118).
         return new SceneFog(
             start,
             end,
-            ((uint)packed & 0xFF) / 255f,
-            (((uint)packed >> 8) & 0xFF) / 255f,
-            (((uint)packed >> 16) & 0xFF) / 255f,
+            FogParams.Scaled((uint)packed, 0),
+            FogParams.Scaled((uint)packed, 1),
+            FogParams.Scaled((uint)packed, 2),
 
             // **Absent means 1, not 0.** maxdensity caps the fog; a controller that does not send
             // it wants no cap, and defaulting to zero would switch fog off entirely while
-            // reporting that it is on.
+            // reporting that it is on. The host's sky reads 0 instead (SkyboxFogParams): the timeline's sky is group G.
             Number(Key(FogMaxDensityProperty)) ?? 1f,
 
             // Absent before the field existed — the 2007 table has no `m_fog.radial` — and absent
