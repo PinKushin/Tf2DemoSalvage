@@ -108,9 +108,9 @@ public sealed class StaticSoundsProbe : IProbe
         int after = int.MinValue;
         long added = 0;
 
-        foreach ((DemoHost host, TimelineFrame _, bool landed) in HostTicks.Frames(path, game))
+        foreach ((DemoHost host, TimelineFrame _) in HostTicks.Frames(path, game))
         {
-            ticks += landed ? 1 : 0;
+            ticks++;
             HudHeard held = host.HudHeard;
             int tick = host.PlaybackTick;
             (int start, int end) = held.SoundSpan(after, tick);

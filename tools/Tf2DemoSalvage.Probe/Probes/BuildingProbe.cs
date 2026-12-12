@@ -41,13 +41,8 @@ public sealed class BuildingProbe : IProbe
         int ticks = 0;
         int withBuildings = 0;
 
-        foreach ((DemoHost host, TimelineFrame frame, bool landed) in HostTicks.Frames(path, ProbeInstall.Game(output)))
+        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
-            if (!landed)
-            {
-                continue;
-            }
-
             int tick = host.PlaybackTick;
             ticks++;
             withBuildings += frame.Buildings is { Count: > 0 } ? 1 : 0;

@@ -20,15 +20,15 @@ public sealed class HostTicksTests
     private static readonly ClientInterp Interp = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
 
     /// <summary>
-    /// With no `dem_synctick` the offset stays 0, so the playback tick is the host tick: one a frame, each landed, from the
-    /// first frame (whose read takes the tick-0 full snapshot and packet 1) to the fifth, where packet 5 is read and the
-    /// `dem_stop` after it ends the walk.
+    /// With no `dem_synctick` the offset stays 0, so the playback tick is the host tick: one a frame, from the first frame
+    /// (whose read takes the tick-0 full snapshot and packet 1) to the fifth, where packet 5 is read and the `dem_stop`
+    /// after it ends the walk.
     /// </summary>
     [Test]
-    public void Frames_APlainWalk_YieldsEachTickOnceLanded()
+    public void Frames_APlainWalk_YieldsEachTickOnce()
     {
-        HostTicks.Frames(Stepping(5), null, Interp).Select(walked => (walked.Host.PlaybackTick, walked.Landed)).ToList()
-            .ShouldBe([(1, true), (2, true), (3, true), (4, true), (5, true)]);
+        HostTicks.Frames(Stepping(5), null, Interp).Select(walked => walked.Host.PlaybackTick).ToList()
+            .ShouldBe([1, 2, 3, 4, 5]);
     }
 
     /// <summary>

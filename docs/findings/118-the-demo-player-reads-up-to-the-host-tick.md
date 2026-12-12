@@ -1833,23 +1833,28 @@ written.
 **Review round 3 (2026-12-12).** `HudStates.Interval` has a test for a negative interval, which falls back like 0. The
 `HostTicks` changes of rounds 2 to 4 are superseded by round 5.
 
-**Review rounds 4 and 5 (2026-12-12): what `HostTicks` does now.** It hands back every frame from the host's first
-frame state on, with `Landed` true when the playback tick differs from the frame before. Frames before the first frame
-state are not handed back, and none is skipped after it: `DemoHost.Frame` is set by the first packet read and never
-cleared. It throws only when a landed tick is neither the next one nor 0, the tick a `dem_synctick` restarts at
+**Review rounds 4 to 6 (2026-12-12): what `HostTicks` does now.** It hands back the host and its frame state for every
+frame from the host's first frame state on, one tick a frame. Frames before the first frame state are not handed back,
+and none is skipped after it: `DemoHost.Frame` is set by the first entity snapshot the host applies and never cleared.
+It throws only when a frame's tick is neither the next one nor 0, the tick a `dem_synctick` restarts at
 (`DemoPacketReader` sets `TickOffset` to the host tick). It has no stall guard: the playback tick is the host tick less
 that offset, and a frame of one interval runs exactly one host tick, so the tick rises every frame. Only a
-`dem_synctick` moves the offset, and the reader consumes each one, so the walk always ends.
+`dem_synctick` moves the offset, and the reader consumes each one, so the walk ends for every packet tick the host
+count can reach. A packet tick near `int.MaxValue` is never reached, because the host count would wrap first.
+
+Round 6 dropped `Landed` from what the walk hands back. It was false only when a `dem_synctick` was read on two
+frames in a row, which no real demo does and no test reached, so the probes' branches on it were dead. The probes
+now count the frames handed back.
 
 `HostTicksTests` (Corpus.Tests, which references the probe tool) walks synthetic demos through a bytes overload, which
-the path overload calls. A plain walk yields ticks 1 to 5, each landed. A `dem_synctick` after packet 2 yields 1, 0, 1,
+the path overload calls. A plain walk yields ticks 1 to 5. A `dem_synctick` after packet 2 yields 1, 0, 1,
 2, 3, 4, 5 and does not throw. Removing the `at != 0` allowance failed the sync test with "skipped from tick 1 to 0".
 Running two intervals a frame failed both tests ("skipped from tick 2 to 4", "from tick 0 to 2"). A demo file cannot
 force that skip on this route, because nothing in a file moves the offset forward. So the skip check is proven by
 breaking the walk, not by an authored demo.
 
 **Why five rounds (D269).** `HostTicks` was an instrument fixed by reading, with no test of its own. Each round added a
-guard, and a later review showed it could not fire: the stall cap, `lastSeen`, and `pending`. The method changed in
+guard, and a later review showed it could not fire: the stall cap, `lastSeen`, `pending`, and then `Landed` itself. The method changed in
 round 5: delete what cannot fire, then pin what is left with synthetic tests that predict exact tick lists.
 
 **Restoring a deleted probe.** The deletions and the first moves are one commit. Find it with

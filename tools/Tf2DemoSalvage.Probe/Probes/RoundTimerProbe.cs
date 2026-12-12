@@ -43,13 +43,8 @@ public sealed class RoundTimerProbe : IProbe
         int ticks = 0;
         int withTimers = 0;
 
-        foreach ((DemoHost host, TimelineFrame frame, bool landed) in HostTicks.Frames(path, ProbeInstall.Game(output)))
+        foreach ((DemoHost host, TimelineFrame frame) in HostTicks.Frames(path, ProbeInstall.Game(output)))
         {
-            if (!landed)
-            {
-                continue;
-            }
-
             int tick = host.PlaybackTick;
             SceneGameRules rules = frame.Rules;
             IReadOnlyList<SceneRoundTimer> timers = frame.RoundTimers ?? [];
