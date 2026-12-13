@@ -44,6 +44,8 @@ public sealed class VoiceChannels : IDisposable
     private readonly List<VoiceChannelChange> _changes = [];
     private readonly Func<VoiceKind, IVoiceStreamDecoder> _decoders;
     private short[] _decoded = [];
+    private short[] _resampled = [];
+    private short[] _stepped = [];
     private SceneVoiceInit? _init;
 
     /// <summary>The records, each making its decoders with <paramref name="decoders"/>.</summary>
@@ -128,6 +130,9 @@ public sealed class VoiceChannels : IDisposable
 
     /// <summary>Why a packet could not be decoded on this machine, or null: a missing native library.</summary>
     public string? Refusal { get; private set; }
+
+    /// <summary>Samples handed to the rings so far, by every write, as the write counted them (the probes' instrument).</summary>
+    public long SamplesWritten { get; private set; }
 
     /// <summary>Frames a decoder rejected so far, each left silent as the engine's decompress leaves it.</summary>
     public int RejectedFrames { get; private set; }
@@ -245,10 +250,79 @@ public sealed class VoiceChannels : IDisposable
 
         RejectedFrames += record.Decoder(framing.Kind, _decoders).Decode(body.Span, decoded);
         record.Gain.Process(decoded);
-        record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
 
+        if (IsSpeex(_init))
+        {
+            // Pending the owner (finding 118, round 5): the 64-bit client cannot load `vaudio_speex`, so this path keeps
+            // the ring at the codec's rate, as before.
+            record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
+            SamplesWritten += decoded.Length;
+            return (channel, assigned);
+        }
+
+        int rate = RingRate(_init, framing.SampleRate);
+        ReadOnlySpan<short> atRing = decoded;
+
+        if (framing.Kind is VoiceKind.Opus or VoiceKind.Silk && framing.SampleRate != rate)
+        {
+            // *Interpolated:* Steam's `DecompressVoice` (vtable +0x58) is asked for the ring's rate and resamples itself,
+            // by a method that is closed. Here the same linear stepping as the engine's write, from the packet's start.
+            double carry = 0;
+            Span<short> resampled = Scratch(ref _resampled, (int)((long)decoded.Length * rate / framing.SampleRate) + 1);
+            atRing = resampled[..Stepped(decoded, (double)framing.SampleRate / rate, ref carry, resampled)];
+        }
+
+        SamplesWritten += record.WriteStepped(atRing, rate, Scratch(ref _stepped, atRing.Length));
         return (channel, assigned);
     }
+
+    /// <summary>
+    /// `Voice_AddIncomingData`'s write (`0x180056eb0`, the loop at `0x18005705a`): from the carried position <c>p</c>, while
+    /// <c>p &lt; n - 1</c>, the sample linear between <c>s[floor p]</c> and <c>s[floor p + 1]</c>, truncated to a short,
+    /// then <c>p += step</c>; the fraction left is carried (`+0xac60`).
+    /// </summary>
+    /// <param name="samples">The decoded samples.</param>
+    /// <param name="step">The step.</param>
+    /// <param name="carry">The carried fraction, updated.</param>
+    /// <param name="into">Room for the samples written.</param>
+    /// <returns>How many were written to the start of <paramref name="into"/>.</returns>
+    internal static int Stepped(ReadOnlySpan<short> samples, double step, ref double carry, Span<short> into)
+    {
+        int written = 0;
+        double p = carry;
+
+        for (; p < samples.Length - 1; p += step)
+        {
+            int at = (int)p;
+            double low = samples[at];
+            into[written++] = (short)(int)(((p - Math.Floor(p)) * (samples[at + 1] - low)) + low);
+        }
+
+        carry = p - Math.Floor(p);
+        return written;
+    }
+
+    private static Span<short> Scratch(ref short[] buffer, int length)
+    {
+        if (buffer.Length < length)
+        {
+            buffer = new short[length];
+        }
+
+        return buffer.AsSpan(0, length);
+    }
+
+    private static bool IsSpeex(SceneVoiceInit? init) => string.Equals(init?.Codec, "vaudio_speex", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The ring's rate, `DAT_1804611bc` as `Voice_Init` (`0x180058700`) sets it: 44100 for `steam` with no rate, else the
+    /// init's rate, 0 included. An init carrying no rate (a legacy quality) takes the codec's rate here: the engine's
+    /// reader fills one in, and that fill is not yet read.
+    /// </summary>
+    private static int RingRate(SceneVoiceInit? init, int codecRate) =>
+        init is { SampleRate: not (null or 0) } || string.Equals(init?.Codec, "steam", StringComparison.OrdinalIgnoreCase)
+            ? OutputRate(init, codecRate)
+            : init?.SampleRate ?? codecRate;
 
     /// <summary>
     /// `Voice_GetOutputData` (`0x180057dc0`), the mixer's read of a started channel: what the ring holds, up to what is
@@ -325,10 +399,18 @@ public sealed class VoiceChannels : IDisposable
                     // `CAudioSourceVoice` takes its rate from `Voice_Init` (FUN_18005a750 asks FUN_180058e80 for
                     // `DAT_1804611bc`), never from a packet, so a channel that started on nothing still has one: the init
                     // codec's own decode rate, or for `steam` the output rate (`OutputRate`).
-                    if (record.Rate == 0)
+                    if (!record.Begun)
                     {
-                        int rate = VoiceDecoding.Frame(_init?.Codec, default).SampleRate is > 0 and int codec ? codec : OutputRate(_init, 0);
-                        record.Begin(rate, Capacity(rate, OutputRate(_init, rate)));
+                        int codec = VoiceDecoding.Frame(_init?.Codec, default).SampleRate;
+
+                        if (IsSpeex(_init))
+                        {
+                            record.Begin(codec, Capacity(codec, OutputRate(_init, codec)));
+                        }
+                        else
+                        {
+                            record.Begin(RingRate(_init, codec), BufferSamples);
+                        }
                     }
 
                     record.Started = true;
@@ -368,6 +450,9 @@ public sealed class VoiceChannels : IDisposable
         private readonly Dictionary<VoiceKind, IVoiceStreamDecoder> _decoders = [];
         private short[] _ring = [];
         private int _readAt;
+
+        /// <summary>`+0xac60`: the write's fractional position, carried from one packet to the next.</summary>
+        private double _carry;
 
         public int Entity { get; private set; } = -1;
 
@@ -422,6 +507,8 @@ public sealed class VoiceChannels : IDisposable
             Count = 0;
             _readAt = 0;
             Rate = 0;
+            Begun = false;
+            _carry = 0;
 
             foreach (IVoiceStreamDecoder decoder in _decoders.Values)
             {
@@ -437,9 +524,9 @@ public sealed class VoiceChannels : IDisposable
         /// </summary>
         public void Write(ReadOnlySpan<short> samples, int rate, int capacity)
         {
-            if (Rate == 0)
+            if (!Begun)
             {
-                // ponytail: the ring takes its first packet's rate; a run whose codec changes mid-stream keeps it.
+                // ponytail: the Speex path's ring takes its first packet's rate, pending the owner (finding 118, round 5).
                 Begin(rate, capacity);
             }
 
@@ -469,9 +556,31 @@ public sealed class VoiceChannels : IDisposable
             Count += samples.Length;
         }
 
+        /// <summary>
+        /// The engine's write into a ring at the init's rate: <see cref="Stepped"/> at
+        /// <c>FUN_18021eaa0(rate) / rate</c>, which is 1 in playback (its 11025 is for recording voice to a file), so a
+        /// packet of <c>n</c> samples writes <c>n - 1</c>. A rate of 0 steps by a NaN: <c>s[0]</c>, then nothing again.
+        /// </summary>
+        public int WriteStepped(ReadOnlySpan<short> samples, int rate, Span<short> into)
+        {
+            if (!Begun)
+            {
+                Begin(rate, BufferSamples);
+            }
+
+            int written = Stepped(samples, (double)rate / rate, ref _carry, into);
+            Write(into[..written], rate, BufferSamples);
+            return written;
+        }
+
+        /// <summary>Whether the ring has its rate and length: set by the first write, or by a start on nothing.</summary>
+        public bool Begun { get; private set; }
+
         /// <summary>Fixes the ring's rate and its length at that rate, empty.</summary>
         public void Begin(int rate, int capacity)
         {
+            Begun = true;
+            _carry = 0;
             Rate = rate;
             _ring = _ring.Length == Math.Max(1, capacity) ? _ring : new short[Math.Max(1, capacity)];
             _readAt = 0;

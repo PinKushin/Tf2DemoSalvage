@@ -2336,6 +2336,45 @@ the copy read in August (`0x6A0CF5DD`, under `D:\ghidra-proj\celt-analysis`). It
 carries 22050, so for CELT the ring's rate, the plugin's rate and the init's rate are all the same. That leaves the write
 loop as CELT's only divergence: `n - 1` samples a packet.
 
+### Group C, voice: step 3, the write loop ported for CELT and `steam` (2026-12-12)
+
+The engine's write, as read in rounds 4 and 5, is now `VoiceChannels.Stepped`. Starting from the carried position `p`,
+and while `p < n - 1`, it writes the sample linear between `s[floor p]` and `s[floor p + 1]`, truncated to a short. Then
+`p` grows by the step. The fraction left over is carried in the record, as the engine carries it at `+0xac60`. The
+step is `FUN_18021eaa0(rate) / rate`: 1 in playback, and a NaN at a rate of 0. Under every init but `vaudio_speex`:
+
+- **The ring is at the init's rate** (`DAT_1804611bc`). For `steam` with no rate that is 44100, and an init carrying
+  0 gives 0. Its length is always `0xac44` bytes. This replaces the old per-packet rate, which the ring took from its
+  first packet.
+- **CELT is written raw at that rate.** The plugin decodes at the mode's rate, which is the init's 22050 on every CELT
+  specimen.
+- **SILK and Opus under `steam` are resampled to the ring's rate first.** *Interpolated, and named in the code:*
+  Steam's `DecompressVoice` does this itself, by a method that is closed. Here it is the same linear stepping from each
+  packet's start, at codec rate over ring rate. Then the engine's step of 1 writes `n - 1` of the result.
+- **A ring rate of 0** writes a packet's first sample, then carries a NaN, so nothing later is written.
+- **An init carrying no rate** (a legacy quality) takes the codec's rate. The engine's reader fills one in, and that
+  fill is not read yet.
+
+**`vaudio_speex` keeps its old path, pending the owner** (round 5): the ring at the codec's rate, every sample
+written. The HUD plan (`VoicePlan`) still lays out spurts on the old arithmetic. That is group G's.
+
+Tests: `Add_TwoCeltPackets_WriteEachButItsLastSample` (exact values),
+`Add_AtARingRateOfZero_WritesTheFirstSampleThenNothing`, `Add_AnOpusPacketUnderSteamWithNoRate_IsWrittenAt44100`
+(880 of 480 at 24 kHz), and `Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate`, which replaces the pinned
+ceiling.
+
+**The corpus control** (*measured*, the `voice-written` probe with the native decoders; "framed" is what the old path
+wrote):
+
+| demo | init | packets | framed | written |
+|---|---|---|---|---|
+| `z1800` | `vaudio_celt` 22050 | 806, four speakers | 555,520 | 554,714 (framed less one a packet, every speaker) |
+| `tf2-live-build11138802-spec-pov` | `vaudio_celt` 22050 | 79 | 54,272 | 54,193 |
+| `tf2-2011-build4604-spec-pov` | `vaudio_speex`, no rate | 88 | 32,480 | 32,480 (unchanged, as intended) |
+
+No gcor demo carries `steam` voice. The live specimen was recorded with `sv_voicecodec vaudio_celt`, so the `steam`
+path is held by the synthetic tests alone.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

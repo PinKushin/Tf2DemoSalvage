@@ -142,8 +142,70 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// `Voice_AddIncomingData`'s write (`0x180056eb0`): at a step of 1 it writes a packet while <c>p &lt; n - 1</c>, so each
+    /// packet's last sample is dropped and the carry stays 0. Two CELT packets of 512 at 22050, the init's rate: the ring
+    /// holds samples 0 to 510 of each, gained.
+    /// </summary>
+    [Test]
+    public void Add_TwoCeltPackets_WriteEachButItsLastSample()
+    {
+        Fake fake = new() { Value = index => (short)(index + 1) };
+        VoiceChannels channels = new(fake.Make);
+        channels.Init(new SceneVoiceInit(0, "vaudio_celt", 255, 22050));
+        channels.Add(3, proximity: false, new byte[64], scale: 1f);
+        channels.Add(3, proximity: false, new byte[64], scale: 1f);
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+        int held = channels.Buffered(0);
+
+        // One short of the ring, so the fade (N = 2 at a fade of nought) touches none of what is read.
+        short[] read = new short[held - 1];
+        channels.Read(0, read, fadeSeconds: 0f);
+
+        short[] gained = [.. Enumerable.Range(0, 1024).Select(fake.Value)];
+        new VoiceAutoGain(1f).Process(gained);
+        short[] expected = [.. gained[..511], .. gained[512..1022]];
+        (held, channels.RateOf(0)).ShouldBe((1022, 22050));
+        read.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// A ring at a rate of 0 (a non-`steam` init carrying 0, `Voice_Init` setting `DAT_1804611bc` to it) steps by 0/0, a NaN:
+    /// the first packet writes its first sample, the carry is a NaN, and no later packet writes anything.
+    /// </summary>
+    [Test]
+    public void Add_AtARingRateOfZero_WritesTheFirstSampleThenNothing()
+    {
+        Fake fake = new() { Value = index => (short)(index + 1) };
+        VoiceChannels channels = new(fake.Make);
+        channels.Init(new SceneVoiceInit(0, "vaudio_celt", 255, 0));
+
+        channels.Add(3, proximity: false, new byte[64], scale: 1f);
+        int first = channels.Buffered(0);
+        channels.Add(3, proximity: false, new byte[64], scale: 1f);
+
+        (first, channels.Buffered(0), channels.RateOf(0)).ShouldBe((1, 1, 0));
+    }
+
+    /// <summary>
+    /// Under <c>steam</c> with no rate the ring is at 44100 (`Voice_Init`), and an Opus packet of 480 at 24 kHz reaches it
+    /// resampled (*interpolated*: Steam's own resampler is closed; here the engine's linear stepping at 24000/44100, which
+    /// gives the 881 positions below 479), then written by the engine's step of 1: 880.
+    /// </summary>
+    [Test]
+    public void Add_AnOpusPacketUnderSteamWithNoRate_IsWrittenAt44100()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, null));
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
+
+        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((880, 44100));
+    }
+
+    /// <summary>
     /// Under <c>steam</c>, a body that is no Steam Voice payload frames as nothing, at no rate: it writes nothing and moves
-    /// nothing, and the ring keeps its SILK samples at 16 kHz. Three SILK frames are 960 samples.
+    /// nothing, and the ring keeps its samples at 44100. Three SILK frames are 960 samples at 16 kHz, 2644 resampled, 2643
+    /// written; one read leaves 2642.
     /// </summary>
     [Test]
     public void Add_APacketFramedAsNothingOnAStartedChannel_KeepsTheRingAndItsRate()
@@ -157,7 +219,7 @@ public sealed class VoiceChannelsConformanceTests
         short[] read = new short[1];
         channels.Read(0, read, fadeSeconds: 0f);
 
-        (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((959, 16000, (short)1));
+        (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((2642, 44100, (short)1));
     }
 
     /// <summary>
@@ -193,13 +255,11 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// **The ring's ceiling, pinned:** it holds its first packet's rate, and a later packet at another rate is written at it
-    /// unresampled. The engine's ring is at the output rate, each packet resampled into it, so a stream whose codec changed
-    /// mid-run would play it at the wrong speed here. Steam Voice names one codec per payload, and none measured changes it
-    /// within a speaker's run (findings/02). Three SILK frames (960 at 16 kHz), then one Opus packet (480 at 24 kHz).
+    /// Under <c>steam</c> the ring is at the init's rate whatever each payload's codec, as the engine asks Steam for that rate:
+    /// three SILK frames (960 at 16 kHz, 2643 written) then one Opus packet (480 at 24 kHz, 880 written), both at 44100.
     /// </summary>
     [Test]
-    public void Add_ALaterPacketAtAnotherRate_IsWrittenAtTheRingsRate()
+    public void Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate()
     {
         VoiceChannels channels = new(new Fake().Make);
         channels.Init(new SceneVoiceInit(0, "steam", 5, null));
@@ -207,7 +267,7 @@ public sealed class VoiceChannelsConformanceTests
         channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(3), scale: 1f);
         channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
 
-        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((960 + 480, 16000));
+        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((2643 + 880, 44100));
     }
 
     /// <summary>
