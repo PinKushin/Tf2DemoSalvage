@@ -58,11 +58,37 @@ public static class DecapitationSounds
     /// <remarks>
     /// The schedule's decapitations come from the timeline's corpses, built one read tick at a time. A host frame that spans
     /// ticks builds only what its entity list holds at its end (`OnDataChanged` runs once a frame), so a corpse made and
-    /// deleted inside one is a placeholder there, ending before it starts, and the sound it would emit is never made.
+    /// deleted inside one is a placeholder there, ending before it starts, and the sound it would emit is never made. A slot
+    /// made, released and made again in one frame holds a placeholder and a built corpse at the same tick; the built one
+    /// emits (`c_tf_player.cpp:1245`), so its sound plays.
     /// </remarks>
-    public static bool Made(IReadOnlyList<SceneRagdoll> corpses, SceneSound sound) =>
-        sound.Script != Name
-        || !corpses.Any(corpse => corpse.EntityIndex == sound.EntityIndex && corpse.FirstTick == sound.Tick && corpse.LastTick < corpse.FirstTick);
+    public static bool Made(IReadOnlyList<SceneRagdoll> corpses, SceneSound sound)
+    {
+        ArgumentNullException.ThrowIfNull(corpses);
+
+        if (sound.Script != Name)
+        {
+            return true;
+        }
+
+        bool placeholder = false;
+        foreach (SceneRagdoll corpse in corpses)
+        {
+            if (corpse.EntityIndex != sound.EntityIndex || corpse.FirstTick != sound.Tick)
+            {
+                continue;
+            }
+
+            if (corpse.LastTick >= corpse.FirstTick)
+            {
+                return true;
+            }
+
+            placeholder = true;
+        }
+
+        return !placeholder;
+    }
 
     /// <summary>A frame's scheduled sounds without the decapitations of corpses this list never built (<see cref="Made(IReadOnlyList{SceneRagdoll}, SceneSound)"/>).</summary>
     /// <param name="corpses">The corpses an entity list built, or null for none, which keeps every sound.</param>

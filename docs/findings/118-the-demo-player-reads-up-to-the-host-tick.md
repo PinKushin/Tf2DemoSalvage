@@ -1961,7 +1961,16 @@ places align held the creation, not those fields. It now reads the drawn list it
 the host's once it has a frame), and lists the bleeding places again when the list is replaced. Held by
 `StepOver_ADecapitationTheHostNeverMade_DoesNotSpurt`: both places answer a `head`, the host's placeholder in the second
 does not spurt, the timeline's list (no moment source) spurts in both, and one presenter that listed the timeline's
-places at 104 lists the host's again at 106 rather than keep the second place, which the placeholder would answer. *Not held by a test:* the
+places at 104 lists the host's again at 106 rather than keep the second place, which the placeholder would answer.
+
+*Corrected in review round 7 (Fable):* the sound gate matched a placeholder by slot and tick alone, so a slot made,
+released and made again in one frame, a placeholder and a built corpse both at that slot and tick, dropped the built
+one's sound, which the engine plays (`c_tf_player.cpp:1245`). A decapitation is now dropped only when a placeholder
+holds its slot and tick and no built corpse does (`Made_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce`, on the
+made-twice specimen). And a jump the host had yet to land (D284) kept the props on the timeline's but the corpses on the
+stale host list it jumped from, so the death camera and the drawn bodies showed the old moment until the landing (D270).
+`CorpsesAt` now takes the host's only when no jump is pending, as the props do
+(`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`). *Not held by a test:* the
 freeze-cam callouts' wiring (`FramePresenter.WithFreezeCallouts`), whose sources are simulated roots and gib mass centres —
 both keyed by the host's drawn bodies, so without corpse physics the two lists give the same answer — and the sound's
 wiring in `ViewerPresenter.Sound`, since the session rig has no sound scripts and so schedules no decapitation. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),

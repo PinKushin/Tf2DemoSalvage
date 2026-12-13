@@ -60,11 +60,10 @@ public sealed class HostCorpseReadersTests
 
         IReadOnlyList<SceneSound> scheduled = DecapitationSounds.For(timeline.Corpses, Scripts);
 
-        (hosted == playback.Host.Corpses.All).ShouldBeTrue();
+        hosted.ShouldBeSameAs(playback.Host.Corpses.All);
 
-        // **The alignment `BurstEffects.AddDecapitationBlood` relies on**: it walks the timeline's corpses by place and
-        // spurts only at the drawn body under that place, and the drawn bodies are the host's. So each host corpse stands in
-        // the timeline's place for the same creation, the placeholder included, which draws nothing and so bleeds nothing.
+        // Each host corpse stands in the timeline's place for the same creation, the placeholder included, which draws
+        // nothing and so bleeds nothing.
         string.Join(",", hosted.Select(static corpse => (corpse.EntityIndex, corpse.FirstTick)))
             .ShouldBe(string.Join(",", timeline.Corpses.Take(hosted.Count).Select(static corpse => (corpse.EntityIndex, corpse.FirstTick))));
         (hosted.Count, hosted[^1].LastTick < hosted[^1].FirstTick).ShouldBe((timeline.Corpses.Count, true), "the placeholder in the timeline's place");
@@ -73,5 +72,64 @@ public sealed class HostCorpseReadersTests
         (string.Join(",", scheduled.Select(sound => sound.Tick)),
             string.Join(",", scheduled.Where(sound => DecapitationSounds.Made(hosted, sound)).Select(sound => sound.Tick)))
             .ShouldBe(("100,105", "100"));
+    }
+
+    /// <summary>
+    /// **A jump the host has yet to land keeps the timeline's corpses** (D283 group F, round 7, Fable; D270, D284): the host
+    /// stands at 104, where the first corpse is gone, and the viewer jumps to 105, where the second is made. Until the host
+    /// lands, the props are the timeline's, so the corpses are too, and the death camera finds the second. The control: the
+    /// same frame without the jump reads the host's list, which holds no corpse at 105.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        int jumps = 0;
+        TimelineMoments moments = new(timeline) { Playback = playback, Jumps = () => jumps };
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+        moments.PropsAt(MadeTick - 1, new List<SceneProp>());
+        Dictionary<int, Vector3> roots = [];
+
+        IReadOnlyList<SceneRagdoll> landed = moments.CorpsesAt();
+        jumps++;
+        IReadOnlyList<SceneRagdoll> jumping = moments.CorpsesAt();
+
+        landed.ShouldBeSameAs(playback.Host.Corpses.All);
+        jumping.ShouldBeSameAs(timeline.Corpses);
+        (ObserverRagdolls.Of(landed, roots, DeadPlayer, MadeTick) is not null,
+            ObserverRagdolls.Of(jumping, roots, DeadPlayer, MadeTick) is not null).ShouldBe((false, true));
+    }
+
+    /// <summary>
+    /// **A corpse made, released and made again in one frame sounds once, the second's** (D283 group F, round 7, Fable): the
+    /// first serial is released before its `OnDataChanged` (`c_baseentity.cpp:986`), a placeholder in the slot at the frame's
+    /// tick, and the second serial is made there and emits `TFPlayer.Decapitated` (`c_tf_player.cpp:1245`). Both start at
+    /// the same slot and tick, so a placeholder there must not drop the built one's sound.
+    /// </summary>
+    [Test]
+    public void Made_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation, corpseLater: [(104, EntityUpdateType.Delete)], madeTwiceAt: MadeTick);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick);
+        moments.PropsAt(MadeTick, props);
+        IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
+
+        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(hosted, DecapitationSounds.For(timeline.Corpses, Scripts));
+
+        (hosted.Count(static corpse => corpse.FirstTick == MadeTick), string.Join(",", kept.Select(static sound => sound.Tick)))
+            .ShouldBe((2, "100,105"), "the control: the placeholder and the built corpse both at 105");
     }
 }
