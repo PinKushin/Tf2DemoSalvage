@@ -229,6 +229,7 @@ public sealed class WorldPresenter(ILogger render)
             // goes up first, in the same hold of the late load's gate** (review 5, Sonnet, Fable): the pass loads on its own
             // thread (D271), so a tail appended since the textures went up is not on the device, and released bare it would
             // never go up; and with the release made here, at once, the entity models' copies follow it this frame.
+            // Not parity: the engine keeps no CPU copy to release, and has no background load to gate against.
             assets.UnderLateGate(() =>
             {
                 upload.UploadAppendedWorldTextures(assets);

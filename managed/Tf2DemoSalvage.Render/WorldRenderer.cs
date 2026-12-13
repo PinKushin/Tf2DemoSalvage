@@ -3699,8 +3699,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // its own thread (D271) and appends to these lists, so a read outside it could see them torn, and a release after it
         // would bare a tail appended between the upload and the release, never to be uploaded.
         // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
-        // Asked first outside the gate, so a frame with no tail never waits on a late model's whole read (review 4, Fable F4),
-        // and again inside it.
+        // Asked outside the gate, so a model upload's frame with no tail never waits on a late model's whole read (review 4,
+        // Fable F4); the level's upload (`WorldPresenter.Project`) calls this already holding the gate. A load only appends,
+        // so a tail seen here is still there inside the gate.
         if (_textures.Count == 0 || assets.Textures.Count <= _textures.Count)
         {
             return;
@@ -3708,16 +3709,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         assets.UnderLateGate(() =>
         {
-            if (assets.Textures.Count <= _textures.Count)
-            {
-                return;
-            }
-
             UploadTextures(device, context, assets, from: _textures.Count);
 
             // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images only
             // until they are up. One not yet released is released by the level's own upload (`WorldPresenter.Project`), which
-            // calls this first under the same hold of the gate.
+            // calls this first under the same hold of the gate. **A late model that is never packed is never uploaded**, so
+            // its tail keeps its pixels: one model's textures at most (review 6, Sonnet, Fable; ponytail: release on
+            // unload if that ever measures).
             if (assets.Released)
             {
                 assets.ReleaseUploaded();
