@@ -3093,8 +3093,9 @@ These are not defects under D270, which makes a seek reproducible: the same tick
     time). Without the reset after a landing, `Update_TheHostLandingWhileFrozen_ShowsItsSpeakers` fails. Without the
     same-tick check, the step on to 21 fails, with voice on and with voice off. Without `!jumped`, voice off with a
     seek onto the paused tick fails. With voice on, a jump always lands, so that check matters only with voice off.
-    The seeks to 40 and 60 fail only when both the tick check and the reset are removed, because either one alone
-    clears the hold.
+    The step back to 15 is not a jump, so it fails only when both the tick check and the reset are removed. Either
+    one alone clears the hold. The seeks to 40 and 60 are jumps, so `!jumped` also clears them. They fail only when
+    all three checks are removed. Both results were measured in round 13's rerun.
   - *A defect found on the way:* round 12 read the window's pause from `Window.Frame()`, which throws for a
     sound-only caller with no window. Four existing `ViewerPresenter` tests failed on it. A missing window now reads
     as not paused.
