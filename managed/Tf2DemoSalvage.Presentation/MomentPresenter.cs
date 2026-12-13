@@ -532,6 +532,7 @@ public sealed class MomentPresenter
             // the server's own end. **A skip's frames run** whatever the transport says (`IsPlaybackPaused` answers false
             // while skipping, B873 review 9, item 1), so they are no paused frames here either.
             bool viewerPaused = !view.Playing && !ShowsSkipFrames;
+            _moment.LoadsFrozen = viewerPaused;
 
             if (viewerPaused)
             {
@@ -763,7 +764,6 @@ public sealed class MomentPresenter
     /// <summary>A new render frame: the moment held from an earlier frame is posed again, at this frame's real time (B744).</summary>
     /// <param name="realTime">`gpGlobals->realtime` now; null is none.</param>
     /// <param name="viewerPaused">Whether the viewer is paused, which holds the jiggle bones (D279, B912).</param>
-    /// <param name="rebuilding">Whether a seek's pre-roll is running, whose ticks step the loader themselves.</param>
     /// <remarks>
     /// **The engine rebuilds every skeleton every frame, paused or not.** `OnRenderStart` runs `InvalidateBoneCaches` each
     /// render frame (`cdll_client_int.cpp:2163`), so `SetupBones` sees `m_iMostRecentModelBoneCounter != g_iModelBoneCounter`
@@ -775,13 +775,14 @@ public sealed class MomentPresenter
     /// alone is not a rebuild. A playing frame's `Show` replaces the held build before the pose, which drops the re-pose
     /// unread. A real time that cannot be read keeps the last one, so the jiggle clock does not fall to demo seconds.
     /// </remarks>
-    public void NextFrame(double? realTime, bool viewerPaused = false, bool rebuilding = false)
+    public void NextFrame(double? realTime, bool viewerPaused = false)
     {
         // The dynamic loader steps every render frame, paused too, and before this frame's show (D283 group D); a paused
-        // frame stays frozen (D279), so what finishes while paused shows on resume. **Not while a seek's pre-roll runs**
-        // (review 3, Fable): its ticks step the loader on the demo's clock, as the playthrough's did (D270), and a wall step
-        // between them would cost a batch its first tick's step and its clock the time since the last.
-        if (!rebuilding)
+        // frame stays frozen (D279), so what finishes while paused shows on resume. **Not while a skip's frames are shown**
+        // (review 3, Fable), a seek's pre-roll among them: its ticks step the loader on the demo's clock, as the
+        // playthrough's did (D270), and a wall step between them would cost a batch its first tick's step and its clock the
+        // time since the last. Read here, where the skip sets it, rather than passed by the view (review 4, Sonnet, Fable).
+        if (!ShowsSkipFrames)
         {
             _ = _moment.StepLoads(frozen: viewerPaused);
         }

@@ -203,8 +203,9 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     /// step was taken. A restore forgets it (review 3, Fable), so a seek's first tick steps on the checkpoint's clock.
     /// </summary>
     /// <param name="demoSeconds">The frame's demo time.</param>
+    /// <param name="frozen">Whether the frame is the viewer's paused one, as a paused seek's landing is (review 4, Fable F2, Gemini).</param>
     /// <returns>What <see cref="StepAt"/> answers, or null when the step was taken.</returns>
-    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? StepAtUnlessStepped(double demoSeconds)
+    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? StepAtUnlessStepped(double demoSeconds, bool frozen = false)
     {
         lock (_gate)
         {
@@ -214,21 +215,22 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
                 return null;
             }
 
-            return StepAt(demoSeconds);
+            return StepAt(demoSeconds, frozen);
         }
     }
 
     /// <summary>`UpdateDynamicModels` on a pass's or a pre-roll's frame: the clock advanced by the demo time since the last such step.</summary>
     /// <param name="demoSeconds">The frame's demo time.</param>
+    /// <param name="frozen">Whether the frame is the viewer's paused one (D279): a load finishing now is drawn once it resumes.</param>
     /// <returns>The models it finished and those it unloaded, as <see cref="Step"/>.</returns>
-    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded) StepAt(double demoSeconds)
+    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded) StepAt(double demoSeconds, bool frozen = false)
     {
         lock (_gate)
         {
             _now += Math.Max(0L, (long)Math.Round((demoSeconds - (_demoAt ?? demoSeconds)) * 1000d));
             _demoAt = demoSeconds;
             _wallAt = null;
-            return StepNow(frozen: false);
+            return StepNow(frozen);
         }
     }
 

@@ -71,6 +71,83 @@ public sealed class AppendedMaterialUploadTests
             () => assets.Textures.Count.ShouldBeGreaterThan(level, "the control: it appends once the gate is free"));
     }
 
+    /// <summary>
+    /// **Both texture uploads take the late load's gate** (review 4, Sonnet, Fable, Gemini): with the gate held, as a late
+    /// load holds it for its whole read, the level's upload and the tail's both wait. The control: once the gate is let go,
+    /// the tail goes up.
+    /// </summary>
+    /// <param name="appended">Whether the upload is the tail's (<c>UploadAppendedTextures</c>) or the level's whole one.</param>
+    [TestCase(true, TestName = "UploadAppendedTextures_WhileALateLoadHoldsTheGate_WaitsForIt")]
+    [TestCase(false, TestName = "UploadTextures_WhileALateLoadHoldsTheGate_WaitsForIt")]
+    [Category(TestCategories.MutationHeavy)]
+    public void UploadMaterials_WhileALateLoadHoldsTheGate_WaitsForIt(bool appended)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(8, 8);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D device");
+            return;
+        }
+
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
+        (int level, nint _, int _) = target.UploadMaterials(assets, appended: false);
+        assets.LoadModel("models/player/items/all_class/all_class_oculus_soldier.mdl", mustSkin: true).ShouldNotBeNull();
+        System.Threading.Tasks.Task<(int Materials, nint First, int FullUploads)>? upload = null;
+        bool finishedInside = true;
+
+        assets.UnderLateGate(() =>
+        {
+            upload = System.Threading.Tasks.Task.Run(() => target.UploadMaterials(assets, appended));
+            finishedInside = upload.Wait(System.TimeSpan.FromSeconds(2));
+        });
+
+        int grown = upload!.Result.Materials;
+
+        finishedInside.ShouldSatisfyAllConditions(
+            () => finishedInside.ShouldBeFalse("the upload waits for the gate"),
+            () => grown.ShouldBeGreaterThan(level, "the control: the tail goes up once the gate is free"));
+    }
+
+    /// <summary>
+    /// **A level's release waits for a tail appended since its textures went up** (review 4, Fable F3): the tail is not on
+    /// the device, so the release is owed and the tail's upload makes it. The control: with no tail, the release is made.
+    /// </summary>
+    [TestCase(true, TestName = "ReleaseUploadedThrough_WithATailNotYetUp_IsOwedUntilTheTailsUpload")]
+    [TestCase(false, TestName = "ReleaseUploadedThrough_WithNoTail_ReleasesAtOnce")]
+    [Category(TestCategories.MutationHeavy)]
+    public void ReleaseUploadedThrough_AfterTheLevelsUpload_WaitsOnlyForATail(bool tail)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(8, 8);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D device");
+            return;
+        }
+
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
+        (int level, nint _, int _) = target.UploadMaterials(assets, appended: false);
+
+        if (tail)
+        {
+            assets.LoadModel("models/player/items/all_class/all_class_oculus_soldier.mdl", mustSkin: true).ShouldNotBeNull();
+        }
+
+        assets.ReleaseUploadedThrough(level);
+        bool releasedBefore = assets.Released;
+        int heldBefore = assets.Textures.Skip(level).Count(texture => texture is { Image.Levels.Count: > 0 });
+        _ = target.UploadMaterials(assets, appended: true);
+
+        releasedBefore.ShouldSatisfyAllConditions(
+            () => releasedBefore.ShouldBe(!tail, "released at once only with nothing past the upload"),
+            () => (heldBefore > 0).ShouldBe(tail, "the tail keeps its pixels for its upload"),
+            () => assets.Released.ShouldBeTrue("the tail's upload makes the owed release"),
+            () => assets.ReleaseOwed.ShouldBeFalse());
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     [Category(TestCategories.MutationHeavy)]

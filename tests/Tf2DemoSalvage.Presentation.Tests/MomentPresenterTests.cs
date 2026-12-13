@@ -66,6 +66,29 @@ public sealed class MomentPresenterTests
         source.LastPlayersInterpolating.ShouldBe(false);
     }
 
+    /// <summary>
+    /// **A paused frame's build steps the loader frozen** (D283 group D review 4, Fable F2, Gemini; D279): the build's own
+    /// step (a seek's landing, paused) holds back what it finishes, as the render frame's paused step does. A skip's frames
+    /// run whatever the transport says, and a played frame draws what it finishes. Each case asserts the scene's flag the
+    /// build reads (`MomentScene.Pack`), which `ModelLoaderTests` proves holds a load back.
+    /// </summary>
+    /// <param name="playing">Whether the transport plays.</param>
+    /// <param name="skipping">Whether a skip's frames are shown.</param>
+    /// <param name="frozen">Whether the build steps the loader frozen.</param>
+    [TestCase(false, false, true, TestName = "Show_PausedFrame_StepsLoadsFrozen")]
+    [TestCase(true, false, false, TestName = "Show_PlayedFrame_StepsLoadsLive")]
+    [TestCase(false, true, false, TestName = "Show_PausedSkipFrame_StepsLoadsLive")]
+    public void Show_AFrame_StepsLoadsFrozenOnlyWhenPaused(bool playing, bool skipping, bool frozen)
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
+        presenter.Source = new StubSource();
+        presenter.ShowsSkipFrames = skipping;
+
+        presenter.Show(11.5, View() with { Playing = playing });
+
+        scene.LoadsFrozen.ShouldBe(frozen);
+    }
+
     /// <remarks>
     /// **The viewer's pause and its resume reach the source before it samples** (B880 review 15, item 7): playing at 10,
     /// paused at 11.5 (the whole tick 11 held), resumed at 13.25 and playing on at 14 — the resume stands. **Its end is

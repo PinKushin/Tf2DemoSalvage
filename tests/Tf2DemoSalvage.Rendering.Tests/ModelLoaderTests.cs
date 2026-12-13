@@ -225,6 +225,45 @@ public sealed class ModelLoaderTests
     }
 
     /// <summary>
+    /// **A players-only show neither steps the loader nor references a model** (review 4, Fable F1): a seek's decal replay
+    /// re-shows earlier ticks, which no playthrough frame steps again, and its lists hold the players alone. A drawn frame
+    /// queues the medkit; a players-only show after it leaves the queue for the next step. The control: a full show steps,
+    /// finishing the medkit itself, so the next step has nothing left.
+    /// </summary>
+    [TestCase(true, TestName = "Pack_APlayersOnlyShow_StepsNothing")]
+    [TestCase(false, TestName = "Pack_AFullShow_StepsTheLoader")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Pack_AShow_StepsTheLoaderUnlessPlayersOnly(bool playersOnly)
+    {
+        (MomentScene scene, ModelLoader loader) = Scene(Level(Medkit), () => 0);
+        Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
+
+        // As a seek's decal replay sets it: its lists hold the players alone, so no medkit is listed.
+        scene.PlayersOnly = playersOnly;
+        _ = Frame(scene, 2);
+
+        loader.Step().Finished.ShouldBe(playersOnly ? [Medkit] : []);
+    }
+
+    /// <summary>
+    /// **A paused seek's landing holds back what its step finishes** (review 4, Fable F2, Gemini; D279): the landing is the
+    /// paused frame after the target, so a load it finishes is drawn on the resume, as a paused playthrough's frame holds it.
+    /// The control: an unpaused build draws it in the frame that finishes it.
+    /// </summary>
+    [TestCase(true, 0, TestName = "Pack_APausedLanding_HoldsBackTheLoadItFinishes")]
+    [TestCase(false, 1, TestName = "Pack_APlayedBuild_DrawsTheLoadItFinishes")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Pack_ALoadFinishedInTheBuild_IsDrawnUnlessFrozen(bool frozen, int drawn)
+    {
+        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => 0);
+
+        Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
+
+        scene.LoadsFrozen = frozen;
+        Frame(scene, 2, MedkitProp).ShouldBe(drawn);
+    }
+
+    /// <summary>
     /// **A render frame takes no loader step while a seek's pre-roll runs** (review 3, Fable): the pre-roll's ticks step on
     /// the demo's clock, as the playthrough's did (D270). The control: the same render frame with no pre-roll steps.
     /// </summary>
@@ -238,7 +277,9 @@ public sealed class ModelLoaderTests
 
         Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
 
-        presenter.NextFrame(null, rebuilding: rebuilding);
+        // As a seek's `BeginRebuild` sets it, and its landing clears it.
+        presenter.ShowsSkipFrames = rebuilding;
+        presenter.NextFrame(null);
         scene.Pose(First);
 
         scene.Instances.Count.ShouldBe(drawn);

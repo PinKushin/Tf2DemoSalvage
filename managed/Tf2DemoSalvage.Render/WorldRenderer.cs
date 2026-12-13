@@ -3663,8 +3663,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// two seconds turned into a viewer redrawing itself once a second.
     /// </remarks>
     public void UploadTextures(
-        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapAssets assets) =>
-        UploadTextures(device, context, assets, from: 0);
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapAssets assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+
+        // Under the late load's gate, so a model the pass loads on its own thread (D271) appends to no list mid-read (review
+        // 4, Fable F3, Gemini).
+        assets.UnderLateGate(() => UploadTextures(device, context, assets, from: 0));
+    }
 
     /// <summary>How many materials the device holds a base texture slot for.</summary>
     internal int UploadedMaterials => _textures.Count;
@@ -3692,19 +3698,28 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // **Under the late load's gate** (D283 group D review 3, Sonnet, Gemini, Fable): the checkpoint pass loads models on
         // its own thread (D271) and appends to these lists, so a read outside it could see them torn, and a release after it
         // would bare a tail appended between the upload and the release, never to be uploaded.
+        // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
+        // Asked first outside the gate, so a frame with no tail never waits on a late model's whole read (review 4, Fable F4),
+        // and again inside it.
+        if (_textures.Count == 0 || (assets.Textures.Count <= _textures.Count && !assets.ReleaseOwed))
+        {
+            return;
+        }
+
         assets.UnderLateGate(() =>
         {
-            // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
-            if (_textures.Count > 0 && assets.Textures.Count > _textures.Count)
+            bool tail = assets.Textures.Count > _textures.Count;
+
+            if (tail)
             {
                 UploadTextures(device, context, assets, from: _textures.Count);
+            }
 
-                // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's
-                // images only until they are up, and the device now has them.
-                if (assets.Released)
-                {
-                    assets.ReleaseUploaded();
-                }
+            // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images only
+            // until they are up, and a level whose release waited for a tail (`MapAssets.ReleaseOwed`) is released now.
+            if ((tail && assets.Released) || assets.ReleaseOwed)
+            {
+                assets.ReleaseUploaded();
             }
         });
     }

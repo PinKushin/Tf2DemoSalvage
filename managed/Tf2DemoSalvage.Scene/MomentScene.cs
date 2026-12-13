@@ -547,6 +547,12 @@ public sealed class MomentScene : IGameSystemPerFrame
     }
 
     /// <summary>
+    /// Whether the moment is the viewer's paused frame (D279), so a loader step its build takes holds back what it finishes,
+    /// as a render frame's does: a paused seek's landing is one (review 4, Fable F2, Gemini).
+    /// </summary>
+    public bool LoadsFrozen { get; set; }
+
+    /// <summary>
     /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
     /// demo does (<c>0x1800ff260</c>). **A paused frame is frozen** (D279, above Valve): a load finishing while the viewer is
     /// paused is held back from the picture until it resumes.
@@ -1886,10 +1892,15 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **The dynamic loader's per-frame step, before this frame's references** (D283 group D, `UpdateDynamicModels`):
         // taken here only when no render frame took it since (<see cref="StepLoads"/>, <see cref="ModelLoader.StepAtUnlessStepped"/>):
         // a pass's frame or a pre-roll's, whose clock is the demo's, as the 1x playthrough's is (D270).
-        _ = StepLoadsNow(Loader?.StepAtUnlessStepped(seconds));
+        // **Not in a players-only show** (review 4, Fable F1): a seek's decal replay re-shows earlier ticks, which no
+        // playthrough frame steps again, and its lists hold the players alone, which would release every other reference.
+        if (!PlayersOnly)
+        {
+            _ = StepLoadsNow(Loader?.StepAtUnlessStepped(seconds, LoadsFrozen));
 
-        // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
-        Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
+            // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
+            Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
+        }
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only
