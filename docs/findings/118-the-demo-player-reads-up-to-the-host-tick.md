@@ -1955,8 +1955,13 @@ covered; it now runs on every branch of `SoundPresenter.FromHost`, a skip's and 
 held through `SoundPresenter.Update` (`Update_ADecapitation_PlaysOnlyForACorpseTheHostBuilt`, four cases). It also
 dropped any client sound of the corpse's entity and tick; the decapitation now carries its script
 (`SceneSound.Script`) and only it is dropped (`Update_AnotherClientSoundOfANeverBuiltCorpsesEntityAndTick_IsPlayed`).
-The blood walks the timeline's list by place and spurts at the host's drawn body in that place; the test now asserts the
-alignment that relies on, each host corpse in the timeline's place for the same creation. *Not held by a test:* the
+*Corrected in review round 7 (Gemini):* "blood was already held" was wrong. The blood decided which places bleed from
+the timeline's corpse in each place, its player, team and gib, and spurted at the host's body in that place; asserting the
+places align held the creation, not those fields. It now reads the drawn list itself (`TimelineMoments.CorpsesAt`,
+the host's once it has a frame), and lists the bleeding places again when the list is replaced. Held by
+`StepOver_ADecapitationTheHostNeverMade_DoesNotSpurt`: both places answer a `head`, the host's placeholder in the second
+does not spurt, the timeline's list (no moment source) spurts in both, and one presenter that listed the timeline's
+places at 104 lists the host's again at 106 rather than keep the second place, which the placeholder would answer. *Not held by a test:* the
 freeze-cam callouts' wiring (`FramePresenter.WithFreezeCallouts`), whose sources are simulated roots and gib mass centres —
 both keyed by the host's drawn bodies, so without corpse physics the two lists give the same answer — and the sound's
 wiring in `ViewerPresenter.Sound`, since the session rig has no sound scripts and so schedules no decapitation. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
