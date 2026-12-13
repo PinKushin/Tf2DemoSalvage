@@ -113,3 +113,5 @@ for the objectives, whose keys were already cached; what they remove is a `Concu
 per key, about 150 a frame, which is CPU. The per-thread counter read 8,025 MB twice. The earlier file's "deterministic to
 the megabyte" holds for the final binary but not in general: the baseline moved by 19 MB between runs, so the probe's
 comment now says what still lands in the count.
+
+`timeline-cost`, the probe in Method: probe deleted in D283 group H; finding 118 says how to restore it.

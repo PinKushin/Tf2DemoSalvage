@@ -297,6 +297,9 @@ public sealed class PlayerCompletenessTests
 
         // Non-zero, so a player that dropped it would restart no main cycle (B876 part 2).
         MainRestarts = 4,
+
+        // How the host posed him (D283), since null is "off the host".
+        HostPose = new HostPlayerPose("models/player/scout.mdl", 3, 0.25f, [0.5f], [], (1f, 2f, 3f)),
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// `GetLastChangeTime` stamps it with the kept `m_flSimulationTime` (`c_baseentity.cpp:2570-2590`, `:5964-5991`).
 /// </summary>
 /// <remarks>
-/// Measured with the `latch-drawn` probe on `z1800`, `PropsAt` stepped every 11 ticks: of 1,512,067 drawn places, 16
+/// Measured with the `latch-drawn` probe (deleted in D283 group H; finding 118 "Group H, probes" says how to restore it) on `z1800`, `PropsAt` stepped every 11 ticks: of 1,512,067 drawn places, 16
 /// differ between the re-decoded times (before B880 review 8, `1a074aa16`) and the kept ones (review 8 and 9, identical
 /// there — a SourceTV recording's demo and server clocks do not drift). All 16 sit where a still prop starts to move; none
 /// of the 87,233 keyframes whose stamp moved is itself a moving one. Entity 739 at 11204 was the largest in the plane:

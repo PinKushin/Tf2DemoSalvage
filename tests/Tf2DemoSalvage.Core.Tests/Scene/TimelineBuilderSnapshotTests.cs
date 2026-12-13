@@ -117,7 +117,8 @@ public sealed class TimelineBuilderSnapshotTests
     }
 
     /// <remarks>
-    /// **The snapshot the `timeline-resume` probe measures is walked with the install's inputs** (B874 review 4): each of
+    /// **The snapshot the `timeline-resume` probe measured is walked with the install's inputs** (B874 review 4; the probe is
+    /// deleted, and finding 118 "Group H, probes" says how to restore it): each of
     /// <c>MeasureSnapshot</c>'s three is observed. The scripts and the facts are counted, and walked through every command
     /// they are asked what a straight build asks them (31 and 2, the control the resume test also takes). The interp is seen
     /// in the builder's own state: the scout's one jump is queued to fire an interpolation window after it arrives (B437), so

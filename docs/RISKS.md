@@ -55697,7 +55697,8 @@ helper's (review 1), and so did `PovMatch` — not a probe, the helper the recor
 twelve more opened their own through
 `MapLocator` and handed it to the helper's build — `AnimSlotProbe`, `AttachmentProbe`, `BodygroupProbe`, `CarriedProbe`,
 `EconEffectsProbe`, `FlexProbe`, `HudModelLoadsProbe`, `ItemPropProbe`, `PaintProbe`, `TextureReadsProbe`,
-`WeaponModelProbe`, and `PoseResetProbe`, whose facts are its variable. All of them take `ProbeInstall.Game` now, so a
+`WeaponModelProbe`, and `PoseResetProbe`, whose facts are its variable (`PoseResetProbe`, `timeline-cost`, `timeline-heap`
+and `timeline-holders` were deleted in D283 group H; finding 118, "Group H, probes", says how to restore them). All of them take `ProbeInstall.Game` now, so a
 probe that builds a timeline holds one install, the one the viewer would find. Probes that measure a build's heap or bytes
 (`timeline-cost`, `timeline-heap`, `timeline-holders`, `timeline-windows`, the census) open the install before their
 first reading — `timeline-cost` before its loop, so its GC-pause column no longer includes the open (review 2). **The

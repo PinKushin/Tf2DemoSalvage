@@ -793,8 +793,8 @@ internal sealed class DemoCensus
     /// <summary>Builds the timeline the viewer builds, and measures what it holds.</summary>
     /// <remarks>
     /// **Bounded before it starts, because a timeline is 40–84 times its demo** (B439): the census skips, as a budget
-    /// skip, any demo whose 84x would pass the run's budget, and measures the rest as `timeline-heap` does — the live
-    /// heap after a full compacting collection, before and after — so the ratio is re-measured across the pool.
+    /// skip, any demo whose 84x would pass the run's budget, and measures the rest as the deleted `timeline-heap` probe
+    /// did (finding 118, group H) — the live heap after a full compacting collection, before and after — so the ratio is re-measured across the pool.
     /// </remarks>
     private void Timeline()
     {
@@ -870,7 +870,7 @@ internal sealed class DemoCensus
         GC.KeepAlive(timeline);
     }
 
-    /// <summary>The live managed heap: everything unreachable collected and compacted first, as `timeline-heap` reads it.</summary>
+    /// <summary>The live managed heap: everything unreachable collected and compacted first.</summary>
     public static long LiveHeap()
     {
         // A measurement of what is LIVE needs a full blocking collection; this is a probe, not a hot path.

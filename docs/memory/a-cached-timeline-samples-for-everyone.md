@@ -22,6 +22,7 @@ while playing, and a sticky with a corrected clock drew 352 units off; a scrub s
   lerp list — all three histories, the first-pose regime (`born + delay`), a move child's keyframes, and
   every caller-supplied input (tick, team, pause, view entity) as a resync trigger.
 - Check with `sample-history <demo>` (stepped against cold, with controls) and
-  `DemoTimelineSampleOrderTests`; any difference is a missing boundary, never noise.
+  `DemoTimelineSampleOrderTests`; any difference is a missing boundary, never noise. The `sample-history` probe was
+  deleted in D283 group H; finding 118, "Group H, probes", says how to restore it from git.
 - An absence that appears only under parallel runs is shared state, not the demo. See
   [[instrument-bugs-outnumber-decoder-bugs]], [[the-interpolation-pair-is-found-by-changetime]].

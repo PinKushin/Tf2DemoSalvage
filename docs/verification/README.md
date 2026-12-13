@@ -88,7 +88,7 @@ four locations (the owner, 2026-08-26); 1.8 GB is the part a test currently sees
 
 **2026-09-30**, `dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- timeline-heap <demo>`
 — the live heap after a full compacting collection — and the wall time of that command, `dotnet run`
-included:
+included (`timeline-heap` was deleted in D283 group H; finding 118, "Group H, probes", says how to restore it):
 
 ```
 demostf-cp_snakewater_final1-2026-08-09-0231   97.4 MB   4,692 MB   149 s
@@ -139,6 +139,8 @@ one track's):
 ```
 dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- same-tick-latch <demo> [demo...]
 ```
+
+(probe deleted in D283 group H; finding 118 says how to restore it)
 
 run over the 15 gcor demos (`tools/corpus/demos/`) and all 146 of lcor (`F:\Tf2DemoSalvage-lcor\*.dem`, the target of the
 main checkout's `tools/corpus/local` junction; its `incoming\` folder is not lcor), under `run-exclusive.ps1`.

@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// What the pruned floor's replay costs a sample inside a delay rise's window, on a synthetic track (B891 reviews 11, 12).
 /// </summary>
 /// <remarks>
-/// **Synthetic because no recording at hand has a rise** (the `same-tick-latch` scan). The track latches every tick with
+/// **Synthetic because no recording at hand has a rise** (the `same-tick-latch` scan, a probe deleted in D283 group H: finding 118). The track latches every tick with
 /// the simulation and animation times 20 behind, and all four interpolated variables move: X = tick, yaw = tick mod 360,
 /// the cycle and one pose parameter (tick mod 100)/100. The schedule is `cl_interp_ratio` clamped to 10 at
 /// <c>rise</c> and to 18 at <c>rise + 25</c> under the default `cl_updaterate` 20, so 0.5 s and 0.9 s; the delays it

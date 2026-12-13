@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Render;
@@ -77,17 +78,43 @@ public sealed class AutoExposureProbe : IProbe
             return;
         }
 
-        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+        // The demo player's host, played to the end one tick a frame (D283 group B): its feed keeps every change it read.
+        TonemapFeed? feed = null;
+        int ticks = 0;
+        int withController = 0;
+        foreach ((DemoHost host, TimelineFrame _) in HostTicks.Frames(path, ProbeInstall.Game(output)))
+        {
+            feed = host.Tonemap;
+            ticks++;
+            withController += host.Table?.OfClass(TonemapFeed.ClassName).Any() == true ? 1 : 0;
+        }
 
-        foreach ((int tick, SceneTonemap tonemap) in timeline.Tonemap.Samples)
+        if (feed is null)
+        {
+            output.WriteLine("error: control failed: the host landed on no tick.");
+            Environment.ExitCode = 1;
+            return;
+        }
+
+        foreach ((int tick, SceneTonemap tonemap) in feed.Samples)
         {
             output.WriteLine(Invariant($"tick {tick,7}: {tonemap}"));
+        }
+
+        output.WriteLine(Invariant(
+            $"control: {feed.Samples.Count} controller changes over {ticks} frames, a {TonemapFeed.ClassName} held on {withController}"));
+
+        // A controller the entity table holds that the feed never saw change is a read that dropped it.
+        if (withController > 0 && feed.Samples.Count == 0)
+        {
+            output.WriteLine("error: control failed: the demo holds a tone-map controller and the feed read no change.");
+            Environment.ExitCode = 1;
         }
 
         if (arguments.Count > 1)
         {
             int at = int.Parse(arguments[1], CultureInfo.InvariantCulture);
-            SceneTonemap held = timeline.Tonemap.At(at);
+            SceneTonemap held = feed.At(at);
             output.WriteLine(Invariant($"at {at}: range {AutoExposure.Range(held.UseMin, held.Min, held.UseMax, held.Max)}"));
         }
     }

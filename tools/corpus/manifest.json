@@ -675,7 +675,7 @@
         "why": "B876 session 5l, item 3: fourteen searched demos held no TF_STUN_CONTROLS tick, so one was authored. Recorded 2026-11-29 with TF2's `record` on a listen server (build 11191711, the TF2 MCP), cp_granary: a RED Heavy bot moved in front of the recorder and stunned by a VScript `StunPlayer( 4.0, 0.5, 2 /* TF_STUN_CONTROLS */ )`. Held locally because its userinfo carries the owner's Steam ID.",
         "map": "cp_granary",
         "pointOfView": "First Person",
-        "result": "control-stun-search: player 2 stunned with flags 2 at ticks 2022-2330 (309 ticks); its anim state skips the movement and aim on exactly those ticks."
+        "result": "control-stun-search: player 2 stunned with flags 2 at ticks 2022-2330 (309 ticks); its anim state skips the movement and aim on exactly those ticks. (control-stun-search was deleted in D283 group H; finding 118, 'Group H, probes', says how to restore it.)"
       }
     ]
   }

@@ -65,9 +65,44 @@ public sealed class HudHeard
         return heard;
     }
 
+    /// <summary>
+    /// How many sounds were ever added, forgotten or not: the count a reader of <see cref="Sounds"/> frame by frame checks
+    /// its takes against (the `static-sounds` probe's control, D283 group H).
+    /// </summary>
+    public long SoundsAdded { get; private set; }
+
+    /// <summary>
+    /// The held sounds in the half-open span (<paramref name="after"/>, <paramref name="through"/>], as the index range
+    /// [Start, End) of <see cref="Sounds"/>: found from the end, since the sounds are in tick order and a frame's span is at
+    /// its tail. The sound presenter's take of a played frame (`SoundPresenter.FromHost`).
+    /// </summary>
+    /// <param name="after">The last tick already taken.</param>
+    /// <param name="through">The tick now played.</param>
+    /// <returns>The range; Start equals End when the span holds nothing.</returns>
+    public (int Start, int End) SoundSpan(int after, int through)
+    {
+        int start = _sounds.Count;
+        while (start > 0 && _sounds[start - 1].Tick > after)
+        {
+            start--;
+        }
+
+        int end = start;
+        while (end < _sounds.Count && _sounds[end].Tick <= through)
+        {
+            end++;
+        }
+
+        return (start, end);
+    }
+
     /// <summary>A sound read.</summary>
     /// <param name="sound">The sound.</param>
-    internal void Add(SceneSound sound) => _sounds.Add(sound);
+    internal void Add(SceneSound sound)
+    {
+        _sounds.Add(sound);
+        SoundsAdded++;
+    }
 
     /// <summary>A voice packet read.</summary>
     /// <param name="voice">The packet.</param>
@@ -96,6 +131,7 @@ public sealed class HudHeard
         }
 
         _sounds.Insert(index, sound);
+        SoundsAdded++;
     }
 
     /// <summary>Drops every item at or before a tick, which is then no longer covered.</summary>

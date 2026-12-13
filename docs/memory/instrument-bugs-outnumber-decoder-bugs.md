@@ -446,7 +446,7 @@ them threw, and a `catch { continue; }` dropped them uncounted. Production walk:
 
 **How to apply:** a corpus harness walks the demo through the SAME helper production's order uses
 (`DemoCorpus.EntitySnapshots`), and an undecodable item is a counted failure, never a skip. Before
-filing a decode defect from a harness, run production on the same demo (`timeline-cost`): if production
+filing a decode defect from a harness, run production on the same demo (`timeline-cost`; probe deleted in D283 group H, finding 118 says how to restore it): if production
 decodes it cleanly, the harness is the suspect.
 
 ## A byte search over an assembly reads its resources too (B24, 2026-09-30)
