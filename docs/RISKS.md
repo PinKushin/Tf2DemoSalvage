@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — OPEN, D283 follow-up
+## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `PlaybackClockTests` 15/15, Presentation 285/285; gates at the D283 merge)
 
 **Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
 header's `PlaybackTicks`, while the host stands on 119 and the demo's content runs to 130. The transport's length is the
@@ -50206,9 +50206,31 @@ the engine never reads.
 on the next frame (round 9 made the sound wait for the frame that builds its corpse, `DecapitationSounds.BuildOf`, so it no
 longer plays without the body, but that moved the cost here; `PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed`
 holds the interim answer). Also anything else read at the transport's tick past the host's, and the ticks between the
-header's count and `dem_stop` (121 to 130 on the rig), which the transport never plays. Not fixed on the D283 group F
-branch. Next step: read `CDemoPlayer`'s end-of-file path for what it shows after `dem_stop`, then end the transport at
-`dem_stop` on the host's clock.
+header's count and `dem_stop` (121 to 130 on the rig), which the transport never plays.
+
+**Read** (decompiled, engine-2011): the `dem_stop` case of `CDemoPlayer::ReadPacket` (`0x100c88c1`) prints `%d dem_stop`
+under `demo_debug`, calls `StopPlayback` (vtable `+0x64`, `FUN_100c7d40`: "Demo playback finished", the quit under
+`demo_quitafterplayback`, then the client's stop hook) and returns nothing. Nothing in that path reads the header's tick
+count. And `dem_stop` never waits for its tick (`DemoPacketReader.Waits`), so it is read in the same `ProcessPlayback` as
+the last packet.
+
+**Fixed:** the clock takes the host's stop (`PlaybackClock(interval, lastTick, stopped)`, wired in
+`DemoSystems.OpenPlayback` from `DemoPlayback.Host.Stopped`). With a stop given, forward playback is not clamped at the
+last tick, and playback ends only when the clock is past the last tick and the host has stopped. The last frame runs its
+whole time instead of a time aimed at 120, the host reads 120 and on, and the corpse made at 120 is built with its sound
+(`PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed`, which expected 1 before). The transport bar's length is
+still the header's, and it clamps the shown tick, so the bar holds at its end while the host plays on. *Not read:* where
+TF2's own demo UI takes its total tick count, so the bar's length makes no parity claim.
+
+**Measured** (a temporary scan, deleted): no frame length of 0.015, 0.03, 0.045, 0.06, 0.075 or 0.09 seconds left a played
+frame off the host's tick on the rig. The off-tick frame the two 117 cases were built on came from the stop's aimed frame,
+so those cases now assert the frame is on the host's tick. *Not established:* the scan's empty result has no positive
+control in it; the cases' own counts are the evidence that the rig played.
+
+**Ceiling** (a `ponytail:` comment on `PlaybackClock.AtEnd`): the end needs the last tick as well as the stop, because a
+seek back from the end asks before the replay that clears the old host's stop. So a demo whose `dem_stop` comes before its
+header's count plays on to the count, holding its last frame, where the engine stops at `dem_stop`. Carry the stop's tick
+into the clock if that case turns up.
 
 ## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
 

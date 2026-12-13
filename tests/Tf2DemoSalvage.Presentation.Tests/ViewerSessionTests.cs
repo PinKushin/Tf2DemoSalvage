@@ -4002,26 +4002,23 @@ public sealed class ViewerSessionTests
     /// session's own frame asks at (`_transport.CurrentTick`, the scrubber's tick; the rig's fake records it as shown).
     /// </summary>
     /// <remarks>
-    /// **The last three cases are the frame the transport and the host disagree on** (round 8, Gemini, Sonnet; measured in
-    /// round 10, finding 118): the demo's header ends at 120 and the transport stops there. The last frame's time is aimed at
-    /// 120 from a drawn tick the earlier frames' float rounding left a hair ahead, and as a float (`Host_FilterTime`,
-    /// engine.dll `0x1801a1920`) it rounds down, to 6.99999994 intervals of the remainder (`_Host_RunFrame`, `0x1801a5eb0`):
-    /// six ticks, playback tick 119. No host is landed on the tick asked, so a corpse list read off the landed host was
-    /// none, and none kept every sound; the drawn list (`CorpsesAt`) is the host's whatever tick it stands on.
-    /// The control: the frame that crossed the sound was off the host there and on it in the first two.
+    /// **The last three cases are the frame that crosses the header's end, 120** (round 8, Gemini, Sonnet; finding 118;
+    /// B937). Until B937 the transport stopped at 120, aiming the last frame's time there, and as a float (`Host_FilterTime`,
+    /// engine.dll `0x1801a1920`) it rounded down to six ticks: playback tick 119, a frame off the host's tick. The engine has
+    /// no stop at a count and plays until `dem_stop` (`CDemoPlayer::ReadPacket`, engine-2011 `0x100c88c1`), so the frame
+    /// runs its whole time and the host reads 120 and on, making the corpse made there and playing its sound.
+    /// The control: the frame that crossed the sound was on the host's tick (measured, B937: no frame of 0.015 to 0.09
+    /// seconds leaves one off it, so the off-tick frame was the stop's).
     /// </remarks>
     /// <param name="made">The tick the second corpse is made at, whose sound the schedule holds.</param>
     /// <param name="deleted">The tick the second corpse is deleted at.</param>
     /// <param name="expected">How many decapitations the corpse's entity started.</param>
-    /// <param name="offTheHost">Whether the frame that crossed the sound asked at a tick the host was not on.</param>
-    [TestCase(105, 106, 1, false, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
-    [TestCase(105, 115, 2, false, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
-    [TestCase(117, 118, 1, true, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeOnAFrameOffItsTick_IsNotPlayed")]
-    [TestCase(117, 125, 2, true, TestName = "PlaySoundsOver_ADecapitationTheHostMadeOnAFrameOffItsTick_IsPlayed")]
-    // Not the engine's answer: the engine reads 120 on the next frame and plays it, with its body. The host never reads 120
-    // because the transport stops there (B937); this holds that the sound waits for the host's corpse meanwhile.
-    [TestCase(120, 125, 1, true, TestName = "PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed")]
-    public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected, bool offTheHost)
+    [TestCase(105, 106, 1, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
+    [TestCase(105, 115, 2, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
+    [TestCase(117, 118, 1, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeInTheFrameAcrossTheHeadersEnd_IsNotPlayed")]
+    [TestCase(117, 125, 2, TestName = "PlaySoundsOver_ADecapitationTheHostMadeInTheFrameAcrossTheHeadersEnd_IsPlayed")]
+    [TestCase(120, 125, 2, TestName = "PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed")]
+    public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected)
     {
         string tf = Path.Combine(_folder, "tf");
         Directory.CreateDirectory(Path.Combine(tf, "scripts"));
@@ -4067,7 +4064,7 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds
             .Count(static sound => sound.Script == DecapitationSounds.Name).ShouldBe(2, "the control: both corpses' sounds scheduled");
         (int Shown, int Host) crossed = asked.First(tick => tick.Shown >= made);
-        (crossed.Shown != crossed.Host).ShouldBe(offTheHost, $"the control: the frame that crossed it asked (shown, host) {crossed}");
+        crossed.Shown.ShouldBe(crossed.Host, $"the control: the frame that crossed it asked (shown, host) {crossed}");
         int corpse = rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses[^1].EntityIndex;
         sink.Started.Count(entity => entity == corpse).ShouldBe(
             expected,

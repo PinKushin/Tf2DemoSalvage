@@ -265,7 +265,7 @@ public sealed class DemoSystems
             $"{timeline?.Sounds.Count ?? 0} sounds on the timeline; " +
             (audio is null ? "no audio device, so none will play" : "output is open"));
 
-        OpenPlayback(timeline, lastTick, autoPlay, autoPlayReason);
+        OpenPlayback(timeline, lastTick, autoPlay, autoPlayReason, playback);
     }
 
     /// <summary>
@@ -365,7 +365,7 @@ public sealed class DemoSystems
     }
 
     /// <summary>The transport half of <see cref="Open"/>: the length, the clock and the autoplay.</summary>
-    private void OpenPlayback(DemoTimeline? timeline, int lastTick, bool autoPlay, string autoPlayReason)
+    private void OpenPlayback(DemoTimeline? timeline, int lastTick, bool autoPlay, string autoPlayReason, DemoPlayback? playback)
     {
         // **The transport's length is set HERE, and moving it here is the whole of B223.** It was
         // the window's job, one line after this call — and because sizing the controls also clears
@@ -406,7 +406,9 @@ public sealed class DemoSystems
         // **The rate the recording server ran, not a constant.** It is a server setting, so a box
         // left at its default runs 33 where a configured one runs 66, and replaying at the wrong
         // rate reads as a slow or fast server rather than as a defect.
-        PlaybackClock clock = new(demo.IntervalPerTick, lastTick);
+        //
+        // **Played on until the host reads `dem_stop`** (B937): the engine has no stop at a tick count.
+        PlaybackClock clock = new(demo.IntervalPerTick, lastTick, playback is { } player ? () => player.Host.Stopped : null);
 
         // The presenter owns playback over this clock from here (D62).
         _playback.Load(clock);

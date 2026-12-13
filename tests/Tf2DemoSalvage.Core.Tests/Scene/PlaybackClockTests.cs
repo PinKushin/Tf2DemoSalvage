@@ -114,6 +114,38 @@ public sealed class PlaybackClockTests
         clock.AtEnd.ShouldBeTrue();
     }
 
+    /// <remarks>
+    /// **The engine plays until `dem_stop`, not to a count** (B937): `CDemoPlayer::ReadPacket`'s stop case calls
+    /// `StopPlayback` (engine-2011 `0x100c88c1`, `FUN_100c7d40`), and nothing reads the header's tick count to end playback.
+    /// A clock given the host's stop runs past its last tick until the host has read it.
+    /// </remarks>
+    [Test]
+    public void AtEnd_PastTheLastTickBeforeTheHostStops_IsNotReachedUntilItStops()
+    {
+        bool stopped = false;
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => stopped);
+
+        clock.Advance(1.65);
+
+        clock.Tick.ShouldBe(110, "playing on past the last tick");
+        clock.AtEnd.ShouldBeFalse();
+        clock.SecondsToNextTick(1.0).ShouldBeLessThan(double.PositiveInfinity);
+
+        stopped = true;
+
+        clock.AtEnd.ShouldBeTrue();
+    }
+
+    [Test]
+    public void AtEnd_ASeekBackFromAStoppedHost_IsNotReached()
+    {
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => true);
+
+        clock.Seek(50);
+
+        clock.AtEnd.ShouldBeFalse("the host's stop is the old host's until the seek's replay");
+    }
+
     [Test]
     public void Seek_WithARemainderPending_MovesWithoutCarryingIt()
     {

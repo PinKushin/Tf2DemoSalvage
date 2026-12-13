@@ -439,6 +439,36 @@ public sealed class PlaybackPresenterTests
         view.LastShownTick.ShouldBe(10);
     }
 
+    /// <remarks>
+    /// **Playback ends when the host reads `dem_stop`, not at the clock's last tick** (B937; `CDemoPlayer::ReadPacket`'s
+    /// stop case calls `StopPlayback`, engine-2011 `0x100c88c1`): past the last tick it plays on until the host has stopped.
+    /// </remarks>
+    [Test]
+    public void Advance_PastTheLastTickUntilTheHostStops_KeepsPlaying()
+    {
+        FakePlaybackView view = new();
+        FakeElapsedTime time = new();
+        PlaybackPresenter presenter = new(view, time);
+        bool stopped = false;
+        presenter.Load(new PlaybackClock(0.015f, 10, () => stopped));
+        view.PressPlayPause(true);
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            time.Seconds = PlaybackPresenter.MaximumFrameSeconds;
+            presenter.Advance();
+        }
+
+        view.Playing.ShouldBeTrue("past the last tick, the host has not stopped");
+        presenter.Position.ShouldNotBeNull().ShouldBeGreaterThan(10);
+
+        stopped = true;
+        time.Seconds = PlaybackPresenter.MaximumFrameSeconds;
+        presenter.Advance();
+
+        view.Playing.ShouldBeFalse();
+    }
+
     [Test]
     public void Advance_ReachingTheStartInReverse_AlsoStopsPlaying()
     {

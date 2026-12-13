@@ -32,19 +32,26 @@ public sealed class PlaybackClock
 
     private readonly double _intervalPerTick;
     private readonly int _lastTick;
+    private readonly Func<bool>? _stopped;
 
     private double _position;
 
     /// <summary>Creates a clock for one demo.</summary>
     /// <param name="intervalPerTick">Seconds per tick, or zero to use the engine default.</param>
-    /// <param name="lastTick">The demo's final tick; playback stops there.</param>
+    /// <param name="lastTick">The demo's final tick: the end a seek is clamped to, and where playback stops without <paramref name="stopped"/>.</param>
+    /// <param name="stopped">
+    /// Whether the host has read `dem_stop`; given, it alone ends forward playback, which runs past <paramref name="lastTick"/>
+    /// until it does (B937). The engine plays until `dem_stop` (`CDemoPlayer::ReadPacket`'s stop case calls `StopPlayback`,
+    /// engine-2011 `0x100c88c1`, `FUN_100c7d40`), and reads no tick count to end it.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="lastTick"/> is negative.</exception>
-    public PlaybackClock(float intervalPerTick, int lastTick)
+    public PlaybackClock(float intervalPerTick, int lastTick, Func<bool>? stopped = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(lastTick);
 
         _intervalPerTick = intervalPerTick > 0f ? intervalPerTick : DefaultIntervalPerTick;
         _lastTick = lastTick;
+        _stopped = stopped;
     }
 
     /// <summary>How fast playback runs; one is real time, negative runs backwards.</summary>
@@ -82,8 +89,16 @@ public sealed class PlaybackClock
     /// </remarks>
     public double Position => _position;
 
-    /// <summary>Whether playback has reached the end of the demo.</summary>
-    public bool AtEnd => _position >= _lastTick;
+    /// <summary>Whether playback has reached the end of the demo: the last tick, and the host's stop when one is given.</summary>
+    /// <remarks>
+    /// ponytail: the last tick as well, because a seek back from the end asks before the replay that clears the stop; a demo
+    /// whose `dem_stop` comes before its header's count plays on to the count, holding the last frame. Carry the stop's
+    /// tick if that matters.
+    /// </remarks>
+    public bool AtEnd => _position >= _lastTick && (_stopped?.Invoke() ?? true);
+
+    /// <summary>The farthest forward playback may run: unbounded until the host stops, when it ends playback.</summary>
+    private double ForwardEnd => _stopped is null ? _lastTick : double.MaxValue;
 
     /// <summary>Whether reverse playback has reached the start.</summary>
     public bool AtStart => _position <= 0;
@@ -107,7 +122,7 @@ public sealed class PlaybackClock
             return;
         }
 
-        _position = Math.Clamp(_position + (seconds * scale / _intervalPerTick), 0, _lastTick);
+        _position = Math.Clamp(_position + (seconds * scale / _intervalPerTick), 0, ForwardEnd);
     }
 
     /// <summary>The real seconds until the position reaches the next whole tick it travels towards at a speed.</summary>
@@ -133,7 +148,7 @@ public sealed class PlaybackClock
     /// <see cref="Advance(double, double)"/> by <see cref="SecondsToNextTick"/> could land a rounding error short of it.</summary>
     /// <param name="scale">The speed whose direction to step in.</param>
     public void StepToNextTick(double scale) =>
-        _position = Math.Clamp(scale > 0 ? Math.Floor(_position) + 1 : Math.Ceiling(_position) - 1, 0, _lastTick);
+        _position = Math.Clamp(scale > 0 ? Math.Floor(_position) + 1 : Math.Ceiling(_position) - 1, 0, ForwardEnd);
 
     /// <summary>Jumps to a tick, discarding any part-tick already accumulated.</summary>
     /// <param name="tick">Where to go; clamped to the demo.</param>
