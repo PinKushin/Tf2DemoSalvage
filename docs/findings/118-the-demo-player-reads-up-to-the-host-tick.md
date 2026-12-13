@@ -2857,6 +2857,108 @@ The review of `5386cebd3`.
   code. **Open gap:** a single Steam packet of more than 11264 output samples would play here and be dropped by TF2.
   At 24000 Hz that is about 0.47 s in one packet, and no such packet is known.
 
+### Group C, voice: the mixer's bottom layer, read (2026-12-13)
+
+**Why this section exists.** The review named the cause of eleven rounds: voice was ported from the top down. Each
+round guessed the layer below it: what calls the mixer's read, how often, how much, and at which rate. This section
+reads that layer in both clients before any of it is ported again. *Read from the binary* unless marked otherwise.
+Today's client is `F:/SteamLibrary/steamapps/common/Team Fortress 2/bin/x64/engine.dll`. The 2011 client is
+`engine-2011.dll` (32-bit, build 4604).
+
+**What this read overturns.** Three earlier claims are not engine behaviour:
+- *A start's first paint of 0.1 s.* The engine paints no first read at a start. The next paint of the whole mixer reads
+  from the channel, along with every other sound.
+- *A voice painted at its own rate over 44100.* A channel is painted only by the pass whose rate equals its own, at a
+  step of its pitch. A channel at any other rate is never painted.
+- *The 0x3fc chunk split.* It never fires in today's client, because each paint is 512 output samples.
+
+The numbers 4410, 2206, 801, 1104, 4411 and the chunk split 256-255-255-255-83 in the round 10 tests came from those
+claims. They are not engine numbers.
+
+#### How often the mixer paints, today's client
+
+`S_Update` (the caller, `0x180030560`–`0x18003062a`) first updates an estimate of the frame time:
+
+- `est = est × 0.9 + frametime × 0.1` (`0x1800305c5`–`0x1800305ef`). The constants 0.9 and 0.1 are at `0x18035dd38`
+  and `0x18035dd2c`. `est` is the float at `0x1804600e4`.
+- `frametime` comes from `CEngine` vtable `+0x30` (`0x180018f10`, which returns `[this + 8]`). *Interpolated:* this is
+  `CEngine::GetFrameTime`, the real frame time, not `host_frametime`. `sys_engine.cpp` is not published.
+- `mixahead = est + snd_mixahead` (`0x1800305f7`). `snd_mixahead` defaults to "0.1", flag `0x80`
+  (`FUN_180001bf0`).
+
+`S_Update_Guts(mixahead)` (`0x1800306c0`, `snd_dma.cpp`) then paints whole buffers of 512 output samples:
+
+- `queued` = device vtable `+0x18`. The device is the XAudio2 one (`FUN_18027e800`, vtable `0x1803d5230`), and
+  `+0x18` (`0x1801fb070`) returns its count of submitted buffers not yet played (`+0x50`).
+- `free` = vtable `+0x20` (`0x18027ee30`): `+0x44 - queued`. `+0x44` is the buffer count, 13 (`_DAT_1804a3fd0 = 0xd`,
+  `FUN_18002be20`; copied in `FUN_18027ee60`).
+- `left = mixahead - queued × 512 / 44100`. If `left > 0`, `n = (int)(left × 86.13281 + 1)`, at most `free`. 86.13281
+  is 44100 / 512.
+- Each of the `n` buffers is one `MIX_PaintChannels(paintedtime + 0x200)` (`0x180045620`).
+- A branch for a movie being recorded (`FUN_180046cb0`) paints by the recording's clock instead. Playback never takes
+  it.
+
+So the device holds about `mixahead` of audio, and each frame paints the buffers it played since the last frame. After
+a stall, the queue is empty and 13 buffers fill it again: there is no 0.1 s cap per pass.
+
+#### How often the mixer paints, the 2011 client
+
+`S_Update` (`FUN_101889c0`, `0x10188f80`–`0x10188fe7`) updates the same estimate: 0.1 (`0x102c0e4c`) and 0.9
+(`0x102bd2b0`), plus `snd_mixahead`. `S_Update_Guts` (`FUN_10185570`) then works by end time, not buffers:
+
+- `soundtime` is the device's play position (`FUN_10183050`). The device is DirectSound (`FUN_1017c810`, vtable
+  `0x102f4cf4`).
+- `endtime` = device vtable `+0x20` (`0x1017afa0`) of `(mixahead, soundtime, paintedtime)`:
+  - `end = soundtime + (int)(44100 × mixahead)`. If `end <= paintedtime`, nothing is painted.
+  - Otherwise `n = end - paintedtime`, rounded up to a multiple of 4. If that is under 512, it is 512. Then
+    `end = paintedtime + n`.
+  - If `end - soundtime` exceeds the device's buffer (vtable `+0x70`, `+0x10`), `end = soundtime + buffer`. 4 is then
+    added minus `end & 3`, so an aligned end gains 4. The buffer is `0x10000` bytes (`FUN_1017c8a0`,
+    `0x1017cd5f`). *Arithmetic:* at 16-bit stereo that is 16384 samples.
+- `MIX_PaintChannels(end)` (`FUN_1019a8b0`) paints from `paintedtime` to `end` in chunks of at most `0x3fc`
+  output samples.
+
+#### Which channels a paint reads, both clients
+
+`MIX_MixChannelsToPaintbuffer` (x64 `0x18003f7f0`, 2011 `FUN_10199f30`) is called once per pass rate. The callers
+pass only three rates: 11025, 22050 and 44100 (x64 `FUN_180041580` and `FUN_180040a80`; 2011 `FUN_1019a300` and
+`FUN_1019a1c0`).
+
+- For each channel, the pass mixes it only when the pass rate equals the source's rate. The source's rate is vtable
+  `+0x28` on x64 and `+0x14` on 2011. For a voice source that is `Voice_SamplesPerSec` (`0x180058e80`): the ring's
+  rate `DAT_1804611bc`, made 11025 only while voice is being recorded to a file (`FUN_18021eaa0`).
+- The count each channel gets is `(end - paintedtime) / (44100 / rate)`, integer division. That is 128 at 11025, 256
+  at 22050 and 512 at 44100 for one x64 buffer.
+- The step is the channel's pitch, since source rate and pass rate are equal. A voice plays at pitch 100, so the step
+  is exactly 1.
+
+**A voice at any other rate is never painted.** Rates 0, 8000, 12000, 16000 and 24000 match no pass. So
+`MixDataToDevice` is never called, `Voice_GetOutputData` never reads the ring, and the channel is never starved.
+`Voice_Idle` keeps it, speaking, until a `Voice_Deinit`. *This reverses rounds 6 and 7*, which had a rate-0 channel
+read 2 samples at its first chunk and starved. `MixDataToDevice` is never reached at that rate.
+
+#### The pitch multiplier
+
+Before it mixes, the pass multiplies each channel's pitch (`+0xbc` on x64) by a factor, and restores it afterwards.
+The factor is 1 unless `DAT_180522e38` vtable `+0x30` is true and `DAT_180522e38` is `PTR_DAT_18047c210`, the engine's
+own demo player (`0x18077b660`, vtable `0x1803b52c0`).
+
+- `+0x30` (`0x180072a30`) returns the byte at `+0x5b0`. *Interpolated:* `IsPlayingBack`.
+- `+0x60` (`0x1801eff90`) calls `DAT_18077b580` vtable `+0xa8`, or returns 1 when that is null. `DAT_18077b580` is
+  set from an interface's `+0x90` (`FUN_18006e760`). `+0xa8` is slot 21. In the published
+  `IReplayPerformanceController` (`src/common/replay/ireplayperformancecontroller.h`), slot 21, counting the
+  destructor, is `GetPlaybackTimeScale`.
+
+So the factor is the **replay editor's time scale, not `demo_timescale`**. Its body is in `replay.dll`, which is not
+read. A plain `.dem` has no replay performance, so the factor is 1 there. *Interpolated:* the controller returns 1 when
+no performance is playing. The 2011 client has the same test (`DAT_103c86a8` vtable `+0x18` and `+0x30`). So nothing
+is ported. A voice's step stays 1, and the 14-bit path (`0x18003f000`) for a non-integer pitch is never taken.
+
+#### Where the round 11 text above was right
+
+`index + 7` and `+ 8`, the 0x5800 cap, and the ring's own read (`Voice_GetOutputData`) are unchanged. Each read is
+now asked for by a paint of the whole mixer, in the counts above.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a
