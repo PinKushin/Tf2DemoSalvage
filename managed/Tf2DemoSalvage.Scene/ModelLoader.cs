@@ -61,6 +61,9 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     private readonly Dictionary<string, Record> _records = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _queue = [];
     private readonly Dictionary<Holder, string> _referenced = [];
+
+    /// <summary>The model each own holder's occupant named on the wire when it was last listed.</summary>
+    private readonly Dictionary<Holder, string> _wireOf = [];
     private readonly HashSet<Holder> _seen = [];
     private readonly Dictionary<(int Entity, bool FirstPerson), int> _ordinals = [];
     private readonly List<Holder> _gone = [];
@@ -72,6 +75,7 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     private long? _wallAt;
     private double? _demoAt;
     private bool _frozen;
+    private bool _stepped;
     private int _arrived;
 
     /// <summary>A model's geometry as the engine's lookup answers it this frame; null for one not drawn yet or not a studio model.</summary>
@@ -112,15 +116,20 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     /// <param name="drawn">The entities the frame draws.</param>
     /// <param name="hidden">The entities it holds hidden.</param>
     /// <param name="undrawn">The entities it animates and does not draw.</param>
-    /// <param name="keeps">
-    /// Whether an entity in none of the three still exists holding a model, dormant or no-draw: the engine releases only on a
-    /// model change or a delete (`Clear`, <c>c_baseanimating.cpp:5892</c>). Null for a caller that knows of none.
+    /// <param name="occupant">
+    /// The model each slot's occupant names on the wire, dormant or no-draw included, or null for an empty slot: an entity in
+    /// none of the three keeps its reference while that is unchanged since it was last listed, as the engine releases only
+    /// on a model change or a delete (`Clear`, <c>c_baseanimating.cpp:5892</c>). Null for a caller that knows of none.
     /// </param>
+    /// <remarks>
+    /// The wire's name, not the drawn one (review 3, Fable): a prop's path can be rewritten for drawing (a weapon's world
+    /// model, a disguise), so the two need not match.
+    /// </remarks>
     public void Reference(
         IReadOnlyList<SceneProp> drawn,
         IReadOnlyList<SceneProp> hidden,
         IReadOnlyList<SceneProp> undrawn,
-        Func<int, string, bool>? keeps)
+        Func<int, string?>? occupant)
     {
         ArgumentNullException.ThrowIfNull(drawn);
         ArgumentNullException.ThrowIfNull(hidden);
@@ -135,12 +144,18 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
             Hold(undrawn);
             _gone.Clear();
 
-            foreach ((Holder holder, string path) in _referenced)
+            foreach (Holder holder in _referenced.Keys)
             {
                 // Only an entity's own model is the entity's: a second prop of it, or a first-person one, goes with its prop.
                 bool own = holder is { FirstPerson: false, Ordinal: 0 };
+                string? named = own ? occupant?.Invoke(holder.Entity) : null;
 
-                if (!_seen.Contains(holder) && !(own && keeps?.Invoke(holder.Entity, path) == true))
+                if (_seen.Contains(holder))
+                {
+                    SetOrForget(_wireOf, holder, named);
+                }
+                else if (named is null || !_wireOf.TryGetValue(holder, out string? listed) ||
+                    !string.Equals(named, listed, StringComparison.OrdinalIgnoreCase))
                 {
                     _gone.Add(holder);
                 }
@@ -150,6 +165,19 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
             {
                 Release(_referenced[holder]);
                 _referenced.Remove(holder);
+                _wireOf.Remove(holder);
+            }
+        }
+
+        static void SetOrForget(Dictionary<Holder, string> into, Holder holder, string? named)
+        {
+            if (named is null)
+            {
+                into.Remove(holder);
+            }
+            else
+            {
+                into[holder] = named;
             }
         }
     }
@@ -165,7 +193,28 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
             _now += Math.Max(0L, wall - (_wallAt ?? wall));
             _wallAt = wall;
             _demoAt = null;
+            _stepped = true;
             return StepNow(frozen);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="StepAt"/>, unless a played frame's <see cref="Step"/> ran since the last call or restore: the frame's one
+    /// step was taken. A restore forgets it (review 3, Fable), so a seek's first tick steps on the checkpoint's clock.
+    /// </summary>
+    /// <param name="demoSeconds">The frame's demo time.</param>
+    /// <returns>What <see cref="StepAt"/> answers, or null when the step was taken.</returns>
+    public (IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? StepAtUnlessStepped(double demoSeconds)
+    {
+        lock (_gate)
+        {
+            if (_stepped)
+            {
+                _stepped = false;
+                return null;
+            }
+
+            return StepAt(demoSeconds);
         }
     }
 
@@ -260,7 +309,9 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
 
         lock (_gate)
         {
-            while (_arrived < arrivals.Count && arrivals[_arrived].Tick <= tick)
+            // A level load's entry is passed whatever its tick (review 3, Fable): the record is in read order with raw command
+            // ticks, so a signon or block entry stamped past a later packet would otherwise hold back every arrival after it.
+            while (_arrived < arrivals.Count && (arrivals[_arrived].Signon || arrivals[_arrived].Tick <= tick))
             {
                 PrecacheArrival arrival = arrivals[_arrived++];
 
@@ -279,10 +330,16 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
     {
         lock (_gate)
         {
+            // A load the frozen frame held back is the playthrough's loaded model (review 3, Fable, Gemini): the pause and its
+            // reveal are not saved, so a restored record kept the flag would answer nothing for good.
             return new SavedLoader(
-                new Dictionary<string, Record>(_records, StringComparer.OrdinalIgnoreCase),
+                _records.ToDictionary(
+                    static pair => pair.Key,
+                    static pair => pair.Value with { LoadedWhileFrozen = false },
+                    StringComparer.OrdinalIgnoreCase),
                 [.. _queue],
                 new Dictionary<Holder, string>(_referenced),
+                new Dictionary<Holder, string>(_wireOf),
                 _loading,
                 _now,
                 _demoAt);
@@ -315,8 +372,10 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
         _records.Clear();
         _queue.Clear();
         _referenced.Clear();
+        _wireOf.Clear();
         _frozenFinished.Clear();
         _frozen = false;
+        _stepped = false;
         _wallAt = null;
         _loading = saved?.Loading;
         _now = saved?.Now ?? 0L;
@@ -337,6 +396,11 @@ public sealed class ModelLoader(MapAssets assets, Func<long>? clock = null)
         foreach ((Holder holder, string path) in saved.Referenced)
         {
             _referenced[holder] = path;
+        }
+
+        foreach ((Holder holder, string path) in saved.WireOf)
+        {
+            _wireOf[holder] = path;
         }
     }
 
@@ -427,6 +491,7 @@ public sealed class SavedLoader
         IReadOnlyDictionary<string, ModelLoader.Record> records,
         IReadOnlyList<string> queue,
         IReadOnlyDictionary<ModelLoader.Holder, string> referenced,
+        IReadOnlyDictionary<ModelLoader.Holder, string> wireOf,
         string? loading,
         long now,
         double? demoAt)
@@ -434,6 +499,7 @@ public sealed class SavedLoader
         Records = records;
         Queue = queue;
         Referenced = referenced;
+        WireOf = wireOf;
         Loading = loading;
         Now = now;
         DemoAt = demoAt;
@@ -444,6 +510,8 @@ public sealed class SavedLoader
     internal IReadOnlyList<string> Queue { get; }
 
     internal IReadOnlyDictionary<ModelLoader.Holder, string> Referenced { get; }
+
+    internal IReadOnlyDictionary<ModelLoader.Holder, string> WireOf { get; }
 
     internal string? Loading { get; }
 
@@ -458,5 +526,6 @@ public sealed class SavedLoader
             CultureInfo.InvariantCulture,
             $"loader now={Now} loading={Loading} queue={string.Join(',', Queue)} records=") +
         string.Join(' ', Records.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(static pair => pair.Key + "=" + pair.Value)) +
-        " refs=" + string.Join(' ', Referenced.Select(static pair => pair.Key + "=" + pair.Value).Order(StringComparer.Ordinal));
+        " refs=" + string.Join(' ', Referenced.Select(static pair => pair.Key + "=" + pair.Value).Order(StringComparer.Ordinal)) +
+        " wire=" + string.Join(' ', WireOf.Select(static pair => pair.Key + "=" + pair.Value).Order(StringComparer.Ordinal));
 }

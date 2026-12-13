@@ -2510,7 +2510,9 @@ table it appends to kept the same images. The late read is now built by a static
 readers, and `ReleaseUploaded` releases the table's images and the animated frames too
 (`MapAssetsLateModelTests.ReleaseUploaded_TheLevelsDecodedImage_IsCollectedOnlyAfterTheRelease`: a released image is
 collected, the control before the release survives). The 20-minute `--shot` itself does not finish at the parent either:
-the seek on f12 pages at about 12 GB, which predates this work.
+the seek on f12 pages at about 12 GB, which predates this work. It is B932's classification ahead (measured
+2026-12-13 on `1e1582b25`): with it switched off the same `--shot` finishes in 282 s at a 7.30 GB peak, beside 288 s
+and 7.9 GB at `5bfeeb836`, the last commit before B932; with it on, the run is stopped at 700 s and 11.56 GB, unfinished.
 
 One part is still not the engine's: an unloaded model's vertices stay in the set's buffers until the level changes,
 because the set packs once and only appends. The model draws and loads as the engine's does; only the memory is not

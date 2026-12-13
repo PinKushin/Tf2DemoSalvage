@@ -546,9 +546,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         set => _models.Loader = value;
     }
 
-    /// <summary>Whether this render frame's loader step ran before its pack.</summary>
-    private bool _loadsStepped;
-
     /// <summary>
     /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
     /// demo does (<c>0x1800ff260</c>). **A paused frame is frozen** (D279, above Valve): a load finishing while the viewer is
@@ -558,9 +555,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <returns>The models the step unloaded, which the set has let go.</returns>
     public IReadOnlyList<string> StepLoads(bool frozen = false)
     {
-        IReadOnlyList<string> unloaded = StepLoadsNow(Loader?.Step(frozen));
-        _loadsStepped = true;
-        return unloaded;
+        return StepLoadsNow(Loader?.Step(frozen));
     }
 
     /// <summary>The loader's step, and the set letting go of what it unloaded and packing what it finished.</summary>
@@ -1134,7 +1129,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack(info.Seconds, Keeps(info));
+        Pack(info.Seconds, info.EntityModel);
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -1877,24 +1872,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>
-    /// Whether an entity the frame's lists leave out still holds a model (D283 group D): its occupant names it, so it keeps its
-    /// reference as the engine's entity does until a model change or a delete (`Clear`, <c>c_baseanimating.cpp:5892</c>).
-    /// A moment with no occupant answer falls back to dormancy, then to the dormant players.
-    /// </summary>
-    private static Func<int, string, bool> Keeps(MomentInfo info)
-    {
-        if (info.EntityModel is { } model)
-        {
-            return (entity, path) => string.Equals(model(entity), path, StringComparison.OrdinalIgnoreCase);
-        }
-
-        IReadOnlyList<SceneDormantPlayer> asleep = info.DormantPlayers ?? [];
-        Func<int, bool> dormant = info.EntityDormant ?? (entity => asleep.Any(player => player.EntityIndex == entity));
-
-        return (entity, _) => dormant(entity);
-    }
-
     /// <summary>Reads whatever geometry this moment needs, and uploads it if the set grew.</summary>
     /// <remarks>
     /// **Timed because nothing else times it, which is how it hid.** `Add` reads and decodes an MDL
@@ -1902,24 +1879,17 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack(double seconds, Func<int, string, bool> keeps)
+    private void Pack(double seconds, Func<int, string?>? occupant)
     {
         long addedAt = Stopwatch.GetTimestamp();
 
         // **The dynamic loader's per-frame step, before this frame's references** (D283 group D, `UpdateDynamicModels`):
-        // taken here only when no render frame took it (<see cref="StepLoads"/>): a pass's frame or a pre-roll's, whose clock
-        // is the demo's, as the 1x playthrough's is (D270).
-        if (_loadsStepped)
-        {
-            _loadsStepped = false;
-        }
-        else
-        {
-            _ = StepLoadsNow(Loader?.StepAt(seconds));
-        }
+        // taken here only when no render frame took it since (<see cref="StepLoads"/>, <see cref="ModelLoader.StepAtUnlessStepped"/>):
+        // a pass's frame or a pre-roll's, whose clock is the demo's, as the 1x playthrough's is (D270).
+        _ = StepLoadsNow(Loader?.StepAtUnlessStepped(seconds));
 
         // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
-        Loader?.Reference(_drawn, _hidden, _undrawn, keeps);
+        Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only

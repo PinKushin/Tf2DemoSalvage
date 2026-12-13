@@ -192,7 +192,7 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>A new render frame: the moment shown is posed again this frame, at the HUD's real time (B744).</summary>
-    public void NextFrame() => _moments.NextFrame(_viewerWindow?.VguiSeconds(), _viewerWindow?.Frame().ViewerPaused == true);
+    public void NextFrame() => _moments.NextFrame(_viewerWindow?.VguiSeconds(), _viewerWindow?.Frame().ViewerPaused == true, _effects.Skipping);
 
     /// <summary>Builds the scene at a moment through the camera now on, with no replay before it.</summary>
     /// <param name="tick">The moment to show, which may fall between ticks.</param>

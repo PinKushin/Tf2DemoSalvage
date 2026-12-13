@@ -40,6 +40,37 @@ public sealed class AppendedMaterialUploadTests
             () => fullAfter.ShouldBe(fullUploads, "no full upload ran"));
     }
 
+    /// <summary>
+    /// **A late load on another thread waits out the tail upload** (review 3, Sonnet, Gemini, Fable): the checkpoint pass
+    /// loads on its own thread (D271), and an append between the upload and its release would be bared before it was up.
+    /// The control: once the gate is let go, the load appends.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void UnderLateGate_ALateLoadOnAnotherThread_AppendsOnlyAfterIt()
+    {
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
+        int level = assets.Textures.Count;
+        System.Threading.Tasks.Task? load = null;
+        bool finishedInside = true;
+        int countInside = -1;
+
+        assets.UnderLateGate(() =>
+        {
+            load = System.Threading.Tasks.Task.Run(() => assets.LoadModel("models/player/items/all_class/all_class_oculus_soldier.mdl", mustSkin: true));
+            finishedInside = load.Wait(System.TimeSpan.FromSeconds(2));
+            countInside = assets.Textures.Count;
+        });
+
+        load!.Wait();
+
+        finishedInside.ShouldSatisfyAllConditions(
+            () => finishedInside.ShouldBeFalse("the load waits for the gate"),
+            () => countInside.ShouldBe(level),
+            () => assets.Textures.Count.ShouldBeGreaterThan(level, "the control: it appends once the gate is free"));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     [Category(TestCategories.MutationHeavy)]

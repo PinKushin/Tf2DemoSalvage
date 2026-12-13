@@ -3689,18 +3689,24 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(assets);
 
-        // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
-        if (_textures.Count > 0 && assets.Textures.Count > _textures.Count)
+        // **Under the late load's gate** (D283 group D review 3, Sonnet, Gemini, Fable): the checkpoint pass loads models on
+        // its own thread (D271) and appends to these lists, so a read outside it could see them torn, and a release after it
+        // would bare a tail appended between the upload and the release, never to be uploaded.
+        assets.UnderLateGate(() =>
         {
-            UploadTextures(device, context, assets, from: _textures.Count);
-
-            // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images
-            // only until they are up, and the device now has them.
-            if (assets.Released)
+            // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
+            if (_textures.Count > 0 && assets.Textures.Count > _textures.Count)
             {
-                assets.ReleaseUploaded();
+                UploadTextures(device, context, assets, from: _textures.Count);
+
+                // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's
+                // images only until they are up, and the device now has them.
+                if (assets.Released)
+                {
+                    assets.ReleaseUploaded();
+                }
             }
-        }
+        });
     }
 
     private void UploadTextures(

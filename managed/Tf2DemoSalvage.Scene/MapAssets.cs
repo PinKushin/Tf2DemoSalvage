@@ -1328,6 +1328,18 @@ public sealed class MapAssets
         }
     }
 
+    /// <summary>Runs <paramref name="action"/> holding the late load's gate, so no late load appends to the lists meanwhile.</summary>
+    /// <param name="action">What reads and releases the lists, as the tail upload does.</param>
+    public void UnderLateGate(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        lock (_lateGate)
+        {
+            action();
+        }
+    }
+
     /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
     private void ReleaseUnderGate()
     {

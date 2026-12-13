@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -23,6 +24,9 @@ public sealed class ModelLoaderTests
 
     /// <summary>A model no item names: the dynamic rule is the table's, not the entity's kind.</summary>
     private const string Medkit = "models/items/medkit_small.mdl";
+
+    /// <summary>A wire model name other than the drawn path, as a path rewritten for drawing leaves it.</summary>
+    private const string Other = "models/weapons/w_models/w_other.mdl";
 
     private static MapAssets Level(params string[] dynamicModels) =>
         MapAssets.Load(
@@ -75,9 +79,19 @@ public sealed class ModelLoaderTests
     private static readonly SceneProp MedkitProp = new(1, Medkit, SceneModelKind.Studio, new ScenePose(), null);
 
     /// <summary>A frame of the scene: the entities it holds, built and posed, and how many instances it drew.</summary>
-    private static int Frame(MomentScene scene, int tick, params SceneProp[] props)
+    private static int Frame(MomentScene scene, int tick, params SceneProp[] props) => Frame(scene, tick, null, props);
+
+    /// <summary><see cref="Frame(MomentScene, int, SceneProp[])"/>, each slot's occupant naming <paramref name="wire"/> or, with none, its listed prop's model.</summary>
+    private static int Frame(MomentScene scene, int tick, string? wire, params SceneProp[] props)
     {
-        MomentInfo info = First with { Tick = tick, CurrentTick = tick };
+        MomentInfo info = First with
+        {
+            Tick = tick,
+            CurrentTick = tick,
+            EntityModel = entity => props.FirstOrDefault(prop => prop.EntityIndex == entity && !prop.FirstPerson) is { } own
+                ? wire ?? own.ModelPath
+                : null,
+        };
         scene.Build([], props, info);
         scene.Pose(info);
         return scene.Instances.Count;
@@ -128,28 +142,29 @@ public sealed class ModelLoaderTests
     /// <summary>
     /// An entity the frame does not draw keeps its reference while it holds the model, dormant or no-draw: the engine's
     /// `m_AutoRefModelIndex` is released only by a model change or a delete (`Clear`, c_baseanimating.cpp:5892;
-    /// `CRefCountedModelIndex::Set`, ivmodelinfo.h:246-258).
+    /// `CRefCountedModelIndex::Set`, ivmodelinfo.h:246-258). The occupant is compared by its WIRE model, which a drawn path
+    /// rewritten for drawing need not match (review 3, Fable): "rewritten" draws the medkit for a wire model of another name.
     /// </summary>
-    [TestCase("dormant", false, TestName = "Step_AModelOnlyADormantEntityNames_StaysLoaded")]
-    [TestCase("no-draw", false, TestName = "Step_AModelOnlyANoDrawEntityNames_StaysLoaded")]
-    [TestCase("deleted", true, TestName = "Step_AModelWhoseEntityWasDeleted_Unloads")]
-    [TestCase("changed", true, TestName = "Step_AModelWhoseEntityChangedModel_Unloads")]
+    [TestCase("kept", null, false, TestName = "Step_AModelOnlyADormantOrNoDrawEntityNames_StaysLoaded")]
+    [TestCase("kept", Other, false, TestName = "Step_AModelDrawnUnderAnotherWireName_StaysLoadedWhileItsEntityHoldsIt")]
+    [TestCase("deleted", null, true, TestName = "Step_AModelWhoseEntityWasDeleted_Unloads")]
+    [TestCase("changed", null, true, TestName = "Step_AModelWhoseEntityChangedModel_Unloads")]
     [Category(TestCategories.MutationHeavy)]
-    public void Step_AModelItsEntityLeftTheLists_StaysWhileTheEntityHoldsIt(string left, bool unloads)
+    public void Step_AModelItsEntityLeftTheLists_StaysWhileTheEntityHoldsIt(string left, string? wire, bool unloads)
     {
         long now = 0;
         (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => now);
         int medkit = MedkitProp.EntityIndex;
         MomentInfo info = First with { Tick = 3, CurrentTick = 3 };
+        string named = wire ?? Medkit;
 
-        Frame(scene, 1, MedkitProp);
-        Frame(scene, 2, MedkitProp);
+        Frame(scene, 1, wire, MedkitProp);
+        Frame(scene, 2, wire, MedkitProp);
         scene.Build([], [], left switch
         {
-            "dormant" => info with { EntityDormant = entity => entity == medkit },
-            "no-draw" => info with { EntityModel = entity => entity == medkit ? Medkit : null, EntityDormant = _ => false },
-            "deleted" => info with { EntityModel = _ => null, EntityDormant = entity => entity == medkit },
-            _ => info with { EntityModel = entity => entity == medkit ? "models/props/other.mdl" : null },
+            "kept" => info with { EntityModel = entity => entity == medkit ? named : null },
+            "deleted" => info with { EntityModel = _ => null },
+            _ => info with { EntityModel = entity => entity == medkit ? "models/props/changed.mdl" : null },
         });
         scene.StepLoads().ShouldBeEmpty("the first played step starts the wall clock");
 
@@ -207,6 +222,26 @@ public sealed class ModelLoaderTests
         scene.Pose(First);
 
         (first, second, scene.Instances.Count).ShouldBe((whilePaused, whilePaused, 1));
+    }
+
+    /// <summary>
+    /// **A render frame takes no loader step while a seek's pre-roll runs** (review 3, Fable): the pre-roll's ticks step on
+    /// the demo's clock, as the playthrough's did (D270). The control: the same render frame with no pre-roll steps.
+    /// </summary>
+    [TestCase(true, 0, TestName = "NextFrame_WhileASeeksPreRollRuns_TakesNoLoaderStep")]
+    [TestCase(false, 1, TestName = "NextFrame_WithNoPreRoll_TakesTheLoaderStep")]
+    [Category(TestCategories.MutationHeavy)]
+    public void NextFrame_APendingLoad_StepsOnlyWithNoPreRoll(bool rebuilding, int drawn)
+    {
+        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => 0);
+        Tf2DemoSalvage.Presentation.MomentPresenter presenter = new(scene, new Tf2DemoSalvage.Presentation.FrameLedger(), NullLogger.Instance);
+
+        Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
+
+        presenter.NextFrame(null, rebuilding: rebuilding);
+        scene.Pose(First);
+
+        scene.Instances.Count.ShouldBe(drawn);
     }
 
     /// <summary>
@@ -312,6 +347,66 @@ public sealed class ModelLoaderTests
 
         new ModelLoader(assets).Arrive([new(ModelPrecache.TableName, 9, Hat, Preload: true, Tick: 900)], 50_000);
         assets.Geometry(Hat).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **A level load's entry stamped past a later packet holds nothing back** (review 3, Fable): the record is in read order
+    /// with raw ticks. The control: the same arrival behind a mid-match entry stamped later waits for its tick.
+    /// </summary>
+    [TestCase(true, true, TestName = "Arrive_AnArrivalAfterASignonEntryStampedLater_LoadsAtItsTick")]
+    [TestCase(false, false, TestName = "Arrive_AnArrivalAfterAMidMatchEntryStampedLater_Waits")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Arrive_AnEntryStampedPastTheNext_HoldsBackOnlyWhenNotTheLevelsLoad(bool signon, bool loads)
+    {
+        MapAssets assets = Level();
+
+        new ModelLoader(assets).Arrive(
+        [
+            new(ModelPrecache.TableName, 8, Medkit, Preload: false, Tick: 5_000, Signon: signon),
+            new(ModelPrecache.TableName, 9, Hat, Preload: true, Tick: 900),
+        ], 1_000);
+
+        (assets.Geometry(Hat) is not null).ShouldBe(loads);
+    }
+
+    /// <summary>
+    /// **A checkpoint saved while a frozen frame held a load back restores it drawable** (review 3, Fable, Gemini): the
+    /// pause and its reveal are not saved. The control: the live loader, still frozen, draws nothing of it.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void Restore_ACheckpointSavedWhileALoadWasHeldBack_DrawsIt()
+    {
+        long now = 0;
+        (MomentScene scene, ModelLoader loader) = Scene(Level(Medkit), () => now);
+
+        Frame(scene, 1, MedkitProp);
+        scene.StepLoads(frozen: true);
+        loader.Geometry(Medkit).ShouldBeNull("the control: finished while frozen, held back");
+
+        loader.Restore(loader.Save());
+        loader.Geometry(Medkit).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **A seek's first tick steps on the checkpoint's clock** (review 3, Fable): a played frame's step before the restore
+    /// does not stand for it. The control: with no restore between, the frame's step was taken.
+    /// </summary>
+    [TestCase(true, true, TestName = "StepAtUnlessStepped_AfterARestore_Steps")]
+    [TestCase(false, false, TestName = "StepAtUnlessStepped_AfterAPlayedStep_DoesNot")]
+    public void StepAtUnlessStepped_AfterAPlayedStep_StepsOnlyAfterARestore(bool restored, bool steps)
+    {
+        ModelLoader loader = new(Level());
+        SavedLoader saved = loader.Save();
+
+        _ = loader.Step();
+
+        if (restored)
+        {
+            _ = loader.Restore(saved);
+        }
+
+        (loader.StepAtUnlessStepped(1d) is not null).ShouldBe(steps);
     }
 
     /// <summary>
