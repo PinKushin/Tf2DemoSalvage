@@ -192,6 +192,27 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
         }
     }
 
+    /// <summary>
+    /// The playback tick `ReadPacket` reads `dem_stop` on, played forward: the latest tick of a command that waits before
+    /// it, since `dem_stop` itself never waits and is read in the same `ProcessPlayback` as the command before it (B937). A
+    /// file with no `dem_stop` stops there too, at its end.
+    /// </summary>
+    /// <remarks>
+    /// Exact for a recording played forward after its one `dem_synctick` and its first full update, which is every
+    /// recording the engine writes. This tick is later than the reader's stop, and never earlier, in two cases: the highest
+    /// waiting tick sits before the first full update (nothing waits then), or a skip reads the end (a skip waits for
+    /// nothing and plays at the last packet's tick). The transport then runs on over the held last frame and ends (B937
+    /// review 3, Fable, Gemini, GLM). Not handled: a second `dem_synctick`, which the engine never writes, resets the tick
+    /// offset, so the reader stops on this tick but later in host ticks, and the transport would hold at its end waiting
+    /// for that stop (review 4, Fable).
+    /// </remarks>
+    /// <param name="commands">The demo's commands, in file order.</param>
+    /// <returns>That tick, or 0 when nothing waits or every tick is negative.</returns>
+    public static int LastWaitedTick(IEnumerable<DemoCommand> commands) =>
+        commands.TakeWhile(static command => command.Type != DemoCommandType.Stop)
+            .Where(static command => Waits(command.Type))
+            .Aggregate(0, static (latest, command) => Math.Max(latest, command.Tick));
+
     /// <inheritdoc/>
     public void Dispose() => _commands?.Dispose();
 

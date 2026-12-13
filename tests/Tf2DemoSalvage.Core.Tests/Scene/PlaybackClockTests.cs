@@ -31,6 +31,24 @@ public sealed class PlaybackClockTests
         clock.Tick.ShouldBe(66);
     }
 
+    /// <summary>
+    /// At the one-tick cap past the last tick, a host that has not stopped leaves no tick to cross, so a frame runs no host
+    /// tick there rather than one per tick's worth of its time (B937 review 2, Gemini). The control: one tick short of the
+    /// cap there is a whole tick to go.
+    /// </summary>
+    [Test]
+    public void SecondsToNextTick_AtTheCapBeforeTheHostStops_IsInfinite()
+    {
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 10, stopped: static () => false);
+
+        clock.Seek(10);
+        clock.SecondsToNextTick(1.0).ShouldBe(0.015, 1e-9);
+
+        clock.Advance(1.0);
+        clock.Position.ShouldBe(11);
+        clock.SecondsToNextTick(1.0).ShouldBe(double.PositiveInfinity);
+    }
+
     /// <remarks>
     /// **The next whole tick is a quarter tick off, at the scale's speed, either way it travels** (B838): at 0.25 forward
     /// three quarters remain, 0.75 of 0.02 s at double speed; backward the quarter behind it, at half speed. Stepping lands on
@@ -112,6 +130,56 @@ public sealed class PlaybackClockTests
 
         clock.Tick.ShouldBe(100);
         clock.AtEnd.ShouldBeTrue();
+    }
+
+    /// <remarks>
+    /// **The engine plays until `dem_stop`, not to a count** (B937): `CDemoPlayer::ReadPacket`'s stop case calls
+    /// `StopPlayback` (engine-2011 `0x100c88c1`, `FUN_100c7d40`), and nothing reads the header's tick count to end playback.
+    /// A clock given the host's stop runs past its last tick until the host has read it.
+    /// </remarks>
+    [Test]
+    public void AtEnd_PastTheLastTickBeforeTheHostStops_IsNotReachedUntilItStops()
+    {
+        bool stopped = false;
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => stopped);
+
+        clock.Advance(1.5075);
+
+        clock.Position.ShouldBe(100.5, 1e-4, "playing on past the last tick");
+        clock.AtEnd.ShouldBeFalse();
+        clock.SecondsToNextTick(1.0).ShouldBeLessThan(double.PositiveInfinity);
+        clock.Advance(1.0);
+        clock.Position.ShouldBe(101, "at most one tick past it, while the host has yet to stop");
+
+        stopped = true;
+
+        clock.AtEnd.ShouldBeTrue();
+    }
+
+    [Test]
+    public void Advance_ForwardAfterTheHostStopped_StaysPut()
+    {
+        bool stopped = false;
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => stopped);
+        clock.Advance(1.5075);
+        stopped = true;
+        double end = clock.Position;
+
+        clock.Advance(0.1);
+
+        clock.Position.ShouldBe(end);
+        clock.Advance(0.015, -1.0);
+        clock.Position.ShouldBe(end - 1, 1e-6, "the control: reverse still moves");
+    }
+
+    [Test]
+    public void AtEnd_ASeekBackFromAStoppedHost_IsNotReached()
+    {
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => true);
+
+        clock.Seek(50);
+
+        clock.AtEnd.ShouldBeFalse("the host's stop is the old host's until the seek's replay");
     }
 
     [Test]

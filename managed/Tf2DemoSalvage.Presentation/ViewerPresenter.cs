@@ -1783,9 +1783,12 @@ public sealed partial class ViewerPresenter : IDisposable
                 TaskScheduler.Default);
         }
 
+        // **The transport's length is the tick the demo player reads `dem_stop` on, not the header's count** (B937): the
+        // engine plays to `dem_stop` and reads no count, and every reader of the transport's tick (sounds, console, camera)
+        // is clamped to it. Read by the decode, off this thread (B937 review 3). With no demo player, the header's count.
         _demoSystems.Open(
             _timeline,
-            _demo.LastTick,
+            _timeline?.StopTick ?? _demo.LastTick,
             _audio,
             autoPlay,
             autoPlayReason,

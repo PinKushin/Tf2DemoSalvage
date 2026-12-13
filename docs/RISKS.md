@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — OPEN, D283 follow-up
+## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
 
 **Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
 header's `PlaybackTicks`, while the host stands on 119 and the demo's content runs to 130. The transport's length is the
@@ -50206,9 +50206,95 @@ the engine never reads.
 on the next frame (round 9 made the sound wait for the frame that builds its corpse, `DecapitationSounds.BuildOf`, so it no
 longer plays without the body, but that moved the cost here; `PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed`
 holds the interim answer). Also anything else read at the transport's tick past the host's, and the ticks between the
-header's count and `dem_stop` (121 to 130 on the rig), which the transport never plays. Not fixed on the D283 group F
-branch. Next step: read `CDemoPlayer`'s end-of-file path for what it shows after `dem_stop`, then end the transport at
-`dem_stop` on the host's clock.
+header's count and `dem_stop` (121 to 130 on the rig), which the transport never plays.
+
+**Read** (decompiled, engine-2011): the `dem_stop` case of `CDemoPlayer::ReadPacket` (`0x100c88c1`) prints `%d dem_stop`
+under `demo_debug`, calls `StopPlayback` (vtable `+0x64`, `FUN_100c7d40`: "Demo playback finished", the quit under
+`demo_quitafterplayback`, then the client's stop hook) and returns nothing. Nothing in that path reads the header's tick
+count. And `dem_stop` never waits for its tick (`DemoPacketReader.Waits`), so it is read in the same `ProcessPlayback` as
+the last packet.
+
+**Fixed:** the clock takes the host's stop (`PlaybackClock(interval, lastTick, stopped)`, wired in
+`DemoSystems.OpenPlayback` from `DemoPlayback.Host.Stopped`). With a stop given, forward playback is not clamped at the
+last tick, and playback ends only when the clock is past the last tick and the host has stopped. The last frame runs its
+whole time instead of a time aimed at 120, the host reads 120 and on, and the corpse made at 120 is built with its sound
+(`PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed`, which expected 1 before).
+
+**Review 1 (Sonnet, Fable, Gemini, the same finding):** the session reads the transport's tick for sounds, the console,
+the HUD and the camera (`ViewerSession.Frame.cs`, `_transport.CurrentTick`), and the bar clamps it to its length
+(`TransportBar.ShowTick`). With the bar at the header's 120, ticks 121 to 130 would all be asked at 120: a sound at 125
+never plays. So the bar's length is now the larger of the header's count and the last packet's tick
+(`ViewerPresenter`, `DemoTimeline.LastTick`). Packets only: a later console or user command, which also waits, is not
+counted. The test fake now clamps its tick as the bar does, and the decapitation cases read it, with a case past 120
+(`PlaySoundsOver_ADecapitationPastTheHeadersLastTick_IsPlayed`) and a session test that plays to `dem_stop` and stops
+(`RenderFrame_PlayedPastTheHeadersCount_PlaysToDemStopAndStops`). Also from that round: forward time at the end moves
+nothing (`Advance_ForwardAfterTheHostStopped_StaysPut`), and forward playback runs at most one tick past the last, so a
+jump waiting on the walk cannot run the clock on without bound (Fable). *Not read:* where TF2's own demo UI takes its
+total tick count, so the bar's length makes no parity claim.
+
+**Measured** (a temporary scan, deleted): no frame length of 0.015, 0.03, 0.045, 0.06, 0.075 or 0.09 seconds left a played
+frame off the host's tick on the rig. The off-tick frame the two 117 cases were built on came from the stop's aimed frame,
+so those cases now assert the frame is on the host's tick. *Not established:* the scan's empty result has no positive
+control in it; the cases' own counts are the evidence that the rig played.
+
+**Review 2 (Fable, Sonnet, Gemini, GLM):** review 1's length was wrong in two ways. `DemoTimeline.LastTick` is the last
+entity FRAME's tick, not the last packet's (`DemoTimeline.cs:2941`; a frame is added only for a non-empty, undropped
+`packet_entities`), so a demo whose last packets carry no entities capped the clock short of them, the host never read
+`dem_stop` and playback never ended (Fable, Sonnet, Gemini, GLM). A waited console or user command past that tick did the
+same (Fable). And a header past `dem_stop` played on to the header's count, which was the ceiling filed here (Sonnet).
+**Fixed:** the length is the tick the host reads `dem_stop` on, `DemoPacketReader.LastWaitedTick`: the latest tick of a
+packet, console command or user command before the first `dem_stop`, the same `Waits` rule `ReadPacket` holds back by,
+since `dem_stop` never waits and is read in the same `ProcessPlayback` as the command before it. A file without
+`dem_stop` stops at its end, which is the same tick. The header's count is used only with no demo player (review 3 moved
+where the tick is read). The ceiling is gone: the clock's last tick is the stop's tick.
+Tests: `LastWaitedTick_CommandsThatWaitBeforeDemStop_IsTheLatestOfTheirTicks`, and
+`ReadPacket_PlayedTickByTick_StopsAtTheLastWaitedTick`, whose oracle is the reader itself; the session test is now
+`RenderFrame_PlayedToTheEnd_StopsAtDemStop` with three cases (header 120 to content 130; header 200 stopping at 130; a
+console command at 140 past the last packet). The fixtures that wrote a long header over a lone `dem_stop` and asserted
+the header's count as the length now write a one-player demo that plays to that tick
+(`SyntheticPlayer.DemoPlayedTo`). Also from that round: at the one-tick cap with the host not stopped, the clock reports
+no next tick, where it handed the frame a tick's worth of time to cross for ever (Gemini;
+`SecondsToNextTick_AtTheCapBeforeTheHostStops_IsInfinite`). Each test was reddened by its sabotage and restored.
+
+**Rejected (GLM):** that the one-tick cap runs the console at the tick past the last. Crossing to the cap runs the
+console with the last tick, as every crossing runs it with the tick it leaves, and from the cap no tick is crossed. The
+frame that reads `dem_stop` does draw up to one tick past the last, its own frame time's remainder; *not established*
+against the engine, which also interpolates its drawn tick past the host tick by the remainder (`_Host_RunFrame`), but
+what it draws on the frame after `StopPlayback` was not read.
+**Cosmetic, not fixed:** the status line's duration and `LoadedDemo.LastTick` still read the header.
+
+**Review 3 (Sonnet, Fable, Gemini, GLM; no blocker):** the length was read by a second pass over the file, on the
+viewer's thread, allocating every payload. **Reported by the Fable review seat** (its own timing, no measurement file, not re-run here): 53 to 75 ms on z1800 (8.5 MB), 276 to 445 ms warm and
+1675 ms cold on a 97.4 MB demo, linear in size. Now read once by the decode, off that thread, from the commands it already
+holds (`DemoTimeline.Builder.End`, carried on `EndFacts` to `DemoTimeline.StopTick`, so a window reports the whole file's).
+Also: `Aggregate` from zero, so a corrupt file whose waiting ticks are all negative gives 0 rather than a negative length
+the clock and the bar refuse (Fable); and the fixture now has a waiting command whose tick is lower than one before it,
+which `.Last()` in place of the maximum fails (Sonnet, Fable), with cases for no `dem_stop` and for nothing waiting.
+**Not exact, and said so in `LastWaitedTick`'s remarks** (Fable, Gemini, GLM): the reader waits for nothing before the
+first full update or during a skip, and `dem_synctick` resets its offset, so a waiting command highest before either, or a
+skip that reads the end, stops the reader before this tick. Never after it: the transport then runs on over the held last
+frame and ends, with no hang. No recording the engine writes puts its highest tick before its sync or first full update.
+A demo with nothing waiting has length 0 and a disabled transport, which matches a demo player that reads `dem_stop` at
+once. *Not tested:* the header's count when there is no demo player (no timeline), unchanged from before this bug.
+
+**Review 4 (Fable, Sonnet, Gemini, GLM; no blocker):** a demo with no `dem_datatables` got an empty timeline whose stop
+tick was 0 while a demo player was still built, so its transport was disabled where review 2 had given it its stop tick
+(Fable, Gemini, GLM; Sonnet held there was no demo player, but `ViewerPresenter` builds one for any timeline). The four
+empty returns now carry the stop tick (`DemoTimeline.Undecoded`; `Build_ADemoWithoutDataTables_StillReportsItsStopTick`).
+A window carries the stop tick, now tested (`Window_EarlyInALongWalk_ReportsTheWholeFilesStopTick`; review 5, Fable:
+it pins the carry only, since every builder holds the whole file's commands, so it cannot tell whose end facts were used).
+
+**Review 5 (D269: cause named, method changed).** Cause: each fix moved where the stop tick is computed, and every move
+opened a new path. Method: no broad sweep; each seat listed every production path to the viewer's timeline and read only
+the round-4 diff. All four agree: the two paths (`Builder.Finish`, `Undecoded`) carry the stop tick, a failed decode has
+no timeline and uses the header's count, and the `For*` factories (stop tick 0) are test-only. Only finding: the window
+test's wording, fixed. Each
+reddened by its own sabotage. The remarks on `LastWaitedTick` now also name what is **not handled**: a second
+`dem_synctick`, which the engine never writes, resets the reader's offset, so its stop comes later in host ticks and the
+transport would hold at its end waiting for it (Fable). *Instrument note:* the first fixture for the undecoded case used
+an empty `dem_packet` and reported 0. *Not established why*: the likely reading is that a packet written with no command
+info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
+case.
 
 ## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
 

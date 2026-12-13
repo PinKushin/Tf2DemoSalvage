@@ -2940,6 +2940,12 @@ public sealed class DemoTimeline
     /// <summary>The last tick with positions, or zero.</summary>
     public int LastTick => _frames.Count > 0 ? _frames.TickAt(_frames.Count - 1) : 0;
 
+    /// <summary>
+    /// The playback tick the demo player reads `dem_stop` on (<see cref="DemoPacketReader.LastWaitedTick"/>), over the whole
+    /// file: where the transport ends (B937). Read here, off the viewer's thread, rather than by a second pass over the file.
+    /// </summary>
+    public int StopTick { get; init; }
+
     /// <summary>Seconds per tick, as the server that recorded this demo ran.</summary>
     /// <remarks>
     /// **Read from the demo, never assumed.** <c>svc_ServerInfo</c> states it, and it is not always
@@ -3520,6 +3526,13 @@ public sealed class DemoTimeline
         return built;
     }
 
+    /// <summary>
+    /// The timeline of a demo with no `dem_datatables`: nothing decodes, but the demo player still reads it to `dem_stop`,
+    /// so the transport's end is still its stop tick (B937 review 4, Fable, Gemini, GLM).
+    /// </summary>
+    private static DemoTimeline Undecoded(List<DemoCommand> commands) =>
+        new([]) { StopTick = DemoPacketReader.LastWaitedTick(commands) };
+
     private static DemoTimeline BuildTimeline(
         ReadOnlyMemory<byte> file,
         Action<double>? progress,
@@ -3529,7 +3542,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, progress, client, classes, models, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         builder.Run(commands);
@@ -3564,7 +3577,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, null, client ?? new ClientInterp(), classes, models, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         int at = Math.Clamp(snapshotAfter, 0, commands.Count);
@@ -3597,7 +3610,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, null, new ClientInterp(), null, null, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         builder.Run(commands.Take(earlier));
@@ -3668,7 +3681,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, null, new ClientInterp(), null, models, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         builder.Run(commands.Take(Math.Clamp(stopAfter, 0, commands.Count)));
@@ -6656,9 +6669,10 @@ public sealed class DemoTimeline
         /// <param name="ReadTicks">The skip grid's every read, to the file's end (B876 "Window vs whole").</param>
         /// <param name="Clock">The client clock over the whole file, whose skip frames a window's last loops end on.</param>
         /// <param name="EntityReads">Which of those reads held an `svc_PacketEntities` (B891 round 12).</param>
+        /// <param name="StopTick">The playback tick the demo player reads `dem_stop` on (B937).</param>
         internal sealed record EndFacts(
             ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds,
-            IReadOnlyList<int> ReadTicks, ClientClock Clock, IReadOnlyList<int> EntityReads);
+            IReadOnlyList<int> ReadTicks, ClientClock Clock, IReadOnlyList<int> EntityReads, int StopTick);
 
         /// <summary>This pass's end facts, once its last command has run: its final frame is observed here, being final.</summary>
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
@@ -6674,7 +6688,7 @@ public sealed class DemoTimeline
 
             return new EndFacts(
                 serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock,
-                weaponModels.Vision.EntityReadOrdinals);
+                weaponModels.Vision.EntityReadOrdinals, DemoPacketReader.LastWaitedTick(commands));
         }
 
         /// <summary>The first frame's tick, kept when a trim drops that frame: the demo's start, for a walk's windows.</summary>
@@ -6902,6 +6916,7 @@ public sealed class DemoTimeline
             Sparks = feeds.Sparks,
             Scenes = choreography,
             ServerConVars = end.ServerConVars,
+            StopTick = end.StopTick,
             ConVarChanges = conVarChanges,
             UserCommands = userCommands.HandOut(),
             PacketAcknowledgements = packetAcknowledgements.HandOut(),
