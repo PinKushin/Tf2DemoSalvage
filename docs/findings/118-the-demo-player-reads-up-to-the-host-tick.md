@@ -2441,3 +2441,25 @@ registrations still has an index. *The slot name is interpolated from the header
 - A `DynamicModels` entry, and any client-registered model, loads through the dynamic loader when an entity
   references it: queued, one at a time, at least two frames, the entity undrawn meanwhile.
 - D287's one step on top references every dynamic model the recording will register, at level load, and holds it.
+
+### Group D, the loader port: a model the level did not load still loads (2026-12-13, landed)
+
+The level load now holds only what the engine loads at signon: each `modelprecache` entry with `RES_PRELOAD` that
+arrived in a signon command (`PrecacheArrival.Signon`), plus D287's items. Every other model goes through
+`ModelLoader`, one per model set, which answers the set's geometry lookup the way the read above describes:
+
+- **A `modelprecache` entry the level did not load** is read in the call that asks for it, as `GetModel`'s empty slot
+  is (`MapAssets.LoadModel`). Its new materials go up before the model's own vertices (`Device3D.UploadModels`).
+- **A mid-match arrival with `RES_PRELOAD`** is read in the frame that reads it. The frame passes the landed host's
+  `HudHeard.Precaches` to `ModelLoader.Arrive` after the props are sampled and before the moment packs.
+- **A `DynamicModels` entry** (`DemoModels.Dynamic`, whatever entity names it) is queued on the first ask, and its
+  load starts at once. It draws nothing in that frame. The next frame's `ModelLoader.Step`, at the start of
+  `MomentScene.Pack`, reads it, and the frame packs and draws it. One model loads at a time.
+
+Before this, a model that was not in the level load's list never loaded at all, and its entity drew nothing for the
+whole demo. That was worse than beta.71, whose track walk had loaded what the recording showed.
+
+Two parts are not the engine's. First, the step that finishes a load also starts the next one. That is
+*interpolated*: the read gives two frames per model as the minimum, not whether finishing and starting share a step.
+Second, there is no unload pass (`mod_dynamicunloadtime`), so a model stays loaded once it is read. A seek's pass
+keeps its own queue over the same assets, and `LoadModel` takes those reads one thread at a time.

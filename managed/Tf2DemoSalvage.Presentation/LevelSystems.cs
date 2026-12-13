@@ -425,8 +425,11 @@ public sealed class LevelSystems
         // carries none — which leaves the cull frustum-only rather than culling everything.
         models.Tree = map.Level.Leaves;
 
-        models.Geometry = map.Assets is { } content
-            ? content.Geometry
+        // **Through the engine's lookup, not the level-load set alone** (D283 group D): a model the level did not load reads
+        // in the frame that asks, or a frame late through the dynamic loader (`ModelLoader`).
+        moment.Loader = map.Assets is { } content ? new ModelLoader(content) : null;
+        models.Geometry = moment.Loader is { } loader
+            ? loader.Geometry
             : EntityModelSet.NoGeometry;
 
         // **The map's detail MODELS, packed here because this is where the loader arrives** (B363).

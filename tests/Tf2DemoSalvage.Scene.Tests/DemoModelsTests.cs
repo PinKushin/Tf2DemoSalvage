@@ -60,7 +60,7 @@ public sealed class DemoModelsTests
 
     /// <summary>One <c>modelprecache</c> entry, preloaded at signon.</summary>
     private static Core.Scene.PrecacheArrival Arrival(int index, string name, string table = Core.Scene.ModelPrecache.TableName) =>
-        new(table, index, name, Preload: true, Tick: 0);
+        new(table, index, name, Preload: true, Tick: 0, Signon: true);
 
     /// <remarks>
     /// **The level's model list is the precache tables', as the engine's is** (D283 group D, finding 118; D89):
@@ -68,8 +68,8 @@ public sealed class DemoModelsTests
     /// it arrives, and <c>DynamicModels</c> entries load when an entity names one. So a studio model the tables name is
     /// loaded although no entity in the recording ever uses it, and a sprite (<c>.vmt</c>, <c>.spr</c>) or a brush entry
     /// (<c>*N</c>) is not a studio model and goes on its own list. A sprite the tables name is on <see cref="DemoModels.Sprites"/>.
-    /// An entry without <c>RES_PRELOAD</c> and a <c>DynamicModels</c> entry are not loaded at level load: the engine loads
-    /// each on first use, and the dynamic ones are D287's items, which the look-ahead lists instead.
+    /// An entry without <c>RES_PRELOAD</c>, a <c>DynamicModels</c> entry and a studio model arriving mid-match are not loaded
+    /// at level load: <see cref="ModelLoader"/> loads each when the engine does. A mid-match sprite is, having no late loader.
     /// The control: the same timeline with no arrivals lists none of them.
     /// </remarks>
     [Test]
@@ -84,13 +84,37 @@ public sealed class DemoModelsTests
             Arrival(0, "models/items/dynamic.mdl", Core.Scene.ModelPrecache.DynamicTableName),
             new(Core.Scene.ModelPrecache.TableName, 5, "models/props/later.mdl", Preload: false, Tick: 0),
             new(Core.Scene.ModelPrecache.TableName, 6, "sprites/later.vmt", Preload: false, Tick: 0),
+
+            // Mid-match: the studio model loads in the frame that reads it (`ModelLoader.Arrive`), the sprite at level load.
+            new(Core.Scene.ModelPrecache.TableName, 7, "models/props/midmatch.mdl", Preload: true, Tick: 900),
+            new(Core.Scene.ModelPrecache.TableName, 8, "sprites/midmatch.vmt", Preload: true, Tick: 900),
         ]);
         Core.Scene.DemoTimeline none = Core.Scene.DemoTimeline.ForPrecaches([]);
 
         DemoModels.Needed(timeline, [], game).ShouldBe(["models/props/unused.mdl"]);
-        DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt", .. HeadLabelMaterials], ignoreOrder: true);
+        DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt", "sprites/midmatch.vmt", .. HeadLabelMaterials], ignoreOrder: true);
         DemoModels.Needed(none, [], game).ShouldBeEmpty("the control: no arrivals");
         DemoModels.Sprites(none).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
+    }
+
+    /// <remarks>
+    /// **The dynamic list is the <c>DynamicModels</c> table's studio models** (D283 group D, `GetModel` 0x1801c9d90): what
+    /// <see cref="ModelLoader"/> queues. A <c>modelprecache</c> entry and a sprite are not on it. The control: no arrivals.
+    /// </remarks>
+    [Test]
+    public void Dynamic_TheDynamicTablesStudioModels_AreListed()
+    {
+        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        [
+            Arrival(2, "models/props/static.mdl"),
+            Arrival(0, "models/items/dynamic.mdl", Core.Scene.ModelPrecache.DynamicTableName),
+            Arrival(1, "sprites/dynamic.vmt", Core.Scene.ModelPrecache.DynamicTableName),
+        ]);
+
+        DemoModels.Dynamic(timeline).ShouldBe(["models/items/dynamic.mdl"]);
+        DemoModels.Dynamic(timeline).Contains("MODELS/ITEMS/DYNAMIC.MDL").ShouldBeTrue("compared without case");
+        DemoModels.Dynamic(Core.Scene.DemoTimeline.ForPrecaches([])).ShouldBeEmpty("the control: no arrivals");
+        DemoModels.Dynamic(null).ShouldBeEmpty();
     }
 
     /// <remarks>

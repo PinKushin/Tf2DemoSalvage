@@ -319,8 +319,9 @@ public static class DemoModels
     /// held weapons, the class roster), which named only what the recording showed. The owner: *"its literally called a
     /// PREchache"*.
     ///
-    /// **Only the entries the engine loads as they arrive** (<see cref="TableModels"/>): one without <c>RES_PRELOAD</c>
-    /// (only index 0 measured) and every <c>DynamicModels</c> entry load on first use in the engine and are not listed.
+    /// **Only the entries the engine loads as the signon arrives** (<see cref="TableModels"/>): one without <c>RES_PRELOAD</c>
+    /// (only index 0 measured) loads on first use, a mid-match one in the frame that reads it, and every <c>DynamicModels</c>
+    /// entry through the dynamic loader, all through <see cref="ModelLoader"/>, so none is listed here.
     /// The dynamic ones are worn items, which D287 preloads above Valve through the look-ahead, style models included.
     ///
     /// The three sources the tables do not hold: D287's items (<see cref="WeaponModels.AllWornIn"/>,
@@ -344,7 +345,7 @@ public static class DemoModels
             return paths;
         }
 
-        paths.UnionWith(TableModels(demo, SceneModelKind.Studio));
+        paths.UnionWith(TableModels(demo, SceneModelKind.Studio, signonOnly: true));
         AddClientGibs(demo, game, paths);
 
         // **The extra models an item hangs on itself, which appear in no track and no string
@@ -383,17 +384,37 @@ public static class DemoModels
     /// <summary>The models of one kind the engine loads as they arrive: <c>modelprecache</c> entries with <c>RES_PRELOAD</c>.</summary>
     /// <param name="demo">The demo, for its arrivals.</param>
     /// <param name="kind">Studio for <see cref="Needed"/>, sprite for <see cref="Sprites"/>; a brush entry (<c>*N</c>) is neither.</param>
+    /// <param name="signonOnly">
+    /// Only the signon's, which the engine loads while the level loads; a later studio arrival loads in the frame that reads
+    /// it (<see cref="ModelLoader.Arrive"/>, D286).
+    /// </param>
     /// <returns>The names, in the order they arrived.</returns>
     /// <remarks>
     /// `SetModel` (engine.dll x64 <c>0x1800a3d10</c>, build before 11336148) loads a <c>modelprecache</c> entry only when its
     /// user data carries <c>RES_PRELOAD</c>; anything else, and every <c>DynamicModels</c> entry, loads on first use. The
     /// dynamic ones are the items worn (<c>econ_item_inventory.cpp:391</c>), which D287's look-ahead lists instead.
     /// </remarks>
-    private static IEnumerable<string> TableModels(DemoTimeline demo, SceneModelKind kind) =>
+    private static IEnumerable<string> TableModels(DemoTimeline demo, SceneModelKind kind, bool signonOnly) =>
         demo.Precached
-            .Where(arrival => arrival.Preload && arrival.Table == ModelPrecache.TableName)
+            .Where(arrival => arrival.Preload && arrival.Table == ModelPrecache.TableName && (arrival.Signon || !signonOnly))
             .Select(arrival => arrival.Name)
             .Where(name => name.Length > 0 && ScenePropTrack.Classify(name) == kind);
+
+    /// <summary>Every studio model the demo's <c>DynamicModels</c> table names, which the engine loads through its queue.</summary>
+    /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <returns>Distinct model paths, compared without regard to case; empty with no demo.</returns>
+    /// <remarks>
+    /// `CModelInfoClient::GetModel` (engine.dll x64 <c>0x1801c9d90</c>) answers an even index below −1 from this table's
+    /// record, and the record's data arrives through the dynamic loader, a frame or more after an entity references it
+    /// (finding 118, "the worn items").
+    /// </remarks>
+    public static HashSet<string> Dynamic(DemoTimeline? timeline) =>
+        new(
+            timeline?.Precached
+                .Where(arrival => arrival.Table == ModelPrecache.DynamicTableName && arrival.Name.Length > 0)
+                .Select(arrival => arrival.Name)
+                .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio) ?? [],
+            StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Every entity sprite's material, which is in no other load list (B378).</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
@@ -418,7 +439,8 @@ public static class DemoModels
         // **The tables' sprites, as the engine's** (D283 group D): every sprite, beam halo (`m_nHaloIndex`), rope material
         // and sun material (`CSun::Activate` precaches both as models, `sun.cpp:173-174`) is a `modelprecache` entry, so the
         // tables name them whether or not a track does.
-        paths.UnionWith(TableModels(demo, SceneModelKind.Sprite));
+        // Every arrival, mid-match too: a sprite has no late loader here, so it is held from the level load.
+        paths.UnionWith(TableModels(demo, SceneModelKind.Sprite, signonOnly: false));
 
         foreach (ScenePropTrack track in demo.Props)
         {

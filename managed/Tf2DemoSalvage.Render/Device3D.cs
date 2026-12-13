@@ -598,6 +598,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // empty buffer, with every count in the log looking correct.
         EnsureWorld();
 
+        // **A model read after the level brings its materials, which go up first** (D283 group D): its batches index the
+        // table past what the level uploaded. Nothing appended, nothing done.
+        if (_worldAssets is { } assets)
+        {
+            _world.UploadAppendedTextures(_device, _context, assets);
+        }
+
         // **The seam where a shared pack becomes per-model meshes** (D86). `EntityModelSet` keeps
         // every model's vertices in one list and records batch offsets into it; a static mesh per
         // model wants its own vertices with its offsets rebased to zero. Doing that here means the
@@ -3330,6 +3337,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
     }
 
+    /// <summary>The level whose textures are up, whose table a late model grows (<see cref="UploadModels"/>).</summary>
+    private MapAssets? _worldAssets;
+
     /// <summary>Uploads the materials a model loaded after the level appended, keeping every other one (D283 group D).</summary>
     /// <param name="assets">The map's assets, whose table has grown since the last upload.</param>
     /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>
@@ -3353,6 +3363,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         EnsureWorld();
         _world.UploadTextures(_device, _context, assets);
+        _worldAssets = assets;
         DropMaterialRuns();
 
         _water = assets.Water;

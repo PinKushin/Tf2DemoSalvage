@@ -1095,10 +1095,30 @@ public sealed class MapAssets
     public IReadOnlyDictionary<string, PropModels.ModelFrames> EntityModels
     {
         get => _entityModels;
-        private init => _entityModels = new Dictionary<string, PropModels.ModelFrames>(value, StringComparer.OrdinalIgnoreCase);
+        private init => _entityModels = new ConcurrentDictionary<string, PropModels.ModelFrames>(value, StringComparer.OrdinalIgnoreCase);
     }
 
-    private readonly Dictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Concurrent because a seek's pass reads and loads on its own thread while the frame does (D283 group D).</summary>
+    private readonly ConcurrentDictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Serialises <see cref="LoadModel"/>, whose reads append to one material table.</summary>
+    private readonly System.Threading.Lock _lateGate = new();
+
+    /// <summary>The demo's <c>DynamicModels</c> entries: what an entity names through the dynamic loader (finding 118).</summary>
+    private HashSet<string> DynamicModelNames { get; init; } = [];
+
+    /// <summary>The models bone-merged onto another entity, which load skinned.</summary>
+    private HashSet<string> WornModelNames { get; init; } = [];
+
+    /// <summary>Whether a model is one of the demo's <c>DynamicModels</c> entries, which the engine loads through its queue.</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True for a dynamic model.</returns>
+    public bool IsDynamic(string path) => DynamicModelNames.Contains(path);
+
+    /// <summary>Whether a model is worn, and so loads with its bones (<see cref="LoadModel"/>'s <c>mustSkin</c>).</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True for a worn model.</returns>
+    public bool IsWorn(string path) => WornModelNames.Contains(path);
 
     /// <summary>Reads one studio model into the level's table after the level loaded, or null when this load cannot.</summary>
     private Func<string, bool, PropModels.ModelFrames?>? LateModel { get; init; }
@@ -1129,6 +1149,21 @@ public sealed class MapAssets
     {
         ArgumentNullException.ThrowIfNull(path);
 
+        if (_entityModels.TryGetValue(path, out PropModels.ModelFrames? held))
+        {
+            return held;
+        }
+
+        lock (_lateGate)
+        {
+            return LoadUnderGate(path, mustSkin);
+        }
+    }
+
+    /// <summary><see cref="LoadModel"/>'s read, one thread at a time.</summary>
+    private PropModels.ModelFrames? LoadUnderGate(string path, bool mustSkin)
+    {
+        // Another thread may have read it while this one waited.
         if (_entityModels.TryGetValue(path, out PropModels.ModelFrames? held))
         {
             return held;
@@ -1623,6 +1658,7 @@ public sealed class MapAssets
     /// <param name="shareTextures">Whether materials naming one texture file share its read and decode; false only for a test.</param>
     /// <param name="mapName">The level's name, the engine's <c>MapName()</c>, for its own particle manifest (B554); null reads none.</param>
     /// <param name="painted">The demo's war painted items' forced materials and composite textures (B754); null for none.</param>
+    /// <param name="dynamicModels">The demo's <c>DynamicModels</c> entries (<see cref="IsDynamic"/>); null for none.</param>
     /// <returns>The assets.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidDataException">The map's lumps are malformed.</exception>
@@ -1660,7 +1696,11 @@ public sealed class MapAssets
         // **What the demo's war painted items need** (B754, `WeaponModels.PaintedIn`): the materials an item is forced to,
         // and the textures its composites read. Named by the game's own schema and `proto_defs.vpd`, never by the demo, which
         // sends only an index — so a load still cannot be made to read a path a demo chose.
-        (IReadOnlyCollection<string> Materials, IReadOnlyCollection<string> Textures)? painted = null)
+        (IReadOnlyCollection<string> Materials, IReadOnlyCollection<string> Textures)? painted = null,
+
+        // **The demo's `DynamicModels` entries** (D283 group D): what an entity names through the engine's dynamic loader,
+        // which `ModelLoader` queues rather than reads in the asking frame. Null for none.
+        IReadOnlyCollection<string>? dynamicModels = null)
     {
         ArgumentNullException.ThrowIfNull(archives);
 
@@ -2320,6 +2360,8 @@ public sealed class MapAssets
                 factory.CreateLogger("props"), path, pak, archives, table, ResolveProp, mustSkin),
             Table = table,
             LiveAnimatedDetails = animatedDetails,
+            DynamicModelNames = new HashSet<string>(dynamicModels ?? [], StringComparer.OrdinalIgnoreCase),
+            WornModelNames = new HashSet<string>(wornModels ?? [], StringComparer.OrdinalIgnoreCase),
             UnimplementedParameters = census,
             UnimplementedShaders = shaderCensus,
             BrushMaterialCount = brushMaterials,

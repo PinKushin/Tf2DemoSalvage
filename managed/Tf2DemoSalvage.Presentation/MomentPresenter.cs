@@ -603,6 +603,13 @@ public sealed class MomentPresenter
             }
 
             source.PropsAt(tick, _props, view.Followed, view.Playing);
+
+            // **What this frame's read precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
+            // `RES_PRELOAD` entry inside the message read, before the frame draws.
+            if ((source as TimelineMoments)?.LandedHost((int)Math.Floor(tick))?.HudHeard is { } heard)
+            {
+                _moment.Loader?.Arrive(heard.Precaches);
+            }
         }
 
         long sampleTicks = Stopwatch.GetTimestamp() - sampledAt;

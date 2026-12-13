@@ -14,7 +14,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// and <c>SetSound</c> (<c>0x1800a4290</c>) read as "load now". Only those two tables read it; false for the rest.
 /// </param>
 /// <param name="Tick">The tick the message carrying it was read at.</param>
-public sealed record PrecacheArrival(string Table, int Index, string Name, bool Preload, int Tick);
+/// <param name="Signon">
+/// Whether it arrived in a signon command, while the level loads: the engine's preload then is the level load's
+/// (<c>SetModel</c> inside the signon read), and a later arrival loads in the frame that reads it.
+/// </param>
+public sealed record PrecacheArrival(string Table, int Index, string Name, bool Preload, int Tick, bool Signon = false);
 
 /// <summary>
 /// The precache string tables as the client holds them, and which entries each read fires a callback on (finding 118,
@@ -78,8 +82,10 @@ public sealed class PrecacheArrivals
     /// <param name="entries">The message's entries.</param>
     /// <param name="replace">True for a create or a <c>dem_stringtables</c> block, which start the table empty.</param>
     /// <param name="tick">The tick the message is read at.</param>
+    /// <param name="signon">Whether the message is a signon command's, read while the level loads.</param>
     /// <returns>The arrivals; empty for a table with no callback.</returns>
-    public IReadOnlyList<PrecacheArrival> Read(string table, IReadOnlyList<StringTableEntry> entries, bool replace, int tick)
+    public IReadOnlyList<PrecacheArrival> Read(
+        string table, IReadOnlyList<StringTableEntry> entries, bool replace, int tick, bool signon = false)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(entries);
@@ -124,7 +130,7 @@ public sealed class PrecacheArrivals
             held[entry.Index] = (name, data);
             if (entry.Index >= first)
             {
-                arrived.Add(new PrecacheArrival(table, entry.Index, name, readsPreload && data.Length > 0 && (data[0] & 2) != 0, tick));
+                arrived.Add(new PrecacheArrival(table, entry.Index, name, readsPreload && data.Length > 0 && (data[0] & 2) != 0, tick, signon));
             }
         }
 

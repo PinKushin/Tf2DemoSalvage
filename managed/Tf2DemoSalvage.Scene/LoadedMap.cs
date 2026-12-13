@@ -448,6 +448,7 @@ public sealed class LoadedMap
 
                     // The level's name, for its own particle manifest (B554).
                     mapName: mapName,
+                    dynamicModels: DemoModels.Dynamic(timeline),
                     decalMaterials: decalMaterials,
                     effectMaterials: timeline is null ? [] : ImpactEffects.Materials,
 

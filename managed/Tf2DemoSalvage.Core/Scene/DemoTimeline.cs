@@ -4995,7 +4995,8 @@ public sealed class DemoTimeline
                     // model resolves to nothing and the scene is players on an empty map.
                     case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
                         precache.Replace(models.Entries);
-                        precached.AddRange(precacheArrivals.Read(models.Name, models.Entries, replace: true, command.Tick));
+                        precached.AddRange(precacheArrivals.Read(
+                            models.Name, models.Entries, replace: true, command.Tick, command.Type == DemoCommandType.Signon));
                         continue;
 
                     // **The same arrangement for sounds, and it needs both messages.** A table is
@@ -5153,7 +5154,8 @@ public sealed class DemoTimeline
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.TableName:
                         precache.Apply(update.Entries);
-                        precached.AddRange(precacheArrivals.Read(ModelPrecache.TableName, update.Entries, replace: false, command.Tick));
+                        precached.AddRange(precacheArrivals.Read(
+                            ModelPrecache.TableName, update.Entries, replace: false, command.Tick, command.Type == DemoCommandType.Signon));
                         continue;
 
                     // The second model table, which is where every cosmetic lives. A negative
@@ -5161,13 +5163,16 @@ public sealed class DemoTimeline
                     // here - see ModelPrecache.Path.
                     case CreateStringTableMessage { Name: ModelPrecache.DynamicTableName } dynamic:
                         precache.ReplaceDynamic(dynamic.Entries);
-                        precached.AddRange(precacheArrivals.Read(dynamic.Name, dynamic.Entries, replace: true, command.Tick));
+                        precached.AddRange(precacheArrivals.Read(
+                            dynamic.Name, dynamic.Entries, replace: true, command.Tick, command.Type == DemoCommandType.Signon));
                         continue;
 
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.DynamicTableName:
                         precache.ApplyDynamic(update.Entries);
-                        precached.AddRange(precacheArrivals.Read(ModelPrecache.DynamicTableName, update.Entries, replace: false, command.Tick));
+                        precached.AddRange(precacheArrivals.Read(
+                            ModelPrecache.DynamicTableName, update.Entries, replace: false, command.Tick,
+                            command.Type == DemoCommandType.Signon));
                         continue;
 
                     default:

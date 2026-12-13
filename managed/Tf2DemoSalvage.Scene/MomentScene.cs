@@ -538,6 +538,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <remarks>Null before one does, which is every frame until the viewport has a handle.</remarks>
     public IModelUpload? Upload { get; set; }
 
+    /// <summary>The level's model lookup, set with its geometry (D283 group D); null before a level with assets is bound.</summary>
+    public ModelLoader? Loader { get; set; }
+
     /// <summary>Where first-person weapons come from, set when a demo is loaded.</summary>
     public IViewmodelSource? Viewmodels { get; set; }
 
@@ -1840,6 +1843,13 @@ public sealed class MomentScene : IGameSystemPerFrame
     private void Pack(double seconds)
     {
         long addedAt = Stopwatch.GetTimestamp();
+
+        // **The dynamic loader's per-frame step, before this frame packs** (D283 group D, `UpdateDynamicModels`): a model a
+        // frame before queued is packed now, its empty entry dropped so it packs again.
+        if (Loader?.Step() is { Count: > 0 } finished)
+        {
+            _models.Precache(finished);
+        }
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only

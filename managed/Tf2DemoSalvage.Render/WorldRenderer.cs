@@ -3689,7 +3689,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(assets);
 
-        if (assets.Textures.Count > _textures.Count)
+        // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
+        if (_textures.Count > 0 && assets.Textures.Count > _textures.Count)
         {
             UploadTextures(device, context, assets, from: _textures.Count);
         }
