@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` 38/38, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
+## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
 
 **Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
 header's `PlaybackTicks`, while the host stands on 119 and the demo's content runs to 130. The transport's length is the
@@ -50276,6 +50276,18 @@ skip that reads the end, stops the reader before this tick. Never after it: the 
 frame and ends, with no hang. No recording the engine writes puts its highest tick before its sync or first full update.
 A demo with nothing waiting has length 0 and a disabled transport, which matches a demo player that reads `dem_stop` at
 once. *Not tested:* the header's count when there is no demo player (no timeline), unchanged from before this bug.
+
+**Review 4 (Fable, Sonnet, Gemini, GLM; no blocker):** a demo with no `dem_datatables` got an empty timeline whose stop
+tick was 0 while a demo player was still built, so its transport was disabled where review 2 had given it its stop tick
+(Fable, Gemini, GLM; Sonnet held there was no demo player, but `ViewerPresenter` builds one for any timeline). The four
+empty returns now carry the stop tick (`DemoTimeline.Undecoded`; `Build_ADemoWithoutDataTables_StillReportsItsStopTick`).
+A window's stop tick is the whole file's, now tested (`Window_EarlyInALongWalk_ReportsTheWholeFilesStopTick`). Each
+reddened by its own sabotage. The remarks on `LastWaitedTick` now also name what is **not handled**: a second
+`dem_synctick`, which the engine never writes, resets the reader's offset, so its stop comes later in host ticks and the
+transport would hold at its end waiting for it (Fable). *Instrument note:* the first fixture for the undecoded case used
+an empty `dem_packet` and reported 0. *Not established why*: the likely reading is that a packet written with no command
+info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
+case.
 
 ## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
 

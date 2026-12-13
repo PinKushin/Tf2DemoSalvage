@@ -3526,6 +3526,13 @@ public sealed class DemoTimeline
         return built;
     }
 
+    /// <summary>
+    /// The timeline of a demo with no `dem_datatables`: nothing decodes, but the demo player still reads it to `dem_stop`,
+    /// so the transport's end is still its stop tick (B937 review 4, Fable, GLM).
+    /// </summary>
+    private static DemoTimeline Undecoded(List<DemoCommand> commands) =>
+        new([]) { StopTick = DemoPacketReader.LastWaitedTick(commands) };
+
     private static DemoTimeline BuildTimeline(
         ReadOnlyMemory<byte> file,
         Action<double>? progress,
@@ -3535,7 +3542,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, progress, client, classes, models, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         builder.Run(commands);
@@ -3570,7 +3577,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, null, client ?? new ClientInterp(), classes, models, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         int at = Math.Clamp(snapshotAfter, 0, commands.Count);
@@ -3603,7 +3610,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, null, new ClientInterp(), null, null, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         builder.Run(commands.Take(earlier));
@@ -3674,7 +3681,7 @@ public sealed class DemoTimeline
     {
         if (Start(file, null, new ClientInterp(), null, models, out List<DemoCommand> commands) is not { } builder)
         {
-            return new DemoTimeline([]);
+            return Undecoded(commands);
         }
 
         builder.Run(commands.Take(Math.Clamp(stopAfter, 0, commands.Count)));

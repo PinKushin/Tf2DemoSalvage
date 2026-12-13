@@ -198,10 +198,13 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
     /// file with no `dem_stop` stops there too, at its end.
     /// </summary>
     /// <remarks>
-    /// Exact for a recording played forward after its `dem_synctick` and first full update, which is every recording the
-    /// engine writes. Later than the reader's stop, never earlier, when a waiting command's tick is highest before either
-    /// (nothing waits then), or when a skip reads the end (a skip waits for nothing and plays at the last packet's tick):
-    /// the transport then runs on over the held last frame and ends (B937 review 3, Fable, Gemini, GLM).
+    /// Exact for a recording played forward after its one `dem_synctick` and its first full update, which is every
+    /// recording the engine writes. This tick is later than the reader's stop, and never earlier, in two cases: the highest
+    /// waiting tick sits before the first full update (nothing waits then), or a skip reads the end (a skip waits for
+    /// nothing and plays at the last packet's tick). The transport then runs on over the held last frame and ends (B937
+    /// review 3, Fable, Gemini, GLM). Not handled: a second `dem_synctick`, which the engine never writes, resets the tick
+    /// offset, so the reader stops on this tick but later in host ticks, and the transport would hold at its end waiting
+    /// for that stop (review 4, Fable).
     /// </remarks>
     /// <param name="commands">The demo's commands, in file order.</param>
     /// <returns>That tick, or 0 when nothing waits or every tick is negative.</returns>

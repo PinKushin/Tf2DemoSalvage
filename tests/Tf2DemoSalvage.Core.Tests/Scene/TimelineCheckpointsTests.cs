@@ -383,6 +383,40 @@ public sealed class TimelineCheckpointsTests
         }
     }
 
+    /// <summary>
+    /// **A window reports the whole file's stop tick** (B937 review 4, Fable, Sonnet): it is the transport's end, which an
+    /// early window's own commands cannot know. The control: the window's own frames end long before it.
+    /// </summary>
+    [Test]
+    public void Window_EarlyInALongWalk_ReportsTheWholeFilesStopTick()
+    {
+        byte[] demo = LongWalk();
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, Every, lookbackTicks: 4)!.Window(20, 21);
+
+        window.LastTick.ShouldBeLessThan(whole.LastTick, "the control: the window ends early");
+        whole.StopTick.ShouldBe(68);
+        window.StopTick.ShouldBe(whole.StopTick);
+    }
+
+    /// <summary>A demo with no `dem_datatables` decodes nothing, but the demo player still reads it to `dem_stop` (B937 review 4).</summary>
+    [Test]
+    public void Build_ADemoWithoutDataTables_StillReportsItsStopTick()
+    {
+        byte[] demo = DemoWriter.Write(
+            DemoHeader.Parse(LongWalk().AsSpan(0, DemoHeader.SizeBytes)),
+            [
+                new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
+                new DemoCommand(DemoCommandType.ConsoleCmd, 40, "echo\0"u8.ToArray()),
+                new DemoCommand(DemoCommandType.Stop, 40, ReadOnlyMemory<byte>.Empty),
+            ]);
+
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+
+        timeline.LastTick.ShouldBe(0, "the control: nothing decoded");
+        timeline.StopTick.ShouldBe(40);
+    }
+
     /// <remarks>
     /// **Frames are kept at the event ticks the HUD feed reaches back to, and only there** (review findings 1, 1b):
     /// `HudEventFeed.Resolve` asks for the players and rules at each replayed event's own tick, so the frame in force at

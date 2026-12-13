@@ -1788,7 +1788,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // is clamped to it. Read by the decode, off this thread (B937 review 3). With no demo player, the header's count.
         _demoSystems.Open(
             _timeline,
-            _playback is not null && _timeline is { } stopping ? stopping.StopTick : _demo.LastTick,
+            _timeline?.StopTick ?? _demo.LastTick,
             _audio,
             autoPlay,
             autoPlayReason,
