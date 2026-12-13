@@ -467,7 +467,7 @@ public sealed class VoicePresenter : IDisposable
         {
             end += painted;
 
-            output.Painting(end - painted, end);
+            output.Painting(end - painted);
 
             for (int channel = 0; channel < VoiceChannels.Channels; channel++)
             {
@@ -787,7 +787,8 @@ public sealed class VoicePresenter : IDisposable
         int bound = lastEvent + (int)Math.Ceiling(drain / interval) + 2;
 
         // Every tick is a pass, as the playthrough's, from its own first pass, so the walk is the playthrough; it ends once no
-        // channel is in use after the last packet and init.
+        // channel is in use after the last packet and init. Its clock, `tick × interval` with the float interval widened, is
+        // exact below 2^29 ticks (24 bits times 29), so each pass's difference is the interval a landing's replay passes.
         for (int tick = firstTick; tick <= bound && (tick <= lastEvent || run.Channels.InUse != 0); tick++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -854,8 +855,8 @@ public sealed class VoicePresenter : IDisposable
         /// <summary>Why the last refused start played nothing: only ever what the device refuses before a channel.</summary>
         public StartRefusal Refusal { get; private set; }
 
-        /// <summary>The output samples the feeds that follow cover.</summary>
-        public void Painting(long first, long past) => _from = first;
+        /// <summary>The first output sample the feeds that follow cover.</summary>
+        public void Painting(long first) => _from = first;
 
         /// <summary>
         /// What the device holds of a voice and has not played: every source sample after the last one it has wholly

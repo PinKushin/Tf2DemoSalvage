@@ -12398,4 +12398,16 @@ second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
   loads uses `index + 7`, because its channel setup (`FUN_101adc50`) has no codec test. The lead: "under the old-client
   era (<24) every codec the old client loads uses +7 … so vaudio_miles gets +7". Protocol 0, a demo with no server info,
   reads as today's client. Finding 118, round 11.
+- *Round 13, the lead's ruling, not the owner — the paint and the entchannel are keyed per demo:* both are the client
+  build's code (the paint loop, and `VoiceSE_StartChannel`: `index + 8` in today's client at `0x18005a670`, `index + 7`
+  in the 2011 one at `FUN_101adc50`), so one decision for the whole demo covers both. A demo is the 2011 client's when
+  its protocol is 1 to 23, or when it carries any `vaudio_speex` init. This applies the owner's D288 words above: where
+  today's client dropped a feature, the old client that had it is the reference. The lead: "Entchannel: yes, follow
+  OldClient. It is the client build's Voice_Init … same as the paint loop, so one per-demo decision covers both".
+  Finding 118, round 13.
+- *Round 13, the lead's ruling, not the owner — a CELT init in a Speex demo keeps playing:* a protocol 24 demo with a
+  `vaudio_celt` init and a `vaudio_speex` init plays as the old client, yet its CELT is still accepted by today's list
+  of names. No real client did that, because the 2011 `Voice_Init` (`0x101abc50`) loads only Speex and Miles. The lead:
+  "keep it. Refusing celt there would silence voice today's client plays (D246: parity never removes a feature)". It
+  is recorded in `docs/ABOVE-VALVE.md` with a test.
 

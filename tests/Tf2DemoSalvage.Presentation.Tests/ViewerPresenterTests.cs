@@ -1370,12 +1370,16 @@ public sealed class ViewerPresenterTests
 
     /// <summary>
     /// The hop from the window and the demo to the voice presenter: the viewer's pause freezes who is drawn speaking
-    /// (D279), and the demo's client is decided once, at its first pass: a demo with no `svc_ServerInfo` reads as protocol
-    /// 0, today's client, and has no voice init.
+    /// (D279), and the demo's client is decided once, at its first pass. A demo with no `svc_ServerInfo` (protocol 0 here)
+    /// reads as protocol 0, today's client, with no voice init; a protocol 16 demo is the 2011 client's, and a protocol 24
+    /// demo is today's unless it carries a `vaudio_speex` init (D288).
     /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void PlaySoundsOver_APausedOrPlayedDemo_HandsTheVoiceItsFreezeAndItsClient(bool paused)
+    [TestCase(true, 0, null, false)]
+    [TestCase(false, 0, null, false)]
+    [TestCase(false, 16, null, true)]
+    [TestCase(false, 24, "vaudio_celt", false)]
+    [TestCase(false, 24, "vaudio_speex", true)]
+    public void PlaySoundsOver_APausedOrPlayedDemo_HandsTheVoiceItsFreezeAndItsClient(bool paused, int protocol, string? codec, bool oldClient)
     {
         WriteMap();
         (ViewerPresenter loader, _, _) = Loader();
@@ -1384,12 +1388,44 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
-            loader.LoadDemo(WriteDemo("voiced")).Loaded.ShouldBeTrue();
+            loader.LoadDemo(protocol == 0 ? WriteDemo("voiced") : WriteVoicedDemo((ushort)protocol, codec)).Loaded.ShouldBeTrue();
+            loader.Timeline.ShouldNotBeNull().NetworkProtocol.ShouldBe(protocol, "the control: the timeline read the demo's protocol");
 
             loader.PlaySoundsOver(new CountingSink(), () => Ears, static () => null, tick: 100);
 
-            (loader.Voice.Frozen, loader.Voice.OldClient).ShouldBe((paused, (bool?)false));
+            (loader.Voice.Frozen, loader.Voice.OldClient).ShouldBe((paused, (bool?)oldClient));
         }
+    }
+
+    /// <summary>A demo whose ServerInfo states <paramref name="protocol"/>, with a voice init of <paramref name="codec"/> if any.</summary>
+    private string WriteVoicedDemo(ushort protocol, string? codec)
+    {
+        Core.Net.ServerInfoMessage info = new(
+            NetworkProtocol: protocol,
+            ServerCount: 7,
+            IsSourceTv: false,
+            IsDedicated: true,
+            MapCrc: 0,
+            MaxClasses: 9,
+            MapHash: new byte[16],
+            PlayerSlot: 1,
+            MaxPlayers: 24,
+            IntervalPerTick: 0.015f,
+            Platform: 'w',
+            GameDirectory: "tf",
+            Map: Map,
+            Skybox: "sky_tf2_04",
+            ServerName: "synthetic",
+            IsReplay: false);
+        Core.Net.INetMessage[] messages = codec is null ? [info] : [info, new Core.Net.VoiceInitMessage(codec, 4)];
+        string demo = Path.Combine(_folder, "voiced" + protocol + codec + ".dem");
+        File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
+            protocol,
+            Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            Core.Tests.SyntheticDemo.Packet(protocol, 0, messages),
+            Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
+
+        return demo;
     }
 
     [Test]

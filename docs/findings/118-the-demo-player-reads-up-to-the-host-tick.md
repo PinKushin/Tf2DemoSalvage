@@ -2537,7 +2537,7 @@ What changed, each with its test:
 | fade window | follows from the ring's rate: `(int)(0.1 × 11025)` = 1102 | `Read_TheLastBufferedSamples_FadeToSilence` |
 | ring capacity | `VoiceChannels.SpeexRingSamples`, 11025 | `Add_PastTheRing_DropsTheOldest` |
 | B441 | SILK still chosen by the payload, resampled to the ring's 11025, as the 2011 Steam route handed it over | `Add_ASteamSilkPayloadUnderSpeex_IsDecodedAsSilkAt11025`; `docs/ABOVE-VALVE.md` |
-| entchannel (round 9) | `VoiceChannels.EngineChannel`: `index + 7` under `vaudio_speex` (`FUN_101adc50`), `index + 8` otherwise (`0x18005a670`) | `EngineChannel_UnderSpeexAndUnderCelt_Is7And8PastTheIndex`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
+| entchannel (round 9; corrected in round 13) | `VoiceChannels.EngineChannel`: `index + 7` on the 2011 client (`FUN_101adc50`), `index + 8` on today's (`0x18005a670`), the client decided once a demo | `EngineChannel_ByClient_Is7Or8PastTheIndex`, `Update_AProtocol24DemoWithOrWithoutASpeexInit_PlaysEveryStartOnItsClientsChannel`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
 | short read (round 9, both clients) | padded with a copy of its last `min(read, short)` samples, faded, then silence; all asked returned | `Read_PastWhatTheRingHolds_PadsWithACopyOfItsLastThenSilence` |
 | packet cap (round 9) | at most 70 Speex frames decoded a packet: 0x5800 bytes over 320 (`0x101ac100`, `0x10011c80`) | `Frame_SeventyOneSpeexFrames_AreCutAtSeventy`, `Decode_SeventyOneFrames_LeavesTheDecoderAsSeventyDo` |
 | an unknown codec's init (round 10) | below protocol 24, the old `Voice_Init` (2011 `0x101abc50`): deinit, then voice off unless `vaudio_speex` or `vaudio_miles`. At 24, today's: refused, nothing changes. The demo's protocol names the client | `Init_ACodecTheOldClientCannotLoadAtProtocol16_EndsEveryChannelAndTurnsVoiceOff`, `Init_VaudioMilesAtProtocol16And24_IsInForceAndIsRefused`, `From_ACodecTheOldClientCannotLoadAtProtocol16_EndsTheSpurtAndTurnsVoiceOff` |
@@ -2837,7 +2837,8 @@ The review of `5386cebd3`.
   The rule is therefore: `index + 7` when the init is `vaudio_speex` at any protocol, or when the demo is from the old
   client's era (protocol 1 to 23) whatever the codec. Otherwise `index + 8`. `VoiceChannels.EngineChannel` keys on
   both. Tested: protocol 24 with `vaudio_speex` gives +7, protocol 16 with `vaudio_miles` gives +7, and protocol 24
-  with CELT gives +8.
+  with CELT gives +8. *Corrected in round 13:* the rule is keyed on the demo, not the init in force, so a CELT init in
+  a demo that also carries Speex plays on +7 too.
 - **Protocol 0 is unknown, not old.** A demo with no `svc_ServerInfo` (a synthetic one) has protocol 0. It now reads as
   today's client. The old rule applies only to protocols 1 to 23 (`VoiceChannels.IsOldClient`).
 - **The speaker plan is the playthrough's own state machine** (B928,
@@ -3068,6 +3069,11 @@ These are not defects under D270, which makes a seek reproducible: the same tick
     `FollowsOldClient` is deleted, because nothing else read it (D180). At protocol 24, a demo with a celt init and
     then a Speex init starts every sound on `+ 7`, including the celt ones. A demo with celt only starts them on `+ 8`
     (`Update_AProtocol24DemoWithOrWithoutASpeexInit_PlaysEveryStartOnItsClientsChannel`).
+  - **That CELT voice is above Valve** (*read*, the lead's ruling). No real client played it. The 2011 `Voice_Init`
+    (`0x101abc50`) loads only `vaudio_speex` and `vaudio_miles`, so it would have left the CELT init silent. Today's
+    client plays CELT but cannot play Speex. We accept the CELT by today's list of names and play it with the old
+    client's paints and channel. Refusing it would silence voice that today's client plays, and parity never removes a
+    feature (D246). It is in `docs/ABOVE-VALVE.md` and D288, named by the `{ 7, 7 }` case of the test above.
 - **The tape is cut as one stream** (*arithmetic*, `VoiceMixer`'s read). The first read after a start is one sample
   ahead (257 for a 512-sample paint at 22050). So every later paint's array starts one source sample past its own
   span, and the sample before it is played in the paint before. Cutting each paint by its own start therefore kept one
@@ -3091,10 +3097,23 @@ These are not defects under D270, which makes a seek reproducible: the same tick
   concern is false). But it left a guard that no test could fail. The walk now starts at the playthrough's own first
   pass. Before the first packet it only paints, as every later idle tick already did.
 
+#### The walk's clock and the landing's (round 12 review, rejected)
+
+Fable's concern was that the walk passes `tick × (double)interval` as the wall time, and each played pass takes the
+difference of two such values, while a landing passes `Interval` directly. At 0.015 and a long silent prefix on the
+2011 paint, it said, `(long)_played` could flip and one paint could come out 4 samples off.
+
+That cannot happen (*arithmetic*). `Interval` is a float, so as a double it has at most 24 significant bits. Its
+product with an integer tick below 2^29 needs at most 53 bits, so `tick × interval` is exact in a double. The difference
+of two exact neighbours, `(t + 1) × interval − t × interval`, is then exactly `interval`, which is the value a landing
+passes. The two clocks feed the mixer identical doubles, and no test can tell them apart. The walk's comment now says
+so.
+
 #### Where the round 11 text above was right
 
-`index + 7` and `+ 8`, the 0x5800 cap, and the ring's own read (`Voice_GetOutputData`) are unchanged. Each read is
-now asked for by a paint of the whole mixer, in the counts above.
+The 0x5800 cap and the ring's own read (`Voice_GetOutputData`) are unchanged. Each read is now asked for by a paint
+of the whole mixer, in the counts above. `index + 7` and `+ 8` are still the two channels, but which one a sound uses
+is now decided once a demo (the entchannel bullet above).
 
 ## Not read here
 

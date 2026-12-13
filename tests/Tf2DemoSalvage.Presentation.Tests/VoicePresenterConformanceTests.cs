@@ -1016,7 +1016,7 @@ public sealed class VoicePresenterConformanceTests
     [TestCase(24, "vaudio_celt", 4608L)]
     [TestCase(24, "vaudio_speex", 4412L)]
     [TestCase(0, "VAUDIO_SPEEX", 4412L)]
-    public void IsOldClientsDemo_ByProtocolAndInits_PaintsTheFirstPassAsThatClient(int protocol, string? laterInit, long painted)
+    public void Update_TheFirstPassByProtocolAndInits_PaintsAsThatClient(int protocol, string? laterInit, long painted)
     {
         SceneVoiceInit[] inits = laterInit is null ? [] : [new SceneVoiceInit(500, laterInit, 4, null)];
         VoicePresenter presenter = Presenter(oldClient: VoicePresenter.IsOldClientsDemo(protocol, inits));
@@ -1024,6 +1024,24 @@ public sealed class VoicePresenterConformanceTests
         presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere);
 
         presenter.Paint.Painted.ShouldBe(painted);
+    }
+
+    /// <summary>
+    /// A demo is the 2011 client's when that client recorded it, protocol 1 to 23, or when it carries a `vaudio_speex` init
+    /// (D288), at any protocol; protocol 0 is a demo with no `svc_ServerInfo`, today's client.
+    /// </summary>
+    [TestCase(0, null, false)]
+    [TestCase(1, null, true)]
+    [TestCase(16, null, true)]
+    [TestCase(23, null, true)]
+    [TestCase(24, null, false)]
+    [TestCase(24, "vaudio_celt", false)]
+    [TestCase(24, "vaudio_speex", true)]
+    public void IsOldClientsDemo_ByProtocolAndInits_IsTheRecordingsClient(int protocol, string? init, bool expected)
+    {
+        SceneVoiceInit[] inits = init is null ? [] : [new SceneVoiceInit(0, "vaudio_celt", 4, Rate), new SceneVoiceInit(500, init, 4, null)];
+
+        VoicePresenter.IsOldClientsDemo(protocol, inits).ShouldBe(expected);
     }
 
     /// <summary>
@@ -1115,19 +1133,23 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// Frozen holds only the paused frame itself (D279): played to 20 and paused there until the channel is freed, a pass
-    /// on 20 still shows speaker 3; a step on to 21, a seek to 40 or back into the speech at 18, and a step back to 15
-    /// before its start show their own tick's speakers.
+    /// on 20 still shows speaker 3; a step on to 21, a seek to 60 after all speech or into speaker 4's at 40, and a step
+    /// back to 15 before speaker 3's start show their own tick's speakers, none of which is the held "3".
     /// </summary>
     [TestCase(20, false, "3")]
     [TestCase(21, false, "")]
-    [TestCase(40, true, "")]
-    [TestCase(18, true, "3")]
+    [TestCase(60, true, "")]
+    [TestCase(40, true, "4")]
     [TestCase(15, false, "")]
     public void Update_WhileFrozen_HoldsOnlyTheSameFrame(int tick, bool jumped, string speaking)
     {
         Recording sink = new();
         VoicePresenter presenter = Presenter();
-        HudHeard heard = Speech(proximity: false);
+        HudHeard heard = Heard(
+            new SceneVoice(10, Speaker - 1, false, ThreeFrames, Init: 0),
+            new SceneVoice(11, Speaker - 1, false, ThreeFrames, Init: 0),
+            new SceneVoice(30, Speaker, false, ThreeFrames, Init: 0),
+            new SceneVoice(31, Speaker, false, ThreeFrames, Init: 0));
         Run(presenter, sink, heard, 9, 20);
         presenter.Frozen = true;
         for (int pass = 1; pass <= 60; pass++)
@@ -1147,7 +1169,7 @@ public sealed class VoicePresenterConformanceTests
     /// the landing's speakers show: the playthrough's at 20, speaker 3.
     /// </summary>
     [Test]
-    public void Update_WhileFrozen_TheHostLandingShowsItsSpeakers()
+    public void Update_TheHostLandingWhileFrozen_ShowsItsSpeakers()
     {
         Recording sink = new();
         VoicePresenter presenter = Presenter();
@@ -1162,11 +1184,12 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// `voice_enable 0` ends every channel; while paused on the same frame the drawn speakers hold, and a move shows the
-    /// nobody that voice off leaves.
+    /// nobody that voice off leaves: a step on to 21, or a seek that lands on 20 itself.
     /// </summary>
-    [TestCase(20, "3")]
-    [TestCase(21, "")]
-    public void Update_VoiceOffWhileFrozen_HoldsOnlyTheSameFrame(int tick, string speaking)
+    [TestCase(20, false, "3")]
+    [TestCase(21, false, "")]
+    [TestCase(20, true, "")]
+    public void Update_VoiceOffWhileFrozen_HoldsOnlyTheSameFrame(int tick, bool jumped, string speaking)
     {
         Recording sink = new();
         VoicePresenter presenter = Presenter();
@@ -1174,7 +1197,7 @@ public sealed class VoicePresenterConformanceTests
         presenter.Frozen = true;
         presenter.Enabled = false;
 
-        presenter.Update(sink, tick, jumped: false, Origin, Ears, 12 * (double)Tick, View, Nowhere, heard: Speech(proximity: false));
+        presenter.Update(sink, tick, jumped, Origin, Ears, 12 * (double)Tick, View, Nowhere, heard: Speech(proximity: false));
 
         (presenter.Channels.InUse, string.Join(",", presenter.Speaking)).ShouldBe((0, speaking));
     }

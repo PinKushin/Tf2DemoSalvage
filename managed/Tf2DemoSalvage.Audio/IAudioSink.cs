@@ -97,12 +97,11 @@ public interface IAudioSink
     public bool Feed(int voice, System.ReadOnlyMemory<short> samples) => false;
 
     /// <summary>
-    /// The output samples <c>[first, past)</c> of the mixer's clock the feeds that follow cover, for a sink that keeps
-    /// that clock itself; a device that plays as it is fed needs none.
+    /// The first output sample of the mixer's clock the feeds that follow cover, for a sink that keeps that clock itself; a
+    /// device that plays as it is fed needs none.
     /// </summary>
     /// <param name="first">The paint's first output sample.</param>
-    /// <param name="past">The sample after its last.</param>
-    public void Painting(long first, long past)
+    public void Painting(long first)
     {
         // A device that plays as it is fed keeps no clock of the mixer's.
     }
