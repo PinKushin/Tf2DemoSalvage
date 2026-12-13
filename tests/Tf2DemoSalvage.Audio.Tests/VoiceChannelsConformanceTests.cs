@@ -136,6 +136,47 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// The source's buffer is 0x1000 bytes, halved to 2048, and that count caps the BYTES `Voice_GetOutputData` reads
+    /// (`0x18005a4a0`, 2011 `0x101ad9a0`): a read of 1500 from a ring of 8 × 159 = 1272 takes 1024 samples, and returns
+    /// all 1500 asked, its last 476 a copy of what it took.
+    /// </summary>
+    [Test]
+    public void Read_MoreThan1024FromAFullerRing_Takes1024AndReturnsWhatWasAsked()
+    {
+        VoiceChannels channels = Started(new Fake());
+        for (int i = 0; i < 7; i++)
+        {
+            Add(channels, 3);
+        }
+
+        int held = channels.Buffered(0);
+        int count = channels.Read(0, new short[1500], fadeSeconds: 0f);
+
+        (held, count, held - channels.Buffered(0)).ShouldBe((8 * Written, 1500, 1024));
+    }
+
+    /// <summary>
+    /// `CAudioMixerWave::MixDataToDevice_` (`0x18004ddd0`, 2011 `FUN_101a0c50`) paints at most 1020 output samples a
+    /// chunk, each asking the source for <c>floor(pos + (n - 1) × step) + 1 - loaded</c>. A first paint of 4410 at the
+    /// Speex step of 11025 / 44100 = 0.25 asks 256, 255, 255, 255 and 83: the 159 a started ring holds fill the first
+    /// read, padded by a copy of its last 97, and the later reads find an empty ring and copy nothing. One read of all
+    /// 1104 would copy 159.
+    /// </summary>
+    [Test]
+    public void Paint_AFirstPaintPastWhatTheRingHolds_PadsOnlyTheFirstChunksRead()
+    {
+        VoiceChannels channels = Started(new Fake { Value = index => (short)(index + 1) });
+        short[] into = [];
+
+        int count = new VoiceMixer().Paint(channels, 0, 4410, fadeSeconds: 0f, ref into);
+
+        count.ShouldBe(1104);
+        into[159..256].ShouldBe(into[62..159]);
+        into[256..count].ShouldAllBe(sample => sample == 0);
+        into[62..158].ShouldAllBe(sample => sample != 0, "the control: the copied samples are not silence");
+    }
+
+    /// <summary>
     /// A read that empties the ring starves the channel for `Voice_Idle` to free, its short part padded with a copy of its
     /// last samples (min(159, 11) = 11); a read of an empty ring copies nothing and is silence, and moves no pointer, so a
     /// packet after it is read from its first sample. Both return what was asked.
@@ -593,21 +634,38 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// Under `vaudio_speex` the client is the 2011 one (D288), whose `Voice_Init` (`0x101abc50`) has no list of names: it
-    /// runs `Voice_Deinit` (`FUN_101ab840`) first, then fails to load `vaudio_miles` ("Unable to load voice codec") and
-    /// deinits again. Every channel ends, voice is off, and a packet after it assigns nothing until a `vaudio_speex` init.
+    /// A demo older than protocol 24 was recorded by the old client, whose `Voice_Init` (2011, `0x101abc50`) has no list
+    /// of names: it runs `Voice_Deinit` (`FUN_101ab840`) first, then fails to load `vaudio_celt`, whose DLL its install
+    /// does not ship ("Unable to load voice codec"), and deinits again. Every channel ends, voice is off, and a packet
+    /// after it assigns nothing until a `vaudio_speex` init.
     /// </summary>
     [Test]
-    public void Init_AnUnknownCodecUnderTheOldClient_EndsEveryChannelAndTurnsVoiceOff()
+    public void Init_ACodecTheOldClientCannotLoadAtProtocol16_EndsEveryChannelAndTurnsVoiceOff()
     {
         VoiceChannels channels = Started(new Fake());
 
-        bool taken = channels.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null));
+        bool taken = channels.Init(new SceneVoiceInit(0, "vaudio_celt", 4, 22050, Protocol: 16));
         (int ended, string? codec, int after) = (channels.EntityOf(0), channels.InForce?.Codec, Add(channels, 4).Channel);
-        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, null));
+        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, null, Protocol: 16));
         int again = Add(channels, 4).Channel;
 
         (taken, ended, codec, after, again).ShouldBe((true, -1, (string?)null, -1, 0), "the control: a Speex init assigns again");
+    }
+
+    /// <summary>
+    /// The old client's install ships `vaudio_miles.dll`, so its `Voice_Init` loads that name and voice stays on under it,
+    /// where today's client (protocol 24) refuses the name before its deinit.
+    /// </summary>
+    [Test]
+    public void Init_VaudioMilesAtProtocol16And24_IsInForceAndIsRefused()
+    {
+        VoiceChannels old = Started(new Fake());
+        VoiceChannels today = Started(new Fake());
+
+        bool oldTaken = old.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null, Protocol: 16));
+        bool todayTaken = today.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null, Protocol: 24));
+
+        (oldTaken, old.InForce?.Codec, todayTaken, today.InForce?.Codec).ShouldBe((true, "vaudio_miles", false, "vaudio_speex"));
     }
 
     /// <summary>

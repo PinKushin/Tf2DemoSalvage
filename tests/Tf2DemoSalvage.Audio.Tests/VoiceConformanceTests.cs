@@ -137,14 +137,14 @@ public sealed class VoiceConformanceTests
     }
 
     /// <summary>
-    /// Under `vaudio_speex` the client is the 2011 one (D288), whose `Voice_Init` (`0x101abc50`) deinits before it loads
-    /// any name, and leaves voice off when `vaudio_miles` does not load: the first spurt ends at the init, and the packet
-    /// after it is refused as under no codec.
+    /// A demo older than protocol 24 was recorded by the old client, whose `Voice_Init` (`0x101abc50`) deinits before it
+    /// loads any name, and leaves voice off when `vaudio_celt`, which its install does not ship, does not load: the first
+    /// spurt ends at the init, and the packet after it is refused as under no codec.
     /// </summary>
     [Test]
-    public void From_AnUnknownCodecInitUnderTheOldClient_EndsTheSpurtAndTurnsVoiceOff()
+    public void From_ACodecTheOldClientCannotLoadAtProtocol16_EndsTheSpurtAndTurnsVoiceOff()
     {
-        SceneVoiceInit[] inits = [new(0, "vaudio_speex", 4, null), new(300, "vaudio_miles", 4, null)];
+        SceneVoiceInit[] inits = [new(0, "vaudio_speex", 4, null, Protocol: 16), new(300, "vaudio_celt", 4, 22050, Protocol: 16)];
         SceneVoice[] voice = [new(100, 2, false, new byte[28], Init: 0), new(400, 2, false, new byte[28], Init: 1)];
 
         VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);

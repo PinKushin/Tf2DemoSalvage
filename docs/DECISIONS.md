@@ -12386,4 +12386,11 @@ second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
   it arrives**. While `vaudio_speex` is in force, the 2011 `Voice_Init` (`0x101abc50`) rule applies: any name deinits,
   and a name today's client does not know leaves voice off. The voice entchannel follows the same rule (`index + 7`).
   The lead asked for the rule to be decided and written here; nobody chose between options. Finding 118, round 9.
+- *Round 10, the lead's review, not the owner — replaces the round 9 rule:* the era comes from **the demo itself**, its
+  network protocol, not from the init in force. The lead: "Era should come from the demo itself (header network
+  protocol / build) … not from the init in force". Measured: the 2007, 2011 and March 2013 (protocol 24) engines have
+  no list of names and ship only `vaudio_speex` and `vaudio_miles`; today's x86 and x64 have the list. So below
+  protocol 24 the old rule holds (any name deinits; only those two load); at 24, today's rule. Protocol 24 is the one
+  uncertain value, since it holds both clients. The ring, pad, rate and entchannel stay keyed on `vaudio_speex` as
+  decided above. Finding 118, round 10.
 

@@ -105,14 +105,14 @@ public sealed class VoiceRateProbe : IProbe
             return null;
         }
 
-        // Forward, as each init's effect depends on the client the one before it names (`VoiceChannels.After`).
+        // Forward, as a refused init leaves the one before it in force.
         SceneVoiceInit? inForce = null;
 
         for (int at = 0; at <= ordinal; at++)
         {
             SceneVoiceInit init = heard.VoiceInits[at];
 
-            if (VoiceChannels.TakesEffect(inForce, init.Codec))
+            if (VoiceChannels.TakesEffect(init))
             {
                 inForce = VoiceChannels.After(init);
             }

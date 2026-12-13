@@ -940,7 +940,7 @@ public sealed class DemoHost : IDisposable
                 break;
 
             case VoiceInitMessage init:
-                HudHeard.Add(DemoTimeline.VoiceInitOf(init, tick));
+                HudHeard.Add(DemoTimeline.VoiceInitOf(init, tick, _state.NetworkProtocol));
                 break;
 
             default:

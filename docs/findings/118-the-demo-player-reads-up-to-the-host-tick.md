@@ -2540,7 +2540,9 @@ What changed, each with its test:
 | entchannel (round 9) | `VoiceChannels.EngineChannel`: `index + 7` under `vaudio_speex` (`FUN_101adc50`), `index + 8` otherwise (`0x18005a670`) | `EngineChannel_UnderSpeexAndUnderCelt_Is7And8PastTheIndex`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
 | short read (round 9, both clients) | padded with a copy of its last `min(read, short)` samples, faded, then silence; all asked returned | `Read_PastWhatTheRingHolds_PadsWithACopyOfItsLastThenSilence` |
 | packet cap (round 9) | at most 70 Speex frames decoded a packet: 0x5800 bytes over 320 (`0x101ac100`, `0x10011c80`) | `Frame_SeventyOneSpeexFrames_AreCutAtSeventy`, `Decode_SeventyOneFrames_LeavesTheDecoderAsSeventyDo` |
-| an unknown codec's init (round 9) | under `vaudio_speex`, the 2011 `Voice_Init` (`0x101abc50`): deinit, then voice off. Otherwise today's: refused, nothing changes. The client is named by the init in force | `Init_AnUnknownCodecUnderTheOldClient_EndsEveryChannelAndTurnsVoiceOff`, `From_AnUnknownCodecInitUnderTheOldClient_EndsTheSpurtAndTurnsVoiceOff` |
+| an unknown codec's init (round 10) | below protocol 24, the old `Voice_Init` (2011 `0x101abc50`): deinit, then voice off unless `vaudio_speex` or `vaudio_miles`. At 24, today's: refused, nothing changes. The demo's protocol names the client | `Init_ACodecTheOldClientCannotLoadAtProtocol16_EndsEveryChannelAndTurnsVoiceOff`, `Init_VaudioMilesAtProtocol16And24_IsInForceAndIsRefused`, `From_ACodecTheOldClientCannotLoadAtProtocol16_EndsTheSpurtAndTurnsVoiceOff` |
+| paint chunks (round 10, both clients) | `VoiceMixer`: at most 1020 output samples a chunk, each a read of `floor(pos + (n - 1) × step) + 1 - loaded` | `Paint_AFirstPaintPastWhatTheRingHolds_PadsOnlyTheFirstChunksRead`, `Update_PassesOfAFractionalSampleCount_ReadTheSamplesTheClockCrossed` |
+| read cap (round 10, both clients) | at most 1024 samples taken a read, at most 2048 returned (`0x18005a4a0`) | `Read_MoreThan1024FromAFullerRing_Takes1024AndReturnsWhatWasAsked` |
 | float decode (round 9) | read from real decoder output: five seeded submode-4 frames against the test's own binding of `speex_decode`, truncated | `Decode_FixedFrames_AreTheFloatDecodeTruncated` |
 
 `VoicePresenterConformanceTests` moved its fixture from `vaudio_speex` to `vaudio_celt` carrying 8000. The x64 ring is
@@ -2758,7 +2760,8 @@ Each was re-read in the binary before the fix. The rows they add are in the roun
   already faded, after the read, and `memset` the rest. They return the count asked, capped at the caller's buffer.
   `VoiceChannels.Read` now does the same. A start's first sound is therefore its whole first read: 1102 samples at
   11025, not the 159 the packet wrote. `Unread` gives back only what was taken from the ring (`Record.Taken`).
-- **Still divergent: the read cap** (*read*, not ported). `CAudioSourceVoice`'s read (`0x18005a4a0`) passes a buffer of
+  *Corrected in round 10:* 1104, read a chunk at a time, and `Unread` takes the ring's count before less after.
+- **Still divergent: the read cap** (*read*, not ported; *ported in round 10*, below). `CAudioSourceVoice`'s read (`0x18005a4a0`) passes a buffer of
   `0x1000` bytes. `Voice_GetOutputData` halves it to 2048 and then caps the BYTES it reads at that sample count, so one
   read takes at most 1024 samples and returns at most 2048. `0x18005a4a0` then zeroes from byte offset `ret`, not sample
   offset `ret`. The engine's mixer asks for one paint at a time, which at these rates is under 1024 samples. Ours asks
@@ -2773,7 +2776,7 @@ Each was re-read in the binary before the fix. The rows they add are in the roun
   disabled (`*(DAT_105b16bc + 0x30) == 0`). Otherwise it calls `Voice_Deinit` (`FUN_101ab840`) first, then loads the
   codec by its name (`FUN_1003cbd0`). If that fails it prints "Unable to load voice codec '%s'. Voice disabled." and
   deinits again. It has no list of names. Today's client refuses a name outside its four before any deinit. *Era rule,
-  as the lead directed:* the init in force names the client, so the 2011 rule applies while `vaudio_speex` is in force.
+  as the lead directed (replaced in round 10 by the demo's protocol, below):* the init in force names the client, so the 2011 rule applies while `vaudio_speex` is in force.
   Under it, a name today's client knows stays loadable, so a Speex-to-CELT demo plays both. Which plugins a 2011
   install shipped is *interpolated*. The voice-enabled check is not modelled: a demo is played with voice on.
 - **The float decode is tested on real output** (*measured*). `speex_decode` refuses a header naming no mode with -2.
@@ -2783,6 +2786,40 @@ Each was re-read in the binary before the fix. The rows they add are in the roun
 - **Re-read for the round 8 rows** (*read*). `FUN_102ad070` makes each ring with `FUN_101748a0(0x5622)`, which stores
   the size alone. The ring counts bytes, since `FUN_101aa470` halves what it holds, so 11025 samples. The 2011
   `voice_fadeouttime` is registered at `0x102acf50` with the default string at `0x102b62c0`: "0.1".
+
+### Group C, voice: step 3 review, round 10 fixes (2026-12-13)
+
+- **The read cap and the paint size** (*read*, ported; corrects round 9's "still divergent"). The paint loop is
+  `CAudioMixerWave::MixDataToDevice_` (x64 `0x18004ddd0`, 2011 `FUN_101a0c50`). Both paint at most `0x3fc` (1020)
+  output samples a chunk. Each chunk asks `LoadMixBuffer` (`0x18004d900`) for
+  `floor(pos + (n - 1) × step) + 1 - loaded` source samples, where `loaded` (`+0x14`) starts at -1 and grows by what
+  the source returned (`0x18004d870`). The position moves by `n × step`. The step is fixed point, `step × 2^28`:
+  x64 truncates it and the 2011 `FUN_101a0830` rounds it. `VoiceMixer` ports the x64 form, and each `Voice_GetOutputData`
+  read is now one chunk's ask. That makes the read cap reachable only in principle: a chunk asks at most 1022 at a
+  step of 1. The cap is ported as read: at most 1024 samples taken a read, at most 2048 returned. *Arithmetic:* the
+  asks telescope, so after `M` output samples the source has been read to `floor((M - 1) × step) + 2`. The first
+  0.1 s therefore reads 801 at 8000 (not 800), 1104 at 11025 (not 1102) and 4411 at 44100. What chunking changes is
+  the padding: a short read copies only within its own chunk. A started Speex ring of 159 now pads its first chunk
+  of 256 with 97 copied samples, and the later chunks are silence. One read of 1104 would have copied 159. The 2011
+  rounding of the step is not modelled; it differs from the truncation only in the last of 28 bits.
+- **The era comes from the demo, not the init in force** (*measured*; replaces round 9's rule). Which `Voice_Init` an
+  init meets is now decided by the demo's network protocol, carried on `SceneVoiceInit.Protocol`. Engines read:
+  - 2007, 2011 (protocol 16) and March 2013 (build 1729296, protocol 24, `F:/tf2-builds/tf2-2013`): no
+    "invalid voice codec" string, only "Unable to load voice codec '%s'.", and `bin` ships only `vaudio_speex.dll`
+    and `vaudio_miles.dll`.
+  - Today's x86 and x64: the list of four names.
+
+  So a demo below protocol 24 follows the old rule: any name deinits, `vaudio_speex` and `vaudio_miles` load, and any
+  other name leaves voice off. Protocol 24 follows today's rule. **The boundary is uncertain at protocol 24 and only
+  there.** Protocols 17–23 lie between two measured list-less builds (2011 and March 2013), so they are *bounded*, not
+  interpolated. Protocol 24 covers both the March 2013 build (old rule) and today's (list), and no header field tells
+  them apart. The choice is invisible for every demo known: findings/06 measured `vaudio_speex` for every period demo,
+  and `vaudio_speex` is in today's list too. Only an unknown name or `vaudio_miles` at protocol 24 would differ.
+  The ring, pad, rate and `index + 7` entchannel stay keyed on `vaudio_speex` (D288).
+- **`vaudio_miles`** (*read*, filed, not ported). The old client loads it, so under the old rule a `vaudio_miles`
+  init takes effect and voice stays on under it. No Miles decoder exists here (the codec is proprietary), so its
+  bodies frame to no kind (`VoiceDecoding.Frame`) and play nothing. No demo in either corpus is known to carry
+  it. **Open gap:** a period demo with a `vaudio_miles` init would play silent where TF2 played speech.
 
 ## Not read here
 

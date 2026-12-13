@@ -114,16 +114,32 @@ public sealed class VoiceChannels : IDisposable
         filter is { Length: > 0 } && !(speaker ?? string.Empty).Contains(filter, StringComparison.Ordinal);
 
     /// <summary>
+    /// The first network protocol whose demos are read under today's `Voice_Init` (`0x180058700`) and its list of names.
+    /// Measured: the 2007, 2011 (protocol 16) and March 2013 (build 1729296, protocol 24) engines have no list, and the
+    /// live x86 and x64 ones have it ("Voice_Init Failed: invalid voice codec"). Protocols 17–23 lie between two measured
+    /// list-less builds; protocol 24 holds both clients and a demo cannot tell them apart, so it takes today's (finding 118).
+    /// </summary>
+    public const int ListedInitProtocol = 24;
+
+    /// <summary>Whether an init was recorded by a client older than <see cref="ListedInitProtocol"/>.</summary>
+    /// <param name="init">The init.</param>
+    /// <returns>True under the old client.</returns>
+    internal static bool IsOldClient(SceneVoiceInit init) => init.Protocol < ListedInitProtocol;
+
+    /// <summary>
     /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
     /// `Voice_Init` (`0x180058700`) takes only the four names it compares (`FUN_180282b10`, case-insensitive), refusing any
-    /// other before its deinit. **Under `vaudio_speex` the client is the 2011 one** (D288), whose `Voice_Init`
-    /// (`0x101abc50`) has no list: it deinits (`FUN_101ab840`) and then loads the codec by name, so every init takes effect.
+    /// other before its deinit. **A demo older than <see cref="ListedInitProtocol"/> was recorded by the old client**,
+    /// whose `Voice_Init` (2011, `0x101abc50`) has no list: it deinits (`FUN_101ab840`) and then loads the codec by name, so
+    /// every init takes effect.
     /// </summary>
-    /// <param name="inForce">The init in force before this one, which names the client.</param>
-    /// <param name="codec">The codec name.</param>
-    /// <returns>True for an empty name or one `Voice_Init` takes.</returns>
-    public static bool TakesEffect(SceneVoiceInit? inForce, string? codec) =>
-        string.IsNullOrEmpty(codec) || IsSpeex(inForce) || Known(codec);
+    /// <param name="init">The init, carrying the demo's protocol.</param>
+    /// <returns>True for an empty name, any name under the old client, or one today's `Voice_Init` takes.</returns>
+    public static bool TakesEffect(SceneVoiceInit init)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        return init.Codec.Length == 0 || IsOldClient(init) || Known(init.Codec);
+    }
 
     /// <summary>The four names today's `Voice_Init` (`0x180058700`) compares (`FUN_180282b10`, case-insensitive).</summary>
     private static bool Known(string codec) =>
@@ -131,6 +147,14 @@ public sealed class VoiceChannels : IDisposable
         codec.Equals("vaudio_celt", StringComparison.OrdinalIgnoreCase) ||
         codec.Equals("vaudio_celt_high", StringComparison.OrdinalIgnoreCase) ||
         codec.Equals("steam", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The names the old client can load: its `Voice_Init` (`0x101abc50`) loads `&lt;name&gt;.dll` from `bin`
+    /// (`FUN_1003cbd0`), and the 2011 and March 2013 installs ship only `vaudio_speex.dll` and `vaudio_miles.dll`.
+    /// </summary>
+    private static bool OldClientLoads(string codec) =>
+        codec.Equals("vaudio_speex", StringComparison.OrdinalIgnoreCase) ||
+        codec.Equals("vaudio_miles", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The channels assigned to a speaker.</summary>
     public int InUse
@@ -190,7 +214,7 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>Samples in a channel's ring the mixer has not read.</summary>
     /// <param name="channel">The channel.</param>
     /// <returns>The count.</returns>
-    internal int Buffered(int channel) => _records[channel].Count;
+    public int Buffered(int channel) => _records[channel].Count;
 
     /// <summary>The rate a channel's ring holds, set by its first decoded packet or its start on nothing; 0 before either.</summary>
     /// <param name="channel">The channel.</param>
@@ -209,7 +233,7 @@ public sealed class VoiceChannels : IDisposable
     {
         ArgumentNullException.ThrowIfNull(init);
 
-        if (!TakesEffect(_init, init.Codec))
+        if (!TakesEffect(init))
         {
             return false;
         }
@@ -220,17 +244,18 @@ public sealed class VoiceChannels : IDisposable
     }
 
     /// <summary>
-    /// The init in force after <paramref name="init"/> takes effect: none for a deinit, and none under the 2011 client for
-    /// a name today's client does not know, which its `Voice_Init` (`0x101abc50`) fails to load after its deinit ("Unable
-    /// to load voice codec"), leaving voice off. A name today's client knows is kept loadable there, so a demo that moves
-    /// from Speex to CELT plays both (interpolated: which plugins a client beside a 2011 build had, finding 118).
+    /// The init in force after <paramref name="init"/> takes effect: none for a deinit, and none under the old client for
+    /// a name it cannot load (<see cref="OldClientLoads"/>), which its `Voice_Init` (`0x101abc50`) fails to load after its
+    /// deinit ("Unable to load voice codec"), leaving voice off. `vaudio_miles` loads there and is in force, but no
+    /// decoder for it exists here, so its bodies frame to nothing (finding 118: no demo is known to carry it).
     /// </summary>
     /// <param name="init">An init that takes effect (<see cref="TakesEffect"/>).</param>
     /// <returns>The init now in force, or null.</returns>
     public static SceneVoiceInit? After(SceneVoiceInit init)
     {
         ArgumentNullException.ThrowIfNull(init);
-        return init.Codec.Length == 0 || !Known(init.Codec) ? null : init;
+        bool loads = IsOldClient(init) ? OldClientLoads(init.Codec) : Known(init.Codec);
+        return loads ? init : null;
     }
 
     /// <summary>One packet, as `ProcessVoiceData` hands it on: assigned, decoded and written to the ring.</summary>
@@ -404,12 +429,15 @@ public sealed class VoiceChannels : IDisposable
     /// <param name="channel">The channel.</param>
     /// <param name="into">The samples asked for, overwritten.</param>
     /// <param name="fadeSeconds">`voice_fadeouttime`.</param>
-    /// <returns>As the engine's: all that was asked for a started channel, read or padded; 0 for any other.</returns>
+    /// <returns>
+    /// As the engine's: for a started channel all that was asked, read or padded, up to <see cref="MostReadSamples"/>;
+    /// 0 for any other. Past that, `0x18005a4a0` zeroes from a byte offset of the count, which no voice reaches: one
+    /// paint asks at most <see cref="VoiceMixer.MostPerChunk"/> + 2 samples at a step of 1 or less.
+    /// </returns>
     public int Read(int channel, Span<short> into, float fadeSeconds)
     {
         Record record = _records[channel];
         into.Clear();
-        record.Taken = 0;
 
         if (record is not { Entity: >= 0, Started: true })
         {
@@ -418,7 +446,10 @@ public sealed class VoiceChannels : IDisposable
 
         int fade = Math.Max(2, (int)(record.Rate * fadeSeconds));
         float step = 1f / (fade - 1);
-        int read = Math.Min(record.Count, into.Length);
+
+        // The source's buffer is 0x1000 bytes (`0x18005a4a0`, 2011 `0x101ad9b3`), halved to 2048, and that count caps the
+        // BYTES read: at most 1024 samples a call, and at most 2048 returned.
+        int read = Math.Min(Math.Min(record.Count, into.Length), MostReadSamples / 2);
 
         // Read whole while the ring holds more than the fade window (k < 0), then sample by sample through it.
         int whole = Math.Clamp(record.Count - fade, 0, read);
@@ -436,19 +467,28 @@ public sealed class VoiceChannels : IDisposable
             record.Starved = true;
         }
 
-        record.Taken = read;
-        int copy = Math.Min(read, into.Length - read);
+        if (read == into.Length)
+        {
+            return read;
+        }
+
+        int asked = Math.Min(into.Length, MostReadSamples);
+        int copy = Math.Min(read, asked - read);
         into.Slice(read - copy, copy).CopyTo(into[read..]);
-        return into.Length;
+        return asked;
     }
+
+    /// <summary>The samples a voice source's buffer holds: <c>0x1000 / 2</c> (`0x18005a4a0`).</summary>
+    public const int MostReadSamples = 0x1000 / 2;
 
     /// <summary>
     /// Gives back a start's first read, which the engine never made: `S_StartDynamicSound` (`0x18002dd10`) refused the
     /// sound before it made a mixer, so nothing read the ring or starved it. The read faded only its copy, so the ring
     /// still holds those samples.
     /// </summary>
-    /// <param name="channel">The channel, whose last <see cref="Read"/> is given back: what it took from the ring.</param>
-    public void Unread(int channel) => _records[channel].Unread(_records[channel].Taken);
+    /// <param name="channel">The channel.</param>
+    /// <param name="count">What the reads took from the ring: <see cref="Buffered"/> before them less after.</param>
+    public void Unread(int channel, int count) => _records[channel].Unread(count);
 
     /// <summary>`Voice_Idle`, once a frame after the frame's packets: counts the pads, starts sounds, frees starved channels.</summary>
     /// <param name="frameTime">`host_frametime`, seconds.</param>
@@ -537,10 +577,6 @@ public sealed class VoiceChannels : IDisposable
         public bool Started { get; set; }
 
         public bool Starved { get; set; }
-
-        /// <summary>What the last <see cref="VoiceChannels.Read"/> took from the ring, before its padding.</summary>
-        public int Taken { get; set; }
-
         /// <summary>Unread samples in the ring.</summary>
         public int Count { get; private set; }
 

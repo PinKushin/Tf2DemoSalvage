@@ -431,6 +431,30 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// The voice era rule reads the demo's network protocol off each init (finding 118, round 10), so the timeline and the
+    /// host both carry it: a protocol 16 demo's init reads 16, not the record's default of 24.
+    /// </summary>
+    [Test]
+    public void RunFrame_AVoiceInitAtProtocol16_CarriesTheDemosProtocol()
+    {
+        const ushort Old = 16;
+        byte[] demo = SyntheticDemo.From(
+            Old,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            SyntheticDemo.Packet(Old, 7, new VoiceInitMessage("vaudio_speex", 4)));
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new([.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])], Old, TwoTicks, _ => new ClientEntityList(_ => false, null));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (DemoTimeline.Build(demo).VoiceInits.ShouldHaveSingleItem().Protocol, host.HudHeard.VoiceInits.ShouldHaveSingleItem().Protocol)
+            .ShouldBe((16, 16));
+    }
+
+    /// <summary>
     /// Voice is read as it arrives (D283 group C): `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) hands each
     /// packet with a body to its channel in the same call, and `ProcessVoiceInit` (`0x1801fa2b0`) runs `Voice_Init` as it is
     /// read. The host keeps each as the timeline records it: tick, client, proximity, body, the init in force by stream

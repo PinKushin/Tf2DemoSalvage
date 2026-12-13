@@ -3112,8 +3112,10 @@ public sealed class DemoTimeline
     /// <summary>An `svc_VoiceInit`, as the timeline records it (shared with <see cref="DemoHost"/>).</summary>
     /// <param name="init">The message.</param>
     /// <param name="tick">The tick it is read at.</param>
+    /// <param name="protocol">The demo's network protocol, which dates the client the init met.</param>
     /// <returns>The init.</returns>
-    internal static SceneVoiceInit VoiceInitOf(VoiceInitMessage init, int tick) => new(tick, init.Codec, init.Quality, init.SampleRate);
+    internal static SceneVoiceInit VoiceInitOf(VoiceInitMessage init, int tick, int protocol) =>
+        new(tick, init.Codec, init.Quality, init.SampleRate, protocol);
 
     /// <summary>The sounds an `svc_Sounds` carries, each as the timeline records it (shared with <see cref="DemoHost"/>, D283 group C).</summary>
     /// <param name="played">The message.</param>
@@ -4962,7 +4964,7 @@ public sealed class DemoTimeline
                         continue;
 
                     case VoiceInitMessage init:
-                        voiceInits.Add(VoiceInitOf(init, command.Tick));
+                        voiceInits.Add(VoiceInitOf(init, command.Tick, protocol));
                         continue;
 
                     case ChatMessage or UserMessage when HudMessageOf(message, command.Tick) is { } chat:

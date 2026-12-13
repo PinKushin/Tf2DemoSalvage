@@ -31,10 +31,6 @@ public sealed class VoicePresenter : IDisposable
 {
     /// <summary>The most mixer time one pass may advance, and how far ahead a start's first read is: <c>snd_mixahead</c>'s default, 0.1 s.</summary>
     private const double MostMixedPerPass = 0.1;
-
-    /// <summary>What the mixer's first paint asks a rate-0 voice source for: see <see cref="StartSound"/>.</summary>
-    private const int RateZeroFirstPaint = 2;
-
     /// <summary>The sound each channel plays, or null for none.</summary>
     private readonly Sounding?[] _sounds = new Sounding?[VoiceChannels.Channels];
 
@@ -324,7 +320,7 @@ public sealed class VoicePresenter : IDisposable
             if (_sounds[slot] is { } taped)
             {
                 _sounds[slot] = null;
-                Play(output, slot, tape.Unplayed(taped.Voice), listener, right, viewEntity, speakerAt);
+                Play(output, slot, tape.Unplayed(taped.Voice), taped.Mixer, listener, right, viewEntity, speakerAt);
             }
         }
     }
@@ -377,13 +373,11 @@ public sealed class VoicePresenter : IDisposable
                 continue;
             }
 
-            // At a rate of 0 the mixer's step is 0, so every paint after the first asks `LoadMixBuffer` (`0x18004d900`,
-            // which calls the source's +0x80 unguarded) for no samples, and `Voice_GetOutputData` (`0x180057dc0`) starves
-            // the channel whenever its ring is empty: a read of none.
-            int rate = channels.RateOf(channel);
-            int read = (int)(Math.Floor(to * rate) - Math.Floor(from * rate));
-            Span<short> samples = Scratch(read);
-            _ = channels.Read(channel, samples, fade);
+            // The pass's output samples, painted a chunk at a time (`VoiceMixer`). At a rate of 0 the mixer's step is 0, so
+            // every chunk after the first asks `LoadMixBuffer` (`0x18004d900`, which calls the source's +0x80 unguarded) for
+            // no samples, and `Voice_GetOutputData` (`0x180057dc0`) starves the channel whenever its ring is empty.
+            int painted = (int)(Math.Floor(to * VoiceMixer.OutputRate) - Math.Floor(from * VoiceMixer.OutputRate));
+            int read = sounding.Mixer.Paint(channels, channel, painted, fade, ref _read);
 
             if (!output.Feed(sounding.Voice, _read.AsMemory(0, read)) && output.HandsOutVoices)
             {
@@ -500,9 +494,9 @@ public sealed class VoicePresenter : IDisposable
     /// <para>
     /// **A ring at a rate of 0** is read too, and the device holds its stream, silent (`AudioOutput.Startable`).
     /// `CAudioSourceVoice` takes the rate as it is (`FUN_18005a750`, `FUN_180052130` stores it unchecked), so the mixer's
-    /// step is 0 (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`). Its first paint asks for <c>ceil(0) + 1 - (-1)</c>
+    /// step is 0 (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`). Its first chunk asks for <c>floor(0) + 1 - (-1)</c>
     /// = 2 samples (`+0x14` starts at -1), through `LoadMixBuffer` (`0x18004d900`) and `Voice_GetOutputData`, and later
-    /// paints ask for none. Those 2 samples empty the ring's one, padded by its copy, which starves the channel for the
+    /// chunks ask for none (<see cref="VoiceMixer"/>). Those 2 samples empty the ring's one, padded by its copy, which starves the channel for the
     /// next `Voice_Idle` to free.
     /// </para>
     /// </summary>
@@ -516,14 +510,15 @@ public sealed class VoicePresenter : IDisposable
         Func<int, (float X, float Y, float Z, float Radius)?> speakerAt)
     {
         VoiceChannels channels = Channels;
-        int rate = channels.RateOf(slot);
-        int read = channels.Read(slot, Scratch(rate > 0 ? (int)(MostMixedPerPass * rate) : RateZeroFirstPaint), fade);
-        Play(output, slot, _read.AsSpan(0, read).ToArray(), listener, right, viewEntity, speakerAt);
+        VoiceMixer mixer = new();
+        int held = channels.Buffered(slot);
+        int read = mixer.Paint(channels, slot, (int)(MostMixedPerPass * VoiceMixer.OutputRate), fade, ref _read);
+        Play(output, slot, _read.AsSpan(0, read).ToArray(), mixer, listener, right, viewEntity, speakerAt);
 
         if (_sounds[slot] is null)
         {
-            // Refused with no mixer: the engine's first paint never happened, so neither did its read.
-            channels.Unread(slot);
+            // Refused with no mixer: the engine's first paint never happened, so neither did its reads.
+            channels.Unread(slot, held - channels.Buffered(slot));
         }
     }
 
@@ -532,6 +527,7 @@ public sealed class VoicePresenter : IDisposable
         IAudioSink output,
         int slot,
         short[] pcm,
+        VoiceMixer mixer,
         (float X, float Y, float Z) listener,
         (float X, float Y, float Z) right,
         int viewEntity,
@@ -604,7 +600,7 @@ public sealed class VoicePresenter : IDisposable
                 spatial.Radius);
         }
 
-        _sounds[slot] = new Sounding(voice, entity, channel, first);
+        _sounds[slot] = new Sounding(voice, entity, channel, first, mixer);
     }
 
     /// <summary>Ends one channel's sound.</summary>
@@ -624,19 +620,6 @@ public sealed class VoicePresenter : IDisposable
         {
             Silence(output, slot);
         }
-    }
-
-    /// <summary>The scratch read buffer, at least <paramref name="samples"/> long, as a span of exactly that.</summary>
-    private Span<short> Scratch(int samples)
-    {
-        samples = Math.Max(0, samples);
-
-        if (_read.Length < samples)
-        {
-            _read = new short[samples];
-        }
-
-        return _read.AsSpan(0, samples);
     }
 
     /// <summary>
@@ -701,8 +684,11 @@ public sealed class VoicePresenter : IDisposable
     /// <inheritdoc/>
     public void Dispose() => _channels?.Dispose();
 
-    /// <summary>A channel's sound: the sink's handle, the entity and engine channel it plays on, and its first samples, which name it.</summary>
-    private sealed record Sounding(int Voice, int Entity, int Channel, SoundSample First);
+    /// <summary>
+    /// A channel's sound: the sink's handle, the entity and engine channel it plays on, its first samples, which name it, and
+    /// its mixer's reads.
+    /// </summary>
+    private sealed record Sounding(int Voice, int Entity, int Channel, SoundSample First, VoiceMixer Mixer);
 
     /// <summary>
     /// A landing's device, heard by nobody: it takes every start and keeps each voice's samples as it is handed them, and

@@ -145,11 +145,9 @@ public static class VoicePlan
         int[] inForce = new int[inits.Count];
         for (int i = 0; i < inits.Count; i++)
         {
-            SceneVoiceInit? before = taken.Count > 0 ? taken[^1] : null;
-
-            if (VoiceChannels.TakesEffect(before, inits[i].Codec))
+            if (VoiceChannels.TakesEffect(inits[i]))
             {
-                // A deinit, or a codec the 2011 client cannot load, leaves no codec in force (`VoiceChannels.After`).
+                // A deinit, or a codec the old client cannot load, leaves no codec in force (`VoiceChannels.After`).
                 taken.Add(VoiceChannels.After(inits[i]) ?? inits[i] with { Codec = string.Empty });
             }
 
