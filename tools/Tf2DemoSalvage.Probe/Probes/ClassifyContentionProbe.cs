@@ -30,7 +30,7 @@ public sealed class ClassifyContentionProbe : IProbe
     /// <inheritdoc/>
     public string Summary =>
         "ms each PropsAt waits while ClassifyListingsAhead runs, against the same call before it starts (B933): " +
-        "classify-contention <demo> [tick 6]";
+        "classify-contention <demo> [tick 6] [jump tick: PropsAt there cold, then classified]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)

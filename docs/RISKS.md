@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B938 — the model decals' replay for a seek to 20000 on z1800 takes 45 to 50 s (2026-12-13) — OPEN
+## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
 
 **Seen** in B933's measurements (measurements/2026-12-13-b933-opening-stall.md), on `cdf5f42d4` and on B933's branch
 alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model decals: a seek to 20000 replayed ticks
@@ -50189,10 +50189,9 @@ alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model de
 and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
 51,653 ms (measurements/2026-12-13-b933-opening-stall.md). `building` is nearly all of the replay.
 
-*Not established*: whether the window thread is blocked for it. The same runs report 3,883 to 4,222 frames over the 60
-seconds of playback (*measured*, the `--measure` summary, measurements/2026-12-13-b933-opening-stall.md), which a 50 s
-frame inside the window would not leave room for; the slow frame may lie outside the measured window or the report may
-misattribute it. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
+*Not established*: whether the window thread is blocked for it, or whether the slow frame falls inside the 60 measured
+seconds. The runs' frame counts do not settle it (review 2, Grok): 3,883 frames at a mean of 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
+is 60 s with or without one frame of 52 s in it (arithmetic). *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
 step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
 
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
@@ -50380,35 +50379,48 @@ thread re-enter ahead of a waiter, so each waited several chunks: `drawlist` →
 **Fixed**: `ScenePropTrack.ClassifyListingsFor` classifies a track at least `DemoTimeline.ListingChunk` (32) frames
 further, always to the end of the stretch it reaches, so one hold is at least a stretch and is not bounded by the chunk.
 `ClassifyListings` takes the lock per chunk. Every frame-side holder (`PropsAt`, `NoteBonesSetUp`, `HiddenPropAt`)
-enters through `EnterForFrame`, counted while it waits, and the classifier spins without the lock while any frame waits
-or within 1 ms (a setting, `FrameGap`) of the last frame's release, so it does not slip in between one frame's calls. The slow-moment line now
-names `drawlist`'s parts, which is how `prepare` was found. *Tested*:
+enters through `EnterForFrame`, counted while it waits, and the classifier spins without the lock while any frame
+waits. A frame's calls come back to back, so the classifier can still take a chunk between two of them. The slow-moment
+line now names `drawlist`'s parts, which is how `prepare` was found. *Tested*:
 `ClassifyListingsFor_ChunksOfALongTrack_StopShortThenAskEachStretchOnce` (red with the chunk bound removed),
 `YieldToFrames_WhileAFrameWaitsForTheLock_GivesWayAndTheCountClearsOnceItIsIn` (red with the waiting count never
-raised) and `Moment_WithDrawListParts_NamesEachPart` (red with two parts swapped). *Measured* after
-(measurements/2026-12-13-b933-opening-stall.md): the opening rewind
-3.8 to 4.2 s against 18.1 to 18.4 s (measurements/2026-12-13-b933-opening-stall.md); the `drawlist` of its slow moment 59.2 to 66.7 ms (measurements/2026-12-13-b933-opening-stall.md); classification finishes in 25.8 to 27.1 s in the viewer (logged now:
-`timeline listings classified in`; measurements/2026-12-13-b933-opening-stall.md).
+raised) and `Moment_WithDrawListParts_NamesEachPart` (red with two parts swapped). *Measured* after: the opening rewind
+3.7 to 4.2 s against 18.1 to 18.4 s (measurements/2026-12-13-b933-opening-stall.md); the `drawlist` of its slow moment
+59.2 to 66.7 ms (measurements/2026-12-13-b933-opening-stall.md); classification finishes in 25.8 to 27.1 s in the
+viewer (logged now: `timeline listings classified in`; measurements/2026-12-13-b933-opening-stall.md).
 
-**Review 1 (Sonnet, Fable, Gemini, GLM, Grok; no correctness defect):** with the opening fast, the jump to 20000 took
-5.0 to 5.2 s over 25 frames against 1.46 s on `cdf5f42d4` (Fable; measurements/2026-12-13-b933-opening-stall.md). The
-jump arrived before classification reached tick 20000, so the window thread classified each track it asked for: the
-probe's `PropsAt(20000)` takes 2,915 ms on a fresh timeline and 9 ms on a classified one (measurements/2026-12-13-b933-opening-stall.md)
-(measurements/2026-12-13-b933-opening-stall.md). **Fixed**: `ClassifyListings` takes a first tick, classifies every
-track through it, then every track to the end; a command-line open hands it `--tick`
-(`ViewerPresenter.ClassifyFirstThrough`, set in `ViewerSession.OpenCommandLineDemo`). *Tested*:
-`ClassifyListingsThrough_AnOpeningTick_ReachesItOnEveryTrackAndNoFurther` (red with the first pass ignoring its
-tick). *Measured*: the jump 1,508.2 ms over 25 frames, one run (measurements/2026-12-13-b933-opening-stall.md). Also
-fixed in that round: `ClassifyListingsFor` refuses a chunk of zero or less, which looped for ever (Grok), and the
-classified log line reads the result rather than the token, which a cancel could race (Sonnet).
+**Review 1 (Sonnet, Fable, Gemini, GLM, Grok):** with the opening fast, the jump to 20000 took 5.0 to 5.2 s over 25
+frames against 1.46 s on `cdf5f42d4` (Fable; measurements/2026-12-13-b933-opening-stall.md). The jump arrived before
+classification reached tick 20000, so the window thread classified each track it asked for: the probe's
+`PropsAt(20000)` takes 2,915 ms on a fresh timeline and 9 ms on a classified one (measurements/2026-12-13-b933-opening-stall.md).
+**Fixed**: `ClassifyListings` takes a first tick, classifies every track through it, then every track to the end.
+*Measured*: the jump 1,508.2 ms over 25 frames, one run (measurements/2026-12-13-b933-opening-stall.md). Also fixed in
+that round: `ClassifyListingsFor` refused no chunk of zero or less and looped for ever on one (Grok; no production
+caller passes one, the chunk is the constant 32), and the classified log line reads the result rather than the token,
+which a cancel could race (Sonnet). A 1 ms gap after each frame's release, meant to stop the classifier slipping in
+between one frame's calls, changed neither the jump nor the classification time (measurements/2026-12-13-b933-opening-stall.md).
 
-**Not tested**: the 1 ms gap (`FrameGap`, a setting). A test that the classifier waits out the gap needs a clock; not written. Nor that the
-classifier never takes the lock while a frame waits: the test above proves only that it sees the waiting frame. **Its
-cost**: a frame thread that never pauses starves the classifier (the probe, which samples back to back: 684 s;
-measurements/2026-12-13-b933-opening-stall.md). The viewer's frames pause, but a far jump to a tick other than the
-opening one, before classification ends, still classifies on the window thread, as B932 says. **Still open**: of the
-opening rewind's remaining 3.8 s, one slow moment of about 2 s is mostly `models` (1,554.9 to 1,800.9 ms), the first (measurements/2026-12-13-b933-opening-stall.md)
-model upload; the rest of the rewind is not broken down.
+**Review 2 (Sonnet, Fable, Gemini, GLM, Grok):** the gap was deleted (Sonnet, Fable): it showed no benefit, and by
+reasoning (not measured) it would starve the classifier outright once a frame's calls come under 1 ms apart, as
+uncapped frames can. The first tick was set on the presenter before the command line's load and cleared only after a
+load with a timeline, so a failed or superseded load carried `--tick` into the next demo opened (all five), and a
+`--tick` with several files never set it (Fable). The presenter now asks the session as classification starts
+(`ViewerPresenter.ClassifyFirstThrough`, a `Func<int>`), and the session answers `--tick` until the opening has sought,
+then 0 (`ViewerSession` constructor); a first tick of 0 or less skips the first pass (Sonnet). *Tested*:
+`ClassifyListingsThrough_AnOpeningTick_ReachesItOnEveryTrackAndNoFurther` (red with the first pass ignoring its tick,
+and with `>=` for `>`, a track standing on the tick; Fable) and
+`LoadDemo_ATickOnTheCommandLine_IsClassifiedFirstUntilTheOpeningSeeksThere` (red with the session ignoring whether the
+opening sought), which reads the new log line `timeline listings classified through tick N first`. *Measured*, one
+run of this build: the jump 1,851.8 ms over 25 frames and the opening rewind 5,120.7 ms (measurements/2026-12-13-b933-opening-stall.md);
+whether the gap's removal or the first pass running during the rewind costs the difference is *not established*.
+
+**Not tested**: that the classifier never takes the lock while a frame waits; the test above proves only that it sees
+the waiting frame. **Its cost**: a frame thread that never pauses starves the classifier (the probe, which samples back
+to back: 684 s; measurements/2026-12-13-b933-opening-stall.md). The viewer's frames pause, but a far jump to a tick other
+than the opening one, before classification ends, still classifies on the window thread, as B932 says. Not measured on
+a Release viewer with `+fps_max 0`. **Still open**: of the opening rewind's remaining 3.7 to 5.1 s, one slow moment of
+about 2 s is mostly `models` (1,554.9 to 1,800.9 ms; measurements/2026-12-13-b933-opening-stall.md), the first model
+upload; the rest of the rewind is not broken down.
 
 **Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
 `Transport_JumpBackToTheStart_ShowsIt` before the test itself starts: one `SLOW MOMENT` of 2.3 to 2.8 s in `sample`, and

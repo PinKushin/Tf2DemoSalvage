@@ -9577,7 +9577,8 @@ public sealed class DemoTimeline
     {
         ScenePropTrack[] tracks = [.. _props, .. _playerTracks];
 
-        return ClassifyListingsThrough(tracks, first, cancel) && ClassifyListingsThrough(tracks, int.MaxValue, cancel);
+        return (first <= 0 || ClassifyListingsThrough(tracks, first, cancel))
+            && ClassifyListingsThrough(tracks, int.MaxValue, cancel);
     }
 
     /// <summary>Classifies each track's listings past a frame, or to the end, a chunk at a time.</summary>
@@ -9677,29 +9678,19 @@ public sealed class DemoTimeline
     /// <summary>How many callers wait in <see cref="EnterForFrame"/> now.</summary>
     internal int FramesWaiting => Volatile.Read(ref _framesWaiting);
 
-    /// <summary>When a frame's call last released the sampling lock, in <see cref="Stopwatch"/> ticks; 0 before any.</summary>
-    private long _frameLeftAt;
-
-    /// <summary>
-    /// How long after a frame's call releases the lock <see cref="YieldToFrames"/> still gives way (B933 review 1, Sonnet,
-    /// Fable): a moment's calls come back to back, the next not yet counted when the last lets go, and without the gap the
-    /// classifier took a chunk between each. Frames are milliseconds apart, so the classifier runs between them.
-    /// </summary>
-    private static readonly long FrameGap = Stopwatch.Frequency / 1000;
-
     /// <summary>
     /// Takes the sampling lock for a frame's call, counted while it waits so <see cref="ClassifyListings"/> does not take the
     /// lock back first (B933): `Lock` lets a releasing thread re-enter ahead of a waiter, and on z1800 a frame's holstered
     /// weapons, one lock each, waited 12 s in all behind the classifier's chunks.
     /// </summary>
     /// <returns>The held lock, released when disposed.</returns>
-    internal FrameScope EnterForFrame()
+    internal Lock.Scope EnterForFrame()
     {
         Interlocked.Increment(ref _framesWaiting);
 
         try
         {
-            return new FrameScope(this, _sampling.EnterScope());
+            return _sampling.EnterScope();
         }
         finally
         {
@@ -9707,40 +9698,19 @@ public sealed class DemoTimeline
         }
     }
 
-    /// <summary>The sampling lock held for a frame's call; noting when it lets go (<see cref="FrameGap"/>).</summary>
-    internal ref struct FrameScope
-    {
-        private readonly DemoTimeline _owner;
-        private Lock.Scope _held;
-
-        /// <summary>Wraps a held lock.</summary>
-        /// <param name="owner">The timeline whose lock it is.</param>
-        /// <param name="held">The held lock.</param>
-        public FrameScope(DemoTimeline owner, Lock.Scope held)
-        {
-            _owner = owner;
-            _held = held;
-        }
-
-        /// <summary>Releases the lock.</summary>
-        public void Dispose()
-        {
-            Volatile.Write(ref _owner._frameLeftAt, Stopwatch.GetTimestamp());
-            _held.Dispose();
-        }
-    }
-
     /// <summary>
-    /// Spins without the sampling lock while a frame waits for it, or let it go less than <see cref="FrameGap"/> ago (B933).
+    /// Spins without the sampling lock while a frame waits for it (B933). A frame's calls come back to back, so the
+    /// classifier may take a chunk between two of them; a 1 ms gap after each release was tried and changed nothing
+    /// measured (B933 review 2), and by reasoning would starve the classifier outright once frames come faster than that.
     /// </summary>
     /// <param name="cancel">Stops the wait.</param>
-    /// <returns>Whether a frame was waiting or had just let go, so it gave way, if only until the cancel.</returns>
+    /// <returns>Whether a frame was waiting, so it gave way, if only until the cancel.</returns>
     internal bool YieldToFrames(CancellationToken cancel)
     {
         bool waited = false;
         SpinWait spin = default;
 
-        while (FramesWaiting > 0 || Stopwatch.GetTimestamp() - Volatile.Read(ref _frameLeftAt) < FrameGap)
+        while (FramesWaiting > 0)
         {
             waited = true;
 

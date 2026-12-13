@@ -1693,10 +1693,10 @@ public sealed partial class ViewerPresenter : IDisposable
     internal CancellationToken ClassifyingCancel { get; private set; }
 
     /// <summary>
-    /// The tick the next load's classification reaches on every track first (B933 review 1): the command line's `--tick`,
-    /// which the opening seeks to once the first frame is drawn. Taken by that load; 0 classifies in track order.
+    /// The tick a load's classification reaches on every track first, asked as it starts (B933 reviews 1 and 2): the
+    /// command line's `--tick` until the opening has sought there; 0 or less classifies each track to the end in turn.
     /// </summary>
-    public int ClassifyFirstThrough { get; set; }
+    public Func<int> ClassifyFirstThrough { get; set; } = () => 0;
 
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
@@ -1784,8 +1784,13 @@ public sealed partial class ViewerPresenter : IDisposable
             // How long it took beside the frames, which it gives way to (B933), and whether it finished, as it says itself
             // (review 1: a cancel just after it finished read as cancelled from the token).
             Stopwatch classifyingFor = Stopwatch.StartNew();
-            Task<bool> classifying = classified.ClassifyListingsAhead(_classifying.Token, ClassifyFirstThrough);
-            ClassifyFirstThrough = 0;
+            int first = ClassifyFirstThrough();
+            if (first > 0)
+            {
+                _demoLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"timeline listings classified through tick {first} first"));
+            }
+
+            Task<bool> classifying = classified.ClassifyListingsAhead(_classifying.Token, first);
             Classifying = classifying;
             classifying.ContinueWith(
                 ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),

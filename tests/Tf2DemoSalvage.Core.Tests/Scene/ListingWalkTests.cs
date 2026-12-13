@@ -145,6 +145,11 @@ public sealed class ListingWalkTests
         tracks.ShouldAllBe(track => track.ListingsUnclassifiedFrom > 600);
         first.ListingsClassified.ShouldBeFalse();
         second.ListingsClassified.ShouldBeFalse();
+
+        // A track standing exactly on the tick has not reached past it (review 2, Fable: `>=` for `>` passed before).
+        int standing = first.ListingsUnclassifiedFrom;
+        timeline.ClassifyListingsThrough([first], standing, System.Threading.CancellationToken.None).ShouldBeTrue();
+        first.ListingsUnclassifiedFrom.ShouldBeGreaterThan(standing);
     }
 
     /// <summary>
