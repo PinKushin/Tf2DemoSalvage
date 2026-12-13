@@ -8243,6 +8243,7 @@ public sealed class DemoTimeline
 
         // **A NextBot gets no IK** (B739, `SchemaClasses.UsesNoIk`): a fact of its class, kept with the class.
         track.NoIk = noIk.Contains(entity.ClassId);
+        track.TfWearable = weaponModels.Wearables.Contains(entity.ClassId);
         track.PredictsForItsOwner = predictsForOwner.Contains(entity.ClassId);
 
         // **The wire's half of `IterateAttributes`, recomputed only when this update touched an
@@ -10822,6 +10823,7 @@ public sealed class DemoTimeline
             ClientSideAnimated: facts.ClientSideAnimated,
             SerialNumber: track.SerialNumber,
             NoIk: track.NoIk,
+            TfWearable: track.TfWearable,
             ItemTeam: facts.ItemTeam,
             WeaponAssociatedWith: facts.WeaponAssociatedWith,
             RepurposedForTaunt: facts.RepurposedForTaunt,

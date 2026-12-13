@@ -17,9 +17,10 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// **The production resolve**, `WeaponPropModels.Resolve` with the installed game's resolver, over the props the timeline
-/// holds at ticks spread across z1800. **The control** is the count of wearables whose item resolve names ANOTHER model
-/// (styled cosmetics: z1800 carries five such pairs, finding 118): without them the assertion could not tell the wire
-/// from the item.
+/// holds at ticks spread across z1800. **The controls are exact** (review r1): 223 distinct (entity, item, wire model)
+/// `CTFWearable` triples sampled, and 30 distinct (item, wire model) pairs whose item resolve names ANOTHER model (styled
+/// and per-class cosmetics, and paths that differ only in case): without those the assertion could not tell the wire from
+/// the item. Measured 2026-12-13 every 1000 ticks; a change to the sample or the schema moves them, which is the point.
 /// </remarks>
 public sealed class CorpusWearableWireModelTests
 {
@@ -33,8 +34,8 @@ public sealed class CorpusWearableWireModelTests
         WeaponPropModels resolver = new();
         List<SceneProp> props = [];
         List<ScenePlayer> players = [];
-        int wearables = 0;
-        int itemDiffers = 0;
+        HashSet<(int Entity, int Item, string Model)> wearables = [];
+        HashSet<(int Item, string Model)> itemDiffers = [];
         List<string> redrawn = [];
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += Step)
@@ -49,19 +50,19 @@ public sealed class CorpusWearableWireModelTests
             {
                 SceneProp wire = before[index];
 
-                if (wire.WeaponState is not null || wire.ItemDefinitionIndex is not { } item || wire.ModelPath.Length == 0)
+                if (!wire.TfWearable || wire.ItemDefinitionIndex is not { } item || wire.ModelPath.Length == 0)
                 {
                     continue;
                 }
 
-                wearables++;
+                wearables.Add((wire.EntityIndex, item, wire.ModelPath));
                 int wearer = players.FindIndex(player => player.EntityIndex == (wire.AttachedTo ?? wire.OwnedBy));
                 int? playerClass = wearer >= 0 ? players[wearer].PlayerClass : null;
 
                 if (weapons.For(item, wire.ClassName, playerClass) is { Length: > 0 } named
                     && !string.Equals(named, wire.ModelPath, System.StringComparison.Ordinal))
                 {
-                    itemDiffers++;
+                    itemDiffers.Add((item, wire.ModelPath));
                 }
 
                 if (!string.Equals(props[index].ModelPath, wire.ModelPath, System.StringComparison.Ordinal))
@@ -72,8 +73,8 @@ public sealed class CorpusWearableWireModelTests
         }
 
         wearables.ShouldSatisfyAllConditions(
-            () => wearables.ShouldBeGreaterThan(0, "the control: worn items were sampled"),
-            () => itemDiffers.ShouldBeGreaterThan(0, "the control: some item resolve names another model"),
+            () => wearables.Count.ShouldBe(223, "the control: the (entity, item, wire model) triples sampled"),
+            () => itemDiffers.Count.ShouldBe(30, "the control: (item, wire model) pairs whose item resolve names another model"),
             () => redrawn.ShouldBeEmpty());
     }
 }

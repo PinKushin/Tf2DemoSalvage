@@ -717,20 +717,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
-        if (info.Vision is { } frame)
-        {
-            ValidateModels(_drawn, players, frame, _validated, Weapons.VrHeadsetModel);
+        // A frame with no flags (no recording) validates no vision choice, but the TF2VRH's branch reads none and still runs;
+        // its copies end with the frame either way (B873 review 8, item 9).
+        HeadsetLookup headset = new(Weapons.VrHeadsetModel, ModelTables, info.Tick);
+        ValidateModels(_drawn, players, info.Vision, _validated, headset);
 
-            // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
-            // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
-            ValidateModels(_holstered, players, frame, _validatedHidden, Weapons.VrHeadsetModel);
-        }
-        else
-        {
-            // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
-            _validated.EndFrame();
-            _validatedHidden.EndFrame();
-        }
+        // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
+        // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
+        ValidateModels(_holstered, players, info.Vision, _validatedHidden, headset);
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
@@ -2016,12 +2010,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
     /// <param name="drawn">The props.</param>
     /// <param name="players">This moment's players, for a parachute owner's condition.</param>
-    /// <param name="frame">The frame's vision flags.</param>
+    /// <param name="frame">The frame's vision flags; null for a caller with no recording, which validates no vision choice.</param>
     /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
-    /// <param name="headset">
-    /// An item's `GetPlayerDisplayModelAlt( iClass )` when it is the TF2VRH, else null (<see cref="WeaponModels.VrHeadsetModel"/>);
-    /// null for no lookup.
-    /// </param>
+    /// <param name="headset">The TF2VRH's lookups; null for none.</param>
     /// <remarks>
     /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
     /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
@@ -2029,16 +2020,16 @@ public sealed class MomentScene : IGameSystemPerFrame
     internal static void ValidateModels(
         List<SceneProp> drawn,
         IReadOnlyList<ScenePlayer> players,
-        VisionFrame frame,
+        VisionFrame? frame,
         ValidatedProps? validated = null,
-        Func<int, int, string?>? headset = null)
+        HeadsetLookup? headset = null)
     {
         for (int index = 0; index < drawn.Count; index++)
         {
             SceneProp prop = drawn[index];
-            string? headsetModel = headset is null ? null : HeadsetModel(prop, players, headset);
+            string? headsetModel = headset?.ModelFor(prop, players);
 
-            if (prop.Vision is not { } vision)
+            if (prop.Vision is not { } vision || frame is null)
             {
                 // No overrides and no creation model to differ: `GetWorldModelIndex` is the headset's or the wire's.
                 if (headsetModel is not null && !string.Equals(headsetModel, prop.ModelPath, StringComparison.Ordinal))
@@ -2076,32 +2067,30 @@ public sealed class MomentScene : IGameSystemPerFrame
     private const int ParachuteActiveCondition = 80;
 
     /// <summary>
-    /// The TF2VRH's "on" model while its wearer uses a VR headset (`CTFWearable::GetWorldModelIndex`,
-    /// `tf_item_wearable.cpp:457-471`): the item is the TF2VRH, `GetOwnerEntity()` is a TF player who
-    /// `IsUsingVRHeadset()` and has a class, and `GetPlayerDisplayModelAlt` names a model; null otherwise.
+    /// Each model's first arrival tick in `modelprecache` or `DynamicModels`: what `modelinfo->GetModelIndex( name )` can find
+    /// by a tick; null for no recording. Set by the demo's systems.
     /// </summary>
-    /// <remarks>
-    /// The branch sits past `m_nWorldModelIndex == 0` (`:455`), so a wearable whose creation model is none takes the wire.
-    /// </remarks>
-    private static string? HeadsetModel(SceneProp prop, IReadOnlyList<ScenePlayer> players, Func<int, int, string?> headset)
-    {
-        if (prop.ItemDefinitionIndex is not { } item || prop.ModelPath.Length == 0 || prop.OwnedBy is not { } owner)
-        {
-            return null;
-        }
+    public IReadOnlyDictionary<string, int>? ModelTables { get; set; }
 
-        for (int at = 0; at < players.Count; at++)
+    /// <summary>Each model's first arrival in the two model tables, for <see cref="ModelTables"/>.</summary>
+    /// <param name="arrivals">The timeline's precache arrivals.</param>
+    /// <returns>Model name to the tick it first arrived, case ignored as the tables' lookup ignores it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arrivals"/> is null.</exception>
+    public static Dictionary<string, int> FirstModelArrivals(IEnumerable<PrecacheArrival> arrivals)
+    {
+        ArgumentNullException.ThrowIfNull(arrivals);
+
+        Dictionary<string, int> first = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (PrecacheArrival arrival in arrivals)
         {
-            if (players[at].EntityIndex == owner)
+            if (arrival.Table is ModelPrecache.TableName or ModelPrecache.DynamicTableName)
             {
-                return players[at] is { UsingVRHeadset: true, PlayerClass: int playerClass and > 0 }
-                    && headset(item, playerClass) is { Length: > 0 } alternate
-                        ? alternate
-                        : null;
+                first.TryAdd(arrival.Name, arrival.Tick);
             }
         }
 
-        return null;
+        return first;
     }
 
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>

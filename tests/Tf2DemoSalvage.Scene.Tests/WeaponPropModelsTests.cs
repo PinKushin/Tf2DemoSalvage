@@ -327,17 +327,23 @@ public sealed class WeaponPropModelsTests
     }
 
     /// <remarks>
-    /// **The control: a wearable whose wire names nothing still takes the item's model**, so a recording without the
-    /// index keeps drawing the cosmetic as before.
+    /// **A wearable whose wire names nothing draws nothing**: `GetWorldModelIndex` returns `m_nModelIndex` when
+    /// `m_nWorldModelIndex` is 0 (tf_item_wearable.cpp:454-455), and the item is never asked. **The classifier is the
+    /// class, not the missing weapon state**: the control, a non-wearable entity with no `m_iState` carrying the same item,
+    /// still takes the item's model.
     /// </remarks>
     [Test]
-    public void Resolve_AWearableWithNoWireModel_TakesTheItemsModel()
+    public void Resolve_AWearableWithNoWireModel_DrawsNothing()
     {
-        List<SceneProp> drawn = [Weapon(model: string.Empty, item: HotHand, owner: 3, state: null, className: "CTFWearable")];
+        List<SceneProp> drawn =
+        [
+            Weapon(model: string.Empty, item: HotHand, owner: 3, state: null, className: "CTFWearable"),
+            Weapon(model: string.Empty, item: HotHand, owner: 3, state: null, className: "CDynamicProp"),
+        ];
 
         new WeaponPropModels().Resolve(drawn, [], (_, _, _) => GlovePlayer, _ => GloveWorld);
 
-        drawn[0].ModelPath.ShouldBe(GlovePlayer);
+        (drawn[0].ModelPath, drawn[1].ModelPath).ShouldBe((string.Empty, GlovePlayer));
     }
 
     /// <summary>An item that names no `model_world`, which is every shipped item but four.</summary>
@@ -377,7 +383,8 @@ public sealed class WeaponPropModelsTests
             WeaponState: state,
             BoneMerged: true,
             ItemDefinitionIndex: item,
-            ClassName: className);
+            ClassName: className,
+            TfWearable: className == "CTFWearable");
 
     private static ScenePlayer Player(int entityIndex, int playerClass) =>
         new(entityIndex, 0f, 0f, 0f, Team: 3, Health: 150, PlayerClass: playerClass);

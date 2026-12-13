@@ -94,7 +94,13 @@ public sealed class WeaponPropModels
         {
             SceneProp prop = drawn[index];
 
-            if (prop.ItemDefinitionIndex is null)
+            // **A WEARABLE draws its networked model, never its item's** (D283 group D). `UpdateModelToClass` is `#ifdef
+            // TF_DLL`, the server's (econ_entity.cpp:382-420), as is `InternalSetPlayerDisplayModel` from `Spawn`
+            // (econ_wearable.cpp:66-111): the server resolves the item with the wearer's backpack style and networks the
+            // result. `CTFWearable::GetWorldModelIndex` draws `m_nWorldModelIndex`, the creating update's `m_nModelIndex`
+            // (tf_item_wearable.cpp:453-509, :800-805), which the timeline already latched; when that is 0 it returns
+            // `m_nModelIndex` (:455), and a wire naming no model draws nothing.
+            if (prop.ItemDefinitionIndex is null || prop.TfWearable)
             {
                 continue;
             }
@@ -141,16 +147,8 @@ public sealed class WeaponPropModels
             // valid item `GetWorldModel` is the item's answer as it is, `model_world` before `model_player` (`:681-701`)
             // — so an item whose answer is "" indexes no model and the weapon draws nothing (`c_basecombatweapon.cpp:401`),
             // where keeping the wire drew `m_nModelIndex`: the carrier's hands. A wearable reads the networked index
-            // (`tf_item_wearable.cpp:453-509`) and keeps it.
-            //
-            // **And a WEARABLE draws its wire whenever the wire names a model** (D283 group D). `UpdateModelToClass` is
-            // `#ifdef TF_DLL`, the server's (econ_entity.cpp:382-420), as is `InternalSetPlayerDisplayModel` from `Spawn`
-            // (econ_wearable.cpp:66-111): the server resolves the item with the wearer's backpack style and networks the
-            // result, and `CTFWearable::GetWorldModelIndex` draws that index (tf_item_wearable.cpp:453-513). The item
-            // resolve here sees no backpack style, so it would draw a styled hat in its base style. It stays as the fallback
-            // when the wire names nothing.
-            bool wearableWire = prop.WeaponState is null && prop.ModelPath.Length > 0;
-            if (!wearableWire && named is { } answer && (answer.Length > 0 || prop.WeaponState is not null)
+            // (`tf_item_wearable.cpp:453-509`) and keeps it; wearables were skipped above.
+            if (named is { } answer && (answer.Length > 0 || prop.WeaponState is not null)
                 && !string.Equals(answer, prop.ModelPath, StringComparison.Ordinal))
             {
                 drawn[index] = prop with { ModelPath = answer };

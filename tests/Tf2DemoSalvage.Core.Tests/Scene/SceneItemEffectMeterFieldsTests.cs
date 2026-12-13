@@ -18,6 +18,7 @@ public sealed class SceneItemEffectMeterFieldsTests
         player.KartNextAvailableBoost.ShouldBe(203.5f);
         player.KartHealth.ShouldBe(137);
         player.SpawnCounter.ShouldBe(1);
+        player.UsingVRHeadset.ShouldBeTrue("DT_TFPlayer.m_bUsingVRHeadset (tf_player.cpp:826), what the TF2VRH alternate reads");
         player.ItemChargeMeter.ShouldBe([0f, 12.75f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 99.5f]);
     }
 

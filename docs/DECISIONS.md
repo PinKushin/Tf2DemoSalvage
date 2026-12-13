@@ -12390,3 +12390,10 @@ grew into a parallel model of the game, and D283 is the cost of taking it out. T
 - Taking the extra out is then removing that one step, and the engine's path is already there and already tested.
   No reader of the timeline is added, and `DemoModels.Worn`'s timeline scan goes when the port lands.
 
+*Correction (review r1 of group D, 2026-12-13; the owner's words above are untouched).* The code as landed before the
+port does read the timeline in two places, and this entry claimed it did not. `DemoModels.Needed` lists the precache
+tables from `DemoTimeline.Precached`, the arrivals the timeline build collects; and `DemoModels.Worn` still scans the
+timeline's props, as the bullet above says it does until the port lands. Both move to the host when the loader port
+lands: the arrivals already reach `HudHeard.Precaches` as the host reads them, which is the loader's input. The
+look-ahead (`ItemLookAhead.Collect`) reads the demo's bytes through the entity decoder, not the timeline.
+

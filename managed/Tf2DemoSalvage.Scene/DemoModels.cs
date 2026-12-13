@@ -484,9 +484,10 @@ public static class DemoModels
 
         HashSet<string> worn = WornModels.From(demo.Props, weapons.AllIn(demo));
 
-        // **And every model an ITEM names for itself** (B406). `WeaponPropModels.Resolve` gives a worn prop its item's model at
-        // draw time — the item wins over the wire (`econ_entity.cpp:411`) — so that is the model bone-merged onto the wearer, and
-        // one missing here was loaded baked and drawn at the wearer's origin: every item-named cosmetic at the feet, every life.
+        // **And every model an ITEM names for itself** (B406). `WeaponPropModels.Resolve` gives a worn non-wearable prop (a
+        // weapon, a `CTFWearable` excepted) its item's model at draw time (`econ_entity.cpp:411`), and a headset wearer's
+        // wearable takes its item's alternate (`tf_item_wearable.cpp:457-471`); those are bone-merged onto the wearer, and one
+        // missing here was loaded baked and drawn at the wearer's origin: every item-named cosmetic at the feet, every life.
         // `Needed` already packs these; this is the same walk telling the loader they are worn.
         foreach (string item in weapons.AllWornIn(items))
         {

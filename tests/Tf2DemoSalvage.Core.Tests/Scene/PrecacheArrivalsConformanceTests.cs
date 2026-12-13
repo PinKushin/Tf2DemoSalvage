@@ -105,6 +105,47 @@ public sealed class PrecacheArrivalsConformanceTests
     }
 
     [Test]
+    public void Read_APreloadedEntrySentWithNoUserData_ArrivesWithoutPreload()
+    {
+        // `ParseUpdate` (0x1801e7b60) calls `SetStringUserData( index, 0, NULL )` for every existing index, user data bit or
+        // not, and the item's `SetUserData` (0x1801ea350) sees old data, no new data and a length that differs: it frees
+        // the old, stores none and returns true, so the callback fires with no `RES_PRELOAD` (review r1 asked; the engine
+        // answers that the arrival is real).
+        PrecacheArrivals tables = new();
+        tables.Read(
+            ModelPrecache.TableName,
+            [new(0, string.Empty, []), new(1, "maps/cp_x.bsp", []), new(2, "models/a.mdl", Preload), new(3, "models/b.mdl", [])],
+            replace: true,
+            tick: 0);
+
+        IReadOnlyList<PrecacheArrival> arrived = tables.Read(
+            ModelPrecache.TableName,
+            [new StringTableEntry(2, null, []), new StringTableEntry(3, null, [])],
+            replace: false,
+            tick: 9);
+
+        // The control: index 3 had no data and is sent with none, which `SetUserData` returns false on.
+        arrived.Select(arrival => (arrival.Index, arrival.Name, arrival.Preload)).ShouldBe([(2, "models/a.mdl", false)]);
+    }
+
+    [Test]
+    public void Read_AnExistingEntrySentUnderAnotherName_KeepsItsNameAndArrivesOnlyOnData()
+    {
+        // `ParseUpdate` (0x1801e7b60) reads the string for an existing index and drops it: only `SetStringUserData` runs,
+        // and the callback is handed `GetString( index )`, the name the table already holds.
+        PrecacheArrivals tables = new();
+        tables.Read(ModelPrecache.TableName, Entries(string.Empty, "maps/cp_x.bsp", "models/a.mdl", "models/b.mdl"), replace: true, tick: 0);
+
+        IReadOnlyList<PrecacheArrival> arrived = tables.Read(
+            ModelPrecache.TableName,
+            [new StringTableEntry(2, "models/other.mdl", []), new StringTableEntry(3, "models/other.mdl", Preload)],
+            replace: false,
+            tick: 4);
+
+        arrived.Select(arrival => (arrival.Index, arrival.Name)).ShouldBe([(3, "models/b.mdl")]);
+    }
+
+    [Test]
     public void Read_ANewIndexInAnUpdate_Arrives()
     {
         PrecacheArrivals tables = new();

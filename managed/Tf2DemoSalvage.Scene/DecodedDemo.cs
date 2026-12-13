@@ -117,15 +117,6 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
 
             Report(timeline, demo);
 
-            // **D287's one step above Valve, over the bytes the build just read**: the production entity decoder again, no
-            // host frames (finding 118, group D). Timed beside the timeline so its cost is never folded into another line.
-            using (demo.Time("collecting the items worn"))
-            {
-                items = ItemLookAhead.Collect(bytes);
-            }
-
-            demo.LogInformation("{Message}", $"{items.Count} (class, item) pairs carried");
-
             // **A demo with no full snapshot plays nothing, and says so** (B880 review 14, item 7; D224 fail soft): the
             // engine drops every delta while `m_nDeltaTick` is −1 and never reaches signon state 6. Not said of a demo with no
             // schema, which builds no frame at all and has a different reason to draw nothing (B880 review 15, item 13).
@@ -146,8 +137,27 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             // says why rather than being deleted on the strength of a green suite
             // (`docs/memory/most-of-a-decoder-is-untested.md#unreachable-can-be-proved-not-just-observed`).
             timeline = null;
-            items = new HashSet<(string ClassName, int Item)>();
             demo.LogWarning(failure, "{Message}", "building the position timeline");
+        }
+
+        // **D287's one step above Valve, over the bytes the build just read**: the production entity decoder again, no
+        // host frames (finding 118, group D). Timed beside the timeline so its cost is never folded into another line, and
+        // outside the timeline's catch (review r1): a look-ahead that fails costs its preload only, never the timeline.
+        if (timeline is not null)
+        {
+            try
+            {
+                using (demo.Time("collecting the items worn"))
+                {
+                    items = ItemLookAhead.Collect(bytes);
+                }
+
+                demo.LogInformation("{Message}", $"{items.Count} (class, item) pairs carried");
+            }
+            catch (Exception failure) when (failure is ArgumentException or InvalidDataException or IOException)
+            {
+                demo.LogWarning(failure, "{Message}", "collecting the items worn");
+            }
         }
 
         return new DecodedDemo(loaded, timeline)

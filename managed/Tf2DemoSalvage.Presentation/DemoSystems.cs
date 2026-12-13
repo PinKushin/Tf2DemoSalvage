@@ -302,6 +302,8 @@ public sealed class DemoSystems
         // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
         // Null for a protocol the shipped table has no era for, which reads against today's models.
         moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
+        // What `modelinfo->GetModelIndex` finds by a tick, for a draw-time model swap such as the TF2VRH's (D283 group D).
+        moment.ModelTables = timeline is { } tables ? MomentScene.FirstModelArrivals(tables.Precached) : null;
         // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame; the
         // host predicts its local player with the same one (B862).
         Prediction = timeline is { } predicted

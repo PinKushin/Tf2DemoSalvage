@@ -2161,7 +2161,9 @@ on f12.
 - an entry that arrives mid-match (none in the thirteen demos measured). The engine loads it in the frame that reads it
   (D286).
 - an entry without `RES_PRELOAD` (only index 0 measured). The engine loads it on the first `GetModel`, and logs a cache
-  miss.
+  miss. *Wrong once the list became the preload (below, "the level's list is the engine's preload"): such an entry is
+  then on no list and never loads here, a miss rather than an early load (review r1). No demo measured has one past the
+  guard, so nothing drawn changes, but the gap is the loader port's.*
 - a `DynamicModels` entry. The engine loads it when an entity names it. *Closed below: taken off the list.*
 - a rope's `_back` material and the head labels. The client precaches each when the entity is made. *Closed below:
   that is signon, so level load is the engine's moment.*
@@ -2361,3 +2363,29 @@ the Fire Fighter, drawn in style 1 instead of style 2. The old rule also rewrote
 with fix (a) undone and again with it in place: 96 of 541,184 pixels differ, all inside the box (430,156)-(472,169), which
 is the pyro's two lenses. Before, the lenses draw the base Special Eyes' half-lidded shape; after, the full round yellow
 lens of style 1 that the server sent. Nothing else in the frame changes. *Measured on the rendered frame.*
+
+### Group D, review r1: the wearable is its class, and the string table keeps its strings (2026-12-13)
+
+**A wearable is decided by its class, not by what it lacks.** The wire rule used to apply to any item prop with no
+weapon state. It now applies to a `CTFWearable` and its subclasses (`DT_TFWearable` in the schema), marked on the track
+at creation. A weapon keeps the item resolve (`tf_weaponbase.cpp:3597-3607`), and a `CTFWearable` with no wire model
+draws nothing, as `GetWorldModelIndex` returns the 0 it latched (`tf_item_wearable.cpp:453-455`, `:796-806`). The old
+fallback to the item's model, and its test, are gone. *Read from published source.*
+
+**The headset's guards are the engine's.** The alternate applies only to a `CTFWearable` whose creation model is set
+(`m_nWorldModelIndex != 0`), whose owner reports `IsUsingVRHeadset`, for any class including 0 (`GetPlayerClass` never
+returns null), and with or without a vision frame. The name goes through `GetModelIndex`, so a model no table has
+named by that tick is index −1 and draws nothing. *Read from published source; held by synthetic tests.*
+
+**An empty user data update is a real arrival.** Review r1 asked whether an existing entry sent with no user data
+should fire. The engine says yes. `ParseUpdate` (engine.dll x64 `0x1801e7b60`) calls `SetStringUserData( index, 0,
+NULL )` for every existing index, whether or not the user data bit is set. The item's `SetUserData` (`0x1801ea350`)
+sees old data, no new data and a different length, so it frees the old data and returns true, and the callback fires
+with no `RES_PRELOAD`. The same read found a real divergence. For an existing index the engine reads the string and
+drops it: the table keeps the name it holds, and the callback is handed that name. Ours took the string sent. Fixed,
+with a test. *Read from the disassembly.*
+
+**What r1 leaves open is the loader.** Since the list became the preload, a `modelprecache` entry without
+`RES_PRELOAD` is on no list and never loads here; a `RES_PRELOAD` entry arriving mid-match loads at level load rather
+than in the frame that reads it. No demo measured has either (the counts above). Both are the loader port's, and
+`HudHeard.Precaches` is its input: the host already hands each arrival over in the frame that reads it.

@@ -234,6 +234,7 @@ public sealed class PlayerCompletenessTests
         KartHealth = 40,
         SpawnCounter = 1,
         PlayerSkinOverride = 1,
+        UsingVRHeadset = true,
         CustomModel = "models/bots/heavy/bot_heavy.mdl",
         CustomModelOffset = (1f, 2f, 3f),
         CustomModelHiddenFromSelf = true,

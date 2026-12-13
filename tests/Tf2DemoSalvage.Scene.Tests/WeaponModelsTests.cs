@@ -653,6 +653,35 @@ public sealed class WeaponModelsTests
             .ShouldContain(StockRocketLauncherModel);
     }
 
+    /// <summary>
+    /// **Only the item named "The TF2VRH" has an alternate drawn** (`CSchemaItemDefHandle pItemDef_OculusRiftHeadset(
+    /// "The TF2VRH" )`, `tf_item_wearable.cpp:458-460`): another item's `model_player_per_class_alt` is never asked.
+    /// </summary>
+    [Test]
+    public void VrHeadsetModel_TheHeadsetAndAnotherItemWithAnAlternate_AnswersOnlyTheHeadset()
+    {
+        WeaponModels weapons = Weapons();
+
+        (weapons.VrHeadsetModel(1033, 3), weapons.VrHeadsetModel(1034, 3))
+            .ShouldBe(("models/oculus_soldier_on.mdl", (string?)null));
+    }
+
+    /// <summary>
+    /// **The headset's alternate models are preloaded with it, every class** (the server registers the alternate beside
+    /// the worn model, `econ_entity.cpp:422-426`). The decoy's alternate, which no draw can ask, is not.
+    /// </summary>
+    [Test]
+    public void AllWornIn_TheVrHeadset_NamesItsAlternateModels()
+    {
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", 1033), ("CTFWearable", 1034)])];
+
+        worn.ShouldSatisfyAllConditions(
+            () => worn.ShouldContain("models/oculus_soldier_on.mdl"),
+            () => worn.ShouldContain("models/oculus_demo_on.mdl"),
+            () => worn.ShouldContain("models/oculus_soldier.mdl", "the control: the plain model is listed too"),
+            () => worn.ShouldNotContain("models/decoy_soldier_on.mdl"));
+    }
+
     /// <summary>A resolver over a hand-authored schema, a rocket launcher's script, a shovel's and the objects file.</summary>
     private static WeaponModels Weapons() => new(Files, new RecordingLogger());
 
@@ -735,6 +764,20 @@ public sealed class WeaponModelsTests
                 }
                 "items"
                 {
+                    "1033"
+                    {
+                        "name" "The TF2VRH"
+                        "item_class" "tf_wearable"
+                        "model_player_per_class" { "basename" "models/oculus_%s.mdl" }
+                        "model_player_per_class_alt" { "basename" "models/oculus_%s_on.mdl" }
+                    }
+                    "1034"
+                    {
+                        "name" "Not The Headset"
+                        "item_class" "tf_wearable"
+                        "model_player" "models/decoy.mdl"
+                        "model_player_per_class_alt" { "basename" "models/decoy_%s_on.mdl" }
+                    }
                     "{{BothStyleItem}}"
                     {
                         "name"              "A Launcher Styled Both Ways"

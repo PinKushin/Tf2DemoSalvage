@@ -87,14 +87,17 @@ public sealed class PrecacheArrivals
         List<PrecacheArrival> arrived = [];
         foreach (StringTableEntry entry in entries)
         {
+            // `ParseUpdate` (0x1801e7b60): an existing index runs `SetStringUserData` alone, which drops the string sent and
+            // fires only when the data changed (`SetUserData`, 0x1801ea350, no data counting as a change from some); a new
+            // index runs `AddString`.
             bool known = held.TryGetValue(entry.Index, out (string Name, byte[] Data) was);
-            if ((entry.Text ?? (known ? was.Name : null)) is not { } name)
+            if ((known ? was.Name : entry.Text) is not { } name)
             {
                 continue;
             }
 
             byte[] data = [.. entry.UserData];
-            if (known && string.Equals(was.Name, name, StringComparison.Ordinal) && was.Data.AsSpan().SequenceEqual(data))
+            if (known && was.Data.AsSpan().SequenceEqual(data))
             {
                 continue;
             }
