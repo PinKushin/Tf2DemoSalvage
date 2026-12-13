@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// paint still reads what the previous frame's packets and `Voice_Idle` left, as the engine's does.
 ///
 /// **The sound is <c>VoiceSE_StartChannel</c>'s** (<c>FUN_18005a670</c>): channel <see cref="VoiceChannels.EngineChannel"/>
-/// (<c>index + 8</c>, or <c>index + 7</c> under the old client), volume 1, pitch 100; a
+/// (<c>index + 8</c>, or <c>index + 7</c> on the old client, decided once a demo as <see cref="OldClient"/>), volume 1, pitch 100; a
 /// proximity channel at <c>SNDLVL_80dB</c> from the speaker, any other at <c>SNDLVL_60dB</c> with the VIEW entity as its
 /// source — at the listener, centred and unattenuated.
 ///
@@ -633,7 +633,7 @@ public sealed class VoicePresenter : IDisposable
         }
 
         (float X, float Y, float Z) source = (spatial.X, spatial.Y, spatial.Z);
-        int channel = channels.EngineChannel(slot);
+        int channel = VoiceChannels.EngineChannel(slot, PaintsOld);
         bool local = proximity ? Loops?.ViewEntity == entity : entity == viewEntity;
         int soundLevel = proximity ? 80 : 60;
         (float distance, float left, float rightGain) = SpeakerPan.Spatialize(

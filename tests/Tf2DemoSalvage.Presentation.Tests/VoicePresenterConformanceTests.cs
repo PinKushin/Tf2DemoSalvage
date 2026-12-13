@@ -379,6 +379,26 @@ public sealed class VoicePresenterConformanceTests
         sink.Played.Select(played => played.Channel).ShouldBe([8, 9, 10]);
     }
 
+    /// <summary>
+    /// The entchannel is the client build's, once a demo (`VoiceSE_StartChannel`: <c>index + 7</c> in the 2011 client's
+    /// `FUN_101adc50`, <c>index + 8</c> in today's `0x18005a670`), never the init in force: a protocol 24 demo with a
+    /// `vaudio_speex` init plays on the old client, so its celt packet before that init starts on 7 as its speex one does;
+    /// with celt alone both start on 8.
+    /// </summary>
+    [TestCase(true, new[] { 7, 7 })]
+    [TestCase(false, new[] { 8, 8 })]
+    public void Update_AProtocol24DemoWithOrWithoutASpeexInit_PlaysEveryStartOnItsClientsChannel(bool speex, int[] expected)
+    {
+        HudHeard heard = Heard(new SceneVoice(10, Speaker - 1, false, ThreeFrames, Init: 0));
+        heard.Add(new SceneVoiceInit(40, speex ? "vaudio_speex" : "vaudio_celt", 4, speex ? null : Rate));
+        heard.Add(new SceneVoice(42, Speaker, false, speex ? new byte[28 * 10] : ThreeFrames, Init: 1));
+        Recording sink = new();
+
+        Run(Presenter(firstTick: 0, oldClient: VoicePresenter.IsOldClientsDemo(24, heard.VoiceInits)), sink, heard, 0, 90);
+
+        sink.Played.Select(played => played.Channel).ShouldBe(expected);
+    }
+
     /// <summary>A jump into the pad starts nothing until the pad drains, on the playthrough's frame.</summary>
     [Test]
     public void Update_AJumpIntoThePad_StartsWhenThePlaythroughWould()
@@ -1063,7 +1083,7 @@ public sealed class VoicePresenterConformanceTests
 
         ChannelState(landed).ShouldBe(ChannelState(playthrough));
         landed.Paint.State.ShouldBe(playthrough.Paint.State);
-        playthrough.Channels.FollowsOldClient.ShouldBeTrue("the control: the speex init is in force");
+        playthrough.Channels.InForce?.Codec.ShouldBe("vaudio_speex", "the control: the speex init is in force");
     }
 
     /// <summary>
@@ -1159,13 +1179,13 @@ public sealed class VoicePresenterConformanceTests
         (presenter.Channels.InUse, string.Join(",", presenter.Speaking)).ShouldBe((0, speaking));
     }
 
-    /// <summary>Every channel's part of the state the next pass reads, and the client its init follows.</summary>
+    /// <summary>Every channel's part of the state the next pass reads, and the codec of the init in force.</summary>
     private static string ChannelState(VoicePresenter presenter)
     {
         VoiceChannels channels = presenter.Channels;
         IEnumerable<string> each = Enumerable.Range(0, VoiceChannels.Channels).Select(channel =>
             $"{channels.HasStarted(channel)}/{channels.EntityOf(channel)}/{channels.RateOf(channel)}/{channels.Buffered(channel)}");
-        return channels.FollowsOldClient + ": " + string.Join(" ", each);
+        return channels.InForce?.Codec + ": " + string.Join(" ", each);
     }
 
     /// <summary>Two three-frame packets from <see cref="Speaker"/> at ticks 10 and 11, after the fixture's init at tick 0.</summary>

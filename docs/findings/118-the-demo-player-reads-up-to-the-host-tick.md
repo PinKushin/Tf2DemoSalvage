@@ -3061,8 +3061,13 @@ These are not defects under D270, which makes a seek reproducible: the same tick
   init: today's client cannot play Speex, and D288 has Speex follow the old client, so the whole demo is the old
   client's. `HudHeard` and the timeline keep every init, so the answer is known before the first pass. A test crosses
   a `vaudio_celt` init, a Speex init and a deinit at protocol 24 and matches a clock that paints the 2011 way on every
-  frame. The entchannel still follows the init in force (`VoiceChannels.FollowsOldClient`); this round's ruling
-  covered the paint only.
+  frame.
+  - The entchannel follows the same decision. `VoiceSE_StartChannel` is the client build's code, like the paint loop:
+    `index + 8` in today's client (`0x18005a670`) and `index + 7` in the 2011 one (`FUN_101adc50`). So one decision
+    for the demo covers both. `VoiceChannels.EngineChannel(slot, oldClient)` takes `OldClient`. The per-init
+    `FollowsOldClient` is deleted, because nothing else read it (D180). At protocol 24, a demo with a celt init and
+    then a Speex init starts every sound on `+ 7`, including the celt ones. A demo with celt only starts them on `+ 8`
+    (`Update_AProtocol24DemoWithOrWithoutASpeexInit_PlaysEveryStartOnItsClientsChannel`).
 - **The tape is cut as one stream** (*arithmetic*, `VoiceMixer`'s read). The first read after a start is one sample
   ahead (257 for a 512-sample paint at 22050). So every later paint's array starts one source sample past its own
   span, and the sample before it is played in the paint before. Cutting each paint by its own start therefore kept one

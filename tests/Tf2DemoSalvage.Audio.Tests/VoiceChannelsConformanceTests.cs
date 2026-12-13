@@ -765,20 +765,12 @@ public sealed class VoiceChannelsConformanceTests
 
     /// <summary>
     /// `VoiceSE_StartChannel` starts a voice channel's sound on <c>index + 8</c> in today's client (`0x18005a670`) and on
-    /// <c>index + 7</c> in the 2011 one (`FUN_101adc50`), which tests no codec. `vaudio_speex` follows the old client at any
-    /// protocol (D288), and every codec the old client loads below protocol 24 is under its `+ 7`.
+    /// <c>index + 7</c> in the 2011 one (`FUN_101adc50`), which tests no codec: the client build decides it.
     /// </summary>
-    [Test]
-    public void EngineChannel_SpeexAt24MilesAt16AndCeltAt24_Are7And7And8PastTheIndex()
-    {
-        VoiceChannels speex = Speex(new Fake());
-        VoiceChannels miles = new(new Fake().Make);
-        miles.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null, Protocol: 16));
-        VoiceChannels celt = new(new Fake().Make);
-        celt.Init(new SceneVoiceInit(0, "vaudio_celt", 4, 22050));
-
-        (speex.EngineChannel(2), miles.EngineChannel(2), celt.EngineChannel(2)).ShouldBe((9, 9, 10));
-    }
+    [TestCase(true, 9)]
+    [TestCase(false, 10)]
+    public void EngineChannel_ByClient_Is7Or8PastTheIndex(bool oldClient, int expected) =>
+        VoiceChannels.EngineChannel(2, oldClient).ShouldBe(expected);
 
     /// <summary>
     /// Protocol 0 is a demo with no `svc_ServerInfo`, which names no client, so its init meets today's `Voice_Init`: a name

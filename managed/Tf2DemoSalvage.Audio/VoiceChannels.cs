@@ -81,18 +81,12 @@ public sealed class VoiceChannels : IDisposable
 
     /// <summary>The <c>entchannel</c> a voice channel's sound plays on.</summary>
     /// <param name="channel">The voice channel index.</param>
+    /// <param name="oldClient">Whether the demo plays on the 2011 client, decided once a demo (`VoicePresenter.OldClient`).</param>
     /// <returns>
-    /// <c>index + 7</c>, the 2011 client's (`FUN_101adc50`, which tests no codec), under `vaudio_speex` at any protocol
-    /// (D288) and under any codec the old client loaded (<see cref="IsOldClient(int)"/>); else <c>index + 8</c>.
+    /// <c>index + 7</c> on the 2011 client (`VoiceSE_StartChannel`, `FUN_101adc50`, which tests no codec); <c>index + 8</c>
+    /// on today's (`0x18005a670`). The client build decides it, never the init in force.
     /// </returns>
-    public int EngineChannel(int channel) => (FollowsOldClient ? SpeexChannelBase : ChannelBase) + channel;
-
-    /// <summary>
-    /// Whether the init in force plays as the 2011 client played it: `vaudio_speex` at any protocol (D288), or any codec
-    /// the old client loaded (<see cref="IsOldClient(int)"/>). Its entchannel is the 2011 client's; the mixer's paints are
-    /// the demo's client's, decided once a demo (`VoicePresenter.OldClient`).
-    /// </summary>
-    public bool FollowsOldClient => _init is { } init && (IsSpeex(init) || IsOldClient(init));
+    public static int EngineChannel(int channel, bool oldClient) => (oldClient ? SpeexChannelBase : ChannelBase) + channel;
 
     /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
     public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
