@@ -2947,15 +2947,40 @@ The factor is 1 unless `DAT_180522e38` vtable `+0x30` is true and `DAT_180522e38
 own demo player (`0x18077b660`, vtable `0x1803b52c0`).
 
 - `+0x30` (`0x180072a30`) returns the byte at `+0x5b0`. *Interpolated:* `IsPlayingBack`.
-- `+0x60` (`0x1801eff90`) calls `DAT_18077b580` vtable `+0xa8`, or returns 1 when that is null. `DAT_18077b580` is
-  set from an interface's `+0x90` (`FUN_18006e760`). `+0xa8` is slot 21. In the published
-  `IReplayPerformanceController` (`src/common/replay/ireplayperformancecontroller.h`), slot 21, counting the
-  destructor, is `GetPlaybackTimeScale`.
+- `+0x60` (`0x1801eff90`) is four instructions: `mov rcx,[0x18077b580]`, `test rcx,rcx`, and if null
+  `movss xmm0,[0x18035c93c]` (bytes `00 00 80 3f`, 1.0f), else `jmp [rax+0xa8]`. It reads no ConVar.
+- `DAT_18077b580` has one writer, `0x18006e9e2` in `FUN_18006e760` (the client DLL's init). It stores the result of
+  `DAT_1807a4440` vtable `+0x90`. `DAT_1807a4440` is the replay system's client context, the same object whose `+0x68`,
+  `+0x70`, `+0x78` and `+0x88` that function stores into `DAT_18077b568`, `b588`, `b570` and `b578`.
+- In the published `IClientReplayContext` (`src/common/replay/iclientreplaycontext.h`), counting the destructor and
+  `IReplayContext`'s eleven, slots 13 to 18 are `GetReplayManager` (`+0x68`), `GetMovieRenderer` (`+0x70`),
+  `GetMovieManager` (`+0x78`), `GetScreenshotManager`, `GetPerformanceManager` (`+0x88`) and
+  `GetPerformanceController` (`+0x90`). So `DAT_18077b580` is the `IReplayPerformanceController`.
+- Its `+0xa8` is slot 21. In `src/common/replay/ireplayperformancecontroller.h`, slot 21, counting the destructor, is
+  `GetPlaybackTimeScale() const`.
+- The only other reader of `DAT_18077b580` is `FUN_1801f0740`, the replay performance tick (`+0x80`, `+0x28`).
+  `demo_timescale` (string `0x1803685e0`) is referenced only by its ConVar registration (`FUN_180003dd0`), and
+  `host_timescale` (`0x1803a8e00`) is a separate ConVar. Neither reaches `+0x60`.
 
-So the factor is the **replay editor's time scale, not `demo_timescale`**. Its body is in `replay.dll`, which is not
-read. A plain `.dem` has no replay performance, so the factor is 1 there. *Interpolated:* the controller returns 1 when
-no performance is playing. The 2011 client has the same test (`DAT_103c86a8` vtable `+0x18` and `+0x30`). So nothing
-is ported. A voice's step stays 1, and the 14-bit path (`0x18003f000`) for a non-integer pitch is never taken.
+So the factor is the **replay editor's playback time scale, not `demo_timescale` or `host_timescale`** (*read*). Its
+body is in `replay.dll`, which is not read. A plain `.dem` has no replay performance, so the factor is 1 there.
+*Interpolated:* the controller returns 1 when no performance is playing. The 2011 client has the same test
+(`DAT_103c86a8` vtable `+0x18` and `+0x30`).
+
+**Our playback speed control plays the part of `demo_timescale`, so it maps to nothing this reads.** The viewer has no replay editor, and its
+only voice-pitch write is the `svc_Sounds` alter path. So nothing is ported. A voice's step stays 1, and the 14-bit
+path (`0x18003f000`) for a non-integer pitch is never taken.
+
+#### A seek lands the paint clock in phase (D270)
+
+The paint state (the `0.9`/`0.1` frame estimate, the device's played position, and the samples painted) depends on
+every frame since playback began. A landing that started its replay late was up to one 512-sample buffer out of phase
+with the playthrough, which D270 makes a divergence. The landing now replays the paint clock from the playthrough's
+first tick (`VoicePresenter.FirstTick`, set from the demo's first tick), at 1x, with the first frame's wall time 0 as a
+playthrough's first pass has. Frames with no voice are only painted, with no decode. The live device then takes the
+replay's state (`SoundPaint.CopyFrom`). A pass before `FirstTick` is set throws, since no default is right. The
+conformance tests compare a playthrough and a jump to the same tick, at 0.015 s frames (689.0625 output samples, which
+512 does not divide): the same queue, the same paint state, the same voice samples.
 
 #### Where the round 11 text above was right
 

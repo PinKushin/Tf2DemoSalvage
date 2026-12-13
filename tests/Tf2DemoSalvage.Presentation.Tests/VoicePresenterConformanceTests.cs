@@ -47,10 +47,7 @@ public sealed class VoicePresenterConformanceTests
     /// </summary>
     private const int FirstRead = PerPaint + 1;
 
-    /// <summary>
-    /// The frame a landing's replay starts from for a packet at 10: it paints the 200 frames before it (`IdlePaints`), so
-    /// a playthrough from here has the replay's clock.
-    /// </summary>
+    /// <summary>A playthrough's first tick 200 before the speech, so its mixer's clock has settled when the voice starts.</summary>
     private const int FromTheReplaysStart = 10 - 200;
 
     /// <summary>What a packet of <see cref="ThreeFrames"/> decodes to.</summary>
@@ -140,14 +137,27 @@ public sealed class VoicePresenterConformanceTests
         started.ShouldBe(13);
     }
 
-    /// <summary>No default interval stands in for the demo's: a pass before one is set is refused, not padded at a guess.</summary>
-    [Test]
-    public void Update_BeforeAnIntervalIsSet_Throws()
+    /// <summary>
+    /// No default interval or first tick stands in for the demo's: a pass before both are set is refused, not padded or
+    /// clocked at a guess. The control sets both.
+    /// </summary>
+    [TestCase(0f, 9, true)]
+    [TestCase(Tick, null, true)]
+    [TestCase(Tick, 9, false)]
+    public void Update_BeforeAnIntervalAndFirstTickAreSet_Throws(float interval, int? firstTick, bool throws)
     {
-        VoicePresenter presenter = new() { Decoders = _ => new Writing(_ => 1000) };
+        VoicePresenter presenter = new() { Decoders = _ => new Writing(_ => 1000), Interval = interval, FirstTick = firstTick };
 
-        Should.Throw<InvalidOperationException>(() =>
-            presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: Speech(proximity: false)));
+        Action pass = () => presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: Speech(proximity: false));
+
+        if (throws)
+        {
+            Should.Throw<InvalidOperationException>(pass);
+        }
+        else
+        {
+            Should.NotThrow(pass);
+        }
     }
 
     /// <summary>
@@ -268,8 +278,10 @@ public sealed class VoicePresenterConformanceTests
     /// **A jump lands on what the playthrough's device holds, sample for sample** (D270: the oracle is the playthrough). The
     /// device holds what it was handed in the paints it has not played, the queue <c>snd_mixahead</c> deep, so the jumped
     /// sound starts with the tail of what the playthrough handed, and the ring and the next reads are the playthrough's.
-    /// Both presenters run the same device clock from the replay's start, the jumped one hearing nothing until it jumps. A
-    /// counting decoder makes every sample distinct. From the replay's start the paints after the start at 16 begin at
+    /// The jump replays the mixer's clock from <see cref="VoicePresenter.FirstTick"/>, so the jumped device's queue is the
+    /// playthrough's to the sample: estimate, position and painted, at frames of 689.0625 output samples, which no number of
+    /// 512-sample buffers divides. A counting decoder makes every sample distinct. From the first tick the paints after the
+    /// start at 16 begin at
     /// output sample 146,944 and come 1, 1, 2, 1, 1, 2, 1, 2 to tick 24. The ticks: mid-speech (20), where the device,
     /// at 144,703, has played none of the 1,281 read since the start; the last frame before the ring of 3,070 empties
     /// (24), where it has played the first paint's 257 and 1 of the second's 256, 3 output samples in (2,817 - 258); a
@@ -286,19 +298,21 @@ public sealed class VoicePresenterConformanceTests
             : Speech(proximity: false);
         Func<int, short> counting = index => (short)((index % 30000) + 1);
         Recording playthrough = new();
-        VoicePresenter playing = Presenter(counting);
+        VoicePresenter playing = Presenter(counting, firstTick: FromTheReplaysStart);
         Run(playing, playthrough, heard, FromTheReplaysStart, tick);
         int handedBefore = playthrough.Fed.Count;
+        (float, double, long) queue = playing.Paint.State;
         Recording sink = new();
-        VoicePresenter jumped = Presenter(counting);
-        Run(jumped, sink, heard: null, FromTheReplaysStart, tick - 1);
+        VoicePresenter jumped = Presenter(counting, firstTick: FromTheReplaysStart);
 
-        jumped.Update(sink, tick, jumped: true, Origin, Ears, (tick - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
+        jumped.Update(sink, tick, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+        (float, double, long) landed = jumped.Paint.State;
         playing.Update(playthrough, tick + 1, jumped: false, Origin, Ears, (tick + 1 - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
-        jumped.Update(sink, tick + 1, jumped: false, Origin, Ears, (tick + 1 - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
+        jumped.Update(sink, tick + 1, jumped: false, Origin, Ears, Tick, View, Nowhere, heard: heard);
 
         short[] handed = [.. playthrough.Fed.Take(handedBefore).SelectMany(fed => fed.Samples.ToArray())];
         short[] start = sink.Played.ShouldHaveSingleItem().Sample.Pcm16.ToArray();
+        (landed, jumped.Paint.State).ShouldBe((queue, playing.Paint.State));
         start.Length.ShouldBe(held);
         start.ShouldBe(handed[^held..]);
         sink.Fed.Select(fed => fed.Samples.ToArray()).ShouldBe(playthrough.Fed.Skip(handedBefore).Select(fed => fed.Samples.ToArray()));
@@ -326,16 +340,16 @@ public sealed class VoicePresenterConformanceTests
 
         Func<int, short> counting = index => (short)((index % 30000) + 1);
         Recording playthrough = new();
-        VoicePresenter playing = Presenter(counting);
+        VoicePresenter playing = Presenter(counting, firstTick: FromTheReplaysStart);
         Run(playing, playthrough, heard, FromTheReplaysStart, tick);
         Recording sink = new();
-        VoicePresenter jumped = Presenter(counting);
-        Run(jumped, sink, heard: null, FromTheReplaysStart, tick - 1);
+        VoicePresenter jumped = Presenter(counting, firstTick: FromTheReplaysStart);
 
-        jumped.Update(sink, tick, jumped: true, Origin, Ears, (tick - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
+        jumped.Update(sink, tick, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
 
         short[] handed = [.. playthrough.Fed.SelectMany(fed => fed.Samples.ToArray())];
         short[] start = sink.Played.ShouldHaveSingleItem().Sample.Pcm16.ToArray();
+        jumped.Paint.State.ShouldBe(playing.Paint.State);
         start.Length.ShouldBe(1276);
         start.ShouldBe(handed[^start.Length..]);
         jumped.Channels.Buffered(0).ShouldBe(playing.Channels.Buffered(0));
@@ -547,12 +561,14 @@ public sealed class VoicePresenterConformanceTests
         heard.Add(new SceneVoice(10, Speaker - 1, false, new byte[64 * 20], Init: 0));
         heard.Add(new SceneVoice(11, Speaker - 1, false, new byte[64 * 20], Init: 0));
         VoicePresenter playing = Presenter(interval: 0.015f);
-        Run(playing, new Recording(), heard, FromTheReplaysStart, 40, perTick: 0.015d);
+        // At 1x the frame is the demo's float interval exactly, as the replay steps.
+        Run(playing, new Recording(), heard, 9, 40, perTick: (double)0.015f);
         VoicePresenter jumped = Presenter(interval: 0.015f);
 
         jumped.Update(new Recording(), 40, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
 
-        (jumped.Channels.Buffered(0), playing.Channels.Buffered(0) > 0).ShouldBe((playing.Channels.Buffered(0), true));
+        (jumped.Channels.Buffered(0), playing.Channels.Buffered(0) > 0, jumped.Paint.State).ShouldBe(
+            (playing.Channels.Buffered(0), true, playing.Paint.State));
     }
 
     /// <summary>
@@ -564,7 +580,7 @@ public sealed class VoicePresenterConformanceTests
     {
         HudHeard heard = Heard(new SceneVoice(10, Speaker - 1, false, OneFrame, Init: 0));
         VoicePresenter playing = Presenter();
-        Run(playing, new Recording(), heard, FromTheReplaysStart, 18);
+        Run(playing, new Recording(), heard, 9, 18);
         VoicePresenter jumped = Presenter();
 
         jumped.Update(new Recording(), 18, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
@@ -894,8 +910,8 @@ public sealed class VoicePresenterConformanceTests
         heard.Add(new SceneVoice(100, 5, false, ThreeFrames, Init: 0));
         heard.Add(new SceneVoiceInit(110, "vaudio_celt", 4, Rate));
         heard.Add(new SceneVoice(140, 2, false, ThreeFrames, Init: 1));
-        VoicePresenter presenter = Presenter();
-        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, decoders: _ => new Writing(_ => 1000)).Speech;
+        VoicePresenter presenter = Presenter(firstTick: 0);
+        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 0, decoders: _ => new Writing(_ => 1000)).Speech;
         Recording sink = new();
         List<string> played = [];
         List<string> planned = [];
@@ -971,8 +987,8 @@ public sealed class VoicePresenterConformanceTests
     private static (float X, float Y, float Z, float Radius)? Nowhere(int entity) => null;
 
     /// <summary>A presenter on 1/64 s ticks whose decoders write <paramref name="value"/> of a running sample index, 1000 by default.</summary>
-    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0) =>
-        new() { Decoders = _ => new Writing(value ?? (_ => 1000), rejects), Interval = interval, Scale = 1f };
+    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0, int firstTick = 9) =>
+        new() { Decoders = _ => new Writing(value ?? (_ => 1000), rejects), Interval = interval, FirstTick = firstTick, Scale = 1f };
 
     /// <summary>Writes <paramref name="value"/> of a running sample index, and reports <paramref name="rejects"/> frames rejected a packet.</summary>
     private sealed class Writing(Func<int, short> value, int rejects = 0) : IVoiceStreamDecoder

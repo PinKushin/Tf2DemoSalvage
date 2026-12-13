@@ -44,6 +44,19 @@ public sealed class SoundPaint
     /// <summary>Where the device is: the output samples it has played.</summary>
     public long Played => (long)_played;
 
+    /// <summary>The whole state, to compare two clocks: the estimate, the device's position and what is painted.</summary>
+    public (float Estimate, double Played, long Painted) State => (_estimate, _played, Painted);
+
+    /// <summary>Takes another clock's state: a landing's device is where the playthrough's is.</summary>
+    /// <param name="other">The clock to match.</param>
+    public void CopyFrom(SoundPaint other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        _estimate = other._estimate;
+        _played = other._played;
+        Painted = other.Painted;
+    }
+
     /// <summary>One host frame's `S_Update`: the paints it makes, each a count of output samples, in order.</summary>
     /// <param name="frameSeconds">The frame time `S_Update` averages (`CEngine::GetFrameTime`).</param>
     /// <param name="elapsedSeconds">The device's time since the last call.</param>

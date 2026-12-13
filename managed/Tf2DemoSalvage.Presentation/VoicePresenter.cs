@@ -87,6 +87,15 @@ public sealed class VoicePresenter : IDisposable
     /// </summary>
     public float Interval { get; set; }
 
+    /// <summary>
+    /// The tick the playthrough starts on, the demo's first: a landing replays the mixer's clock from here a frame a tick, so
+    /// its device is where the playthrough's is (D270). No default stands in for it: a pass before it is set throws.
+    /// </summary>
+    public int? FirstTick { get; set; }
+
+    /// <summary>The mixer's clock on the played path, for a test to compare with a playthrough's.</summary>
+    internal SoundPaint Paint => _paint;
+
     /// <summary><c>voice_scale</c>, read as each channel is assigned, as <c>Voice_AssignChannel</c> reads it.</summary>
     public float Scale { get; set; } = EngineConVars.ByName("voice_scale").Number;
 
@@ -185,6 +194,11 @@ public sealed class VoicePresenter : IDisposable
             throw new InvalidOperationException("VoicePresenter.Interval, the demo's seconds per tick, is set before the first pass.");
         }
 
+        if (FirstTick is null)
+        {
+            throw new InvalidOperationException("VoicePresenter.FirstTick, the tick the playthrough starts on, is set before the first pass.");
+        }
+
         // The wall clock is the mixer's: `S_Update` averages the real frame time, and the device plays on it.
         double wallFrame = _wallBefore is { } before ? Math.Max(0d, now - before) : 0d;
         _wallBefore = now;
@@ -225,8 +239,6 @@ public sealed class VoicePresenter : IDisposable
 
         if (landing || (covered && !_covered))
         {
-            // The device paints this frame too; what its paints read is the replay's.
-            _paint.Update((float)wallFrame, wallFrame, MixAhead, channels.FollowsOldClient, _paints);
             Land(output, heard, tick, fade, listener, right, viewEntity, speakerAt);
         }
         else
@@ -252,9 +264,10 @@ public sealed class VoicePresenter : IDisposable
     }
 
     /// <summary>
-    /// A landing: every channel freed and its sound silenced, then the host's heard packets played at 1x from the first it
-    /// holds to <paramref name="tick"/>, the mixer reading a tick's worth each frame, and a sound started for each channel
-    /// sounding at the tick (D270, B928: the engine's state per frame comes from stepping it).
+    /// A landing: every channel freed and its sound silenced, then the playthrough replayed at 1x from
+    /// <see cref="FirstTick"/> to <paramref name="tick"/>, the mixer painting every frame and the host's heard packets
+    /// reaching the channels from the first it holds, the played path's mixer clock left where the replay's is, and a sound
+    /// started for each channel sounding at the tick (D270, B928: the engine's state per frame comes from stepping it).
     /// </summary>
     private void Land(
         IAudioSink output,
@@ -271,61 +284,50 @@ public sealed class VoicePresenter : IDisposable
         channels.Reset();
         _channelsInit = -1;
 
-        if (heard is null)
-        {
-            LastLanding = (0, TimeSpan.Zero);
-            return;
-        }
-
         // **The playthrough's own steps, frame by frame, into a device that keeps what it is handed** (B928: a state
-        // machine is ported as one). Each frame is a pass at 1x: the mixer reads a tick's worth, the frame's packets reach
-        // the channels, `Voice_Idle` starts and frees. Whatever the playthrough's steps do — the fade, the pads of silence
-        // a read hands on, a short start, an overflow, a channel started on nothing — happens here by the same code.
+        // machine is ported as one). Each frame is a pass at 1x from the playthrough's first: the mixer paints, the frame's
+        // packets reach the channels, `Voice_Idle` starts and frees. Whatever the playthrough's steps do — the fade, the
+        // pads of silence a read hands on, a short start, an overflow, a channel started on nothing — happens here by the
+        // same code, and the mixer's clock ends where the playthrough's is (D270), to the sample.
         long replaying = Stopwatch.GetTimestamp();
 
-        // The playthrough's own mixer, a frame a tick on the demo's clock.
+        // The playthrough's own mixer, a frame a tick on the demo's clock; its first frame has none before it to time.
         SoundPaint paint = new();
         Tape tape = new(paint);
         ActiveLoops? loops = Loops;
         Loops = null;
         int handedOn = _handedOn;
-        IReadOnlyList<SceneVoice> voice = heard.Voice;
-        int frame = Math.Max(heard.CoveredAfter, _offThrough ?? int.MinValue);
+        IReadOnlyList<SceneVoice> voice = heard?.Voice ?? [];
+        int first = FirstTick.GetValueOrDefault();
+        int heardFrom = Math.Max(heard?.CoveredAfter ?? int.MaxValue, _offThrough ?? int.MinValue);
         int next = 0;
 
         try
         {
-            while (true)
+            for (int frame = first; frame <= tick; frame++)
             {
-                // A frame with no channel in use and no packet does nothing: skipped to the frame before the next packet.
-                while (next < voice.Count && voice[next].Tick <= frame)
+                double wall = frame == first ? 0d : Interval;
+
+                while (next < voice.Count && voice[next].Tick < frame)
                 {
                     next++;
                 }
 
-                if (channels.InUse == 0)
+                bool packet = next < voice.Count && voice[next].Tick == frame;
+
+                if (heard is null || frame <= heardFrom || (channels.InUse == 0 && !packet))
                 {
-                    // The mixer still paints those frames, with no voice to read. ponytail: only the last IdlePaints of them.
-                    // The estimate's weight on anything older is 0.9^200, but the queue's phase against the 512-sample
-                    // buffers can still differ from a replay of every frame by up to one buffer; step from the window's
-                    // start if a test shows that phase reaching a speaker.
-                    int upcoming = next < voice.Count && voice[next].Tick <= tick ? voice[next].Tick : tick;
-                    frame = Math.Max(frame, upcoming - 1 - IdlePaints);
-                    for (; frame < upcoming - 1; frame++)
+                    // Nothing to read and nothing heard: the mixer paints, and the inits read by the frame run.
+                    paint.Update((float)wall, wall, MixAhead, channels.FollowsOldClient, _paints);
+                    if (heard is not null)
                     {
-                        paint.Update(Interval, Interval, MixAhead, channels.FollowsOldClient, _paints);
+                        InitsReadBy(tape, heard, frame);
                     }
                 }
-
-                if (frame >= tick)
+                else
                 {
-                    // The inits read by the tick, the frame itself replayed or not.
-                    InitsReadBy(tape, heard, tick);
-                    break;
+                    Step(tape, heard, frame - 1, frame, Interval, paint, wall, fade, listener, right, viewEntity, speakerAt);
                 }
-
-                frame++;
-                Step(tape, heard, frame - 1, frame, Interval, paint, Interval, fade, listener, right, viewEntity, speakerAt);
             }
         }
         finally
@@ -333,7 +335,8 @@ public sealed class VoicePresenter : IDisposable
             Loops = loops;
         }
 
-        LastLanding = (_handedOn - handedOn, Stopwatch.GetElapsedTime(replaying));
+        _paint.CopyFrom(paint);
+        LastLanding = heard is null ? (0, TimeSpan.Zero) : (_handedOn - handedOn, Stopwatch.GetElapsedTime(replaying));
 
         // Each channel sounding at the tick starts with what the playthrough's device still holds: everything it was
         // handed after what it has played, which is what the mixer read since the start.
@@ -378,9 +381,6 @@ public sealed class VoicePresenter : IDisposable
 
     /// <summary>Packets handed on to the channels, for <see cref="LastLanding"/>.</summary>
     private int _handedOn;
-
-    /// <summary>The idle frames a landing's replay paints before a packet after a stretch with no channel in use.</summary>
-    private const int IdlePaints = 200;
 
     /// <summary>`snd_mixahead`, which `S_Update` paints ahead of the device.</summary>
     private static float MixAhead => EngineConVars.ByName("snd_mixahead").Number;
@@ -685,6 +685,7 @@ public sealed class VoicePresenter : IDisposable
     /// <param name="inits">Every voice init of the demo, in stream order.</param>
     /// <param name="voice">Every voice packet of the demo, in stream order.</param>
     /// <param name="interval">The demo's seconds per tick.</param>
+    /// <param name="firstTick">The tick the playthrough starts on (<see cref="FirstTick"/>).</param>
     /// <param name="filter">`cl_voice_filter`.</param>
     /// <param name="cancel">Abandons the walk.</param>
     /// <param name="decoders">The decoders; <see cref="VoiceChannels.Counting"/> by default, a test's own to compare a run.</param>
@@ -693,6 +694,7 @@ public sealed class VoicePresenter : IDisposable
         IReadOnlyList<SceneVoiceInit> inits,
         IReadOnlyList<SceneVoice> voice,
         float interval,
+        int firstTick,
         string filter = "",
         Func<VoiceKind, IVoiceStreamDecoder>? decoders = null,
         CancellationToken cancel = default)
@@ -707,7 +709,7 @@ public sealed class VoicePresenter : IDisposable
         }
 
         HudHeard heard = HudHeard.OfVoice(inits, voice);
-        using VoicePresenter run = new() { Decoders = decoders ?? VoiceChannels.Counting, Interval = interval, Filter = filter, Enabled = true };
+        using VoicePresenter run = new() { Decoders = decoders ?? VoiceChannels.Counting, Interval = interval, FirstTick = firstTick, Filter = filter, Enabled = true };
         Tape tape = new(run._paint);
         Dictionary<int, int> since = [];
         List<int> ended = [];

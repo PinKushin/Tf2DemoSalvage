@@ -49,10 +49,10 @@ public sealed class VoiceMemoryProbe : IProbe
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
         // Once to load the codec libraries' availability, then timed: the viewer lays this out off the frame.
-        _ = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
+        _ = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick, timeline.FirstTick);
         long before = DemoCensus.LiveHeap();
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        VoiceSpeakers plan = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
+        VoiceSpeakers plan = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick, timeline.FirstTick);
         TimeSpan took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         long after = DemoCensus.LiveHeap();
         output.WriteLine($"  plan time        {took.TotalMilliseconds:0.0} ms");
