@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -139,10 +141,69 @@ public sealed class HostCorpseReadersTests
     }
 
     /// <summary>
+    /// **A feign death the host never built stays a feign death** (D283 group F, round 8, Fable): the placeholder keeps the
+    /// `m_bFeignDeath` its creating packet carried (`CorpseFeed._madeAs`), which the gib walk reads to know whether its
+    /// player respawned since (`RagdollProps.ThrowsPieces`, `c_tf_player.cpp:1070`, `:1102`). The control: the timeline built
+    /// it, a feign death.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_AFeignDeathTheHostNeverBuilt_KeepsItsFeignDeath()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation, feignDeath: true,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter), (MadeTick + 1, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+        moments.PropsAt(MadeTick - 1, props);
+        moments.VisionFrameAt(MadeTick - 1, MadeTick + 1);
+        moments.PropsAt(MadeTick + 1, props);
+        IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
+
+        (timeline.Corpses[^1].FirstTick, timeline.Corpses[^1].FeignDeath).ShouldBe((MadeTick, true), "the control: built, a feign death");
+        (hosted[^1].LastTick < hosted[^1].FirstTick, hosted[^1].FeignDeath).ShouldBe((true, true));
+    }
+
+    /// <summary>
+    /// **Each list resolves the player at the end of its own frame** (D283 group F, round 8, Fable): the dead player leaves
+    /// at 105 and comes back at 106; the corpse is made at 105 and deleted at 106. The host's frame reads both ticks, so at
+    /// its data-change events (`cdll_client_int.cpp:2194`) he is back and the placeholder keeps him. The timeline's frame is
+    /// one read tick, so its corpse is built at 105's end, where `m_hPlayer.Get()` finds nobody (`c_tf_player.cpp:681-930`),
+    /// as a client reading one tick a frame would. One rule, two frames: the answers differ because the frames do.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_APlayerReturningInALaterTickOfTheHostFrame_IsTheHostsAndNotTheTimelines()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation, playerHandle: true, ownerReturnsAt: MadeTick + 1,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter), (MadeTick + 1, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+        moments.PropsAt(MadeTick - 1, props);
+        moments.VisionFrameAt(MadeTick - 1, MadeTick + 1);
+        moments.PropsAt(MadeTick + 1, props);
+        IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
+
+        timeline.Corpses[^1].FirstTick.ShouldBe(MadeTick, "the control: the timeline built it");
+        (timeline.Corpses[^1].PlayerIndex, hosted[^1].LastTick < hosted[^1].FirstTick, hosted[^1].PlayerIndex)
+            .ShouldBe((null, true, (int?)DeadPlayer));
+    }
+
+    /// <summary>
     /// **A jump the host has yet to land keeps the timeline's corpses** (D283 group F, round 7, Fable; D270, D284): the host
     /// stands at 104, where the first corpse is gone, and the viewer jumps to 105, where the second is made. Until the host
     /// lands, the props are the timeline's, so the corpses are too, and the death camera finds the second. The control: the
-    /// same frame without the jump reads the host's list, which holds no corpse at 105.
+    /// same frame without the jump reads the host's list, which holds no corpse at 105. Once the props' frame lands the
+    /// jump, the corpses are the host's again: a jump counted landed only by that frame, never by the reader.
     /// </summary>
     [Test]
     public void CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera()
@@ -168,6 +229,68 @@ public sealed class HostCorpseReadersTests
         jumping.ShouldBeSameAs(timeline.Corpses);
         (ObserverRagdolls.Of(landed, roots, DeadPlayer, MadeTick) is not null,
             ObserverRagdolls.Of(jumping, roots, DeadPlayer, MadeTick) is not null).ShouldBe((false, true));
+
+        // The host's list is live, so it is read above, before the landing changes it.
+        moments.VisionFrameAt(MadeTick - 1, MadeTick);
+        moments.PropsAt(MadeTick, new List<SceneProp>());
+        IReadOnlyList<SceneRagdoll> arrived = moments.CorpsesAt();
+
+        playback.Host.PlaybackTick.ShouldBe(MadeTick, "the control: the props' frame landed the jump");
+        arrived.ShouldBeSameAs(playback.Host.Corpses.All, "a landed jump is the host's again (round 8, Sonnet)");
+    }
+
+    /// <summary>
+    /// **A jump waiting on the walk waits for the whole host frame** (D283 group F, round 8, Fable; D270, D284): the walk
+    /// runs on its own thread, so it can reach the target between two readers of one frame. The frame's first reader, the
+    /// props, found the jump waiting and drew the timeline's bodies; a later one, the camera's players, would have landed it
+    /// and turned the corpses to the host's for the rest of the frame. The walk is stepped by hand between the two. The
+    /// control: the next host frame lands it.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_AJumpTheWalkReachesMidFrame_StaysTheTimelinesUntilTheNextFrame()
+    {
+        const int Target = 125;
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter)], turnsLater: [(130, 0f)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(timeline) { Playback = playback, Jumps = () => jumps };
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+        moments.PropsAt(MadeTick - 1, new List<SceneProp>());
+        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+        int stood = playback.Host.PlaybackTick;
+
+        // The frames open through the presenter, as `FrameSequence.Run` opens them, so its call to the source is held too.
+        MomentPresenter presenter = new(
+            new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = moments,
+        };
+        jumps++;
+        presenter.HostFrame(open: true);
+        moments.PropsAt(Target, new List<SceneProp>());
+        IReadOnlyList<SceneRagdoll> first = moments.CorpsesAt();
+        while (playback.WalkFrame())
+        {
+            // The walk, between the frame's two readers, to `dem_stop`: past the target.
+        }
+
+        moments.PlayersAt(Target, new List<ScenePlayer>());
+        IReadOnlyList<SceneRagdoll> later = moments.CorpsesAt();
+        int laterTick = playback.Host.PlaybackTick;
+        presenter.HostFrame(open: false);
+        presenter.HostFrame(open: true);
+        moments.PropsAt(Target, new List<SceneProp>());
+        presenter.HostFrame(open: false);
+
+        (first, later).ShouldBe((timeline.Corpses, timeline.Corpses));
+        laterTick.ShouldBe(stood, "the host is untouched for the rest of the frame");
+        playback.Host.PlaybackTick.ShouldBe(Target, "the control: the next frame lands it");
+        moments.CorpsesAt().ShouldBeSameAs(playback.Host.Corpses.All);
     }
 
     /// <summary>
@@ -177,7 +300,7 @@ public sealed class HostCorpseReadersTests
     /// the same slot and tick, so a placeholder there must not drop the built one's sound.
     /// </summary>
     [Test]
-    public void Made_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce()
+    public void Kept_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce()
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             Soldier, string.Empty, damageCustom: Decapitation, corpseLater: [(104, EntityUpdateType.Delete)], madeTwiceAt: MadeTick);
@@ -195,5 +318,37 @@ public sealed class HostCorpseReadersTests
 
         (hosted.Count(static corpse => corpse.FirstTick == MadeTick), string.Join(",", kept.Select(static sound => sound.Tick)))
             .ShouldBe((2, "100,105"), "the control: the placeholder and the built corpse both at 105");
+    }
+
+    /// <summary>
+    /// **Dropping a sound keeps every other, in order** (D283 group F, round 8, Sonnet): `Kept` is a loop that copies the
+    /// sounds before the first one dropped and then each kept one after it. A corpse made at 105 and deleted at 106 is a
+    /// placeholder in the host's list, so its decapitation goes; the first corpse's at 100 and a later sound of another
+    /// script stay, the later one after the earlier.
+    /// </summary>
+    [Test]
+    public void Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter), (MadeTick + 1, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, 104);
+        moments.PropsAt(104, props);
+        moments.VisionFrameAt(104, MadeTick + 1);
+        moments.PropsAt(MadeTick + 1, props);
+        IReadOnlyList<SceneSound> scheduled = DecapitationSounds.For(timeline.Corpses, Scripts);
+        SceneSound later = scheduled[0] with { Script = "Other.Sound", Tick = MadeTick + 2 };
+
+        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(moments.CorpsesAt(), [.. scheduled, later]);
+
+        string.Join(",", scheduled.Select(static sound => sound.Tick)).ShouldBe("100,105", "the control: both scheduled");
+        string.Join(",", kept.Select(static sound => $"{sound.Script}@{sound.Tick}"))
+            .ShouldBe($"{DecapitationSounds.Name}@100,Other.Sound@107");
     }
 }

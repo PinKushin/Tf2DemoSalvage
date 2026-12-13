@@ -98,11 +98,31 @@ public static class DecapitationSounds
     {
         ArgumentNullException.ThrowIfNull(sounds);
 
-        if (corpses is null || sounds.Count == 0 || sounds.All(sound => Made(corpses, sound)))
+        if (corpses is null)
         {
             return sounds;
         }
 
-        return [.. sounds.Where(sound => Made(corpses, sound))];
+        // Loops, not LINQ: this runs every played frame, and a lambda over `corpses` allocates its closure each call.
+        List<SceneSound>? kept = null;
+        for (int i = 0; i < sounds.Count; i++)
+        {
+            if (Made(corpses, sounds[i]))
+            {
+                kept?.Add(sounds[i]);
+                continue;
+            }
+
+            if (kept is null)
+            {
+                kept = new List<SceneSound>(sounds.Count);
+                for (int before = 0; before < i; before++)
+                {
+                    kept.Add(sounds[before]);
+                }
+            }
+        }
+
+        return kept ?? sounds;
     }
 }

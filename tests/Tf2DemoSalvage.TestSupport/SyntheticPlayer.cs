@@ -1227,6 +1227,7 @@ internal static class SyntheticPlayer
     /// <param name="ownerReturnsAt">
     /// A tick the dead player is deleted the tick before and made again, in a second packet after that tick's own.
     /// </param>
+    /// <param name="feignDeath">Whether each corpse is a feign death (<c>m_bFeignDeath</c>), in the schema only when set.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1245,7 +1246,7 @@ internal static class SyntheticPlayer
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
-        bool playerHandle = false, int? ownerReturnsAt = null)
+        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1334,6 +1335,7 @@ internal static class SyntheticPlayer
                     UnsignedInt("m_iTeam", bits: 3),
                     playerHandle ? UnsignedInt("m_hPlayer", bits: 21) : UnsignedInt("m_iPlayerIndex", bits: 7),
                     .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
+                    .. feignDeath ? [UnsignedInt("m_bFeignDeath", bits: 1)] : Array.Empty<SendProperty>(),
                 ]),
                 ArrayTable("m_iTeam"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iTeam", "m_iTeam")]),
@@ -1424,6 +1426,11 @@ internal static class SyntheticPlayer
             if (damageCustom is { } how)
             {
                 sent["m_iDamageCustom"] = PropertyValue.FromInt(how);
+            }
+
+            if (feignDeath)
+            {
+                sent["m_bFeignDeath"] = PropertyValue.FromInt(1);
             }
 
             return Entity(decoder, RagdollClassId, RagdollEntityIndex, sent) with { UpdateType = update };

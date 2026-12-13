@@ -690,6 +690,43 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **The freeze cam's callouts are handed the drawn list** (D283 group F, round 8, all but GLM): the call site in
+    /// `WithFreezeCallouts`, which a revert to the timeline's corpses left green. A freeze-cam state with a local player asks
+    /// for its callouts, and what `FreezeCalloutSources.Of` is handed is read; the control: outside the freeze cam nothing
+    /// is asked.
+    /// </summary>
+    [Test]
+    public void WithFreezeCallouts_WithAHostFrame_HandsTheCalloutsTheHostsList()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: 20,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        Window window = new(timeline);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        window.Moments.Source = moments;
+        moments.VisionFrameAt(double.NegativeInfinity, 106);
+        moments.PropsAt(106, new List<SceneProp>());
+        List<IReadOnlyList<SceneRagdoll>?> handed = [];
+        window.Frames.FreezeCalloutsOf = (_, _, corpses, _, _, _, _) =>
+        {
+            handed.Add(corpses);
+            return null;
+        };
+        ViewFrame frame = new(timeline, null, null, 106, 106d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+        HudState freezing = default(HudState) with { HasLocalPlayer = true, ObserverMode = ObserverModes.FreezeCam };
+
+        (window.Frames.WithFreezeCallouts(freezing with { ObserverMode = ObserverModes.Chase }, 106, frame).FreezeCallouts is null)
+            .ShouldBeTrue("the control: outside the freeze cam nothing is asked");
+        window.Frames.WithFreezeCallouts(freezing, 106, frame).FreezeCallouts.ShouldNotBeNull().Invoke();
+
+        handed.ShouldHaveSingleItem().ShouldBeSameAs(playback.Host.Corpses.All);
+    }
+
+    /// <summary>
     /// **A played frame's events find the flags the frame BEFORE computed** (`BuildOverlay`; B873 review 9, items 1-2;
     /// `cdll_client_int.cpp:2151`): the moment is shown first, so its computation is this frame's, and the events of its
     /// packets fired before it. Frame 1 draws `FirstTick + 100` with <paramref name="before"/>, frame 2 draws `+ 200` with

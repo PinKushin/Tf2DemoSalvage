@@ -594,6 +594,29 @@ public sealed class RagdollPropsTests
         scene.ShouldAllBe(piece => piece.SerialNumber == feigned.Serial && piece.EntityIndex < RagdollProps.GibEntityIndex(1, 0));
     }
 
+    /// <remarks>
+    /// **A death the host never built still ends the walk, as the packet made it** (D283 group F, round 8, Fable): a feign
+    /// gibbing at 100, then a corpse made and deleted inside one host frame at 200, a placeholder ending before it starts
+    /// that keeps its networked player and <c>m_bFeignDeath</c>, then a real gibbing at 300 while the feign pieces last.
+    /// A real death at 200 means a respawn since, which cleared <c>m_hFirstGib</c> (<c>c_tf_player.cpp:7992-7994</c>), so
+    /// the gibbing throws its three. A feign one at 200 left him alive and, never built, threw nothing, so the handle is
+    /// the first feign death's and the gibbing throws none (<c>:1102</c>). The control: the placeholder naming nobody is
+    /// passed by, and the gibbing throws none.
+    /// </remarks>
+    [TestCase(false, 3, 3, TestName = "Fill_ADeathAfterARealDeathTheHostNeverBuilt_ThrowsItsOwn")]
+    [TestCase(true, 3, 0, TestName = "Fill_ADeathAfterAFeignDeathTheHostNeverBuilt_ThrowsNothing")]
+    [TestCase(false, null, 0, TestName = "Fill_ADeathAfterAPlaceholderNamingNobody_ThrowsNothing")]
+    public void Fill_ADeathAfterAPlaceholder_ReadsItsPlayerAndFeignDeath(bool feign, int? player, int thrown)
+    {
+        SceneRagdoll feigned = Corpse(SceneTeams.Blu) with { Gib = true, FeignDeath = true, PlayerIndex = 3, LastTick = 100000 };
+        SceneRagdoll placeholder = new(
+            41, 41, null, null, 0f, 0f, 0f, false, false, feign, false, 200, 199, PlayerIndex: player);
+        SceneRagdoll real = feigned with { EntityIndex = 42, Serial = 42, FirstTick = 300, FeignDeath = false };
+
+        Thrown([feigned, real], real).ShouldBe(0, "the control: the feign death's pieces still hold the handle");
+        Thrown([feigned, placeholder, real], real).ShouldBe(thrown);
+    }
+
     /// <remarks>The guard is a feign death's alone: a respawn clears the handle between two real deaths (<c>:7992-7994</c>).</remarks>
     [Test]
     public void Fill_ADeathRightAfterARealGibbedDeath_ThrowsItsOwn()

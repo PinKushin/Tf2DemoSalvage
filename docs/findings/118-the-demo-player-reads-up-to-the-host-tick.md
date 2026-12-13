@@ -1942,8 +1942,9 @@ timeline's during play. Below the tick rate a host frame reads several ticks, an
 never made on the host — `OnDataChanged` runs once a frame (`cdll_client_int.cpp:2020-2041`) — while the timeline,
 reading one tick a frame, makes it, aims the death camera at it and schedules its `TFPlayer.Decapitated`. Every per-frame
 reader now takes `TimelineMoments.CorpsesAt`, and a scheduled client-made sound from a corpse the host holds only as a
-placeholder does not play (`DecapitationSounds.Made`, in `SoundPresenter.FromHost`). The placeholder has no player, so
-the camera's `Latest` and the callouts' gibs pass it by. Blood was already held: it is drawn only at a drawn body's head
+placeholder does not play (`DecapitationSounds.Kept`, in `SoundPresenter.FromHost`). *Superseded in the round 7
+follow-up below:* the placeholder then had no player, so the camera's `Latest` and the callouts' gibs passed it by; it
+now keeps its player and feign death. Blood was already held: it is drawn only at a drawn body's head
 attachment. Held by `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, the timeline's list
 its control.
 
@@ -1966,7 +1967,7 @@ places at 104 lists the host's again at 106 rather than keep the second place, w
 *Corrected in review round 7 (Fable):* the sound gate matched a placeholder by slot and tick alone, so a slot made,
 released and made again in one frame, a placeholder and a built corpse both at that slot and tick, dropped the built
 one's sound, which the engine plays (`c_tf_player.cpp:1245`). A decapitation is now dropped only when a placeholder
-holds its slot and tick and no built corpse does (`Made_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce`, on the
+holds its slot and tick and no built corpse does (`Kept_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce`, on the
 made-twice specimen). And a jump the host had yet to land (D284) kept the props on the timeline's but the corpses on the
 stale host list it jumped from, so the death camera and the drawn bodies showed the old moment until the landing (D270).
 `CorpsesAt` now takes the host's only when no jump is pending, as the props do
@@ -1974,9 +1975,19 @@ stale host list it jumped from, so the death camera and the drawn bodies showed 
 
 *The sound's wiring in `ViewerPresenter.Sound` is now held through the session* (review round 7 follow-up): the rig's
 install carries a `TFPlayer.Decapitated` script and a wave, so the schedule holds both corpses' sounds, and
-`PlaySoundsOver` at the host's tick plays the second only when the host made it
+`PlaySoundsOver` plays the second only when the host made it
 (`PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed`, `…TheHostMade_IsPlayed`; red with the corpses not
-passed).
+passed). *Corrected in review round 8 (Gemini, Sonnet):* that test asked at the host's playback tick, but the session
+asks at the transport's (`ViewerSession.PlaySounds`, `_transport.CurrentTick`), and the corpses came from
+`LandedHost(tick)`, which is the host only when it stands on exactly that tick. The two disagree on a real frame: the
+header ends at 120, the transport stands on 120, and the host's float `host_frametime` lands a hair short, at 119. There
+the corpses were none, and none kept every sound, so the decapitation of a corpse the host never made played while the
+bodies, the blood and the death camera hid it. The sound now reads `CorpsesAt`, the drawn list, and the test asks at the
+tick the transport was shown, with two cases on that last frame
+(`PlaySoundsOver_ADecapitationTheHostNeverMadeOnAFrameOffItsTick_IsNotPlayed`, `…TheHostMadeOnAFrameOffItsTick_IsPlayed`;
+red on the landed host's list; the control asserts the frame was off the host's tick). What was heard and the soundscape
+stay on `LandedHost`: they are records of wire data, which the timeline holds for the same tick (the HUD's rule, D283
+group B); whether a corpse was built is state of the host's frame, so it follows the bodies.
 
 *Corrected in the same follow-up, the freeze callouts:* this note said the two lists give the callouts the same answer.
 They did not. A placeholder had no player, so every walk of a player's corpses passed it by: the host found the death
@@ -1984,18 +1995,33 @@ before it, and a gibbed or decapitated first death's pieces, still simulated, we
 engine killed the player all the same, so his respawn purged them (`ClientPlayerRespawn`, `c_tf_player.cpp:7994`). The
 placeholder now keeps the ragdoll's networked player and `m_bFeignDeath`, as its creating packet carried them
 (`CorpseFeed._madeAs`), and threw nothing, which it did not
-(`SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone`, red with the player dropped). *Arithmetic, from the
-readers' code:* with that, `Latest`, `Before` and `Thrower` choose the same place on both lists, because the places
-align (the assertion in `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, red when the
-placeholder's slot is moved) and the fields they read (player, first tick, feign death) are the ragdoll's own networked
-ones on both. The callouts' two sources are then `roots` and `massCentres`, keyed by place and filled only for drawn
+(`SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone`, red with the player dropped). *Interpolated, not
+arithmetic as first written (review round 8, Sonnet):* the engine never evaluates `m_hPlayer` for a ragdoll released
+before its `OnDataChanged`, so which player the placeholder names is our rule, the built corpse's applied to it. From the
+readers' code, `Latest`, `Before` and `Thrower` then choose the same place on both lists, because the places align (the
+assertion in `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, red when the placeholder's
+slot is moved) and they read the same fields: the first tick and feign death, which are networked, and the player, which
+each list resolves at the end of its own frame and which can therefore differ (below). The callouts' two sources are then `roots` and `massCentres`, keyed by place and filled only for drawn
 bodies, which are the host's, so a placeholder's place has neither on either list. One case still differs: a
 placeholder that was a feign death that threw. The timeline built it, so its walk stops there. The host's does not, and
 walks on to an earlier feign death's pieces, which is the engine's answer, since that `CreatePlayerGibs` never ran. The
 wiring takes the host's list: `WithFreezeCallouts` hands `FreezeCalloutSources.Of` what
 `FramePresenter.FreezeCalloutCorpses` gives, the host's list itself once it has a frame
-(`FreezeCalloutCorpses_WithAHostFrame_IsTheHostsList`, red on the timeline's). The sources it builds from that list are
-non-empty only under corpse physics, which no frame-level rig runs, so the list is the lowest point it can be held.
+(`FreezeCalloutCorpses_WithAHostFrame_IsTheHostsList`, red on the timeline's). *Corrected in review round 8:* "the list
+is the lowest point it can be held" was wrong, because the call site in `WithFreezeCallouts` was not held: reverted to
+`frame.Timeline?.Corpses`, the suite stayed green. The sources are non-empty only under corpse physics, which no frame-level
+rig runs, so the test reads what the frame hands `FreezeCalloutSources.Of` instead (`FramePresenter.FreezeCalloutsOf`):
+a freeze-cam state with a local player hands it the host's list
+(`WithFreezeCallouts_WithAHostFrame_HandsTheCalloutsTheHostsList`, red on that revert; the control: outside the freeze
+cam nothing is asked).
+
+*Added in review round 8 (Fable), the gib walk:* `RagdollProps.ThrowsPieces` walks a player's feign deaths back from a
+gibbing to find whether `m_hFirstGib` is still held (`c_tf_player.cpp:1070`, `:1102`). A placeholder ends the walk as its
+packet made it: a real death there means a respawn since, which cleared the handle (`:7992-7994`), so the gibbing throws;
+a feign one there left him alive and threw nothing, so the walk goes on to the earlier feign gibbing, and the gibbing
+throws none (`Fill_ADeathAfterARealDeathTheHostNeverBuilt_ThrowsItsOwn`, `…AFeignDeathTheHostNeverBuilt_ThrowsNothing`,
+`…APlaceholderNamingNobody_ThrowsNothing`). The placeholder's feign death is held through the feed
+(`CorpsesAt_AFeignDeathTheHostNeverBuilt_KeepsItsFeignDeath`, on the fixture's new `feignDeath`; red with it dropped).
 
 *Corrected in the next follow-up:* the placeholder's player was resolved when its packet arrived, so a dead player who
 came back later in the same frame (deleted, then re-entered in a second packet after the corpse's) gave a handle-era
@@ -2005,7 +2031,30 @@ after every packet of the frame (`cdll_client_int.cpp:2194`). So the placeholder
 (`DemoTimeline.DeadPlayer`, `CorpseOwner`). Held by
 `CorpsesAt_ANeverBuiltCorpseWhosePlayerArrivesLaterInTheFrame_KeepsHisIndex` (the fixture's new `playerHandle` and
 `ownerReturnsAt`), red when resolved on arrival, and red with the handle dropped; the control is the timeline's built
-corpse, resolved.
+corpse, resolved. *Interpolated:* the engine resolves no placeholder's player at all, since it never builds one; the rule
+is the built corpse's, at the same moment.
+
+*Review round 8 (Fable) asked that both lists agree when the player comes back in a LATER tick of the host frame.* They
+do not, and they should not: each resolves at the end of its own frame. The host's frame reads 105 and 106, so at its
+data-change events the player who returned at 106 is there and the placeholder keeps him. The timeline's frame is one read
+tick, so it builds the corpse at 105's end, where `m_hPlayer.Get()` finds nobody (`c_tf_player.cpp:681-930`), which is
+what a client reading one tick a frame does. One rule, two frames
+(`CorpsesAt_APlayerReturningInALaterTickOfTheHostFrame_IsTheHostsAndNotTheTimelines`, red with the placeholder's handle
+dropped). The timeline's answer is drawn only while a jump waits on the walk (D284), which draws the timeline's props as
+well, so it is the stand-in's whole moment and not a mix.
+
+*Corrected in review round 8 (Fable), the frame a jump lands on:* the walk runs on its own thread, so a jump the frame's
+first reader found waiting could land at a later reader of the same frame. `FrameSequence` runs the moment (`Simulate`)
+before the camera (`PlaceCamera`), and the camera's `SpectatorView.Observing` asks `eyes.PlayersAt`, which advances again:
+the bodies were drawn off the timeline and the camera and the callouts read the host's. `TimelineMoments.HostFrame`, opened
+and closed with the host frame by `MomentPresenter.HostFrame`, now keeps the first answer to the end of the frame, as the
+engine's one `_Host_RunFrame` shows one moment. Held by
+`CorpsesAt_AJumpTheWalkReachesMidFrame_StaysTheTimelinesUntilTheNextFrame`: the walk is stepped by hand to `dem_stop`
+between the props and the players; red with the latch or with the presenter's call removed; the control is the next
+frame, which lands. And a landed jump returns the host's list
+(`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`, which now lands it and is red when `Advance` does not
+record the landing). `DecapitationSounds.Kept` is a loop now, which allocates nothing on a frame that drops nothing
+(`Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder`).
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's

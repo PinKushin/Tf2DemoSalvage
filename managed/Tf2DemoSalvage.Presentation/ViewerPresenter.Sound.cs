@@ -146,7 +146,8 @@ public sealed partial class ViewerPresenter
 
         // In the recorder's eyes, its networked soundscape rather than a simulation (B483).
         int? eyes = listenerEyes();
-        DemoHost? landed = (_moments.Source as TimelineMoments)?.LandedHost(tick);
+        TimelineMoments? moments = _moments.Source as TimelineMoments;
+        DemoHost? landed = moments?.LandedHost(tick);
         SceneSoundscape? recorded = _timeline is { } timeline
             ? SoundPresenter.RecordedSoundscape(timeline, tick, eyes, landed)
             : null;
@@ -155,6 +156,9 @@ public sealed partial class ViewerPresenter
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
         _sound.ViewEntity = eyes is { } viewer && viewer == _timeline?.RecorderEntityIndex ? viewer : null;
 
+        // The records (what was heard, the soundscape) are the host's only on the tick it landed on, else the timeline's
+        // record of the same wire data. Whether a corpse was BUILT is state, not a record: the list the bodies, the blood
+        // and the death camera are drawn from, whatever tick the host stands on (D270).
         SoundPhases phases = _sound.Update(
             output,
             tick,
@@ -164,7 +168,7 @@ public sealed partial class ViewerPresenter
             recorded,
             _effects.Skip,
             landed?.HudHeard,
-            landed?.Corpses.All);
+            moments?.CorpsesAt());
 
         long voiceAt = Stopwatch.GetTimestamp();
         PlayVoice(output, tick, ears.Origin, ears.Right);

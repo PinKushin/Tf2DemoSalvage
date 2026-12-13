@@ -379,6 +379,9 @@ public sealed class MomentPresenter
         _hostFrameRead = null;
         _hostFrameDrawn = false;
 
+        // And the source's, whose frame keeps one answer to a jump waiting on the walk (D270).
+        (Source as TimelineMoments)?.HostFrame(open);
+
         if (open)
         {
             _hostFrames++;

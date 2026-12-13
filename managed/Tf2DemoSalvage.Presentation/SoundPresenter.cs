@@ -467,7 +467,7 @@ public sealed partial class SoundPresenter(
     /// <param name="recorded">The recorder's networked soundscape when the ears are its own — <see cref="RecordedSoundscape"/>.</param>
     /// <param name="move">The frame's skip decision, or null to let the schedule decide.</param>
     /// <param name="heard">What the host landed on <paramref name="tick"/> has read (<see cref="DemoHost.HudHeard"/>), or null to play the schedule's.</param>
-    /// <param name="corpses">That host's corpses (<see cref="DemoHost.Corpses"/>): a scheduled sound from a corpse it never built does not play.</param>
+    /// <param name="corpses">The drawn corpses (<see cref="Tf2DemoSalvage.Scene.TimelineMoments.CorpsesAt"/>): a scheduled `TFPlayer.Decapitated` of a corpse that list never built does not play, and every other sound does (<see cref="DecapitationSounds.Made"/>).</param>
     /// <returns>What each phase cost, for the caller's own ledger.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
     public SoundPhases Update(
@@ -695,7 +695,7 @@ public sealed partial class SoundPresenter(
     /// <param name="scheduled">The schedule's sounds this frame crossed.</param>
     /// <param name="repositioned">Whether the schedule took the move for a skip (<see cref="SoundSchedule.Repositioned"/>).</param>
     /// <param name="heard">What the host landed on <paramref name="tick"/> has read, or null for none.</param>
-    /// <param name="corpses">That host's corpses, or null for none (<see cref="DecapitationSounds.Kept"/>).</param>
+    /// <param name="corpses">The drawn corpses, or null for none (<see cref="DecapitationSounds.Kept"/>).</param>
     /// <param name="tick">The tick now played.</param>
     /// <remarks>
     /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
