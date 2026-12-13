@@ -81,11 +81,12 @@ public sealed class SoundPresenterDecapitationDealsTests
     }
 
     /// <summary>
-    /// **A seek's landing keeps what its own frame waits for, and only that** (review rounds 10 and 11): a decapitation is
+    /// **A seek's landing keeps what its own frame waits for, and only that** (review rounds 10 to 12): a decapitation is
     /// queued at 50 for a corpse the drawn list has not read, then a seek lands at 50 with its pre-roll dealt through 49
-    /// (not a skip: the tick repeats), and the corpse is built at 51. A sound at or before the pre-roll's last tick was
-    /// dealt by it and is forgotten (49); one after it is the landing frame's, which the playthrough's frame at 50 queues as
-    /// well, and plays once when its corpse is built, with the playthrough's deck (50). The control: with no landing, it
+    /// (not a skip: the tick repeats), and the corpse is built at 51. A sound at or before the pre-roll's last tick is dealt
+    /// by the pre-roll, against its timeline, which built the corpse, and is forgotten (49); one after it is the landing
+    /// frame's, which the playthrough's frame at 50 queues as well, and plays once when its corpse is built (50). Each
+    /// lands with the deck of a playthrough one frame a tick that read the corpse at 51. The control: with no landing, it
     /// plays once.
     /// </summary>
     /// <param name="made">The decapitation's tick.</param>
@@ -109,18 +110,62 @@ public sealed class SoundPresenterDecapitationDealsTests
 
         if (lands)
         {
-            presenter.AdoptDeck(SoundPresenter.DealsOnly(presenter.Scripts!, sounds), 49);
-            Play(presenter, 50, 50, []);
+            Land(presenter, sounds, built, 50);
         }
 
         Play(presenter, 51, 51, built);
         Play(played, 51, 51, built);
 
         opened.Count.ShouldBe(expected);
-        if (expected == 1)
+        presenter.SaveDeck().Fingerprint().ShouldBe(played.SaveDeck().Fingerprint());
+    }
+
+    /// <summary>
+    /// **A seek back forgets a decapitation queued past where it lands** (review round 12, Fable): queued at 60 for a corpse
+    /// not read, then a seek back lands at 50; play crosses 60 again and queues it again, and the corpse built at 61 plays
+    /// it once, with the deck of a playthrough that read the corpse at 61. Kept from before the seek, it would play twice:
+    /// the skip's frame (`DecapitationSounds.Kept`) and the landing (`DealRebuiltLanding`) each forget it, and only with both
+    /// removed does it play twice (round 12; either alone is enough).
+    /// </summary>
+    [Test]
+    public void Update_ADecapitationQueuedPastASeekBack_PlaysOnceWithThePlaythroughsDeck()
+    {
+        SceneSound[] sounds = [Decapitation(60, 0, 7)];
+        SceneRagdoll[] built = [Corpse(7, 60, built: true)];
+        List<string> opened = [];
+        SoundPresenter presenter = Presenter(sounds, opened);
+        SoundPresenter played = Presenter(sounds);
+
+        Play(presenter, 40, 40, []);
+        Play(presenter, 50, 60, []);
+        Land(presenter, sounds, built, 50);
+        Play(presenter, 51, 60, []);
+        int waiting = presenter.WaitingDecapitations;
+        Play(presenter, 61, 61, built);
+
+        Play(played, 40, 40, []);
+        Play(played, 50, 60, []);
+        Play(played, 61, 61, built);
+
+        waiting.ShouldBe(1, "queued once, by the crossing after the seek");
+        opened.Count.ShouldBe(1);
+        presenter.SaveDeck().Fingerprint().ShouldBe(played.SaveDeck().Fingerprint());
+    }
+
+    /// <summary>A seek landing at <paramref name="at"/>: a pre-roll from 40 dealt through the tick before over a timeline of <paramref name="timelines"/>, adopted, then the landing's frame, not a skip.</summary>
+    private static void Land(SoundPresenter presenter, IReadOnlyList<SceneSound> sounds, IReadOnlyList<SceneRagdoll> timelines, int at)
+    {
+        SoundPresenter deals = SoundPresenter.DealsOnly(presenter.Scripts!, sounds, timeline: DemoTimeline.ForTracks([], corpses: timelines));
+        for (int tick = 40; tick < at; tick++)
         {
-            presenter.SaveDeck().Fingerprint().ShouldBe(played.SaveDeck().Fingerprint());
+            deals.DealOnly(tick);
         }
+
+        // As a spread pre-roll runs it: the seek's skip is taken by the frame the jump was made in, before the pre-roll ends,
+        // and the landing is a later frame on the same tick, which is not a skip.
+        presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), at, Ears, EarsRight, now: 0d, move: new FrameSkip(at, 1, 1) { Skipped = true }, corpses: []);
+        presenter.AdoptDeck(deals, at - 1);
+        Play(presenter, at, at, []);
     }
 
     /// <summary>

@@ -2128,6 +2128,17 @@ red without the queueing; `Update_ADecapitationTheLandingsPreRollDealt_IsNotPlay
 forgetting what is at or before the pre-roll's last tick, as first proposed, would keep a sound queued before a seek
 BACK whose tick play crosses again, and play it twice.
 
+*Corrected in review round 12 (Fable):* that last sentence holds only if the landing were the first thing to forget. It
+is not: a seek's jump is a skip, the frame that takes it repositions the schedule's cursor and `Kept` forgets the list
+there, and only a reposition moves the cursor back, so play crosses a tick again only after that frame has forgotten
+it. The proposed rule ("forget at or before the pre-roll's last tick, queue the landing's own if absent") is therefore
+equivalent on every path read, and the full clear stays as the simpler of the two, not the only guard. Measured: the
+new `Update_ADecapitationQueuedPastASeekBack_PlaysOnceWithThePlaythroughsDeck` (queued at 60, the skip's frame at 50, a
+landing at 50 with the pre-roll dealt through 49, play to 61 with the corpse built) stays green under the proposed rule
+and under `Kept`'s clear removed alone, and goes red, two plays, with both. The landing cases now land as a spread
+pre-roll does (the skip's frame first, then the landing on the same tick), their pre-roll deals over a timeline that
+built the corpse, and every case compares the deck with the playthrough's.
+
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
 children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
