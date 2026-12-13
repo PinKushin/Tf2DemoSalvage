@@ -48,4 +48,9 @@ confusion. Explain what it is doing in plain words before cancelling anything. T
 as dispatcher. Owner: *"back to no or one subagent,"* then *"after these agents are done"*. Running agents finish their
 current work; after that the lead implements inline, with at most one implementer beside it. D263's review seats unchanged.
 
+**Narrowed the same day:** with the voice implementer (group G, step 3c) still running beside the lead, the owner wrote
+*"back to just you doing work though btw"*. Asked whether it covered the running agent or the review seats, the owner
+picked "Implementers only": the voice agent finishes what it is on, no new implementer starts after it, and D263's four
+review seats stay on every merge.
+
 **How to apply:** a lead on Sonnet or below still delegates implementation to Opus (D196). Bounded doc and mechanical work may still go to cheap or free models. Decision record: D245. Spend rule: [[one-subagent-and-prefer-cheap-models]] is superseded on this point.

@@ -13,7 +13,7 @@
 - [[a-coverage-gap-found-is-tested-before-merge]]; [[an-open-list-is-not-a-stopping-point]] (D249); [[a-filed-part-is-not-split-off-to-merge]] (D261); [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — hook `tf2-merge-closes-its-bug` refuses.
 - [[index-notes]] — D numbers formerly beside links.
 - [[split-a-composite-by-fitting-its-alpha]] (B688); [[predict-a-translucent-pixel-before-calling-it-wrong]] (B709).
-- [[implement-inline-on-opus-or-fable]] (D245) — owner 2026-11-29: plus ONE implementer sub in parallel.
+- [[implement-inline-on-opus-or-fable]] (D245) — owner 2026-12-13: lead alone; running voice agent finishes, no new implementer; review seats stay.
 - [[mcp-tools-first]]; [[cheat-engine-is-for-live-tf2]] — no ask.
 - [[credits-queue]] — JSON in `F:\credits-queue\pending`; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
 - [[never-cancel-a-running-review]]
