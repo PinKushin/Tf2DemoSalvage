@@ -106,7 +106,9 @@ internal sealed class GearValidation
             // `m_bDisguised` false, having drawn nothing. Its first update is where both are forgotten. A `Delete` needs no
             // arm of its own: the table drops the slot (`EntityStateTable.Apply`), so whatever enters it next, in this frame or
             // a later one, is `JustCreated`. Until then nothing reads the slot: a corpse's children are entities parented to a player the table
-            // holds, and a pack's parachute owner is its wearer, so no pack names a deleted one.
+            // holds, and a pack's parachute owner is its wearer, whose disconnect removes it (`TeamFortress_ClientDisconnected` →
+            // `RemoveAllWeapons` → `RemoveWearable`, `tf_player.cpp:13344`, `:20556-20580`; `player.cpp:7594-7608`), so no pack
+            // names a deleted one.
             if (table.TryGet(index, out EntityState? made) && made.JustCreated)
             {
                 _queued.Remove(index);

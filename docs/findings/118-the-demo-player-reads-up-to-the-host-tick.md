@@ -1947,8 +1947,13 @@ the camera's `Latest` and the callouts' gibs pass it by. Blood was already held:
 attachment. Held by `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, the timeline's list
 its control. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
-children hang off a player the table holds, and a pack's parachute owner is its wearer (*interpolated*: the server
-removes a player's wearables with him). *Corrected in review round 7:* round 6 first pruned the last draw's parachute
+children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
+him. *Read from published source:* a disconnect runs `CTFGameRules::ClientDisconnected` → `TeamFortress_ClientDisconnected`
+(`tf_gamerules.cpp:13342`, `tf_player.cpp:13344`), whose `RemoveAllWeapons` (`tf_player.cpp:20556-20580`) calls
+`RemoveWearable` on each of `m_hMyWearables`, and `CBasePlayer::RemoveWearable` unequips it — `SetOwnerEntity( NULL )`
+(`econ_wearable.cpp:223`) — and `UTIL_Remove`s it (`player.cpp:7594-7608`). `UpdateOnRemove` alone would not do it:
+`CBaseCombatCharacter::UpdateOnRemove` removes `m_hMyWeapons` only (`basecombatcharacter.cpp:838-863`), and the player's
+and `CTFPlayer`'s add nothing for wearables (`player.cpp:667-684`, `tf_player.cpp:3326-3334`). *Corrected in review round 7:* round 6 first pruned the last draw's parachute
 set of deleted players at each frame's end. A test was asked for, and the reading for it found no path that reads a
 deleted player's entry: a reused slot is released as `JustCreated` before anything reads it, and `EndFrame` rewrites
 every held player's entry each frame. A line no production path can observe was deleted rather than tested (D180).
