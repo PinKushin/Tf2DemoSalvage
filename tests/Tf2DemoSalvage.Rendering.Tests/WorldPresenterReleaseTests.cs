@@ -16,10 +16,12 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class WorldPresenterReleaseTests
 {
     /// <summary>
-    /// **The level's upload sends a late model's tail before it releases, in one hold of the late load's gate** (review 5,
-    /// Sonnet, Fable; review 6, Fable, Sonnet): a model appended after the textures went up is handed to the tail upload with
-    /// its pixels still held, the release follows, and a load on another thread waits out both. The control: the tail is
-    /// there to send, and the waiting load appends once the call is done.
+    /// **The level's upload sends a late model's tail before it releases, under the late load's gate** (review 5, Sonnet,
+    /// Fable; review 6, Fable, Sonnet): a model appended after the textures went up is handed to the tail upload with its
+    /// pixels still held, the release follows, and a load on another thread waits for the release. The control: the tail is
+    /// there to send, and the waiting load appends once the call is done, keeping its pixels for its own upload. That both
+    /// share ONE hold is caught only when the waiting load wins the race into a gap between them (review 7, Fable): a load
+    /// that lands there is released bare.
     /// </summary>
     [Test]
     [Category(TestCategories.MutationHeavy)]
@@ -41,6 +43,8 @@ public sealed class WorldPresenterReleaseTests
             () => upload.TailHeld.ShouldBeGreaterThan(0, "the tail goes with its pixels"),
             () => upload.LoadedInside.ShouldBeFalse("a load on another thread waits for the release"),
             () => assets.Textures.Count.ShouldBeGreaterThan(upload.TailSent, "the control: it appends once the gate is free"),
+            () => assets.Textures.Skip(upload.TailSent).Count(texture => texture is { Image.Levels.Count: > 0 })
+                .ShouldBeGreaterThan(0, "appended after the release, it keeps its pixels for its own upload"),
             () => assets.Released.ShouldBeTrue("the release follows the tail"));
     }
 

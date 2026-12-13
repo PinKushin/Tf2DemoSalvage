@@ -3701,7 +3701,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
         // Asked outside the gate, so a model upload's frame with no tail never waits on a late model's whole read (review 4,
         // Fable F4); the level's upload (`WorldPresenter.Project`) calls this already holding the gate. A load only appends,
-        // so a tail seen here is still there inside the gate.
+        // so a tail seen here is still there inside the gate. That one read outside it is a count, which a concurrent append
+        // can only make stale-low, never torn: a tail missed here goes up with the next upload.
         if (_textures.Count == 0 || assets.Textures.Count <= _textures.Count)
         {
             return;
