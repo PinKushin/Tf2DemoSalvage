@@ -980,7 +980,9 @@ public sealed class BurstEffects
     /// The ragdoll owns it, so it follows the `head` attachment of the drawn body, which a decapitated corpse answers with
     /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. A finished one is not
     /// offered while playing, as an owned dispatch is not (finding 86). The bleeding corpses are listed once per timeline,
-    /// so a frame walks only them. *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence,
+    /// so a frame walks only them. **The timeline's list is walked, the host's drawn**: each host corpse stands in the
+    /// timeline's place for the same creation (held by `HostCorpseReadersTests`), so a corpse the host never built is a
+    /// placeholder there, has no drawn body and no `head`, and spurts nothing. *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence,
     /// and no Pyrovision, which is not built), and the corpse's own team stands for its found player's.
     /// </remarks>
     private void AddDecapitationBlood(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)

@@ -3938,6 +3938,53 @@ public sealed class ViewerSessionTests
         (paused, sought).ShouldBe((218f, 218f));
     }
 
+    /// <summary>
+    /// **The death camera finds no corpse the host never built** (D283 group F, round 7): a decapitated corpse at the first
+    /// packet, deleted at 104; a second made at 105 and deleted at 106. Played frames move the clock 6.667 ticks from 100,
+    /// so one host frame reads both 105 and 106, and `OnDataChanged`, once a frame (`cdll_client_int.cpp:2020-2041`), never
+    /// makes the second: the host lists a placeholder. The death camera, `ViewerPresenter.CorpseOf`, reads the host's list,
+    /// so the dead player has no corpse at 105. The control: the timeline, reading a tick a frame, made it.
+    /// </summary>
+    [Test]
+    public async Task CorpseOf_ACorpseMadeAndDeletedInsideOneHostFrame_IsNoDeathCameraTarget()
+    {
+        using Rig rig = Build().WithDevice();
+        const int DeadPlayer = 2;
+        const int Made = 105;
+
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: 20,
+            corpseLater:
+            [
+                (104, Core.Schema.EntityUpdateType.Delete), (Made, Core.Schema.EntityUpdateType.Enter),
+                (Made + 1, Core.Schema.EntityUpdateType.Delete),
+            ],
+            turnsLater: [(130, 0f)]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("corpse", synced, 120).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+
+        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+        List<string> trace = [$"start: host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.CorpsesAt().Select(static c => $"{c.FirstTick}-{c.LastTick}"))}"];
+        for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > Made + 1); frame++)
+        {
+            rig.Session.RenderFrame();
+            trace.Add($"host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.CorpsesAt().Select(static c => $"{c.FirstTick}-{c.LastTick}"))}");
+        }
+
+        Core.Scene.SceneRagdoll hosted = moments.CorpsesAt().Single(static corpse => corpse.FirstTick == Made);
+        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+
+        (hosted.LastTick < hosted.FirstTick).ShouldBeTrue("one host frame read both 105 and 106; " + string.Join(" | ", trace));
+        ObserverRagdolls.Of(timeline.Corpses, new Dictionary<int, System.Numerics.Vector3>(), DeadPlayer, Made)
+            .ShouldNotBeNull("the control: the timeline made it");
+        rig.Session.Presenter.CorpseOf(DeadPlayer, Made).ShouldBeNull();
+    }
+
     /// <summary>The in-eye camera's x at the frame's moment: `SpectatorView.Eye`, which the first-person view draws through.</summary>
     private static float InEyeX(Rig rig) => rig.Session.Presenter.Camera.FirstPersonCamera().ShouldNotBeNull().Origin.X;
 

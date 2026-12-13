@@ -695,7 +695,7 @@ public sealed partial class SoundPresenter(
     /// <param name="scheduled">The schedule's sounds this frame crossed.</param>
     /// <param name="repositioned">Whether the schedule took the move for a skip (<see cref="SoundSchedule.Repositioned"/>).</param>
     /// <param name="heard">What the host landed on <paramref name="tick"/> has read, or null for none.</param>
-    /// <param name="corpses">That host's corpses, or null for none (<see cref="DecapitationSounds.Made"/>).</param>
+    /// <param name="corpses">That host's corpses, or null for none (<see cref="DecapitationSounds.Kept"/>).</param>
     /// <param name="tick">The tick now played.</param>
     /// <remarks>
     /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
@@ -706,6 +706,9 @@ public sealed partial class SoundPresenter(
     private IReadOnlyList<SceneSound> FromHost(
         IReadOnlyList<SceneSound> scheduled, bool repositioned, HudHeard? heard, IReadOnlyList<SceneRagdoll>? corpses, int tick)
     {
+        // On every branch, a skip's and an uncovered span's too (D270): the corpses are the host's whatever span it holds.
+        scheduled = DecapitationSounds.Kept(corpses, scheduled);
+
         if (repositioned || heard is null || _playedTo is not { } after || after < heard.CoveredAfter)
         {
             return scheduled;
@@ -734,7 +737,7 @@ public sealed partial class SoundPresenter(
         List<SceneSound> clientMade = [];
         foreach (SceneSound sound in scheduled)
         {
-            if (!sound.FromServer && (corpses is null || DecapitationSounds.Made(corpses, sound)))
+            if (!sound.FromServer)
             {
                 clientMade.Add(sound);
             }

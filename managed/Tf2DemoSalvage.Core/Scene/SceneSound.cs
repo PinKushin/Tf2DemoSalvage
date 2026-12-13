@@ -91,6 +91,9 @@ public readonly record struct SceneSound(
     /// </summary>
     public bool FromServer { get; init; }
 
+    /// <summary>The script a client-made sound was emitted as, where its maker names it; null otherwise.</summary>
+    public string? Script { get; init; }
+
     /// <summary>`SND_IGNORE_PHONEMES`: a voice source the mouth must not lip-sync to (B513).</summary>
     public bool IgnoresPhonemes { get; init; }
 

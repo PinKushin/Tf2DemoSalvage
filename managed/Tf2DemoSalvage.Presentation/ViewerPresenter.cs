@@ -570,7 +570,7 @@ public sealed partial class ViewerPresenter : IDisposable
     public int LoadsInFlight => Volatile.Read(ref _loadsInFlight);
 
     /// <summary>A player's corpse as the death view reads it (B745): <see cref="ObserverRagdolls.Of"/>.</summary>
-    private ObserverRagdoll? CorpseOf(int player, int tick) =>
+    internal ObserverRagdoll? CorpseOf(int player, int tick) =>
         ((_moments?.Source as TimelineMoments)?.CorpsesAt() ?? _timeline?.Corpses) is { } corpses
             ? ObserverRagdolls.Of(corpses, _models.Corpses.Roots, player, tick, _models.Corpses.MassCentres, _models.Corpses.Placements)
             : null;

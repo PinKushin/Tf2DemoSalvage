@@ -1945,7 +1945,21 @@ reader now takes `TimelineMoments.CorpsesAt`, and a scheduled client-made sound 
 placeholder does not play (`DecapitationSounds.Made`, in `SoundPresenter.FromHost`). The placeholder has no player, so
 the camera's `Latest` and the callouts' gibs pass it by. Blood was already held: it is drawn only at a drawn body's head
 attachment. Held by `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, the timeline's list
-its control. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
+its control.
+
+*Corrected in review round 7 (Sonnet):* that test called the readers itself, so the wiring could be reverted with the
+suite green. The death camera is now held through the viewer: a session plays the demo at the rig's 0.1-second frames,
+one host frame reads 105 and 106, and `ViewerPresenter.CorpseOf` finds no corpse at 105
+(`CorpseOf_ACorpseMadeAndDeletedInsideOneHostFrame_IsNoDeathCameraTarget`). The sound gate ran only on a span the host
+covered; it now runs on every branch of `SoundPresenter.FromHost`, a skip's and an uncovered span's included, and is
+held through `SoundPresenter.Update` (`Update_ADecapitation_PlaysOnlyForACorpseTheHostBuilt`, four cases). It also
+dropped any client sound of the corpse's entity and tick; the decapitation now carries its script
+(`SceneSound.Script`) and only it is dropped (`Update_AnotherClientSoundOfANeverBuiltCorpsesEntityAndTick_IsPlayed`).
+The blood walks the timeline's list by place and spurts at the host's drawn body in that place; the test now asserts the
+alignment that relies on, each host corpse in the timeline's place for the same creation. *Not held by a test:* the
+freeze-cam callouts' wiring (`FramePresenter.WithFreezeCallouts`), whose sources are simulated roots and gib mass centres —
+both keyed by the host's drawn bodies, so without corpse physics the two lists give the same answer — and the sound's
+wiring in `ViewerPresenter.Sound`, since the session rig has no sound scripts and so schedules no decapitation. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
 children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
 him. *Read from published source:* a disconnect runs `CTFGameRules::ClientDisconnected` → `TeamFortress_ClientDisconnected`

@@ -44,14 +44,14 @@ public static class DecapitationSounds
                     corpse.FirstTick, corpse.EntityIndex, Name, (corpse.X, corpse.Y, corpse.Z), scripts, emitted: true,
                     ClientSoundPhase.DataChanged) is { } sound)
             {
-                sounds.Add(sound);
+                sounds.Add(sound with { Script = Name });
             }
         }
 
         return [.. sounds.OrderBy(static sound => sound.Tick)];
     }
 
-    /// <summary>Whether a scheduled client-made sound comes from anything but a corpse this list never built.</summary>
+    /// <summary>Whether a scheduled sound is anything but a decapitation of a corpse this list never built.</summary>
     /// <param name="corpses">The corpses an entity list built (<see cref="DemoHost.Corpses"/>).</param>
     /// <param name="sound">A scheduled sound.</param>
     /// <returns>Whether it plays.</returns>
@@ -61,5 +61,22 @@ public static class DecapitationSounds
     /// deleted inside one is a placeholder there, ending before it starts, and the sound it would emit is never made.
     /// </remarks>
     public static bool Made(IReadOnlyList<SceneRagdoll> corpses, SceneSound sound) =>
-        !corpses.Any(corpse => corpse.EntityIndex == sound.EntityIndex && corpse.FirstTick == sound.Tick && corpse.LastTick < corpse.FirstTick);
+        sound.Script != Name
+        || !corpses.Any(corpse => corpse.EntityIndex == sound.EntityIndex && corpse.FirstTick == sound.Tick && corpse.LastTick < corpse.FirstTick);
+
+    /// <summary>A frame's scheduled sounds without the decapitations of corpses this list never built (<see cref="Made(IReadOnlyList{SceneRagdoll}, SceneSound)"/>).</summary>
+    /// <param name="corpses">The corpses an entity list built, or null for none, which keeps every sound.</param>
+    /// <param name="sounds">The frame's scheduled sounds.</param>
+    /// <returns>The sounds, the same list when none is dropped.</returns>
+    public static IReadOnlyList<SceneSound> Kept(IReadOnlyList<SceneRagdoll>? corpses, IReadOnlyList<SceneSound> sounds)
+    {
+        ArgumentNullException.ThrowIfNull(sounds);
+
+        if (corpses is null || sounds.Count == 0 || sounds.All(sound => Made(corpses, sound)))
+        {
+            return sounds;
+        }
+
+        return [.. sounds.Where(sound => Made(corpses, sound))];
+    }
 }

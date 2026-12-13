@@ -61,6 +61,13 @@ public sealed class HostCorpseReadersTests
         IReadOnlyList<SceneSound> scheduled = DecapitationSounds.For(timeline.Corpses, Scripts);
 
         (hosted == playback.Host.Corpses.All).ShouldBeTrue();
+
+        // **The alignment `BurstEffects.AddDecapitationBlood` relies on**: it walks the timeline's corpses by place and
+        // spurts only at the drawn body under that place, and the drawn bodies are the host's. So each host corpse stands in
+        // the timeline's place for the same creation, the placeholder included, which draws nothing and so bleeds nothing.
+        string.Join(",", hosted.Select(static corpse => (corpse.EntityIndex, corpse.FirstTick)))
+            .ShouldBe(string.Join(",", timeline.Corpses.Take(hosted.Count).Select(static corpse => (corpse.EntityIndex, corpse.FirstTick))));
+        (hosted.Count, hosted[^1].LastTick < hosted[^1].FirstTick).ShouldBe((timeline.Corpses.Count, true), "the placeholder in the timeline's place");
         (ObserverRagdolls.Of(timeline.Corpses, roots, DeadPlayer, MadeTick) is not null,
             ObserverRagdolls.Of(hosted, roots, DeadPlayer, MadeTick) is not null).ShouldBe((true, false));
         (string.Join(",", scheduled.Select(sound => sound.Tick)),

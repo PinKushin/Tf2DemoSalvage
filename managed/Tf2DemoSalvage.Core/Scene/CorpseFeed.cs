@@ -171,7 +171,6 @@ internal sealed class GearValidation
             TfWeaponModels.NoteParachute(_parachuting, player);
         }
 
-
         _queued.Clear();
         _queuing = 0;
         _created.Clear();
