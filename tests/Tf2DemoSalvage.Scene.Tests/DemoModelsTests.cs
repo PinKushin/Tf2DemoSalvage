@@ -70,6 +70,7 @@ public sealed class DemoModelsTests
     /// (<c>*N</c>) is not a studio model and goes on its own list. A sprite the tables name is on <see cref="DemoModels.Sprites"/>.
     /// An entry without <c>RES_PRELOAD</c>, a <c>DynamicModels</c> entry and a studio model arriving mid-match are not loaded
     /// at level load: <see cref="ModelLoader"/> loads each when the engine does. A mid-match sprite is, having no late loader.
+    /// This is the engine's list, without D287's step (<see cref="DemoModels.LookAhead"/>, which adds the dynamic entry).
     /// The control: the same timeline with no arrivals lists none of them.
     /// </remarks>
     [Test]
@@ -91,9 +92,9 @@ public sealed class DemoModelsTests
         ]);
         Core.Scene.DemoTimeline none = Core.Scene.DemoTimeline.ForPrecaches([]);
 
-        DemoModels.Needed(timeline, [], game).ShouldBe(["models/props/unused.mdl"]);
+        DemoModels.Needed(timeline, [], game, lookAhead: false).ShouldBe(["models/props/unused.mdl"]);
         DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt", "sprites/midmatch.vmt", .. HeadLabelMaterials], ignoreOrder: true);
-        DemoModels.Needed(none, [], game).ShouldBeEmpty("the control: no arrivals");
+        DemoModels.Needed(none, [], game, lookAhead: false).ShouldBeEmpty("the control: no arrivals");
         DemoModels.Sprites(none).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
     }
 
@@ -115,6 +116,31 @@ public sealed class DemoModelsTests
         DemoModels.Dynamic(timeline).Contains("MODELS/ITEMS/DYNAMIC.MDL").ShouldBeTrue("compared without case");
         DemoModels.Dynamic(Core.Scene.DemoTimeline.ForPrecaches([])).ShouldBeEmpty("the control: no arrivals");
         DemoModels.Dynamic(null).ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// **D287 is one step on top, and nothing else differs** (D283 group D): the list with the look-ahead is the list
+    /// without it plus <see cref="DemoModels.LookAhead"/>, which holds every <c>DynamicModels</c> entry (an item's and any
+    /// other entity's) and the items' wire models. Without it the engine's own list keeps the signon's table entry and
+    /// none of the dynamic ones.
+    /// </remarks>
+    [Test]
+    public void Needed_WithAndWithoutTheLookAhead_DifferByTheLookAheadAlone()
+    {
+        GameContent game = Empty();
+        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        [
+            Arrival(2, "models/props/static.mdl"),
+            Arrival(0, "models/props/dynamic_prop.mdl", Core.Scene.ModelPrecache.DynamicTableName),
+        ]);
+        Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
+        carried.WireModels.Add(StyledHat);
+
+        HashSet<string> without = DemoModels.Needed(timeline, carried, game, lookAhead: false);
+
+        without.ShouldBe(["models/props/static.mdl"]);
+        DemoModels.LookAhead(timeline, carried, game).ShouldBe(["models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
+        DemoModels.Needed(timeline, carried, game).ShouldBe([.. without, "models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
     }
 
     /// <remarks>

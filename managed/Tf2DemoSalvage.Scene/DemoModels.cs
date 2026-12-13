@@ -308,6 +308,7 @@ public static class DemoModels
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
     /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
+    /// <param name="lookAhead">Whether to add D287's step (<see cref="LookAhead"/>); false only to test the engine's timing.</param>
     /// <returns>Distinct model paths, compared without regard to case.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
     /// <remarks>
@@ -322,14 +323,15 @@ public static class DemoModels
     /// **Only the entries the engine loads as the signon arrives** (<see cref="TableModels"/>): one without <c>RES_PRELOAD</c>
     /// (only index 0 measured) loads on first use, a mid-match one in the frame that reads it, and every <c>DynamicModels</c>
     /// entry through the dynamic loader, all through <see cref="ModelLoader"/>, so none is listed here.
-    /// The dynamic ones are worn items, which D287 preloads above Valve through the look-ahead, style models included.
+    /// D287 preloads the dynamic ones above Valve (<see cref="LookAhead"/>), style models included.
     ///
-    /// The three sources the tables do not hold: D287's items (<see cref="WeaponModels.AllWornIn"/>,
-    /// <see cref="WeaponModels.AllAttachmentsIn"/>, loaded through the dynamic loader in the engine), the HUD panels'
+    /// The three sources the tables do not hold: D287's items (<see cref="LookAhead"/>, loaded through the dynamic loader in
+    /// the engine), the HUD panels'
     /// models (<c>FindOrLoadModel</c>, <c>basemodelpanel.cpp:407</c>), and the break lists the client builds itself for a
     /// player's drawn model (<see cref="AddClientGibs"/>).
     /// </remarks>
-    public static HashSet<string> Needed(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
+    public static HashSet<string> Needed(
+        DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game, bool lookAhead = true)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(game);
@@ -347,6 +349,37 @@ public static class DemoModels
 
         paths.UnionWith(TableModels(demo, SceneModelKind.Studio, signonOnly: true));
         AddClientGibs(demo, game, paths);
+
+        if (lookAhead)
+        {
+            paths.UnionWith(LookAhead(demo, items, game));
+        }
+
+        return paths;
+    }
+
+    /// <summary>
+    /// D287's one step above Valve: every model the dynamic loader would read during the recording, held from level load so
+    /// none draws a frame late. Everything else about how each is loaded and drawn stays the engine's.
+    /// </summary>
+    /// <param name="demo">The decoded demo.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry (<see cref="DecodedDemo.Items"/>).</param>
+    /// <param name="game">What the install provides.</param>
+    /// <returns>Distinct model paths, compared without regard to case.</returns>
+    /// <remarks>
+    /// Without it, each of these loads through <see cref="ModelLoader"/> as the engine's does: a <c>DynamicModels</c> entry
+    /// a frame or more after an entity first names it, anything else in the frame that asks.
+    /// </remarks>
+    public static HashSet<string> LookAhead(DemoTimeline demo, IEnumerable<(string ClassName, int Item)> items, GameContent game)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(game);
+
+        HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
+
+        // **Every `DynamicModels` entry the recording registers** (finding 118): the items' and any other entity's.
+        paths.UnionWith(Dynamic(demo));
 
         // **The extra models an item hangs on itself, which appear in no track and no string
         // table.** `attached_models` names them in the item schema and the entity networks only its

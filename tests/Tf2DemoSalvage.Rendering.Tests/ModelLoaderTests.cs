@@ -1,5 +1,7 @@
 using System.IO;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.SdkReference;
 
@@ -63,6 +65,48 @@ public sealed class ModelLoaderTests
         loader.Step().ShouldBe([Hat]);
         loader.Geometry(Hat).ShouldNotBeNull();
         loader.Step().ShouldBeEmpty("the queue is empty");
+    }
+
+    /// <summary>
+    /// **Through the frame, the step D287 adds and nothing else** (D283 group D): without the look-ahead a dynamic model's
+    /// entity draws nothing in the frame that first names it and draws from the next, as `UpdateDynamicModels` finishes it;
+    /// with it, held from level load, it draws in the first frame. Every later frame is the same either way.
+    /// </summary>
+    [TestCase(false, 0, TestName = "Build_ADynamicModelWithoutTheLookAhead_DrawsAFrameLate")]
+    [TestCase(true, 1, TestName = "Build_ADynamicModelWithTheLookAhead_DrawsInTheFirstFrame")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Build_ADynamicModel_DrawsWhenTheLoaderHasIt(bool lookAhead, int firstFrame)
+    {
+        MapAssets assets = MapAssets.Load(
+            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")),
+            SharedGame.Archives,
+            maximumTextureSize: 64,
+            entityModels: lookAhead ? [Medkit] : null,
+            dynamicModels: [Medkit]);
+        EntityModelSet models = new();
+        ModelLoader loader = new(assets);
+        models.Geometry = loader.Geometry;
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Loader = loader, Upload = new Uploads() };
+        SceneProp medkit = new(1, Medkit, SceneModelKind.Studio, new ScenePose(), null);
+        MomentInfo info = new(Tick: 1d, CurrentTick: 1, FirstPerson: false, Followed: null, EyeCamera: null, IntervalPerTick: 0.015f, ViewmodelFieldOfView: 54f);
+        MomentInfo next = info with { Tick = 2d, CurrentTick = 2 };
+
+        scene.Build([], [medkit], info);
+        scene.Pose(info);
+        int first = scene.Instances.Count;
+        scene.Build([], [medkit], next);
+        scene.Pose(next);
+        int second = scene.Instances.Count;
+
+        (first, second).ShouldBe((firstFrame, 1));
+    }
+
+    /// <summary>A device that takes every upload, so the set counts as on it.</summary>
+    private sealed class Uploads : IModelUpload
+    {
+        public bool HasModels { get; private set; }
+
+        public void UploadModels(EntityModelSet models) => HasModels = true;
     }
 
     /// <summary>`SetModel` (0x1800a3d10) loads a RES_PRELOAD entry inside the read; the signon's are the level load's.</summary>

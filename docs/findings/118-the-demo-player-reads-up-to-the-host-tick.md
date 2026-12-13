@@ -2463,3 +2463,10 @@ Two parts are not the engine's. First, the step that finishes a load also starts
 *interpolated*: the read gives two frames per model as the minimum, not whether finishing and starting share a step.
 Second, there is no unload pass (`mod_dynamicunloadtime`), so a model stays loaded once it is read. A seek's pass
 keeps its own queue over the same assets, and `LoadModel` takes those reads one thread at a time.
+
+**D287 is now one step on top of that loader** (`DemoModels.LookAhead`). It holds every `DynamicModels` entry the
+recording registers, from any entity, plus the items' schema, attachment and wire models, from the level load. So
+`ModelLoader` finds each one already held. `DemoModels.Needed(..., lookAhead: false)` is the engine's own list. The frame
+test shows the difference and nothing else: without the step, a dynamic model's entity draws nothing in the frame that
+names it and draws from the next frame on. With the step, it draws from the first frame
+(`ModelLoaderTests.Build_ADynamicModel_DrawsWhenTheLoaderHasIt`).
