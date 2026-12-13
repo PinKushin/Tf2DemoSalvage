@@ -3852,17 +3852,25 @@ public sealed class ViewerSessionTests
     /// recording of one player moving a unit in x a tick, sent every third tick (2, 5, … 218, 221, …), watched in his eyes
     /// through the session's own camera (`SpectatorView` → `PlayersAt( tick, into, interpolating )`). Played from 200 three
     /// frames to 220.001 and paused, against a paused seek to 220: both eyes are 218, the newest packet's — the network
-    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, eight ticks behind and between
+    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, seven ticks behind and between
     /// packets. So the lead's shots (a paused seek against a played frame) differed by pause, not by the seek.
     /// </summary>
     [Test]
     public async Task RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye()
     {
         using Rig rig = Build().WithDevice();
-        string demo = await WriteDemoBesideTheMap(
-            "ineye",
-            Core.Tests.SyntheticPlayer.DemoOverTicks(0.015f, [.. Enumerable.Range(0, 201).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]),
-            602).ConfigureAwait(false);
+
+        // With the `dem_synctick` a real recording carries: without it the host reads the whole file in its first frame and
+        // stops (`DemoPlayback.AdvanceTo`), so the eyes it places sit at the last packet, 602. And with a model and each
+        // packet's `net_Tick`: the host interpolates only an entity with a model (`C_BaseEntity::ShouldInterpolate`), and
+        // without the server's tick every sample is stamped alike, so either way a played frame draws the network sample.
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOverTicks(
+            0.015f,
+            "models/player/soldier.mdl",
+            [.. Enumerable.Range(0, 201).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("ineye", synced, 602).ConfigureAwait(false);
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
@@ -3912,8 +3920,9 @@ public sealed class ViewerSessionTests
         pausedAt.ShouldBe(220d, 0.01d, "the control: the frames played to 220");
         rig.Session.PlaybackPosition.ShouldBe(220d, "the control: the seek landed");
 
-        // Playing, the eye is interpolated eight ticks behind (`cl_interp` 0.1 s): 206.667 draws 198.667, between packets.
-        played[0].Eye.ShouldBe(198.667f, 0.001f, "the control: a played frame interpolates");
+        // Playing, the host's eye is interpolated seven ticks behind (`cl_interp` 0.1 s, at the host's own clock): 206.667
+        // draws 199.667, between packets. Measured on the host, not derived: the timeline's eye drew 198.667.
+        played[0].Eye.ShouldBe(199.667f, 0.001f, "the control: a played frame interpolates");
 
         // Paused, both draw the newest packet at or before 220, the one at 218: the network sample, not interpolated.
         (paused, sought).ShouldBe((218f, 218f));

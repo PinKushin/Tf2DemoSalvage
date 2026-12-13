@@ -3111,21 +3111,46 @@ internal static class SyntheticPlayer
     /// path is where an entity keeps the properties an update does not mention.
     /// </remarks>
     public static byte[] DemoOverTicks(
-        float intervalPerTick, params (int Tick, float X, float Y)[] positions)
+        float intervalPerTick, params (int Tick, float X, float Y)[] positions) =>
+        DemoOverTicks(intervalPerTick, model: null, positions);
+
+    /// <summary>
+    /// The one-player demo over ticks, the player's entering update giving him <paramref name="model"/> as his
+    /// <c>m_iszCustomModel</c> when given: the model `C_TFPlayer::ValidateModelIndex` takes with no install's class models
+    /// to name one (`tf_playerclass_shared.cpp:136`), and the client interpolates only an entity with a model
+    /// (`C_BaseEntity::ShouldInterpolate`, `!GetModel()`).
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="model">The player's custom model path, or null for none.</param>
+    /// <param name="positions">One entry per snapshot: the tick, and where the player is on it.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="positions"/> is null.</exception>
+    public static byte[] DemoOverTicks(
+        float intervalPerTick, string? model, params (int Tick, float X, float Y)[] positions)
     {
         ArgumentNullException.ThrowIfNull(positions);
 
         return DemoOfSnapshots(
-            Schema(),
+            model is null ? Schema() : SchemaWithGestures(),
             intervalPerTick,
             [
-                .. positions.Select(position => (position.Tick, (IReadOnlyDictionary<string, PropertyValue>)
-                    new Dictionary<string, PropertyValue>
+                .. positions.Select((position, index) =>
+                {
+                    Dictionary<string, PropertyValue> values = new()
                     {
                         ["m_vecOrigin"] = PropertyValue.FromVectorXY(position.X, position.Y),
                         ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
-                    })),
-            ]);
+                    };
+
+                    if (model is not null && index == 0)
+                    {
+                        values["m_iszCustomModel"] = PropertyValue.FromString(model);
+                    }
+
+                    return (position.Tick, (IReadOnlyDictionary<string, PropertyValue>)values);
+                }),
+            ],
+            preludes: model is null ? null : [.. positions.Select(static position => new INetMessage[] { new NetTickMessage(position.Tick, 0, 0) })]);
     }
 
     /// <summary>A demo whose one player moves along X and turns his eyes, a snapshot per entry (B749).</summary>
@@ -3662,7 +3687,7 @@ internal static class SyntheticPlayer
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="states"/> is null.</exception>
     /// <remarks>
-    /// **<see cref="DemoOverTicks"/> moves one player and fixes their life state at alive**, which
+    /// **<see cref="DemoOverTicks(float, string?, ValueTuple{int, float, float}[])"/> moves one player and fixes their life state at alive**, which
     /// is the right shape for testing movement and the wrong one for testing anything that
     /// branches on being dead: with a single subject, "held the position" and "interpolated
     /// nothing at all" are the same observation.
