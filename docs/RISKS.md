@@ -50189,13 +50189,17 @@ alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model de
 and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
 51,653 ms (measurements/2026-12-13-b933-opening-stall.md). `building` is nearly all of the replay.
 
-*Not established*: whether the window thread is blocked for it, or whether the slow frame falls inside the 60 measured
-seconds. The runs' frame counts do not settle it (review 2, Grok): 3,883 frames at a mean of 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
-is 60 s with or without one frame of 52 s in it (arithmetic), since `--measure` counts playback seconds. The slow
-frame itself is the evidence: logged at the replay's end, 52,438 ms long with `advance` 51,653.1 ms (measurements/2026-12-13-b933-opening-stall.md),
-it spans from just after the jump to after the replay, so one frame's `advance` held the whole replay (*measured*, the
-log's timestamps). *Withdrawn* (review 4, Sonnet, Fable): that no `frame rate` line falls in that window. No such line
-appears in any of the three logs until after the replay, so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
+**The window thread is blocked for it** (*measured*, review 5, Fable): the viewer's own window-thread line reads
+`largest gap between messages 52165 ms` after, `47465 ms` on the control (measurements/2026-12-13-b933-opening-stall.md).
+The replay lies inside the slow frame (*arithmetic* on the log's timestamps, measurements/2026-12-13-b933-opening-stall.md):
+the frame, logged at 17:44:00.420 and 52,438 ms long, began at 17:43:07.98 (measurements/2026-12-13-b933-opening-stall.md),
+39 ms (arithmetic) before the jump's own line, and the replay's line is logged at 17:43:59.162, inside it; that the frame's
+`advance` (51,653.1 ms, measurements/2026-12-13-b933-opening-stall.md) ran the replay is inferred, not read.
+*Not established*: whether the slow frame falls inside the 60 measured seconds; the frame counts cannot say (review 2,
+Grok), since `--measure` counts playback seconds and 3,883 frames at 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
+is 60 s with or without it. *Withdrawn* (review 4, Sonnet, Fable): that
+no per-second `frame rate N fps` line falls in that window; none appears in any of the eight logs with a replay until
+2.3 to 2.9 s after it (review 5, Fable), so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
 step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
 
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
@@ -50419,6 +50423,12 @@ answering 0) and
 opening sought), which reads the new log line `timeline listings classified through tick N first`. *Measured*, one
 run of this build: the jump 1,851.8 ms over 25 frames and the opening rewind 5,120.7 ms (measurements/2026-12-13-b933-opening-stall.md);
 whether the gap's removal or the first pass running during the rewind costs the difference is *not established*.
+
+**Reviews 3 to 5 (Sonnet, Fable, Gemini, GLM, Grok):** no code defect. Round 3 added the several-demos test
+(`LoadDemo_ATickWithSeveralDemosNamed_ClassifiesTheFirstOpenedThroughIt`). **D269 at round 5:** the cause was that
+every finding since round 3 corrected a doc claim the round before had just added (a widened range, B938's reading of
+the log). The method changed: round 5 read only the last commit's changed sentences against their raw lines, and its
+findings were wording in those sentences.
 
 **Not tested**: that the classifier never takes the lock while a frame waits; the test above proves only that it sees
 the waiting frame. **Its cost**: a frame thread that never pauses starves the classifier (the probe, which samples back
