@@ -1692,6 +1692,12 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The token the latest classification was started with (B932), for a test to see it cancelled.</summary>
     internal CancellationToken ClassifyingCancel { get; private set; }
 
+    /// <summary>
+    /// The tick the next load's classification reaches on every track first (B933 review 1): the command line's `--tick`,
+    /// which the opening seeks to once the first frame is drawn. Taken by that load; 0 classifies in track order.
+    /// </summary>
+    public int ClassifyFirstThrough { get; set; }
+
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
     /// <param name="read">Whether the map was already read off-thread, or null to read it here.</param>
@@ -1775,22 +1781,23 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             _classifying = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
             ClassifyingCancel = _classifying.Token;
-            Classifying = classified.ClassifyListingsAhead(_classifying.Token);
-            Classifying.ContinueWith(
+            // How long it took beside the frames, which it gives way to (B933), and whether it finished, as it says itself
+            // (review 1: a cancel just after it finished read as cancelled from the token).
+            Stopwatch classifyingFor = Stopwatch.StartNew();
+            Task<bool> classifying = classified.ClassifyListingsAhead(_classifying.Token, ClassifyFirstThrough);
+            ClassifyFirstThrough = 0;
+            Classifying = classifying;
+            classifying.ContinueWith(
                 ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted,
                 TaskScheduler.Default);
-
-            // How long it took beside the frames, which it gives way to (B933): a frame thread that never pauses starves it.
-            Stopwatch classifyingFor = Stopwatch.StartNew();
-            CancellationToken classifyingCancel = _classifying.Token;
-            Classifying.ContinueWith(
-                _ => _demoLog.LogInformation(
+            classifying.ContinueWith(
+                ended => _demoLog.LogInformation(
                     "{Message}",
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"timeline listings {(classifyingCancel.IsCancellationRequested ? "classification cancelled after" : "classified in")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms")),
+                        $"timeline listings {(ended.Result ? "classified in" : "classification cancelled after")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms")),
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnRanToCompletion,
                 TaskScheduler.Default);

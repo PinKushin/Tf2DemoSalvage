@@ -52,6 +52,24 @@ public sealed class ClassifyContentionProbe : IProbe
         timeline.PropsAt(tick, into);
         output.WriteLine($"control: PropsAt({tick}) with no classifier in {control.Elapsed.TotalMilliseconds:0.0} ms");
 
+        // A jump before classification: the frame classifies every track it reaches itself (B932's residual).
+        if (arguments.Count > 2)
+        {
+            int jump = int.Parse(arguments[2], CultureInfo.InvariantCulture);
+            DemoTimeline cold = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+            Stopwatch unclassified = Stopwatch.StartNew();
+            cold.PropsAt(jump, into);
+            output.WriteLine($"jump: PropsAt({jump}) unclassified in {unclassified.Elapsed.TotalMilliseconds:0} ms");
+
+            into.Clear();
+            DemoTimeline warm = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
+            warm.ClassifyListings(CancellationToken.None);
+            Stopwatch classifiedJump = Stopwatch.StartNew();
+            warm.PropsAt(jump, into);
+            output.WriteLine($"jump: PropsAt({jump}) classified in {classifiedJump.Elapsed.TotalMilliseconds:0} ms");
+            return;
+        }
+
         Stopwatch whole = Stopwatch.StartNew();
         Task classify = timeline.ClassifyListingsAhead(CancellationToken.None);
         double worst = 0;

@@ -8,8 +8,9 @@ B932 cause them?
 - Machine: the owner's desktop, every run under `run-exclusive.ps1`, nothing else holding the lock. Load before and
   after each run not recorded.
 - Before: `cdf5f42d4` (d283-merge, B937 merged). After: branch `fix/b933-classify-in-chunks` on top of it.
-- Viewer: Debug build, `TF2VIEW_AUTOPLAY=1 tf2demoview z1800.dem --tick 20000 --measure 10` (run 5: `--measure 60`).
-- Probe: Release, `classify-contention z1800 6`.
+- Viewer: Debug build, `TF2VIEW_AUTOPLAY=1 tf2demoview z1800.dem --tick 20000 --measure 10`, or `--measure 60` where
+  marked.
+- Probe: Release, `classify-contention z1800 6`, and `classify-contention z1800 6 20000` for the jump.
 
 ## Raw output
 
@@ -65,13 +66,66 @@ Viewer, the same build (`viewer-20261213-164904-30336.log`, then `viewer-2026121
 16:54:05.447      [demo] timeline listings classified in 25813 ms
 ```
 
+Viewer, adding a 1 ms gap after each frame's release before the classifier takes the lock
+(`viewer-20261213-171546-9200.log`, `--measure 60`):
+
+```
+17:17:07.788      [render] rewind rebuilt entities from 6 ticks before 6 in 4047.0 ms over 0 frames
+17:17:15.718      [render] rewind rebuilt entities from 133 ticks before 20000 in 5239.8 ms over 25 frames
+17:17:25.159      [demo] timeline listings classified in 27109 ms
+```
+
+Viewer, the control on `cdf5f42d4` at `--measure 60` (`viewer-20261213-171951-35956.log`):
+
+```
+17:21:19.432      [render] rewind rebuilt entities from 6 ticks before 6 in 18146.8 ms over 0 frames
+17:21:23.468      [render] rewind rebuilt entities from 133 ticks before 20000 in 1461.6 ms over 25 frames
+17:22:09.235      [render] model decals: a seek to 20000 replayed ticks 18374-19999, posing 834 of them, in 44641 ms (lookback 154, skipped ticks 24, building 43918, ...
+17:22:10.896 WARN [render] SLOW FRAME 47465 ms: sound 165, camera 531.5, project 0, advance 46356, capture 0, hud 412.5, draw 0; unaccounted 0 ms; gc 3835/775/4 paused 12821 ms
+```
+
+Probe, `classify-contention z1800 6 20000`: the jump's `PropsAt` on a fresh timeline, then on one classified to the end:
+
+```
+control: PropsAt(6) with no classifier in 75.4 ms
+jump: PropsAt(20000) unclassified in 2915 ms
+jump: PropsAt(20000) classified in 9 ms
+```
+
+Viewer, classifying every track through the opening `--tick` first, then the rest (`viewer-20261213-174142-23340.log`,
+`--measure 60`):
+
+```
+17:43:03.529 WARN [render] SLOW MOMENT 2017 ms: sample 155.9, drawlist 59.2 (prepare 16.2, players 7.9, place 0.2, filters 34.8), models 1554.9, pose 123.4 ...
+17:43:04.132      [render] rewind rebuilt entities from 6 ticks before 6 in 3826.6 ms over 0 frames
+17:43:05.791 WARN [render] SLOW FRAME 5501 ms: sound 72.8, camera 422.7, project 0, advance 3922, capture 0.1, hud 1083.4, draw 0; unaccounted 0 ms; gc 407/94/0 paused 1468 ms
+17:43:08.021      [render] rewind rebuilt entities from 133 ticks before 20000 in 1508.2 ms over 25 frames
+17:43:20.296      [demo] timeline listings classified in 26131 ms
+17:43:59.162      [render] model decals: a seek to 20000 replayed ticks 18374-19999, posing 834 of them, in 49968 ms (lookback 143, skipped ticks 19, building 48952, ...
+17:44:00.420 WARN [render] SLOW FRAME 52438 ms: sound 164.1, camera 602.6, project 0, advance 51653.1, capture 0, hud 18.2, draw 0; unaccounted 0 ms; gc 4275/859/3 paused 13797 ms
+```
+
+The `--measure` summaries of those two 60 s runs (stdout), control then after:
+
+```
+measured 60 seconds of playback, 58 samples (43 rebuild reports), ending at tick 23761; 4222 frames, mean 14.21 ms
+measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick 23728; 3883 frames, mean 15.45 ms
+```
+
 ## Verdict
 
 - The 18 s stall was the **opening rewind to tick 6**, not the seek to 20000, and it was B932's classifier holding
   the sampling lock: first for a whole track at a time (`sample`), then, in chunks, for each holstered weapon's
   `HiddenPropAt` (`drawlist` → `prepare`), because `Lock` lets the releasing thread re-enter ahead of a waiter.
-- After: the opening rewind 3.7 to 4.2 s, down from 18.4 s (14.9 s with chunks alone), the frame holding it 5.4 s, down from
-  20.5 s. What remains is mostly the first model upload (`models 1800.9`) and not lock waiting.
+- After: the opening rewind 3.8 to 4.2 s, down from 18.1 to 18.4 s (14.9 s with chunks alone), the frame holding it
+  5.4 to 5.5 s, down from 20.0 to 20.5 s. Inside it, one slow moment of about 2 s is mostly `models` (1,554.9 and
+  1,800.9 ms), the first model upload; the rest of the rewind is not broken down by these lines.
 - The giving way starves the classifier under a frame thread that never pauses (the probe, 684 s). In the viewer it
-  finishes in 25.8 s, against 19.1 s with nothing else running.
-- The jump to 20000 took 5.0 s over 25 frames, against 1.5 s before: *not traced*, one run each.
+  finishes in 25.8 to 27.1 s. The probe's 19.1 s is a Release build calling back to back, not the Debug viewer, so the
+  two are not a like-for-like cost of giving way.
+- The jump to 20000 took 5.0 to 5.2 s over 25 frames with giving way alone, against 1.46 s on the control: the jump
+  arrived before classification reached tick 20000, and the window thread classified what it asked for (the probe:
+  2,915 ms unclassified, 9 ms classified). The 1 ms gap did not change it. Classifying every track through the opening
+  tick first brought it back to 1.51 s.
+- Not this bug: the last slow frame of each 60 s run, 47.5 s on the control and 52.4 s after, coincides with the model
+  decals' seek replay of 44.6 and 50.0 s (B938).

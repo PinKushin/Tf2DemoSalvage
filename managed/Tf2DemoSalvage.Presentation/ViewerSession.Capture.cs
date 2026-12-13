@@ -519,6 +519,8 @@ public sealed partial class ViewerSession
             return await NothingSelected.ConfigureAwait(true);
         }
 
+        // The opening seeks there once the first frame is drawn, so its listings are classified first (B933 review 1).
+        _presenter.ClassifyFirstThrough = _launch.ShotTick;
         DemoLoadResult result = await _presenter.LoadDemoAsync(_openOnShow).ConfigureAwait(true);
 
         if (result.Outcome == DemoLoadOutcome.Failed)

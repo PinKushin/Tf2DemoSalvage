@@ -115,9 +115,83 @@ public sealed class ListingWalkTests
         ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
         tracks.ShouldNotBeEmpty();
 
-        timeline.ClassifyListings(new System.Threading.CancellationToken(cancelled));
+        timeline.ClassifyListings(new System.Threading.CancellationToken(cancelled)).ShouldBe(classified);
 
         tracks.ShouldAllBe(track => track.ListingsClassified == classified);
+    }
+
+    /// <summary>
+    /// The first pass classifies every track past the opening tick and stops there (B933 review 1: the opening's jump to
+    /// tick 20000 of z1800 arrived before classification ended and classified on the window thread).
+    /// </summary>
+    [Test]
+    public void ClassifyListingsThrough_AnOpeningTick_ReachesItOnEveryTrackAndNoFurther()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/door.mdl"],
+            (0, 1, [0.2f], null, null),
+            (10, 1, [0.6f], null, null)));
+        // The door's one stretch runs to its end, so a long track beside it is the one a first pass must stop short on.
+        ScenePropTrack first = Refused(() => { });
+        ScenePropTrack second = Refused(() => { });
+        first.SealListingWalk();
+        second.SealListingWalk();
+        ScenePropTrack[] tracks = [.. timeline.Props, first, second];
+        first.ListingsUnclassifiedFrom.ShouldBeLessThanOrEqualTo(600);
+        second.ListingsUnclassifiedFrom.ShouldBeLessThanOrEqualTo(600);
+
+        timeline.ClassifyListingsThrough(tracks, 600, System.Threading.CancellationToken.None).ShouldBeTrue();
+
+        tracks.ShouldAllBe(track => track.ListingsUnclassifiedFrom > 600);
+        first.ListingsClassified.ShouldBeFalse();
+        second.ListingsClassified.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A frame blocked on the sampling lock is counted while it waits and not once it is in (B933), and the classifier gives
+    /// way to it: asked with a cancel already set, it still answers that it found a frame waiting. The control: with no frame
+    /// near the lock, it finds none.
+    /// </summary>
+    [Test]
+    public void YieldToFrames_WhileAFrameWaitsForTheLock_GivesWayAndTheCountClearsOnceItIsIn()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/door.mdl"],
+            (0, 1, [0.2f], null, null),
+            (10, 1, [0.6f], null, null)));
+        System.Threading.CancellationToken cancelled = new(true);
+        TimeSpan bound = TimeSpan.FromMinutes(1);
+
+        timeline.YieldToFrames(cancelled).ShouldBeFalse();
+
+        using System.Threading.ManualResetEventSlim held = new();
+        using System.Threading.ManualResetEventSlim release = new();
+        using System.Threading.ManualResetEventSlim inside = new();
+        System.Threading.Tasks.Task holder = System.Threading.Tasks.Task.Run(() =>
+        {
+            using (timeline.EnterForFrame())
+            {
+                held.Set();
+                release.Wait();
+            }
+        });
+        held.Wait(bound).ShouldBeTrue();
+        System.Threading.Tasks.Task waiter = System.Threading.Tasks.Task.Run(() =>
+        {
+            using (timeline.EnterForFrame())
+            {
+                inside.Set();
+            }
+        });
+
+        // The bound only fails a hang; the condition is what is waited on.
+        System.Threading.SpinWait.SpinUntil(() => timeline.FramesWaiting == 1, bound).ShouldBeTrue();
+        timeline.YieldToFrames(cancelled).ShouldBeTrue();
+
+        release.Set();
+        inside.Wait(bound).ShouldBeTrue();
+        timeline.FramesWaiting.ShouldBe(0);
+        System.Threading.Tasks.Task.WaitAll([holder, waiter], bound).ShouldBeTrue();
     }
 
     /// <summary>A track never sealed is never classified: it walks back at every ask instead.</summary>

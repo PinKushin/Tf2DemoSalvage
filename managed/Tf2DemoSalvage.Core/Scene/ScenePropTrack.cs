@@ -6060,6 +6060,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <returns>Whether the track is classified to the end, or unsealed, which has nothing to classify.</returns>
     internal bool ClassifyListingsFor(int frames)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
+
         if (_listingRuns is not { } runs)
         {
             return true;
@@ -6069,6 +6071,23 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         {
             ClassifyListingsThrough(runs, (int)Math.Min((long)runs.Next + frames - 1, int.MaxValue));
             return runs.Next == int.MaxValue;
+        }
+    }
+
+    /// <summary>The first frame a sealed track's listings are not classified for; <c>int.MaxValue</c> for an unsealed track.</summary>
+    internal int ListingsUnclassifiedFrom
+    {
+        get
+        {
+            if (_listingRuns is not { } runs)
+            {
+                return int.MaxValue;
+            }
+
+            lock (runs)
+            {
+                return runs.Next;
+            }
         }
     }
 

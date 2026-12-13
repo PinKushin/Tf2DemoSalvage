@@ -9553,50 +9553,63 @@ public sealed class DemoTimeline
     /// holder starved by the load's other threads would stall the frame waiting on it (review round 2, Fable).
     /// </summary>
     /// <param name="cancel">Stops it between tracks.</param>
-    /// <returns>The classification, done when every track is classified or once cancelled.</returns>
-    public Task ClassifyListingsAhead(CancellationToken cancel) =>
-        Task.Factory.StartNew(() => ClassifyListings(cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    /// <param name="first">A tick every track is classified through before any is classified further (see <see cref="ClassifyListings"/>).</param>
+    /// <returns>The classification: true when every track is classified, false once cancelled.</returns>
+    public Task<bool> ClassifyListingsAhead(CancellationToken cancel, int first = 0) =>
+        Task.Factory.StartNew(() => ClassifyListings(cancel, first), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>
     /// Classifies every track's listings to the end, <see cref="ListingChunk"/> frames at a time under the sampling lock,
     /// until cancelled (B932): left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on
     /// z1800, and the window stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), it gives
-    /// way while a frame waits (<see cref="EnterForFrame"/>), so a frame waits at most the chunk in hand; a frame that asks
-    /// a track not yet reached classifies it itself, through the frame it asks.
+    /// way to frames (<see cref="YieldToFrames"/>), so a frame waits at most the chunk in hand, which is at least one
+    /// stretch and can be longer than <see cref="ListingChunk"/>; a frame that asks a track not yet reached classifies it
+    /// itself, through the frame it asks.
     /// </summary>
     /// <param name="cancel">Stops it between chunks.</param>
-    public void ClassifyListings(CancellationToken cancel)
+    /// <param name="first">
+    /// A tick every track is classified through before any is classified further: the viewer's opening tick (B933 review
+    /// 1, Fable). Once the opening stopped stalling, its seek to tick 20000 of z1800 arrived before classification ended and
+    /// classified on the window thread, 2,915 ms unclassified against 9 ms classified (`classify-contention z1800 6 20000`).
+    /// </param>
+    /// <returns>True when every track is classified, false once cancelled.</returns>
+    public bool ClassifyListings(CancellationToken cancel, int first = 0)
     {
-        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        ScenePropTrack[] tracks = [.. _props, .. _playerTracks];
+
+        return ClassifyListingsThrough(tracks, first, cancel) && ClassifyListingsThrough(tracks, int.MaxValue, cancel);
+    }
+
+    /// <summary>Classifies each track's listings past a frame, or to the end, a chunk at a time.</summary>
+    internal bool ClassifyListingsThrough(ScenePropTrack[] tracks, int through, CancellationToken cancel)
+    {
+        foreach (ScenePropTrack track in tracks)
         {
-            bool done = false;
+            bool reached = false;
 
-            while (!done)
+            while (!reached)
             {
-                SpinWait giveWay = default;
-
-                while (FramesWaiting > 0 && !cancel.IsCancellationRequested)
-                {
-                    giveWay.SpinOnce();
-                }
+                YieldToFrames(cancel);
 
                 if (cancel.IsCancellationRequested)
                 {
-                    return;
+                    return false;
                 }
 
                 lock (_sampling)
                 {
-                    done = track.ClassifyListingsFor(ListingChunk);
+                    reached = track.ListingsUnclassifiedFrom > through || track.ClassifyListingsFor(ListingChunk);
                 }
             }
         }
+
+        return true;
     }
 
     /// <summary>
-    /// Frames <see cref="ClassifyListings"/> classifies a track through per hold of the sampling lock (B933): a whole
-    /// track held a frame up to 1.9 s on z1800 (`classify-contention`, 19.1 s over every track), about 33 µs a tick on its
-    /// longest (*interpolated*: 1.9 s over 57,549 ticks, as if even), so 32 ticks hold it near 1 ms.
+    /// Frames <see cref="ClassifyListings"/> asks a track to classify per hold of the sampling lock (B933): a whole track
+    /// held a frame up to 1.9 s on z1800 (`classify-contention`, docs/measurements/2026-12-13-b933-opening-stall.md). A
+    /// chunk ends with the stretch it reaches, so a hold is at least one stretch, not bounded by this.
     /// </summary>
     internal const int ListingChunk = 32;
 
@@ -9664,24 +9677,82 @@ public sealed class DemoTimeline
     /// <summary>How many callers wait in <see cref="EnterForFrame"/> now.</summary>
     internal int FramesWaiting => Volatile.Read(ref _framesWaiting);
 
+    /// <summary>When a frame's call last released the sampling lock, in <see cref="Stopwatch"/> ticks; 0 before any.</summary>
+    private long _frameLeftAt;
+
+    /// <summary>
+    /// How long after a frame's call releases the lock <see cref="YieldToFrames"/> still gives way (B933 review 1, Sonnet,
+    /// Fable): a moment's calls come back to back, the next not yet counted when the last lets go, and without the gap the
+    /// classifier took a chunk between each. Frames are milliseconds apart, so the classifier runs between them.
+    /// </summary>
+    private static readonly long FrameGap = Stopwatch.Frequency / 1000;
+
     /// <summary>
     /// Takes the sampling lock for a frame's call, counted while it waits so <see cref="ClassifyListings"/> does not take the
     /// lock back first (B933): `Lock` lets a releasing thread re-enter ahead of a waiter, and on z1800 a frame's holstered
     /// weapons, one lock each, waited 12 s in all behind the classifier's chunks.
     /// </summary>
     /// <returns>The held lock, released when disposed.</returns>
-    internal Lock.Scope EnterForFrame()
+    internal FrameScope EnterForFrame()
     {
         Interlocked.Increment(ref _framesWaiting);
 
         try
         {
-            return _sampling.EnterScope();
+            return new FrameScope(this, _sampling.EnterScope());
         }
         finally
         {
             Interlocked.Decrement(ref _framesWaiting);
         }
+    }
+
+    /// <summary>The sampling lock held for a frame's call; noting when it lets go (<see cref="FrameGap"/>).</summary>
+    internal ref struct FrameScope
+    {
+        private readonly DemoTimeline _owner;
+        private Lock.Scope _held;
+
+        /// <summary>Wraps a held lock.</summary>
+        /// <param name="owner">The timeline whose lock it is.</param>
+        /// <param name="held">The held lock.</param>
+        public FrameScope(DemoTimeline owner, Lock.Scope held)
+        {
+            _owner = owner;
+            _held = held;
+        }
+
+        /// <summary>Releases the lock.</summary>
+        public void Dispose()
+        {
+            Volatile.Write(ref _owner._frameLeftAt, Stopwatch.GetTimestamp());
+            _held.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Spins without the sampling lock while a frame waits for it, or let it go less than <see cref="FrameGap"/> ago (B933).
+    /// </summary>
+    /// <param name="cancel">Stops the wait.</param>
+    /// <returns>Whether a frame was waiting or had just let go, so it gave way, if only until the cancel.</returns>
+    internal bool YieldToFrames(CancellationToken cancel)
+    {
+        bool waited = false;
+        SpinWait spin = default;
+
+        while (FramesWaiting > 0 || Stopwatch.GetTimestamp() - Volatile.Read(ref _frameLeftAt) < FrameGap)
+        {
+            waited = true;
+
+            if (cancel.IsCancellationRequested)
+            {
+                break;
+            }
+
+            spin.SpinOnce();
+        }
+
+        return waited;
     }
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
