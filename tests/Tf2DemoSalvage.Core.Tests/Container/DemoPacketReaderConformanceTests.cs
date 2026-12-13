@@ -120,6 +120,52 @@ public sealed class DemoPacketReaderConformanceTests
         reader.ReadPacket(HostTickAtSync + 50, fullyConnected: true, static _ => { }).ShouldBeNull();
     }
 
+    /// <summary>
+    /// A packet past the last entity frame, a console command and a user command later still all wait; the `dem_stop` and
+    /// what follows it do not count (B937 review 2).
+    /// </summary>
+    private static readonly DemoCommand[] EndsPastItsLastPacket =
+    [
+        Command(DemoCommandType.SyncTick, 0),
+        Command(DemoCommandType.Packet, 0),
+        Command(DemoCommandType.Packet, 125),
+        Command(DemoCommandType.ConsoleCmd, 128),
+        Command(DemoCommandType.UserCmd, 131),
+        Command(DemoCommandType.StringTables, 140),
+        Command(DemoCommandType.Stop, 150),
+        Command(DemoCommandType.Packet, 200),
+    ];
+
+    [Test]
+    public void LastWaitedTick_CommandsThatWaitBeforeDemStop_IsTheLatestOfTheirTicks() =>
+        DemoPacketReader.LastWaitedTick(EndsPastItsLastPacket).ShouldBe(131);
+
+    /// <summary>The oracle is the reader itself: played one host tick at a time, it stops at that tick and not before.</summary>
+    [Test]
+    public void ReadPacket_PlayedTickByTick_StopsAtTheLastWaitedTick()
+    {
+        using DemoPacketReader reader = Reader(EndsPastItsLastPacket);
+        int last = DemoPacketReader.LastWaitedTick(EndsPastItsLastPacket);
+
+        for (int tick = 0; tick < last; tick++)
+        {
+            ProcessPlayback(reader, HostTickAtSync + tick);
+            reader.Stopped.ShouldBeFalse($"stopped at tick {tick}, before {last}");
+        }
+
+        ProcessPlayback(reader, HostTickAtSync + last);
+        reader.Stopped.ShouldBeTrue();
+    }
+
+    /// <summary>One host tick's `CNetChan::ProcessPlayback`: reads until `ReadPacket` hands back nothing.</summary>
+    private static void ProcessPlayback(DemoPacketReader reader, int hostTick)
+    {
+        while (reader.ReadPacket(hostTick, fullyConnected: true, static _ => { }) is not null)
+        {
+            // Each packet read is dropped: only where the reader stops matters here.
+        }
+    }
+
     [Test]
     public void ReadPacket_WhileSkipping_Reads99PacketsAFrameWithoutWaiting()
     {

@@ -192,6 +192,20 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
         }
     }
 
+    /// <summary>
+    /// The playback tick `ReadPacket` reads `dem_stop` on: the latest tick of a command that waits before it, since `dem_stop`
+    /// itself never waits and is read in the same `ProcessPlayback` as the command before it (B937). A file with no
+    /// `dem_stop` stops there too, at its end.
+    /// </summary>
+    /// <param name="commands">The demo's commands, in file order.</param>
+    /// <returns>That tick, or 0 when nothing waits.</returns>
+    public static int LastWaitedTick(IEnumerable<DemoCommand> commands) =>
+        commands.TakeWhile(static command => command.Type != DemoCommandType.Stop)
+            .Where(static command => Waits(command.Type))
+            .Select(static command => command.Tick)
+            .DefaultIfEmpty(0)
+            .Max();
+
     /// <inheritdoc/>
     public void Dispose() => _commands?.Dispose();
 

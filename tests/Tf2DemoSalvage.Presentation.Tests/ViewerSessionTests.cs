@@ -61,24 +61,14 @@ public sealed class ViewerSessionTests
         }
     }
 
+    /// <summary>
+    /// A one-player demo that plays to <paramref name="ticks"/>, its header saying so: the transport's length is the tick the
+    /// demo player reads `dem_stop` on, not the header's count (B937 review 2).
+    /// </summary>
     private string WriteDemo(string name, int ticks = 12345)
     {
-        DemoHeader header = new()
-        {
-            DemoProtocol = 3,
-            NetworkProtocol = 24,
-            ServerName = "test server",
-            ClientName = "tester",
-            MapName = Map,
-            GameDirectory = "tf",
-            PlaybackTimeSeconds = ticks * 0.015f,
-            PlaybackTicks = ticks,
-            PlaybackFrames = ticks,
-            SignonLengthBytes = 0,
-        };
-
         string path = Path.Combine(_folder, name + ".dem");
-        File.WriteAllBytes(path, DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]));
+        File.WriteAllBytes(path, Core.Tests.SyntheticPlayer.DemoPlayedTo(Map, ticks));
 
         return path;
     }
@@ -4075,17 +4065,26 @@ public sealed class ViewerSessionTests
 
     /// <summary>
     /// **A demo plays until the host reads `dem_stop`, then stops** (B937; `CDemoPlayer::ReadPacket`'s stop case calls
-    /// `StopPlayback`, engine-2011 `0x100c88c1`): past a header that says 120, to the last packet at 130, through the
-    /// session's own frames and the real host's stop.
+    /// `StopPlayback`, engine-2011 `0x100c88c1`), through the session's own frames and the real host's stop: past a header
+    /// that says 120 to the last packet at 130; short of a header that says 200 (B937 review 2, Sonnet); and on to a console
+    /// command at 140, which waits as a packet does, past the last entity frame (review 2, Fable).
     /// </summary>
-    [Test]
-    public async Task RenderFrame_PlayedPastTheHeadersCount_PlaysToDemStopAndStops()
+    [TestCase(120, 0, 130)]
+    [TestCase(200, 0, 130)]
+    [TestCase(120, 140, 140)]
+    public async Task RenderFrame_PlayedToTheEnd_StopsAtDemStop(int headerTick, int consoleTick, int stopTick)
     {
         using Rig rig = Build();
         byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfACorpse(3, string.Empty, turnsLater: [(130, 0f)]);
-        byte[] synced = DemoWriter.Write(
-            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
-        string demo = await WriteDemoBesideTheMap("stopped", synced, 120).ConfigureAwait(false);
+        List<DemoCommand> commands = Core.Tests.SyntheticDemo.Synced(unsynced);
+        if (consoleTick > 0)
+        {
+            int stop = commands.FindIndex(static command => command.Type == DemoCommandType.Stop);
+            commands.Insert(stop < 0 ? commands.Count : stop, new DemoCommand(DemoCommandType.ConsoleCmd, consoleTick, "echo\0"u8.ToArray()));
+        }
+
+        byte[] synced = DemoWriter.Write(DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), commands);
+        string demo = await WriteDemoBesideTheMap("stopped", synced, headerTick).ConfigureAwait(false);
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
         rig.Transport.PressPlayPause(true);
@@ -4100,8 +4099,8 @@ public sealed class ViewerSessionTests
         rig.Transport.Playing.ShouldBeFalse($"stopped within {frames} frames");
         Core.Scene.DemoHost host = moments.Playback.ShouldNotBeNull().Host;
         host.Stopped.ShouldBeTrue();
-        host.PlaybackTick.ShouldBe(130);
-        rig.Transport.CurrentTick.ShouldBe(130);
+        host.PlaybackTick.ShouldBe(stopTick);
+        rig.Transport.CurrentTick.ShouldBe(stopTick);
     }
 
     /// <summary>A one-sample 16-bit mono PCM wave.</summary>

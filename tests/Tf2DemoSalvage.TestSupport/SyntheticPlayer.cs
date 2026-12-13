@@ -3258,6 +3258,27 @@ internal static class SyntheticPlayer
     }
 
     /// <summary>
+    /// The one-player demo, synced, on a map, that plays to a tick: a snapshot at 0 and one at the tick, and a header whose
+    /// count says the same. A demo plays to the tick it reads `dem_stop` on, not to its header's count (B937).
+    /// </summary>
+    /// <param name="map">The map the header names.</param>
+    /// <param name="ticks">The last tick.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoPlayedTo(string map, int ticks)
+    {
+        byte[] demo = DemoOverTicks(0.015f, (0, 0f, 0f), (ticks, 0f, 0f));
+        DemoHeader header = DemoHeader.Parse(demo.AsSpan(0, DemoHeader.SizeBytes)) with
+        {
+            MapName = map,
+            PlaybackTicks = ticks,
+            PlaybackFrames = ticks,
+            PlaybackTimeSeconds = ticks * 0.015f,
+        };
+
+        return DemoWriter.Write(header, SyntheticDemo.Synced(demo));
+    }
+
+    /// <summary>
     /// A demo whose one player is at a different place on each of several ticks.
     /// </summary>
     /// <param name="intervalPerTick">

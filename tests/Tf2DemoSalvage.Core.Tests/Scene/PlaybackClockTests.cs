@@ -31,6 +31,24 @@ public sealed class PlaybackClockTests
         clock.Tick.ShouldBe(66);
     }
 
+    /// <summary>
+    /// At the one-tick cap past the last tick, a host that has not stopped leaves no tick to cross, so a frame runs no host
+    /// tick there rather than one per tick's worth of its time (B937 review 2, Gemini). The control: one tick short of the
+    /// cap there is a whole tick to go.
+    /// </summary>
+    [Test]
+    public void SecondsToNextTick_AtTheCapBeforeTheHostStops_IsInfinite()
+    {
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 10, stopped: static () => false);
+
+        clock.Seek(10);
+        clock.SecondsToNextTick(1.0).ShouldBe(0.015, 1e-9);
+
+        clock.Advance(1.0);
+        clock.Position.ShouldBe(11);
+        clock.SecondsToNextTick(1.0).ShouldBe(double.PositiveInfinity);
+    }
+
     /// <remarks>
     /// **The next whole tick is a quarter tick off, at the scale's speed, either way it travels** (B838): at 0.25 forward
     /// three quarters remain, 0.75 of 0.02 s at double speed; backward the quarter behind it, at half speed. Stepping lands on

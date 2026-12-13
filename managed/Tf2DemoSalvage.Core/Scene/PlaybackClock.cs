@@ -91,9 +91,8 @@ public sealed class PlaybackClock
 
     /// <summary>Whether playback has reached the end of the demo: the last tick, and the host's stop when one is given.</summary>
     /// <remarks>
-    /// ponytail: the last tick as well, because a seek back from the end asks before the replay that clears the stop; a demo
-    /// whose `dem_stop` comes before its header's count plays on to the count, holding the last frame. Carry the stop's
-    /// tick if that matters.
+    /// The last tick as well, because a seek back from the end asks before the replay that clears the stop. The last tick is
+    /// the one the host reads `dem_stop` on (`DemoPacketReader.LastWaitedTick`, B937 review 2), so the two agree.
     /// </remarks>
     public bool AtEnd => _position >= _lastTick && (_stopped?.Invoke() ?? true);
 
@@ -135,7 +134,8 @@ public sealed class PlaybackClock
     /// <returns>Infinity when it travels nowhere at that speed: stopped, or at the end it travels towards.</returns>
     public double SecondsToNextTick(double scale)
     {
-        if (scale > 0 && !AtEnd)
+        // Not at the cap either, where a host that never stopped would cross no tick for ever (B937 review 2, Gemini).
+        if (scale > 0 && !AtEnd && _position < ForwardEnd)
         {
             return (Math.Floor(_position) + 1 - _position) * _intervalPerTick / scale;
         }

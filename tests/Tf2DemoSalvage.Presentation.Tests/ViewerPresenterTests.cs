@@ -58,7 +58,12 @@ public sealed class ViewerPresenterTests
         }
     }
 
-    private string WriteDemo(string name, string map = Map, int ticks = 12345)
+    /// <summary>
+    /// A demo on <paramref name="map"/> whose header says <paramref name="ticks"/>: empty, or with <paramref name="played"/> a
+    /// one-player demo that plays to that tick, which a test of the transport's length needs, the length being the tick the
+    /// demo player reads `dem_stop` on (B937 review 2).
+    /// </summary>
+    private string WriteDemo(string name, string map = Map, int ticks = 12345, bool played = false)
     {
         DemoHeader header = new()
         {
@@ -75,7 +80,9 @@ public sealed class ViewerPresenterTests
         };
 
         string path = Path.Combine(_folder, name + ".dem");
-        File.WriteAllBytes(path, DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]));
+        File.WriteAllBytes(
+            path,
+            played ? Core.Tests.SyntheticPlayer.DemoPlayedTo(map, ticks) : DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]));
 
         return path;
     }
@@ -131,7 +138,7 @@ public sealed class ViewerPresenterTests
 
         using (loader)
         {
-            DemoLoadResult result = loader.LoadDemo(WriteDemo("order"));
+            DemoLoadResult result = loader.LoadDemo(WriteDemo("order", played: true));
 
             result.Loaded.ShouldBeTrue(result.Message);
 
@@ -165,7 +172,7 @@ public sealed class ViewerPresenterTests
             loader.Map.ShouldBeNull();
             loader.Game.ShouldBeNull("nothing has asked for the install yet");
 
-            loader.LoadDemo(WriteDemo("held")).Loaded.ShouldBeTrue();
+            loader.LoadDemo(WriteDemo("held", played: true)).Loaded.ShouldBeTrue();
 
             loader.Demo.ShouldNotBeNull().MapName.ShouldBe(Map);
             loader.Timeline.ShouldNotBeNull();
