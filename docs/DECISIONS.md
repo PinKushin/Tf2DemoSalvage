@@ -12335,7 +12335,7 @@ would come from.
 block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 is done; the block
 is rewritten then to say what a beta.71 user sees change.
 
-## D286 — where today's client dropped a feature, the old client that had it is the parity reference (2026-12-12)
+## D288 — where today's client dropped a feature, the old client that had it is the parity reference (2026-12-12)
 
 **What happened.** D283 group C ported the engine's voice ring from the x64 client of May 2026. That client cannot
 play Speex voice. `bin/x64` ships no `vaudio_speex.dll`, so a `vaudio_speex` init prints "Unable to load voice codec"

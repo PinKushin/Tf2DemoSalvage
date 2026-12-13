@@ -2464,6 +2464,30 @@ read-only: it reads that client and lists every difference, and it ports nothing
 **Not ported, as the lead asked.** The row that matters is the playback rate. The rest are one-sample or one-LSB
 effects, plus the start-delay difference of 0.1 seconds.
 
+**A measurement meant to settle the rate from the demos, and why it does not** (*measured*, the `voice-rate` probe).
+A client sends voice as it captures it. So a spurt's framed samples, divided by the demo time it covers, should give
+the capture rate: about 11025 a second if the claim above holds, and about 8000 if not. The demo time of a spurt is
+`(last tick - first tick + one packet's span) × interval`, where one packet's span is the spurt's median gap. A spurt
+is one speaker's packets with no gap over 0.25 seconds, and spurts of fewer than 5 packets are skipped.
+
+| demo | codec | spurts | samples a second |
+|---|---|---|---|
+| `z1800` (control) | `vaudio_celt` 22050 | 16 | 21,049 to 22,952 on the 13 spurts of 0.9 seconds or more. Short ones scatter (25,600; 51,200 over 0.06 seconds). Mean 24,043. |
+| `tf2-2011-build4604-spec-pov` | `vaudio_speex` | 7 | 4,315; 14,476; ∞; 5,333; 9,026; ∞; 9,143. Packets arrive in bursts in one tick. |
+| `tf2-2011-build4604-spec-stv` | `vaudio_speex` | 1 | 9,293 over 3.495 seconds |
+| `tf2-2010-build4231-spec-pov` | `vaudio_speex` | 1 | 3,934 |
+| `tf2-2009-build3862-spec-pov` | `vaudio_speex` | 1 | 3,818 |
+| `tf2-2008-build3420-spec-pov` | `vaudio_speex` | 1 | 68,279 |
+| `tf2-2007-build3258-spec-pov` | `vaudio_speex` | 1 | 11,059 |
+| `tf2-2013-build1729296-spec-pov` | `vaudio_speex` | 0 | no voice packets |
+
+The control holds: real microphones on `z1800` come out at CELT's 22050 on every spurt long enough to measure. **The
+Speex specimens cannot answer the question.** Every one was voiced by `voice_inputfromfile`, not a microphone
+(`docs/measurements/2026-10-28-era-specimens-v2-plan.md`, lines 325 and 1375). That reads a file as fast as the engine
+feeds it, not on a capture clock. The numbers say so themselves: they scatter from 3,818 to 68,279 a second, on both
+sides of both candidates. The 11025 claim therefore rests on the binary read above, with no measurement behind it. A
+Speex demo with a real microphone on an old client would settle it with this probe.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

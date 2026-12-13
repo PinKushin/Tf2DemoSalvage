@@ -1,6 +1,6 @@
 ---
 name: old-client-parity-is-parity
-description: "When today's TF2 lacks something an old client had (Speex voice), the old client is the parity reference, not an above-Valve addition (D286)."
+description: "When today's TF2 lacks something an old client had (Speex voice), the old client is the parity reference, not an above-Valve addition (D288)."
 metadata:
   type: project
 ---
@@ -8,7 +8,7 @@ metadata:
 The owner, 2026-12-12, on Speex voice: *"I mean thats technically still parity with old clients. parity with old
 clients is still parity, but I need to know the difference between what we are doing and what old 32 bit tf2 did"*.
 The context: today's x64 client has no `vaudio_speex.dll`, so it plays no voice for 2007 to 2013 demos. Recorded as
-D286.
+D288.
 
 **Why:** the project plays demos of every era, and the client of a demo's era is a Valve reference too. Today's client
 is not more correct about a codec it no longer loads.
