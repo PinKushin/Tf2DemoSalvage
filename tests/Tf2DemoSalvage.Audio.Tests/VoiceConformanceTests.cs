@@ -265,6 +265,43 @@ public sealed class VoiceConformanceTests
         spurt.Cuts.ShouldBe([new VoiceCut(0, 7950)]);
     }
 
+    /// <summary>
+    /// Under an init with a ring rate the plan counts each packet as the channel's write does: CELT 512 at 22050 is 511
+    /// (`p &lt; n - 1`). Steam Opus, 480 at 24 kHz into a 44100 ring, is 880 from a fresh channel, then 881 as the resample
+    /// runs on (see <c>VoiceChannelsConformanceTests</c>). The rate is the ring's and the buffer <c>0xac44</c> bytes at it.
+    /// </summary>
+    [Test]
+    public void From_CeltAndSteamInits_CountEachPacketAsTheRingIsWritten()
+    {
+        SceneVoiceInit[] inits = [new(0, "vaudio_celt", 4, 22050), new(300, "steam", 5, null)];
+        SceneVoice[] voice =
+        [
+            new(100, 2, false, new byte[64], Init: 0),
+            new(101, 2, false, new byte[64], Init: 0),
+            new(400, 2, false, SteamOpus(1), Init: 1),
+            new(401, 2, false, SteamOpus(1), Init: 1),
+        ];
+
+        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
+
+        plan.Spurts.Select(spurt => (spurt.SampleRate, string.Join(",", spurt.Packets.Select(packet => packet.Samples)))).ShouldBe(
+            [(22050, "511,511"), (44100, "880,881")]);
+    }
+
+    /// <summary>
+    /// At a ring rate of 0 the plan's spurt has nothing left once it starts: the mixer's first read takes the ring's one
+    /// sample. So the next packet after the start, 30 ticks on, assigns afresh rather than joining a spurt that never drains.
+    /// </summary>
+    [Test]
+    public void Build_ARingRateOfZero_EndsTheSpurtAtItsStart()
+    {
+        VoiceArrival first = new(10, 3, Proximity: false, new VoiceFraming(VoiceKind.Celt, 22050, 512), RingRate: 0);
+
+        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([first, first with { Tick = 40 }], Interval);
+
+        spurts.Select(spurt => (spurt.SampleRate, spurt.Packets.Count, spurt.Packets[0].Samples)).ShouldBe([(0, 1, 1), (0, 1, 1)]);
+    }
+
     // ── Framing, with no native library ───────────────────────────────────────────────────────────
 
     [TestCase(0xF8, 0, 480, TestName = "OpusPacketSamples_ACelt20msFrame_Is480")]

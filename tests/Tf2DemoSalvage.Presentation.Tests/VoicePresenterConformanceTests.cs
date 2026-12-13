@@ -567,6 +567,28 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
+    /// A CELT init carrying a rate of 0 sets the ring's rate to 0, so one sample is written. No device plays rate 0, but the
+    /// engine's mixer still makes its first paint (`0x18004ddd0`): a step of 0, asking `Voice_GetOutputData` for 2 samples.
+    /// That read empties the ring at the start, 16, and the `Voice_Idle` after it frees the channel, at 17. Without the
+    /// read the ring would keep its sample and the channel would never be freed.
+    /// </summary>
+    [Test]
+    public void Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 0));
+        heard.Add(new SceneVoice(10, 4, false, new byte[64], Init: 0));
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+
+        int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
+        int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => presenter.Channels.InUse == 0, from: (started + 1 - 9) * Tick);
+
+        // No device takes rate 0, so there is no sound to silence: the free shows as the channel in use no more.
+        (started, freed, sink.Played.Count).ShouldBe((16, 17, 0));
+    }
+
+    /// <summary>
     /// A decoder's rejected frames are counted on the played path alone: two packets each rejecting one frame count 2,
     /// and a jump that replays them counts nothing more.
     /// </summary>

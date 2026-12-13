@@ -2262,7 +2262,9 @@ plugins, and this round changes no code for it. *Read from the binary* unless ma
   it is not the codec's rate over the ring's. Each output sample is linear between `s[floor p]` and `s[floor p + 1]`,
   truncated to a short (`cvttsd2si` at `0x180057117`). The loop runs while `p < n - 1`, a strict `comisd` at
   `0x18005708f` and `0x180057129`. The fraction left over is carried at record `+0xac60` (`0x18005718c`). With a step of
-  1 and a carry of 0, a packet of `n` samples writes `n - 1`, and its last sample is dropped.
+  1, a packet of `n` samples writes `n - 1`. *Corrected in round 5 of review:* this read assumed a carry of 0, so that
+  the last sample is dropped. `Voice_AssignChannel` starts the carry at 0.999 (see "Speex against the old 32-bit
+  client" and the round 5 fixes below), so it is the first sample that is effectively dropped.
 - **Steam's decompress is asked for the ring's rate.** `DecompressVoice`, vtable `+0x58`, gets `r` as its rate, so
   Steam resamples SILK and Opus itself. A non-`steam` codec's plugin output (vtable `+0x20`) is taken as if it were at
   the ring's rate.
@@ -2341,7 +2343,9 @@ loop as CELT's only divergence: `n - 1` samples a packet.
 The engine's write, as read in rounds 4 and 5, is now `VoiceChannels.Stepped`. Starting from the carried position `p`,
 and while `p < n - 1`, it writes the sample linear between `s[floor p]` and `s[floor p + 1]`, truncated to a short. Then
 `p` grows by the step. The fraction left over is carried in the record, as the engine carries it at `+0xac60`. The
-step is `FUN_18021eaa0(rate) / rate`: 1 in playback, and a NaN at a rate of 0. Under every init but `vaudio_speex`:
+step is `FUN_18021eaa0(rate) / rate`: 1 in playback, and a NaN at a rate of 0. *Corrected in round 5 of review:* this
+port started the carry at 0. The engine starts it at 0.999, and the resample below now runs across packets. See "the
+round 5 fixes" below. Under every init but `vaudio_speex`:
 
 - **The ring is at the init's rate** (`DAT_1804611bc`). For `steam` with no rate that is 44100, and an init carrying
   0 gives 0. Its length is always `0xac44` bytes. This replaces the old per-packet rate, which the ring took from its
@@ -2356,7 +2360,8 @@ step is `FUN_18021eaa0(rate) / rate`: 1 in playback, and a NaN at a rate of 0. U
   fill is not read yet.
 
 **`vaudio_speex` keeps its old path, pending the owner** (round 5): the ring at the codec's rate, every sample
-written. The HUD plan (`VoicePlan`) still lays out spurts on the old arithmetic. That is group G's.
+written. The HUD plan (`VoicePlan`) still lays out spurts on the old arithmetic. That is group G's. *Corrected in
+round 5 of review:* the plan is ported in this branch after all (D261: a filed part is not split off).
 
 Tests: `Add_TwoCeltPackets_WriteEachButItsLastSample` (exact values),
 `Add_AtARingRateOfZero_WritesTheFirstSampleThenNothing`, `Add_AnOpusPacketUnderSteamWithNoRate_IsWrittenAt44100`
@@ -2443,7 +2448,7 @@ read-only: it reads that client and lists every difference, and it ports nothing
 | Speex decode rate | 160 samples a frame, nominally 8000; `Init` `0x10012040` | 160 samples, `SpeexVoiceDecoder.SampleRate = 8000` (`SpeexVoiceDecoder.cs:30`) | same decode | none by itself |
 | **rate Speex is played at** | **11025**: static format `0x10387e30`, step 1 in `0x101ac100` | **8000**: the ring is at the codec's rate (`VoiceChannels.cs:258`) | **different** | **large.** Ours plays every Speex voice 11025/8000 = 1.378 times too slow, about 5.5 semitones low, and each spurt lasts 38% longer. Old TF2 played it at the speed and pitch it was spoken. |
 | samples written a packet | `n - 1` (`FUN_101aa250`, bound `p < n - 1`) | `n`, every sample (`VoiceChannels.cs:258-259`) | different | one sample lost a packet, 1/11025 s; not audible by itself |
-| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x18005743f`) | 0 (`VoiceChannels.cs:511`, `:583`), on every codec | different | a one-sample shift a channel; not audible. The CELT and `steam` port has it too. |
+| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x18005743f`) | 0 (`VoiceChannels.cs:511`, `:583`), on every codec | different | a one-sample shift a channel; not audible. *Since the round 5 fixes:* 0.999 for CELT and `steam`; the Speex path writes raw and has no carry. |
 | float to short | `CVTTSS2SI` truncation, low 16 bits kept, no clamp (`0x10011ea0`) | `speex_decode_int` in a `FLOATING_POINT` libspeex 1.2.1 (`SpeexVoiceDecoder.cs`, `tools/native-audio/build.ps1:70`); *not re-read this round:* libspeex rounds and clamps there | different | at most 1 LSB a sample, except at overflow, where Valve wraps and we clamp. Inaudible except as a click on a clipped peak. |
 | perceptual enhancement | `SPEEX_SET_ENH` = 1 | libspeex's decoder default; *not re-read:* on | same, pending a read | none expected |
 | frame slicing | whole frames of the quality's bytes, the tail dropped (`0x10011c80`); `Init(4)` gives 28 bytes | whole 28-byte frames, the remainder dropped (`VoiceDecoding.cs:49`, `:81`, `:234`) | same | none |
@@ -2487,6 +2492,55 @@ Speex specimens cannot answer the question.** Every one was voiced by `voice_inp
 feeds it, not on a capture clock. The numbers say so themselves: they scatter from 3,818 to 68,279 a second, on both
 sides of both candidates. The 11025 claim therefore rests on the binary read above, with no measurement behind it. A
 Speex demo with a real microphone on an old client would settle it with this probe.
+
+### Group C, voice: step 3 review, round 5 fixes (2026-12-12)
+
+- **The carry starts at 0.999.** *Read from the binary.* The double `0x3feff7ced916872b` is stored at `+0xac60` in
+  three places:
+  - `Voice_AssignChannel`: `0x180057451` in the May build, `0x180059362` in build 11336148.
+  - `FUN_180055600`: `0x180055840`, and `0x1800577b6` in build 11336148.
+  - The write itself (`0x18005718c`).
+
+  An operand search over the May build finds no other access to `+0xac60`. So the ring is written `(int)(0.999 × (s[k+1]
+  - s[k]) + s[k])` for `k` = 0 to `n - 2`. The count is unchanged, which is why the `z1800` control above could not see
+  it. Our record now starts each assignment at `VoiceChannels.AssignCarry`, and `Begin` no longer touches it.
+- **The Steam resample runs across packets.** *Still interpolated, named in the code* (`VoiceChannels.Resampled`).
+  - Positions count from the previous packet's last sample, so the stream keeps its length: 480 at 24 kHz into 44100
+    is 881 from a fresh channel, then 882.
+  - Before, each packet started afresh at its own first sample, so every packet gave 881 against the exact 882, and
+    the ring filled about one sample a packet short.
+- **The plan counts as the ring is written.** `VoicePlan` runs the channel's own writer (`VoiceRingWrite`) over silence
+  for each packet under a non-Speex init, at the ring's rate and into a `BufferSamples` ring. So `Remaining`, the
+  close and the cuts follow the channel. `vaudio_speex` keeps the old arithmetic in both, pending the owner (D288).
+- **A ring rate of 0 is freed after its start.** *Read from the binary.*
+  - `CAudioSourceVoice` stores the rate unchecked (`FUN_18005a750`, `FUN_180052130`).
+  - The mixer's step is then 0 (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`, which clamps the rate only above
+    2 in `FUN_18003f6e0`).
+  - Its first paint asks `LoadMixBuffer` (`0x18004d900`) for `ceil(0) + 1 - (-1)` = 2 samples, since `+0x14` starts
+    at -1 (`0x18004d650`). Later paints ask for none.
+  - So the ring's one sample is read at the start, the ring starves, and the next `Voice_Idle` frees the channel.
+
+  Ours read nothing, because no device plays rate 0. The channel held its sample, and five such speakers held every
+  channel. `StartSound` now reads 2 at a rate of 0. The plan's and the HUD's rate-0 spurts end at their start.
+- **The probe no longer frees a channel after every packet**, which had reset the carry each time. It also no longer
+  freed channel 0 for a dropped packet. It now counts the packets dropped for want of a channel. Rerun after the fixes
+  (*measured*), with no packet dropped on any of the three:
+  - `z1800`: 554,714 written.
+  - the live specimen: 54,193.
+  - the 2011 specimen: 32,480.
+
+  These are the same counts as the control table above, as expected, since the carry changes values, not counts.
+
+Tests:
+- `Stepped_AFractionalCarryOverNegativeSamples_TruncatesAndCarriesAcrossCalls`: exact values, truncation against floor
+  and round, and the carry into a second call.
+- `Stepped_ANaNStep_WritesTheCarrysBlendThenNothing`: 99, then nothing.
+- `Resampled_TwoPackets_InterpolateAcrossTheJoin`.
+- `Add_TwoCeltPackets_WriteEachButItsLastSample`, repinned: 99, 199, and the blend computed alone.
+- `Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate`: 2643 + 881.
+- `From_CeltAndSteamInits_CountEachPacketAsTheRingIsWritten`: 511,511 and 880,881.
+- `Build_ARingRateOfZero_EndsTheSpurtAtItsStart`.
+- `Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart`: started 16, freed 17.
 
 ## Not read here
 

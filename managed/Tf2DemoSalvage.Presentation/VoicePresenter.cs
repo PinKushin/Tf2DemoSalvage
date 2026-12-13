@@ -32,6 +32,9 @@ public sealed class VoicePresenter : IDisposable
     /// <summary>The most mixer time one pass may advance, and how far ahead a start's first read is: <c>snd_mixahead</c>'s default, 0.1 s.</summary>
     private const double MostMixedPerPass = 0.1;
 
+    /// <summary>What the mixer's first paint asks a rate-0 voice source for: see <see cref="StartSound"/>.</summary>
+    private const int RateZeroFirstPaint = 2;
+
     /// <summary>The sound each channel plays, or null for none.</summary>
     private readonly Sounding?[] _sounds = new Sounding?[VoiceChannels.Channels];
 
@@ -491,6 +494,13 @@ public sealed class VoicePresenter : IDisposable
     /// `VoiceSE_StartChannel`: the channel's streaming sound, its first samples the first paint's read, <c>snd_mixahead</c>
     /// ahead. `Voice_Idle` (`0x180058090`) starts it when the pad crosses zero whatever the ring holds, so a channel with
     /// nothing buffered starts on nothing, and that read starves it for the next `Voice_Idle` to free.
+    /// <para>
+    /// **A ring at a rate of 0** is read too, though no device plays rate 0. `CAudioSourceVoice` takes the rate as it is
+    /// (`FUN_18005a750`, `FUN_180052130` stores it unchecked), so the mixer's step is 0 (`CAudioMixerWave::MixDataToDevice_`,
+    /// `0x18004ddd0`). Its first paint asks for <c>ceil(0) + 1 - (-1)</c> = 2 samples (`+0x14` starts at -1), through
+    /// `LoadMixBuffer` (`0x18004d900`) and `Voice_GetOutputData`, and later paints ask for none. Those 2 samples empty the
+    /// ring's one, which starves the channel for the next `Voice_Idle` to free.
+    /// </para>
     /// </summary>
     private void StartSound(
         IAudioSink output,
@@ -503,7 +513,7 @@ public sealed class VoicePresenter : IDisposable
     {
         VoiceChannels channels = Channels;
         int rate = channels.RateOf(slot);
-        int read = channels.Read(slot, Scratch((int)(MostMixedPerPass * rate)), fade);
+        int read = channels.Read(slot, Scratch(rate > 0 ? (int)(MostMixedPerPass * rate) : RateZeroFirstPaint), fade);
         Play(output, slot, _read.AsSpan(0, read).ToArray(), listener, right, viewEntity, speakerAt);
     }
 
@@ -648,9 +658,12 @@ public sealed class VoicePresenter : IDisposable
     /// <param name="tick">The tick.</param>
     /// <param name="interval">Seconds per tick.</param>
     /// <returns>True once the mixer has read everything it keeps.</returns>
+    /// <remarks>At a ring rate of 0 the first read takes the ring's one sample (<see cref="StartSound"/>): played out at its start.</remarks>
     internal static bool PlaysOutBy(VoiceSpurt spurt, int tick, float interval) =>
-        (tick - spurt.StartTick) * (double)interval >=
-        (double)(VoicePlan.KeptOffset(spurt, spurt.Length) - VoicePlan.KeptOffset(spurt, 0)) / spurt.SampleRate;
+        spurt.SampleRate <= 0
+            ? tick >= spurt.StartTick
+            : (tick - spurt.StartTick) * (double)interval >=
+              (double)(VoicePlan.KeptOffset(spurt, spurt.Length) - VoicePlan.KeptOffset(spurt, 0)) / spurt.SampleRate;
 
     /// <summary>
     /// The mixer's clock: wall time, but advancing at most <see cref="MostMixedPerPass"/> a pass, so a long hitch — a map

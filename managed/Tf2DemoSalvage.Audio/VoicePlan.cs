@@ -13,8 +13,13 @@ namespace Tf2DemoSalvage.Audio;
 /// <param name="Proximity">Whether it is spatialised from the speaker.</param>
 /// <param name="Framing">Its decoder, rate and sample count.</param>
 /// <param name="Init">Which <c>svc_VoiceInit</c> it arrived under; a change between two packets is a <c>Voice_Init</c>.</param>
-/// <param name="OutputRate">The output rate that init set, which sizes the channel buffer.</param>
-public sealed record VoiceArrival(int Tick, int Entity, bool Proximity, VoiceFraming Framing, int Init = 0, int OutputRate = 0);
+/// <param name="OutputRate">The output rate that init set, which sizes a <c>vaudio_speex</c> channel's buffer.</param>
+/// <param name="RingRate">
+/// The ring's rate under that init (<see cref="VoiceChannels.RingRate"/>), each packet then counted as the engine's write
+/// counts it; null for <c>vaudio_speex</c>, whose ring keeps the codec's rate and every sample (D288).
+/// </param>
+public sealed record VoiceArrival(
+    int Tick, int Entity, bool Proximity, VoiceFraming Framing, int Init = 0, int OutputRate = 0, int? RingRate = null);
 
 /// <summary>One packet inside a spurt.</summary>
 /// <param name="Tick">The tick it arrived.</param>
@@ -168,7 +173,13 @@ public static class VoicePlan
             }
 
             arrivals.Add(new VoiceArrival(
-                packet.Tick, packet.Entity, packet.Proximity, framing, ordinal, VoiceChannels.OutputRate(init, framing.SampleRate)));
+                packet.Tick,
+                packet.Entity,
+                packet.Proximity,
+                framing,
+                ordinal,
+                VoiceChannels.OutputRate(init, framing.SampleRate),
+                VoiceChannels.IsSpeex(init) ? null : VoiceChannels.RingRate(init, framing.SampleRate)));
         }
 
         IReadOnlyList<VoiceSpurt> spurts = Build(arrivals, interval, [.. taken.Select(init => init.Tick)]);
@@ -223,7 +234,10 @@ public static class VoicePlan
                     continue;
                 }
 
-                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, VoiceChannels.Capacity(packet.Framing.SampleRate, packet.OutputRate));
+                int capacity = packet.RingRate is null
+                    ? VoiceChannels.Capacity(packet.Framing.SampleRate, packet.OutputRate)
+                    : VoiceChannels.BufferSamples;
+                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, capacity);
             }
 
             slots[slot]!.Add(packet, now);
@@ -292,6 +306,9 @@ public static class VoicePlan
     /// <summary>A channel while it is being filled.</summary>
     private sealed class Open(VoiceArrival first, int channel, int startTick, float playFrom, int capacity)
     {
+        /// <summary>The channel's write, as <see cref="VoiceChannels"/> runs it, over silence: only its count is read.</summary>
+        private readonly VoiceRingWrite? _write = first.RingRate is null ? null : new VoiceRingWrite();
+        private short[] _silence = [];
         private int _total;
         private int _cut;
 
@@ -301,7 +318,8 @@ public static class VoicePlan
 
         public VoiceKind Kind { get; } = first.Framing.Kind;
 
-        public int SampleRate { get; } = first.Framing.SampleRate;
+        /// <summary>The ring's rate: the init's, or for <c>vaudio_speex</c> the codec's.</summary>
+        public int SampleRate { get; } = first.RingRate ?? first.Framing.SampleRate;
 
         public int Channel { get; } = channel;
 
@@ -316,12 +334,21 @@ public static class VoicePlan
 
         public List<VoiceCut> Cuts { get; } = [];
 
-        /// <summary>Seconds of what is buffered, played or not, after the cuts: when the mixer would run dry.</summary>
-        public float Remaining => (float)(_total - _cut) / SampleRate;
+        /// <summary>
+        /// Seconds of what is buffered, played or not, after the cuts: when the mixer would run dry. At a ring rate of 0 the
+        /// mixer's first read takes the ring's one sample (`StartSound`), so there is nothing left to wait for.
+        /// </summary>
+        public float Remaining => SampleRate > 0 ? (float)(_total - _cut) / SampleRate : 0f;
 
         public void Add(VoiceArrival packet, float now)
         {
-            int samples = packet.Framing.Samples;
+            int samples = _write is null
+                ? packet.Framing.Samples
+                : _write.Write(
+                    VoiceChannels.Scratch(ref _silence, packet.Framing.Samples),
+                    packet.Framing.SampleRate,
+                    SampleRate,
+                    packet.Framing.Kind is VoiceKind.Opus or VoiceKind.Silk).Length;
 
             // The buffer's write always lands, and on overflow the read point jumps to it, so the OLDEST unread samples are
             // lost (FUN_180016fd0: `param_1[1] = param_1[2]; *param_1 = param_1[3]`).

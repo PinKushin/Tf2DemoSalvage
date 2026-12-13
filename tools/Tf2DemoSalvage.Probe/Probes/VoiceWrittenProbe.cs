@@ -44,6 +44,7 @@ public sealed class VoiceWrittenProbe : IProbe
         using VoiceChannels channels = new();
         SortedDictionary<int, (int Packets, long Framed, long Written)> speakers = [];
         int init = -1;
+        int dropped = 0;
 
         foreach (SceneVoice packet in heard.Voice)
         {
@@ -55,16 +56,15 @@ public sealed class VoiceWrittenProbe : IProbe
 
             long before = channels.SamplesWritten;
             VoiceFraming framing = VoiceDecoding.Frame(init >= 0 ? heard.VoiceInits[init].Codec : null, packet.Body.Span);
-            channels.Add(packet.Entity, packet.Proximity, packet.Body, scale: 1f);
-
-            // Freed after each packet, so a sixth speaker is never dropped for want of a channel: this counts writes only.
-            channels.Free(channels.ChannelOf(packet.Entity) is >= 0 and int channel ? channel : 0);
+            // Never freed between packets, so each speaker's carry runs on as it does on a channel; nothing drives the mixer,
+            // so a channel is freed only by the next init. A packet that finds all five held is counted as dropped.
+            dropped += channels.Add(packet.Entity, packet.Proximity, packet.Body, scale: 1f).Channel < 0 ? 1 : 0;
             (int packets, long framed, long written) = speakers.GetValueOrDefault(packet.Entity);
             speakers[packet.Entity] = (packets + 1, framed + framing.Samples, written + channels.SamplesWritten - before);
         }
 
         string inits = string.Join(", ", heard.VoiceInits.Select(i => $"{i.Codec} {i.SampleRate?.ToString(CultureInfo.InvariantCulture) ?? "no rate"}"));
-        output.WriteLine($"{Path.GetFileName(path)}: {heard.Voice.Count} voice packets; inits {inits}; refusal {channels.Refusal ?? "none"}");
+        output.WriteLine($"{Path.GetFileName(path)}: {heard.Voice.Count} voice packets, {dropped} dropped for want of a channel; inits {inits}; refusal {channels.Refusal ?? "none"}");
 
         foreach ((int entity, (int packets, long framed, long written)) in speakers)
         {

@@ -142,14 +142,16 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// `Voice_AddIncomingData`'s write (`0x180056eb0`): at a step of 1 it writes a packet while <c>p &lt; n - 1</c>, so each
-    /// packet's last sample is dropped and the carry stays 0. Two CELT packets of 512 at 22050, the init's rate: the ring
-    /// holds samples 0 to 510 of each, gained.
+    /// `Voice_AddIncomingData`'s write (`0x180056eb0`): from the carry `Voice_AssignChannel` sets, 0.999 (`0x180057451`),
+    /// at a step of 1 it writes a packet while <c>p &lt; n - 1</c>, each sample <c>(int)(0.999 × (s[k+1] - s[k]) + s[k])</c>
+    /// for <c>k</c> = 0 to <c>n - 2</c>, and the carry left is 0.999 again. Two CELT packets of 512 at 22050, the init's
+    /// rate, samples 100 apart: the first written is <c>(int)(0.999 × 100) = 99</c> (a carry of 0 would give 0, rounding
+    /// 100), and the ring holds 511 of each.
     /// </summary>
     [Test]
     public void Add_TwoCeltPackets_WriteEachButItsLastSample()
     {
-        Fake fake = new() { Value = index => (short)(index + 1) };
+        Fake fake = new() { Value = index => (short)(index % 200 * 100) };
         VoiceChannels channels = new(fake.Make);
         channels.Init(new SceneVoiceInit(0, "vaudio_celt", 255, 22050));
         channels.Add(3, proximity: false, new byte[64], scale: 1f);
@@ -161,16 +163,18 @@ public sealed class VoiceChannelsConformanceTests
         short[] read = new short[held - 1];
         channels.Read(0, read, fadeSeconds: 0f);
 
+        // The control: the channel's gain run alone over both packets, then the engine's blend, packet by packet.
         short[] gained = [.. Enumerable.Range(0, 1024).Select(fake.Value)];
         new VoiceAutoGain(1f).Process(gained);
-        short[] expected = [.. gained[..511], .. gained[512..1022]];
-        (held, channels.RateOf(0)).ShouldBe((1022, 22050));
-        read.ShouldBe(expected);
+        short[] expected = [.. Blend(gained[..512]), .. Blend(gained[512..])];
+        (held, channels.RateOf(0), read[0], read[1]).ShouldBe((1022, 22050, (short)99, (short)199));
+        read.ShouldBe(expected[..^1]);
     }
 
     /// <summary>
     /// A ring at a rate of 0 (a non-`steam` init carrying 0, `Voice_Init` setting `DAT_1804611bc` to it) steps by 0/0, a NaN:
-    /// the first packet writes its first sample, the carry is a NaN, and no later packet writes anything.
+    /// the first packet writes one sample, the carry is a NaN, and no later packet writes anything. The sample's value is
+    /// <see cref="Stepped_ANaNStep_WritesTheCarrysBlendThenNothing"/>'s; the fade makes it unreadable here.
     /// </summary>
     [Test]
     public void Add_AtARingRateOfZero_WritesTheFirstSampleThenNothing()
@@ -187,9 +191,71 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// The write's arithmetic, exact: linear between <c>s[floor p]</c> and <c>s[floor p + 1]</c>, truncated toward zero,
+    /// from the carry, while <c>p &lt; n - 1</c>; the fraction is carried into the next call. Samples −100, 49, −30, 200 at a
+    /// step of 0.75 from 0.25 (every value exact in binary): −62.75 gives −62 (a floor gives −63, a round −63), then 49,
+    /// −10.25 gives −10, and 85; 3.25 stops it, carrying 0.25. The next call starts from that 0.25: 10 to 20 gives 12.5,
+    /// so 12.
+    /// </summary>
+    [Test]
+    public void Stepped_AFractionalCarryOverNegativeSamples_TruncatesAndCarriesAcrossCalls()
+    {
+        double carry = 0.25;
+        short[] into = new short[8];
+
+        int first = VoiceChannels.Stepped([-100, 49, -30, 200], 0.75, ref carry, into);
+        short[] firstWritten = into[..first];
+        double between = carry;
+        int second = VoiceChannels.Stepped([10, 20], 0.75, ref carry, into);
+
+        (first, between, second, into[0], carry).ShouldBe((4, 0.25, 1, (short)12, 0.0));
+        firstWritten.ShouldBe([(short)-62, (short)49, (short)-10, (short)85]);
+    }
+
+    /// <summary>
+    /// A step of 0/0, a NaN (a ring rate of 0), from the assignment's carry: one sample, <c>(int)(0.999 × 100 + 0) = 99</c>,
+    /// then <c>p</c> is a NaN, the loop's <c>p &lt; n - 1</c> fails, and the NaN carried writes nothing next time.
+    /// </summary>
+    [Test]
+    public void Stepped_ANaNStep_WritesTheCarrysBlendThenNothing()
+    {
+        double carry = VoiceChannels.AssignCarry;
+        short[] into = new short[4];
+
+        int first = VoiceChannels.Stepped([0, 100, 200], double.NaN, ref carry, into);
+        short value = into[0];
+        int second = VoiceChannels.Stepped([5, 6, 7], double.NaN, ref carry, into);
+
+        (first, value, double.IsNaN(carry), second).ShouldBe((1, (short)99, true, 0));
+    }
+
+    /// <summary>
+    /// The interpolated Steam resampler runs over the whole stream: positions count from the last packet's last sample, so a
+    /// packet of <c>n</c> at a step of 0.5 yields <c>2n</c> once the stream is under way. A fresh channel starts on the first
+    /// packet's first sample: 0 to 300 by 100 gives 0, 50 ... 250 (six, 300 not yet reached); the next packet, 400 and 500,
+    /// starts on the 300 carried over: 300, 350, 400, 450.
+    /// </summary>
+    [Test]
+    public void Resampled_TwoPackets_InterpolateAcrossTheJoin()
+    {
+        double at = double.NaN;
+        short last = 0;
+        short[] into = new short[8];
+
+        int first = VoiceChannels.Resampled([0, 100, 200, 300], 0.5, ref at, ref last, into);
+        short[] firstWritten = into[..first];
+        int second = VoiceChannels.Resampled([400, 500], 0.5, ref at, ref last, into);
+
+        firstWritten.ShouldBe([(short)0, (short)50, (short)100, (short)150, (short)200, (short)250]);
+        into[..second].ShouldBe([(short)300, (short)350, (short)400, (short)450]);
+        (at, last).ShouldBe((0.0, (short)500));
+    }
+
+    /// <summary>
     /// Under <c>steam</c> with no rate the ring is at 44100 (`Voice_Init`), and an Opus packet of 480 at 24 kHz reaches it
-    /// resampled (*interpolated*: Steam's own resampler is closed; here the engine's linear stepping at 24000/44100, which
-    /// gives the 881 positions below 479), then written by the engine's step of 1: 880.
+    /// resampled (*interpolated*: Steam's own resampler is closed; see <see cref="Resampled_TwoPackets_InterpolateAcrossTheJoin"/>).
+    /// A fresh channel starts on the first sample, so the positions 1 + k × 24000/44100 below 480 are
+    /// <c>ceil(479 × 44100/24000) = 881</c>, and the engine's step of 1 writes 880.
     /// </summary>
     [Test]
     public void Add_AnOpusPacketUnderSteamWithNoRate_IsWrittenAt44100()
@@ -255,8 +321,11 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// Under <c>steam</c> the ring is at the init's rate whatever each payload's codec, as the engine asks Steam for that rate:
-    /// three SILK frames (960 at 16 kHz, 2643 written) then one Opus packet (480 at 24 kHz, 880 written), both at 44100.
+    /// Under <c>steam</c> the ring is at the init's rate whatever each payload's codec, as the engine asks Steam for that rate.
+    /// Three SILK frames, 960 at 16 kHz from a fresh channel: <c>ceil(959 × 44100/16000) = 2644</c> resampled, ending at
+    /// position 1 + 2644 × 16000/44100 = 960.274, and 2643 written. Then one Opus packet, 480 at 24 kHz, carried on from
+    /// 0.274: <c>ceil(479.726 × 44100/24000) = 882</c>, and 881 written, the engine's carry having stayed 0.999. A resample
+    /// started afresh each packet would give 881 and write 880.
     /// </summary>
     [Test]
     public void Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate()
@@ -267,7 +336,7 @@ public sealed class VoiceChannelsConformanceTests
         channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(3), scale: 1f);
         channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
 
-        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((2643 + 880, 44100));
+        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((2643 + 881, 44100));
     }
 
     /// <summary>
@@ -402,6 +471,10 @@ public sealed class VoiceChannelsConformanceTests
     [TestCase("STEAM")]
     public void OutputRate_SteamWithNoRate_Is44100(string codec) =>
         VoiceChannels.OutputRate(new SceneVoiceInit(0, codec, 5, null), 24000).ShouldBe(44100, "Voice_Init: 0xac44 when steam and no rate");
+
+    /// <summary>The engine's write of one packet at a step of 1 from a carry of 0.999, computed alone: the control.</summary>
+    private static short[] Blend(short[] packet) =>
+        [.. Enumerable.Range(0, packet.Length - 1).Select(k => (short)(int)((0.999 * (packet[k + 1] - packet[k])) + packet[k]))];
 
     private static (int Channel, bool Assigned) Add(VoiceChannels channels, int entity) =>
         channels.Add(entity, proximity: false, OneFrame, scale: 1f);
