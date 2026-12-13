@@ -1328,29 +1328,6 @@ public sealed class MapAssets
         }
     }
 
-    /// <summary>
-    /// <see cref="ReleaseUploaded"/> once the device holds every texture: with a tail a late model appended since the
-    /// upload of <paramref name="uploaded"/>, the release is owed (<see cref="ReleaseOwed"/>) and the tail's upload makes it
-    /// (review 4, Fable F3): the pass loads on its own thread (D271), and released now, the tail would never go up.
-    /// </summary>
-    /// <param name="uploaded">How many textures the upload put on the device.</param>
-    public void ReleaseUploadedThrough(int uploaded)
-    {
-        lock (_lateGate)
-        {
-            if (Textures.Count > uploaded)
-            {
-                ReleaseOwed = true;
-                return;
-            }
-
-            ReleaseUnderGate();
-        }
-    }
-
-    /// <summary>Whether a release waits for a late model's tail to go up (<see cref="ReleaseUploadedThrough"/>).</summary>
-    public bool ReleaseOwed { get; private set; }
-
     /// <summary>Runs <paramref name="action"/> holding the late load's gate, so no late load appends to the lists meanwhile.</summary>
     /// <param name="action">What reads and releases the lists, as the tail upload does.</param>
     public void UnderLateGate(Action action)
@@ -1395,7 +1372,6 @@ public sealed class MapAssets
             }
         }
         Released = true;
-        ReleaseOwed = false;
     }
 
     /// <summary>The baked reflection for each material, null for those without one.</summary>

@@ -198,6 +198,34 @@ public sealed class FramePresenterSeekTests
             Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, 0f, 0d, true, true, true, 2048, 50));
     }
 
+    /// <summary>
+    /// **A seek's pre-roll shows skip frames and its landing does not** (review 5, Sonnet, Fable, GLM; D270): the render
+    /// frames a pre-roll spans take no loader step of their own, since its ticks step on the demo's clock, and the landing is
+    /// the playthrough's frame at the target, which does. The control: the pre-roll's shows are skip frames.
+    /// </summary>
+    [Test]
+    public void ShowMomentOver_ASeekAcrossFrames_ShowsSkipFramesUntilTheLanding()
+    {
+        Seeking seek = new();
+        List<bool> skipFrames = [];
+        seek.InShow = () => skipFrames.Add(seek.Moments.ShowsSkipFrames);
+
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Show(500d);
+
+        while (seek.Frames.Skipping)
+        {
+            seek.Step();
+        }
+
+        skipFrames.ShouldSatisfyAllConditions(
+            () => skipFrames.Count.ShouldBeGreaterThan(1, "the control: a pre-roll and a landing"),
+            () => skipFrames[..^1].ShouldAllBe(shown => shown, "the pre-roll's"),
+            () => skipFrames[^1].ShouldBeFalse("the landing's"),
+            () => seek.Shown[^1].ShouldBe(500d),
+            () => seek.Moments.ShowsSkipFrames.ShouldBeFalse("after the landing"));
+    }
+
     /// <remarks>
     /// A second demo opened during a seek is not a new target for it: its ticks are another recording's, and what the pre-roll
     /// posed is not its history.

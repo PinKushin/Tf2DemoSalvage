@@ -46,9 +46,6 @@ public sealed class WorldPresenter(ILogger render)
     /// </remarks>
     public bool TexturesAreCurrent { get; set; }
 
-    /// <summary>How many textures the last texture upload put on the device, which the release after it may bare.</summary>
-    private int _texturesUp;
-
     /// <summary>Whether the projection is out of date and the world must be re-aimed.</summary>
     /// <remarks>
     /// **Was `MainForm._worldIsStale`** (B188, D90), set from nine places — a resize, a camera mode
@@ -133,12 +130,7 @@ public sealed class WorldPresenter(ILogger render)
             {
                 using (render.Time("uploading textures"))
                 {
-                    // How many went up, counted under the late load's gate the upload holds (review 4, Fable F3).
-                    assets.UnderLateGate(() =>
-                    {
-                        upload.UploadWorldTextures(assets);
-                        _texturesUp = assets.Textures.Count;
-                    });
+                    upload.UploadWorldTextures(assets);
                 }
 
                 TexturesAreCurrent = true;
@@ -233,9 +225,15 @@ public sealed class WorldPresenter(ILogger render)
             // Stryker restore all
 
             // **Both are on the device now, so their CPU copies have no reader** (B407): 1.3 GB of texture pixels and 416 MB of
-            // baked static props on f12. Last, so a failure anywhere above leaves them for the retry. A late model's tail
-            // appended since the textures went up is not on the device yet: its own upload makes the release then.
-            assets.ReleaseUploadedThrough(_texturesUp);
+            // baked static props on f12. Last, so a failure anywhere above leaves them for the retry. **A late model's tail
+            // goes up first, in the same hold of the late load's gate** (review 5, Sonnet, Fable): the pass loads on its own
+            // thread (D271), so a tail appended since the textures went up is not on the device, and released bare it would
+            // never go up; and with the release made here, at once, the entity models' copies follow it this frame.
+            assets.UnderLateGate(() =>
+            {
+                upload.UploadAppendedWorldTextures(assets);
+                assets.ReleaseUploaded();
+            });
 
             return new WorldUpload(Uploaded: true, Problem: null);
         }

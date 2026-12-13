@@ -3701,23 +3701,24 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
         // Asked first outside the gate, so a frame with no tail never waits on a late model's whole read (review 4, Fable F4),
         // and again inside it.
-        if (_textures.Count == 0 || (assets.Textures.Count <= _textures.Count && !assets.ReleaseOwed))
+        if (_textures.Count == 0 || assets.Textures.Count <= _textures.Count)
         {
             return;
         }
 
         assets.UnderLateGate(() =>
         {
-            bool tail = assets.Textures.Count > _textures.Count;
-
-            if (tail)
+            if (assets.Textures.Count <= _textures.Count)
             {
-                UploadTextures(device, context, assets, from: _textures.Count);
+                return;
             }
 
+            UploadTextures(device, context, assets, from: _textures.Count);
+
             // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images only
-            // until they are up, and a level whose release waited for a tail (`MapAssets.ReleaseOwed`) is released now.
-            if ((tail && assets.Released) || assets.ReleaseOwed)
+            // until they are up. One not yet released is released by the level's own upload (`WorldPresenter.Project`), which
+            // calls this first under the same hold of the gate.
+            if (assets.Released)
             {
                 assets.ReleaseUploaded();
             }

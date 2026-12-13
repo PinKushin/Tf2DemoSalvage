@@ -246,6 +246,32 @@ public sealed class ModelLoaderTests
     }
 
     /// <summary>
+    /// **A players-only show keeps a loaded model's reference** (review 5, Gemini): its lists hold the players alone, and
+    /// taken as references they would let the medkit go, so a decal replay longer than the unload delay would unload a model
+    /// its entity still holds. The control: a full show with no medkit lets it go.
+    /// </summary>
+    [TestCase(true, false, TestName = "Pack_APlayersOnlyShowAfterALoad_KeepsTheModelsReference")]
+    [TestCase(false, true, TestName = "Pack_AFullShowWithoutTheModel_ReleasesItsReference")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Pack_AShowWithoutTheModel_ReleasesItUnlessPlayersOnly(bool playersOnly, bool unloads)
+    {
+        long now = 0;
+        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => now);
+
+        Frame(scene, 1, MedkitProp);
+        Frame(scene, 2, MedkitProp);
+        Frame(scene, 3, MedkitProp).ShouldBe(1, "the control: the medkit is loaded and drawn");
+
+        scene.PlayersOnly = playersOnly;
+        _ = Frame(scene, 4);
+        scene.PlayersOnly = false;
+        scene.StepLoads().ShouldBeEmpty("the first played step starts the wall clock");
+
+        now = 600_000;
+        scene.StepLoads().ShouldBe(unloads ? [Medkit] : []);
+    }
+
+    /// <summary>
     /// **A paused seek's landing holds back what its step finishes** (review 4, Fable F2, Gemini; D279): the landing is the
     /// paused frame after the target, so a load it finishes is drawn on the resume, as a paused playthrough's frame holds it.
     /// The control: an unpaused build draws it in the frame that finishes it.

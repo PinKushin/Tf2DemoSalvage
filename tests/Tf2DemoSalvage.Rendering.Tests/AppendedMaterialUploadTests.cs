@@ -111,41 +111,91 @@ public sealed class AppendedMaterialUploadTests
     }
 
     /// <summary>
-    /// **A level's release waits for a tail appended since its textures went up** (review 4, Fable F3): the tail is not on
-    /// the device, so the release is owed and the tail's upload makes it. The control: with no tail, the release is made.
+    /// **The level's upload sends a late model's tail before it releases** (review 5, Sonnet, Fable): a model appended
+    /// after the textures went up, as the checkpoint pass's thread can (D271), is handed to the tail upload with its pixels
+    /// still held, and the release follows in the same call. The control: the tail is there to send.
     /// </summary>
-    [TestCase(true, TestName = "ReleaseUploadedThrough_WithATailNotYetUp_IsOwedUntilTheTailsUpload")]
-    [TestCase(false, TestName = "ReleaseUploadedThrough_WithNoTail_ReleasesAtOnce")]
+    [Test]
     [Category(TestCategories.MutationHeavy)]
-    public void ReleaseUploadedThrough_AfterTheLevelsUpload_WaitsOnlyForATail(bool tail)
+    public void Project_ALateModelAfterTheTextures_SendsItsTailBeforeTheRelease()
     {
-        using OffscreenTarget? target = OffscreenTarget.TryCreate(8, 8);
+        byte[] bytes = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        LoadedMap map = LoadedMap.Read(
+            bytes, SharedGame.Content, null, [], textureQuality: 0, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, "cp_process_final");
+        MapAssets assets = map.Assets.ShouldNotBeNull();
+        TailUpload upload = new(assets);
 
-        if (target is null)
+        WorldUpload result = new WorldPresenter(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance).Project(
+            map, upload, new float[16], surfaceColours: false, (8, 8), Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+
+        result.ShouldSatisfyAllConditions(
+            () => result.Uploaded.ShouldBeTrue(result.Problem),
+            () => upload.TailSent.ShouldBeGreaterThan(upload.LevelSent, "the control: a tail was there to send"),
+            () => upload.TailHeld.ShouldBeGreaterThan(0, "the tail goes with its pixels"),
+            () => assets.Released.ShouldBeTrue("the release follows it"));
+    }
+
+    /// <summary>A device that uploads nothing, loads a late model between the level's textures and its geometry, and
+    /// records what the tail upload was handed.</summary>
+    /// <param name="level">The level's assets, which the late model appends to.</param>
+    private sealed class TailUpload(MapAssets level) : IWorldUpload
+    {
+        public int LevelSent { get; private set; }
+
+        public int TailSent { get; private set; }
+
+        public int TailHeld { get; private set; }
+
+        public bool HasWorld { get; private set; }
+
+        public bool HasWorldTextures { get; private set; }
+
+        public void UploadWorldTextures(MapAssets assets)
         {
-            Assert.Ignore("no Direct3D device");
-            return;
+            LevelSent = assets.Textures.Count;
+            HasWorldTextures = true;
         }
 
-        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
-        MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
-        (int level, nint _, int _) = target.UploadMaterials(assets, appended: false);
-
-        if (tail)
+        public void UploadAppendedWorldTextures(MapAssets assets)
         {
-            assets.LoadModel("models/player/items/all_class/all_class_oculus_soldier.mdl", mustSkin: true).ShouldNotBeNull();
+            TailSent = assets.Textures.Count;
+            TailHeld = assets.Textures.Skip(LevelSent).Count(texture => texture is { Image.Levels.Count: > 0 });
         }
 
-        assets.ReleaseUploadedThrough(level);
-        bool releasedBefore = assets.Released;
-        int heldBefore = assets.Textures.Skip(level).Count(texture => texture is { Image.Levels.Count: > 0 });
-        _ = target.UploadMaterials(assets, appended: true);
+        public void UploadWorldGeometry(MapWorld world)
+        {
+            level.LoadModel("models/player/items/all_class/all_class_oculus_soldier.mdl", mustSkin: true).ShouldNotBeNull();
+            HasWorld = true;
+        }
 
-        releasedBefore.ShouldSatisfyAllConditions(
-            () => releasedBefore.ShouldBe(!tail, "released at once only with nothing past the upload"),
-            () => (heldBefore > 0).ShouldBe(tail, "the tail keeps its pixels for its upload"),
-            () => assets.Released.ShouldBeTrue("the tail's upload makes the owed release"),
-            () => assets.ReleaseOwed.ShouldBeFalse());
+        public void SetWorldCulling(WorldCulling? culling)
+        {
+        }
+
+        public void SetSkyCamera(((float X, float Y, float Z) Origin, float Scale)? skyCamera)
+        {
+        }
+
+        public void SetSkyFaces(System.Collections.Generic.IReadOnlyList<MapTexture?> faces)
+        {
+        }
+
+        public void SetDetailProps(
+            System.Collections.Generic.IReadOnlyList<Content.Bsp.BspDetailProp> props,
+            System.Collections.Generic.IReadOnlyList<Content.Bsp.BspDetailSprite> rectangles,
+            MapTexture? sheet,
+            (float FadeStart, float FadeEnd)? controller,
+            System.Collections.Generic.IReadOnlyList<string> models)
+        {
+        }
+
+        public void SetCamera(float[] matrix, bool surfaceColours = false)
+        {
+        }
+
+        public void ClearWorld()
+        {
+        }
     }
 
     [TestCase(true)]
