@@ -66,7 +66,7 @@ public sealed class SpeechDuckProbe : IProbe
 
         int view = timeline.RecorderEntityIndex ?? 0;
         HudHeard heard = VoiceHeard.From(timeline);
-        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick };
+        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick, FirstTick = timeline.FirstTick };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
         float[] tone = new float[Rate];
@@ -78,7 +78,7 @@ public sealed class SpeechDuckProbe : IProbe
 
         int subject = device.Play(new SoundSample(Rate, 1, tone, Loops: true), 1f, 1f, gain: 1f, entity: -1, channel: 1);
         int frames = (int)Math.Round(Rate * (double)timeline.IntervalPerTick);
-        int first = timeline.Frames[0].Tick;
+        int first = timeline.FirstTick;
         int last = timeline.Frames[^1].Tick;
         int ducked = 0;
         int firstDucked = -1;

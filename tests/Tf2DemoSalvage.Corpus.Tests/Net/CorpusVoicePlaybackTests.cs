@@ -32,8 +32,8 @@ public sealed class CorpusVoicePlaybackTests
         HudHeard heard = VoiceHeard.From(timeline);
         int view = timeline.RecorderEntityIndex ?? 0;
         Sink sink = new();
-        using VoicePresenter presenter = new() { Interval = timeline.IntervalPerTick };
-        int first = timeline.Frames[0].Tick;
+        int first = timeline.FirstTick;
+        using VoicePresenter presenter = new() { Interval = timeline.IntervalPerTick, FirstTick = first };
         int last = timeline.Frames[^1].Tick;
 
         for (int tick = first; tick <= last; tick++)
