@@ -4002,11 +4002,13 @@ public sealed class ViewerSessionTests
     /// session's own frame asks at (`_transport.CurrentTick`, the scrubber's tick; the rig's fake records it as shown).
     /// </summary>
     /// <remarks>
-    /// **The last two cases are the frame the transport and the host disagree on** (round 8, Gemini, Sonnet): the demo's
-    /// header ends at 120, the transport stands on 120, and the host's float `host_frametime` lands a hair short of it, so
-    /// its playback tick is 119. No host is landed on the tick asked, so a corpse list read off the landed host is none,
-    /// and none kept every sound; the drawn list (`CorpsesAt`) is the host's whatever tick it stands on. The control: the
-    /// frame that crossed the sound was off the host there and on it in the first two.
+    /// **The last three cases are the frame the transport and the host disagree on** (round 8, Gemini, Sonnet): the demo's
+    /// header ends at 120 and the transport stops there, but the host's frame time is a float (`Host_FilterTime`, engine.dll
+    /// `0x1801a1920`) widened into a double remainder (`_Host_RunFrame`, `0x1801a5eb0`), so the last frame's 0.1 seconds run
+    /// six ticks, not seven, and its playback tick is 119. No host is landed on the tick asked, so a corpse list read off the
+    /// landed host was none, and none kept every sound; the drawn list (`CorpsesAt`) is the host's whatever tick it stands
+    /// on. A corpse made at 120 the host never reads, so its sound never plays (round 9): `OnDataChanged` alone emits it.
+    /// The control: the frame that crossed the sound was off the host there and on it in the first two.
     /// </remarks>
     /// <param name="made">The tick the second corpse is made at, whose sound the schedule holds.</param>
     /// <param name="deleted">The tick the second corpse is deleted at.</param>
@@ -4016,6 +4018,7 @@ public sealed class ViewerSessionTests
     [TestCase(105, 115, 2, false, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
     [TestCase(117, 118, 1, true, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeOnAFrameOffItsTick_IsNotPlayed")]
     [TestCase(117, 125, 2, true, TestName = "PlaySoundsOver_ADecapitationTheHostMadeOnAFrameOffItsTick_IsPlayed")]
+    [TestCase(120, 125, 1, true, TestName = "PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed")]
     public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected, bool offTheHost)
     {
         string tf = Path.Combine(_folder, "tf");

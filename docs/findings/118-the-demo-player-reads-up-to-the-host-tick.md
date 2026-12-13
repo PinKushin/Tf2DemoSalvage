@@ -2054,7 +2054,42 @@ between the props and the players; red with the latch or with the presenter's ca
 frame, which lands. And a landed jump returns the host's list
 (`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`, which now lands it and is red when `Advance` does not
 record the landing). `DecapitationSounds.Kept` is a loop now, which allocates nothing on a frame that drops nothing
-(`Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder`).
+(`Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder`; round 9 adds a drop at the start, two drops, and the same list
+back when nothing drops, `Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrderAndNothingDroppedIsTheSameList`).
+
+*Review round 9 (Sonnet, Fable), the last frame's tick.* Round 8 pinned the host at 119 on a frame the transport shows
+as 120 and called it the float. Is that the engine's? *Decompiled, then arithmetic:* `Host_FilterTime` (engine.dll
+`0x1801a1920`) keeps `host_frametime` as a float, and `_Host_RunFrame` (`0x1801a5eb0`) widens it into the double
+remainder it divides by the tick interval, so a frame of 0.1 s adds a float's 0.1 and runs six ticks where a double's
+would run seven. The engine's host, given the same frame times, stands on 119 too, and reads 120 only on a later frame
+that adds time. Nothing makes it read 120 on that frame: the engine plays to `dem_stop` (`CDemoPlayer::ReadPacket`), not to
+the header's tick count. So the host is not the divergence and is not changed. The viewer's transport is: its clock is a
+double, and it stops at the header's `PlaybackTicks`, which the engine has no counterpart for. What that cost is gone
+with the next item: a sound no longer follows the transport's tick.
+
+*Review round 9 (Sonnet, Fable), a decapitation the host has not read yet.* The sound schedule is crossed on the
+transport's tick and the bodies are built on the host's, so a decapitation made in (host tick, shown tick] crossed the
+schedule before the host had read its corpse: `Kept` found neither a built corpse nor a placeholder and played it, with no
+body, blood or death camera. Mid-demo the same: a corpse made at T and deleted at T+1, crossed in frame N, was a
+placeholder only in frame N+1, too late to drop it. The engine emits `TFPlayer.Decapitated` from the ragdoll's
+`OnDataChanged` (`c_tf_player.cpp:1239-1245`), when the host reads it. So `DecapitationSounds.BuildOf` now tells three
+answers apart, built, never built and not read, and a sound whose corpse is not read waits in `SoundPresenter`'s list: it
+plays in the frame the drawn list builds the corpse, is dropped in the frame it is a placeholder, and is forgotten on a
+skip (`Kept_ADecapitationNotReadYet_PlaysInTheFrameThatBuildsItsCorpse`, the control built at once;
+`PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed`, on the last frame; red when not read counts as built,
+and red when a skip keeps the list).
+
+*Review round 9, the latch's edges.* A seek's pre-roll poses one playthrough frame per tick inside one viewer frame
+(`FramePresenter.Seek`), so `MomentPresenter.NextPreRollFrame` resets the latch with each
+(`NextPreRollFrame_AfterAJumpWaited_AsksItAgain`; the control: the same frame still waits). A source set inside an open
+host frame takes the frame over, the old closed and the new opened (`Source_SetInsideAnOpenHostFrame_KeepsTheFramesAnswer`);
+the demo load is the only setter found, and it runs outside `FrameSequence.Run`, so this guards an order rather than a
+path seen. `CorpsesAt` does not land a jump itself: the sound stage runs after `Simulate`
+(`FrameSequenceTests.Run_OverAFrame_FollowsTheEnginesStageOrder`), whose props land it. While paused no reader advances
+(B399), so after a jump while paused the corpses stay the timeline's until play resumes, and the bodies with them, since
+`RagdollProps` is filled from the same `CorpsesAt` (`CorpsesAt_AJumpWhilePaused_IsTheTimelinesUntilPlayResumes`; red when
+a paused frame advances). That is the props' own rule. A drawn corpse's `PlayerIndex` can change when the jump lands, the
+timeline's player for the host's: the same switch of the whole moment the props make on a pending jump, not a new one.
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
@@ -2109,8 +2144,8 @@ corpses of one slot whose pieces were both in the world drew under the same indi
 new entity list, and a new `CorpseFeed` with it.
 
 `TimelineMoments.CorpsesAt` draws the last host's corpses once it has read anything, wherever the drawn tick stands:
-past `dem_stop`, inside a tick, on a fractional step back. Only before any host frame is the timeline's list drawn, and
-every other per-frame reader takes the same list (round 6).
+past `dem_stop`, inside a tick, on a fractional step back. Only before any host frame, or on a jump the host has yet to
+land, is the timeline's list drawn, and every other per-frame reader takes the same list (round 6; the jump, round 8).
 
 **The control found a timeline bug** (measured on `z1800`, `CorpusHostCorpseTests`). With the creation fields equal and
 in the same order for every corpse, 1,600 corpses still ended at a different tick: a corpse at index 746, born at 926,
@@ -2130,7 +2165,7 @@ round 5's one state machine): both describe at the frame's data-change events, w
 several ticks. So only state that changes between two ticks of one host frame differs
 (`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond` asserts both), and a corpse made and released
 inside such a frame is a placeholder on the host and a corpse on the timeline. That is why no per-frame reader takes the
-timeline's list once a host has a frame (round 6). At a tick a frame, which the corpus test plays, the two are the same.
+timeline's list once a host has a frame, except on a jump the host has yet to land (round 6; the jump, round 8). At a tick a frame, which the corpus test plays, the two are the same.
 
 **Not moved, and why.** The whole-demo readers stay on the timeline until their own groups: the corpse physics record
 (D181, above Valve, simulated ahead in the background, and the death camera's record of it), the blood and

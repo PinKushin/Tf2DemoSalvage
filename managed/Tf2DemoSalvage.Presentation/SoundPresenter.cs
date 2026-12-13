@@ -232,10 +232,14 @@ public sealed partial class SoundPresenter(
             // life of the process, across demos and maps alike (B504).
             _schedule = value;
             _playedTo = null;
+            _unreadDecapitations.Clear();
         }
     }
 
     private SoundSchedule? _schedule;
+
+    /// <summary>Decapitations whose corpse the drawn list has not read yet, which play in the frame that builds it (<see cref="DecapitationSounds.Kept"/>).</summary>
+    private readonly List<SceneSound> _unreadDecapitations = [];
 
     /// <summary>The last tick a pass reached, or null before the first pass of a schedule.</summary>
     private int? _playedTo;
@@ -467,7 +471,7 @@ public sealed partial class SoundPresenter(
     /// <param name="recorded">The recorder's networked soundscape when the ears are its own — <see cref="RecordedSoundscape"/>.</param>
     /// <param name="move">The frame's skip decision, or null to let the schedule decide.</param>
     /// <param name="heard">What the host landed on <paramref name="tick"/> has read (<see cref="DemoHost.HudHeard"/>), or null to play the schedule's.</param>
-    /// <param name="corpses">The drawn corpses (<see cref="Tf2DemoSalvage.Scene.TimelineMoments.CorpsesAt"/>): a scheduled `TFPlayer.Decapitated` of a corpse that list never built does not play, and every other sound does (<see cref="DecapitationSounds.Made"/>).</param>
+    /// <param name="corpses">The drawn corpses (<see cref="Tf2DemoSalvage.Scene.TimelineMoments.CorpsesAt"/>): a scheduled `TFPlayer.Decapitated` plays in the frame that list builds its corpse, never for one it never built, and every other sound plays as scheduled (<see cref="DecapitationSounds.BuildOf"/>).</param>
     /// <returns>What each phase cost, for the caller's own ledger.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
     public SoundPhases Update(
@@ -706,8 +710,9 @@ public sealed partial class SoundPresenter(
     private IReadOnlyList<SceneSound> FromHost(
         IReadOnlyList<SceneSound> scheduled, bool repositioned, HudHeard? heard, IReadOnlyList<SceneRagdoll>? corpses, int tick)
     {
-        // On every branch, a skip's and an uncovered span's too (D270): the corpses are the host's whatever span it holds.
-        scheduled = DecapitationSounds.Kept(corpses, scheduled);
+        // On every branch, a skip's and an uncovered span's too (D270): the corpses are the host's whatever span it holds, and
+        // a decapitation plays in the frame that builds its corpse.
+        scheduled = DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned);
 
         if (repositioned || heard is null || _playedTo is not { } after || after < heard.CoveredAfter)
         {

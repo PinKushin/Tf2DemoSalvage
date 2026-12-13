@@ -51,24 +51,39 @@ public static class DecapitationSounds
         return [.. sounds.OrderBy(static sound => sound.Tick)];
     }
 
-    /// <summary>Whether a scheduled sound is anything but a decapitation of a corpse this list never built.</summary>
-    /// <param name="corpses">The corpses an entity list built (<see cref="DemoHost.Corpses"/>).</param>
+    /// <summary>What an entity list did with a scheduled sound's corpse (<see cref="BuildOf"/>).</summary>
+    public enum CorpseBuild
+    {
+        /// <summary>Built, or not a decapitation at all: the sound plays.</summary>
+        Built,
+
+        /// <summary>Released before its data change, a placeholder: the sound is never made.</summary>
+        NeverBuilt,
+
+        /// <summary>Not read yet: the list stands before the corpse's packet, and the sound waits for it.</summary>
+        Unread,
+    }
+
+    /// <summary>What a list of corpses did with a scheduled sound's corpse.</summary>
+    /// <param name="corpses">The drawn corpses (<c>TimelineMoments.CorpsesAt</c>).</param>
     /// <param name="sound">A scheduled sound.</param>
-    /// <returns>Whether it plays.</returns>
+    /// <returns>Whether the corpse was built, never built, or not read yet.</returns>
     /// <remarks>
-    /// The schedule's decapitations come from the timeline's corpses, built one read tick at a time. A host frame that spans
-    /// ticks builds only what its entity list holds at its end (`OnDataChanged` runs once a frame), so a corpse made and
-    /// deleted inside one is a placeholder there, ending before it starts, and the sound it would emit is never made. A slot
-    /// made, released and made again in one frame holds a placeholder and a built corpse at the same tick; the built one
-    /// emits (`c_tf_player.cpp:1245`), so its sound plays.
+    /// The schedule's decapitations come from the timeline's corpses, built one read tick at a time. `TFPlayer.Decapitated`
+    /// is emitted only from `C_TFRagdoll::OnDataChanged` (`c_tf_player.cpp:1239-1245`), which runs once a frame for what the
+    /// entity list holds at its end (`cdll_client_int.cpp:2020-2041`). So the sound is the host's frame that builds the
+    /// corpse, not the frame the schedule crosses its tick: a host still before the corpse's packet holds nothing for it,
+    /// and a corpse made and deleted inside one host frame is a placeholder, ending before it starts. A slot made, released
+    /// and made again in one frame holds a placeholder and a built corpse at the same tick; the built one emits
+    /// (`c_tf_player.cpp:1245`).
     /// </remarks>
-    public static bool Made(IReadOnlyList<SceneRagdoll> corpses, SceneSound sound)
+    public static CorpseBuild BuildOf(IReadOnlyList<SceneRagdoll> corpses, SceneSound sound)
     {
         ArgumentNullException.ThrowIfNull(corpses);
 
         if (sound.Script != Name)
         {
-            return true;
+            return CorpseBuild.Built;
         }
 
         bool placeholder = false;
@@ -81,22 +96,35 @@ public static class DecapitationSounds
 
             if (corpse.LastTick >= corpse.FirstTick)
             {
-                return true;
+                return CorpseBuild.Built;
             }
 
             placeholder = true;
         }
 
-        return !placeholder;
+        return placeholder ? CorpseBuild.NeverBuilt : CorpseBuild.Unread;
     }
 
-    /// <summary>A frame's scheduled sounds without the decapitations of corpses this list never built (<see cref="Made(IReadOnlyList{SceneRagdoll}, SceneSound)"/>).</summary>
-    /// <param name="corpses">The corpses an entity list built, or null for none, which keeps every sound.</param>
+    /// <summary>
+    /// A frame's sounds as the drawn list builds their corpses (<see cref="BuildOf"/>): first the waiting decapitations whose
+    /// corpse is now built, then the frame's scheduled sounds less those whose corpse was never built; a decapitation whose
+    /// corpse is not read yet waits in <paramref name="unread"/> for the frame that builds it.
+    /// </summary>
+    /// <param name="corpses">The drawn corpses, or null for none, which keeps every sound and forgets the waiting ones.</param>
     /// <param name="sounds">The frame's scheduled sounds.</param>
-    /// <returns>The sounds, the same list when none is dropped.</returns>
-    public static IReadOnlyList<SceneSound> Kept(IReadOnlyList<SceneRagdoll>? corpses, IReadOnlyList<SceneSound> sounds)
+    /// <param name="unread">The decapitations still waiting, kept by the caller across frames.</param>
+    /// <param name="repositioned">Whether the frame is a skip's: nothing waits across one, as a seek's emits are its landing's.</param>
+    /// <returns>The sounds, the same list when none is added or dropped.</returns>
+    public static IReadOnlyList<SceneSound> Kept(
+        IReadOnlyList<SceneRagdoll>? corpses, IReadOnlyList<SceneSound> sounds, IList<SceneSound> unread, bool repositioned)
     {
         ArgumentNullException.ThrowIfNull(sounds);
+        ArgumentNullException.ThrowIfNull(unread);
+
+        if (corpses is null || repositioned)
+        {
+            unread.Clear();
+        }
 
         if (corpses is null)
         {
@@ -105,12 +133,36 @@ public static class DecapitationSounds
 
         // Loops, not LINQ: this runs every played frame, and a lambda over `corpses` allocates its closure each call.
         List<SceneSound>? kept = null;
+        for (int i = 0; i < unread.Count;)
+        {
+            CorpseBuild build = BuildOf(corpses, unread[i]);
+            if (build == CorpseBuild.Built)
+            {
+                (kept ??= new List<SceneSound>(sounds.Count + 1)).Add(unread[i]);
+            }
+
+            if (build == CorpseBuild.Unread)
+            {
+                i++;
+            }
+            else
+            {
+                unread.RemoveAt(i);
+            }
+        }
+
         for (int i = 0; i < sounds.Count; i++)
         {
-            if (Made(corpses, sounds[i]))
+            CorpseBuild build = BuildOf(corpses, sounds[i]);
+            if (build == CorpseBuild.Built)
             {
                 kept?.Add(sounds[i]);
                 continue;
+            }
+
+            if (build == CorpseBuild.Unread && !repositioned)
+            {
+                unread.Add(sounds[i]);
             }
 
             if (kept is null)

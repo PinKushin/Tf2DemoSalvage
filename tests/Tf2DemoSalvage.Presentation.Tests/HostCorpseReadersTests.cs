@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -16,7 +17,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// <summary>
 /// **Every per-frame corpse reader takes the host's list once it has a frame** (D283 group F, round 6): the death camera and
 /// the freeze cam read <see cref="TimelineMoments.CorpsesAt"/>, and a scheduled sound from a corpse the host never built
-/// does not play (<see cref="DecapitationSounds.Made"/>).
+/// does not play (<see cref="DecapitationSounds.BuildOf"/>).
 /// </summary>
 /// <remarks>
 /// **Read from published source.** `C_TFRagdoll::OnDataChanged` runs once a client frame, for what the entity list holds at
@@ -72,7 +73,7 @@ public sealed class HostCorpseReadersTests
         (ObserverRagdolls.Of(timeline.Corpses, roots, DeadPlayer, MadeTick) is not null,
             ObserverRagdolls.Of(hosted, roots, DeadPlayer, MadeTick) is not null).ShouldBe((true, false));
         (string.Join(",", scheduled.Select(sound => sound.Tick)),
-            string.Join(",", scheduled.Where(sound => DecapitationSounds.Made(hosted, sound)).Select(sound => sound.Tick)))
+            string.Join(",", scheduled.Where(sound => DecapitationSounds.BuildOf(hosted, sound) == DecapitationSounds.CorpseBuild.Built).Select(sound => sound.Tick)))
             .ShouldBe(("100,105", "100"));
     }
 
@@ -249,47 +250,161 @@ public sealed class HostCorpseReadersTests
     [Test]
     public void CorpsesAt_AJumpTheWalkReachesMidFrame_StaysTheTimelinesUntilTheNextFrame()
     {
-        const int Target = 125;
+        using WaitingJump rig = new();
+        TimelineMoments moments = rig.Moments;
+
+        // The frames open through the presenter, as `FrameSequence.Run` opens them, so its call to the source is held too.
+        rig.Presenter.Source = moments;
+        rig.Presenter.HostFrame(open: true);
+        rig.JumpAndWait();
+        IReadOnlyList<SceneRagdoll> first = moments.CorpsesAt();
+        rig.Walk();
+
+        moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
+        IReadOnlyList<SceneRagdoll> later = moments.CorpsesAt();
+        int laterTick = rig.Playback.Host.PlaybackTick;
+        rig.Presenter.HostFrame(open: false);
+        rig.Presenter.HostFrame(open: true);
+        moments.PropsAt(WaitingJump.Target, new List<SceneProp>());
+        rig.Presenter.HostFrame(open: false);
+
+        first.ShouldBeSameAs(rig.Timeline.Corpses);
+        later.ShouldBeSameAs(rig.Timeline.Corpses);
+        laterTick.ShouldBe(rig.Stood, "the host is untouched for the rest of the frame");
+        rig.Playback.Host.PlaybackTick.ShouldBe(WaitingJump.Target, "the control: the next frame lands it");
+        moments.CorpsesAt().ShouldBeSameAs(rig.Playback.Host.Corpses.All);
+    }
+
+    /// <summary>A playback standing at 104 with its walk under way, and a source whose jump count a test bumps.</summary>
+    private sealed class WaitingJump : IDisposable
+    {
+        public const int Target = 125;
+
+        private int _jumps;
+
+        public WaitingJump()
+        {
+            byte[] demo = SyntheticPlayer.DemoOfACorpse(
+                Soldier, string.Empty, damageCustom: Decapitation,
+                corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter)], turnsLater: [(130, 0f)]);
+            Timeline = DemoTimeline.Build(demo);
+            Playback = new(
+                SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+                _ => new ClientEntityList(_ => false), 0);
+            Moments = new(Timeline) { Playback = Playback, Jumps = () => _jumps };
+            Moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+            Moments.PropsAt(MadeTick - 1, new List<SceneProp>());
+            Playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+            Stood = Playback.Host.PlaybackTick;
+            Presenter = new(
+                new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
+        }
+
+        public DemoTimeline Timeline { get; }
+
+        public DemoPlayback Playback { get; }
+
+        public TimelineMoments Moments { get; }
+
+        public MomentPresenter Presenter { get; }
+
+        public int Stood { get; }
+
+        /// <summary>Jumps to <see cref="Target"/>, which the walk has yet to reach, so the props' reader finds it waiting.</summary>
+        public void JumpAndWait()
+        {
+            _jumps++;
+            Moments.PropsAt(Target, new List<SceneProp>());
+            Playback.Host.PlaybackTick.ShouldBe(Stood, "the control: it waits");
+        }
+
+        /// <summary>The walk, to `dem_stop`: past the target, so a reader that asks again lands it.</summary>
+        public void Walk()
+        {
+            while (Playback.WalkFrame())
+            {
+                // One frame of the walk a call.
+            }
+        }
+
+        public void Dispose() => Playback.Dispose();
+    }
+
+    /// <summary>
+    /// **Each pre-roll frame of a seek asks a waiting jump again** (D283 group F, round 9, Sonnet): a seek's pre-roll poses
+    /// one playthrough frame per tick inside one host frame of the viewer's (`MomentPresenter.NextPreRollFrame`), so the
+    /// source's frame latch is reset with each. The control: inside the same frame, the jump still waits.
+    /// </summary>
+    [Test]
+    public void NextPreRollFrame_AfterAJumpWaited_AsksItAgain()
+    {
+        using WaitingJump rig = new();
+        rig.Presenter.Source = rig.Moments;
+        rig.Presenter.HostFrame(open: true);
+        rig.JumpAndWait();
+        rig.Walk();
+
+        rig.Moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
+        rig.Playback.Host.PlaybackTick.ShouldBe(rig.Stood, "the control: the same frame still waits");
+        rig.Presenter.NextPreRollFrame();
+        rig.Moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
+        rig.Presenter.HostFrame(open: false);
+
+        rig.Playback.Host.PlaybackTick.ShouldBe(WaitingJump.Target);
+    }
+
+    /// <summary>
+    /// **A source set inside an open host frame takes the frame over** (D283 group F, round 9, Sonnet): set after the frame
+    /// opened, it still keeps one answer to a waiting jump for the rest of it. The control: the next frame lands it.
+    /// </summary>
+    [Test]
+    public void Source_SetInsideAnOpenHostFrame_KeepsTheFramesAnswer()
+    {
+        using WaitingJump rig = new();
+        rig.Presenter.HostFrame(open: true);
+        rig.Presenter.Source = rig.Moments;
+        rig.JumpAndWait();
+        rig.Walk();
+
+        rig.Moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
+        int inFrame = rig.Playback.Host.PlaybackTick;
+        rig.Presenter.HostFrame(open: false);
+        rig.Presenter.HostFrame(open: true);
+        rig.Moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
+        rig.Presenter.HostFrame(open: false);
+
+        inFrame.ShouldBe(rig.Stood);
+        rig.Playback.Host.PlaybackTick.ShouldBe(WaitingJump.Target, "the control: the next frame lands it");
+    }
+
+    /// <summary>
+    /// **A jump while paused keeps the timeline's corpses, as the props, until play resumes** (D283 group F, round 9; B399,
+    /// D270): a paused frame does not advance the host, so the bodies are drawn from the same `CorpsesAt` the readers take,
+    /// the timeline's while the jump is not landed. The control: the first played frame lands it, and both are the host's.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_AJumpWhilePaused_IsTheTimelinesUntilPlayResumes()
+    {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
-            Soldier, string.Empty, damageCustom: Decapitation,
-            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter)], turnsLater: [(130, 0f)]);
+            Soldier, string.Empty, damageCustom: Decapitation, corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter)]);
         DemoTimeline timeline = DemoTimeline.Build(demo);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
-            _ => new ClientEntityList(_ => false), 0);
+            _ => new ClientEntityList(_ => false), 0.25);
         int jumps = 0;
         TimelineMoments moments = new(timeline) { Playback = playback, Jumps = () => jumps };
         moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
         moments.PropsAt(MadeTick - 1, new List<SceneProp>());
-        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
-        int stood = playback.Host.PlaybackTick;
+        moments.CorpsesAt().ShouldBeSameAs(playback.Host.Corpses.All, "the control: the host's while landed");
 
-        // The frames open through the presenter, as `FrameSequence.Run` opens them, so its call to the source is held too.
-        MomentPresenter presenter = new(
-            new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
-        {
-            Source = moments,
-        };
         jumps++;
-        presenter.HostFrame(open: true);
-        moments.PropsAt(Target, new List<SceneProp>());
-        IReadOnlyList<SceneRagdoll> first = moments.CorpsesAt();
-        while (playback.WalkFrame())
-        {
-            // The walk, between the frame's two readers, to `dem_stop`: past the target.
-        }
+        moments.PropsAt(MadeTick, new List<SceneProp>(), interpolating: false);
+        IReadOnlyList<SceneRagdoll> paused = moments.CorpsesAt();
+        int pausedTick = playback.Host.PlaybackTick;
+        moments.PropsAt(MadeTick, new List<SceneProp>());
 
-        moments.PlayersAt(Target, new List<ScenePlayer>());
-        IReadOnlyList<SceneRagdoll> later = moments.CorpsesAt();
-        int laterTick = playback.Host.PlaybackTick;
-        presenter.HostFrame(open: false);
-        presenter.HostFrame(open: true);
-        moments.PropsAt(Target, new List<SceneProp>());
-        presenter.HostFrame(open: false);
-
-        (first, later).ShouldBe((timeline.Corpses, timeline.Corpses));
-        laterTick.ShouldBe(stood, "the host is untouched for the rest of the frame");
-        playback.Host.PlaybackTick.ShouldBe(Target, "the control: the next frame lands it");
+        paused.ShouldBeSameAs(timeline.Corpses);
+        pausedTick.ShouldBe(MadeTick - 1);
         moments.CorpsesAt().ShouldBeSameAs(playback.Host.Corpses.All);
     }
 
@@ -314,7 +429,7 @@ public sealed class HostCorpseReadersTests
         moments.PropsAt(MadeTick, props);
         IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
 
-        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(hosted, DecapitationSounds.For(timeline.Corpses, Scripts));
+        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(hosted, DecapitationSounds.For(timeline.Corpses, Scripts), [], repositioned: false);
 
         (hosted.Count(static corpse => corpse.FirstTick == MadeTick), string.Join(",", kept.Select(static sound => sound.Tick)))
             .ShouldBe((2, "100,105"), "the control: the placeholder and the built corpse both at 105");
@@ -345,10 +460,75 @@ public sealed class HostCorpseReadersTests
         IReadOnlyList<SceneSound> scheduled = DecapitationSounds.For(timeline.Corpses, Scripts);
         SceneSound later = scheduled[0] with { Script = "Other.Sound", Tick = MadeTick + 2 };
 
-        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(moments.CorpsesAt(), [.. scheduled, later]);
+        IReadOnlyList<SceneSound> kept = DecapitationSounds.Kept(moments.CorpsesAt(), [.. scheduled, later], [], repositioned: false);
 
         string.Join(",", scheduled.Select(static sound => sound.Tick)).ShouldBe("100,105", "the control: both scheduled");
         string.Join(",", kept.Select(static sound => $"{sound.Script}@{sound.Tick}"))
             .ShouldBe($"{DecapitationSounds.Name}@100,Other.Sound@107");
+    }
+
+    /// <summary>A built decapitated corpse in slot <paramref name="index"/> from <paramref name="first"/>.</summary>
+    private static SceneRagdoll Built(int index, int first) =>
+        new(index, index, 3, 3, 0f, 0f, 0f, false, false, false, false, first, int.MaxValue, DamageCustom: Decapitation, PlayerIndex: DeadPlayer);
+
+    /// <summary>The placeholder of a corpse in slot <paramref name="index"/> released before its data change at <paramref name="first"/>.</summary>
+    private static SceneRagdoll NeverBuilt(int index, int first) =>
+        new(index, index, null, null, 0f, 0f, 0f, false, false, false, false, first, first - 1, PlayerIndex: DeadPlayer);
+
+    /// <summary>Its decapitation, as the schedule holds it.</summary>
+    private static SceneSound Decapitated(int index, int first) => DecapitationSounds.For([Built(index, first)], Scripts).Single();
+
+    /// <summary>A sound of another script, at <paramref name="tick"/>.</summary>
+    private static SceneSound Other(int tick) => Decapitated(50, tick) with { Script = "Other.Sound" };
+
+    private static string Ticks(IReadOnlyList<SceneSound> sounds) =>
+        string.Join(",", sounds.Select(static sound => $"{sound.EntityIndex}@{sound.Tick}"));
+
+    /// <summary>
+    /// **The first sound dropped, or two, and the rest kept in order; nothing dropped, the same list** (D283 group F, round
+    /// 9, Sonnet): `Kept`'s copy of the sounds before the first drop, from either end.
+    /// </summary>
+    [Test]
+    public void Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrderAndNothingDroppedIsTheSameList()
+    {
+        IReadOnlyList<SceneRagdoll> corpses = [NeverBuilt(41, 105), NeverBuilt(42, 107), Built(43, 108)];
+        IReadOnlyList<SceneSound> first = [Decapitated(41, 105), Other(106)];
+        IReadOnlyList<SceneSound> twice = [Decapitated(41, 105), Other(106), Decapitated(42, 107), Decapitated(43, 108)];
+        IReadOnlyList<SceneSound> none = [Other(106), Decapitated(43, 108)];
+
+        Ticks(DecapitationSounds.Kept(corpses, first, [], repositioned: false)).ShouldBe("50@106");
+        Ticks(DecapitationSounds.Kept(corpses, twice, [], repositioned: false)).ShouldBe("50@106,43@108");
+        DecapitationSounds.Kept(corpses, none, [], repositioned: false).ShouldBeSameAs(none);
+    }
+
+    /// <summary>
+    /// **A decapitation the drawn list has not read yet waits for the frame that builds its corpse** (D283 group F, round 9,
+    /// Fable, Sonnet): `TFPlayer.Decapitated` is emitted from `C_TFRagdoll::OnDataChanged` alone (`c_tf_player.cpp:1239-1245`),
+    /// so a host still before the corpse's packet makes no sound for it, though the schedule has crossed its tick. The next
+    /// frame builds it, and the sound plays then, with the body; or makes it a placeholder, and it never plays. A skip
+    /// forgets what waits. The control: a list that builds it at once plays it at once.
+    /// </summary>
+    [Test]
+    public void Kept_ADecapitationNotReadYet_PlaysInTheFrameThatBuildsItsCorpse()
+    {
+        SceneSound sound = Decapitated(41, 105);
+        List<SceneSound> unread = [];
+        List<SceneSound> placeholder = [];
+        List<SceneSound> skipped = [];
+
+        Ticks(DecapitationSounds.Kept([Built(41, 105)], [sound], [], repositioned: false)).ShouldBe("41@105", "the control: built at once");
+
+        Ticks(DecapitationSounds.Kept([], [sound], unread, repositioned: false)).ShouldBeEmpty();
+        unread.ShouldHaveSingleItem();
+        Ticks(DecapitationSounds.Kept([Built(41, 105)], [Other(106)], unread, repositioned: false)).ShouldBe("41@105,50@106");
+        unread.ShouldBeEmpty();
+
+        DecapitationSounds.Kept([], [sound], placeholder, repositioned: false);
+        Ticks(DecapitationSounds.Kept([NeverBuilt(41, 105)], [], placeholder, repositioned: false)).ShouldBeEmpty();
+        placeholder.ShouldBeEmpty();
+
+        DecapitationSounds.Kept([], [sound], skipped, repositioned: false);
+        Ticks(DecapitationSounds.Kept([Built(41, 105)], [], skipped, repositioned: true)).ShouldBeEmpty();
+        skipped.ShouldBeEmpty();
     }
 }
