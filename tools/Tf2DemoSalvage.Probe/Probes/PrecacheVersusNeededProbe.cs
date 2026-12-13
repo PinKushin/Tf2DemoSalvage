@@ -78,7 +78,21 @@ public sealed class PrecacheVersusNeededProbe : IProbe
         output.WriteLine(
             $"  first-use entries (no RES_PRELOAD, or DynamicModels), studio: {onFirstUse.Count}; " +
             $"covered by the items {onFirstUse.Count(itemModels.Contains)}, by a preloaded entry {onFirstUse.Count(preloaded.Contains)}");
-        Report(output, "first-use entries nothing else covers", onFirstUse.Where(name => !itemModels.Contains(name) && !preloaded.Contains(name)));
+        List<string> uncovered = [.. onFirstUse.Where(name => !itemModels.Contains(name) && !preloaded.Contains(name))];
+        Report(output, "first-use entries nothing else covers", uncovered);
+
+        // The engine loads a first-use entry only when an entity names it, so the misses that matter are the ones a track
+        // draws. Control: a track names a first-use entry the items cover (a worn prop's model), or an empty answer says
+        // nothing. A player is not a prop track, so a class model cannot be the control.
+        HashSet<string> drawn = new(
+            timeline.Props.SelectMany(track => track.Keyframes.Select(keyframe => track.FactsAt(keyframe.Tick).ModelPath))
+                .OfType<string>().Select(Slashed),
+            StringComparer.OrdinalIgnoreCase);
+        int drawnCovered = onFirstUse.Count(name => itemModels.Contains(name) && drawn.Contains(name));
+        output.WriteLine(drawnCovered > 0
+            ? $"  tracks control: tracks name {drawnCovered} first-use entries the items cover"
+            : "  tracks control FAILED: no track names a first-use entry");
+        Report(output, "first-use entries nothing else covers that a track names", uncovered.Where(drawn.Contains));
     }
 
     /// <summary>

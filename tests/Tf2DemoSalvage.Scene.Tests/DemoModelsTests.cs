@@ -68,10 +68,12 @@ public sealed class DemoModelsTests
     /// it arrives, and <c>DynamicModels</c> entries load when an entity names one. So a studio model the tables name is
     /// loaded although no entity in the recording ever uses it, and a sprite (<c>.vmt</c>, <c>.spr</c>) or a brush entry
     /// (<c>*N</c>) is not a studio model and goes on its own list. A sprite the tables name is on <see cref="DemoModels.Sprites"/>.
+    /// An entry without <c>RES_PRELOAD</c> and a <c>DynamicModels</c> entry are not loaded at level load: the engine loads
+    /// each on first use, and the dynamic ones are D287's items, which the look-ahead lists instead.
     /// The control: the same timeline with no arrivals lists none of them.
     /// </remarks>
     [Test]
-    public void NeededAndSprites_ModelsOnlyThePrecacheTablesName_AreListedByKind()
+    public void NeededAndSprites_ModelsOnlyThePrecacheTablesPreload_AreListedByKind()
     {
         GameContent game = Empty();
         Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
@@ -80,13 +82,32 @@ public sealed class DemoModelsTests
             Arrival(3, "*1"),
             Arrival(4, "sprites/glow.vmt"),
             Arrival(0, "models/items/dynamic.mdl", Core.Scene.ModelPrecache.DynamicTableName),
+            new(Core.Scene.ModelPrecache.TableName, 5, "models/props/later.mdl", Preload: false, Tick: 0),
+            new(Core.Scene.ModelPrecache.TableName, 6, "sprites/later.vmt", Preload: false, Tick: 0),
         ]);
         Core.Scene.DemoTimeline none = Core.Scene.DemoTimeline.ForPrecaches([]);
 
-        DemoModels.Needed(timeline, [], game).ShouldBe(["models/props/unused.mdl", "models/items/dynamic.mdl"], ignoreOrder: true);
-        DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt"]);
+        DemoModels.Needed(timeline, [], game).ShouldBe(["models/props/unused.mdl"]);
+        DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt", .. HeadLabelMaterials], ignoreOrder: true);
         DemoModels.Needed(none, [], game).ShouldBeEmpty("the control: no arrivals");
-        DemoModels.Sprites(none).ShouldBeEmpty("the control: no arrivals");
+        DemoModels.Sprites(none).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
+    }
+
+    /// <summary>The two speaking head labels, which every demo loads (<c>SetupHeadLabelMaterials</c>).</summary>
+    private static readonly string[] HeadLabelMaterials = [HeadLabels.RedMaterial, HeadLabels.BlueMaterial];
+
+    /// <remarks>
+    /// **The head labels load when the local player is created, not when somebody speaks**: <c>C_TFPlayer::OnDataChanged</c>
+    /// calls <c>SetupHeadLabelMaterials</c> on <c>DATA_UPDATE_CREATED</c> for the local player (<c>c_tf_player.cpp:4641-4645</c>),
+    /// which is the first entity packet at signon, voice or none. The timeline here carries no voice.
+    /// </remarks>
+    [Test]
+    public void Sprites_ADemoWithoutVoice_ListsBothHeadLabels()
+    {
+        Core.Scene.DemoTimeline silent = Core.Scene.DemoTimeline.ForPrecaches([]);
+
+        silent.Voice.ShouldBeEmpty("the condition: no voice");
+        DemoModels.Sprites(silent).ShouldBe(HeadLabelMaterials, ignoreOrder: true);
     }
 
     [Test]

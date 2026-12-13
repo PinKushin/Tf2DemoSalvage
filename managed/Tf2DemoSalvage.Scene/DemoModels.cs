@@ -319,10 +319,9 @@ public static class DemoModels
     /// held weapons, the class roster), which named only what the recording showed. The owner: *"its literally called a
     /// PREchache"*.
     ///
-    /// **Above the engine in timing only, and said:** an entry arriving mid-match (none in thirteen measured demos), one
-    /// without <c>RES_PRELOAD</c> (only index 0 measured), and a <c>DynamicModels</c> entry the engine loads when an entity
-    /// names it are all loaded here at level load, because <see cref="MapAssets"/> has no load after it (finding 118 lists
-    /// that as open). Each is a model the engine also loads; none is loaded that the engine would not.
+    /// **Only the entries the engine loads as they arrive** (<see cref="TableModels"/>): one without <c>RES_PRELOAD</c>
+    /// (only index 0 measured) and every <c>DynamicModels</c> entry load on first use in the engine and are not listed.
+    /// The dynamic ones are worn items, which D287 preloads above Valve through the look-ahead, style models included.
     ///
     /// The three sources the tables do not hold: D287's items (<see cref="WeaponModels.AllWornIn"/>,
     /// <see cref="WeaponModels.AllAttachmentsIn"/>, loaded through the dynamic loader in the engine), the HUD panels'
@@ -370,12 +369,20 @@ public static class DemoModels
         return paths;
     }
 
-    /// <summary>The models of one kind the precache tables named, in the order they arrived.</summary>
+    /// <summary>The models of one kind the engine loads as they arrive: <c>modelprecache</c> entries with <c>RES_PRELOAD</c>.</summary>
     /// <param name="demo">The demo, for its arrivals.</param>
     /// <param name="kind">Studio for <see cref="Needed"/>, sprite for <see cref="Sprites"/>; a brush entry (<c>*N</c>) is neither.</param>
-    /// <returns>The names.</returns>
+    /// <returns>The names, in the order they arrived.</returns>
+    /// <remarks>
+    /// `SetModel` (engine.dll x64 <c>0x1800a3d10</c>, build before 11336148) loads a <c>modelprecache</c> entry only when its
+    /// user data carries <c>RES_PRELOAD</c>; anything else, and every <c>DynamicModels</c> entry, loads on first use. The
+    /// dynamic ones are the items worn (<c>econ_item_inventory.cpp:391</c>), which D287's look-ahead lists instead.
+    /// </remarks>
     private static IEnumerable<string> TableModels(DemoTimeline demo, SceneModelKind kind) =>
-        demo.Precached.Select(arrival => arrival.Name).Where(name => name.Length > 0 && ScenePropTrack.Classify(name) == kind);
+        demo.Precached
+            .Where(arrival => arrival.Preload && arrival.Table == ModelPrecache.TableName)
+            .Select(arrival => arrival.Name)
+            .Where(name => name.Length > 0 && ScenePropTrack.Classify(name) == kind);
 
     /// <summary>Every entity sprite's material, which is in no other load list (B378).</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
@@ -385,7 +392,8 @@ public static class DemoModels
     /// models, because everything it feeds reads a `.mdl`; a sprite's "model" is a `.vmt` or a `.spr`
     /// and handing one to a model loader draws nothing and reports nothing. Both lists come from the
     /// same precache tables (D283 group D); they are separate because they load different things.
-    /// The client's own precaches stay walks: a rope's `_back` material and the head labels.
+    /// The client's own loads are added at their engine moment, both at signon: a rope's `_back` material when the rope is
+    /// created (`C_RopeKeyframe::OnDataChanged`, `c_rope.cpp:1283-1325`), the head labels when the local player is.
     /// </remarks>
     public static HashSet<string> Sprites(DemoTimeline? timeline)
     {
@@ -420,13 +428,11 @@ public static class DemoModels
             }
         }
 
-        // **The two speaking head labels** (`SetupHeadLabelMaterials`, c_tf_player.cpp:9549, B549): wherever a demo carries
-        // voice, so a label has its material the first time somebody speaks.
-        if (demo.Voice.Count > 0)
-        {
-            paths.Add(HeadLabels.RedMaterial);
-            paths.Add(HeadLabels.BlueMaterial);
-        }
+        // **The two speaking head labels** (`SetupHeadLabelMaterials`, c_tf_player.cpp:9549, B549), at the engine's moment:
+        // `C_TFPlayer::OnDataChanged` calls it when the local player is created (:4641-4645), the first entity packet at
+        // signon, whether or not the demo carries voice (D283 group D).
+        paths.Add(HeadLabels.RedMaterial);
+        paths.Add(HeadLabels.BlueMaterial);
 
         return paths;
     }

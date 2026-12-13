@@ -649,7 +649,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// <summary>The worn walk, once the argument is known good.</summary>
     private IEnumerable<string> ResolveWorn(IEnumerable<(string ClassName, int Item)> items)
     {
-        if (Schema() is null)
+        if (Schema() is not { } schema)
         {
             yield break;
         }
@@ -685,6 +685,17 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             if (WorldDisplayModel(item) is { Length: > 0 } world && named.Add(world))
             {
                 yield return world;
+            }
+
+            // **And every style's models**, which `GeneratePrecacheModelStrings` lists beside the base one
+            // (`econ_item_schema.cpp:2721-2728`, `tf_item_schema.cpp:1230-1247`): the server registers the style a
+            // player WEARS in DynamicModels, and `For` above resolves no style (D283 group D).
+            foreach (string styled in schema.StyleModels(item))
+            {
+                if (named.Add(styled))
+                {
+                    yield return styled;
+                }
             }
         }
     }

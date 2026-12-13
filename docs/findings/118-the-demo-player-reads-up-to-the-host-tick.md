@@ -2162,8 +2162,9 @@ on f12.
   (D286).
 - an entry without `RES_PRELOAD` (only index 0 measured). The engine loads it on the first `GetModel`, and logs a cache
   miss.
-- a `DynamicModels` entry. The engine loads it when an entity names it.
-- a rope's `_back` material and the head labels. The client precaches each when the entity is made.
+- a `DynamicModels` entry. The engine loads it when an entity names it. *Closed below: taken off the list.*
+- a rope's `_back` material and the head labels. The client precaches each when the entity is made. *Closed below:
+  that is signon, so level load is the engine's moment.*
 
 The engine loads every one of these too; none is loaded that the engine would not. They stay at level load because
 `MapAssets` has no load after the first one. Its material table is about twenty-five parallel lists, and the textures
@@ -2194,3 +2195,54 @@ while it waits was not read. If it draws nothing, a first-use load here would sh
 the owner can see. D287 chose the preload for items.
 The 25 style models are a gap in D287's item resolve, not a case for the later load. The later load still has no
 measured case: no mid-match arrival, and no non-preload entry past the guard.
+
+### Group D, the level's list is the engine's preload, and the items are D287's (2026-12-12, landed)
+
+Decided without a new owner question, because D287 had already decided it (owner: *"Keep preloading"* the items, above
+Valve, and *"make sure we are still handeling the actual loading and redering like valve"*):
+
+- **The level-load list is now exactly the engine's preload**: `modelprecache` entries with `RES_PRELOAD`
+  (`DemoModels.TableModels`). On z1800 and f12 that is every entry past `[0] ""`. **The heap this costs is the
+  engine's cost**, the 892 (z1800) and 1213 (f12) models TF2 itself loads at signon, so it is not a divergence to win back.
+- **`DynamicModels` is off the list.** The engine loads those on first use. They are worn items, and D287 preloads
+  worn items above Valve through its look-ahead, so that list covers them, and no second list does.
+- **The look-ahead's resolve now names the engine's style models.** `ItemSchema.StyleModels` follows
+  `CEconItemDefinition::GeneratePrecacheModelStrings` (`econ_item_schema.cpp:2721-2728`) into TF's
+  `CTFStyleInfo::GeneratePrecacheModelStringsForStyle` (`tf_item_schema.cpp:1230-1247`). Every style adds its non-empty
+  `m_pszPlayerDisplayModel[team][class]` slots. `BInitFromKV` (`:1150-1175`) fills those slots: `model_player` fills
+  every class of slot 0; otherwise the per-class blocks fill the slots, with `_red` replacing the plain block in slot 0
+  and `_blue` filling slot 1. `InitPerClassStringArray` (`:489-541`) gives each class its own entry, or `basename` with
+  `%s`, and "demo" for the demoman (`:519-528`). `WeaponModels.AllWornIn` adds them for every item the look-ahead saw.
+  *Read from published source.*
+- **A rope's `_back` material and the head labels stay at level load, because the engine loads them then.**
+  `C_RopeKeyframe::OnDataChanged` finds both rope materials on `DATA_UPDATE_CREATED` (`c_rope.cpp:1283-1325`).
+  `C_TFPlayer::OnDataChanged` calls `SetupHeadLabelMaterials` when the local player is created (`c_tf_player.cpp:4641-4645`).
+  Both happen in the first entity packet at signon. The head labels used to load only when a demo carried voice. They
+  now load always, as the engine's do. *Read from published source.*
+
+**`precache-vs-needed`, the first-use entries** (no `RES_PRELOAD`, or `DynamicModels`; studio models):
+
+| demo | first-use entries | covered by the items | uncovered | uncovered that a track names |
+|---|---|---|---|---|
+| z1800, before the style resolve | 123 | 98 | 25 | not measured |
+| z1800, after | 123 | 105 | 18 | **0** (control: tracks name 75 covered ones) |
+| f12, after | 41 | 41 | **0** | **0** (control: 28) |
+
+The 18 left on z1800 are items no entity in the recording carries, for example the Stainless Pot (`soldier_pot.mdl`,
+a plain `model_player`) and the bamboo style of the Polar Pal. The server registers a `DynamicModels` entry for items
+the recorder's client may never receive, but the engine loads such an entry only when an entity names it. No track
+names any of the 18, so the engine never loads them either, and nothing drawn is missing. *Measured on the corpus.*
+
+**The cost, probe `level-load`** (as above, one run each):
+
+| demo | listed models | sprites | entity models loaded | packed | vertices | load | managed heap |
+|---|---|---|---|---|---|---|---|
+| z1800, tables + items (previous) | 1303 | 74 | 1412 | 1392 | 11,177,430 | 39.2 s | 5009 MB |
+| z1800, preload + items with styles | 1406 | 74 | 1515 | 1495 | 11,672,034 | 46.5 s | 5132 MB |
+| f12, tables + items (previous) | 1204 | 73 | 1484 | 1342 | 11,464,890 | 32.0 s | 5602 MB |
+| f12, preload + items with styles | 1317 | 75 | 1597 | 1455 | 11,960,325 | 40.9 s | 5744 MB |
+
+The list grew, because every style of every worn item now loads, and that is more than the `DynamicModels` entries
+taken off. The style models are D287's above-Valve preload, so the extra 123 MB (z1800) and 142 MB (f12) is the price
+of that decision, not the engine's. f12 gained two sprites, the head labels, because it carries no voice. The load times
+are single samples taken while other jobs shared the machine. They are not a measured slowdown.
