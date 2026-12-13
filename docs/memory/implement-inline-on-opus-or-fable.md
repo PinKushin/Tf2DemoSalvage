@@ -7,6 +7,15 @@ metadata:
 
 Implement inline when the lead is an Opus or Fable model. Do not spawn `implementer` agents. Review agents stay, on a model that differs from the lead's.
 
+**Standing rule (owner, 2026-12-13), and the one to apply:** *"go to however many subs the user wants when he tells you
+he has tokens, every sunday at 9AM, go back to no new implementors, and doing work on the main agent only, because thats
+when the tokens reset"*. So:
+- Owner says he has tokens: run as many implementer subs as he asks for, beside the lead's own work.
+- Every Sunday at 9 AM (local time) the invitation ends, whatever was said before: no new implementer; the lead does the
+  work inline; running ones finish. It holds until he says he has tokens again.
+- Review seats (D263) are not implementers and are unchanged either way.
+The dated entries below are the history that led here.
+
 **Why:** owner, 2026-11-04: *"5.5 is MORE efficient than 5, i literally saw less single agent usage with 5.5, but started using 2 agents at a time. So its all the cache writes from the sub-model imps, because they stupidly dont share a cache, yep go back to implementing inline as long as you are opus or fable model"*. Transcripts agree on the cache writes: 50-60M a week in W33-W36, 452M in W42, 223M in W44, mostly implementers. Reviewer agents were about 4% of W44.
 
 **Refined 2026-11-12 (D256):** "run subagents if it speeds you up" means PARALLEL work only. Owner, after a session where
