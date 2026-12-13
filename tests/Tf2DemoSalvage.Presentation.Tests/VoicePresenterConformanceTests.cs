@@ -612,6 +612,29 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
+    /// `S_StartDynamicSound` (`0x18002dd10`) picks the channel before it makes a mixer, and with none returns with neither.
+    /// So a start refused for want of a channel is never painted or starved, and is held until a `Voice_Deinit`, at any
+    /// rate: the start's own first read, which would starve a ring this short, is given back. At rate 0 only the device's
+    /// refusal of the rate itself stands for the engine's mixer, which frees it at 17
+    /// (<see cref="Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart"/>, the control).
+    /// </summary>
+    [TestCase(0)]
+    [TestCase(22050)]
+    public void Update_AStartWithNoChannelFree_IsHeldUntilADeinit(int rate)
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, rate));
+        heard.Add(new SceneVoice(10, 4, false, new byte[64], Init: 0));
+        Recording sink = new() { Refuses = StartRefusal.NoDynamicChannel };
+        VoicePresenter presenter = Presenter();
+
+        int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
+        Run(presenter, sink, heard, started + 1, 30, from: (started + 1 - 9) * Tick);
+
+        (started, presenter.Channels.InUse, presenter.Speaking.Contains(5)).ShouldBe((16, 1, true));
+    }
+
+    /// <summary>
     /// A decoder's rejected frames are counted on the played path alone: two packets each rejecting one frame count 2,
     /// and a jump that replays them counts nothing more.
     /// </summary>
@@ -894,13 +917,25 @@ public sealed class VoicePresenterConformanceTests
 
         public float MasterGain { get; set; } = 1f;
 
+        /// <summary>A refusal every start gets, as a device with no channel to give; null to start what is startable.</summary>
+        public StartRefusal? Refuses { get; set; }
+
+        public StartRefusal Refusal { get; private set; }
+
         bool IAudioSink.HandsOutVoices => true;
 
         int IAudioSink.Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {
+            if (Refuses is { } why)
+            {
+                Refusal = why;
+                return 0;
+            }
+
             // What the device refuses before weighing a channel, this refuses too: a voice start is a stream.
             if (!AudioOutput.Startable(sample, stream: true))
             {
+                Refusal = StartRefusal.Unplayable;
                 return 0;
             }
 

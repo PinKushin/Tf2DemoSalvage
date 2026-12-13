@@ -2430,8 +2430,8 @@ read-only: it reads that client and lists every difference, and it ports nothing
 - **The carry starts at 0.999, not 0, in both engines.** The 2011 channel assign (`FUN_101aa5e0`) calls the record
   reset `FUN_101aa3f0`. That reset stores the double `0x3feff7ced916872b` (0.999) at `+0x5640`, clears the last-sample
   word at `+0x5648`, and stores 0.2f at `+0x564c`. The x64 build does the same at its carry `+0xac60`, in
-  `FUN_180057350` at `0x180057451` and in `FUN_180055600` at `0x180055840` (the stores, by their references to the
-  constant; round 6 corrected `0x18005743f` and `0x180055836`, which were not them).
+  `FUN_180057350` at `0x180057451` and in `FUN_180055600` at `0x180055840` (the stores to `+0xac60`; round 6 corrected
+  `0x18005743f` and `0x180055836`, which are the `mov rax, imm64` loads of the constant just before them).
   - With a step of 1 the carry stays 0.999, and the count stays `n - 1`. Each written sample is
     `0.001 × s[i] + 0.999 × s[i + 1]`, so the written stream begins at `s[1]` rather than `s[0]`.
   - **This also applies to the CELT and `steam` path that 150e6f017 ported.** That port starts the carry at 0.
@@ -2597,11 +2597,19 @@ Tests:
   and round, and the carry into a second call.
 - `Stepped_ANaNStep_WritesTheCarrysBlendThenNothing`: 99, then nothing.
 - `Resampled_TwoPackets_InterpolateAcrossTheJoin`.
-- `Add_TwoCeltPackets_WriteEachButItsLastSample`, repinned: 99, 199, and the blend computed alone.
+- `Add_TwoCeltPackets_WriteEachButItsLastSample`, repinned: 99, 199, and the blend computed alone. Renamed in round 6
+  to `Add_TwoCeltPackets_WriteEachAsTheAssignCarrysBlend`.
 - `Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate`: 2643 + 881.
 - `From_CeltAndSteamInits_CountEachPacketAsTheRingIsWritten`: 511,511 and 880,881.
-- `Build_ARingRateOfZero_EndsTheSpurtAtItsStart`.
+- `Build_ARingRateOfZero_EndsTheSpurtAtItsStart`. *Superseded in round 6*: the spurt lives until the frame after its
+  start and its last packet. The test is now `Build_ARingRateOfZero_EndsTheSpurtTheFrameAfterItsLastPacket`, with the
+  opposite expectation.
 - `Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart`: started 16, freed 17.
+
+Round 6 tests: `Add_AnOpusPacketUnderSteam_IsGainedAtTheRingsRate`, `Add_AfterAFreeUnderSteam_WritesAsAFreshChannel`
+(880), `Add_AfterAFreeAtARingRateOfZero_WritesTheFirstSampleAgain` (1),
+`Build_ARingRateOfZero_EndsTheSpurtTheFrameAfterItsLastPacket`, and
+`Update_PacketsAfterTheStartAtARingRateOfZero_AreFreedTheFrameAfterTheLast` (started 16, freed 19).
 
 ### Group C, voice: step 3 review, round 6 fixes (2026-12-12)
 
@@ -2625,11 +2633,34 @@ Each item was checked against TF2's x64 `engine.dll` before it was fixed.
   sets. The channel now writes at the rate its ring took at its first write or start. Under any init that is not
   `vaudio_speex`, every packet already gave the same rate, so this changes no output. No test was added, because no
   input can reach the difference: the init's name fixes CELT's rate, and `steam` fixes its own.
-- **Free resets the write**, now tested: a starve and a fresh assignment write 880 for a Steam Opus packet, not 881.
-  At rate 0, the next assignment writes its one sample again.
+- **The next assignment starts the write afresh**, now tested. The engine's free (`0x1800578c0`) does not touch
+  `+0xac60`; `Voice_AssignChannel` stores 0.999 there (`0x180057451`). Here the reset is done in `Free`, which every
+  assignment runs first, so the two agree. A starve and a fresh assignment write 880 for a Steam Opus packet, not
+  881. At rate 0, the next assignment writes its one sample again.
 - The probes now frame each packet with the codec of the init in force, as `VoicePlan.From` does, not with the codec of
   the packet's own init, which may be one `Voice_Init` refused. `voice-written` now reports packets left without a
   channel as "unassigned", since that count includes packets that arrive with no init in force.
+
+### Group C, voice: step 3 review, round 7 fixes (2026-12-12)
+
+- **The plan assigns a channel to a packet that decodes nothing** (*read*). `ProcessVoiceData` runs
+  `Voice_AssignChannel` before `Voice_AddIncomingData` decodes, and `VoiceChannels.Add` does the same. So does a
+  packet whose decoder cannot be made. The plan used to drop such packets before taking a slot. Now it gives each one
+  a spurt of no samples at the init's rate, so five of them hold every channel and a sixth speaker is refused, as on
+  the channels. Test: `From_FivePacketsThatDecodeNothing_HoldEveryChannelAsTheChannelsDo`. A packet with no init in
+  force, or after a deinit, still takes nothing.
+- **Which refused rate-0 start the engine paints** (*read*). `S_StartDynamicSound` (`0x18002dd10`) picks the channel
+  (`FUN_18002a330`) and returns with nothing when it gets none, before it loads the source or makes a mixer
+  (`FUN_18002c350`). A rate outside 11025, 22050 and 44100 only prints "*** Invalid sample rate". So a rate-0 voice
+  that finds a channel is painted, and so starved, and one that finds none is never painted and is held until a
+  deinit, as at any rate. This device refuses rate 0 before it weighs a channel. So the presenter reads only that
+  refusal (`StartRefusal.Unplayable`) as the engine's mixer; any other refusal holds the channel. A refused start
+  also gives back its first read (`VoiceChannels.Unread`), since the engine never painted it. Before, that read
+  starved a short ring at any rate, so the channel was freed a frame later rather than held. Test:
+  `Update_AStartWithNoChannelFree_IsHeldUntilADeinit`, at rates 0 and 22050. `From_AMissingLibrary_RefusesWithItsReason`
+  is now `From_AMissingLibrary_RefusesWithItsReasonAndHoldsTheChannel`. **Still divergent, and marked in the code:** a rate-0
+  voice holds and steals no device channel here. A rate-0 start the engine would find no channel for is read as
+  painted. Closing both needs the device to keep a silent rate-0 voice on a channel.
 
 ## Not read here
 

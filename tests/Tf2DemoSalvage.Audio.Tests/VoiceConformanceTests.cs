@@ -289,6 +289,32 @@ public sealed class VoiceConformanceTests
     }
 
     /// <summary>
+    /// `Voice_AssignChannel` runs before the decode, so five speakers whose packets decode nothing (a `steam` body that is
+    /// no Steam Voice payload) hold all five channels, and a sixth speaker's good packet a tick later finds none: the plan
+    /// counts what the channels do. (A packet's second field is the client; its entity is that plus 1.)
+    /// </summary>
+    [Test]
+    public void From_FivePacketsThatDecodeNothing_HoldEveryChannelAsTheChannelsDo()
+    {
+        SceneVoiceInit[] inits = [new(0, "steam", 5, null)];
+        byte[] nothing = [1, 2, 3, 4, 5];
+        SceneVoice[] voice =
+        [
+            .. Enumerable.Range(1, 5).Select(entity => new SceneVoice(10, entity, false, nothing, Init: 0)),
+            new SceneVoice(11, 6, false, SteamOpus(1), Init: 0),
+        ];
+        using VoiceChannels channels = new(_ => throw new InvalidOperationException("no packet here reaches a decoder"));
+        channels.Init(inits[0]);
+
+        int[] taken = [.. voice.Select(packet => channels.Add(packet.Entity, packet.Proximity, packet.Body, 1f).Channel)];
+        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
+
+        taken.ShouldBe([0, 1, 2, 3, 4, -1], "the control: the channels refuse the sixth");
+        plan.Spurts.Select(spurt => (spurt.Entity, spurt.Channel, spurt.SampleRate, spurt.Length)).ShouldBe(
+            [(2, 0, 44100, 0), (3, 1, 44100, 0), (4, 2, 44100, 0), (5, 3, 44100, 0), (6, 4, 44100, 0)]);
+    }
+
+    /// <summary>
     /// At a ring rate of 0 the channel lives from its start, <c>S</c>, to the first frame after it and its last packet
     /// (<see cref="VoicePlan.RateZeroFreed"/>), as <c>VoicePresenter</c>'s channels free it. Packets at S + 1 and S + 2 each
     /// join, writing nothing after the first's one sample; one at S + 4, after the free at S + 3, assigns afresh.
@@ -361,8 +387,12 @@ public sealed class VoiceConformanceTests
         plan.Spurts.Select(spurt => spurt.Kind).ShouldBe([VoiceKind.Speex, VoiceKind.Celt]);
     }
 
+    /// <summary>
+    /// A missing library is a refusal, and the packet still takes its channel, as `Voice_AssignChannel` runs before the
+    /// decode: a spurt of nothing (<see cref="From_FivePacketsThatDecodeNothing_HoldEveryChannelAsTheChannelsDo"/>).
+    /// </summary>
     [Test]
-    public void From_AMissingLibrary_RefusesWithItsReason()
+    public void From_AMissingLibrary_RefusesWithItsReasonAndHoldsTheChannel()
     {
         VoicePlanResult plan = VoicePlan.From(
             [new SceneVoiceInit(0, "vaudio_celt", 255, 22050)],
@@ -370,7 +400,7 @@ public sealed class VoiceConformanceTests
             Interval,
             kind => kind + " is missing");
 
-        plan.Spurts.ShouldBeEmpty();
+        plan.Spurts.Select(spurt => (spurt.Channel, spurt.SampleRate, spurt.Length)).ShouldBe([(0, 22050, 0)]);
         plan.Refusal.ShouldBe("Celt is missing");
     }
 

@@ -157,19 +157,28 @@ public static class VoicePlan
             int ordinal = packet.Init >= 0 && packet.Init < inits.Count ? inForce[packet.Init] : -1;
             SceneVoiceInit? init = ordinal >= 0 ? taken[ordinal] : null;
             string? codec = init?.Codec;
-            VoiceFraming framing = VoiceDecoding.Frame(codec, packet.Body.Span);
 
-            if (framing.Kind == VoiceKind.None)
+            if (string.IsNullOrEmpty(codec))
             {
+                // No init in force, or a deinit: `ProcessVoiceData` assigns no channel (`VoiceChannels.Add`).
                 refusals.Add("no decoder for voice codec '" + (codec ?? "none declared") + "'");
                 continue;
             }
 
-            if (unavailable(framing.Kind) is { } why)
+            VoiceFraming framing = VoiceDecoding.Frame(codec, packet.Body.Span);
+
+            // `Voice_AssignChannel` runs before the decode, so a packet that decodes nothing still takes a channel, which
+            // starts on nothing at the init's rate and is starved by its first read (`VoiceChannels.Add`, `Idle`).
+            if (framing.Kind == VoiceKind.None)
+            {
+                refusals.Add("no decoder for voice codec '" + codec + "'");
+                framing = framing with { SampleRate = VoiceDecoding.Frame(codec, default).SampleRate };
+            }
+            else if (framing.Samples > 0 && unavailable(framing.Kind) is { } why)
             {
                 // Asked once per decoder for the process, so a missing library fails the plan rather than each packet.
                 refusals.Add(why);
-                continue;
+                framing = framing with { Samples = 0 };
             }
 
             arrivals.Add(new VoiceArrival(

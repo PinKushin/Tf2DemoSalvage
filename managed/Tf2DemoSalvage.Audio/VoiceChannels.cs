@@ -394,6 +394,15 @@ public sealed class VoiceChannels : IDisposable
         return read;
     }
 
+    /// <summary>
+    /// Gives back a start's first read, which the engine never made: `S_StartDynamicSound` (`0x18002dd10`) refused the
+    /// sound before it made a mixer, so nothing read the ring or starved it. The read faded only its copy, so the ring
+    /// still holds those samples.
+    /// </summary>
+    /// <param name="channel">The channel.</param>
+    /// <param name="count">What <see cref="Read"/> returned.</param>
+    public void Unread(int channel, int count) => _records[channel].Unread(count);
+
     /// <summary>`Voice_Idle`, once a frame after the frame's packets: counts the pads, starts sounds, frees starved channels.</summary>
     /// <param name="frameTime">`host_frametime`, seconds.</param>
     /// <returns>What changed, in channel order; one list, reused by the next call.</returns>
@@ -626,6 +635,18 @@ public sealed class VoiceChannels : IDisposable
             _ring.AsSpan(0, into.Length - first).CopyTo(into[first..]);
             _readAt = (_readAt + into.Length) % _ring.Length;
             Count -= into.Length;
+        }
+
+        /// <summary>Moves the read point back over the last <paramref name="count"/> read, and clears the starve the read set.</summary>
+        public void Unread(int count)
+        {
+            if (count > 0)
+            {
+                _readAt = (_readAt - count + _ring.Length) % _ring.Length;
+                Count += count;
+            }
+
+            Starved = false;
         }
 
         /// <summary>The next unread sample.</summary>

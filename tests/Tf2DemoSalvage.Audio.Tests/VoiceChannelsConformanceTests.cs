@@ -292,8 +292,9 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// The free resets the write (`+0xac60` and Steam's position): after a starve, the speaker's next Opus packet assigns
-    /// afresh and writes 880, as the first did. A position carried from the freed channel would write 881
+    /// The assignment resets the write: `Voice_AssignChannel` stores 0.999 at `+0xac60` (`0x180057451`), which the
+    /// engine's free (`0x1800578c0`) leaves alone; here the reset of it and Steam's position is done in `Free`, which every
+    /// assignment runs first. After a starve, the speaker's next Opus packet assigns afresh and writes 880, as the first did. A position carried from the freed channel would write 881
     /// (<see cref="Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate"/>).
     /// </summary>
     [Test]

@@ -38,6 +38,9 @@ public sealed class VoicePresenter : IDisposable
     /// <summary>The sound each channel plays, or null for none.</summary>
     private readonly Sounding?[] _sounds = new Sounding?[VoiceChannels.Channels];
 
+    /// <summary>Each channel's last start, refused here for its rate of 0 alone, which the engine's mixer still paints (<c>Play</c>).</summary>
+    private readonly bool[] _engineMixes = new bool[VoiceChannels.Channels];
+
     private readonly HashSet<int> _speaking = [];
     private readonly HashSet<int> _speakingAt = [];
     private IReadOnlyList<VoiceSpurt> _plan = [];
@@ -374,7 +377,7 @@ public sealed class VoicePresenter : IDisposable
         {
             if (_sounds[channel] is not { } sounding)
             {
-                if (channels.HasStarted(channel) && channels.RateOf(channel) == 0)
+                if (_engineMixes[channel] && channels.HasStarted(channel))
                 {
                     // A rate-0 sound the device refused but the engine plays: its mixer's step is 0, so every paint after
                     // the first asks `LoadMixBuffer` (`0x18004d900`, which calls the source's +0x80 unguarded) for no
@@ -523,6 +526,12 @@ public sealed class VoicePresenter : IDisposable
         int rate = channels.RateOf(slot);
         int read = channels.Read(slot, Scratch(rate > 0 ? (int)(MostMixedPerPass * rate) : RateZeroFirstPaint), fade);
         Play(output, slot, _read.AsSpan(0, read).ToArray(), listener, right, viewEntity, speakerAt);
+
+        if (_sounds[slot] is null && !_engineMixes[slot])
+        {
+            // Refused with no mixer: the engine's first paint never happened, so neither did its read.
+            channels.Unread(slot, read);
+        }
     }
 
     /// <summary>The channel's streaming sound, starting with <paramref name="pcm"/>: spatialised and through the steal.</summary>
@@ -582,11 +591,19 @@ public sealed class VoicePresenter : IDisposable
             channel,
             new SoundPlace(source, listener, LocalPlayer is { } player && entity == player, VoiceSteal));
 
+        // `S_StartDynamicSound` (`0x18002dd10`) picks the channel (`FUN_18002a330`) before it loads the source and makes its
+        // mixer (`FUN_18002c350`), and returns with neither when it gets none. A rate it does not expect is only a warning
+        // ("*** Invalid sample rate"), so a rate-0 voice with a channel gets a mixer and is starved by its paints (`Mix`).
+        // This device refuses rate 0 before it weighs a channel (`StartRefusal.Unplayable`), so only that refusal stands
+        // for the engine's mixer.
+        // ponytail: a rate-0 voice holds and steals no device channel, and one the engine would find no channel for is
+        // read as mixed; a silent rate-0 voice the device holds would close both.
+        _engineMixes[slot] = voice == 0 && output.HandsOutVoices && rate == 0 && output.Refusal == StartRefusal.Unplayable;
+
         if (voice == 0 && output.HandsOutVoices)
         {
-            // A start the device refused has no mixer, so nothing calls `Voice_GetOutputData` (`0x180057dc0`) on the
-            // channel: it is never starved, and `Voice_Idle` keeps it, speaking, until a `Voice_Deinit`. *Interpolated*:
-            // `S_StartSound`'s failure path, which makes no mixer for the source, is not read here.
+            // Any other refused start has no mixer, so nothing calls `Voice_GetOutputData` (`0x180057dc0`) on the
+            // channel: it is never starved, and `Voice_Idle` keeps it, speaking, until a `Voice_Deinit`.
             return;
         }
 
@@ -719,6 +736,9 @@ public sealed class VoicePresenter : IDisposable
 
         public bool HandsOutVoices => true;
 
+        /// <summary>Why the last refused start played nothing: only ever what the device refuses before a channel.</summary>
+        public StartRefusal Refusal { get; private set; }
+
         /// <summary>What a voice was handed after what it has played.</summary>
         public short[] Unplayed(int voice) => _held[voice - 1];
 
@@ -726,6 +746,7 @@ public sealed class VoicePresenter : IDisposable
         {
             if (!AudioOutput.Startable(first, stream: true))
             {
+                Refusal = StartRefusal.Unplayable;
                 return 0;
             }
 
