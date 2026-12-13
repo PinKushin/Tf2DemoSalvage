@@ -2483,8 +2483,47 @@ B441's, which is kept above Valve. *Read from the binary* before the port, beyon
   record). So `VoiceChannels.Read` serves both clients, and only `N` differs: it is counted at the ring's rate, which
   is now 11025 for Speex.
 - **The ring write** `FUN_10174810` drops the oldest on overflow (`count = size`, `read = write`), as x64's does.
-- **Not ported:** the record reset clears a last-sample word at `+0x5648`, and `Voice_AddIncomingData` stores
-  `(short)*(char *)(buf + n)` there. Its readers were not followed.
+- **Not ported, because nothing reads it:** the record reset clears a last-sample word at `+0x5648`, and
+  `Voice_AddIncomingData` stores `(short)*(char *)(buf + n)` there. See the trace below.
+
+**The `+0x5648` word is written and never read** (*read*, build 4604 `engine.dll`, every access found):
+
+| address | function | access |
+|---|---|---|
+| `0x101aa424` | `FUN_101aa3f0`, the record reset | `mov word [ESI+0x5648], 0` |
+| `0x101ac27a` | `FUN_101ac100`, `Voice_AddIncomingData` | `mov word [EDI+0x5648], AX` |
+
+The search for a reader, and its control:
+
+- An operand search for `0x564` across the whole program finds only `+0x5640` (the carry), `+0x564a` (the starved
+  byte) and `+0x564c` (the pad), in the voice functions, besides the two writes above. Those three hits are the
+  control: the search does find the record's fields that are read.
+- The only cross-reference to the absolute address `0x105b6d78` (record 0's word) is the write at `0x101ac27a`.
+- An operand search for `0x105b6d7` finds only `0x101ac47a` (`mov ESI, 0x105b6d7c`, the pad, in `Voice_Idle`).
+  `Voice_Idle` (`FUN_101ac390`) then reads its fields at `-0x564c`, `-0x2`, `+0x38`, `+0x3c` and `+0x40` from that
+  pointer. A read of the word would be at `-0x4`, and there is none.
+- An operand search for `0x5644` (the word, from the ring pointer at `+0x4`) finds nothing.
+- `Voice_GetOutputData` (`FUN_101aa470`) indexes the record with `imul EDI, EDI, 0x5690`. Its only record field
+  above `0x5600` is the starved byte (`0x101aa5a1`, `[EDI+0x564a]`).
+
+Not excluded: a read through a copy of the whole record. No `memcpy` of a record was seen in the voice functions,
+but the program was not searched for one. So the word changes nothing written to the ring or read from it, and the
+port leaves it out. Interpolated from the name and the store: it was meant for a smoothing or click-removal step
+between packets that the 2011 build does not run.
+
+**The two paths round 8 removed have no engine step to match** (*read*, x64 `engine.dll`):
+
+- **The empty-buffer write at rate 0.** The engine writes no device buffer for a voice at all. `S_StartDynamicSound`
+  (`0x18002dd10`) takes the channel, loads the source and makes a mixer, and a bad rate only prints "*** Invalid sample
+  rate". `CAudioMixerWave::MixDataToDevice_` (`0x18004ddd0`) then mixes into the paint buffer at a step of 0. Our
+  device's empty buffer stood in for a sound the engine still has, so a rate-0 voice now goes to OpenAL as one. OpenAL
+  refuses the frequency, and the channel is held and silent (*measured*, `PlayStream_ARateOfZero_HoldsASilentChannel`).
+- **`Feed`'s rate-0 guard.** The engine has no guard on the read. `LoadMixBuffer` (`0x18004d900`) calls the source's
+  `+0x80` on every paint, unguarded. `Voice_GetOutputData` (`0x180057dc0`) is asked for the samples the step covers,
+  which at a step of 0 is none after the first paint, and sets the starved flag when the ring is empty after the read.
+  So the read is the mechanism, and the count it reads is the rule. Here the presenter reads the ring and sets that count.
+  `AudioOutput.Feed` (`AudioOutput.cs:354`) reads no ring: it only queues samples already read. The guard was not the mechanism: it stopped a hand-over the device
+  refuses anyway. Sabotage confirmed this: with the guard restored, no test outcome changed.
 
 What changed, each with its test:
 
