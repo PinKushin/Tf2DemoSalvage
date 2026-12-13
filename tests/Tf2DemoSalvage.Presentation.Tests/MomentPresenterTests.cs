@@ -735,6 +735,23 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **The frame's flags before its props** (D283 group F, round 3): `OnRenderStart` computes them
+    /// (`cdll_client_int.cpp:2151`) before the frame's `OnDataChanged`s build its corpses (`:2194`), and a corpse's gear reads
+    /// the render a jump's replay made.
+    /// </remarks>
+    [Test]
+    public void Show_AFrame_AsksTheVisionFlagsBeforeTheProps()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { VisionFlags = 1 };
+        presenter.Source = source;
+
+        presenter.Show(tick: 10d, View());
+
+        string.Join(",", source.FrameOrder).ShouldBe("vision,props");
+    }
+
+    /// <remarks>
     /// **A players-only replay moves no frame's read tick** (B873 review 11, item 1): a seek's decal replay shows the
     /// struck player at the decal's tick before the frame's own show. The engine renders no such frame, so a skip's batch
     /// drawn at 20 in the host frame after the one drawn at 10 reads on from 10 (`At(20, 10)`), and the next host frame,
@@ -1390,8 +1407,12 @@ public sealed class MomentPresenterTests
         /// <summary>The host frame each vision call carried (B873 review 14, item 1): null outside one.</summary>
         public List<long?> VisionHostFrames { get; } = [];
 
+        /// <summary>The frame's vision and props calls, in order.</summary>
+        public List<string> FrameOrder { get; } = [];
+
         public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
         {
+            FrameOrder.Add("vision");
             VisionReads.Add(frameRead);
             VisionHostFrames.Add(hostFrame);
 
@@ -1489,6 +1510,7 @@ public sealed class MomentPresenterTests
             int? viewEntity = null,
             bool interpolating = true)
         {
+            FrameOrder.Add("props");
             PropCalls++;
             LastPropsInterpolating = interpolating;
             LastViewEntity = viewEntity;

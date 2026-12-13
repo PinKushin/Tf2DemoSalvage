@@ -827,4 +827,31 @@ public sealed class VisionFrameTests
 
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>
     private static int Drawn(LocalVisionHistory history, double tick) => new ConVarPlayback().Renders.Frame(history, tick, tick).Vision;
+
+    /// <summary>
+    /// **Only what a draw can reach is loaded** (D283 group F, round 3 item 6): a none-mode override stands before the pack
+    /// and the translation, a pack before the translation, and the wire's model is the creation's. Each case is the others'
+    /// control, and every model <c>Resolve</c> returns, for every flag and both conditions, here and at creation, is listed.
+    /// </summary>
+    /// <param name="none">The none-mode override, or null.</param>
+    /// <param name="parachute">Whether it is a B.A.S.E. Jumper.</param>
+    /// <param name="expected">The models listed, joined.</param>
+    [TestCase("none", false, "pyro,none", TestName = "Reachable_ANoneOverride_ShadowsThePackTheTranslationAndTheWire")]
+    [TestCase(null, true, "pyro,open,closed,wire", TestName = "Reachable_AParachute_ShadowsTheTranslation")]
+    [TestCase(null, false, "pyro,world,worldPyro,wire", TestName = "Reachable_ATranslation_ListsBothAndTheWire")]
+    public void Reachable_EveryChoice_ListsWhatResolveCanReturn(string? none, bool parachute, string expected)
+    {
+        VisionModels choices = new(
+            null, "pyro", null, none, "world", "worldPyro", null, parachute ? 2 : null, parachute ? "open" : null,
+            parachute ? "closed" : null, "wire");
+        List<string> reachable = [.. choices.Reachable().OfType<string>()];
+        IEnumerable<string> resolved =
+            from vision in Enumerable.Range(0, 8)
+            from weaponVision in Enumerable.Range(0, 2)
+            from active in new[] { false, true }
+            from chosen in new[] { choices, choices.AtCreation() }
+            select chosen.Resolve("model", vision, weaponVision, active);
+
+        (string.Join(",", reachable), string.Join(",", resolved.Except(reachable))).ShouldBe((expected, string.Empty));
+    }
 }

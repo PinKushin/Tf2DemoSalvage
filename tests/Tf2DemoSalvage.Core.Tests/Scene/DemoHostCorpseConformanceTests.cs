@@ -292,6 +292,74 @@ public sealed class DemoHostCorpseConformanceTests
     }
 
     /// <summary>
+    /// **Each kind on its own list** (round 3, item 3): protocols 11 and 14 send <c>m_hMyWeapons</c> without
+    /// <c>m_hMyWearables</c>, so the weapons walk their list and every hat, the unlisted one at 14 included, is walked by
+    /// entity index. The control is the test with both lists, which drops the hat at 14.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseWithAWeaponsListOnly_KeepsEveryHatOnBothPaths()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, gear: true, wearablesList: false);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        string weaponsListed = Gear(
+            [SyntheticPlayer.CorpseHat, SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpseSecondHat], [200, 199, 30, 31, 32]);
+        (Gear(DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem(), 0), Gear(host.Corpses.All.ShouldHaveSingleItem(), 0))
+            .ShouldBe((weaponsListed, weaponsListed));
+    }
+
+    /// <summary>
+    /// **A wearable's choices as its last validation used them** (round 3, item 5): new in the corpse's packet, its
+    /// creating update's (<c>AtCreation</c>, no translation), so the wire's <see cref="SyntheticPlayer.CorpseBombs"/> under
+    /// <c>TF_VISION_FILTER_PYRO</c>; created by the first packet and never updated again, before a corpse made at 105, the
+    /// draws' translation, <see cref="SyntheticPlayer.CorpseBombsPyro"/>, though its <c>JustCreated</c> is still set. Each
+    /// case is the other's control.
+    /// </summary>
+    /// <param name="later">Whether the corpse is the one remade at 105, after its gear.</param>
+    /// <param name="bombs">The second hat's model, drawn under the Pyro flag.</param>
+    [TestCase(false, SyntheticPlayer.CorpseBombs, TestName = "RunFrame_AWearableNewInTheCorpsesPacket_TakesItsCreationsModelOnBothPaths")]
+    [TestCase(true, SyntheticPlayer.CorpseBombsPyro, TestName = "RunFrame_AWearableMadeBeforeTheCorpse_TakesItsTranslationOnBothPaths")]
+    public void RunFrame_AWearableWithATranslation_TakesItsLastValidationsModelOnBothPaths(bool later, string bombs)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, gear: true, bombs: true, gearOnce: true,
+            corpseLater: later ? [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)] : null);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        string expected = Gear([bombs, SyntheticPlayer.CorpseHat], [200, 199, 30, 31]);
+        (Gear(DemoTimeline.Build(demo).Corpses[^1], VisionModels.PyroFlag), Gear(host.Corpses.All[^1], VisionModels.PyroFlag))
+            .ShouldBe((expected, expected));
+    }
+
+    /// <summary>
+    /// **The B.A.S.E. Jumper's pack as its last validation saw its owner** (round 3, item 4): the death clears every
+    /// condition in the tick that makes the ragdoll (<c>tf_player.cpp:12759</c>, <c>:12764</c>), so the corpse's packet
+    /// at 105 carries him without <c>TF_COND_PARACHUTE_ACTIVE</c>. A pack that packet does not update was last validated by
+    /// the frame before's draw, with the condition held: open. One it updates validates in its <c>PostDataUpdate</c>
+    /// with the condition cleared: closed. Each case is the other's control.
+    /// </summary>
+    /// <param name="gearAt">A tick the gear is sent again; null for none.</param>
+    /// <param name="pack">The pack the corpse wears.</param>
+    [TestCase(null, SyntheticPlayer.CorpsePackOpen, TestName = "RunFrame_AParachutistsPackNotUpdatedAtDeath_IsOpenOnBothPaths")]
+    [TestCase(105, SyntheticPlayer.CorpsePackClosed, TestName = "RunFrame_AParachutistsPackUpdatedAtDeath_IsClosedOnBothPaths")]
+    public void RunFrame_AParachutistsPack_TakesTheConditionItsLastValidationSawOnBothPaths(int? gearAt, string pack)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, gear: true, parachute: true, gearAt: gearAt,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f)]);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        string expected = Gear([SyntheticPlayer.CorpseSecondHat, pack], [200, 199, 30, 31]);
+        (Gear(DemoTimeline.Build(demo).Corpses[^1], 0), Gear(host.Corpses.All[^1], 0)).ShouldBe((expected, expected));
+    }
+
+    /// <summary>
     /// **A new schema is a new entity list** (`ReadDataTables`): a second <c>dem_datatables</c> leaves no corpse of the
     /// list before it. The control: without it, the corpse stays.
     /// </summary>

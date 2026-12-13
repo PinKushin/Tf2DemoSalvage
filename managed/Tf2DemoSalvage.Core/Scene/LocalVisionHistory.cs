@@ -263,6 +263,22 @@ public sealed class LocalVisionHistory
         return playthrough.Renders.HeardAt(ReadsThrough(tick - 1d)) ?? default;
     }
 
+    /// <summary>
+    /// The flags the drawn render before <paramref name="tick"/> computed, with `tf_spectate_pyrovision` as that render read
+    /// it (D283 group F): what a wearable's last `ValidateModelIndex` used before a corpse made at the tick copied its model.
+    /// </summary>
+    /// <param name="tick">The corpse's first tick.</param>
+    /// <param name="playback">The drawn playback, since its last reload: a rewind or a jump replays with the cvar then.</param>
+    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>; 0 before any render.</returns>
+    public (int Vision, int WeaponVision) DrawnBefore(int tick, ConVarPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+
+        int read = ReadsThrough(tick - 1d);
+
+        return (playback.Renders.HeardAt(read) ?? default).With(playback.PlayedWith(read));
+    }
+
     /// <summary>One command's inputs, then its local player's `PostDataUpdate`.</summary>
     internal void Apply(VisionStep step, int read)
     {

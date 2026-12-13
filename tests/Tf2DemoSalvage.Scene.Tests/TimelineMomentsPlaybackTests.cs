@@ -61,13 +61,35 @@ public sealed class TimelineMomentsPlaybackTests
             WatcherConVar = name => name == "tf_spectate_pyrovision" ? pyrovision() : null,
         };
 
-    /// <summary>The second corpse's worn models, drawn at a tick: the props hung on it, the second in the list.</summary>
-    private static List<string> DrawnModels(TimelineMoments moments, double tick)
+    /// <summary>
+    /// The second corpse's worn models, drawn at a tick as the presenter draws a frame: its flags, then its props. The
+    /// frame jumps there, or reads on from <paramref name="from"/> one frame a tick.
+    /// </summary>
+    private static List<string> DrawnModels(TimelineMoments moments, double tick, double? from = null)
     {
+        Draw(moments, from ?? double.NegativeInfinity, tick);
         List<SceneProp> props = [];
         moments.PropsAt(tick, props);
         return [.. props.Where(prop => prop.AttachedTo == RagdollProps.FirstCorpseEntityIndex + 1).Select(prop => prop.ModelPath)];
     }
+
+    /// <summary>Frames to <paramref name="tick"/>: a jump there from negative infinity, else one a tick from <paramref name="from"/>.</summary>
+    private static void Draw(TimelineMoments moments, double from, double tick)
+    {
+        if (double.IsNegativeInfinity(from))
+        {
+            moments.VisionFrameAt(from, tick);
+            return;
+        }
+
+        for (double drawn = from + 1; drawn <= tick; drawn++)
+        {
+            moments.VisionFrameAt(drawn - 1, drawn);
+        }
+    }
+
+    /// <summary>The first tick with entities: where a played demo's first frame jumps to.</summary>
+    private const int FirstEntityTick = 100;
 
     /// <summary>
     /// **A corpse's hat is drawn as the flags of the render before it was made chose** (B873; `c_tf_player.cpp:10219`,
@@ -88,33 +110,85 @@ public sealed class TimelineMomentsPlaybackTests
             ? new DemoPlayback(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25)
             : null;
         TimelineMoments moments = Spectating(demo, () => pyrovision, playback);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
 
-        List<string> drawn = DrawnModels(moments, SecondCorpseTick + 1);
+        List<string> drawn = DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
 
         (moments.CorpsesAt() == moments.Playback?.Host.Corpses.All).ShouldBe(hosted);
         drawn.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
     }
 
     /// <summary>
-    /// **The render before the corpse's tick, baked at the first ask** (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the
-    /// model it was given): what an event at that tick finds (<see cref="TimelineMoments.VisionPlayedBefore"/>), kept when the
-    /// cvar changes after; another tick asked after reads the cvar then. Without the install's facts, none.
+    /// **Baked by the render before, and kept** (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model it was given):
+    /// played past the corpse with <c>tf_spectate_pyrovision 1</c>, then set to 0, the corpse still wears the override a
+    /// frame later. The control is <see cref="PropsAt_ACorpseRemadeByARewind_TakesTheCvarOfTheReplay"/>, where a rewind makes
+    /// that render again. Without the install's facts, no flags.
     /// </summary>
     [Test]
-    public void CorpseGearVision_AskedTwiceAcrossACvarChange_KeepsTheFirstAnswer()
+    public void PropsAt_ACvarChangeAfterTheCorpse_KeepsTheModelItWasMadeWith()
     {
         byte[] demo = SpectatedPyroHat();
         string? store = "1";
         TimelineMoments moments = Spectating(demo, () => store);
-        int? eventFinds = Spectating(demo, () => "1").VisionPlayedBefore(
-            new SceneGameEvent(SecondCorpseTick, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = 0 });
-
-        (int Vision, int WeaponVision) first = moments.CorpseGearVision(SecondCorpseTick);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
         store = "0";
 
-        (first.Vision, eventFinds, moments.CorpseGearVision(SecondCorpseTick).Vision, moments.CorpseGearVision(SecondCorpseTick + 1).Vision)
-            .ShouldBe((VisionModels.PyroFlag, (int?)VisionModels.PyroFlag, VisionModels.PyroFlag, 0));
+        DrawnModels(moments, SecondCorpseTick + 2, SecondCorpseTick + 1).ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
         new TimelineMoments(DemoTimeline.Build(demo)).CorpseGearVision(SecondCorpseTick).ShouldBe((0, 0), "no facts");
+    }
+
+    /// <summary>
+    /// **A rewind reloads and replays with the cvar as it is now** (TF2's rewind restarts the file; D270): played past the
+    /// corpse with 0, set to 1, rewound before it and played on, the remade corpse wears the override, as a playthrough with
+    /// 1 draws it. The control is the playthrough with 0, the wire's hat.
+    /// </summary>
+    [Test]
+    public void PropsAt_ACorpseRemadeByARewind_TakesTheCvarOfTheReplay()
+    {
+        byte[] demo = SpectatedPyroHat();
+        string? store = "0";
+        TimelineMoments moments = Spectating(demo, () => store);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        List<string> before = DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
+        store = "1";
+        Draw(moments, double.NegativeInfinity, SecondCorpseTick - 2);
+
+        List<string> replayed = DrawnModels(moments, SecondCorpseTick + 1, SecondCorpseTick - 2);
+
+        (string.Join(",", before), string.Join(",", replayed))
+            .ShouldBe((string.Join(",", Playthrough(demo, "0")), string.Join(",", Playthrough(demo, "1"))));
+        replayed.ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
+    }
+
+    /// <summary>
+    /// **A jump forward to a corpse not yet drawn** renders the landing's replay with the cvar at the jump: played to 101
+    /// with 0, set to 1, then jumped past the corpse, it wears the override, as the playthrough with 1 does. The control is
+    /// the playthrough with 0.
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpPastAnUndrawnCorpse_TakesTheCvarOfTheLanding()
+    {
+        byte[] demo = SpectatedPyroHat();
+        string? store = "0";
+        TimelineMoments moments = Spectating(demo, () => store);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        Draw(moments, FirstEntityTick, FirstEntityTick + 1);
+        store = "1";
+
+        List<string> landed = DrawnModels(moments, SecondCorpseTick + 2);
+
+        (string.Join(",", landed), string.Join(",", Playthrough(demo, "0")))
+            .ShouldBe((string.Join(",", Playthrough(demo, "1")), $"{SyntheticPlayer.CorpseSecondHat},{SyntheticPlayer.CorpseHat}"));
+        landed.ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
+    }
+
+    /// <summary>The second corpse's models one frame past it, played one frame a tick from the first with the cvar fixed.</summary>
+    private static List<string> Playthrough(byte[] demo, string pyrovision)
+    {
+        TimelineMoments moments = Spectating(demo, () => pyrovision);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        return DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
     }
 
     /// <summary>

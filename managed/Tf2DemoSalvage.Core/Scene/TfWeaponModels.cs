@@ -540,6 +540,24 @@ internal sealed class TfWeaponModels
         && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
 
     /// <summary>
+    /// Notes whether a player holds `TF_COND_PARACHUTE_ACTIVE` as a frame's draws leave him: what his pack's next corpse
+    /// copies when no update in the corpse's frame validates it again (D283 group F, round 3 item 4).
+    /// </summary>
+    /// <param name="parachuting">The players who held it.</param>
+    /// <param name="player">The player.</param>
+    internal static void NoteParachute(HashSet<int> parachuting, EntityState player)
+    {
+        if (player.Conditions().Has(ParachuteActiveCondition))
+        {
+            parachuting.Add(player.EntityIndex);
+        }
+        else
+        {
+            parachuting.Remove(player.EntityIndex);
+        }
+    }
+
+    /// <summary>
     /// What `ValidateModelIndex` will choose among at each draw of an entity, as this update left it (B873 review 6,
     /// items 2, 4, 5); null when no vision flag can change its model.
     /// </summary>

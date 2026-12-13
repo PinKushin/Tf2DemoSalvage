@@ -70,7 +70,8 @@ public static class WornModels
 
                 // And every model its `ValidateModelIndex` can choose at a draw (`c_baseentity.cpp:2494-2532`): an override
                 // or translation is drawn merged on the same parent, and a corpse's gear is resolved among the same choices.
-                foreach (string? model in (string?[])[facts.ModelPath, .. Choices(facts.Vision)])
+                // Only the choices the item has and a draw can reach (`VisionModels.Reachable`).
+                foreach (string? model in (string?[])[facts.ModelPath, .. facts.Vision?.Reachable() ?? []])
                 {
                     if (model is { Length: > 0 } path && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
                     {
@@ -90,12 +91,4 @@ public static class WornModels
 
         return paths;
     }
-
-    private static string?[] Choices(VisionModels? vision) => vision is { } choices
-        ?
-        [
-            choices.Halloween, choices.Pyro, choices.Rome, choices.None, choices.World, choices.WorldPyro, choices.ParachuteOpen,
-            choices.ParachuteClosed, choices.Wire,
-        ]
-        : [];
 }

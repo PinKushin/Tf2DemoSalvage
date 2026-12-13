@@ -140,7 +140,11 @@ public sealed class EntityStateTable
     {
         _packetOnFirstFrame = !_signonFull;
         _lastPacketTick = demoTick;
+        Packets++;
     }
+
+    /// <summary>How many packets have been read (<see cref="NotePacket"/>): what <see cref="EntityState.UpdatedInPacket"/> counts.</summary>
+    public int Packets { get; private set; }
 
     /// <summary>
     /// Whether a full <c>PacketEntities</c> has been read: the engine's signon state 6 (FULL), after which a packet is
@@ -490,6 +494,9 @@ public sealed class EntityStateTable
         if (entity.UpdateType != EntityUpdateType.Leave)
         {
             state.OldNoInterpolationParity = created || state.JustCreated ? null : state.HeldNoInterpolationParity;
+
+            // The packet whose `PostDataUpdate` this is (D283 group F): a `Leave` runs none.
+            state.UpdatedInPacket = Packets;
         }
 
         // **The entity's state, not the snapshot's bits, and the two differ on every Enter.** An

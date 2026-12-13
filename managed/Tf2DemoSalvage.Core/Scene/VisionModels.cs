@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>One drawn frame's local vision flags (B873 review 6, items 2-3): what <see cref="VisionModels.Resolve"/> reads.</summary>
@@ -151,5 +153,40 @@ public sealed record VisionModels(
         }
 
         return Wire ?? model;
+    }
+
+    /// <summary>
+    /// Every model <see cref="Resolve"/> can return for some flags, here or <see cref="AtCreation"/>: what a loader must have
+    /// ready (D283 group F, round 3 item 6). Null for a choice the item lacks.
+    /// </summary>
+    /// <returns>The models, in <see cref="Resolve"/>'s order.</returns>
+    /// <remarks>
+    /// A none-mode override stands before everything after it, so the pack and the translation behind one are never drawn;
+    /// the wire's model is reached by the creation's choices, which drop the parachute and the translation.
+    /// </remarks>
+    public IEnumerable<string?> Reachable()
+    {
+        yield return Halloween;
+        yield return Pyro;
+        yield return Rome;
+
+        if (None is not null)
+        {
+            yield return None;
+            yield break;
+        }
+
+        if (ParachuteOwner is not null)
+        {
+            yield return ParachuteOpen;
+            yield return ParachuteClosed;
+        }
+        else if (World is not null)
+        {
+            yield return World;
+            yield return WorldPyro;
+        }
+
+        yield return Wire;
     }
 }

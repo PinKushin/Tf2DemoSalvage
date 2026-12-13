@@ -371,36 +371,26 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// The flags a corpse made at a tick took its gear's models with, whichever list drew it (D283 group F, B873): the
-    /// render's before that tick, as <see cref="VisionPlayedBefore"/>; none before the install computes them.
+    /// The flags a corpse made at a tick took its gear's models with, whichever list drew it (D283 group F, B873): the drawn
+    /// render's before that tick, with the cvar as that render read it (<see cref="LocalVisionHistory.DrawnBefore"/>); none
+    /// before the install computes them.
     /// </summary>
     /// <param name="tick">The corpse's first tick.</param>
     /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>.</returns>
     /// <remarks>
-    /// **Baked, as the engine bakes them.** `CreateBoneAttachmentsFromWearables` copies the wearable's model NAME into a
-    /// `C_EconWearableGib` (`c_tf_player.cpp:10219`, `:10232`), a `CEconEntity` with no overrides, so its own per-draw
-    /// `ValidateModelIndex` keeps that model: a later vision change, or a later <c>tf_spectate_pyrovision</c>, never reaches
-    /// it. So a tick's answer is kept from its first ask, the cvar as read then. Not kept before the install's facts, which
-    /// would bake the none it answers until then.
+    /// **Baked, as the engine bakes them, by the render that came before.** `CreateBoneAttachmentsFromWearables` copies the
+    /// wearable's model NAME into a `C_EconWearableGib` (`c_tf_player.cpp:10219`, `:10232`), a `CEconEntity` with no
+    /// overrides, so its own per-draw `ValidateModelIndex` keeps that model: a later vision change, or a later
+    /// <c>tf_spectate_pyrovision</c>, never reaches it. The model is what the wearable's last validation chose, the draw of
+    /// the render before. **A rewind or a jump makes that render again** (TF2 reloads and replays the file), so the answer is
+    /// the drawn playback's since its last reload, with the cvar of its replay: nothing is kept across one.
+    ///
+    /// **One thread** (round 3): the presenter's frame thread is the only caller, through <see cref="PropsAt"/> after
+    /// <see cref="VisionFrameAt"/> in each frame, and the HUD's <see cref="VisionPlayedBefore"/> runs on that thread too
+    /// (<c>FramePresenter.Hud.cs</c>); the HUD's background step builds no vision. So neither takes a lock.
     /// </remarks>
-    public (int Vision, int WeaponVision) CorpseGearVision(int tick)
-    {
-        if (!timeline.LocalVision.Computed)
-        {
-            return (0, 0);
-        }
-
-        if (!_gearVision.TryGetValue(tick, out (int Vision, int WeaponVision) baked))
-        {
-            baked = timeline.LocalVision.PlayedBefore(tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision)));
-            _gearVision[tick] = baked;
-        }
-
-        return baked;
-    }
-
-    /// <summary><see cref="CorpseGearVision"/>'s answers, by first tick.</summary>
-    private readonly Dictionary<int, (int Vision, int WeaponVision)> _gearVision = [];
+    public (int Vision, int WeaponVision) CorpseGearVision(int tick) =>
+        timeline.LocalVision.Computed ? timeline.LocalVision.DrawnBefore(tick, _spectatePyrovision) : (0, 0);
 
     /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
     private readonly ConVarPlayback _playthrough = new();

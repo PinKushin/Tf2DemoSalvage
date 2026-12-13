@@ -124,6 +124,7 @@ public sealed class CorpseFeed
             if (_players.TryGetValue(player.EntityIndex, out int serial) && serial != player.SerialNumber)
             {
                 _lastHeld.Remove(player.EntityIndex);
+                _parachuting.Remove(player.EntityIndex);
             }
 
             _players[player.EntityIndex] = player.SerialNumber;
@@ -163,12 +164,21 @@ public sealed class CorpseFeed
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
                 .Select(child);
             _held[index] = _all.Count;
-            _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children) with { LastTick = last });
+            _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children, _parachuting) with { LastTick = last });
         }
 
         _created.Clear();
         _unbuilt.Clear();
+
+        // The players as this frame's draws validate their packs, for the next frame's corpses (D283 group F).
+        foreach (EntityState player in table.OfClass(DemoTimeline.PlayerClassName))
+        {
+            TfWeaponModels.NoteParachute(_parachuting, player);
+        }
     }
+
+    /// <summary>The players the last frame drew holding `TF_COND_PARACHUTE_ACTIVE`.</summary>
+    private readonly HashSet<int> _parachuting = [];
 
     /// <summary>The client object in a slot is released: a corpse not yet built never is; a built one ends.</summary>
     private void Released(int index, int end)
