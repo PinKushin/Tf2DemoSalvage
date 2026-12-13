@@ -50188,17 +50188,24 @@ header's `PlaybackTicks`, while the host stands on 119 and the demo's content ru
 header's whenever it states one (`DemoSurvey.Measure`, `managed/Tf2DemoSalvage.Core/Container/DemoSurvey.cs:55-57`), and
 the transport stops there.
 
-**Read** (decompiled, then arithmetic): `Host_FilterTime` (engine.dll `0x1801a1920`) keeps `host_frametime` as a float,
-and `_Host_RunFrame` (`0x1801a5eb0`) widens it into the double remainder it divides by the tick interval, so a frame of
-0.1 s runs six ticks where a double would run seven. The engine's host, given the same frame times, also stands on 119
-on that frame, so the host is not the divergence. The engine has no stop at the header's tick count: its demo player reads
-until the `dem_stop` command (`CDemoPlayer::ReadPacket`), so a later frame that adds time reads 120 and on to the file's
-end. The viewer's transport is the divergence: it stops at a count the engine never reads, and its clock is a double
-where the engine's frame time is a float.
+**Read** (decompiled): `Host_FilterTime` (engine.dll `0x1801a1920`) keeps `host_frametime` as a float, and
+`_Host_RunFrame` (`0x1801a5eb0`) widens it into the double remainder it divides by the float tick interval.
+**Measured** (review round 10, the remainder printed at each `RunFrame`; finding 118): the float rounding of the earlier
+frames leaves the drawn tick a hair ahead (113.33333600 before the last frame), the viewer aims the last frame at 120 with
+`(120 − DrawnTick) × interval` = 0.09999995771795515 s (`DemoPlayback.AdvanceTo`), and its float, 0.09999996, rounds
+down: the remainder is 6.99999994 intervals, six ticks run, the host stands on 119 with drawn tick 120.00000006, and the
+next ask for 120 is within a millionth of a second of it, so nothing more runs. *Arithmetic:* the engine's host, handed that
+frame time, does the same, so the host is not the divergence. *Corrected in round 10:* this entry first said a float 0.1
+runs six ticks where a double runs seven, which does not follow (`(float)0.1` is above 0.1, `0.015f` below 0.015; both run
+more ticks). The engine never aims a frame at a tick and has no stop at the header's count: its frame times are the wall
+clock's, and its demo player reads until `dem_stop` (`CDemoPlayer::ReadPacket`), so its next frame reads 120 and on to the
+file's end. The viewer's transport is the divergence: it aims the last frame at a target tick and then stops at a count
+the engine never reads.
 
-**What it cost, and what is left:** a decapitation crossed on the transport's 120 played before the host had read its
-corpse; round 9 made the sound wait for the frame that builds its corpse (`DecapitationSounds.BuildOf`), so that
-consequence is gone. Left: anything else read at the transport's tick past the host's, and the ticks between the
+**What it costs:** a corpse made at 120 is never built and its decapitation never plays; the engine builds and plays both
+on the next frame (round 9 made the sound wait for the frame that builds its corpse, `DecapitationSounds.BuildOf`, so it no
+longer plays without the body, but that moved the cost here; `PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed`
+holds the interim answer). Also anything else read at the transport's tick past the host's, and the ticks between the
 header's count and `dem_stop` (121 to 130 on the rig), which the transport never plays. Not fixed on the D283 group F
 branch. Next step: read `CDemoPlayer`'s end-of-file path for what it shows after `dem_stop`, then end the transport at
 `dem_stop` on the host's clock.

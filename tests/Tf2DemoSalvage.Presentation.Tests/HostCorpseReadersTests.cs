@@ -354,30 +354,6 @@ public sealed class HostCorpseReadersTests
     }
 
     /// <summary>
-    /// **A source set inside an open host frame takes the frame over** (D283 group F, round 9, Sonnet): set after the frame
-    /// opened, it still keeps one answer to a waiting jump for the rest of it. The control: the next frame lands it.
-    /// </summary>
-    [Test]
-    public void Source_SetInsideAnOpenHostFrame_KeepsTheFramesAnswer()
-    {
-        using WaitingJump rig = new();
-        rig.Presenter.HostFrame(open: true);
-        rig.Presenter.Source = rig.Moments;
-        rig.JumpAndWait();
-        rig.Walk();
-
-        rig.Moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
-        int inFrame = rig.Playback.Host.PlaybackTick;
-        rig.Presenter.HostFrame(open: false);
-        rig.Presenter.HostFrame(open: true);
-        rig.Moments.PlayersAt(WaitingJump.Target, new List<ScenePlayer>());
-        rig.Presenter.HostFrame(open: false);
-
-        inFrame.ShouldBe(rig.Stood);
-        rig.Playback.Host.PlaybackTick.ShouldBe(WaitingJump.Target, "the control: the next frame lands it");
-    }
-
-    /// <summary>
     /// **A jump while paused keeps the timeline's corpses, as the props, until play resumes** (D283 group F, round 9; B399,
     /// D270): a paused frame does not advance the host, so the bodies are drawn from the same `CorpsesAt` the readers take,
     /// the timeline's while the jump is not landed. The control: the first played frame lands it, and both are the host's.
@@ -484,21 +460,29 @@ public sealed class HostCorpseReadersTests
     private static string Ticks(IReadOnlyList<SceneSound> sounds) =>
         string.Join(",", sounds.Select(static sound => $"{sound.EntityIndex}@{sound.Tick}"));
 
+    private static readonly IReadOnlyList<SceneRagdoll> TwoNeverBuilt = [NeverBuilt(41, 105), NeverBuilt(42, 107), Built(43, 108)];
+
     /// <summary>
-    /// **The first sound dropped, or two, and the rest kept in order; nothing dropped, the same list** (D283 group F, round
-    /// 9, Sonnet): `Kept`'s copy of the sounds before the first drop, from either end.
+    /// **The first sound dropped, or two, and the rest kept in order** (D283 group F, round 9, Sonnet): `Kept`'s copy of the
+    /// sounds before the first drop, from the start, and past a second drop.
     /// </summary>
     [Test]
-    public void Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrderAndNothingDroppedIsTheSameList()
+    public void Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrder()
     {
-        IReadOnlyList<SceneRagdoll> corpses = [NeverBuilt(41, 105), NeverBuilt(42, 107), Built(43, 108)];
         IReadOnlyList<SceneSound> first = [Decapitated(41, 105), Other(106)];
         IReadOnlyList<SceneSound> twice = [Decapitated(41, 105), Other(106), Decapitated(42, 107), Decapitated(43, 108)];
+
+        Ticks(DecapitationSounds.Kept(TwoNeverBuilt, first, [], repositioned: false)).ShouldBe("50@106");
+        Ticks(DecapitationSounds.Kept(TwoNeverBuilt, twice, [], repositioned: false)).ShouldBe("50@106,43@108");
+    }
+
+    /// <summary>**Nothing dropped hands back the same list** (D283 group F, round 9, Sonnet): no copy on a frame that drops nothing.</summary>
+    [Test]
+    public void Kept_NothingDropped_IsTheSameList()
+    {
         IReadOnlyList<SceneSound> none = [Other(106), Decapitated(43, 108)];
 
-        Ticks(DecapitationSounds.Kept(corpses, first, [], repositioned: false)).ShouldBe("50@106");
-        Ticks(DecapitationSounds.Kept(corpses, twice, [], repositioned: false)).ShouldBe("50@106,43@108");
-        DecapitationSounds.Kept(corpses, none, [], repositioned: false).ShouldBeSameAs(none);
+        DecapitationSounds.Kept(TwoNeverBuilt, none, [], repositioned: false).ShouldBeSameAs(none);
     }
 
     /// <summary>

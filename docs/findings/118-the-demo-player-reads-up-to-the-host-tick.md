@@ -2058,14 +2058,27 @@ record the landing). `DecapitationSounds.Kept` is a loop now, which allocates no
 back when nothing drops, `Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrderAndNothingDroppedIsTheSameList`).
 
 *Review round 9 (Sonnet, Fable), the last frame's tick.* Round 8 pinned the host at 119 on a frame the transport shows
-as 120 and called it the float. Is that the engine's? *Decompiled, then arithmetic:* `Host_FilterTime` (engine.dll
-`0x1801a1920`) keeps `host_frametime` as a float, and `_Host_RunFrame` (`0x1801a5eb0`) widens it into the double
-remainder it divides by the tick interval, so a frame of 0.1 s adds a float's 0.1 and runs six ticks where a double's
-would run seven. The engine's host, given the same frame times, stands on 119 too, and reads 120 only on a later frame
-that adds time. Nothing makes it read 120 on that frame: the engine plays to `dem_stop` (`CDemoPlayer::ReadPacket`), not to
-the header's tick count. So the host is not the divergence and is not changed. The viewer's transport is: its clock is a
-double, and it stops at the header's `PlaybackTicks`, which the engine has no counterpart for. What that cost is gone
-with the next item: a sound no longer follows the transport's tick.
+as 120 and called it the float. Is that the engine's? *Decompiled:* `Host_FilterTime` (engine.dll `0x1801a1920`) keeps
+`host_frametime` as a float, and `_Host_RunFrame` (`0x1801a5eb0`) widens it into the double remainder it divides by the
+tick interval (itself a float). *Corrected in review round 10 (Fable):* round 9 said a float 0.1 runs six ticks where a
+double's would run seven. It does not follow: `(float)0.1` is above 0.1 and the widened `0.015f` below 0.015, and both
+push to more ticks, not fewer. *Measured* (the session rig, the remainder printed at each `RunFrame`): the frames before
+run 7, 7, 6 ticks over 0.1 s each, and the float rounding of each frame time leaves the remainder a few hundred-millionths
+of a second ahead, so the last frame before the transport stops starts at drawn tick 113.33333600, not 113.33333333. The
+transport asks the host for exactly 120, and the viewer turns that into a frame time, `(120 − DrawnTick) × interval` =
+0.09999995771795515 s (`DemoPlayback.AdvanceTo`). As a float that is 0.09999996, rounded down, so the remainder comes to
+0.10499999672 s, 6.99999994 intervals: six ticks, the host on 119, and a remainder a hair above one interval (drawn tick
+120.00000006). The next frame asks for 120 again, which is within a millionth of a second of the drawn tick, so nothing
+more is run (`SameFrameSeconds`). *Arithmetic:* the engine's host, handed the same frame time, does the same, so the host
+is not the divergence and is not changed. *Not read:* whether the engine's `numticks * interval_per_tick` is a float or a
+double product, which moves the drawn tick by a hair and not the playback tick. What the engine never does is aim a frame
+at a tick: its frame times are the wall clock's, and the frame after adds time and reads 120. The viewer's transport is
+the divergence (B937): it derives the last frame's time from a target tick and then stops at the header's
+`PlaybackTicks`, where the engine plays on to `dem_stop` (`CDemoPlayer::ReadPacket`).
+
+*Corrected in review round 10 (Fable):* round 9 said the next item removed this divergence's cost. It moved it. The
+sound no longer plays without its body, but a corpse made at 120 is now never built and its sound never plays, because
+the host never reads 120; the engine reads it on the next frame and plays both. That cost is B937's.
 
 *Review round 9 (Sonnet, Fable), a decapitation the host has not read yet.* The sound schedule is crossed on the
 transport's tick and the bodies are built on the host's, so a decapitation made in (host tick, shown tick] crossed the
@@ -2082,14 +2095,27 @@ and red when a skip keeps the list).
 *Review round 9, the latch's edges.* A seek's pre-roll poses one playthrough frame per tick inside one viewer frame
 (`FramePresenter.Seek`), so `MomentPresenter.NextPreRollFrame` resets the latch with each
 (`NextPreRollFrame_AfterAJumpWaited_AsksItAgain`; the control: the same frame still waits). A source set inside an open
-host frame takes the frame over, the old closed and the new opened (`Source_SetInsideAnOpenHostFrame_KeepsTheFramesAnswer`);
-the demo load is the only setter found, and it runs outside `FrameSequence.Run`, so this guards an order rather than a
-path seen. `CorpsesAt` does not land a jump itself: the sound stage runs after `Simulate`
+host frame took the frame over, the old closed and the new opened. *Removed in review round 10 (Fable, D180):* the demo
+load is the only setter of the window's source, and it runs outside `FrameSequence.Run`, so no production path reached
+it; the forwarding and its test are gone. `CorpsesAt` does not land a jump itself: the sound stage runs after `Simulate`
 (`FrameSequenceTests.Run_OverAFrame_FollowsTheEnginesStageOrder`), whose props land it. While paused no reader advances
 (B399), so after a jump while paused the corpses stay the timeline's until play resumes, and the bodies with them, since
 `RagdollProps` is filled from the same `CorpsesAt` (`CorpsesAt_AJumpWhilePaused_IsTheTimelinesUntilPlayResumes`; red when
 a paused frame advances). That is the props' own rule. A drawn corpse's `PlayerIndex` can change when the jump lands, the
 timeline's player for the host's: the same switch of the whole moment the props make on a pending jump, not a new one.
+
+*Review round 10 (Fable, Sonnet), the waiting list and the seek's deck.* A seek whose pre-roll dealt the deck lands in an
+update that need not be a skip (a pre-roll spread over frames lands after the frame that took the skip), so `Kept` did
+not forget what waited, and a decapitation queued before the landing played again when play next crossed its corpse.
+The landing now forgets the list (`Update_ADecapitationWaitingAcrossALanding_IsNotPlayed`; the control,
+`…WithNoLanding_PlaysWhenItsCorpseIsBuilt`; red with the clear removed). The pre-roll and the landing dealt every
+scheduled `TFPlayer.Decapitated`, where a played frame plays only a built corpse's, so a seek landed another deck than
+the playthrough's (D270): both deal by the same rule now, the pre-roll's against its timeline's corpses (one read tick a
+frame, as its ticks are) and the landing's against the drawn list
+(`AdoptDeck_ADecapitationNeverBuilt_LandsWithThePlaythroughsDeck`; red with either list dropped). Dead code went with it
+(D180): `Kept`'s `!repositioned` guard on queueing, since a skip's frame plays no scheduled sound, and the `Schedule`
+setter's clear, since a new schedule's first pass is a skip, which clears. A frame the sound sits out keeps the list, as
+it keeps every scheduled sound for the next pass (`SoundPresenter.SitOut`).
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's

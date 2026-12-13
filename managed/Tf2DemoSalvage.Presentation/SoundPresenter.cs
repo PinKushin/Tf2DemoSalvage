@@ -230,9 +230,9 @@ public sealed partial class SoundPresenter(
         {
             // A new demo plays from its start. The deck is NOT cleared: its flags live in soundemittersystem.dll for the
             // life of the process, across demos and maps alike (B504).
+            // The waiting decapitations need no clearing: a new schedule's first pass is a skip, which forgets them.
             _schedule = value;
             _playedTo = null;
-            _unreadDecapitations.Clear();
         }
     }
 
@@ -341,6 +341,8 @@ public sealed partial class SoundPresenter(
     /// **Not dealt** (B918 review, Sonnet): such a frame does not advance the schedule either, so dealing the emits alone would
     /// put them ahead of the scheduled sounds the next pass deals for the same ticks, past a pending checkpoint deck, and into a
     /// deal log nothing trims. The deck's divergence on these frames, scheduled and emitted alike, is the one before this fix.
+    /// The decapitations waiting for their corpse are kept: they are scheduled sounds, and a scheduled sound whose tick a sat-out
+    /// frame passed plays at the next pass, which advances the schedule over the span (or skips it, past `CatchUpTicks`).
     /// </remarks>
     public void SitOut(FrameSkip? move)
     {
@@ -522,11 +524,14 @@ public sealed partial class SoundPresenter(
 
         // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
         // batch deals on top of the playthrough's deck.
-        bool landsARebuild = DealRebuiltLanding(schedule, tick);
+        bool landsARebuild = DealRebuiltLanding(schedule, tick, corpses);
 
-        if (landsARebuild && !schedule.Repositioned)
+        // Nothing waiting from before the seek either: the pre-roll dealt its ticks, and a decapitation queued by a frame before
+        // the landing would play again when play next crosses it (round 10).
+        if (landsARebuild)
         {
-            starting = [];
+            _unreadDecapitations.Clear();
+            starting = schedule.Repositioned ? starting : [];
         }
 
         // **The engine cannot seek; it skips, and only a skip back reloads** (B550). `CDemoPlayer::SkipToTick` (engine.dll

@@ -321,8 +321,37 @@ public sealed partial class SoundPresenter
         }
 
         _playedTo = tick;
-        DealSilently(schedule.Repositioned ? [] : starting, schedule.Jumped ? [] : _emitted, tick);
+        DealSilently(schedule.Repositioned ? [] : Built(starting, _dealsTimeline?.Corpses), schedule.Jumped ? [] : _emitted, tick);
         ClearEmitted();
+    }
+
+    /// <summary>
+    /// The scheduled sounds a played frame deals: a decapitation only for a corpse the list built, as <see cref="Update"/>
+    /// plays it (<see cref="DecapitationSounds.Kept"/>; D270, round 10). A deals-only presenter's list is its timeline's,
+    /// one read tick a frame as the pre-roll's ticks are, which holds every corpse by its tick: one it does not hold built is
+    /// never built. Null keeps every sound, as the played frame does with no list.
+    /// </summary>
+    private static IReadOnlyList<SceneSound> Built(IReadOnlyList<SceneSound> scheduled, IReadOnlyList<SceneRagdoll>? corpses)
+    {
+        if (corpses is null)
+        {
+            return scheduled;
+        }
+
+        List<SceneSound>? built = null;
+        for (int i = 0; i < scheduled.Count; i++)
+        {
+            bool deals = DecapitationSounds.BuildOf(corpses, scheduled[i]) == DecapitationSounds.CorpseBuild.Built;
+            if (deals)
+            {
+                built?.Add(scheduled[i]);
+                continue;
+            }
+
+            built ??= [.. scheduled.Take(i)];
+        }
+
+        return built ?? scheduled;
     }
 
     /// <summary>Deals one frame's sounds in its order (<see cref="InFrameOrder"/>), starting none: <see cref="Update"/>'s deal without its start.</summary>
@@ -345,8 +374,11 @@ public sealed partial class SoundPresenter
     /// the schedule's sounds after the pre-roll's last tick and those emitted since — dealt silently and taken out of the
     /// update, which goes on to dispatch what a skip dispatches and deals none of its batches.
     /// </summary>
+    /// <param name="schedule">The schedule.</param>
+    /// <param name="tick">The landing's tick.</param>
+    /// <param name="corpses">The drawn corpses, whose decapitations alone are dealt (<see cref="Built"/>), or null for every sound.</param>
     /// <returns>Whether the update lands such a seek.</returns>
-    private bool DealRebuiltLanding(SoundSchedule schedule, int tick)
+    private bool DealRebuiltLanding(SoundSchedule schedule, int tick, IReadOnlyList<SceneRagdoll>? corpses)
     {
         if (_rebuiltTo is not { } rebuilt)
         {
@@ -365,7 +397,7 @@ public sealed partial class SoundPresenter
             }
         }
 
-        DealSilently(scheduled, _emitted, tick);
+        DealSilently(Built(scheduled, corpses), _emitted, tick);
         ClearEmitted();
 
         return true;

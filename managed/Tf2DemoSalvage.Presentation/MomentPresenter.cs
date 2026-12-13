@@ -232,14 +232,6 @@ public sealed class MomentPresenter
         get => _source;
         set
         {
-            // A source swapped inside an open host frame takes the frame over: the old one's closes, the new one's opens, so
-            // the new one keeps one answer to a waiting jump for the rest of the frame (D270, round 9).
-            if (_inHostFrame && !ReferenceEquals(_source, value))
-            {
-                (_source as TimelineMoments)?.HostFrame(open: false);
-                (value as TimelineMoments)?.HostFrame(open: true);
-            }
-
             _source = value;
             _moment.EarlierPlayer = value is null ? null : value.ActivityPlayerAt;
             _framedAt = null;

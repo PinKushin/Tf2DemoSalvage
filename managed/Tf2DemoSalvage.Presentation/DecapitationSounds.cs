@@ -110,7 +110,7 @@ public static class DecapitationSounds
     /// corpse is now built, then the frame's scheduled sounds less those whose corpse was never built; a decapitation whose
     /// corpse is not read yet waits in <paramref name="unread"/> for the frame that builds it.
     /// </summary>
-    /// <param name="corpses">The drawn corpses, or null for none, which keeps every sound and forgets the waiting ones.</param>
+    /// <param name="corpses">The drawn corpses, or null for none, which keeps every sound.</param>
     /// <param name="sounds">The frame's scheduled sounds.</param>
     /// <param name="unread">The decapitations still waiting, kept by the caller across frames.</param>
     /// <param name="repositioned">Whether the frame is a skip's: nothing waits across one, as a seek's emits are its landing's.</param>
@@ -121,11 +121,13 @@ public static class DecapitationSounds
         ArgumentNullException.ThrowIfNull(sounds);
         ArgumentNullException.ThrowIfNull(unread);
 
-        if (corpses is null || repositioned)
+        // A skip's frame plays none of the schedule (`SoundSchedule.Advance` answers none), so all this does there is forget.
+        if (repositioned)
         {
             unread.Clear();
         }
 
+        // Only a source other than `TimelineMoments` has no list, and it never queues one.
         if (corpses is null)
         {
             return sounds;
@@ -160,7 +162,7 @@ public static class DecapitationSounds
                 continue;
             }
 
-            if (build == CorpseBuild.Unread && !repositioned)
+            if (build == CorpseBuild.Unread)
             {
                 unread.Add(sounds[i]);
             }

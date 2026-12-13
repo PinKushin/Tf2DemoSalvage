@@ -4002,12 +4002,12 @@ public sealed class ViewerSessionTests
     /// session's own frame asks at (`_transport.CurrentTick`, the scrubber's tick; the rig's fake records it as shown).
     /// </summary>
     /// <remarks>
-    /// **The last three cases are the frame the transport and the host disagree on** (round 8, Gemini, Sonnet): the demo's
-    /// header ends at 120 and the transport stops there, but the host's frame time is a float (`Host_FilterTime`, engine.dll
-    /// `0x1801a1920`) widened into a double remainder (`_Host_RunFrame`, `0x1801a5eb0`), so the last frame's 0.1 seconds run
-    /// six ticks, not seven, and its playback tick is 119. No host is landed on the tick asked, so a corpse list read off the
-    /// landed host was none, and none kept every sound; the drawn list (`CorpsesAt`) is the host's whatever tick it stands
-    /// on. A corpse made at 120 the host never reads, so its sound never plays (round 9): `OnDataChanged` alone emits it.
+    /// **The last three cases are the frame the transport and the host disagree on** (round 8, Gemini, Sonnet; measured in
+    /// round 10, finding 118): the demo's header ends at 120 and the transport stops there. The last frame's time is aimed at
+    /// 120 from a drawn tick the earlier frames' float rounding left a hair ahead, and as a float (`Host_FilterTime`,
+    /// engine.dll `0x1801a1920`) it rounds down, to 6.99999994 intervals of the remainder (`_Host_RunFrame`, `0x1801a5eb0`):
+    /// six ticks, playback tick 119. No host is landed on the tick asked, so a corpse list read off the landed host was
+    /// none, and none kept every sound; the drawn list (`CorpsesAt`) is the host's whatever tick it stands on.
     /// The control: the frame that crossed the sound was off the host there and on it in the first two.
     /// </remarks>
     /// <param name="made">The tick the second corpse is made at, whose sound the schedule holds.</param>
@@ -4018,6 +4018,8 @@ public sealed class ViewerSessionTests
     [TestCase(105, 115, 2, false, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
     [TestCase(117, 118, 1, true, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeOnAFrameOffItsTick_IsNotPlayed")]
     [TestCase(117, 125, 2, true, TestName = "PlaySoundsOver_ADecapitationTheHostMadeOnAFrameOffItsTick_IsPlayed")]
+    // Not the engine's answer: the engine reads 120 on the next frame and plays it, with its body. The host never reads 120
+    // because the transport stops there (B937); this holds that the sound waits for the host's corpse meanwhile.
     [TestCase(120, 125, 1, true, TestName = "PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed")]
     public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected, bool offTheHost)
     {
@@ -4058,8 +4060,7 @@ public sealed class ViewerSessionTests
         for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > deleted); frame++)
         {
             rig.Session.RenderFrame();
-            asked.Add((rig.Transport.LastShownTick, moments.Playback?.Host.PlaybackTick ?? -1));
-            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.LastShownTick);
+            asked.Add((rig.Transport.LastShownTick, moments.Playback?.Host.PlaybackTick ?? -1));            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.LastShownTick);
         }
 
         rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds
