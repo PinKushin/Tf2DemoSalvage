@@ -2115,5 +2115,57 @@ draws nothing. The models the client loads outside the tables come by other rout
 **What the port does to the owner's load, beyond D286's hitch.** The tables preload every entry they carry at signon,
 so parity loads them all behind the loading screen: 1013 models on z1800 against 809 today, and 1250 on the 2026 f12
 match against 469 (the `precache-vs-needed` sections above). That makes the level load longer, and it uses more memory,
-on every demo that opens. D286 settled the mid-match hitch, not a longer load, so this goes to the owner before the
-port is built. The panel models stay preloaded either way: no table names them, so the port does not touch them.
+on every demo that opens. The panel models stay preloaded either way: no table names them, so the port does not touch
+them.
+
+**Decided: table parity.** The owner had already said it, in D286's follow-up: *"shouldnt tf2 prechache, all be during
+load too? its literally called a PREchache"*. D89 and D129 stand: performance never buys a departure. The longer load
+and the extra memory are the engine's own cost. They are measured and recorded below, not traded away.
+
+**Which engine build these addresses belong to.** Every engine.dll address in the group D sections (`0x1800a3d10`,
+`0x1800a2da0`, `0x1801e6880`, `0x1801ca310`, the vtable `0x1803af8b8`, and the rest) is from the build before TF2's
+2026-12-12 update (PatchVersion 11336148, which rewrote engine.dll). They are not valid against the current install.
+A new read names its build.
+
+### Group D, the precache tables are the level's model list (2026-12-12, landed)
+
+`DemoTimeline.Precached` holds every `modelprecache` and `DynamicModels` entry the table callbacks fire on, read through
+`PrecacheArrivals` inside the timeline build. `DemoModels.Needed` is now built from it: the tables' studio models, D287's
+item models, the HUD panels' models, and the break pieces the client lists itself (a custom model's and the ghosts',
+`InitPlayerGibs`, `c_tf_player.cpp:7362`). `DemoModels.Sprites` takes the tables' `.vmt` and `.spr` entries; a rope's
+`_back` material and the two head labels stay walks, because the client precaches those itself. The timeline walk is gone,
+with no fallback: props, viewmodels, held weapons, the class roster, the arrows and dispenser list, custom models, ghosts,
+halos and suns. `ToPack` is gone too. `Precache` packs `Needed`, so B195's two lists are one.
+
+**Nothing the old list held is lost.** On both demos the earlier measurement found that every model only the old list
+held was an item family (400 on z1800, 224 on f12), and the pairs keep those. On z1800 after the change, `precache-vs-needed`
+reports 400 in `Needed` only (the same item families) and 111 in the tables only: 39 brush entries and 72 materials,
+which are the sprites list's. No table studio model is missing from `Needed`. The pairs control holds: 1303 from pairs
+and from the timeline's tracks, 0 differences. *Measured on the corpus.*
+
+**The cost, probe `level-load`** (the production path: `LoadedMap.Read`, `LevelSystems.Bind`, `DemoModels.Precache`;
+CPU side only, no GPU upload; the heap after full collections with the map alive):
+
+| demo | listed models | sprites | entity models loaded | packed | vertices | load | managed heap |
+|---|---|---|---|---|---|---|---|
+| z1800, before | 809 | 7 | 918 | 924 | 6,414,249 | 34.0 s | 3271 MB |
+| z1800, after | 1303 | 74 | 1412 | 1392 | 11,177,430 | 39.2 s | 5009 MB |
+| f12, before | 469 | 5 | 749 | 757 | 3,883,269 | 31.9 s | 2901 MB |
+| f12, after | 1204 | 73 | 1484 | 1342 | 11,464,890 | 32.0 s | 5602 MB |
+
+One run each, so the load times are single samples. The memory is the larger cost: 1.7 GB more on z1800 and 2.7 GB more
+on f12.
+
+**Above the engine in timing only, and still open.** These load at level load here, and later in the engine:
+
+- an entry that arrives mid-match (none in the thirteen demos measured). The engine loads it in the frame that reads it
+  (D286).
+- an entry without `RES_PRELOAD` (only index 0 measured). The engine loads it on the first `GetModel`, and logs a cache
+  miss.
+- a `DynamicModels` entry. The engine loads it when an entity names it.
+- a rope's `_back` material and the head labels. The client precaches each when the entity is made.
+
+The engine loads every one of these too; none is loaded that the engine would not. They stay at level load because
+`MapAssets` has no load after the first one. Its material table is about twenty-five parallel lists, and the textures
+upload once. Loading in the frame, and a lazy `GetModel` with its cache-miss line, need a material table that grows and
+an upload that adds textures. That is its own piece of work and is not built.

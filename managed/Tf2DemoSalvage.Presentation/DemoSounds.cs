@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <remarks>
 /// **This was the interesting half of <c>MainForm.PrecacheSounds</c>** (B188, D90) — a question
 /// about a demo and an install, asked from a window that had neither to do with it. It is
-/// <c>DemoModels.ToPack</c>'s sibling and shares its reasoning.
+/// <c>DemoModels.Needed</c>'s sibling and shares its reasoning.
 ///
 /// **Two sources, and the second is easy to forget.** The timeline names every sound the recording
 /// plays; the soundscape catalog names the AMBIENCE, which no timeline mentions because a soundscape

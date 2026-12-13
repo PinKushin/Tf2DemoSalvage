@@ -78,11 +78,12 @@ public sealed class HudModelLoadsProbe : IProbe
         DemoTimeline timeline = ProbeInstall.Timeline(demoBytes, game);
         IReadOnlySet<(string ClassName, int Item)> pairs = ItemLookAhead.Collect(demoBytes);
 
-        // The level's two lists as a load runs them (review 21 item 6, one method): a FRESH timeline each run, so `Needed`
-        // walks the carried items as a load's does and `ToPack` takes the held walk; one discarded warm-up, then the median
-        // of three of `Needed`, of `ToPack`, and of the two together. The walk alone is timed the same way.
+        // The level's list asked twice, as a load asks it (map read, then precache; review 21 item 6, one method): a FRESH
+        // timeline each run, so the first ask walks the carried items as a load's does and the second takes the held walk;
+        // one discarded warm-up, then the median of three of each ask and of the two together. The walk alone is timed the
+        // same way. "ToPack" below names the second ask.
         HashSet<string> needed = DemoModels.Needed(timeline, pairs, game);
-        HashSet<string> toPack = DemoModels.ToPack(timeline, pairs, game);
+        HashSet<string> toPack = DemoModels.Needed(timeline, pairs, game);
         System.Diagnostics.Stopwatch clock = new();
         List<(double Needed, double ToPack, double Walk)> runs = [];
         HashSet<string> carried = new(StringComparer.OrdinalIgnoreCase);
@@ -94,7 +95,7 @@ public sealed class HudModelLoadsProbe : IProbe
             DemoModels.Needed(fresh, pairs, game);
             double neededRun = clock.Elapsed.TotalMilliseconds;
             clock.Restart();
-            DemoModels.ToPack(fresh, pairs, game);
+            DemoModels.Needed(fresh, pairs, game);
             double toPackRun = clock.Elapsed.TotalMilliseconds;
             carried.Clear();
             clock.Restart();

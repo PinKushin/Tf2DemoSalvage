@@ -490,8 +490,8 @@ public sealed class WeaponModelsTests
     /// replaces a prop's model with `GetPlayerDisplayModel` at draw time for every prop carrying an
     /// item index — `CEconEntity::UpdateModelToClass` lets the item win over the networked one
     /// (`econ_entity.cpp:411`) — so the model that reaches the renderer is named by the ITEM and not
-    /// by the track. `DemoModels.Needed` builds the asset load list by walking tracks, so without
-    /// this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
+    /// by the track. `DemoModels.Needed` builds the asset load list from the precache tables, which
+    /// need not name an item's model, so without this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
     /// has no such key, and the prop packs no batches.
     ///
     /// **Measured before it was written**: on `20130518_0313_cp_granary_blu_blu`, 34 of the 66 models
@@ -518,7 +518,7 @@ public sealed class WeaponModelsTests
     /// <remarks>
     /// **A track carrying no item contributes nothing**, which is what keeps the walk from being
     /// "yield everything": an ordinary prop's model is named by the wire and already covered by the
-    /// track walk in `DemoModels.Needed`.
+    /// precache tables in `DemoModels.Needed`.
     ///
     /// **This does NOT test the `ItemDefinitionIndex` guard, and saying so is the point.** Removing
     /// that guard reddens nothing, because `For(null, …)` returns null and the walk yields nothing

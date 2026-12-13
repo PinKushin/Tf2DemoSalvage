@@ -25,18 +25,6 @@ namespace Tf2DemoSalvage.Scene;
 public static class DemoModels
 {
     /// <summary>
-    /// The models the engine precaches at level load that no track or table names, in both of B195's sets, with an
-    /// install only (without one there is nothing to precache from).
-    /// </summary>
-    /// <remarks>
-    /// Every arrow model, precached with the weapons: a bolt's temp model is in no track and no table (B415). And the
-    /// dispenser a crouched spy is drawn as (B767): `CObjectDispenser::Precache` precaches it at level load
-    /// (`tf_obj_dispenser.cpp:488`), whether or not anyone builds one, and its pieces with it (`:489`), which a gibbed
-    /// spy drawn as it breaks into (B766).
-    /// </remarks>
-    private static readonly string[] LevelLoadModels = [.. BoltImpacts.ArrowModels, Disguise.DispenserModel];
-
-    /// <summary>
     /// What the HUD's item panels can attach for any item a player carries (B779 review 19, B812): the class panel's
     /// `EquipItem` model (`TfPlayerModelPanel.DisplayModel`) for every class and team, its world attachments, and a paint-kit
     /// weapon's StatTrak module.
@@ -230,13 +218,6 @@ public static class DemoModels
     /// <summary>The highest player class index; zero is "no class".</summary>
     private const int LastClass = 9;
 
-    /// <summary><see cref="LevelLoadModels"/> and the dispenser's break pieces, into one of the two sets.</summary>
-    private static void AddLevelLoadModels(GameContent game, HashSet<string> paths)
-    {
-        paths.UnionWith(LevelLoadModels);
-        paths.UnionWith(GibsOf(Disguise.DispenserModel, game));
-    }
-
     /// <summary>Pack every model a demo will show, before anything is drawn.</summary>
     /// <param name="models">Where packed models live.</param>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
@@ -269,10 +250,9 @@ public static class DemoModels
     /// a single frame here, and an asynchronous load would only move the hitch rather than remove
     /// it — the first appearance would still wait.
     ///
-    /// **The timeline is a better list than `modelprecache`, which is what the engine uses.** The
-    /// table names what the SERVER precached, including models this recording never shows; the
-    /// tracks name what actually appears. Both are known before the first frame, which is the part
-    /// that matters, so the narrower list wins at no cost.
+    /// **The list is <see cref="Needed"/>, the one the asset loader read** (B195: one list, so nothing packs without
+    /// geometry or loads without a pack). It is the precache tables' list, as the engine's is (D283 group D), and no
+    /// longer a walk of what the recording shows: the owner, *"its literally called a PREchache"*.
     /// </remarks>
     public static void Precache(
         EntityModelSet models, DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent? game, ILogger render)
@@ -290,7 +270,7 @@ public static class DemoModels
         {
             long packedAt = Stopwatch.GetTimestamp();
 
-            HashSet<string> packing = ToPack(timeline, items, game);
+            HashSet<string> packing = Needed(timeline, items, game);
 
             // **Said out loud because an attachment that is never packed looks exactly like an
             // attachment the schema does not declare** — both draw nothing. The renderer's own
@@ -324,26 +304,30 @@ public static class DemoModels
         }
     }
 
-    /// <summary>Every studio model the demo shows, at any tick, from any source.</summary>
+    /// <summary>Every studio model the level loads: the precache tables', the items', the HUD panels', and the client's gibs.</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
     /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="game">What the install provides.</param>
     /// <returns>Distinct model paths, compared without regard to case.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
     /// <remarks>
-    /// **Four sources, and three of them are easy to forget** — each was a real bug:
+    /// **The precache tables are the list, as they are the engine's** (D283 group D, finding 118; D89). `SetModel`
+    /// (engine.dll x64 <c>0x1800a3d10</c>) loads every <c>modelprecache</c> entry with <c>RES_PRELOAD</c> as it arrives, and a
+    /// client <c>PrecacheModel</c> is only a lookup (<c>c_baseentity.cpp:4730-4733</c>), so what the server precached is
+    /// what the client holds: every class model, every viewmodel, the arrows and the dispenser, a robot, the ghosts, the
+    /// server's gibs, whether or not this recording shows them. This replaced a walk of the timeline (props, viewmodels,
+    /// held weapons, the class roster), which named only what the recording showed. The owner: *"its literally called a
+    /// PREchache"*.
     ///
-    /// <list type="bullet">
-    /// <item><b>Every class, not only the ones standing at tick zero.</b> A player can switch class
-    /// at any moment, so a set built from who is playing now is missing whatever they change to, and
-    /// that player simply vanishes mid-round. Nine models is the whole roster and it loads once.</item>
-    /// <item><b>The viewmodels</b>, which are in neither of the other sets: a viewmodel has no origin
-    /// so the timeline deliberately keeps it out of <c>Props</c>. It cost a whole feature — the
-    /// viewer resolved <c>c_demo_arms.mdl</c>, packed it, reported "0 instances" and drew nothing,
-    /// with the model in the archive the entire time.</item>
-    /// <item><b>The held weapons</b>, which are not entities at all and are resolved through the item
-    /// schema.</item>
-    /// </list>
+    /// **Above the engine in timing only, and said:** an entry arriving mid-match (none in thirteen measured demos), one
+    /// without <c>RES_PRELOAD</c> (only index 0 measured), and a <c>DynamicModels</c> entry the engine loads when an entity
+    /// names it are all loaded here at level load, because <see cref="MapAssets"/> has no load after it (finding 118 lists
+    /// that as open). Each is a model the engine also loads; none is loaded that the engine would not.
+    ///
+    /// The three sources the tables do not hold: D287's items (<see cref="WeaponModels.AllWornIn"/>,
+    /// <see cref="WeaponModels.AllAttachmentsIn"/>, loaded through the dynamic loader in the engine), the HUD panels'
+    /// models (<c>FindOrLoadModel</c>, <c>basemodelpanel.cpp:407</c>), and the break lists the client builds itself for a
+    /// player's drawn model (<see cref="AddClientGibs"/>).
     /// </remarks>
     public static HashSet<string> Needed(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
     {
@@ -352,23 +336,8 @@ public static class DemoModels
 
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string model in game.ModelPaths())
-        {
-            paths.Add(model);
-
-            foreach (string gib in GibsOf(model, game))
-            {
-                paths.Add(gib);
-            }
-        }
-
-        if (paths.Count > 0)
-        {
-            AddLevelLoadModels(game, paths);
-        }
-
-        // **Not under that guard** (B779 review 21 item 3): the engine's panels have no such condition, and this reads only
-        // the install's HUD files and schema, so it adds nothing without them. In both lists alike, the same way.
+        // The engine's panels have no condition on a demo (B779 review 21 item 3); this reads only the install's HUD files
+        // and schema, so it adds nothing without them.
         AddPanelModels(timeline, game, paths);
 
         if (timeline is not { } demo)
@@ -376,61 +345,20 @@ public static class DemoModels
             return paths;
         }
 
-        AddCustomModels(demo, game, paths);
-        AddGhostModels(demo, game, paths);
-
-        foreach (ScenePropTrack track in demo.Props)
-        {
-            // **A studio track can have no path yet, and that is not a model to load.** A weapon
-            // whose model the wire never carried reaches Core with an empty path and an item
-            // number — `CEconEntity::UpdateModelToClass` resolves it from `items_game.txt`, which
-            // Core cannot read — and its kind is Studio because every `model_player` is a `.mdl`.
-            //
-            // Passing the empty string on threw out of `PakFile.ReadFile` and killed the viewer at
-            // load. The models themselves are not lost: `game.Weapons.AllIn` below walks what every
-            // player holds and resolves each through the same item schema, so `c_medigun.mdl` is
-            // loaded by the route that knows its name.
-            // Every model the entity named in its life, since a tick before a swap draws the earlier one (B548).
-            foreach (string path in track.ModelPaths)
-            {
-                if (path.Length > 0 && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
-                {
-                    paths.Add(path);
-                }
-            }
-        }
-
-        foreach (string arms in demo.ViewmodelModels)
-        {
-            paths.Add(arms);
-        }
-
-        foreach (string weapon in game.Weapons.AllIn(demo))
-        {
-            paths.Add(weapon);
-        }
+        paths.UnionWith(TableModels(demo, SceneModelKind.Studio));
+        AddClientGibs(demo, game, paths);
 
         // **The extra models an item hangs on itself, which appear in no track and no string
         // table.** `attached_models` names them in the item schema and the entity networks only its
-        // item index, so nothing above can find them — measured on the shipped schema, 325
-        // definitions declare at least one.
-        //
-        // **This list and the packing set are DIFFERENT lists, and that is B195.** Adding
-        // attachments to the packer alone put the Degreaser's pilot light in `EntityModelSet` with
-        // no geometry behind it: `Add` writes the model's key, sets `added`, and then drops out
-        // silently when the geometry lookup answers nothing — so the count rose, the draw emitted
-        // an instance, and the renderer reported "posed before its geometry was uploaded". The
-        // asset loader is what actually reads the file, so the path has to be here too.
+        // item index — measured on the shipped schema, 325 definitions declare at least one.
         foreach (string attachment in game.Weapons.AllAttachmentsIn(items))
         {
             paths.Add(attachment);
         }
 
-        // **What an ITEM names for ITSELF, which no track carries** (B379). The walk over `demo.Props`
-        // above adds a track's own path, and a worn item does not have one: `WeaponPropModels.Resolve`
+        // **What an ITEM names for ITSELF, which no table need carry** (B379): `WeaponPropModels.Resolve`
         // replaces the prop's model from `GetPlayerDisplayModel` at draw time for every prop with an
-        // item index, so the model that reaches the renderer was never on the track this list is built
-        // from. Measured on `20130518_0313_cp_granary_blu_blu`: 34 of the 66 models that packed no
+        // item index, so the model that reaches the renderer was never on its track. Measured on `20130518_0313_cp_granary_blu_blu`: 34 of the 66 models that packed no
         // geometry at all were absent from this set and named by no track — every one a
         // `models/player/items/…` cosmetic, thirteen of them undrawn on each frame, while the asset
         // load reported `ASKED FOR 166; HAVE 166; MISSING 0` and was telling the truth.
@@ -442,110 +370,22 @@ public static class DemoModels
         return paths;
     }
 
-    /// <summary>Every model to pack before playback, so nothing is read mid-match.</summary>
-    /// <param name="timeline">The decoded demo, or null when none is open.</param>
-    /// <param name="items">Every (class, item) the demo's entities carry, D287's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
-    /// <param name="game">What the install provides.</param>
-    /// <returns>Distinct model paths, compared without regard to case.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="game"/> is null.</exception>
-    /// <remarks>
-    /// **This is NOT <see cref="Needed"/>, and the two disagreeing is B195.** This set is what gets
-    /// PACKED into the vertex buffer; `Needed` is what gets DECODED by the asset loader. They are
-    /// built from different sources — this one from the timeline's own accessor plus the class
-    /// roster, that one from the prop tracks, the viewmodels and the item schema — so a path in one
-    /// and not the other either packs to nothing or hitches on first sight. Neither fails loudly.
-    ///
-    /// Kept as it was rather than unified here, because merging them changes which models are packed
-    /// and that wants its own measurement rather than riding along with a move. **One part IS shared**
-    /// (B779 reviews 19-21): every HUD panel's model comes from <see cref="AddPanelModels"/>, which both
-    /// lists call the same way, with one carried-item walk for both (<see cref="CarriedPanelModels"/>)
-    /// and, within a level's load, one HUD view (<see cref="GameContent.LevelHudArchives"/>, review 22
-    /// item 4) — so within a load they agree on those.
-    ///
-    /// **The class models are added because a player's model is chosen at runtime.** Nothing on the
-    /// wire carries it — `CTFPlayerClassShared::GetModelName` resolves it from the class script — so
-    /// a player track's own path may not name every model that player will wear.
-    /// </remarks>
-    public static HashSet<string> ToPack(DemoTimeline? timeline, IEnumerable<(string ClassName, int Item)> items, GameContent game)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-        ArgumentNullException.ThrowIfNull(game);
-
-        HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
-
-        if (timeline is { } demo)
-        {
-            // Props, players and — the one a caller would miss — the viewmodels, which change on
-            // every weapon switch and are private to the timeline.
-            foreach (string path in demo.ModelPaths())
-            {
-                paths.Add(path);
-            }
-        }
-
-        foreach (string model in game.ModelPaths())
-        {
-            paths.Add(model);
-
-            foreach (string gib in GibsOf(model, game))
-            {
-                paths.Add(gib);
-            }
-        }
-
-        if (game.ModelPaths().Any())
-        {
-            AddLevelLoadModels(game, paths);
-        }
-
-        // Not under that guard, as in `Needed` (review 21 item 3).
-        AddPanelModels(timeline, game, paths);
-
-        // **The extra models items hang on themselves**, which appear in no track and in no string
-        // table: `attached_models` names them in the item schema, and the entity that carries them
-        // networks only its item index. Measured on the shipped schema, 325 definitions declare at
-        // least one — the Degreaser's pilot light, the Quick-Fix's `c_overhealer.mdl`.
-        //
-        // Packed up front like everything else here, because the engine treats loading geometry
-        // during play as a programming error (D86) and an attachment is discovered exactly when the
-        // item is drawn.
-        if (timeline is { } withItems)
-        {
-            AddCustomModels(withItems, game, paths);
-            AddGhostModels(withItems, game, paths);
-
-            foreach (string attachment in game.Weapons.AllAttachmentsIn(items))
-            {
-                paths.Add(attachment);
-            }
-
-            // **And what the item names for ITSELF** (B379). B195's whole point is that this set and
-            // `Needed` disagreeing is a defect in either direction: a path packed and not loaded
-            // draws nothing, and one loaded and not packed hitches on first sight. The worn models
-            // were in neither.
-            foreach (string worn in game.Weapons.AllWornIn(items))
-            {
-                paths.Add(worn);
-            }
-        }
-
-        return paths;
-    }
+    /// <summary>The models of one kind the precache tables named, in the order they arrived.</summary>
+    /// <param name="demo">The demo, for its arrivals.</param>
+    /// <param name="kind">Studio for <see cref="Needed"/>, sprite for <see cref="Sprites"/>; a brush entry (<c>*N</c>) is neither.</param>
+    /// <returns>The names.</returns>
+    private static IEnumerable<string> TableModels(DemoTimeline demo, SceneModelKind kind) =>
+        demo.Precached.Select(arrival => arrival.Name).Where(name => name.Length > 0 && ScenePropTrack.Classify(name) == kind);
 
     /// <summary>Every entity sprite's material, which is in no other load list (B378).</summary>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
     /// <returns>Distinct model paths of kind <see cref="SceneModelKind.Sprite"/>.</returns>
     /// <remarks>
-    /// **A sprite is not in <see cref="Needed"/> and should not be.** That walk adds a track's path
-    /// only when its kind is <c>Studio</c>, because everything it feeds reads a `.mdl`; a sprite's
-    /// "model" is a `.vmt` or a `.spr` and handing one to a model loader draws nothing and reports
-    /// nothing — which the loader's own remarks already say. So the paths need their own list rather
-    /// than a relaxed filter on that one.
-    ///
-    /// **Unlike the worn models of B379, these ARE named by a track**, so this is a filter and not a
-    /// resolve: `env_sprite` networks its model index like any other entity and the string table
-    /// turns it into `materials/Sprites/light_glow03.vmt`. The two lists are separate because they
-    /// load different things, not because the paths come from different places.
+    /// **A sprite is not in <see cref="Needed"/> and should not be.** That list holds only studio
+    /// models, because everything it feeds reads a `.mdl`; a sprite's "model" is a `.vmt` or a `.spr`
+    /// and handing one to a model loader draws nothing and reports nothing. Both lists come from the
+    /// same precache tables (D283 group D); they are separate because they load different things.
+    /// The client's own precaches stay walks: a rope's `_back` material and the head labels.
     /// </remarks>
     public static HashSet<string> Sprites(DemoTimeline? timeline)
     {
@@ -556,31 +396,18 @@ public static class DemoModels
             return paths;
         }
 
+        // **The tables' sprites, as the engine's** (D283 group D): every sprite, beam halo (`m_nHaloIndex`), rope material
+        // and sun material (`CSun::Activate` precaches both as models, `sun.cpp:173-174`) is a `modelprecache` entry, so the
+        // tables name them whether or not a track does.
+        paths.UnionWith(TableModels(demo, SceneModelKind.Sprite));
+
         foreach (ScenePropTrack track in demo.Props)
         {
-            // Every sprite the entity named in its life, since a tick before a swap draws the earlier one (B548).
-            List<string> sprites = [.. track.ModelPaths.Where(
-                path => path.Length > 0 && ScenePropTrack.Classify(path) == SceneModelKind.Sprite)];
-
-            if (sprites.Count == 0)
-            {
-                continue;
-            }
-
-            paths.UnionWith(sprites);
-
-            // **A beam names a second sprite, its halo** — `m_nHaloIndex`, drawn by `BeamDrawHalo` beside the shaft.
-            // Every corpus spotlight's is `sprites/light_glow03.vmt`, which an `env_sprite` on the same map usually
-            // asks for too; "usually" is not a reason to leave a beam's halo to chance.
             foreach ((int at, ScenePose pose) in track.Keyframes)
             {
-                if (pose.Beam?.HaloPath is { Length: > 0 } halo)
-                {
-                    paths.Add(halo);
-                }
-
-                // **And a rope names its translucent anti-aliasing material**, `<material>_back` (`c_rope.cpp:1323`) —
-                // of the material it held while it was a rope, not of every material the slot ever named (B548).
+                // **A rope's translucent anti-aliasing material is the CLIENT's**, `<material>_back` (`c_rope.cpp:1323`),
+                // so it comes from the rope's own track: of the material it held while it was a rope, not of every
+                // material the slot ever named (B548).
                 if (pose.Rope is not null && track.FactsAt(at).ModelPath is { Length: > 0 } material)
                 {
                     paths.Add(EntityRopes.BackMaterialPath(material));
@@ -599,22 +426,6 @@ public static class DemoModels
         {
             paths.Add(HeadLabels.RedMaterial);
             paths.Add(HeadLabels.BlueMaterial);
-        }
-
-        // **A sun names two, its core's and its glow's** (B378) — `m_nMaterial` and `m_nOverlayMaterial`, precached as
-        // models by `CSun::Activate` (`sun.cpp:173-174`). A sun has no track: it comes through its own feed.
-        foreach ((int _, SceneSun[] suns) in demo.Suns.Samples)
-        {
-            foreach (SceneSun sun in suns)
-            {
-                foreach (string? material in (string?[])[sun.Material, sun.OverlayMaterial])
-                {
-                    if (material is { Length: > 0 })
-                    {
-                        paths.Add(material);
-                    }
-                }
-            }
         }
 
         return paths;
@@ -694,8 +505,7 @@ public static class DemoModels
     /// rather than drawing late: a gib is in no <c>ScenePropTrack</c>, no string table and no item
     /// schema, because it is not an entity until a player gibs. By then the loader is a dictionary
     /// rather than an on-demand read, so a gib missing from these sets packs to nothing for ever —
-    /// B195 one layer over, and the reason it belongs in BOTH <see cref="Needed"/> and
-    /// <see cref="ToPack"/>.
+    /// B195 one layer over, and the reason it belongs in <see cref="Needed"/>.
     ///
     /// **A missing or malformed <c>.phy</c> yields nothing rather than throwing.** Most models ship
     /// none, and a file that will not parse is reported where it is read for its geometry —
@@ -705,47 +515,23 @@ public static class DemoModels
     private static IReadOnlyList<string> GibsOf(string model, GameContent game) =>
         [.. BreakPiecesOf(model, game).Select(piece => PhysicsModel.GibPath(piece.Model))];
 
-    /// <summary>Every custom model a player carried, and its break pieces, into one of the two sets (B763, B195).</summary>
-    /// <param name="demo">The demo, for its custom models.</param>
+    /// <summary>The break pieces the CLIENT lists for a player's drawn model that is not a class model (B763, B766).</summary>
+    /// <param name="demo">The demo, for its custom models and whether it has a ghost.</param>
     /// <param name="game">The install, for the break lists.</param>
     /// <param name="paths">The set added to.</param>
     /// <remarks>
-    /// `SetCustomModel` precaches the model (`tf_playerclass_shared.cpp:95-101`), and the client's `InitPlayerGibs` builds
-    /// its break list from it (`c_tf_player.cpp:7362`), so a robot, its corpse and its pieces are all drawn from it. A
-    /// player track has no model path and the roster is the class scripts', so nothing else here names it. With an
-    /// install only, as the roster is: a custom model is drawn only where the class model could be.
+    /// The models are the tables' (`SetCustomModel` precaches one, `tf_playerclass_shared.cpp:95-101`; the server precaches
+    /// the ghosts, `tf_player.cpp:2893-2897`), but the break list is the client's: `InitPlayerGibs` builds it from the
+    /// custom model (`c_tf_player.cpp:7362`), and a gibbed ghost breaks his drawn model (`CreatePlayerGibs`, `:7453-7454`).
+    /// The server's own `PrecacheGibsForModel` puts a class model's pieces in the table; nothing puts these there.
     /// </remarks>
-    private static void AddCustomModels(DemoTimeline demo, GameContent game, HashSet<string> paths)
+    private static void AddClientGibs(DemoTimeline demo, GameContent game, HashSet<string> paths)
     {
-        if (!game.ModelPaths().Any())
-        {
-            return;
-        }
+        IEnumerable<string> drawn = demo.HasGhosts ? [.. demo.CustomModels, PlayerProps.GhostBlu, PlayerProps.GhostRed] : demo.CustomModels;
 
-        foreach (string model in demo.CustomModels)
+        foreach (string model in drawn)
         {
-            paths.Add(model);
             paths.UnionWith(GibsOf(model, game));
-        }
-    }
-
-    /// <summary>The two ghosts, into one of the two sets, when a player in the demo is ever one (B767, B195).</summary>
-    /// <param name="demo">The demo, for whether it has a ghost.</param>
-    /// <param name="game">The install; with none nothing is drawn.</param>
-    /// <param name="paths">The set added to.</param>
-    /// <remarks>`ValidateModelIndex` draws a player in ghost mode as one of them (`c_tf_player.cpp:9004-9014`).</remarks>
-    private static void AddGhostModels(DemoTimeline demo, GameContent game, HashSet<string> paths)
-    {
-        if (!demo.HasGhosts || !game.ModelPaths().Any())
-        {
-            return;
-        }
-
-        // And each one's pieces: a gibbed ghost breaks his drawn model, the ghost (`CreatePlayerGibs`, `:7453-7454`, B766).
-        foreach (string ghost in (string[])[PlayerProps.GhostBlu, PlayerProps.GhostRed])
-        {
-            paths.Add(ghost);
-            paths.UnionWith(GibsOf(ghost, game));
         }
     }
 

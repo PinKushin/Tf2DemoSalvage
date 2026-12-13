@@ -47,6 +47,24 @@ public sealed class ModelPathsStringTablesBlockTests
         }
     }
 
+    /// <summary>
+    /// **The level's model list is the precache table's, as the engine's is** (D283 group D, finding 118): every
+    /// <c>modelprecache</c> entry the table callback fires on (<c>PrecacheArrivals</c>, guard index &gt; 1) is on
+    /// <see cref="DemoTimeline.Precached"/>, whether or not an entity ever names it. Here the block's bird, which no entity
+    /// uses (the prop names index 1). The control: index 1, the signon's entry, is under the guard and absent, and without
+    /// the block nothing at index 2 arrived.
+    /// </summary>
+    [Test]
+    public void Precached_AModelThePrecacheTableNamesAndNoEntityUses_IsListed()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(1, Block()));
+        DemoTimeline without = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(1, block: null));
+
+        timeline.Precached.Where(arrival => arrival.Table == ModelPrecache.TableName).Select(arrival => (arrival.Index, arrival.Name))
+            .ShouldBe([(BlockOnlyIndex, Bird)]);
+        without.Precached.ShouldBeEmpty("the control: index 1 is under the guard");
+    }
+
     [Test]
     public void ModelPaths_TheSameDemoWithoutTheBlock_LeavesItOut()
     {

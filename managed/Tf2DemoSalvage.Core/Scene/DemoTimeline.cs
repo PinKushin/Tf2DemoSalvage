@@ -2735,6 +2735,12 @@ public sealed class DemoTimeline
     /// <summary>Every <c>svc_VoiceData</c> with a body, in stream order — what the client's voice path plays.</summary>
     public IReadOnlyList<SceneVoice> Voice { get; private init; } = [];
 
+    /// <summary>
+    /// Every <c>modelprecache</c> and <c>DynamicModels</c> entry the tables' callbacks fired on, in stream order, signon and
+    /// mid-match alike (<see cref="PrecacheArrivals"/>): the level's model list, as the engine's is (D283 group D).
+    /// </summary>
+    public IReadOnlyList<PrecacheArrival> Precached { get; private init; } = [];
+
     /// <summary>Every <c>svc_VoiceInit</c>, in stream order — which codec <see cref="Voice"/> is in.</summary>
     public IReadOnlyList<SceneVoiceInit> VoiceInits { get; private init; } = [];
 
@@ -3369,6 +3375,13 @@ public sealed class DemoTimeline
         List<ScenePropTrack>? players = null,
         List<(int Tick, SceneViewmodel Weapon)>? viewmodels = null) =>
         new([], props: props, playerTracks: players, viewCommands: null, viewmodels: viewmodels);
+
+    /// <summary>A timeline whose precache tables named these entries (D283 group D), and optionally carrying props.</summary>
+    /// <param name="precached">What the tables' callbacks fired on.</param>
+    /// <param name="props">Prop tracks, or null for none.</param>
+    /// <returns>The timeline.</returns>
+    internal static DemoTimeline ForPrecaches(IReadOnlyList<PrecacheArrival> precached, List<ScenePropTrack>? props = null) =>
+        new([], props: props, playerTracks: null, viewCommands: null, viewmodels: null) { Precached = precached };
 
     /// <summary>A timeline carrying what a PERFORMANCE is made of: the players, the scenes they act in, the sounds, the corpses (D213).</summary>
     /// <param name="frames">Frames naming the players, which is where the held weapons and their classes are read from.</param>
@@ -4276,6 +4289,10 @@ public sealed class DemoTimeline
         private readonly Dictionary<int, List<SceneGesture>> gesturedBefore;
         private readonly Dictionary<int, ScenePlayerDetail> detailBefore;
         private readonly ModelPrecache precache;
+
+        /// <summary>The two model tables' callbacks (D283 group D): what <see cref="DemoTimeline.Precached"/> hands out.</summary>
+        private readonly PrecacheArrivals precacheArrivals = new();
+        private readonly List<PrecacheArrival> precached = [];
         private readonly NameTable materials = new();
         private readonly LightStyleFeed lightStyles;
         private readonly int protocol;
@@ -4975,6 +4992,7 @@ public sealed class DemoTimeline
                     // model resolves to nothing and the scene is players on an empty map.
                     case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
                         precache.Replace(models.Entries);
+                        precached.AddRange(precacheArrivals.Read(models.Name, models.Entries, replace: true, command.Tick));
                         continue;
 
                     // **The same arrangement for sounds, and it needs both messages.** A table is
@@ -5132,6 +5150,7 @@ public sealed class DemoTimeline
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.TableName:
                         precache.Apply(update.Entries);
+                        precached.AddRange(precacheArrivals.Read(ModelPrecache.TableName, update.Entries, replace: false, command.Tick));
                         continue;
 
                     // The second model table, which is where every cosmetic lives. A negative
@@ -5139,11 +5158,13 @@ public sealed class DemoTimeline
                     // here - see ModelPrecache.Path.
                     case CreateStringTableMessage { Name: ModelPrecache.DynamicTableName } dynamic:
                         precache.ReplaceDynamic(dynamic.Entries);
+                        precached.AddRange(precacheArrivals.Read(dynamic.Name, dynamic.Entries, replace: true, command.Tick));
                         continue;
 
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.DynamicTableName:
                         precache.ApplyDynamic(update.Entries);
+                        precached.AddRange(precacheArrivals.Read(ModelPrecache.DynamicTableName, update.Entries, replace: false, command.Tick));
                         continue;
 
                     default:
@@ -6783,6 +6804,7 @@ public sealed class DemoTimeline
             UserMessages = userMessages.HandOut(),
             Voice = voice.HandOut(),
             VoiceInits = voiceInits.HandOut(),
+            Precached = [.. precached],
             SpectatorGuiChanges = [.. spectatorGuiChanges],
             TouchChanges = [.. touchChanges],
             EscortChanges = [.. escortChanges],

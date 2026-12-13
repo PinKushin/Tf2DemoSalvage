@@ -625,7 +625,7 @@ public sealed class ViewerPresenterTests
                 {
                     loader.SetChosenHud(hudB);
                     HashSet<string> needed = DemoModels.Needed(null, [], game);
-                    HashSet<string> toPack = DemoModels.ToPack(null, [], game);
+                    HashSet<string> toPack = DemoModels.Needed(null, [], game);
                     midLoad = (needed.Contains(DoorsA), needed.Contains(DoorsB), toPack.Contains(DoorsA), toPack.Contains(DoorsB));
                 }
             };

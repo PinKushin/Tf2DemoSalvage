@@ -48,12 +48,45 @@ public sealed class DemoModelsTests
         cable.Follow("cable/b.vmt");
         cable.Stamp(10);
 
-        HashSet<string> sprites = DemoModels.Sprites(Core.Scene.DemoTimeline.ForTracks([cable]));
+        // The two materials come from the table, as the server's `PrecacheModel` of a rope material puts them there.
+        HashSet<string> sprites = DemoModels.Sprites(Core.Scene.DemoTimeline.ForPrecaches(
+            [Arrival(2, "cable/a.vmt"), Arrival(3, "cable/b.vmt")], [cable]));
 
         sprites.ShouldContain("cable/a.vmt");
         sprites.ShouldContain("cable/b.vmt");
         sprites.ShouldContain(EntityRopes.BackMaterialPath("cable/a.vmt"));
         sprites.ShouldNotContain(EntityRopes.BackMaterialPath("cable/b.vmt"));
+    }
+
+    /// <summary>One <c>modelprecache</c> entry, preloaded at signon.</summary>
+    private static Core.Scene.PrecacheArrival Arrival(int index, string name, string table = Core.Scene.ModelPrecache.TableName) =>
+        new(table, index, name, Preload: true, Tick: 0);
+
+    /// <remarks>
+    /// **The level's model list is the precache tables', as the engine's is** (D283 group D, finding 118; D89):
+    /// `SetModel` (engine.dll x64 <c>0x1800a3d10</c>) loads every <c>modelprecache</c> entry carrying <c>RES_PRELOAD</c> as
+    /// it arrives, and <c>DynamicModels</c> entries load when an entity names one. So a studio model the tables name is
+    /// loaded although no entity in the recording ever uses it, and a sprite (<c>.vmt</c>, <c>.spr</c>) or a brush entry
+    /// (<c>*N</c>) is not a studio model and goes on its own list. A sprite the tables name is on <see cref="DemoModels.Sprites"/>.
+    /// The control: the same timeline with no arrivals lists none of them.
+    /// </remarks>
+    [Test]
+    public void NeededAndSprites_ModelsOnlyThePrecacheTablesName_AreListedByKind()
+    {
+        GameContent game = Empty();
+        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        [
+            Arrival(2, "models/props/unused.mdl"),
+            Arrival(3, "*1"),
+            Arrival(4, "sprites/glow.vmt"),
+            Arrival(0, "models/items/dynamic.mdl", Core.Scene.ModelPrecache.DynamicTableName),
+        ]);
+        Core.Scene.DemoTimeline none = Core.Scene.DemoTimeline.ForPrecaches([]);
+
+        DemoModels.Needed(timeline, [], game).ShouldBe(["models/props/unused.mdl", "models/items/dynamic.mdl"], ignoreOrder: true);
+        DemoModels.Sprites(timeline).ShouldBe(["sprites/glow.vmt"]);
+        DemoModels.Needed(none, [], game).ShouldBeEmpty("the control: no arrivals");
+        DemoModels.Sprites(none).ShouldBeEmpty("the control: no arrivals");
     }
 
     [Test]
@@ -165,15 +198,14 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
-    /// **A robot's model and its pieces are loaded and packed, alike** (B763, B195): a player track names no model and
-    /// the roster is the class scripts', so nothing else brings in the custom model `SetCustomModel` precaches
-    /// (`tf_playerclass_shared.cpp:95-101`) or the break list `InitPlayerGibs` builds from it (`c_tf_player.cpp:7362`).
-    /// Unlisted, a robot draws nothing for ever. The install is loose files: one class script, which makes it an install,
-    /// and the robot's `.phy`. A demo with no custom model is the control.
+    /// **A robot's pieces are loaded** (B763): the model is the table's (`SetCustomModel` precaches it,
+    /// `tf_playerclass_shared.cpp:95-101`), but the break list is the CLIENT's, built by `InitPlayerGibs` from the custom
+    /// model (`c_tf_player.cpp:7362`), so the pieces come from the timeline's custom models. The install is loose files:
+    /// one class script and the robot's `.phy`. A demo with no custom model is the control.
     /// </remarks>
-    [TestCase("models/bots/spy/bot_spy.mdl", true, TestName = "NeededAndToPack_ADemoWithARobot_HoldItsModelAndPieces")]
-    [TestCase("", false, TestName = "NeededAndToPack_ADemoWithNoRobot_HoldNeither")]
-    public void NeededAndToPack_ACustomModel_IsInBoth(string custom, bool held)
+    [TestCase("models/bots/spy/bot_spy.mdl", true, TestName = "Needed_ADemoWithARobot_HoldsItsPieces")]
+    [TestCase("", false, TestName = "Needed_ADemoWithNoRobot_HoldsNoPieces")]
+    public void Needed_ACustomModel_HoldsItsPieces(string custom, bool held)
     {
         DirectoryInfo tf = Directory.CreateTempSubdirectory("tf2demosalvage-robot-");
 
@@ -189,12 +221,9 @@ public sealed class DemoModelsTests
             Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.Build(Core.Tests.SyntheticPlayer.DemoOfACorpse(8, custom));
             string piece = Content.Assets.PhysicsModel.GibPath(@"bots\gibs\spybot_gib_head");
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game), DemoModels.ToPack(timeline, WeaponModels.ItemsOf(timeline), game)])
-            {
-                set.ShouldContain("models/player/spy.mdl", "the control: the roster is read");
-                set.ShouldNotContain(PlayerProps.GhostBlu, "no ghost in the demo, so none loaded (B767)");
-                (set.Contains("models/bots/spy/bot_spy.mdl"), set.Contains(piece)).ShouldBe((held, held));
-            }
+            HashSet<string> set = DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game);
+            set.ShouldNotContain(PlayerProps.GhostBlu, "no ghost in the demo, so none loaded (B767)");
+            set.Contains(piece).ShouldBe(held);
         }
         finally
         {
@@ -203,13 +232,14 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
-    /// **A demo with a ghost in it loads and packs both ghosts** (B767): `ValidateModelIndex` draws a player in
-    /// `TF_COND_HALLOWEEN_GHOST_MODE` as one of them (`c_tf_player.cpp:9004-9014`), and the engine precaches them only for
-    /// the holiday that brings ghosts (`tf_player.cpp:2893-2897`). The same player out of ghost mode is the control.
+    /// **A demo with a ghost in it loads both ghosts' pieces** (B766, B767): the ghosts themselves are the table's (the
+    /// server precaches them for the holiday that brings ghosts, `tf_player.cpp:2893-2897`), and a gibbed ghost breaks his
+    /// drawn model by the client's own break list (`CreatePlayerGibs`, `c_tf_player.cpp:7453-7454`). The same player out of
+    /// ghost mode is the control.
     /// </remarks>
-    [TestCase(true, TestName = "NeededAndToPack_ADemoWithAGhost_HoldBothGhosts")]
-    [TestCase(false, TestName = "NeededAndToPack_ADemoWithNoGhost_HoldNeither")]
-    public void NeededAndToPack_AGhost_BringsInTheGhostModels(bool ghost)
+    [TestCase(true, TestName = "Needed_ADemoWithAGhost_HoldsBothGhostsPieces")]
+    [TestCase(false, TestName = "Needed_ADemoWithNoGhost_HoldsNoGhostPieces")]
+    public void Needed_AGhost_HoldsTheGhostsPieces(bool ghost)
     {
         DirectoryInfo tf = Directory.CreateTempSubdirectory("tf2demosalvage-ghost-");
 
@@ -234,49 +264,8 @@ public sealed class DemoModelsTests
             string piece = Content.Assets.PhysicsModel.GibPath(@"props_halloween\ghost_gib");
             string bluPiece = Content.Assets.PhysicsModel.GibPath(@"props_halloween\blu_ghost_gib");
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game), DemoModels.ToPack(timeline, WeaponModels.ItemsOf(timeline), game)])
-            {
-                set.ShouldContain("models/player/soldier.mdl", "the control: the roster is read");
-                (set.Contains(PlayerProps.GhostBlu), set.Contains(PlayerProps.GhostRed), set.Contains(piece), set.Contains(bluPiece))
-                    .ShouldBe((ghost, ghost, ghost, ghost));
-            }
-        }
-        finally
-        {
-            tf.Delete(recursive: true);
-        }
-    }
-
-    /// <remarks>
-    /// **The dispenser a crouched spy is drawn as is loaded and packed with any install** (B767): `CObjectDispenser::Precache`
-    /// precaches it at level load (`tf_obj_dispenser.cpp:488`), and a demo where nobody builds one has no track naming it.
-    /// No install is the control: there is nothing to load from.
-    /// </remarks>
-    [TestCase(true, TestName = "NeededAndToPack_WithAnInstall_HoldTheDispenser")]
-    [TestCase(false, TestName = "NeededAndToPack_WithNoInstall_HoldNoDispenser")]
-    public void NeededAndToPack_TheDispenserDisguise_IsLoadedWithAnInstall(bool install)
-    {
-        DirectoryInfo tf = Directory.CreateTempSubdirectory("tf2demosalvage-dispenser-");
-
-        try
-        {
-            // The dispenser's pieces too (`PrecacheGibsForModel`, `:489`), which a spy gibbed as it throws (B766).
-            string buildables = Directory.CreateDirectory(Path.Combine(tf.FullName, "models", "buildables")).FullName;
-            File.WriteAllBytes(Path.Combine(buildables, "dispenser_light.phy"), Breaking(@"buildables\gibs\dispenser_gib1"));
-            string piece = Content.Assets.PhysicsModel.GibPath(@"buildables\gibs\dispenser_gib1");
-
-            if (install)
-            {
-                string scripts = Directory.CreateDirectory(Path.Combine(tf.FullName, "scripts", "playerclasses")).FullName;
-                File.WriteAllText(Path.Combine(scripts, "spy.txt"), "\"PlayerClass\"\n{\n  \"model\" \"models/player/spy.mdl\"\n}\n");
-            }
-
-            GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
-
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
-            {
-                (set.Contains(Disguise.DispenserModel), set.Contains(piece)).ShouldBe((install, install));
-            }
+            HashSet<string> set = DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game);
+            (set.Contains(piece), set.Contains(bluPiece)).ShouldBe((ghost, ghost));
         }
         finally
         {
@@ -316,12 +305,8 @@ public sealed class DemoModelsTests
                 """);
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
-            {
-                (set.Contains(doors), set.Contains(lockModel), set.Contains(sign)).ShouldBe((true, true, true));
-            }
-
             HashSet<string> preload = DemoModels.Needed(null, [], game);
+            (preload.Contains(doors), preload.Contains(lockModel), preload.Contains(sign)).ShouldBe((true, true, true));
             PropModels.ModelFrames frames = new(
                 [[new PropVertex(0f, 0f, 0f, 0f, 0f, MaterialIndex: 1) { Weights = (1f, 0f, 0f), Bones = (0, 0, 0) }]],
                 new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
@@ -402,10 +387,8 @@ public sealed class DemoModelsTests
                 """);
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
-            {
-                (set.Contains(stock), set.Contains(secondaryOnly), set.Contains(other)).ShouldBe((true, true, false));
-            }
+            HashSet<string> set = DemoModels.Needed(null, [], game);
+            (set.Contains(stock), set.Contains(secondaryOnly), set.Contains(other)).ShouldBe((true, true, false));
         }
         finally
         {
@@ -457,14 +440,14 @@ public sealed class DemoModelsTests
             ]);
 
     /// <remarks>
-    /// **One carried-item walk serves both of B195's lists** (B779 review 21): `Needed` at the map read and `ToPack` at the
-    /// precache each walked every frame, about 0.5 s of f12's load. Here a timeline whose scout carries a non-base item —
-    /// its model is in no list but by the walk — and an install with its schema: both lists hold the carried model, the map
-    /// read's list walks and holds its result, and the precache's list gets that same result. The controls: nothing is held
-    /// before the first list; another timeline under the same schema, and another schema, each walk again (review 21 item 9).
+    /// **One carried-item walk serves the map read and the precache** (B779 review 21): `Needed` is asked at both, and each
+    /// walked every frame, about 0.5 s of f12's load. Here a timeline whose scout carries a non-base item — its model is in
+    /// no list but by the walk — and an install with its schema: both asks hold the carried model, the first walks and holds
+    /// its result, and the second gets that same result. The controls: nothing is held before the first ask; another
+    /// timeline under the same schema, and another schema, each walk again (review 21 item 9).
     /// </remarks>
     [Test]
-    public void NeededThenToPack_OneTimelineWithACarriedItem_ShareOneCarriedWalk()
+    public void Needed_AskedTwiceOfOneTimelineWithACarriedItem_SharesOneCarriedWalk()
     {
         DirectoryInfo tf = CarryingInstall(classScripts: true);
 
@@ -476,9 +459,9 @@ public sealed class DemoModelsTests
 
             HashSet<string> needed = DemoModels.Needed(timeline, [], game);
             IReadOnlySet<string> walked = DemoModels.CarriedWalked(timeline).ShouldNotBeNull();
-            HashSet<string> toPack = DemoModels.ToPack(timeline, [], game);
+            HashSet<string> again = DemoModels.Needed(timeline, [], game);
 
-            (needed.Contains(CarriedModel), toPack.Contains(CarriedModel), walked.Contains(CarriedModel)).ShouldBe((true, true, true));
+            (needed.Contains(CarriedModel), again.Contains(CarriedModel), walked.Contains(CarriedModel)).ShouldBe((true, true, true));
             DemoModels.CarriedWalked(timeline).ShouldBeSameAs(walked);
             DemoModels.CarriedPanelModels(Carrying(), game.Weapons.Items.ShouldNotBeNull())
                 .ShouldNotBeSameAs(walked, "the control: another timeline under the same schema walks again");
@@ -493,10 +476,10 @@ public sealed class DemoModelsTests
     /// <remarks>
     /// **The worn models come from D287's pairs, not the timeline's tracks** (finding 118, group D): a timeline with no item
     /// track at all, and one pair carrying item 30, whose model no other source names (no frame carries it, so the panel
-    /// walk does not). All three lists hold it. The control: the same timeline with no pairs holds it in none.
+    /// walk does not). Both lists hold it. The control: the same timeline with no pairs holds it in neither.
     /// </remarks>
     [Test]
-    public void NeededToPackAndWorn_APairOnATimelineWithNoItemTrack_HoldTheItemsModel()
+    public void NeededAndWorn_APairOnATimelineWithNoItemTrack_HoldTheItemsModel()
     {
         DirectoryInfo tf = CarryingInstall(classScripts: false);
 
@@ -507,11 +490,9 @@ public sealed class DemoModelsTests
             (string ClassName, int Item)[] pairs = [("CTFWearable", 30)];
 
             (DemoModels.Needed(timeline, pairs, game).Contains(CarriedModel),
-                DemoModels.ToPack(timeline, pairs, game).Contains(CarriedModel),
-                DemoModels.Worn(timeline, pairs, game).Contains(CarriedModel)).ShouldBe((true, true, true));
+                DemoModels.Worn(timeline, pairs, game).Contains(CarriedModel)).ShouldBe((true, true));
             (DemoModels.Needed(timeline, [], game).Contains(CarriedModel),
-                DemoModels.ToPack(timeline, [], game).Contains(CarriedModel),
-                DemoModels.Worn(timeline, [], game).Contains(CarriedModel)).ShouldBe((false, false, false), "the control: no pairs");
+                DemoModels.Worn(timeline, [], game).Contains(CarriedModel)).ShouldBe((false, false), "the control: no pairs");
         }
         finally
         {
@@ -520,13 +501,12 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
-    /// **The panel models are not under the level-load guard** (B779 review 21 item 3): `Needed` and `ToPack` add the
-    /// arrows and the dispenser only when the install names class models, and the panel models used to ride inside that
-    /// guard. The engine's panels have no such condition. Here an install with a schema and no class scripts: both lists
-    /// still hold the carried item's model and the class's stock weapon. The control: neither lists a class model.
+    /// **The panel models need no class model** (B779 review 21 item 3): the engine's panels have no condition on the
+    /// install's class scripts. Here an install with a schema and no class scripts: the list still holds the carried item's
+    /// model and the class's stock weapon. The control: it lists no class model.
     /// </remarks>
     [Test]
-    public void NeededAndToPack_AnInstallWithNoClassScripts_StillListThePanelModels()
+    public void Needed_AnInstallWithNoClassScripts_StillListsThePanelModels()
     {
         DirectoryInfo tf = CarryingInstall(classScripts: false);
 
@@ -535,11 +515,9 @@ public sealed class DemoModelsTests
             GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
             Core.Scene.DemoTimeline timeline = Carrying();
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game), DemoModels.ToPack(timeline, WeaponModels.ItemsOf(timeline), game)])
-            {
-                (set.Contains(CarriedModel), set.Contains("models/weapons/c_scattergun.mdl"), set.Contains("models/player/scout.mdl"))
-                    .ShouldBe((true, true, false));
-            }
+            HashSet<string> set = DemoModels.Needed(timeline, WeaponModels.ItemsOf(timeline), game);
+            (set.Contains(CarriedModel), set.Contains("models/weapons/c_scattergun.mdl"), set.Contains("models/player/scout.mdl"))
+                .ShouldBe((true, true, false));
         }
         finally
         {
@@ -548,13 +526,13 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
-    /// **One level's two lists read one HUD view** (B779 review 22 item 4; B195): the load fixes the HUD as it begins
-    /// (`GameContent.BeginLevelLoad`), so a HUD changed between `Needed` at the map read and `ToPack` at the precache does
-    /// not split them. Here a custom HUD chosen as the load begins and stock chosen before either list: both list the
-    /// custom HUD's doors and not the stock ones. The control: with no load begun, the lists read the HUD as it is now.
+    /// **One level's asks read one HUD view** (B779 review 22 item 4; B195): the load fixes the HUD as it begins
+    /// (`GameContent.BeginLevelLoad`), so a HUD changed between `Needed` at the map read and at the precache does not split
+    /// them. Here a custom HUD chosen as the load begins and stock chosen before either ask: both list the custom HUD's
+    /// doors and not the stock ones. The control: with no load begun, the list reads the HUD as it is now.
     /// </remarks>
     [Test]
-    public void NeededAndToPack_AHudChangedDuringALoad_ReadTheHudTheLoadBeganWith()
+    public void Needed_AHudChangedDuringALoad_ReadsTheHudTheLoadBeganWith()
     {
         DirectoryInfo tf = Directory.CreateTempSubdirectory("tf2demosalvage-hudsnapshot-");
 
@@ -574,7 +552,7 @@ public sealed class DemoModelsTests
             game.BeginLevelLoad();
             game.ChosenHud = null;
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
+            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.Needed(null, [], game)])
             {
                 (set.Contains(customDoors), set.Contains(stockDoors)).ShouldBe((true, false));
             }
@@ -586,10 +564,8 @@ public sealed class DemoModelsTests
             game.BeginLevelLoad();
             game.ChosenHud = chosen;
 
-            foreach (HashSet<string> set in (HashSet<string>[])[DemoModels.Needed(null, [], game), DemoModels.ToPack(null, [], game)])
-            {
-                (set.Contains(customDoors), set.Contains(stockDoors)).ShouldBe((false, true), "the next load's HUD");
-            }
+            DemoModels.Needed(null, [], game).Contains(customDoors).ShouldBeFalse("the next load's HUD");
+            DemoModels.Needed(null, [], game).Contains(stockDoors).ShouldBeTrue("the next load's HUD");
 
             // **And a load's end lets its view go** (review 23 item 3): outside a load, the HUD as it is now — the custom.
             game.EndLevelLoad();

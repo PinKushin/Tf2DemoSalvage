@@ -174,9 +174,10 @@ public sealed class MapAssetsTests
             return;
         }
 
-        // With the models every viewer load carries: their materials are what animate a detail texture on this map.
+        // With the class models, which every demo's precache table names: their materials are what animate a detail
+        // texture on this map. Named from the install, since with no demo there is no table (D283 group D).
         MapAssets assets = MapAssets.Load(
-            File.ReadAllBytes(map), SharedGame.Archives, maximumTextureSize: 64, entityModels: DemoModels.Needed(null, [], SharedGame.Content));
+            File.ReadAllBytes(map), SharedGame.Archives, maximumTextureSize: 64, entityModels: [.. SharedGame.Content.ModelPaths()]);
         int animated = assets.AnimatedDetails.Count;
         int cubemaps = assets.Cubemaps.Count;
 
