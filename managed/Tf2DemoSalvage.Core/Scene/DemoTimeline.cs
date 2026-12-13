@@ -440,6 +440,9 @@ public readonly record struct ScenePlayer(
     /// <summary>`GetSkinOverride()`: `m_iPlayerSkinOverride` (c_tf_player.cpp:3833), 1 for a zombie; null when unsent.</summary>
     public int? PlayerSkinOverride { get => D.PlayerSkinOverride; init => _detail = ScenePlayerDetail.Normal(D with { PlayerSkinOverride = value }); }
 
+    /// <summary>`IsUsingVRHeadset()`: `m_bUsingVRHeadset` (c_tf_player.cpp:3816), which the TF2VRH's draw reads.</summary>
+    public bool UsingVRHeadset { get => D.UsingVRHeadset; init => _detail = ScenePlayerDetail.Normal(D with { UsingVRHeadset = value }); }
+
     /// <summary>
     /// `m_PlayerClass.m_iszCustomModel`: the model `GetModelName()` returns in place of the class's when set
     /// (`tf_playerclass_shared.cpp:136`), as a Mann vs. Machine robot's is (B763); null when empty or unsent.
@@ -6066,6 +6069,7 @@ public sealed class DemoTimeline
                     SpawnCounter = player.Integer("DT_TFPlayer.m_iSpawnCounter"),
                     DeathTime = player.Number("DT_LocalPlayerExclusive.m_flDeathTime") ?? 0f,
                     PlayerSkinOverride = player.Integer("DT_TFPlayer.m_iPlayerSkinOverride"),
+                    UsingVRHeadset = player.Integer("DT_TFPlayer.m_bUsingVRHeadset") is > 0,
                     CustomModel = Noted(player.CustomModel()),
                     CustomModelOffset = player.CustomModelOffset(),
                     // `IsLocalPlayer()` first (`c_tf_player.cpp:8008-8012`): only the recorder hides his own.

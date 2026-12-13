@@ -2315,3 +2315,49 @@ nothing drawn is missing. *Measured on the corpus.*
 
 The 123 MB (z1800) and 142 MB (f12) that the all-styles list cost is gone. Both demos now sit slightly below the list
 from before the style resolve.
+
+### Group D, the rest of `GetWorldModelIndex`: weapons, the B.A.S.E. Jumper and the VR headset (2026-12-12)
+
+**A TF weapon is not a wearable: its client resolves from the item, and that is already what we do.**
+`CTFWeaponBase::GetWorldModelIndex` caches `modelinfo->GetModelIndex( GetWorldModel() )` into `m_iCachedModelIndex` and
+writes it over the networked `m_iWorldModelIndex` (`tf_weaponbase.cpp:3597-3607`); only the taunt prop (`:3561-3594`) and
+the disguise weapon (`:3609-3633`) branch away. `GetWorldModel` is the item's `model_world`, else
+`GetPlayerDisplayModel( iClass, iTeam )` (`:681-701`). `WeaponPropModels` already follows both. The one weapon gap is
+that `GetPlayerDisplayModel` applies `GetItemStyle` on the client (`econ_item_view.cpp:924-949`), so a weapon carrying the
+"item style override" attribute draws that style; that is B234, unchanged here. *Read from published source.*
+
+**The B.A.S.E. Jumper was already ported** (B873): the creation-model latch (`m_nWorldModelIndex` set once in
+`OnDataChanged`, `tf_item_wearable.cpp:796-806`), the open or closed pack by the owner's `TF_COND_PARACHUTE_ACTIVE`
+(`:473-493`) and the vision translation (`:495-506`) live in `TfWeaponModels.VisionOf` and `VisionModels.Resolve`, and
+`MomentScene.ValidateModels` applies them every frame after `WeaponPropModels.Resolve`, so they sit on top of the wire
+model as the engine's do.
+
+**The VR headset is now ported** (B882's last `GetWorldModelIndex` branch). Past creation, the item named
+"The TF2VRH" (item 1033 in the shipped `items_game.txt`) draws `GetPlayerDisplayModelAlt( iClass )` while its owner
+`IsUsingVRHeadset()` (`:457-471`):
+
+- `ItemSchema` reads `model_player_per_class_alt` (`tf_item_schema.cpp:1029`, `InitPerClassStringArray` at `:489-548`),
+  and `WeaponModels.VrHeadsetModel` answers only for "The TF2VRH", as the engine's `CSchemaItemDefHandle` does.
+- `ScenePlayer.UsingVRHeadset` is `DT_TFPlayer.m_bUsingVRHeadset` (`tf_player.cpp:826`, `c_tf_player.cpp:3816`).
+- `ValidateModels` takes it in the engine's order: the `m_nModelIndexOverrides` first (`c_baseentity.cpp:2494-2532`), then
+  the headset, then the parachute, then the translation.
+- `AllWornIn` preloads the alternate models, which the server registers beside the worn one (`econ_entity.cpp:422-426`).
+
+No recording in the corpus has been seen with a headset in use; the branch is held by synthetic tests only.
+
+**For the merge with group F:** `VisionModels.Resolve` and `VisionFrame.Resolve` gain an optional `headset` argument,
+checked after the none-mode override and before `ParachuteOwner`. If group F's branch reorders or reshapes those methods,
+keep the headset in that slot.
+
+**The output-level check.** `CorpusWearableWireModelTests` runs the production `WeaponPropModels.Resolve` across z1800
+every 1000 ticks and asserts no wearable is redrawn off its wire model, with a control that some item resolves name another
+model. With fix (a) undone it fails on entity 681 (item 30168, the Special Eyes on a pyro), drawn as
+`fall2013_the_special_eyes_pyro.mdl` instead of the wire's `fall2013_the_special_eyes_style1_Pyro.mdl`, and on item 31108,
+the Fire Fighter, drawn in style 1 instead of style 2. The old rule also rewrote paths that differ only in case
+(`Medic_earbuds.mdl` against `medic_earbuds.mdl`), because its comparison was ordinal; that changed nothing on screen.
+*Measured on the corpus.*
+
+**And on the picture.** A headless `--shot` of z1800 at tick 2000, the recorder's view of that pyro (player 17), taken
+with fix (a) undone and again with it in place: 96 of 541,184 pixels differ, all inside the box (430,156)-(472,169), which
+is the pyro's two lenses. Before, the lenses draw the base Special Eyes' half-lidded shape; after, the full round yellow
+lens of style 1 that the server sent. Nothing else in the frame changes. *Measured on the rendered frame.*

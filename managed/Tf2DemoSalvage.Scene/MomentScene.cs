@@ -719,11 +719,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
         if (info.Vision is { } frame)
         {
-            ValidateModels(_drawn, players, frame, _validated);
+            ValidateModels(_drawn, players, frame, _validated, Weapons.VrHeadsetModel);
 
             // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
             // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
-            ValidateModels(_holstered, players, frame, _validatedHidden);
+            ValidateModels(_holstered, players, frame, _validatedHidden, Weapons.VrHeadsetModel);
         }
         else
         {
@@ -2018,19 +2018,35 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <param name="players">This moment's players, for a parachute owner's condition.</param>
     /// <param name="frame">The frame's vision flags.</param>
     /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
+    /// <param name="headset">
+    /// An item's `GetPlayerDisplayModelAlt( iClass )` when it is the TF2VRH, else null (<see cref="WeaponModels.VrHeadsetModel"/>);
+    /// null for no lookup.
+    /// </param>
     /// <remarks>
     /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
     /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
     /// </remarks>
     internal static void ValidateModels(
-        List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame, ValidatedProps? validated = null)
+        List<SceneProp> drawn,
+        IReadOnlyList<ScenePlayer> players,
+        VisionFrame frame,
+        ValidatedProps? validated = null,
+        Func<int, int, string?>? headset = null)
     {
         for (int index = 0; index < drawn.Count; index++)
         {
             SceneProp prop = drawn[index];
+            string? headsetModel = headset is null ? null : HeadsetModel(prop, players, headset);
 
             if (prop.Vision is not { } vision)
             {
+                // No overrides and no creation model to differ: `GetWorldModelIndex` is the headset's or the wire's.
+                if (headsetModel is not null && !string.Equals(headsetModel, prop.ModelPath, StringComparison.Ordinal))
+                {
+                    drawn[index] = validated?.Copy(prop, headsetModel)
+                        ?? prop with { ModelPath = headsetModel, Kind = ScenePropTrack.Classify(headsetModel) };
+                }
+
                 continue;
             }
 
@@ -2045,7 +2061,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 }
             }
 
-            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive);
+            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive, headsetModel);
 
             if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
             {
@@ -2058,6 +2074,35 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
     private const int ParachuteActiveCondition = 80;
+
+    /// <summary>
+    /// The TF2VRH's "on" model while its wearer uses a VR headset (`CTFWearable::GetWorldModelIndex`,
+    /// `tf_item_wearable.cpp:457-471`): the item is the TF2VRH, `GetOwnerEntity()` is a TF player who
+    /// `IsUsingVRHeadset()` and has a class, and `GetPlayerDisplayModelAlt` names a model; null otherwise.
+    /// </summary>
+    /// <remarks>
+    /// The branch sits past `m_nWorldModelIndex == 0` (`:455`), so a wearable whose creation model is none takes the wire.
+    /// </remarks>
+    private static string? HeadsetModel(SceneProp prop, IReadOnlyList<ScenePlayer> players, Func<int, int, string?> headset)
+    {
+        if (prop.ItemDefinitionIndex is not { } item || prop.ModelPath.Length == 0 || prop.OwnedBy is not { } owner)
+        {
+            return null;
+        }
+
+        for (int at = 0; at < players.Count; at++)
+        {
+            if (players[at].EntityIndex == owner)
+            {
+                return players[at] is { UsingVRHeadset: true, PlayerClass: int playerClass and > 0 }
+                    && headset(item, playerClass) is { Length: > 0 } alternate
+                        ? alternate
+                        : null;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>
     /// <param name="prop">The entity being drawn.</param>

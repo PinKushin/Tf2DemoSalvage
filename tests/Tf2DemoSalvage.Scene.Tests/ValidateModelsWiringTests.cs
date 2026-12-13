@@ -82,6 +82,57 @@ public sealed class ValidateModelsWiringTests
             () => third.ShouldNotBeSameAs(first));
     }
 
+    private const string Headset = "models/player/items/all_class/all_class_oculus_soldier.mdl";
+
+    private const string HeadsetOn = "models/player/items/all_class/all_class_oculus_soldier_on.mdl";
+
+    private const int HeadsetItem = 1033;
+
+    /// <summary>
+    /// **The TF2VRH draws its `model_player_per_class_alt` while its wearer uses a VR headset**
+    /// (`CTFWearable::GetWorldModelIndex`, `tf_item_wearable.cpp:457-471`): `m_bUsingVRHeadset` and the wearer's class pick
+    /// the alternate model. The control: the same wearer not using one draws the wire.
+    /// </summary>
+    /// <param name="usingHeadset">The wearer's `m_bUsingVRHeadset`.</param>
+    /// <param name="expected">The model drawn.</param>
+    [TestCase(true, HeadsetOn)]
+    [TestCase(false, Headset)]
+    public void ValidateModels_TheVrHeadsetWornByAPlayerUsingOne_DrawsTheAlternateModel(bool usingHeadset, string expected)
+    {
+        List<SceneProp> drawn = [new(1, Headset, SceneModelKind.Studio, default, AttachedTo: 3, OwnedBy: 3, ItemDefinitionIndex: HeadsetItem)];
+        ScenePlayer wearer = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 3) { UsingVRHeadset = usingHeadset };
+
+        MomentScene.ValidateModels(drawn, [wearer], new VisionFrame(0, 0, new ConVarPlayback()), headset: AlternateOf);
+
+        drawn[0].ModelPath.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The vision overrides come before the headset** (`C_BaseEntity::ValidateModelIndex`, `c_baseentity.cpp:2494-2532`,
+    /// sets an override's model before `CTFWearable`'s `m_nModelIndex` is used): under Pyrovision a Pyro override wins; without
+    /// it the headset's alternate model is drawn.
+    /// </summary>
+    /// <param name="vision">The frame's flags.</param>
+    /// <param name="expected">The model drawn.</param>
+    [TestCase(VisionModels.PyroFlag, PyroModel)]
+    [TestCase(0, HeadsetOn)]
+    public void ValidateModels_TheVrHeadsetWithAPyroOverride_TakesTheOverrideFirst(int vision, string expected)
+    {
+        List<SceneProp> drawn =
+        [
+            new(1, Headset, SceneModelKind.Studio, default, AttachedTo: 3, OwnedBy: 3, ItemDefinitionIndex: HeadsetItem,
+                Vision: new VisionModels(null, PyroModel, null, null, null, null)),
+        ];
+        ScenePlayer wearer = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 3) { UsingVRHeadset = true };
+
+        MomentScene.ValidateModels(drawn, [wearer], new VisionFrame(vision, vision, new ConVarPlayback()), headset: AlternateOf);
+
+        drawn[0].ModelPath.ShouldBe(expected);
+    }
+
+    private static string? AlternateOf(int item, int playerClass) =>
+        item == HeadsetItem && playerClass == 3 ? HeadsetOn : null;
+
     private static SceneProp Validated(SceneProp sample, VisionFrame frame, ValidatedProps validated)
     {
         List<SceneProp> drawn = [sample];

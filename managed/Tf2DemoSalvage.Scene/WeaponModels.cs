@@ -136,6 +136,21 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// </remarks>
     public string? WorldDisplayModel(int item) => Schema()?.WorldDisplayModel(item);
 
+    /// <summary>
+    /// The TF2VRH's `GetPlayerDisplayModelAlt( iClass )`: `CTFWearable::GetWorldModelIndex` asks it only of the item named
+    /// "The TF2VRH" (`tf_item_wearable.cpp:457-471`); null for any other item or no schema.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="playerClass">The wearer's class.</param>
+    /// <returns>The alternate model, or null.</returns>
+    public string? VrHeadsetModel(int item, int playerClass) =>
+        Schema() is { } schema && schema.ItemDefinitionIndex(VrHeadsetName) == item
+            ? schema.PlayerDisplayModelAlt(item, playerClass)
+            : null;
+
+    /// <summary>`CSchemaItemDefHandle pItemDef_OculusRiftHeadset( "The TF2VRH" )` (tf_item_wearable.cpp:458).</summary>
+    private const string VrHeadsetName = "The TF2VRH";
+
     /// <summary>`GetWorldModel()` of a TF weapon's client class: the model it sets over its wire model (B873).</summary>
     /// <param name="question">The weapon and its owner.</param>
     /// <returns>The answer; null when this install cannot give one.</returns>
@@ -676,6 +691,13 @@ public sealed partial class WeaponModels : IWeaponModelFacts
                     named.Add(model))
                 {
                     yield return model;
+                }
+
+                // The TF2VRH's "on" model, which the server registers beside the worn one (econ_entity.cpp:422-426)
+                // and the client draws while its wearer uses a headset (tf_item_wearable.cpp:457-471).
+                if (VrHeadsetModel(item, playerClass) is { Length: > 0 } headset && named.Add(headset))
+                {
+                    yield return headset;
                 }
             }
 

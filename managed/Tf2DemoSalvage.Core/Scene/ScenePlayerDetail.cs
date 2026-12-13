@@ -51,6 +51,7 @@ internal sealed record ScenePlayerDetail
     public int? DisguiseWeapon { get; init; }
     public SceneItem? DisguiseWeaponItem { get; init; }
     public int? PlayerSkinOverride { get; init; }
+    public bool UsingVRHeadset { get; init; }
     public string? CustomModel { get; init; }
     public (float X, float Y, float Z)? CustomModelOffset { get; init; }
     public bool CustomModelHiddenFromSelf { get; init; }
