@@ -541,6 +541,45 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The level's model lookup, set with its geometry (D283 group D); null before a level with assets is bound.</summary>
     public ModelLoader? Loader { get; set; }
 
+    /// <summary>Whether this render frame's loader step ran before its pack.</summary>
+    private bool _loadsStepped;
+
+    /// <summary>
+    /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
+    /// demo does (<c>0x1800ff260</c>), so a model whose load finishes while paused draws, the set packing it for the
+    /// re-pose. Nothing else of the held frame changes.
+    /// </summary>
+    /// <returns>The models the step unloaded, which the set has let go.</returns>
+    public IReadOnlyList<string> StepLoads()
+    {
+        IReadOnlyList<string> unloaded = StepLoadsNow();
+        _loadsStepped = true;
+        return unloaded;
+    }
+
+    /// <summary>The loader's step, and the set letting go of what it unloaded and packing what it finished.</summary>
+    private IReadOnlyList<string> StepLoadsNow()
+    {
+        if (Loader is not { } loader)
+        {
+            return [];
+        }
+
+        (IReadOnlyList<string> finished, IReadOnlyList<string> unloaded) = loader.Step();
+
+        if (unloaded.Count > 0)
+        {
+            _models.Unpack(unloaded);
+        }
+
+        if (finished.Count > 0)
+        {
+            _models.Precache(finished);
+        }
+
+        return unloaded;
+    }
+
     /// <summary>Where first-person weapons come from, set when a demo is loaded.</summary>
     public IViewmodelSource? Viewmodels { get; set; }
 
@@ -1090,7 +1129,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack(info.Seconds);
+        Pack(info.Seconds, info.EntityDormant);
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -1840,16 +1879,23 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack(double seconds)
+    private void Pack(double seconds, Func<int, bool>? dormant)
     {
         long addedAt = Stopwatch.GetTimestamp();
 
-        // **The dynamic loader's per-frame step, before this frame packs** (D283 group D, `UpdateDynamicModels`): a model a
-        // frame before queued is packed now, its empty entry dropped so it packs again.
-        if (Loader?.Step() is { Count: > 0 } finished)
+        // **The dynamic loader's per-frame step, before this frame's references** (D283 group D, `UpdateDynamicModels`):
+        // taken here only when no render frame took it (<see cref="StepLoads"/>), as a seek's pass has none.
+        if (_loadsStepped)
         {
-            _models.Precache(finished);
+            _loadsStepped = false;
         }
+        else
+        {
+            _ = StepLoadsNow();
+        }
+
+        // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
+        Loader?.Reference(_drawn, _hidden, _undrawn, dormant);
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only

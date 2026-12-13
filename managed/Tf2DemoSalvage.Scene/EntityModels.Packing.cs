@@ -568,6 +568,24 @@ public sealed partial class EntityModelSet
         return Add(synthetic);
     }
 
+    /// <summary>Lets go of models the dynamic loader unloaded, so an entity naming one again waits for its load (D283 group D).</summary>
+    /// <param name="paths">The unloaded models.</param>
+    /// <remarks>
+    /// `UpdateDynamicModels`' unload pass (engine.dll x64 <c>0x1800ff260</c>) frees the model, so the next reference queues it
+    /// again. Only the entry goes: its vertices stay in the packed list, and a reload packs a second copy.
+    /// ponytail: the old copy is never reclaimed; compact the pack if reloads after 150 s idle ever grow it measurably.
+    /// </remarks>
+    public void Unpack(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+
+        foreach (string path in paths)
+        {
+            _byModel.Remove(path);
+            _byModel.Remove(path + PropModels.ShadowLodSuffix);
+        }
+    }
+
     /// <summary>Every animation event of every sequence of every model packed, for the precache of what they name.</summary>
     /// <returns>The events, model by model, through each model's merged sequence table.</returns>
     /// <remarks>

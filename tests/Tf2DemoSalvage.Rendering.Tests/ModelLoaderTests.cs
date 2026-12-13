@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -39,7 +40,7 @@ public sealed class ModelLoaderTests
 
         assets.Geometry(Medkit).ShouldBeNull("the control: the level did not load it");
         loader.Geometry(Medkit).ShouldNotBeNull().ShouldBeSameAs(assets.Geometry(Medkit));
-        loader.Step().ShouldBeEmpty("nothing was queued");
+        loader.Step().Finished.ShouldBeEmpty("nothing was queued");
     }
 
     /// <summary>
@@ -58,13 +59,109 @@ public sealed class ModelLoaderTests
         loader.Geometry(Medkit).ShouldBeNull("a second ask in the frame queues nothing more");
         assets.Geometry(Medkit).ShouldBeNull("nothing read yet");
 
-        loader.Step().ShouldBe([Medkit]);
+        loader.Step().Finished.ShouldBe([Medkit]);
         loader.Geometry(Medkit).ShouldNotBeNull();
-        loader.Geometry(Hat).ShouldBeNull("one model at a time");
+        loader.Geometry(Hat).ShouldBeNull("one model at a time: the step that finished the medkit started the hat");
 
-        loader.Step().ShouldBe([Hat]);
+        loader.Step().Finished.ShouldBe([Hat]);
         loader.Geometry(Hat).ShouldNotBeNull();
-        loader.Step().ShouldBeEmpty("the queue is empty");
+        loader.Step().Finished.ShouldBeEmpty("the queue is empty");
+    }
+
+    private static readonly MomentInfo First =
+        new(Tick: 1d, CurrentTick: 1, FirstPerson: false, Followed: null, EyeCamera: null, IntervalPerTick: 0.015f, ViewmodelFieldOfView: 54f);
+
+    private static readonly SceneProp MedkitProp = new(1, Medkit, SceneModelKind.Studio, new ScenePose(), null);
+
+    /// <summary>A frame of the scene: the entities it holds, built and posed, and how many instances it drew.</summary>
+    private static int Frame(MomentScene scene, int tick, params SceneProp[] props)
+    {
+        MomentInfo info = First with { Tick = tick, CurrentTick = tick };
+        scene.Build([], props, info);
+        scene.Pose(info);
+        return scene.Instances.Count;
+    }
+
+    private static (MomentScene Scene, ModelLoader Loader) Scene(MapAssets assets, Func<long> clock)
+    {
+        EntityModelSet models = new();
+        ModelLoader loader = new(assets, clock);
+        models.Geometry = loader.Geometry;
+        return (new MomentScene(models, new ViewmodelScene(), NullLogger.Instance) { Loader = loader, Upload = new Uploads() }, loader);
+    }
+
+    /// <summary>
+    /// **The unload pass** (`UpdateDynamicModels`, engine.dll x64 0x1800ff260): an entity deleted releases its model
+    /// (`Release` 0x1800fb170 stamps the time), and once <c>mod_dynamicunloadtime</c> (150 s) has passed with no reference
+    /// the model goes, so the next entity naming it waits a frame for its load again. D287 holds the look-ahead's models
+    /// resident, so with it the same model never unloads and draws at once.
+    /// </summary>
+    [TestCase(false, TestName = "Step_AModelUnreferencedForTheUnloadTime_IsUnloadedAndLoadsAgainAFrameLate")]
+    [TestCase(true, TestName = "Step_AModelTheLookAheadHolds_StaysResident")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Step_AnUnreferencedModel_UnloadsUnlessTheLookAheadHoldsIt(bool lookAhead)
+    {
+        long now = 0;
+        MapAssets assets = MapAssets.Load(
+            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")),
+            SharedGame.Archives,
+            maximumTextureSize: 64,
+            entityModels: lookAhead ? [Medkit] : null,
+            dynamicModels: [Medkit]);
+        (MomentScene scene, ModelLoader _) = Scene(assets, () => now);
+
+        Frame(scene, 1, MedkitProp);
+        Frame(scene, 2, MedkitProp).ShouldBe(1, "loaded");
+        Frame(scene, 3).ShouldBe(0, "the entity deleted, released at 0 ms");
+
+        now = 149_999;
+        scene.StepLoads().ShouldBeEmpty("the control: one millisecond short of the unload time");
+
+        now = 150_000;
+        scene.StepLoads().ShouldBe(lookAhead ? [] : [Medkit]);
+
+        (Frame(scene, 4, MedkitProp), Frame(scene, 5, MedkitProp)).ShouldBe(lookAhead ? (1, 1) : (0, 1));
+    }
+
+    /// <summary>A dormant entity keeps its reference (`m_AutoRefModelIndex` is cleared only by `Clear`, c_baseanimating.cpp:5892).</summary>
+    [TestCase(true, TestName = "Step_AModelOnlyADormantEntityNames_StaysLoaded")]
+    [TestCase(false, TestName = "Step_AModelItsEntityLeftWithoutGoingDormant_Unloads")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Step_AModelItsEntityLeft_StaysOnlyWhileTheEntityIsDormant(bool dormant)
+    {
+        long now = 0;
+        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => now);
+
+        Frame(scene, 1, MedkitProp);
+        Frame(scene, 2, MedkitProp);
+        scene.Build([], [], First with { Tick = 3, CurrentTick = 3, EntityDormant = entity => dormant && entity == MedkitProp.EntityIndex });
+
+        now = 600_000;
+        scene.StepLoads().ShouldBe(dormant ? [] : [Medkit]);
+    }
+
+    /// <summary>
+    /// **The loader steps on a paused frame** (the host frame runs `UpdateDynamicModels` whatever the demo does): a model
+    /// pending when the demo paused draws on the next re-pose, with no new build. Through the presenter's paused render
+    /// frame, as the viewer drives it. The control: the same re-pose without that frame draws nothing.
+    /// </summary>
+    [TestCase(true, 1, TestName = "NextFrame_Paused_DrawsAModelThatFinished")]
+    [TestCase(false, 0, TestName = "NextFrame_NotTaken_DrawsNothingNew")]
+    [Category(TestCategories.MutationHeavy)]
+    public void NextFrame_Paused_FinishesWhatWasPending(bool frame, int drawn)
+    {
+        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => 0);
+        Tf2DemoSalvage.Presentation.MomentPresenter presenter = new(scene, new Tf2DemoSalvage.Presentation.FrameLedger(), NullLogger.Instance);
+
+        Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
+
+        if (frame)
+        {
+            presenter.NextFrame(null, viewerPaused: true);
+        }
+
+        scene.Pose(First);
+        scene.Instances.Count.ShouldBe(drawn);
     }
 
     /// <summary>

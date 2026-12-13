@@ -773,6 +773,9 @@ public sealed class MomentPresenter
     /// </remarks>
     public void NextFrame(double? realTime, bool viewerPaused = false)
     {
+        // The dynamic loader steps every render frame, paused too, and before this frame's show (D283 group D).
+        _ = _moment.StepLoads();
+
         // Stryker disable once : a mutant that empties the guard body leaves 'info' unassigned (CS0165), and Safe Mode then
         // drops every mutation in this method — B410.
         if (_builtFor is not { } info || !_posed)

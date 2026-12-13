@@ -2459,10 +2459,42 @@ arrived in a signon command (`PrecacheArrival.Signon`), plus D287's items. Every
 Before this, a model that was not in the level load's list never loaded at all, and its entity drew nothing for the
 whole demo. That was worse than beta.71, whose track walk had loaded what the recording showed.
 
-Two parts are not the engine's. First, the step that finishes a load also starts the next one. That is
-*interpolated*: the read gives two frames per model as the minimum, not whether finishing and starting share a step.
-Second, there is no unload pass (`mod_dynamicunloadtime`), so a model stays loaded once it is read. A seek's pass
-keeps its own queue over the same assets, and `LoadModel` takes those reads one thread at a time.
+A seek's pass keeps its own queue over the same assets, and `LoadModel` takes those reads one thread at a time.
+
+### Group D, the loader's schedule, read (2026-12-13, read from the binary)
+
+Three questions the section above left open, each read in the shipped binaries (engine.dll and datacache.dll, x64)
+and ported:
+
+- **One step finishes a load and starts the next.** The load step (`0x180105910`) returns early only while a load is
+  still in flight. When the loader reports the in-flight load done, the step pops the queue head, finishes the model,
+  marks it loaded with a `Plat_MSTime` stamp and fires its callbacks. It then falls through: if the queue holds another
+  entry and the loader is idle, it starts that entry's load in the same call. `mod_dynamicloadpause` and
+  `mod_dynamicloadthrottle` (default 0) gate the step; neither is set by a demo. *Read from the binary.*
+- **The unload pass.** `UpdateDynamicModels` (`0x1800ff260`) runs the load step, then walks the records. A record goes
+  when its reference count is below one, it is not loading, and either `mod_dynamicunloadtime` (default `"150"`, clamped
+  to 1–600 s) has passed since its stamp or it never loaded. `AddRef` (`0x1800fb080`) queues a record that is neither
+  queued nor loaded; `Release` (`0x1800fb170`) decrements and stamps the time. The client holds one reference per
+  entity: `C_BaseAnimating::OnNewModel` sets `m_AutoRefModelIndex`, whose `Set` adds the new model before releasing the
+  old (`ivmodelinfo.h:246-258`), and only `Clear` on delete gives it up (`c_baseanimating.cpp:5892`), so a dormant
+  entity keeps its model. `ModelLoader` now does the same: one reference per entity from the frame's prop lists, a
+  dormant entity's kept, a wall clock, and an unloaded model taken out of the model set so the next entity naming it
+  waits for its load again (`ModelLoaderTests.Step_AnUnreferencedModel_UnloadsUnlessTheLookAheadHoldsIt`).
+  **D287's look-ahead holds its models from the level load, and those are never unloaded**, so with it a model whose
+  entities have gone stays resident; without it, the model goes after 150 s.
+- **The step runs on a paused frame.** The host frame runs `UpdateDynamicModels` whatever the demo does, so a model
+  pending when the demo paused finishes while paused. `MomentPresenter.NextFrame` steps the loader on every drawn
+  frame, paused included, and a re-pose draws what finished; nothing else about the frozen frame (D279) changes. A seek
+  pass, which draws no frame, steps in `MomentScene.Pack` instead (`StepLoads_OnAPausedFrame_FinishesWhatWasPending`).
+- **A missing model draws `error.mdl`, at the load.** datacache.dll's studio header load (`0x18000b750`): when the
+  file fails to load, it sets the handle's error flag and loads `models/error.mdl` in the same call; only if that fails
+  too does it raise `"Model %s not found and %s couldn't be loaded"`. `MapAssets.LoadModel` substitutes the error model
+  at the same point, so a dynamic model whose file is missing draws as `error.mdl` from the frame its load finishes.
+  *Read from the binary.*
+
+One part is still not the engine's: an unloaded model's vertices stay in the set's buffers until the level changes,
+because the set packs once and only appends. The model draws and loads as the engine's does; only the memory is not
+given back.
 
 **D287 is now one step on top of that loader** (`DemoModels.LookAhead`). It holds every `DynamicModels` entry the
 recording registers, from any entity, plus the items' schema, attachment and wire models, from the level load. So

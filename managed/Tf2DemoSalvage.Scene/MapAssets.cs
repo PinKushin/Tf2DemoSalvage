@@ -1120,6 +1120,14 @@ public sealed class MapAssets
     /// <returns>True for a worn model.</returns>
     public bool IsWorn(string path) => WornModelNames.Contains(path);
 
+    /// <summary>The models the level load read, before any later load (<see cref="LoadModel"/>) joined them.</summary>
+    private HashSet<string> LevelModelNames { get; init; } = [];
+
+    /// <summary>Whether the level load read a model: resident for the level, as D287 holds its look-ahead's.</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True for a model the level load read.</returns>
+    public bool HeldFromLevelLoad(string path) => LevelModelNames.Contains(path);
+
     /// <summary>Reads one studio model into the level's table after the level loaded, or null when this load cannot.</summary>
     private Func<string, bool, PropModels.ModelFrames?>? LateModel { get; init; }
 
@@ -1144,6 +1152,9 @@ public sealed class MapAssets
     /// The appended materials reach the device through <see cref="IWorldUpload.UploadAppendedWorldTextures"/>, and a
     /// prop drawing the model finds it through <see cref="Geometry"/>. After <see cref="ReleaseUploaded"/>, the released
     /// lists are extended with the new materials' images, which the next release lets go of again.
+    ///
+    /// The error model stands in at the load, as the engine's does: datacache.dll x64's studio header load
+    /// (<c>0x18000b750</c>) sets the handle's error flag on a failed read and loads <c>models/error.mdl</c> in the same call.
     /// </remarks>
     public PropModels.ModelFrames? LoadModel(string path, bool mustSkin)
     {
@@ -2362,6 +2373,7 @@ public sealed class MapAssets
             LiveAnimatedDetails = animatedDetails,
             DynamicModelNames = new HashSet<string>(dynamicModels ?? [], StringComparer.OrdinalIgnoreCase),
             WornModelNames = new HashSet<string>(wornModels ?? [], StringComparer.OrdinalIgnoreCase),
+            LevelModelNames = new HashSet<string>(models.Keys, StringComparer.OrdinalIgnoreCase),
             UnimplementedParameters = census,
             UnimplementedShaders = shaderCensus,
             BrushMaterialCount = brushMaterials,
