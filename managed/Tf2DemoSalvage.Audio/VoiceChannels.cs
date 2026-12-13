@@ -753,6 +753,7 @@ public sealed class VoiceChannels : IDisposable
 /// </summary>
 internal sealed class VoiceRingWrite
 {
+    private const int SteamMostSamples = 0x5800 / 2;
     private double _carry = VoiceChannels.AssignCarry;
     private double _resampleAt = double.NaN;
     private short _last;
@@ -784,6 +785,15 @@ internal sealed class VoiceRingWrite
         {
             Span<short> into = VoiceChannels.Scratch(ref _resampled, (int)((long)decoded.Length * ringRate / codecRate) + 2);
             atRing = into[..VoiceChannels.Resampled(decoded, (double)codecRate / ringRate, ref _resampleAt, ref _last, into)];
+        }
+
+        // Steam's cap: `Voice_AddIncomingData` (`0x180056eb0`) hands `DecompressVoice` 0x5800 bytes, and steamclient64's
+        // `FUN_1380d5750` (the voice singleton's +0x58) decodes and resamples the whole payload first, then returns 4,
+        // `k_EVoiceResultBufferTooSmall`, copying nothing when it is over. A nonzero result is 0 samples to the engine, so
+        // the packet is lost whole while the decoder and the resampler have moved on.
+        if (resample && atRing.Length > SteamMostSamples)
+        {
+            return [];
         }
 
         gain.Process(atRing);

@@ -2853,12 +2853,23 @@ The review of `5386cebd3`.
   `vaudio_celt.dll` `0x180001b10`) has the same loop as Speex: it stops when fewer than one decoded frame's bytes
   remain. So CELT keeps at most 22 frames of 512 samples, and CELT high at most 11 frames of 1024.
   `VoiceDecoding.MostFrames` gives the cap, and framing and decoding both apply it.
-- **Steam is not ported** (*not read*). The same call passes 0x5800 to `ISteamUser::DecompressVoice` (`[+0x58]`). On a
-  nonzero result the engine treats the packet as 0 samples; otherwise it takes `bytesWritten / 2`. `DecompressVoice` is
-  in the closed `steamclient`, which was not read. Valve's published Steamworks documentation says a buffer that is
-  too small returns `k_EVoiceResultBufferTooSmall` and writes nothing, but that is documentation, not a reading of the
-  code. **Open gap:** a single Steam packet of more than 11264 output samples would play here and be dropped by TF2.
-  At 24000 Hz that is about 0.47 s in one packet, and no such packet is known.
+- **Steam drops a packet over the cap whole** (*read*, `steamclient64.dll` of 2026-11-12). The same call passes
+  0x5800 to `ISteamUser::DecompressVoice` (`[+0x58]`). On a nonzero result the engine treats the packet as 0
+  samples: the gain and the write loop run on nothing and the carry is kept. Otherwise it takes `bytesWritten / 2`.
+  - `DecompressVoice` (`FUN_1380cfbf0`) sets `*written = 0`. It returns 1 with no voice object, and 5 for a payload
+    under 12 bytes, a rate outside 1000–50000, a bad CRC or a bad header. Otherwise it calls the voice singleton's
+    `+0x58`, passing the output size unchanged.
+  - The singleton is `p2pvoicesingleton002`, the static at `0x1397390f0`, vtable `0x1391c29b8`. Its `+0x58` is
+    `FUN_1380d5750`. That finds or makes the speaker's decoder, then decodes the whole payload into the speaker's own
+    buffer (`FUN_1380dd200`), resampling to the requested rate as it goes.
+  - Only then does it compare. Over the size, it sets `*written` to the size needed and returns 4,
+    `k_EVoiceResultBufferTooSmall`, copying nothing. Otherwise it copies and returns 0.
+
+  So a Steam packet over 11264 samples at the ring's rate is lost whole, not cut, and Steam's decoder and resampler have
+  still moved past it. `VoiceRingWrite.Write` ports both: after the resample, a SILK or Opus packet over the cap writes
+  nothing. The tests are `Add_ASteamPacketOverTheCap_WritesNothingAndKeepsTheResamplersPlace` and
+  `Add_SteamOpusAtTheRingsOwnRate_IsCutWholeOverTheCap`. *Not read:* the 2011 Steam library behind the old client's
+  vtable `+0x2c` route; today's rule is applied there too, since the old client passes the same 0x5800.
 
 ### Group C, voice: the mixer's bottom layer, read (2026-12-13)
 

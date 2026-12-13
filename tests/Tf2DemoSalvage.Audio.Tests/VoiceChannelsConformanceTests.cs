@@ -530,6 +530,43 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// Steam's cap: `Voice_AddIncomingData` (`0x180056eb0`) hands `DecompressVoice` (+0x58) 0x5800 bytes. steamclient64's
+    /// `FUN_1380d5750` decodes the whole payload into the speaker's own buffer first, resampling as it goes, then returns 4
+    /// (`k_EVoiceResultBufferTooSmall`) and copies nothing when that is over the size. The engine takes a nonzero result
+    /// as 0 samples. Thirteen SILK frames, 4160 at 16 kHz, resample to <c>ceil(4159 × 44100/16000) = 11464</c>, over 11264,
+    /// so nothing is written. The resampler still moved: it ends at 1 + 11464 × 16000/44100 = 4160.274. Three more frames
+    /// carry on from 0.274: <c>ceil(959.726 × 44100/16000) = 2646</c>, 2645 written. Afresh they would write 2643.
+    /// </summary>
+    [Test]
+    public void Add_ASteamPacketOverTheCap_WritesNothingAndKeepsTheResamplersPlace()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, null));
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(13), scale: 1f).ShouldBe((0, true));
+        int dropped = channels.Buffered(0);
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(3), scale: 1f);
+
+        (dropped, channels.Buffered(0)).ShouldBe((0, 2645));
+    }
+
+    /// <summary>
+    /// The cap is on the bytes Steam hands over at the ring's rate, so it holds with no resample too: under <c>steam</c> at
+    /// 24000, 23 Opus packets of 480 are 11040, under 11264, and 11039 are written; 24 are 11520, over it, and none are.
+    /// </summary>
+    [TestCase(23, 11039)]
+    [TestCase(24, 0)]
+    public void Add_SteamOpusAtTheRingsOwnRate_IsCutWholeOverTheCap(int packets, int written)
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, 24000));
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(packets), scale: 1f);
+
+        channels.Buffered(0).ShouldBe(written);
+    }
+
+    /// <summary>
     /// Each `Voice_AssignChannel` resets its channel's decoder (`ResetState`): a fresh one here, the first disposed when the
     /// channel is freed. Packets on one assignment share one.
     /// </summary>
