@@ -3492,12 +3492,38 @@ public sealed class ViewerSessionTests
 
         rig.Log.Count("timeline listings classified through tick 700 first").ShouldBe(1);
 
+        // Until the opening's landing ends and a frame after it, as the landing test waits (D270).
         Frames(rig.Session, 30);
+        for (int frame = 0; frame < 400 && rig.Session.Presenter.Skipping; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        Frames(rig.Session, 2);
         rig.Log.Count("opening state applied at tick 700").ShouldBe(1, "the control: the opening sought");
         rig.Session.Activate(demo);
         (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
         rig.Log.Count("timeline listings classified through tick").ShouldBe(1);
+    }
+
+    /// <summary>
+    /// With several demos named, none opens by itself, and the one the user opens first is the one the opening seeks on,
+    /// so it is classified through `--tick` first (B933 review 2, Fable: that path never set the tick).
+    /// </summary>
+    [Test]
+    public async Task LoadDemo_ATickWithSeveralDemosNamed_ClassifiesTheFirstOpenedThroughIt()
+    {
+        string first = WriteDemo("severalfirst");
+        string second = WriteDemo("severalsecond");
+        using Rig rig = Build(first, second, "--tick", "700");
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+
+        rig.Session.Activate(first);
+        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        rig.Log.Count("timeline listings classified through tick 700 first").ShouldBe(1);
     }
 
     [Test]

@@ -119,7 +119,8 @@ Viewer, review 2's build: the 1 ms gap deleted, the first tick asked of the sess
 measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick 23790; 3747 frames, mean 16.02 ms
 ```
 
-The `--measure` summaries of those two 60 s runs (stdout), control then after:
+The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
+through the opening tick first (`viewer-20261213-174142-23340.log`):
 
 ```
 measured 60 seconds of playback, 58 samples (43 rebuild reports), ending at tick 23761; 4222 frames, mean 14.21 ms
@@ -131,11 +132,12 @@ measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick
 - The 18 s stall was the **opening rewind to tick 6**, not the seek to 20000, and it was B932's classifier holding
   the sampling lock: first for a whole track at a time (`sample`), then, in chunks, for each holstered weapon's
   `HiddenPropAt` (`drawlist` → `prepare`), because `Lock` lets the releasing thread re-enter ahead of a waiter.
-- After: the opening rewind 3.7 to 4.2 s, down from 18.1 to 18.4 s (14.9 s with chunks alone), the frame holding it
-  5.4 to 5.5 s, down from 20.5 s (the one control slow frame quoted here). Inside it, one slow moment of about 2 s is mostly `models` (1,554.9 and
-  1,800.9 ms), the first model upload; the rest of the rewind is not broken down by these lines.
+- After: the opening rewind 3.7 to 5.1 s, down from 18.1 to 18.4 s (14.9 s with chunks alone), the frame holding it
+  5.4 to 7.2 s, down from 20.5 s (the one control slow frame quoted here). Inside it, one slow moment of about 2 s is
+  mostly `models` (1,554.9 to 1,890.2 ms), the first model upload; the rest of the rewind is not broken down by these
+  lines.
 - The giving way starves the classifier under a frame thread that never pauses (the probe, 684 s). In the viewer it
-  finishes in 25.8 to 27.1 s. The probe's 19.1 s is a Release build calling back to back, not the Debug viewer, so the
+  finishes in 25.8 to 27.4 s. The probe's 19.1 s is a Release build calling back to back, not the Debug viewer, so the
   two are not a like-for-like cost of giving way.
 - The jump to 20000 took 5.0 to 5.2 s over 25 frames with giving way alone, against 1.46 s on the control: the jump
   arrived before classification reached tick 20000, and the window thread classified what it asked for (the probe:
@@ -143,8 +145,10 @@ measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick
   tick first brought it back to 1.51 s.
 - Not this bug: the last slow frame of each 60 s run, 47.5 s on the control and 52.4 s after, coincides with the model
   decals' seek replay of 44.6 and 50.0 s (B938). The frame counts cannot say whether that frame is inside the 60 s:
-  3,883 frames at a mean of 15.45 ms is 60 s either way.
+  `--measure` counts playback seconds, and 3,883 frames at a mean of 15.45 ms is 60 s either way. In
+  `viewer-20261213-174142-23340.log` no `frame rate` line, which the frame loop writes every second, falls between
+  17:43:08.1 and 17:43:59.1, while 831 `SLOW MOMENT` lines do (`awk` over the log's timestamps, then `grep -c`).
 - Review 2's build, one run: the jump 1,851.8 ms, against 1,508.2 with the gap and 1,461.6 on the control; the opening
   rewind 5,120.7 ms, against 3,684.9 to 4,247.2 on the earlier builds, with a second slow moment of 867.8 ms in `sample`.
   One run each, so whether the gap's removal or the first pass running during the rewind costs that is *not
-  established*; it is still a quarter of the control's 18 s.
+  established*; it is still under a third of the control's 18 s.

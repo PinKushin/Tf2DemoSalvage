@@ -50191,7 +50191,10 @@ and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
 
 *Not established*: whether the window thread is blocked for it, or whether the slow frame falls inside the 60 measured
 seconds. The runs' frame counts do not settle it (review 2, Grok): 3,883 frames at a mean of 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
-is 60 s with or without one frame of 52 s in it (arithmetic). *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
+is 60 s with or without one frame of 52 s in it (arithmetic), since `--measure` counts playback seconds. *Suggestive*
+(review 3, Fable): in the run after, no `frame rate` line, which the frame loop writes every second, falls between the
+jump and the replay's end, while 831 `SLOW MOMENT` lines do, about one per replayed tick posed (measurements/2026-12-13-b933-opening-stall.md);
+that reads as the window thread replaying the decals, but which thread runs the replay is *not read*. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
 step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
 
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
@@ -50386,7 +50389,7 @@ line now names `drawlist`'s parts, which is how `prepare` was found. *Tested*:
 `YieldToFrames_WhileAFrameWaitsForTheLock_GivesWayAndTheCountClearsOnceItIsIn` (red with the waiting count never
 raised) and `Moment_WithDrawListParts_NamesEachPart` (red with two parts swapped). *Measured* after: the opening rewind
 3.7 to 4.2 s against 18.1 to 18.4 s (measurements/2026-12-13-b933-opening-stall.md); the `drawlist` of its slow moment
-59.2 to 66.7 ms (measurements/2026-12-13-b933-opening-stall.md); classification finishes in 25.8 to 27.1 s in the
+59.2 to 66.7 ms (measurements/2026-12-13-b933-opening-stall.md); classification finishes in 25.8 to 27.4 s in the
 viewer (logged now: `timeline listings classified in`; measurements/2026-12-13-b933-opening-stall.md).
 
 **Review 1 (Sonnet, Fable, Gemini, GLM, Grok):** with the opening fast, the jump to 20000 took 5.0 to 5.2 s over 25
@@ -50409,6 +50412,8 @@ load with a timeline, so a failed or superseded load carried `--tick` into the n
 then 0 (`ViewerSession` constructor); a first tick of 0 or less skips the first pass (Sonnet). *Tested*:
 `ClassifyListingsThrough_AnOpeningTick_ReachesItOnEveryTrackAndNoFurther` (red with the first pass ignoring its tick,
 and with `>=` for `>`, a track standing on the tick; Fable) and
+`LoadDemo_ATickWithSeveralDemosNamed_ClassifiesTheFirstOpenedThroughIt` (review 3, Fable; red with the session
+answering 0) and
 `LoadDemo_ATickOnTheCommandLine_IsClassifiedFirstUntilTheOpeningSeeksThere` (red with the session ignoring whether the
 opening sought), which reads the new log line `timeline listings classified through tick N first`. *Measured*, one
 run of this build: the jump 1,851.8 ms over 25 frames and the opening rewind 5,120.7 ms (measurements/2026-12-13-b933-opening-stall.md);
@@ -50419,7 +50424,7 @@ the waiting frame. **Its cost**: a frame thread that never pauses starves the cl
 to back: 684 s; measurements/2026-12-13-b933-opening-stall.md). The viewer's frames pause, but a far jump to a tick other
 than the opening one, before classification ends, still classifies on the window thread, as B932 says. Not measured on
 a Release viewer with `+fps_max 0`. **Still open**: of the opening rewind's remaining 3.7 to 5.1 s, one slow moment of
-about 2 s is mostly `models` (1,554.9 to 1,800.9 ms; measurements/2026-12-13-b933-opening-stall.md), the first model
+about 2 s is mostly `models` (1,554.9 to 1,890.2 ms; measurements/2026-12-13-b933-opening-stall.md), the first model
 upload; the rest of the rewind is not broken down.
 
 **Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
