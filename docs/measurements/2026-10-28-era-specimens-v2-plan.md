@@ -506,6 +506,9 @@ That would close the **late protocol-15 dialect** with a POV + SourceTV pair, th
    - Copy `tf/cfg/config.cfg` aside too.
 2. **Place.** Copy from `tools/specimen/` with `cp -n`: those cfgs and `voice_input.wav`, sha256
    `1D3E14C04325E69DBE0450CE037C3D36150CAE1EAAFBE69AF4A3C03794EA0B2D` (written by `make-voice-wav.ps1`).
+   *Corrected 2026-12-12:* `tf/` was the wrong place for the WAV. The engine opens it with the C runtime's `fopen`,
+   relative to the working directory, which is the folder holding `hl2.exe`. Every specimen therefore recorded the
+   microphone, at about 100 RMS, not the tone (finding 118, "Why the specimens carry no tone").
    **Live is the exception:** its `tf/cfg/tf2ds_specimen.cfg` already exists (the 2026-10-02 leftover). Copy it aside,
    overwrite it, and put it back afterwards.
 3. **Launch:** `mcp__tf2__launch gameDirectory=<G> executable=hl2.exe extraArguments="+tv_enable 1"`. For live, leave

@@ -2494,7 +2494,8 @@ The control holds: real microphones on `z1800` come out at CELT's 22050 on every
 Speex specimens cannot answer the question.** Every one was voiced by `voice_inputfromfile`, not a microphone
 (`docs/measurements/2026-10-28-era-specimens-v2-plan.md`, lines 325 and 1375). That reads a file as fast as the engine
 feeds it, not on a capture clock. The numbers say so themselves: they scatter from 3,818 to 68,279 a second, on both
-sides of both candidates. The 11025 claim therefore rests on the binary read above, with no measurement behind it. A
+sides of both candidates. The 11025 claim therefore rests on the binary read above, with no measurement behind it. (*Measured since*: see "The
+measurement, with the file fed" below.) A
 Speex demo with a real microphone on an old client would settle it with this probe.
 
 **The same question by pitch, and why the specimens cannot answer that either** (*measured*, the `voice-pitch` probe).
@@ -2521,6 +2522,37 @@ The lead's plan: a 1000 Hz tone at an 11025 header and at an 8000 header, each f
 probe, with a CELT recording on a current client as the control (period 22.05 expected). Before trusting that
 result, check that the decoded RMS is near the tone's own. A run that comes back at about 100 again has not fed the
 file.
+
+**Why the specimens carry no tone** (*read from the binary*, 2011 engine). `+voicerecord` (`0x1004da80`) passes
+`"voice_input.wav"` to `Voice_RecordStart` (`FUN_101ab900`) when `voice_inputfromfile` and `sv_allow_voice_from_file`
+(replicated, default 1) are both set. `Voice_RecordStart` hands the name to `FUN_101add30`, which opens it with the C
+runtime's `fopen(name, "rb")`, not the game's filesystem. So the path is relative to the process's working directory,
+the folder holding `hl2.exe`. The era sessions placed the file in `tf/`. The open failed silently there, and the
+microphone was recorded instead, at about 100 RMS. The same reader shows two more things. It reads the header's rate
+but never uses it. And `FUN_101aa010` takes `(now - last) × 11025` samples from the file each time it is polled (the
+count is `DAT_10387e34` through `FUN_101c2680`). So the engine feeds the file at 11025 samples per wall second,
+whatever its header says, and hands those samples to the codec's `Compress` without resampling.
+
+**The measurement, with the file fed** (*measured*, 2026-12-12, build 4604 on this machine). The owner approved
+blanking `SteamClientDll` for the session. It was restored afterwards and read back equal. One session, one demo per
+WAV. Each WAV was placed beside `hl2.exe` (`make-voice-wav.ps1 -Frequency 1000`, with `-Rate 8000` for the second).
+The game was driven by RCON: `sv_use_steam_voice 0`, `map cp_granary`, then for each WAV `record`,
+`voice_loopback 1; voice_inputfromfile 1; +voicerecord`, 4 seconds, `-voicerecord`, `stop`. The game folder's hashed
+listing was identical before and after.
+
+| WAV (1000 Hz, amplitude 16383) | packets | decoded samples | RMS per window (median, max) | period (`voice-pitch`) | feed rate (`voice-rate`) |
+|---|---|---|---|---|---|
+| 11025 samples a second (period 11.025) | 259 | 44,800 | 11,713, 11,761 | **11.024**, all 43 windows | 11,062 a second over 4.050 s |
+| 8000 samples a second (period 8.000) | 204 | 40,000 | 11,029, 11,531 | **7.995**, all 39 windows | 11,019 a second over 3.630 s, which is the whole 5-second file used up |
+
+The RMS shows the file reached the encoder. Each WAV's own period comes back to within 0.001 and 0.005 samples. So
+`vaudio_speex` neither resamples nor drops samples: a decoded sample is a fed sample. Both files were taken at about
+11025 samples per wall second, the 8000 one included, so the header is ignored as read. **Old 32-bit TF2 therefore
+feeds Speex 11025 samples a second, from the microphone and from a file alike, and writes the decoded samples at step 1
+into its 11025 ring.** Speech decoded from a Speex demo is 11025-a-second audio. Played at 8000, as our Speex path
+does, it is 1.378 times slow and pitched down by the same factor: the 1000 Hz tone sounds at 726 Hz. The difference
+table's first row stands, now measured. The two WAVs are each other's control, since each has a known period and the
+instrument recovered both, so the CELT control was not run.
 
 ### Group C, voice: step 3 review, round 5 fixes (2026-12-12)
 
