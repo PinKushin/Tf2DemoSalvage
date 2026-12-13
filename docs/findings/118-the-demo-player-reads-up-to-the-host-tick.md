@@ -2193,8 +2193,10 @@ Round 18 (Sonnet, Fable, Gemini, GLM between them) swept every field of the pres
 client's own state the setter kept. The whiz timer: `CBulletWhizTimer` is a `CAutoGameSystem` whose `LevelInitPreEntity`
 sets `m_nextWhizTime = 0` (`src/game/client/clientsideeffects_test.cpp:192-195`, read from the SDK). Ours reset only when
 the run time went back, so a new demo whose ticks started past the old one's last whiz heard nothing until its clock
-passed the old timer, which could be never. Each player's foot and step cache: `m_nStepside` and `m_StepSoundCache` are
-`C_BasePlayer` members, gone with the entities a level load releases. Ours kept them, so player 3's first step in the
+passed the old timer, which could be never. A demo open is that level load: its sign-on loads the demo's map, and the
+open itself goes through `SCR_BeginLoadingPlaque` (cited below). Each player's foot and step cache: `m_nStepside` is a
+`C_PlayerLocalData` member (`m_Local.m_nStepside`, `c_playerlocaldata.h:56`) and `m_StepSoundCache` a `C_BasePlayer`
+one (`c_baseplayer.h:634`), both gone with the entities a level load releases. Ours kept them, so player 3's first step in the
 new demo took the foot the old demo's player 3 had left. `UpdateStepSound`'s `iSkipStep` is a function static and
 lives for the process, so it stays (`Schedule_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip`,
 `Schedule_SetAfterAWhiz_StartsTheWaitAtZero`). *Evidence class:*
