@@ -145,9 +145,10 @@ measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick
   tick first brought it back to 1.51 s.
 - Not this bug: the last slow frame of each 60 s run, 47.5 s on the control and 52.4 s after, coincides with the model
   decals' seek replay of 44.6 and 50.0 s (B938). The frame counts cannot say whether that frame is inside the 60 s:
-  `--measure` counts playback seconds, and 3,883 frames at a mean of 15.45 ms is 60 s either way. In
-  `viewer-20261213-174142-23340.log` no `frame rate` line, which the frame loop writes every second, falls between
-  17:43:08.1 and 17:43:59.1, while 831 `SLOW MOMENT` lines do (`awk` over the log's timestamps, then `grep -c`).
+  `--measure` counts playback seconds, and 3,883 frames at a mean of 15.45 ms is 60 s either way. The slow frame,
+  logged at 17:44:00.420 and 52,438 ms long with `advance` 51,653.1, began at about 17:43:08, just after the jump, so
+  one frame's `advance` held the whole replay. (Withdrawn in review 4: that no `frame rate` line falls in that window;
+  none appears in any of these logs until after the replay.)
 - Review 2's build, one run: the jump 1,851.8 ms, against 1,508.2 with the gap and 1,461.6 on the control; the opening
   rewind 5,120.7 ms, against 3,684.9 to 4,247.2 on the earlier builds, with a second slow moment of 867.8 ms in `sample`.
   One run each, so whether the gap's removal or the first pass running during the rewind costs that is *not

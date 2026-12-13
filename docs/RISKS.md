@@ -50191,10 +50191,11 @@ and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
 
 *Not established*: whether the window thread is blocked for it, or whether the slow frame falls inside the 60 measured
 seconds. The runs' frame counts do not settle it (review 2, Grok): 3,883 frames at a mean of 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
-is 60 s with or without one frame of 52 s in it (arithmetic), since `--measure` counts playback seconds. *Suggestive*
-(review 3, Fable): in the run after, no `frame rate` line, which the frame loop writes every second, falls between the
-jump and the replay's end, while 831 `SLOW MOMENT` lines do, about one per replayed tick posed (measurements/2026-12-13-b933-opening-stall.md);
-that reads as the window thread replaying the decals, but which thread runs the replay is *not read*. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
+is 60 s with or without one frame of 52 s in it (arithmetic), since `--measure` counts playback seconds. The slow
+frame itself is the evidence: logged at the replay's end, 52,438 ms long with `advance` 51,653.1 ms (measurements/2026-12-13-b933-opening-stall.md),
+it spans from just after the jump to after the replay, so one frame's `advance` held the whole replay (*measured*, the
+log's timestamps). *Withdrawn* (review 4, Sonnet, Fable): that no `frame rate` line falls in that window. No such line
+appears in any of the three logs until after the replay, so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
 step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
 
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
@@ -50388,7 +50389,7 @@ line now names `drawlist`'s parts, which is how `prepare` was found. *Tested*:
 `ClassifyListingsFor_ChunksOfALongTrack_StopShortThenAskEachStretchOnce` (red with the chunk bound removed),
 `YieldToFrames_WhileAFrameWaitsForTheLock_GivesWayAndTheCountClearsOnceItIsIn` (red with the waiting count never
 raised) and `Moment_WithDrawListParts_NamesEachPart` (red with two parts swapped). *Measured* after: the opening rewind
-3.7 to 4.2 s against 18.1 to 18.4 s (measurements/2026-12-13-b933-opening-stall.md); the `drawlist` of its slow moment
+3.7 to 5.1 s against 18.1 to 18.4 s (measurements/2026-12-13-b933-opening-stall.md); the `drawlist` of its slow moment
 59.2 to 66.7 ms (measurements/2026-12-13-b933-opening-stall.md); classification finishes in 25.8 to 27.4 s in the
 viewer (logged now: `timeline listings classified in`; measurements/2026-12-13-b933-opening-stall.md).
 
