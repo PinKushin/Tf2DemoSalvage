@@ -865,7 +865,8 @@ public sealed class DemoHost : IDisposable
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each
         // wearable's `m_nWorldModelIndex`, its wire model as its creating `OnDataChanged` leaves it (`tf_item_wearable.cpp:800-805`).
-        Corpses.Observe(applied, _table, command.Tick);
+        // At the tick of the frame that reads it, `ReadAt`, as the timeline's feed: a signon command is read before any frame.
+        Corpses.Observe(applied, _table, ReadAt(command));
         foreach (DecodedEntity entity in applied)
         {
             if (_table.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated && _wearables.Contains(made.ClassId))

@@ -1856,10 +1856,11 @@ the command's last packet, the same boundary as the host's frame when a host fra
 `RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths`, the pack sent in a second packet of the corpse's
 command. A host frame spanning several commands still differs from the timeline's command a frame, as the corpse's yaw
 does (`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond`): the timeline cannot know the frame rate.
+The re-describe pass was replaced in round 5 by one state machine on both paths, its frame a read tick (below).
 
 **A spy whose death ends his disguise validates his gear again in the corpse's own frame** (review round 4, item 4;
 *read from published source*). `C_TFPlayer::OnPreDataChanged` stores `m_bDisguised = InCond( TF_COND_DISGUISED )` at
-each update (`c_tf_player.cpp:4386`), and `OnDataChanged` runs `UpdateWearables` — `ValidateModelIndex` on every
+his first update of the frame (`c_tf_player.cpp:4386`; corrected in round 5, below), and `OnDataChanged` runs `UpdateWearables` — `ValidateModelIndex` on every
 wearable, `c_baseplayer.cpp:2899-2911` — when that differs from the condition now (`c_tf_player.cpp:4591-4597`). The
 block sits inside `if ( !IsHLTV() )` (`:4557`), but `C_BasePlayer::IsHLTV` is `IsLocalPlayer() && engine->IsHLTV()`
 (`c_baseplayer.cpp:527-530`), so it is skipped only for SourceTV's own local player, never a dying spy. The death clears
@@ -1882,6 +1883,48 @@ last render per read count (`VisionRenders.LastAt`, `FirstFrom`), and `ConVarPla
 value by its read count, so `DrawnBefore` asks the value of the very render it found. Held by
 `DrawnBefore_TwoRendersAtOneReadCount_TakesTheLast` and the five `DrawnBefore_ACvarFlip_TakesTheValueItsRenderRead`
 cases (above the tick rate, paused, in the corpse's two-tick frame, the tick before, the corpse's own frame).
+
+**Round 5: one state machine for the corpse's frame** (D269, the fifth round on one boundary). Rounds 1 to 5 each found a
+fault where the timeline and the host disagreed about a corpse's frame, and each time the cause was the same: the
+corpse's lifecycle was written twice, once in `CorpseFeed` (`Observe`, `DataChanged`, release) for the host and once in
+`DemoTimeline.RecordProp` and a per-command re-describe loop for the timeline. The method changed instead of the patch:
+the timeline's builder now owns a `CorpseFeed` too, calls `Observe` after each packet and `DataChanged` at its frame
+boundary, beside `EndFrame`, and its own corpse list, replacement map and re-describe loop are gone. The timeline's frame
+is a read tick: two commands at one tick are one frame, as a host frame reads every command through its tick
+(`RunFrame_APackUpdatedByASecondCommandOfTheCorpsesTick_IsClosedOnBothPaths`). Then, on the one path
+(*read from published source* unless marked):
+
+- **`m_bDisguised` is the condition before his first update of the frame.** `OnPreDataChanged` runs only when an entity's
+  event is newly queued (`c_baseentity.cpp:2153-2157`, `cdll_client_int.cpp:2026-2035`); round 4 overwrote it at every
+  packet. Both directions are held: cleared by the frame's first packet and updated again by its second, revalidated;
+  disguised by the first and cleared by the death in the second, not
+  (`RunFrame_ASpyUpdatedTwiceInHisCorpsesFrame_TakesHisDisguiseBeforeTheFirst`).
+- **A wearable's creation lasts until its `DATA_UPDATE_CREATED` event runs**, not until its next packet:
+  `m_nWorldModelIndex` is 0 until then (`tf_item_wearable.cpp:796-806`), and `CREATED` overrides `CHANGED`
+  (`cdll_client_int.cpp:2028-2030`). `EntityState.JustCreated` clears at the next packet, so a wearable created and
+  updated in one frame lost its creation's choices; `GearValidation.CreatedThisFrame` keeps them for the frame
+  (`RunFrame_AWearableCreatedAndUpdatedInTheCorpsesFrame_TakesItsCreationsModelOnBothPaths`). The pack's parachute
+  follows, since the creation's choices name no owner.
+- **A revalidated corpse's wearable made in the same frame** validates with the creation's choices when the spy's event
+  runs before the wearable's, and with the translation when after (`QueuedBefore`); round 4's `!revalidated` guard gave
+  the translation either way (`RunFrame_AWearableMadeInARevalidatedCorpsesFrame_TakesTheModelItsEventOrderLeaves`).
+- **A client object a full packet or a new serial recreates is new**: `m_bDisguised` false, no queued event, nothing
+  drawn. `GearValidation.Packet` releases the index at a `Delete` or a `JustCreated` (B877) and the serial-keyed
+  `Forget` is gone (`RunFrame_ASpyRecreatedByAFullPacketBesideHisCorpse_DoesNotRevalidateHisGearOnBothPaths`).
+- **A released object takes its queued event with it** (`~C_BaseEntity`, `c_baseentity.cpp:986`), so a new object in the
+  slot queues where it is made, not where the old one did
+  (`RunFrame_ACorpseRemadeInASlotQueuedEarlierInItsFrame_QueuesAfterTheSpyOnBothPaths`).
+- **The host places a corpse at the tick its packet is read** (`EntityStateTable.ReadAt`), as the timeline does: a
+  corpse in the recording's first full packet is born at 0, not at the packet's block tick
+  (`RunFrame_ACorpseInTheFirstFullPacket_IsBornAtPlaybackStartOnBothPaths`; on `z1800` that packet is at demo tick 6 and
+  holds no corpse, so the corpus comparison could not see it).
+- **A host frame shown again renders once** (`cdll_client_int.cpp:2151`, `:2194`): the show again replaces the show, so
+  the count's first render takes the cvar of the show again (`ConVarPlayback.Rendered`, `VisionRenders.ReplacedFirst`;
+  `DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOn_TakesTheShowAgain` and its `Off` pair).
+
+The corpus comparison (`CorpusHostCorpseTests`) now also compares `GearRevalidated` and each worn item's parachute and
+vision choices on `z1800`, and the host's revalidated corpse is drawn under `tf_spectate_pyrovision` through
+`host.Corpses.All` (`PropsAt_AHostCorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar`).
 
 **The worn set lists every reachable vision choice.** `WornModels.From` listed only a merged track's own model. A Pyro,
 Halloween or Rome override, or a translated world model, was therefore loaded baked and drawn away from its parent. This

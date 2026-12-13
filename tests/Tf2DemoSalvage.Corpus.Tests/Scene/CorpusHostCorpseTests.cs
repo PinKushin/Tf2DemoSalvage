@@ -53,7 +53,8 @@ public sealed class CorpusHostCorpseTests
             $"{corpse.EntityIndex}/{corpse.Serial} {corpse.FirstTick} class {corpse.PlayerClass} team {corpse.Team} " +
             $"player {corpse.PlayerIndex} gib {corpse.Gib} model {corpse.CustomModel} yaw {corpse.Yaw} " +
             $"at {corpse.X} {corpse.Y} {corpse.Z} " +
-            $"worn [{string.Join(",", (corpse.Worn ?? []).Select(item => $"{item.Model}#{item.ItemDefinitionIndex}"))}] " +
+            $"revalidated {corpse.GearRevalidated} " +
+            $"worn [{string.Join(",", (corpse.Worn ?? []).Select(item => $"{item.Model}#{item.ItemDefinitionIndex} open {item.ParachuteActive} {item.Vision}"))}] " +
             $"carried [{string.Join(",", (corpse.Carried ?? []).Select(item => $"{item.ItemDefinitionIndex}"))}]";
 
         // An open corpse is one still held at the file's last tick, where the timeline ends it.

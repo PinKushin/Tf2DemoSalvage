@@ -94,6 +94,12 @@ internal sealed class VisionRenders
     /// <summary>How many of the playthrough's renders reloads have replayed: a test's count (B873 review 13b, item 1).</summary>
     public int ReplayedRenders { get; private set; }
 
+    /// <summary>
+    /// Whether the last render replaced its count's first, a show of the same host frame again (one render per host frame,
+    /// `cdll_client_int.cpp:2151`, `:2194`), rather than being a later render at the count.
+    /// </summary>
+    internal bool ReplacedFirst { get; private set; }
+
     /// <summary>How many renders the log keeps: a test's count (B873 review 13, item 5).</summary>
     public int Logged => _log.Count;
 
@@ -320,6 +326,7 @@ internal sealed class VisionRenders
     private LocalVisionFlags Render(double tick, bool replace, double frameRead)
     {
         LocalVisionFlags flags = _step!.Render();
+        ReplacedFirst = replace && _openLogged;
 
         // One entry per count (B873 review 13, item 5), so the log grows with the commands read, not the frames drawn: the
         // FIRST render at a count, which played its updates, and the LAST, which a later count's frame found (D283 group F

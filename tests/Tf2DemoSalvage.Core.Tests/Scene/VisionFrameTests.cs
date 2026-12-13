@@ -347,7 +347,23 @@ public sealed class VisionFrameTests
             history.FrameAt(10.5d, 10.75d, spectatePyrovision: false, playback);
         }
 
-        (history.DrawnBefore(11, playback).Vision, history.DrawnAt(10, playback).Vision).ShouldBe((before, 0));
+        history.DrawnBefore(11, playback).Vision.ShouldBe(before);
+    }
+
+    /// <summary>
+    /// **A corpse's own frame is the FIRST render at its count** (round 4, item 3): of two renders at 10's count, the first
+    /// drew before the goggles' registration and the second after. The control is the second's Pyro, which
+    /// <see cref="LocalVisionHistory.DrawnBefore"/> finds, so the two renders differ and the first is told from the last.
+    /// </summary>
+    [Test]
+    public void DrawnAt_TwoRendersAtOneReadCount_TakesTheFirst()
+    {
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Read(11).History;
+        ConVarPlayback playback = new();
+        history.FrameAt(9d, 10.5d, spectatePyrovision: false, playback);
+        history.FrameAt(10.5d, 10.75d, spectatePyrovision: false, playback);
+
+        (history.DrawnAt(10, playback).Vision, history.DrawnBefore(11, playback).Vision).ShouldBe((0, VisionModels.PyroFlag));
     }
 
     /// <summary>
@@ -360,7 +376,8 @@ public sealed class VisionFrameTests
     /// <item>Turned on by a frame reading 10 alone: its render, the one before 11, drew with it on.</item>
     /// </list>
     /// Keying on the commands read before the change got the first two backwards. The corpse's own frame (`DrawnAt`) draws
-    /// with its own value.
+    /// with its own value, and a host frame shown again renders once (`cdll_client_int.cpp:2151`, `:2194`): the show again
+    /// replaces the show, its cvar the frame's, either way round (round 5, item 5).
     /// </summary>
     /// <param name="frames">Each frame's read tick, drawn tick and cvar, after one drawing 9 with it off; the last reads 11.</param>
     /// <param name="before">Whether the render before a corpse at 11 drew with Pyro.</param>
@@ -370,6 +387,8 @@ public sealed class VisionFrameTests
     [TestCase("9 11 1", false, true, TestName = "DrawnBefore_ACvarFlipInTheCorpsesFrameReadingTwoTicks_KeepsTheValueBefore")]
     [TestCase("9 10 1|10 11 1", true, true, TestName = "DrawnBefore_ACvarFlipAtTheTickBefore_TakesTheFlip")]
     [TestCase("9 10 0|10 11 1", false, true, TestName = "DrawnBefore_ACvarFlipInTheCorpsesFrame_KeepsTheValueBefore")]
+    [TestCase("9 10 0|10 11 0|10 11 1", false, true, TestName = "DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOn_TakesTheShowAgain")]
+    [TestCase("9 10 0|10 11 1|10 11 0", false, false, TestName = "DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOff_TakesTheShowAgain")]
     public void DrawnBefore_ACvarFlip_TakesTheValueItsRenderRead(string frames, bool before, bool own)
     {
         ArgumentNullException.ThrowIfNull(frames);

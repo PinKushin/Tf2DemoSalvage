@@ -29,7 +29,8 @@ internal readonly record struct PlayerChild(
 /// <summary>
 /// What a dead player's gear was last validated with when his corpse copies it (`CreateBoneAttachmentsFromWearables`,
 /// `c_tf_player.cpp:10169-10251`): the frame's packets, in the order their entities queued `OnDataChanged`s, and the frame
-/// before's draw (D283 group F round 4). One per path: the timeline's frame is a command, the host's a host frame.
+/// before's draw (D283 group F round 4). One per <see cref="CorpseFeed"/>, which both paths run: the timeline's frame is a
+/// tick, the host's a host frame.
 /// </summary>
 internal sealed class GearValidation
 {
@@ -39,11 +40,24 @@ internal sealed class GearValidation
     /// <summary>The players `TF_COND_DISGUISED` as the last packet left them.</summary>
     private readonly HashSet<int> _disguised = [];
 
-    /// <summary>Each player updated this frame: `m_bDisguised`, the condition before his last update (`c_tf_player.cpp:4386`).</summary>
+    /// <summary>
+    /// Each player updated this frame: `m_bDisguised`, the condition before his first update of the frame, the one that queued
+    /// his event and so ran `OnPreDataChanged` (`c_tf_player.cpp:4386`; `c_baseentity.cpp:2153-2157`).
+    /// </summary>
     private readonly Dictionary<int, bool> _disguisedBefore = [];
 
     /// <summary>Each entity updated this frame, by the place its first update queued its event (`cdll_client_int.cpp:2020-2041`).</summary>
     private readonly Dictionary<int, int> _queued = [];
+
+    /// <summary>The events queued this frame so far.</summary>
+    private int _queuing;
+
+    /// <summary>
+    /// Each entity whose queued event this frame is `DATA_UPDATE_CREATED`, which "always overrides DATA_UPDATE_CHANGED"
+    /// (`cdll_client_int.cpp:2028-2030`), as `ClientEntityList.DataChangeEventCreated` keeps it: a wearable's
+    /// `m_nWorldModelIndex` is 0 until that event runs (`tf_item_wearable.cpp:796-806`).
+    /// </summary>
+    private readonly HashSet<int> _created = [];
 
     /// <summary>Each entity updated this frame whose owner is a player: whether he held the parachute after that update.</summary>
     private readonly Dictionary<int, bool> _packs = [];
@@ -56,20 +70,47 @@ internal sealed class GearValidation
     /// <param name="table">The entity table.</param>
     internal void Packet(IEnumerable<DecodedEntity> applied, EntityStateTable table)
     {
+        _packetsRead = table.Packets;
         foreach (DecodedEntity entity in applied)
         {
+            int index = entity.EntityIndex;
+
+            // A released client object takes its queued event (`~C_BaseEntity`, `c_baseentity.cpp:986`) and its state with it:
+            // a `Delete`, or a new object made in the slot — a new serial or any `Enter` of a full packet (B877) — whose
+            // `m_bDisguised` starts false and which has drawn nothing.
+            bool released = entity.UpdateType == EntityUpdateType.Delete
+                || (table.TryGet(index, out EntityState? made) && made.JustCreated);
+            if (released)
+            {
+                _queued.Remove(index);
+                _created.Remove(index);
+                _disguisedBefore.Remove(index);
+                _packs.Remove(index);
+                _disguised.Remove(index);
+                _parachuting.Remove(index);
+            }
+
             // A `Leave` or a `Delete` queues no event, as the frame's `frameChanged` keeps it.
             if (entity.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
-                || !table.TryGet(entity.EntityIndex, out EntityState? state))
+                || !table.TryGet(index, out EntityState? state))
             {
                 continue;
             }
 
-            _queued.TryAdd(entity.EntityIndex, _queued.Count);
+            // A running count, not the map's size: a released object's place is not given to the next one queued.
+            if (_queued.TryAdd(index, _queuing))
+            {
+                _queuing++;
+            }
+
+            if (state.JustCreated)
+            {
+                _created.Add(index);
+            }
 
             if (DemoTimeline.PlayerClassName.Equals(state.ClassName, StringComparison.Ordinal))
             {
-                _disguisedBefore[entity.EntityIndex] = _disguised.Contains(entity.EntityIndex);
+                _disguisedBefore.TryAdd(index, _disguised.Contains(index));
             }
             else if (TfWeaponModels.OwnerParachuting(state, table) is { } open)
             {
@@ -100,18 +141,30 @@ internal sealed class GearValidation
         }
 
         _queued.Clear();
+        _queuing = 0;
+        _created.Clear();
         _disguisedBefore.Clear();
         _packs.Clear();
-        PacketsBefore = table.Packets;
+
+        // The frame's last packet, not the table's count now: the timeline ends a frame once the next tick's command is
+        // already counted.
+        PacketsBefore = _packetsRead;
     }
 
-    /// <summary>A new player holds the slot: the last one's conditions go with his object.</summary>
-    /// <param name="player">The slot.</param>
-    internal void Forget(int player)
-    {
-        _parachuting.Remove(player);
-        _disguised.Remove(player);
-    }
+    /// <summary>The table's packet count at the last packet observed.</summary>
+    private int _packetsRead;
+
+    /// <summary>Whether an entity's queued event this frame is `DATA_UPDATE_CREATED`, so its `m_nWorldModelIndex` is still 0.</summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <returns>Whether it is.</returns>
+    internal bool CreatedThisFrame(int entity) => _created.Contains(entity);
+
+    /// <summary>Whether <paramref name="first"/>'s event this frame runs before <paramref name="second"/>'s.</summary>
+    /// <param name="first">An entity's index.</param>
+    /// <param name="second">Another's.</param>
+    /// <returns>Whether both queued and the first ahead.</returns>
+    internal bool QueuedBefore(int first, int second) =>
+        _queued.TryGetValue(first, out int firstAt) && _queued.TryGetValue(second, out int secondAt) && firstAt < secondAt;
 
     /// <summary>
     /// Whether the dead player's `OnDataChanged` validated every wearable again before his corpse's built: his disguise
@@ -123,7 +176,7 @@ internal sealed class GearValidation
     /// <param name="table">The entity table.</param>
     /// <returns>Whether his gear was validated with the frame's own render.</returns>
     internal bool Revalidates(int player, int corpse, EntityStateTable table) =>
-        _queued.TryGetValue(player, out int playerAt) && _queued.TryGetValue(corpse, out int corpseAt) && playerAt < corpseAt
+        QueuedBefore(player, corpse)
         && _disguisedBefore.TryGetValue(player, out bool was) && was
         && table.TryGet(player, out EntityState? dead) && !dead.Conditions().Has(PlayerConditions.Disguised);
 
@@ -179,7 +232,12 @@ public sealed class CorpseFeed
     /// <summary>This frame's corpses released before their event ran, which are never built.</summary>
     private readonly List<(int Key, int Serial, int FirstTick, int LastTick, bool Unbuilt)> _unbuilt = [];
 
-    /// <summary>Each player's last held weapon while alive, as the timeline keeps it.</summary>
+    /// <summary>
+    /// Each player's last held weapon while alive, for a corpse's bodygroups (B395): measured on
+    /// `demostf-cp_process_f12-2026-08-07`, `m_hActiveWeapon` is readable at the death tick for only 15 of 204 corpses, and
+    /// matches one of his own children 15 times of 15 — a dying player holds nothing, and the engine's `m_nBody` is copied off
+    /// a player it tracked all along.
+    /// </summary>
     private readonly Dictionary<int, int> _lastHeld = [];
 
     /// <summary>The serial of the player at each slot, to forget a slot's held weapon when another player takes it.</summary>
@@ -203,6 +261,12 @@ public sealed class CorpseFeed
         foreach (DecodedEntity entity in applied)
         {
             int index = entity.EntityIndex;
+
+            // **A corpse ends when it is DELETED, not when it was last spoken about**: measured on
+            // `serveme-627619-stv-2026-08-07`, 158 of 159 corpses receive exactly ONE update, everything `DT_TFRagdoll`
+            // carries being a fact about the moment of death. **And the record leaves the slot with it**: left there, a later
+            // delete at the index, of whatever took the slot next, moved the dead corpse's end on — on `z1800`, one removed at
+            // 3610 by its player's next death (`UTIL_Remove`, `tf_player.cpp:15602`) ran to 12670.
             if (entity.UpdateType == EntityUpdateType.Delete)
             {
                 Released(index, tick);
@@ -214,7 +278,9 @@ public sealed class CorpseFeed
                 continue;
             }
 
-            // A new client object in the slot: the one before it was released at the tick before.
+            // **A slot is REUSED, so a new client object in it ends the corpse there** (B92): keying only by index collapsed
+            // the two and undercounted a match's dead by more than half, 87 against the 299 `PARITY-AUDIT.md` #4 measured.
+            // Ended at the tick before the successor's, so two never share an index in one frame.
             if (state.JustCreated)
             {
                 Released(index, tick - 1);
@@ -225,7 +291,10 @@ public sealed class CorpseFeed
                 continue;
             }
 
-            // Dormant at a `Leave`, back at anything else.
+            // **Dormant at a `Leave`, back at anything else**: nothing dormant is drawn, and a SourceTV recording almost never
+            // deletes a ragdoll, so ending only at deletes piled corpses up across a match — 36 alive at a quarter, 56 at
+            // three quarters, against a twelve-player roster (`corpses` probe). One that re-enters spans the gap, which the
+            // demo says nothing about.
             int last = entity.UpdateType == EntityUpdateType.Leave ? tick : Open;
             if (state.JustCreated)
             {
@@ -248,7 +317,6 @@ public sealed class CorpseFeed
             if (_players.TryGetValue(player.EntityIndex, out int serial) && serial != player.SerialNumber)
             {
                 _lastHeld.Remove(player.EntityIndex);
-                _gear.Forget(player.EntityIndex);
             }
 
             _players[player.EntityIndex] = player.SerialNumber;
@@ -267,8 +335,8 @@ public sealed class CorpseFeed
     /// </summary>
     /// <param name="table">The entity table.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
-    /// <param name="child">An entity as a child of a player.</param>
-    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild> child)
+    /// <param name="child">An entity as a child of a player; null for one the caller does not walk.</param>
+    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild?> child)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before).
         foreach ((int index, int serial, int first, int last, bool unbuilt) in _created
@@ -288,7 +356,8 @@ public sealed class CorpseFeed
             int? dead = DemoTimeline.DeadPlayer(state, table);
             IEnumerable<PlayerChild> children = table.All
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
-                .Select(child);
+                .Select(child)
+                .OfType<PlayerChild>();
             _held[index] = _all.Count;
             _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children, _gear) with { LastTick = last });
         }

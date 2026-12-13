@@ -189,23 +189,33 @@ public sealed class TimelineMomentsPlaybackTests
     /// his `OnDataChanged` runs `UpdateWearables` (<c>c_tf_player.cpp:4591-4597</c>) after that frame's `OnRenderStart`
     /// (<c>cdll_client_int.cpp:2151</c>) and before the corpse copies the models, so <c>tf_spectate_pyrovision</c> turned on
     /// by the frame reading the death reaches the hat. The control: a player who was not disguised keeps the render before.
+    /// The same whichever list draws the corpse (round 5): the host's corpse, at the tick its frame read it.
     /// </summary>
     /// <param name="disguised">Whether he died disguised, the death clearing it.</param>
+    /// <param name="hosted">Whether a host draws the corpse.</param>
     /// <param name="expected">The hat drawn.</param>
-    [TestCase(true, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_ACorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar")]
-    [TestCase(false, SyntheticPlayer.CorpseHat, TestName = "PropsAt_ACorpseOfAnUndisguisedPlayer_TakesTheCvarOfTheFrameBefore")]
-    public void PropsAt_ACorpseWhoseDeathEndsADisguise_TakesItsOwnFramesCvar(bool disguised, string expected)
+    [TestCase(true, false, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_ACorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar")]
+    [TestCase(false, false, SyntheticPlayer.CorpseHat, TestName = "PropsAt_ACorpseOfAnUndisguisedPlayer_TakesTheCvarOfTheFrameBefore")]
+    [TestCase(true, true, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_AHostCorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar")]
+    [TestCase(false, true, SyntheticPlayer.CorpseHat, TestName = "PropsAt_AHostCorpseOfAnUndisguisedPlayer_TakesTheCvarOfTheFrameBefore")]
+    public void PropsAt_ACorpseWhoseDeathEndsADisguise_TakesItsOwnFramesCvar(bool disguised, bool hosted, string expected)
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             8, string.Empty, disguised: disguised, disguiseClass: 3, gear: true, pyroHat: true, recorderTeam: 1, undisguisedLater: true,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f), (110, 0f)]);
+        using DemoPlayback? playback = hosted
+            ? new DemoPlayback(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25)
+            : null;
         string? store = "0";
-        TimelineMoments moments = Spectating(demo, () => store);
+        TimelineMoments moments = Spectating(demo, () => store, playback);
         Draw(moments, double.NegativeInfinity, FirstEntityTick);
         Draw(moments, FirstEntityTick, SecondCorpseTick - 1);
         store = "1";
 
-        DrawnModels(moments, SecondCorpseTick + 1, SecondCorpseTick - 1).ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+        List<string> drawn = DrawnModels(moments, SecondCorpseTick + 1, SecondCorpseTick - 1);
+
+        (moments.CorpsesAt() == moments.Playback?.Host.Corpses.All).ShouldBe(hosted);
+        drawn.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
     }
 
     /// <summary>The second corpse's models one frame past it, played one frame a tick from the first with the cvar fixed.</summary>

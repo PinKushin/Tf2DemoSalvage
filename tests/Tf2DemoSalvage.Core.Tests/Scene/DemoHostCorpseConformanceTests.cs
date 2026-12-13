@@ -315,16 +315,20 @@ public sealed class DemoHostCorpseConformanceTests
     /// creating update's (<c>AtCreation</c>, no translation), so the wire's <see cref="SyntheticPlayer.CorpseBombs"/> under
     /// <c>TF_VISION_FILTER_PYRO</c>; created by the first packet and never updated again, before a corpse made at 105, the
     /// draws' translation, <see cref="SyntheticPlayer.CorpseBombsPyro"/>, though its <c>JustCreated</c> is still set. Each
-    /// case is the other's control.
+    /// case is the other's control. **Created and updated again in the corpse's frame** (round 5, item 2), the second
+    /// packet's update clears <c>JustCreated</c>, but `m_nWorldModelIndex` is 0 until its `DATA_UPDATE_CREATED` event runs
+    /// (<c>tf_item_wearable.cpp:796-806</c>), so it still takes its creation's.
     /// </summary>
     /// <param name="later">Whether the corpse is the one remade at 105, after its gear.</param>
+    /// <param name="twice">Whether the first entities' command sends the gear again in a second packet.</param>
     /// <param name="bombs">The second hat's model, drawn under the Pyro flag.</param>
-    [TestCase(false, SyntheticPlayer.CorpseBombs, TestName = "RunFrame_AWearableNewInTheCorpsesPacket_TakesItsCreationsModelOnBothPaths")]
-    [TestCase(true, SyntheticPlayer.CorpseBombsPyro, TestName = "RunFrame_AWearableMadeBeforeTheCorpse_TakesItsTranslationOnBothPaths")]
-    public void RunFrame_AWearableWithATranslation_TakesItsLastValidationsModelOnBothPaths(bool later, string bombs)
+    [TestCase(false, false, SyntheticPlayer.CorpseBombs, TestName = "RunFrame_AWearableNewInTheCorpsesPacket_TakesItsCreationsModelOnBothPaths")]
+    [TestCase(true, false, SyntheticPlayer.CorpseBombsPyro, TestName = "RunFrame_AWearableMadeBeforeTheCorpse_TakesItsTranslationOnBothPaths")]
+    [TestCase(false, true, SyntheticPlayer.CorpseBombs, TestName = "RunFrame_AWearableCreatedAndUpdatedInTheCorpsesFrame_TakesItsCreationsModelOnBothPaths")]
+    public void RunFrame_AWearableWithATranslation_TakesItsLastValidationsModelOnBothPaths(bool later, bool twice, string bombs)
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
-            Soldier, string.Empty, gear: true, bombs: true, gearOnce: true,
+            Soldier, string.Empty, gear: true, bombs: true, gearOnce: !twice, gearUpdatedAtCreation: twice,
             corpseLater: later ? [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)] : null);
         using DemoHost host = Host(demo);
 
@@ -400,12 +404,18 @@ public sealed class DemoHostCorpseConformanceTests
     /// so a pack sent in a second packet of the corpse's command, with the death's cleared condition, is closed on both
     /// paths: the timeline describes the corpse again after the command's last packet. The control: the pack sent in the
     /// corpse's own packet (<see cref="RunFrame_AParachutistsPack_TakesTheConditionItsLastValidationSawOnBothPaths"/>).
+    /// **Two commands at one tick are one frame** (round 5): a host frame reads every command through its tick, so a pack
+    /// sent by a second command of the corpse's tick is closed too; ending the timeline's frame at each command took the
+    /// frame before's open pack.
     /// </summary>
-    [Test]
-    public void RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths()
+    /// <param name="secondCommand">Whether the pack's packet is a command of its own at the corpse's tick.</param>
+    [TestCase(false, TestName = "RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths")]
+    [TestCase(true, TestName = "RunFrame_APackUpdatedByASecondCommandOfTheCorpsesTick_IsClosedOnBothPaths")]
+    public void RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths(bool secondCommand)
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             Soldier, string.Empty, gear: true, parachute: true, gearAt: 105, gearAfterCorpse: true,
+            gearCommandAfterCorpse: secondCommand,
             corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f)]);
         using DemoHost host = Host(demo);
 
@@ -442,6 +452,131 @@ public sealed class DemoHostCorpseConformanceTests
         SceneRagdoll timeline = DemoTimeline.Build(demo).Corpses[^1];
         SceneRagdoll hosted = host.Corpses.All[^1];
         (timeline.FirstTick, hosted.FirstTick, timeline.GearRevalidated, hosted.GearRevalidated).ShouldBe((105, 105, expected, expected));
+    }
+
+    /// <summary>
+    /// **`m_bDisguised` is the condition before his FIRST update of the frame** (round 5, item 1): `OnPreDataChanged` runs
+    /// only when his event is newly queued (<c>c_baseentity.cpp:2153-2157</c>, <c>cdll_client_int.cpp:2026-2035</c>), so a
+    /// second packet of the frame updating him again does not take it again. Updated twice in the corpse's frame:
+    /// <list type="bullet">
+    /// <item>disguised before it, cleared by the first packet: the frame ends his disguise, revalidated;</item>
+    /// <item>not disguised before it, disguised by the first packet and cleared by the death in the second: no flip, not.</item>
+    /// </list>
+    /// Taking the condition at each update got both backwards. Each case is the other's control.
+    /// </summary>
+    /// <param name="disguisedBefore">Whether he was disguised before the corpse's frame.</param>
+    /// <param name="firstPacket">Whether the frame's first packet leaves him disguised.</param>
+    /// <param name="expected">Whether the corpse's gear was validated in its own frame.</param>
+    [TestCase(true, false, true, TestName = "RunFrame_ASpyUndisguisedByHisFirstPacketAndUpdatedByHisSecond_RevalidatesHisGearOnBothPaths")]
+    [TestCase(false, true, false, TestName = "RunFrame_ASpyDisguisedByHisFirstPacketAndDeadInHisSecond_DoesNotRevalidateHisGearOnBothPaths")]
+    public void RunFrame_ASpyUpdatedTwiceInHisCorpsesFrame_TakesHisDisguiseBeforeTheFirst(bool disguisedBefore, bool firstPacket, bool expected)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: disguisedBefore, disguiseClass: Soldier, gear: true,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], updatedTwiceAt: (105, firstPacket, false));
+        using DemoHost host = Host(demo);
+
+        PlayThroughTheFirstDelete(host);
+        host.RunFrame(host.IntervalPerTick);
+
+        SceneRagdoll timeline = DemoTimeline.Build(demo).Corpses[^1];
+        SceneRagdoll hosted = host.Corpses.All[^1];
+        (timeline.FirstTick, hosted.FirstTick, timeline.GearRevalidated, hosted.GearRevalidated).ShouldBe((105, 105, expected, expected));
+    }
+
+    /// <summary>
+    /// **A wearable made in a revalidated corpse's frame validates as its event order leaves it** (round 5, item 3): the
+    /// dying spy's `UpdateWearables` (<c>c_tf_player.cpp:4591-4597</c>) runs at his event. Queued before the wearable's
+    /// `DATA_UPDATE_CREATED`, it finds `m_nWorldModelIndex` still 0 (<c>tf_item_wearable.cpp:796-806</c>), so the
+    /// creation's untranslated <see cref="SyntheticPlayer.CorpseBombs"/>; queued after it, by a packet making the gear
+    /// first, the translation, <see cref="SyntheticPlayer.CorpseBombsPyro"/>. Each case is the other's control.
+    /// </summary>
+    /// <param name="gearFirst">Whether the gear is made by a packet before the spy's.</param>
+    /// <param name="bombs">The second hat's model, drawn under the Pyro flag.</param>
+    [TestCase(false, SyntheticPlayer.CorpseBombs, TestName = "RunFrame_AWearableMadeAfterTheRevalidatingSpyQueued_TakesItsCreationsModelOnBothPaths")]
+    [TestCase(true, SyntheticPlayer.CorpseBombsPyro, TestName = "RunFrame_AWearableMadeBeforeTheRevalidatingSpyQueued_TakesItsTranslationOnBothPaths")]
+    public void RunFrame_AWearableMadeInARevalidatedCorpsesFrame_TakesTheModelItsEventOrderLeaves(bool gearFirst, string bombs)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: true, disguiseClass: Soldier, gear: true, bombs: true, gearOnce: true,
+            undisguisedLater: true, corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)],
+            turnsLater: [(105, 0f)], gearRemadeAt: (105, gearFirst));
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        SceneRagdoll timeline = DemoTimeline.Build(demo).Corpses[^1];
+        SceneRagdoll hosted = host.Corpses.All[^1];
+        string expected = Gear([bombs, SyntheticPlayer.CorpseHat], [200, 199, 30, 31]);
+        (timeline.GearRevalidated, Gear(timeline, VisionModels.PyroFlag), hosted.GearRevalidated, Gear(hosted, VisionModels.PyroFlag))
+            .ShouldBe((true, expected, true, expected));
+    }
+
+    /// <summary>
+    /// **A released object takes its queued event with it** (round 5, item 7; `~C_BaseEntity`, <c>c_baseentity.cpp:986</c>):
+    /// a corpse updated by the frame's first packet, then replaced in its slot by a new one with a new serial beside the
+    /// dying spy, gives the new corpse a place after the spy's, so his `UpdateWearables` runs first and the gear is
+    /// revalidated. Keeping the old object's place put the new corpse first. The control: without the first packet, the
+    /// slot holds no place, and the answer is the same.
+    /// </summary>
+    /// <param name="touchedFirst">Whether the first corpse is updated by a packet before the frame's other entities.</param>
+    [TestCase(true, TestName = "RunFrame_ACorpseRemadeInASlotQueuedEarlierInItsFrame_QueuesAfterTheSpyOnBothPaths")]
+    [TestCase(false, TestName = "RunFrame_ACorpseRemadeInASlotNotQueuedInItsFrame_QueuesAfterTheSpyOnBothPaths")]
+    public void RunFrame_ACorpseRemadeInItsSlot_QueuesWhereItIsMade(bool touchedFirst)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: true, disguiseClass: Soldier, gear: true, undisguisedLater: true,
+            turnsLater: [(105, 0f)], corpseRemadeAt: (105, touchedFirst));
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        SceneRagdoll timeline = DemoTimeline.Build(demo).Corpses[^1];
+        SceneRagdoll hosted = host.Corpses.All[^1];
+        (timeline.FirstTick, hosted.FirstTick, timeline.GearRevalidated, hosted.GearRevalidated).ShouldBe((105, 105, true, true));
+    }
+
+    /// <summary>
+    /// **A corpse in the recording's first full packet is born at playback start** (round 5, item 6): every command through
+    /// the packet carrying the first full <c>PacketEntities</c> is read on frame 0, demo tick 0 (`EntityStateTable.ReadAt`,
+    /// B880 review 13b, item 4), so its corpse's first tick is 0 on both paths, not the packet's block tick of 100. The
+    /// control: after an earlier full packet, the packet is read at its own tick, 100.
+    /// </summary>
+    /// <param name="asRecorded">Whether the corpse's packet is the first full one.</param>
+    /// <param name="expected">The corpse's first tick.</param>
+    [TestCase(true, 0, TestName = "RunFrame_ACorpseInTheFirstFullPacket_IsBornAtPlaybackStartOnBothPaths")]
+    [TestCase(false, 100, TestName = "RunFrame_ACorpseInALaterFullPacket_IsBornAtItsTickOnBothPaths")]
+    public void RunFrame_ACorpsesFirstTick_IsTheTickItsPacketIsRead(bool asRecorded, int expected)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, asRecorded: asRecorded);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        (DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem().FirstTick, host.Corpses.All.ShouldHaveSingleItem().FirstTick)
+            .ShouldBe((expected, expected));
+    }
+
+    /// <summary>
+    /// **A player a full packet recreates is a new object** (round 5, item 4; B877): `m_bDisguised` starts false, so his
+    /// first event's `UpdateWearables` sees no disguise end (<c>c_tf_player.cpp:4591-4597</c>), though the object before
+    /// was disguised. The control is <see cref="RunFrame_ASpysDeath_RevalidatesHisGearWhenItEndsHisDisguise"/>, the same
+    /// clearing by a delta, revalidated.
+    /// </summary>
+    [Test]
+    public void RunFrame_ASpyRecreatedByAFullPacketBesideHisCorpse_DoesNotRevalidateHisGearOnBothPaths()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: true, disguiseClass: Soldier, gear: true, undisguisedLater: true,
+            corpseLater: [(104, EntityUpdateType.Delete)], fullPacketAt: 105, corpseAfterFullPacket: true);
+        using DemoHost host = Host(demo);
+
+        PlayThroughTheFirstDelete(host);
+        host.RunFrame(host.IntervalPerTick);
+
+        SceneRagdoll timeline = DemoTimeline.Build(demo).Corpses[^1];
+        SceneRagdoll hosted = host.Corpses.All[^1];
+        (timeline.FirstTick, hosted.FirstTick, timeline.GearRevalidated, hosted.GearRevalidated).ShouldBe((105, 105, false, false));
     }
 
     /// <summary>

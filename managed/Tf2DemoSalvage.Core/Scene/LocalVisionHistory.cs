@@ -345,7 +345,7 @@ public sealed class LocalVisionHistory
 
         playback.Observe(frameRead, spectatePyrovision, playback.Renders.ReadSoFar);
         (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, hostFrame).With(spectatePyrovision);
-        playback.Rendered(playback.Renders.ReadSoFar);
+        playback.Rendered(playback.Renders.ReadSoFar, playback.Renders.ReplacedFirst);
 
         return new VisionFrame(vision, weaponVision, playback);
     }
@@ -470,21 +470,36 @@ public sealed class ConVarPlayback
 
     /// <summary>A drawn frame rendered, having read <paramref name="reads"/> commands, with this frame's value.</summary>
     /// <param name="reads">The commands the render had read (<see cref="VisionRenders.ReadSoFar"/> after it).</param>
-    internal void Rendered(int reads)
+    /// <param name="replacesFirst">
+    /// Whether it replaced its count's first render, a show of the same host frame again (<see cref="VisionRenders.ReplacedFirst"/>):
+    /// the replaced show was not a render, so its value is not the count's first.
+    /// </param>
+    internal void Rendered(int reads, bool replacesFirst = false)
     {
-        bool before = _rendered.Count > 0 ? _rendered[^1].Last : _baseline;
-
-        if (_rendered.Count > 0 && _rendered[^1].Reads == reads)
+        // The entry of the renders at the count before, rebuilt: this render joins them, or the show it replaces was none.
+        bool same = reads == _renderedReads;
+        if ((same || replacesFirst) && _rendered.Count > 0 && _rendered[^1].Reads == _renderedReads)
         {
-            _rendered[^1] = _rendered[^1] with { Last = _current };
+            _rendered.RemoveAt(_rendered.Count - 1);
         }
-        else if (_current != before)
+
+        bool before = _rendered.Count > 0 ? _rendered[^1].Last : _baseline;
+        if (!same || replacesFirst)
         {
-            _rendered.Add((reads, reads == _renderedReads ? before : _current, _current));
+            _renderedFirst = _current;
+        }
+
+        // Kept only where the count's renders drew with a value other than the count before's last.
+        if (_renderedFirst != before || _current != before)
+        {
+            _rendered.Add((reads, _renderedFirst, _current));
         }
 
         _renderedReads = reads;
     }
+
+    /// <summary>The value the first render at <see cref="_renderedReads"/> drew with.</summary>
+    private bool _renderedFirst;
 
     /// <summary>The value the render at <paramref name="reads"/> drew with: the count's first or last render.</summary>
     /// <param name="reads">The render's own count (<see cref="VisionRenders.LastAt"/>, <see cref="VisionRenders.FirstFrom"/>).</param>
