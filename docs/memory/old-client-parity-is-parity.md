@@ -20,4 +20,9 @@ is not more correct about a codec it no longer loads.
 - Before porting, show the owner a table: old client, ours, same or different, and audible effect. For Speex it is
   finding 118, "Speex against the old 32-bit client".
 
+**Applied, 2026-12-12 (D288 addendum):** the owner picked "Yes, 11025" for Speex, so `vaudio_speex` follows build 4604
+(ring 11025 samples at 11025 Hz, n - 1 a packet, carry 0.999, fixed 0.2 s pad, truncation with no clamp). For B441,
+SILK in a Speex stream, the owner picked "Keep ours, mark above-Valve". Only the `sv_use_steam_voice` off case is above Valve,
+and the clean SILK plays at 11025 either way. Both were picks from offered options, not voiced decisions.
+
 Related: [[valve-parity-is-the-first-principle]], [[era-axis-is-measured]], [[an-engine-address-belongs-to-one-build]].

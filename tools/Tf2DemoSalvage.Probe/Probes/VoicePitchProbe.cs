@@ -50,7 +50,7 @@ public sealed class VoicePitchProbe : IProbe
         HudHeard heard = VoiceHeard.From(timeline);
         Dictionary<(int Entity, VoiceKind Kind), VoiceStreamDecoder> decoders = [];
         Dictionary<int, List<short>> streams = [];
-        int rate = 0;
+        Dictionary<int, SortedSet<int>> rates = [];
 
         try
         {
@@ -72,7 +72,13 @@ public sealed class VoicePitchProbe : IProbe
 
                 short[] pcm = new short[framing.Samples];
                 decoder.Decode(packet.Body.Span, pcm);
-                rate = framing.SampleRate;
+                if (!rates.TryGetValue(packet.Entity, out SortedSet<int>? seen))
+                {
+                    seen = [];
+                    rates[packet.Entity] = seen;
+                }
+
+                seen.Add(framing.SampleRate);
 
                 if (!streams.TryGetValue(packet.Entity, out List<short>? stream))
                 {
@@ -92,7 +98,7 @@ public sealed class VoicePitchProbe : IProbe
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {heard.Voice.Count} packets, codec rate {rate}"));
+            $"{Path.GetFileName(path)}: {heard.Voice.Count} packets"));
 
         foreach ((int entity, List<short> stream) in streams.OrderBy(pair => pair.Key))
         {
@@ -105,7 +111,7 @@ public sealed class VoicePitchProbe : IProbe
             }
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"  entity {entity}: {samples.Length} samples, {windows.Count} windows of {Window}"));
+                $"  entity {entity}: {samples.Length} samples, {windows.Count} windows of {Window}, codec rate {string.Join('/', rates[entity])}"));
 
             foreach (IGrouping<double, (double Rms, double Lag, double Score)> bin in windows
                 .Where(w => w.Score > 0.3)

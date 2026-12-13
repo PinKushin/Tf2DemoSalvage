@@ -38,9 +38,6 @@ public sealed class VoicePresenter : IDisposable
     /// <summary>The sound each channel plays, or null for none.</summary>
     private readonly Sounding?[] _sounds = new Sounding?[VoiceChannels.Channels];
 
-    /// <summary>Each channel's last start, refused here for its rate of 0 alone, which the engine's mixer still paints (<c>Play</c>).</summary>
-    private readonly bool[] _engineMixes = new bool[VoiceChannels.Channels];
-
     private readonly HashSet<int> _speaking = [];
     private readonly HashSet<int> _speakingAt = [];
     private IReadOnlyList<VoiceSpurt> _plan = [];
@@ -377,17 +374,12 @@ public sealed class VoicePresenter : IDisposable
         {
             if (_sounds[channel] is not { } sounding)
             {
-                if (_engineMixes[channel] && channels.HasStarted(channel))
-                {
-                    // A rate-0 sound the device refused but the engine plays: its mixer's step is 0, so every paint after
-                    // the first asks `LoadMixBuffer` (`0x18004d900`, which calls the source's +0x80 unguarded) for no
-                    // samples, and `Voice_GetOutputData` (`0x180057dc0`) starves the channel whenever its ring is empty.
-                    _ = channels.Read(channel, [], fade);
-                }
-
                 continue;
             }
 
+            // At a rate of 0 the mixer's step is 0, so every paint after the first asks `LoadMixBuffer` (`0x18004d900`,
+            // which calls the source's +0x80 unguarded) for no samples, and `Voice_GetOutputData` (`0x180057dc0`) starves
+            // the channel whenever its ring is empty: a read of none.
             int rate = channels.RateOf(channel);
             int read = (int)(Math.Floor(to * rate) - Math.Floor(from * rate));
             Span<short> samples = Scratch(read);
@@ -527,7 +519,7 @@ public sealed class VoicePresenter : IDisposable
         int read = channels.Read(slot, Scratch(rate > 0 ? (int)(MostMixedPerPass * rate) : RateZeroFirstPaint), fade);
         Play(output, slot, _read.AsSpan(0, read).ToArray(), listener, right, viewEntity, speakerAt);
 
-        if (_sounds[slot] is null && !_engineMixes[slot])
+        if (_sounds[slot] is null)
         {
             // Refused with no mixer: the engine's first paint never happened, so neither did its read.
             channels.Unread(slot, read);
@@ -593,13 +585,8 @@ public sealed class VoicePresenter : IDisposable
 
         // `S_StartDynamicSound` (`0x18002dd10`) picks the channel (`FUN_18002a330`) before it loads the source and makes its
         // mixer (`FUN_18002c350`), and returns with neither when it gets none. A rate it does not expect is only a warning
-        // ("*** Invalid sample rate"), so a rate-0 voice with a channel gets a mixer and is starved by its paints (`Mix`).
-        // This device refuses rate 0 before it weighs a channel (`StartRefusal.Unplayable`), so only that refusal stands
-        // for the engine's mixer.
-        // ponytail: a rate-0 voice holds and steals no device channel, and one the engine would find no channel for is
-        // read as mixed; a silent rate-0 voice the device holds would close both.
-        _engineMixes[slot] = voice == 0 && output.HandsOutVoices && rate == 0 && output.Refusal == StartRefusal.Unplayable;
-
+        // ("*** Invalid sample rate"), so a rate-0 voice with a channel gets a mixer and is starved by its paints (`Mix`):
+        // the device holds it, silent (`AudioOutput.Startable`).
         if (voice == 0 && output.HandsOutVoices)
         {
             // Any other refused start has no mixer, so nothing calls `Voice_GetOutputData` (`0x180057dc0`) on the

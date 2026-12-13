@@ -161,25 +161,42 @@ public sealed class SpeexVoiceDecoder : IDisposable
                 NativeSpeex.BitsReadFrom(ref bits, dataPointer, frame.Length);
             }
 
-            short[] pcm = new short[_frameSize];
+            float[] decoded = new float[_frameSize];
 
-            fixed (short* pcmPointer = pcm)
+            fixed (float* decodedPointer = decoded)
             {
-                int result = NativeSpeex.DecodeInt(_state, ref bits, pcmPointer);
+                int result = NativeSpeex.Decode(_state, ref bits, decodedPointer);
 
                 if (result != 0)
                 {
                     throw new InvalidOperationException(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"speex_decode_int returned {result} for a {frame.Length}-byte frame."));
+                        $"speex_decode returned {result} for a {frame.Length}-byte frame."));
                 }
             }
 
+            short[] pcm = new short[_frameSize];
+            ToPcm(decoded, pcm);
             return pcm;
         }
         finally
         {
             NativeSpeex.BitsDestroy(ref bits);
+        }
+    }
+
+    /// <summary>
+    /// `vaudio_speex`'s conversion (`DecodeFrame`, `0x10011ea0` in today's x86 plugin): each float to an int by
+    /// `CVTTSS2SI`, truncating toward zero, and its low 16 bits stored, with no clamp, so a sample past the range wraps.
+    /// libspeex's own <c>speex_decode_int</c> rounds and clamps instead (finding 118, the D288 table).
+    /// </summary>
+    /// <param name="decoded">The float samples.</param>
+    /// <param name="pcm">Room for as many shorts.</param>
+    internal static void ToPcm(ReadOnlySpan<float> decoded, Span<short> pcm)
+    {
+        for (int i = 0; i < decoded.Length; i++)
+        {
+            pcm[i] = unchecked((short)(int)decoded[i]);
         }
     }
 

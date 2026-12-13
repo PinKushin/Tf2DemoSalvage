@@ -21,9 +21,14 @@ namespace Tf2DemoSalvage.Audio.Tests;
 public sealed class VoiceChannelsConformanceTests
 {
     private const int Samples = 160;
-    private const int Rate = 8000;
 
-    /// <summary>Two raw Speex frames' worth is 56 bytes; one is 28, 160 samples at 8 kHz.</summary>
+    /// <summary>What the engine's write keeps of one Speex packet: <c>n - 1</c> (`FUN_101aa250`, bound <c>p &lt; n - 1</c>).</summary>
+    private const int Written = Samples - 1;
+
+    /// <summary>The 2011 client's ring rate, which a `vaudio_speex` channel plays at (D288).</summary>
+    private const int Rate = 11025;
+
+    /// <summary>Two raw Speex frames' worth is 56 bytes; one is 28, 160 samples at 8 kHz nominal.</summary>
     private static readonly byte[] OneFrame = new byte[28];
 
     /// <summary>`Voice_AssignChannel` finds no free record: the sixth speaker's packet is dropped, never decoded.</summary>
@@ -50,12 +55,14 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// A packet is decoded as it arrives, by its channel's decoder, and gained into the ring; the mixer's read hands back
-    /// exactly that. The first 128 samples pass `CAutoGain` unchanged (its reset gain is 1.0 with no ramp), and a fade of
-    /// nought (N = 2) touches only the last two buffered, which this read does not reach.
+    /// A Speex packet is decoded as it arrives, by its channel's decoder, gained, and written as the 2011 engine writes it
+    /// (`Voice_AddIncomingData`, `0x101ac100`): at a step of 1 from the carry 0.999 (`FUN_101aa3f0`), <c>n - 1</c> samples,
+    /// each <c>(int)(0.999 × (s[k+1] - s[k]) + s[k])</c>. Samples <c>3k</c>: <c>(int)(3k + 2.997) = 3k + 2</c>. The first 128
+    /// pass `CAutoGain` unchanged (its reset gain is 1.0 with no ramp), and a fade of nought (N = 2) touches only the last
+    /// two buffered, which this read does not reach.
     /// </summary>
     [Test]
-    public void Read_AStartedChannel_ReturnsWhatThePacketDecodedTo()
+    public void Read_AStartedSpeexChannel_ReturnsTheOldEnginesWriteOfThePacket()
     {
         Fake fake = new() { Value = index => (short)(index * 3) };
         VoiceChannels channels = Started(fake);
@@ -63,40 +70,41 @@ public sealed class VoiceChannelsConformanceTests
 
         int count = channels.Read(0, read, fadeSeconds: 0f);
 
-        (count, read[0], read[1], read[99], fake.Kind).ShouldBe((100, (short)0, (short)3, (short)297, VoiceKind.Speex));
-        channels.Buffered(0).ShouldBe(Samples - 100);
+        (count, read[0], read[1], read[99], fake.Kind).ShouldBe((100, (short)2, (short)5, (short)299, VoiceKind.Speex));
+        (channels.Buffered(0), channels.RateOf(0)).ShouldBe((Written - 100, Rate));
     }
 
     /// <summary>
     /// The fade: each sample read while the ring holds <c>N = max(2, rate × voice_fadeouttime)</c> or fewer is scaled by
-    /// <c>1 - k / (N - 1)</c>, <c>k</c> how many short of <c>N</c> it holds. 160 samples of 1000 at 8 kHz, N = 800: the first
-    /// is read at k = 640, <c>(int)((1 - 640 / 799) × 1000) = 198</c>, and the last at k = 799, silence.
+    /// <c>1 - k / (N - 1)</c>, <c>k</c> how many short of <c>N</c> it holds. 159 samples of 1000 at 11025 Hz, N =
+    /// <c>(int)(0.1 × 11025)</c> = 1102, counted at 11025 as the 2011 `Voice_Idle` counts it (`0x101ac390`): the first is
+    /// read at k = 943, <c>(int)((1 - 943 / 1101) × 1000) = 143</c>, and the last at k = 1101, silence.
     /// </summary>
     [Test]
     public void Read_TheLastBufferedSamples_FadeToSilence()
     {
         VoiceChannels channels = Started(new Fake { Value = _ => 1000 });
-        short[] read = new short[Samples];
+        short[] read = new short[Written];
 
         channels.Read(0, read, fadeSeconds: 0.1f);
 
-        (read[0], read[Samples - 1]).ShouldBe(((short)198, (short)0));
+        (read[0], read[Written - 1]).ShouldBe(((short)143, (short)0));
     }
 
     /// <summary>
-    /// Where a read crosses into the fade: 160 samples of 1000 at 8 kHz with a fade of 1/64 s, N = 125. The sample read at
-    /// 126 held is whole, the one at 125 (k = 0) is scaled by one, and the next (k = 1) is
+    /// Where a read crosses into the fade: 159 samples of 1000 at 11025 Hz with a fade of 0.01134 s, N = 125. The sample
+    /// read at 126 held is whole, the one at 125 (k = 0) is scaled by one, and the next (k = 1) is
     /// <c>(int)((1 - 1 / 124) × 1000) = 991</c>.
     /// </summary>
     [Test]
     public void Read_AcrossTheFadesFirstSample_ScalesFromTheOneAfterIt()
     {
         VoiceChannels channels = Started(new Fake { Value = _ => 1000 });
-        short[] read = new short[Samples];
+        short[] read = new short[Written];
 
-        channels.Read(0, read, fadeSeconds: 0.015625f);
+        channels.Read(0, read, fadeSeconds: 0.01134f);
 
-        (read[34], read[35], read[36]).ShouldBe(((short)1000, (short)1000, (short)991));
+        (read[33], read[34], read[35]).ShouldBe(((short)1000, (short)1000, (short)991));
     }
 
     /// <summary>
@@ -116,12 +124,12 @@ public sealed class VoiceChannelsConformanceTests
         short[] after = new short[1];
         channels.Read(0, after, fadeSeconds: 0f);
 
-        // The control: the channel's gain run alone over both packets' samples.
+        // The control: the channel's gain run alone over both packets' samples, then the engine's write of the second.
         short[] gained = [.. Enumerable.Range(0, 2 * Samples).Select(fake.Value)];
         new VoiceAutoGain(1f).Process(gained);
 
-        (whole, read[Samples], empty).ShouldBe((Samples, (short)0, 0), "the rest of the read is silence, and the empty read takes none");
-        after[0].ShouldBe(gained[Samples], "the second packet's first sample");
+        (whole, read[Written], empty).ShouldBe((Written, (short)0, 0), "the rest of the read is silence, and the empty read takes none");
+        after[0].ShouldBe(Blend(gained[Samples..])[0], "the second packet's first sample written");
         channels.Idle(0f).ShouldBeEmpty("the packet cleared the starve");
     }
 
@@ -138,7 +146,8 @@ public sealed class VoiceChannelsConformanceTests
         short[] read = new short[1];
         channels.Read(0, read, fadeSeconds: 0f);
 
-        (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((Samples - 1, Rate, (short)1));
+        // Samples 1, 2, ...: the first written is (int)(0.999 × 1 + 1) = 1.
+        (channels.Buffered(0), channels.RateOf(0), read[0]).ShouldBe((Written - 1, Rate, (short)1));
     }
 
     /// <summary>
@@ -354,9 +363,10 @@ public sealed class VoiceChannelsConformanceTests
     /// <summary>
     /// A channel that starts on nothing still has a rate, as `CAudioSourceVoice` takes its rate from `Voice_Init`
     /// (FUN_18005a750, FUN_180058e80), never from a packet: the init codec's decode rate, or `steam`'s output rate, 44100
-    /// with no rate in the init. A body too short for one Speex frame, and a Steam body that is no voice payload.
+    /// with no rate in the init; for `vaudio_speex`, the 2011 client's 11025 (`0x10387e30`). A body too short for one Speex
+    /// frame, and a Steam body that is no voice payload.
     /// </summary>
-    [TestCase("vaudio_speex", 8000)]
+    [TestCase("vaudio_speex", 11025)]
     [TestCase("vaudio_celt", 22050)]
     [TestCase("vaudio_celt_high", 44100)]
     [TestCase("steam", 44100)]
@@ -366,7 +376,7 @@ public sealed class VoiceChannelsConformanceTests
         channels.Init(new SceneVoiceInit(0, codec, 4, null));
         channels.Add(3, proximity: false, new byte[] { 1, 2, 3, 4, 5 }, scale: 1f).ShouldBe((0, true));
 
-        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+        channels.Idle(VoiceChannels.PadOf(channels.InForce)).ShouldHaveSingleItem("the control: it started");
 
         (channels.RateOf(0), channels.Buffered(0)).ShouldBe((rate, 0));
     }
@@ -403,6 +413,25 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// Steam SILK under a `vaudio_speex` init (B441, docs/ABOVE-VALVE.md): decoded as SILK by its payload's shape, ABOVE
+    /// Valve for a demo recorded without `sv_use_steam_voice`, where the 2011 client decoded those bytes as Speex frames;
+    /// and played at that client's Steam route's rate, 11025, where with it the client handed the whole payload to Steam's
+    /// `DecompressVoice` (`0x101ac100`, no rate argument; *published, not read:* that Steamworks output 11025). Three SILK
+    /// frames, 960 at 16 kHz, from a fresh channel: positions 1 + k × 16000/11025 below 960, <c>ceil(959 × 11025/16000) =
+    /// 661</c>, and the write's step of 1 keeps 660.
+    /// </summary>
+    [Test]
+    public void Add_ASteamSilkPayloadUnderSpeex_IsDecodedAsSilkAt11025()
+    {
+        Fake fake = new();
+        VoiceChannels channels = Speex(fake);
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(3), scale: 1f);
+
+        (fake.Kind, channels.Buffered(0), channels.RateOf(0)).ShouldBe((VoiceKind.Silk, 660, 11025));
+    }
+
+    /// <summary>
     /// Each `Voice_AssignChannel` resets its channel's decoder (`ResetState`): a fresh one here, the first disposed when the
     /// channel is freed. Packets on one assignment share one.
     /// </summary>
@@ -422,34 +451,32 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// The ring is 0xac44 bytes of 16-bit samples at the output rate, 22050 at 8 kHz, and its write always lands: past it the
-    /// read point jumps (`FUN_180016fd0`), so the OLDEST unread samples are lost. 140 packets are 22400 samples, 350 over.
+    /// The 2011 ring is 0x5622 bytes of 16-bit samples (`FUN_102ad070`), 11025, and its write always lands: past it the read
+    /// point jumps (`FUN_10174810`, as x64's `FUN_180016fd0`), so the OLDEST unread samples are lost. 70 packets write 159
+    /// each, 11130, 105 over.
     /// </summary>
     [Test]
     public void Add_PastTheRing_DropsTheOldest()
     {
-        Fake fake = new() { Value = index => (short)(index % 2 == 0 ? 0 : 1) };
-        VoiceChannels channels = Speex(fake, outputRate: Rate);
+        Fake fake = new() { Value = index => (short)(index % 7 * 100) };
+        VoiceChannels channels = Speex(fake);
 
-        for (int packet = 0; packet < 140; packet++)
+        for (int packet = 0; packet < 70; packet++)
         {
             Add(channels, 3);
         }
 
-        channels.Idle(VoiceChannels.PadSeconds);
-        short[] gained = new short[140 * Samples];
-        for (int i = 0; i < gained.Length; i++)
-        {
-            gained[i] = fake.Value(i);
-        }
+        channels.Idle(VoiceChannels.SpeexPadSeconds);
+        short[] gained = [.. Enumerable.Range(0, 70 * Samples).Select(fake.Value)];
 
-        // The control: the gain the channel ran, run alone over the same samples.
+        // The control: the gain the channel ran, run alone over the same samples, then the engine's write packet by packet.
         new VoiceAutoGain(1f).Process(gained);
+        short[] written = [.. Enumerable.Range(0, 70).SelectMany(packet => Blend(gained[(packet * Samples)..((packet + 1) * Samples)]))];
         short[] read = new short[4];
         channels.Read(0, read, 0f);
 
-        channels.Buffered(0).ShouldBe(VoiceChannels.BufferSamples - 4);
-        read.ShouldBe(gained[350..354]);
+        channels.Buffered(0).ShouldBe(VoiceChannels.SpeexRingSamples - 4);
+        read.ShouldBe(written[105..109]);
     }
 
     /// <summary>`Voice_Idle` starts the sound on the frame the pad crosses from above zero to zero or below, once.</summary>
@@ -457,7 +484,7 @@ public sealed class VoiceChannelsConformanceTests
     public void Idle_APadCrossingZero_StartsTheSoundOnce()
     {
         VoiceChannels channels = Speex(new Fake());
-        float half = VoiceChannels.PadSeconds * 0.6f;
+        float half = VoiceChannels.SpeexPadSeconds * 0.6f;
         Add(channels, 3);
 
         string[] frames = [.. Enumerable.Range(0, 3).Select(_ => string.Join(",", channels.Idle(half)))];
@@ -476,12 +503,13 @@ public sealed class VoiceChannelsConformanceTests
 
         read.ShouldBe(0);
         channels.Idle(0f).ShouldBeEmpty();
-        channels.Buffered(0).ShouldBe(Samples);
+        channels.Buffered(0).ShouldBe(Written);
     }
 
     /// <summary>
     /// A starved channel with no packet by `Voice_Idle` is freed; the speaker's next packet assigns afresh, with a fresh pad
-    /// and an empty ring holding only it.
+    /// and an empty ring holding only it. Under `vaudio_speex` the pad is the 2011 client's fixed 0.2 s (`FUN_101aa3f0`
+    /// stores 0.2f at `+0x564c`), not `voice_buffer_ms`'s 0.1.
     /// </summary>
     [Test]
     public void Idle_AStarvedChannelWithNoPacket_FreesItAndTheNextPacketAssignsAfresh()
@@ -494,7 +522,7 @@ public sealed class VoiceChannelsConformanceTests
 
         freed.ShouldBe(new VoiceChannelChange(0, 3, Started: false).ToString());
         (channel, assigned, channels.Pad(0), channels.Buffered(0), channels.HasStarted(0)).ShouldBe(
-            (0, true, VoiceChannels.PadSeconds, Samples, false));
+            (0, true, 0.2f, Written, false));
     }
 
     /// <summary>`ProcessVoiceInit` with an empty codec calls `Voice_Deinit` alone: every channel ends, and none is assigned after.</summary>
@@ -527,7 +555,7 @@ public sealed class VoiceChannelsConformanceTests
         bool known = channels.Init(new SceneVoiceInit(0, "VAUDIO_CELT_HIGH", 4, null));
 
         (unknown, kept, buffered, disposed, known, channels.EntityOf(0)).ShouldBe(
-            (false, 3, Samples, 0, true, -1), "the control: a known name, in any case, deinits");
+            (false, 3, Written, 0, true, -1), "the control: a known name, in any case, deinits");
     }
 
     [TestCase("steam")]
@@ -542,10 +570,10 @@ public sealed class VoiceChannelsConformanceTests
     private static (int Channel, bool Assigned) Add(VoiceChannels channels, int entity) =>
         channels.Add(entity, proximity: false, OneFrame, scale: 1f);
 
-    private static VoiceChannels Speex(Fake fake, int? outputRate = null)
+    private static VoiceChannels Speex(Fake fake)
     {
         VoiceChannels channels = new(fake.Make);
-        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, outputRate));
+        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, null));
         return channels;
     }
 
@@ -554,7 +582,7 @@ public sealed class VoiceChannelsConformanceTests
     {
         VoiceChannels channels = Speex(fake);
         Add(channels, 3);
-        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: the pad drained and the sound started");
+        channels.Idle(VoiceChannels.SpeexPadSeconds).ShouldHaveSingleItem("the control: the pad drained and the sound started");
         return channels;
     }
 

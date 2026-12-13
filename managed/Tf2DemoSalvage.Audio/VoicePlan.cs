@@ -13,13 +13,21 @@ namespace Tf2DemoSalvage.Audio;
 /// <param name="Proximity">Whether it is spatialised from the speaker.</param>
 /// <param name="Framing">Its decoder, rate and sample count.</param>
 /// <param name="Init">Which <c>svc_VoiceInit</c> it arrived under; a change between two packets is a <c>Voice_Init</c>.</param>
-/// <param name="OutputRate">The output rate that init set, which sizes a <c>vaudio_speex</c> channel's buffer.</param>
 /// <param name="RingRate">
 /// The ring's rate under that init (<see cref="VoiceChannels.RingRate"/>), each packet then counted as the engine's write
-/// counts it; null for <c>vaudio_speex</c>, whose ring keeps the codec's rate and every sample (D288).
+/// counts it; null for a layout at the codec's rate that keeps every sample.
 /// </param>
+/// <param name="RingSamples">The ring's length under that init (<see cref="VoiceChannels.RingSamples"/>).</param>
+/// <param name="Pad">The jitter pad under that init (<see cref="VoiceChannels.PadOf"/>); null for <see cref="VoiceChannels.PadSeconds"/>.</param>
 public sealed record VoiceArrival(
-    int Tick, int Entity, bool Proximity, VoiceFraming Framing, int Init = 0, int OutputRate = 0, int? RingRate = null);
+    int Tick,
+    int Entity,
+    bool Proximity,
+    VoiceFraming Framing,
+    int Init = 0,
+    int? RingRate = null,
+    int RingSamples = VoiceChannels.BufferSamples,
+    float? Pad = null);
 
 /// <summary>One packet inside a spurt.</summary>
 /// <param name="Tick">The tick it arrived.</param>
@@ -86,18 +94,19 @@ public static class VoicePlan
     /// <see cref="VoiceChannels.Idle"/> where a quotient's rounding would not.
     /// </summary>
     /// <param name="interval">Seconds per tick.</param>
+    /// <param name="pad">The pad, <see cref="VoiceChannels.PadSeconds"/> when null.</param>
     /// <returns>The pad's countdowns less the assigning frame's own.</returns>
-    public static int PadTicks(float interval)
+    public static int PadTicks(float interval, float? pad = null)
     {
-        float pad = VoiceChannels.PadSeconds;
+        float left = pad ?? VoiceChannels.PadSeconds;
         int countdowns = 0;
 
         do
         {
-            pad -= interval;
+            left -= interval;
             countdowns++;
         }
-        while (pad > 0f && interval > 0f);
+        while (left > 0f && interval > 0f);
 
         return countdowns - 1;
     }
@@ -187,8 +196,9 @@ public static class VoicePlan
                 packet.Proximity,
                 framing,
                 ordinal,
-                VoiceChannels.OutputRate(init, framing.SampleRate),
-                VoiceChannels.IsSpeex(init) ? null : VoiceChannels.RingRate(init, framing.SampleRate)));
+                VoiceChannels.RingRate(init, framing.SampleRate),
+                VoiceChannels.RingSamples(init),
+                VoiceChannels.PadOf(init)));
         }
 
         IReadOnlyList<VoiceSpurt> spurts = Build(arrivals, interval, [.. taken.Select(init => init.Tick)]);
@@ -208,8 +218,6 @@ public static class VoicePlan
     {
         ArgumentNullException.ThrowIfNull(packets);
 
-        int padTicks = PadTicks(interval);
-        float pad = padTicks * interval;
         Open?[] slots = new Open?[VoiceChannels.Channels];
         List<Open> done = [];
         int? lastInit = null;
@@ -247,10 +255,8 @@ public static class VoicePlan
                     continue;
                 }
 
-                int capacity = packet.RingRate is null
-                    ? VoiceChannels.Capacity(packet.Framing.SampleRate, packet.OutputRate)
-                    : VoiceChannels.BufferSamples;
-                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + pad, capacity);
+                int padTicks = PadTicks(interval, packet.Pad);
+                slots[slot] = new Open(packet, slot, packet.Tick + padTicks, now + (padTicks * interval), packet.RingSamples);
             }
 
             slots[slot]!.Add(packet, now);
@@ -341,7 +347,7 @@ public static class VoicePlan
 
         public VoiceKind Kind { get; } = first.Framing.Kind;
 
-        /// <summary>The ring's rate: the init's, or for <c>vaudio_speex</c> the codec's.</summary>
+        /// <summary>The ring's rate: the init's, or with none given the codec's.</summary>
         public int SampleRate { get; } = first.RingRate ?? first.Framing.SampleRate;
 
         public int Channel { get; } = channel;

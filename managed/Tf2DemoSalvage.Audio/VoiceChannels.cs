@@ -25,13 +25,27 @@ public readonly record struct VoiceChannelChange(int Channel, int Entity, bool S
 ///
 /// **The ring is at the init's rate** (`DAT_1804611bc`, <see cref="RingRate"/>), <see cref="BufferSamples"/> long, and each
 /// packet reaches it through the engine's write (<see cref="Stepped"/>, from the carry `+0xac60`, which
-/// `Voice_AssignChannel` sets to 0.999). The exception is `vaudio_speex`, which keeps the ring at the codec's rate
-/// (<see cref="Capacity"/>) while the owner decides how it follows the old 32-bit client (D288, finding 118).
+/// `Voice_AssignChannel` sets to 0.999). **`vaudio_speex` follows the old 32-bit client** (D288), since today's 64-bit
+/// client cannot load it: the 2011 engine's ring of <see cref="SpeexRingSamples"/> at <see cref="SpeexRate"/>, and its
+/// fixed pad <see cref="SpeexPadSeconds"/>, through the same write.
 /// </remarks>
 public sealed class VoiceChannels : IDisposable
 {
     /// <summary>Each channel's ring: 0xac44 bytes of 16-bit samples at the output rate (FUN_180002bb0).</summary>
     public const int BufferSamples = 0xac44 / 2;
+
+    /// <summary>
+    /// The rate the 2011 engine (build 4604) plays all voice at: its one wave format, static at `0x10387e30`, is 11025 Hz
+    /// mono 16-bit, and `Voice_AddIncomingData` (`0x101ac100`) writes at a step of `DAT_10387e34` / 11025 = 1, so a Speex
+    /// frame's 160 samples, nominally 8000 Hz, are played at 11025 unresampled (finding 118, measured by pitch).
+    /// </summary>
+    public const int SpeexRate = 11025;
+
+    /// <summary>The 2011 engine's ring: `FUN_102ad070` makes each of the five with `FUN_101748a0(0x5622)`, 0x5622 bytes.</summary>
+    public const int SpeexRingSamples = 0x5622 / 2;
+
+    /// <summary>The 2011 jitter pad: the record reset `FUN_101aa3f0` stores 0.2f at `+0x564c`; that build has no `voice_buffer_ms`.</summary>
+    public const float SpeexPadSeconds = 0.2f;
 
     /// <summary>The engine's voice channels: <c>Voice_AddIncomingData</c> refuses an index above 4.</summary>
     public const int Channels = 5;
@@ -60,12 +74,15 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
     public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
 
-    /// <summary>A channel's ring in samples at the codec's rate: 0xac44 bytes of 16-bit samples at the output rate.</summary>
-    /// <param name="codecRate">The codec's rate.</param>
-    /// <param name="outputRate">The output rate the init set, or 0 for the codec's own.</param>
-    /// <returns>The samples it holds.</returns>
-    public static int Capacity(int codecRate, int outputRate) =>
-        (int)((long)BufferSamples * codecRate / (outputRate > 0 ? outputRate : Math.Max(1, codecRate)));
+    /// <summary>The pad under an init: the 2011 client's fixed one for `vaudio_speex`, else <see cref="PadSeconds"/>.</summary>
+    /// <param name="init">The init in force.</param>
+    /// <returns>Seconds.</returns>
+    public static float PadOf(SceneVoiceInit? init) => IsSpeex(init) ? SpeexPadSeconds : PadSeconds;
+
+    /// <summary>A channel's ring under an init: the 2011 client's for `vaudio_speex`, else <see cref="BufferSamples"/>.</summary>
+    /// <param name="init">The init in force.</param>
+    /// <returns>Samples.</returns>
+    public static int RingSamples(SceneVoiceInit? init) => IsSpeex(init) ? SpeexRingSamples : BufferSamples;
 
     /// <summary>
     /// The output rate <c>Voice_Init</c> (FUN_180058700) sets: 44100 for <c>steam</c> with no rate, otherwise the rate
@@ -218,7 +235,7 @@ public sealed class VoiceChannels : IDisposable
                 return (-1, false);
             }
 
-            _records[channel].Reset(entity, proximity, scale);
+            _records[channel].Reset(entity, proximity, scale, PadOf(_init));
             Assignments++;
             assigned = true;
         }
@@ -250,18 +267,14 @@ public sealed class VoiceChannels : IDisposable
 
         RejectedFrames += record.Decoder(framing.Kind, _decoders).Decode(body.Span, decoded);
 
-        if (IsSpeex(_init))
-        {
-            // Pending the owner (finding 118, round 5): the 64-bit client cannot load `vaudio_speex`, so this path keeps
-            // the ring at the codec's rate, as before.
-            record.Gain.Process(decoded);
-            record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
-            SamplesWritten += decoded.Length;
-            return (channel, assigned);
-        }
-
+        // Steam hands SILK and Opus over at the ring's rate. Under `vaudio_speex` that is the 2011 route for a Steam payload
+        // (B441): `DecompressVoice` with no rate argument, which in that Steamworks gave 11025 (*published, not read*).
         SamplesWritten += record.WriteEngine(
-            decoded, framing.SampleRate, RingRate(_init, framing.SampleRate), framing.Kind is VoiceKind.Opus or VoiceKind.Silk);
+            decoded,
+            framing.SampleRate,
+            RingRate(_init, framing.SampleRate),
+            framing.Kind is VoiceKind.Opus or VoiceKind.Silk,
+            RingSamples(_init));
         return (channel, assigned);
     }
 
@@ -344,12 +357,20 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>
     /// The ring's rate, `DAT_1804611bc` as `Voice_Init` (`0x180058700`) sets it: 44100 for `steam` with no rate, else the
     /// init's rate, 0 included. An init carrying no rate (a legacy quality) takes the codec's rate here: the engine's
-    /// reader fills one in, and that fill is not yet read.
+    /// reader fills one in, and that fill is not yet read. `vaudio_speex` is the 2011 client's <see cref="SpeexRate"/>,
+    /// whose `Voice_Init` (`0x101abc50`) reads no rate.
     /// </summary>
-    internal static int RingRate(SceneVoiceInit? init, int codecRate) =>
-        init is { SampleRate: not (null or 0) } || string.Equals(init?.Codec, "steam", StringComparison.OrdinalIgnoreCase)
+    internal static int RingRate(SceneVoiceInit? init, int codecRate)
+    {
+        if (IsSpeex(init))
+        {
+            return SpeexRate;
+        }
+
+        return init is { SampleRate: not (null or 0) } || string.Equals(init?.Codec, "steam", StringComparison.OrdinalIgnoreCase)
             ? OutputRate(init, codecRate)
             : init?.SampleRate ?? codecRate;
+    }
 
     /// <summary>
     /// `Voice_GetOutputData` (`0x180057dc0`), the mixer's read of a started channel: what the ring holds, up to what is
@@ -434,19 +455,10 @@ public sealed class VoiceChannels : IDisposable
                 {
                     // `CAudioSourceVoice` takes its rate from `Voice_Init` (FUN_18005a750 asks FUN_180058e80 for
                     // `DAT_1804611bc`), never from a packet, so a channel that started on nothing still has one: the ring's
-                    // rate (`RingRate`), or for `vaudio_speex` the codec's.
+                    // rate (`RingRate`).
                     if (!record.Begun)
                     {
-                        int codec = VoiceDecoding.Frame(_init?.Codec, default).SampleRate;
-
-                        if (IsSpeex(_init))
-                        {
-                            record.Begin(codec, Capacity(codec, OutputRate(_init, codec)));
-                        }
-                        else
-                        {
-                            record.Begin(RingRate(_init, codec), BufferSamples);
-                        }
+                        record.Begin(RingRate(_init, VoiceDecoding.Frame(_init?.Codec, default).SampleRate), RingSamples(_init));
                     }
 
                     record.Started = true;
@@ -524,11 +536,12 @@ public sealed class VoiceChannels : IDisposable
         /// `Voice_AssignChannel`'s reset: a fresh ring, pad and flags, `CAutoGain::Reset` with `voice_scale`, and the
         /// decoder's `ResetState`, a fresh decoder here, ours having no reset (*interpolated*: the two agree).
         /// </summary>
-        public void Reset(int entity, bool proximity, float scale)
+        public void Reset(int entity, bool proximity, float scale, float pad)
         {
             Free();
             Entity = entity;
             Proximity = proximity;
+            Pad = pad;
             Gain = new VoiceAutoGain(scale);
         }
 
@@ -558,14 +571,8 @@ public sealed class VoiceChannels : IDisposable
         /// The ring's write, which always lands: on overflow the read point jumps to it, so the OLDEST unread samples are
         /// lost (`FUN_180016fd0`: `param_1[1] = param_1[2]; *param_1 = param_1[3]`).
         /// </summary>
-        public void Write(ReadOnlySpan<short> samples, int rate, int capacity)
+        private void Write(ReadOnlySpan<short> samples)
         {
-            if (!Begun)
-            {
-                // ponytail: the Speex path's ring takes its first packet's rate, pending the owner (finding 118, round 5).
-                Begin(rate, capacity);
-            }
-
             int length = _ring.Length;
 
             if (samples.Length >= length)
@@ -596,15 +603,15 @@ public sealed class VoiceChannels : IDisposable
         /// A packet through <see cref="VoiceRingWrite"/> and the channel's gain into a ring at the init's rate, fixed by the
         /// channel's first write or start (<paramref name="ringRate"/> is read only then); how many it wrote.
         /// </summary>
-        public int WriteEngine(Span<short> decoded, int codecRate, int ringRate, bool resample)
+        public int WriteEngine(Span<short> decoded, int codecRate, int ringRate, bool resample, int capacity)
         {
             if (!Begun)
             {
-                Begin(ringRate, BufferSamples);
+                Begin(ringRate, capacity);
             }
 
             ReadOnlySpan<short> written = _write.Write(decoded, codecRate, Rate, resample, Gain);
-            Write(written, Rate, BufferSamples);
+            Write(written);
             return written.Length;
         }
 

@@ -80,7 +80,7 @@ public sealed class AudioOutputStreamConformanceTests
 
     /// <summary>
     /// A voice channel that starts on nothing starts on the device: its rate comes from the init, as the engine's source
-    /// takes it (FUN_18005a750). The control: the same empty start at rate 0 is refused.
+    /// takes it (FUN_18005a750). The control: a sound that does not stream, with no samples, is refused.
     /// </summary>
     [Test]
     public void PlayStream_AVoiceChannelStartingOnNothing_StartsOnTheDevice()
@@ -90,12 +90,36 @@ public sealed class AudioOutputStreamConformanceTests
         channels.Init(new SceneVoiceInit(0, "steam", 4, null));
         channels.Add(3, proximity: false, new byte[] { 1, 2, 3, 4, 5 }, scale: 1f);
         channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
-        SoundSample Empty(int rate) => new(rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = Array.Empty<short>() };
+        SoundSample empty = new(channels.RateOf(0), 1, ReadOnlyMemory<float>.Empty) { Pcm16 = Array.Empty<short>() };
 
-        int refused = output.PlayStream(Empty(0), 1f, 0f, 1f, entity: 3, channel: 8, default);
-        int voice = output.PlayStream(Empty(channels.RateOf(0)), 1f, 0f, 1f, entity: 3, channel: 8, default);
+        int refused = output.Play(empty, 1f, 0f, 1f, entity: 3, channel: 9);
+        int voice = output.PlayStream(empty, 1f, 0f, 1f, entity: 3, channel: 8, default);
 
         (refused, voice > 0, output.Playing).ShouldBe((0, true, 1));
+    }
+
+    /// <summary>
+    /// A stream at a rate of 0 holds its channel, silent: `S_StartDynamicSound` (`0x18002dd10`) takes the channel before it
+    /// loads the source, a rate it does not expect is only a warning, and the mixer's step of 0 reads nothing after its
+    /// first paint. Its first samples are not heard, nothing reclaims it, and it ends when silenced. The control: a sound
+    /// that does not stream at rate 0 is refused.
+    /// </summary>
+    [Test]
+    public void PlayStream_ARateOfZero_HoldsASilentChannel()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        SoundSample first = new(0, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = Constant(8192) };
+
+        int refused = output.Play(first, 1f, 0f, 1f, entity: 3, channel: 9);
+        int voice = output.PlayStream(first, 1f, 0f, 1f, entity: 3, channel: 8, default);
+        bool fed = output.Feed(voice, ReadOnlyMemory<short>.Empty);
+        float heard = Peak(output.Render(2 * Frames));
+        int reclaimed = output.Reclaim();
+        int held = output.Playing;
+        int stopped = ((IAudioSink)output).Silence(3, 8, first);
+
+        (refused, voice > 0, fed, heard, reclaimed, held).ShouldBe((0, true, true, 0f, 0, 1));
+        (stopped, output.Playing).ShouldBe((voice, 0));
     }
 
     private sealed class SilentDecoder : IVoiceStreamDecoder

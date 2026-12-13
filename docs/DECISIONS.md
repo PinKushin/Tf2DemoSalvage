@@ -12360,3 +12360,26 @@ parity, but I need to know the difference between what we are doing and what old
 for is as much Valve's behaviour as today's client is. Today's client is not more correct about a codec it no longer
 loads.
 
+**Addendum, 2026-12-12: the Speex port and B441.** The lead put two more questions to the owner after showing the owner the
+pitch measurement (finding 118, "The measurement, with the file fed"): the 2011 client feeds the codec 11025 samples a
+second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
+
+- *Provenance: picked from offered options, not voiced.* To *"Should Speex voice play at 11025 like the old client?"* the
+  owner picked **"Yes, 11025"**. So Speex voice now rings and plays as the build 4604 engine does: at 11025 (the static
+  format `0x10387e30`), each 160-sample frame unresampled, `n - 1` samples a packet from the carry 0.999, a fixed 0.2 s
+  pad (no `voice_buffer_ms`), the fade counted at 11025, a ring of 11025 samples (`0x5622` bytes, `FUN_102ad070`), and
+  each float truncated to a short with no clamp, as the plugin's `DecodeFrame` (`0x10011ea0`) does. Every one of those
+  was read from the 2011 binary or the x86 plugin before the port; the difference table in finding 118 records each
+  against the x64 path.
+- *Provenance: picked from offered options, not voiced.* For Steam SILK inside a `vaudio_speex` stream (B441), the owner
+  picked **"Keep ours, mark above-Valve"**. We keep choosing the decoder by the payload's shape and playing it cleanly.
+  The 2011 client chose by `sv_use_steam_voice`, not by the payload: on, it handed the payload to Steam's
+  `DecompressVoice`, which played it cleanly at 11025; off, it decoded the bytes as Speex frames, which is noise. So only
+  the "off" case is above Valve, and it is in `docs/ABOVE-VALVE.md` with a test.
+- **The rate of the clean SILK, decided from the engine:** 11025 in both cases. Where TF2 played it cleanly, it played
+  it at 11025 (`0x101ac100` passes no rate, and *published, not read:* that Steamworks' `DecompressVoice` gave 11025),
+  and the 2011 client has no other voice rate. Since the rate is the same whichever way the flag was set, the recorded
+  `sv_use_steam_voice` need not be read.
+- Not offered in either question: a choice of which client era to follow per demo. One `vaudio_speex` init means the old
+  client, because today's 64-bit client cannot load the codec at all.
+

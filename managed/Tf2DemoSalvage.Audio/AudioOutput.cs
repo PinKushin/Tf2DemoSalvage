@@ -440,16 +440,21 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     }
 
     /// <summary>
-    /// Whether a start's sound is one this device can start at all, before any channel is weighed: a rate and channels,
-    /// and samples unless it streams. A stream may start empty: `Voice_Idle` (`0x180058090`) starts a voice channel's
-    /// sound whatever its ring holds.
+    /// Whether a start's sound is one this device can start at all, before any channel is weighed: channels, and samples
+    /// and a rate unless it streams. A stream may start empty: `Voice_Idle` (`0x180058090`) starts a voice channel's sound
+    /// whatever its ring holds. And at a rate of 0: `S_StartDynamicSound` (`0x18002dd10`) takes the channel
+    /// (`FUN_18002a330`) before it loads the source, and a rate outside 11025, 22050 and 44100 is only a warning ("***
+    /// Invalid sample rate"), so the voice holds or steals a channel. It is silent: OpenAL refuses a frequency of 0
+    /// (`AL_INVALID_VALUE`) and leaves each ear's buffer empty, which `PlayStream_ARateOfZero_HoldsASilentChannel`
+    /// measures, and the presenter feeds it nothing, its mixer's step being 0 (`CAudioMixerWave::MixDataToDevice_`,
+    /// `0x18004ddd0`).
     /// </summary>
     /// <param name="sample">The sound.</param>
     /// <param name="stream">Whether it streams (<see cref="PlayStream"/>).</param>
     /// <returns>False for a start refused as <see cref="StartRefusal.Unplayable"/>.</returns>
     public static bool Startable(SoundSample sample, bool stream)
     {
-        return (sample.SampleCount > 0 || stream) && sample.SampleRate > 0 && sample.Channels > 0;
+        return (stream ? sample.SampleRate >= 0 : sample.SampleCount > 0 && sample.SampleRate > 0) && sample.Channels > 0;
     }
 
     private int Start(

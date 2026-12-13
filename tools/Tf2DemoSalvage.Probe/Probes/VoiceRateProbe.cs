@@ -95,11 +95,17 @@ public sealed class VoiceRateProbe : IProbe
 
     /// <summary>
     /// The codec of the init in force for a packet that arrived under init <paramref name="ordinal"/>: the last at or before
-    /// it that `Voice_Init` took (<see cref="VoiceChannels.TakesEffect"/>), as <c>VoicePlan.From</c> reads it; null for none.
+    /// it that `Voice_Init` took (<see cref="VoiceChannels.TakesEffect"/>), as <c>VoicePlan.From</c> reads it; null for none,
+    /// and for an ordinal outside the inits, which <c>VoicePlan.From</c> reads as under none.
     /// </summary>
     internal static string? CodecInForce(HudHeard heard, int ordinal)
     {
-        int at = Math.Min(ordinal, heard.VoiceInits.Count - 1);
+        if (ordinal < 0 || ordinal >= heard.VoiceInits.Count)
+        {
+            return null;
+        }
+
+        int at = ordinal;
 
         while (at >= 0 && !VoiceChannels.TakesEffect(heard.VoiceInits[at].Codec))
         {

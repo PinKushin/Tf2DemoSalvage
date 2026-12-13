@@ -384,7 +384,22 @@ public sealed class VoiceConformanceTests
             Interval,
             _ => null);
 
-        plan.Spurts.Select(spurt => spurt.Kind).ShouldBe([VoiceKind.Speex, VoiceKind.Celt]);
+        plan.Spurts.OrderBy(spurt => spurt.Packets[0].Tick).Select(spurt => spurt.Kind).ShouldBe([VoiceKind.Speex, VoiceKind.Celt]);
+    }
+
+    /// <summary>
+    /// A `vaudio_speex` packet is laid out as the 2011 client's channel plays it (D288): its pad a fixed 0.2 s
+    /// (`FUN_101aa3f0`), 13 ticks after the assigning one at 15 ms (0.2 less 13 countdowns is 0.005, the 14th crosses), its
+    /// ring at 11025, and its packet of 160 written as 159 (`FUN_101aa250`).
+    /// </summary>
+    [Test]
+    public void From_ASpeexPacket_IsLaidOutAsTheOldClientsChannel()
+    {
+        VoicePlanResult plan = VoicePlan.From(
+            [new SceneVoiceInit(0, "vaudio_speex", 4, null)], [new SceneVoice(100, 2, false, new byte[28], Init: 0)], Interval, _ => null);
+
+        VoiceSpurt spurt = plan.Spurts.ShouldHaveSingleItem();
+        (spurt.StartTick, spurt.SampleRate, spurt.Length).ShouldBe((113, 11025, 159));
     }
 
     /// <summary>

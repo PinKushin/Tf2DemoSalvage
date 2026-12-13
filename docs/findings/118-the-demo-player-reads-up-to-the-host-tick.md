@@ -2452,14 +2452,14 @@ read-only: it reads that client and lists every difference, and it ports nothing
 | Speex decode rate | 160 samples a frame, nominally 8000; `Init` `0x10012040` | 160 samples, `SpeexVoiceDecoder.SampleRate = 8000` (`SpeexVoiceDecoder.cs:30`) | same decode | none by itself |
 | **rate Speex is played at** | **11025**: static format `0x10387e30`, step 1 in `0x101ac100` | **8000**: the ring is at the codec's rate (`VoiceChannels.cs:258`) | **different** | **large.** Ours plays every Speex voice 11025/8000 = 1.378 times too slow, about 5.5 semitones low, and each spurt lasts 38% longer. Old TF2 played it at the speed and pitch it was spoken. |
 | samples written a packet | `n - 1` (`FUN_101aa250`, bound `p < n - 1`) | `n`, every sample (`VoiceChannels.cs:258-259`) | different | one sample lost a packet, 1/11025 s; not audible by itself |
-| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x180057451`) | 0 (`VoiceChannels.cs:511`, `:583`), on every codec | different | a one-sample shift a channel; not audible. *Since the round 5 fixes:* 0.999 for CELT and `steam`; the Speex path writes raw and has no carry. |
+| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x180057451`) | 0, on every codec (since round 5, `VoiceChannels.AssignCarry` in `VoiceRingWrite`) | different | a one-sample shift a channel; not audible. *Since the round 5 fixes:* 0.999 for CELT and `steam`; the Speex path writes raw and has no carry. |
 | float to short | `CVTTSS2SI` truncation, low 16 bits kept, no clamp (`0x10011ea0`) | `speex_decode_int` in a `FLOATING_POINT` libspeex 1.2.1 (`SpeexVoiceDecoder.cs`, `tools/native-audio/build.ps1:70`); *not re-read this round:* libspeex rounds and clamps there | different | at most 1 LSB a sample, except at overflow, where Valve wraps and we clamp. Inaudible except as a click on a clipped peak. |
 | perceptual enhancement | `SPEEX_SET_ENH` = 1 | libspeex's decoder default; *not re-read:* on | same, pending a read | none expected |
 | frame slicing | whole frames of the quality's bytes, the tail dropped (`0x10011c80`); `Init(4)` gives 28 bytes | whole 28-byte frames, the remainder dropped (`VoiceDecoding.cs:49`, `:81`, `:234`) | same | none |
 | AutoGain | block 128, `voice_maxgain`, `voice_avggain`, `voice_scale` (`0x101ac620`, `0x101ac680`) | `VoiceAutoGain` | same | none |
 | jitter pad before the channel starts | fixed 0.2 seconds (`+0x564c`, `Voice_Idle` `0x101ac390`); no `voice_buffer_ms` | `voice_buffer_ms`, default 100 ms (`VoiceChannels.cs:61`, `:461`, `:504`), the x64 rule | different | the old client starts each spurt 0.1 seconds later than ours |
 | fade window | `max(2, voice_fadeouttime × 11025)` samples, a constant rate (`0x101ac390`) | `max(2, record.Rate × voice_fadeouttime)` (`VoiceChannels.cs:347`), so 8000 × for Speex | different in samples | the same 0.1 seconds once the ring is at 11025; today it is 800 samples at the wrong speed |
-| ring capacity | *interpolated from the record layout:* about `0x562c` bytes between `+0x14` and `+0x5640`, so about 11025 samples, 1 second | `Capacity(8000, 8000)` = 22050 samples (`VoiceChannels.cs:67`) | different, *interpolated* | only when a speaker overruns 1 second of backlog |
+| ring capacity | *interpolated from the record layout:* about `0x562c` bytes between `+0x14` and `+0x5640`, so about 11025 samples, 1 second. *Read in round 8:* `FUN_102ad070` makes each of the five rings with `FUN_101748a0(0x5622)`, exactly 11025 samples | `Capacity(8000, 8000)` = 22050 samples (`VoiceChannels.cs:67`) | different, *interpolated* | only when a speaker overruns 1 second of backlog |
 | B441: a `vaudio_speex` init carrying Steam SILK | not chosen by the payload. Under `sv_use_steam_voice` everything goes to Steam's `DecompressVoice` with no rate argument (`0x101ac100`), then 11025 with step 1. Without it, the Speex plugin decodes the bytes as Speex frames. *Published, not read here:* the old Steamworks `DecompressVoice` output 11025 Hz. | chosen by the payload's CRC32 shape (`VoiceDecoding.cs:65-67`); SILK decoded at 16000, the ring at 16000 (`VoiceChannels.cs:258`) | different route; *interpolated* same speed | SILK at 16000 played at 16000 is the right speed and pitch. Old TF2 with Steam voice enabled heard it at 11025 (narrower band). With it disabled, it heard Speex decoded from SILK bytes: noise. Which flag each B441 demo was recorded under is not known from the demo. |
 
 **Not read in this round:**
@@ -2472,6 +2472,45 @@ read-only: it reads that client and lists every difference, and it ports nothing
 
 **Not ported, as the lead asked.** The row that matters is the playback rate. The rest are one-sample or one-LSB
 effects, plus the start-delay difference of 0.1 seconds.
+
+**Ported in round 8, after the owner's picks (D288 addendum).** Every row of the table above now reads "same" except
+B441's, which is kept above Valve. *Read from the binary* before the port, beyond what the table already cites:
+
+- **The 2011 `Voice_GetOutputData`** is `FUN_101aa470` (the "Voice - mixed" string at `0x102f8ce0` is used at
+  `0x101aa5ba`). It matches the x64 `0x180057dc0`, statement for statement: the read is capped at what was asked and at
+  twice the minimum, the fade runs over the last `N` from `DAT_10387e44` and `DAT_10387e48`, a short read is padded by
+  repeating the samples just read and then by silence, and an empty ring sets the starved byte (`+0x564a` of the
+  record). So `VoiceChannels.Read` serves both clients, and only `N` differs: it is counted at the ring's rate, which
+  is now 11025 for Speex.
+- **The ring write** `FUN_10174810` drops the oldest on overflow (`count = size`, `read = write`), as x64's does.
+- **Not ported:** the record reset clears a last-sample word at `+0x5648`, and `Voice_AddIncomingData` stores
+  `(short)*(char *)(buf + n)` there. Its readers were not followed.
+
+What changed, each with its test:
+
+| row | now | test |
+|---|---|---|
+| rate Speex is played at | the ring at `VoiceChannels.SpeexRate`, 11025, for any `vaudio_speex` init | `Read_AStartedSpeexChannel_ReturnsTheOldEnginesWriteOfThePacket`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
+| samples written a packet, carry | through `VoiceRingWrite` at a step of 1 from 0.999, so `n - 1`, like every other codec | the same, `3k + 2` for samples `3k` |
+| float to short | the float `speex_decode` and `SpeexVoiceDecoder.ToPcm`: `(short)(int)f`, truncated, wrapping past the range | `ToPcm_FloatsPastAHalfAndPastTheRange_TruncateAndWrap` |
+| jitter pad | `VoiceChannels.PadOf`: 0.2 s fixed for `vaudio_speex`, `voice_buffer_ms` otherwise | `Idle_AStarvedChannelWithNoPacket_FreesItAndTheNextPacketAssignsAfresh`, `From_ASpeexPacket_IsLaidOutAsTheOldClientsChannel` |
+| fade window | follows from the ring's rate: `(int)(0.1 × 11025)` = 1102 | `Read_TheLastBufferedSamples_FadeToSilence` |
+| ring capacity | `VoiceChannels.SpeexRingSamples`, 11025 | `Add_PastTheRing_DropsTheOldest` |
+| B441 | SILK still chosen by the payload, resampled to the ring's 11025, as the 2011 Steam route handed it over | `Add_ASteamSilkPayloadUnderSpeex_IsDecodedAsSilkAt11025`; `docs/ABOVE-VALVE.md` |
+
+`VoicePresenterConformanceTests` moved its fixture from `vaudio_speex` to `vaudio_celt` carrying 8000. The x64 ring is
+then at 8 kHz with `voice_buffer_ms`'s pad, so the suite keeps its exact clock (125 samples a tick, a start at 16). Its
+predictions moved by the write's `n - 1` and the blend, and each one was recomputed rather than read off the run.
+
+**The rate-0 device gap, closed.** `AudioOutput.Startable` now takes a stream at a rate of 0. `S_StartDynamicSound`
+(`0x18002dd10`) takes the channel before it loads the source, and a rate outside 11025, 22050 and 44100 is only a
+warning. So a rate-0 voice holds or steals a channel as the engine's does. It is silent because OpenAL refuses a
+frequency of 0 (`AL_INVALID_VALUE`) and leaves each ear's buffer empty (*measured* on the loopback,
+`PlayStream_ARateOfZero_HoldsASilentChannel`). The presenter's `_engineMixes` stand-in, and the ponytail comment that
+named this gap, are gone: a rate-0 sound is a sound, `Mix` reads none of it each pass, and that starves it. This also
+answers GLM's round 7 note on `VoicePresenter.cs:377`. A sink that takes the rate-0 start now drains the ring's one
+sample in the start's first read of 2 (`Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart`: one frame handed over,
+freed at 17).
 
 **A measurement meant to settle the rate from the demos, and why it does not** (*measured*, the `voice-rate` probe).
 A client sends voice as it captures it. So a spurt's framed samples, divided by the demo time it covers, should give
