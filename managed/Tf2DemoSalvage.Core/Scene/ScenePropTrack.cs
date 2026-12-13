@@ -6052,21 +6052,27 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     }
 
     /// <summary>
-    /// Classifies a sealed track's listings to the end now, so no later ask classifies any (B932): lazily, the first jump
-    /// far ahead classified every track on the window thread. Nothing for an unsealed track.
+    /// Classifies a sealed track's listings this many frames further, at least one stretch, so no later ask classifies
+    /// them (B932): lazily, the first jump far ahead classified every track on the window thread. In chunks because the
+    /// caller holds the sampling lock, and one z1800 track whole held a frame 1.9 s (B933).
     /// </summary>
-    internal void ClassifyAllListings()
+    /// <param name="frames">How many frames past the first unclassified one to classify through.</param>
+    /// <returns>Whether the track is classified to the end, or unsealed, which has nothing to classify.</returns>
+    internal bool ClassifyListingsFor(int frames)
     {
-        if (_listingRuns is { } runs)
+        if (_listingRuns is not { } runs)
         {
-            lock (runs)
-            {
-                ClassifyListingsThrough(runs, int.MaxValue);
-            }
+            return true;
+        }
+
+        lock (runs)
+        {
+            ClassifyListingsThrough(runs, (int)Math.Min((long)runs.Next + frames - 1, int.MaxValue));
+            return runs.Next == int.MaxValue;
         }
     }
 
-    /// <summary>Whether a sealed track's listings are classified to the end, as <see cref="ClassifyAllListings"/> leaves them.</summary>
+    /// <summary>Whether a sealed track's listings are classified to the end, as <see cref="ClassifyListingsFor"/> leaves them once it returns true.</summary>
     internal bool ListingsClassified
     {
         get

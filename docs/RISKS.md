@@ -50353,7 +50353,34 @@ paint, per `MIX_MixChannelsToPaintbuffer`, FUN_180040ae0, or by an asynchronous 
 zero-sample static sound is still refused as unplayable before the channel check. The phase 2 UI test has not been run
 on this fix; this heading says FIXED only after it passes.
 
-## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — OPEN
+## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — FIXED 2026-12-13 (lock waiting); the rest OPEN
+
+**Traced 2026-12-13** (`docs/measurements/2026-12-13-b933-opening-stall.md`): on `cdf5f42d4` the stall was 18.4 s, in
+the **opening rewind to tick 6**, not the seek to 20000 (1.5 s over 25 frames). It was lock waiting behind B932's
+classifier, twice over. First, `ClassifyListings` held the sampling lock for a whole track, up to 1.9 s for one on z1800
+(measurements/2026-12-13-b933-opening-stall.md: the `classify-contention` probe, 19.1 s in all, a `PropsAt` 73 ms alone): `sample` 13.3 s. Second,
+once chunked, the frame's holstered weapons took the lock once each in `HiddenPropAt`, and `Lock` lets the releasing
+thread re-enter ahead of a waiter, so each waited several chunks: `drawlist` → `prepare` about 2 s a moment, and a
+`dotnet-trace` put 10.3 s of 12.3 s under `HiddenPropAt` in `Lock.TryEnterSlow` (*measured*).
+
+**Fixed**: `ScenePropTrack.ClassifyListingsFor` classifies a track `DemoTimeline.ListingChunk` (32) frames further,
+at least one stretch, and `ClassifyListings` takes the lock per chunk. Every frame-side holder (`PropsAt`,
+`NoteBonesSetUp`, `HiddenPropAt`) enters through `EnterForFrame`, counted while it waits, and the classifier spins
+without the lock while any frame waits. The slow-moment line now names `drawlist`'s parts, which is how `prepare` was
+found. *Tested*: `ClassifyListingsFor_ChunksOfALongTrack_StopShortThenAskEachStretchOnce` (red with the chunk bound
+removed) and `Moment_WithDrawListParts_NamesEachPart` (red with two parts swapped). *Measured* after: the opening rewind
+3.7 to 4.2 s, `drawlist` 1 to 67 ms; classification finishes in 25.8 s in the viewer (logged now:
+`timeline listings classified in`; measurements/2026-12-13-b933-opening-stall.md).
+
+**Not tested**: the giving way itself. A test that the classifier does not take the lock while a frame waits needs
+the classifier to have reached its choice before the frame is let in, and nothing observable marks that without a
+clock; not written. **Its cost**: a frame thread that never pauses starves the classifier (the probe, which samples
+back to back: 684 s); the viewer's frames pause, but a far jump in that window classifies on the window thread, as
+B932 still says. **Still open**: the opening rewind's remaining 3.7 s is mostly the first model upload (`models 1800`,
+`STALL (moment) uploading`), and the jump to 20000 took 5.0 s over 25 frames against 1.5 s before (one run each, not
+traced).
+
+**Seen first:**
 
 **Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
 `Transport_JumpBackToTheStart_ShowsIt` before the test itself starts: one `SLOW MOMENT` of 2.3 to 2.8 s in `sample`, and
@@ -50387,7 +50414,7 @@ the lock while a track is classified; a frame that asks a track it has not reach
 through the frame it asks. The answers are the lazy ones: classification is a memo of a pure walk, and going further
 only appends runs. The first fix ran it inside the checkpoint pass, which review round 1 found leaves a demo with no map
 unclassified (Sonnet), fails the whole pass on a classification throw, and counts its time as the pass's decode in the
-log (Fable). *Tested*, each red with its rule broken: `ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike`
+log (Fable). *Tested*, each red with its rule broken: `ClassifyListingsFor_ToTheEndBeforeAnyFrame_LeavesNothingToAskAndAnswersAlike` (renamed by B933)
 (classification stopped short), `LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack` (the load's call removed),
 `ClassifyListings_WithOrWithoutACancel_ClassifiesEveryTrackOrNone` (cancel ignored),
 `LoadDemo_ANextDemoThenDispose_CancelsEachClassification` (the cancel at a demo change removed). *Observed*, on the

@@ -48,14 +48,18 @@ public sealed class ListingWalkTests
     /// on the window thread, 3 to 7 s), a sealed track asks nothing more of any frame, and answers as an unsealed one.
     /// </summary>
     [Test]
-    public void ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike()
+    public void ClassifyListingsFor_ToTheEndBeforeAnyFrame_LeavesNothingToAskAndAnswersAlike()
     {
         int steps = 0;
         ScenePropTrack plain = Refused(() => { });
         ScenePropTrack classified = Refused(() => steps++);
         classified.SealListingWalk();
 
-        classified.ClassifyAllListings();
+        while (!classified.ClassifyListingsFor(DemoTimeline.ListingChunk))
+        {
+            // To the end, as the timeline's classification leaves it.
+        }
+
         int ahead = steps;
         for (int frame = Ticks; frame >= -3; frame--)
         {
@@ -67,6 +71,33 @@ public sealed class ListingWalkTests
         // fixture's last stretch runs on to the end.
         ahead.ShouldBe(370);
         steps.ShouldBe(ahead);
+    }
+
+    /// <summary>
+    /// A chunk classifies a sealed track only so far (B933: whole tracks under the sampling lock held a frame up to 1.9 s
+    /// on z1800), and chunks to the end ask every client-side stretch once, as one classification does.
+    /// </summary>
+    [Test]
+    public void ClassifyListingsFor_ChunksOfALongTrack_StopShortThenAskEachStretchOnce()
+    {
+        int steps = 0;
+        ScenePropTrack track = Refused(() => steps++);
+        track.SealListingWalk();
+
+        track.ClassifyListingsFor(100).ShouldBeFalse();
+        track.ListingsClassified.ShouldBeFalse();
+        steps.ShouldBeLessThan(370);
+
+        int chunks = 1;
+        while (!track.ClassifyListingsFor(100))
+        {
+            chunks++;
+        }
+
+        track.ListingsClassified.ShouldBeTrue();
+        // A chunk ends with the stretch it reaches, so long stretches take fewer chunks than frames / 100.
+        chunks.ShouldBeGreaterThan(1);
+        steps.ShouldBe(370);
     }
 
     /// <summary>
@@ -91,12 +122,12 @@ public sealed class ListingWalkTests
 
     /// <summary>A track never sealed is never classified: it walks back at every ask instead.</summary>
     [Test]
-    public void ClassifyAllListings_AnUnsealedTrack_LeavesItUnclassified()
+    public void ClassifyListingsFor_AnUnsealedTrack_LeavesItUnclassified()
     {
         int steps = 0;
         ScenePropTrack plain = Refused(() => steps++);
 
-        plain.ClassifyAllListings();
+        plain.ClassifyListingsFor(int.MaxValue).ShouldBeTrue();
 
         plain.ListingsClassified.ShouldBeFalse();
         steps.ShouldBe(0);

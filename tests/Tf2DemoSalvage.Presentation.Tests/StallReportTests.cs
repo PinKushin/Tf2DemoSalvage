@@ -203,6 +203,28 @@ public sealed class StallReportTests
     }
 
     [Test]
+    public void Moment_WithDrawListParts_NamesEachPart()
+    {
+        // B933: a slow drawlist named no part, so the opening rewind's 14 s could not be read off the log.
+        RecordingLogger log = new();
+
+        MomentPhases phases = new(
+            Total: Ticks(SlowMs),
+            DrawList: Ticks(SlowMs),
+            Models: 0,
+            Pose: 0,
+            Weapons: 0,
+            Viewmodel: 0,
+            Counters: default,
+            Drawn: 0,
+            DrawListParts: new DrawListParts(Ticks(10d), Ticks(20d), Ticks(30d), Ticks(40d)));
+
+        StallReport.Moment(phases, sampleTicks: 0, playerTicks: 0, log);
+
+        log.Lines[0].Message.ShouldContain("(prepare 10, players 20, place 30, filters 40)");
+    }
+
+    [Test]
     public void Moment_WithNoLogger_Refuses()
     {
         Should.Throw<ArgumentNullException>(() =>

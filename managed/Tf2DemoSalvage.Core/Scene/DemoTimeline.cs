@@ -9541,7 +9541,7 @@ public sealed class DemoTimeline
         // (`c_baseentity.cpp:3226`, `ClientClock.ServerPausedAt`).
         interpolating &= !Clock.ServerPausedAt(tick);
 
-        lock (_sampling)
+        using (EnterForFrame())
         {
             Sample(tick, into, viewEntity, interpolating, setups);
         }
@@ -9558,28 +9558,47 @@ public sealed class DemoTimeline
         Task.Factory.StartNew(() => ClassifyListings(cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>
-    /// Classifies every track's listings to the end, a track at a time under the sampling lock, until cancelled (B932):
-    /// left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on z1800, and the window
-    /// stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), a frame waits for the lock
-    /// while a track is classified; a frame that asks a track not yet reached classifies it itself, through the frame it
-    /// asks.
+    /// Classifies every track's listings to the end, <see cref="ListingChunk"/> frames at a time under the sampling lock,
+    /// until cancelled (B932): left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on
+    /// z1800, and the window stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), it gives
+    /// way while a frame waits (<see cref="EnterForFrame"/>), so a frame waits at most the chunk in hand; a frame that asks
+    /// a track not yet reached classifies it itself, through the frame it asks.
     /// </summary>
-    /// <param name="cancel">Stops it between tracks.</param>
+    /// <param name="cancel">Stops it between chunks.</param>
     public void ClassifyListings(CancellationToken cancel)
     {
         foreach (ScenePropTrack track in _props.Concat(_playerTracks))
         {
-            if (cancel.IsCancellationRequested)
-            {
-                return;
-            }
+            bool done = false;
 
-            lock (_sampling)
+            while (!done)
             {
-                track.ClassifyAllListings();
+                SpinWait giveWay = default;
+
+                while (FramesWaiting > 0 && !cancel.IsCancellationRequested)
+                {
+                    giveWay.SpinOnce();
+                }
+
+                if (cancel.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                lock (_sampling)
+                {
+                    done = track.ClassifyListingsFor(ListingChunk);
+                }
             }
         }
     }
+
+    /// <summary>
+    /// Frames <see cref="ClassifyListings"/> classifies a track through per hold of the sampling lock (B933): a whole
+    /// track held a frame up to 1.9 s on z1800 (`classify-contention`, 19.1 s over every track), about 33 µs a tick on its
+    /// longest (*interpolated*: 1.9 s over 57,549 ticks, as if even), so 32 ticks hold it near 1 ms.
+    /// </summary>
+    internal const int ListingChunk = 32;
 
     /// <summary>Tells a view's record which live tracks it set bones up for this frame (B878).</summary>
     /// <param name="setups">The view's record, as passed to <see cref="PropsAt"/>.</param>
@@ -9594,7 +9613,7 @@ public sealed class DemoTimeline
         ArgumentNullException.ThrowIfNull(setups);
         ArgumentNullException.ThrowIfNull(entities);
 
-        lock (_sampling)
+        using (EnterForFrame())
         {
             // **At the frame's own tick and under the schedule it sampled with** (B887, B876 review 1): the layers' guard
             // brackets the pair the frame drew, which between ticks is not the whole tick's.
@@ -9638,6 +9657,32 @@ public sealed class DemoTimeline
 
     /// <summary>Serialises <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
     private readonly Lock _sampling = new();
+
+    /// <summary>Callers waiting in <see cref="EnterForFrame"/>, which <see cref="ClassifyListings"/> gives way to (B933).</summary>
+    private int _framesWaiting;
+
+    /// <summary>How many callers wait in <see cref="EnterForFrame"/> now.</summary>
+    internal int FramesWaiting => Volatile.Read(ref _framesWaiting);
+
+    /// <summary>
+    /// Takes the sampling lock for a frame's call, counted while it waits so <see cref="ClassifyListings"/> does not take the
+    /// lock back first (B933): `Lock` lets a releasing thread re-enter ahead of a waiter, and on z1800 a frame's holstered
+    /// weapons, one lock each, waited 12 s in all behind the classifier's chunks.
+    /// </summary>
+    /// <returns>The held lock, released when disposed.</returns>
+    internal Lock.Scope EnterForFrame()
+    {
+        Interlocked.Increment(ref _framesWaiting);
+
+        try
+        {
+            return _sampling.EnterScope();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _framesWaiting);
+        }
+    }
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
     private void Sample(
@@ -10813,7 +10858,7 @@ public sealed class DemoTimeline
         int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
 
         // Under the sampling lock, as the props are: a built timeline is shared by every view (B438).
-        lock (_sampling)
+        using (EnterForFrame())
         {
             if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop) built) &&
                 built.Pose == stated && built.Facts == facts && built.RecorderTeam == recorderTeam)

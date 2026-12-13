@@ -1781,6 +1781,19 @@ public sealed partial class ViewerPresenter : IDisposable
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted,
                 TaskScheduler.Default);
+
+            // How long it took beside the frames, which it gives way to (B933): a frame thread that never pauses starves it.
+            Stopwatch classifyingFor = Stopwatch.StartNew();
+            CancellationToken classifyingCancel = _classifying.Token;
+            Classifying.ContinueWith(
+                _ => _demoLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"timeline listings {(classifyingCancel.IsCancellationRequested ? "classification cancelled after" : "classified in")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms")),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion,
+                TaskScheduler.Default);
         }
 
         // **The transport's length is the tick the demo player reads `dem_stop` on, not the header's count** (B937): the
