@@ -387,13 +387,24 @@ public sealed partial class SoundPresenter
 
         _rebuiltTo = null;
 
+        // **The waiting decapitations are the landing frame's** (round 11): one whose corpse the drawn list has not read
+        // waits for the frame that builds it, as the playthrough's frame at this tick queues it, and is played and dealt then.
+        // Anything queued before the seek is forgotten: at or before the pre-roll's last tick the pre-roll dealt it, and past
+        // the landing play crosses it again.
+        _unreadDecapitations.Clear();
         List<SceneSound> scheduled = [];
 
         foreach (SceneSound sound in schedule.Through(tick))
         {
-            if (sound.Tick > rebuilt)
+            if (sound.Tick <= rebuilt)
             {
-                scheduled.Add(sound);
+                continue;
+            }
+
+            scheduled.Add(sound);
+            if (corpses is not null && DecapitationSounds.BuildOf(corpses, sound) == DecapitationSounds.CorpseBuild.Unread)
+            {
+                _unreadDecapitations.Add(sound);
             }
         }
 

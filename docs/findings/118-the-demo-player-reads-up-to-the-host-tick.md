@@ -2055,7 +2055,7 @@ frame, which lands. And a landed jump returns the host's list
 (`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`, which now lands it and is red when `Advance` does not
 record the landing). `DecapitationSounds.Kept` is a loop now, which allocates nothing on a frame that drops nothing
 (`Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder`; round 9 adds a drop at the start, two drops, and the same list
-back when nothing drops, `Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrderAndNothingDroppedIsTheSameList`).
+back when nothing drops, `Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrder` and `Kept_NothingDropped_IsTheSameList`).
 
 *Review round 9 (Sonnet, Fable), the last frame's tick.* Round 8 pinned the host at 119 on a frame the transport shows
 as 120 and called it the float. Is that the engine's? *Decompiled:* `Host_FilterTime` (engine.dll `0x1801a1920`) keeps
@@ -2107,15 +2107,26 @@ timeline's player for the host's: the same switch of the whole moment the props 
 *Review round 10 (Fable, Sonnet), the waiting list and the seek's deck.* A seek whose pre-roll dealt the deck lands in an
 update that need not be a skip (a pre-roll spread over frames lands after the frame that took the skip), so `Kept` did
 not forget what waited, and a decapitation queued before the landing played again when play next crossed its corpse.
-The landing now forgets the list (`Update_ADecapitationWaitingAcrossALanding_IsNotPlayed`; the control,
-`…WithNoLanding_PlaysWhenItsCorpseIsBuilt`; red with the clear removed). The pre-roll and the landing dealt every
+The landing now forgets the list (since round 11, what was queued before it; below; the control,
+`Update_ADecapitationWaitingWithNoLanding_PlaysWhenItsCorpseIsBuilt`). The pre-roll and the landing dealt every
 scheduled `TFPlayer.Decapitated`, where a played frame plays only a built corpse's, so a seek landed another deck than
 the playthrough's (D270): both deal by the same rule now, the pre-roll's against its timeline's corpses (one read tick a
 frame, as its ticks are) and the landing's against the drawn list
 (`AdoptDeck_ADecapitationNeverBuilt_LandsWithThePlaythroughsDeck`; red with either list dropped). Dead code went with it
-(D180): `Kept`'s `!repositioned` guard on queueing, since a skip's frame plays no scheduled sound, and the `Schedule`
-setter's clear, since a new schedule's first pass is a skip, which clears. A frame the sound sits out keeps the list, as
-it keeps every scheduled sound for the next pass (`SoundPresenter.SitOut`).
+(D180): `Kept`'s `!repositioned` guard on queueing, since a skip's frame plays no scheduled sound. A frame the sound sits
+out keeps the list, as it keeps every scheduled sound for the next pass (`SoundPresenter.SitOut`).
+
+*Corrected in review round 11 (all four seats):* round 10 also deleted the `Schedule` setter's clear, saying a new
+schedule's first pass is a skip. It need not be: a fresh move that was a played step makes `FrameSkip.Take` answer false,
+and `Advance(tick, false)` is not a skip, so the old demo's waiting decapitations survived into the new one. The clear is
+back (`Schedule_SetWhileADecapitationWaits_ForgetsIt`, red without it; the control, `Schedule_KeptWhileADecapitationWaits_PlaysIt`).
+And round 10's landing forgot everything waiting, including a decapitation of the landing frame's own ticks (after the
+pre-roll's last) whose corpse the drawn list had not read: the playthrough's frame there queues it and plays it when the
+corpse is built, so the seek lost it. The landing now forgets what was queued before it and queues its own ticks' unread
+decapitations, as the playthrough's frame does (`Update_ADecapitationWaitingAtTheLandingsOwnTick_PlaysOnceWithThePlaythroughsDeck`,
+red without the queueing; `Update_ADecapitationTheLandingsPreRollDealt_IsNotPlayed`, red without the forgetting). Only
+forgetting what is at or before the pre-roll's last tick, as first proposed, would keep a sound queued before a seek
+BACK whose tick play crosses again, and play it twice.
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's

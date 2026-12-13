@@ -4060,7 +4060,8 @@ public sealed class ViewerSessionTests
         for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > deleted); frame++)
         {
             rig.Session.RenderFrame();
-            asked.Add((rig.Transport.LastShownTick, moments.Playback?.Host.PlaybackTick ?? -1));            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.LastShownTick);
+            asked.Add((rig.Transport.LastShownTick, moments.Playback?.Host.PlaybackTick ?? -1));
+            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.LastShownTick);
         }
 
         rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds

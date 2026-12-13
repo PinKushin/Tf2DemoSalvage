@@ -81,23 +81,31 @@ public sealed class SoundPresenterDecapitationDealsTests
     }
 
     /// <summary>
-    /// **A decapitation waiting for its corpse is forgotten by a seek's landing** (review round 10, Fable, Sonnet): the
-    /// pre-roll dealt the seek's ticks, so a sound a frame before the landing queued would play again when play crosses its
-    /// corpse. The landing here is not a skip (the frame's move says played, or the tick repeats), so `Kept` does not forget
-    /// it. The control: with no landing, the corpse built a frame later plays it.
+    /// **A seek's landing keeps what its own frame waits for, and only that** (review rounds 10 and 11): a decapitation is
+    /// queued at 50 for a corpse the drawn list has not read, then a seek lands at 50 with its pre-roll dealt through 49
+    /// (not a skip: the tick repeats), and the corpse is built at 51. A sound at or before the pre-roll's last tick was
+    /// dealt by it and is forgotten (49); one after it is the landing frame's, which the playthrough's frame at 50 queues as
+    /// well, and plays once when its corpse is built, with the playthrough's deck (50). The control: with no landing, it
+    /// plays once.
     /// </summary>
+    /// <param name="made">The decapitation's tick.</param>
     /// <param name="lands">Whether a seek lands between the queueing frame and the one that builds the corpse.</param>
     /// <param name="expected">How many waves were opened.</param>
-    [TestCase(false, 1, TestName = "Update_ADecapitationWaitingWithNoLanding_PlaysWhenItsCorpseIsBuilt")]
-    [TestCase(true, 0, TestName = "Update_ADecapitationWaitingAcrossALanding_IsNotPlayed")]
-    public void Update_ADecapitationWaiting_PlaysOnlyWithoutALanding(bool lands, int expected)
+    [TestCase(50, false, 1, TestName = "Update_ADecapitationWaitingWithNoLanding_PlaysWhenItsCorpseIsBuilt")]
+    [TestCase(49, true, 0, TestName = "Update_ADecapitationTheLandingsPreRollDealt_IsNotPlayed")]
+    [TestCase(50, true, 1, TestName = "Update_ADecapitationWaitingAtTheLandingsOwnTick_PlaysOnceWithThePlaythroughsDeck")]
+    public void Update_ADecapitationWaitingAcrossALanding_PlaysAsThePlaythroughDoes(int made, bool lands, int expected)
     {
-        SceneSound[] sounds = [Decapitation(50, 0, 7)];
+        SceneSound[] sounds = [Decapitation(made, 0, 7)];
+        SceneRagdoll[] built = [Corpse(7, made, built: true)];
         List<string> opened = [];
         SoundPresenter presenter = Presenter(sounds, opened);
+        SoundPresenter played = Presenter(sounds);
 
         Play(presenter, 40, 40, []);
         Play(presenter, 50, 50, []);
+        Play(played, 40, 40, []);
+        Play(played, 50, 50, []);
 
         if (lands)
         {
@@ -105,7 +113,40 @@ public sealed class SoundPresenterDecapitationDealsTests
             Play(presenter, 50, 50, []);
         }
 
-        Play(presenter, 51, 51, [Corpse(7, 50, built: true)]);
+        Play(presenter, 51, 51, built);
+        Play(played, 51, 51, built);
+
+        opened.Count.ShouldBe(expected);
+        if (expected == 1)
+        {
+            presenter.SaveDeck().Fingerprint().ShouldBe(played.SaveDeck().Fingerprint());
+        }
+    }
+
+    /// <summary>
+    /// **A new schedule forgets the old demo's waiting decapitations** (review round 11, Sonnet, GLM, Fable): its first pass
+    /// need not be a skip, since a fresh move that was a played step makes `FrameSkip.Take` answer false. The control: the
+    /// same schedule kept plays the sound when its corpse is built.
+    /// </summary>
+    /// <param name="replaced">Whether a new schedule is set between the queueing frame and the one that builds the corpse.</param>
+    /// <param name="expected">How many waves were opened.</param>
+    [TestCase(false, 1, TestName = "Schedule_KeptWhileADecapitationWaits_PlaysIt")]
+    [TestCase(true, 0, TestName = "Schedule_SetWhileADecapitationWaits_ForgetsIt")]
+    public void Schedule_SetWhileADecapitationWaits_ForgetsItOnlyWhenReplaced(bool replaced, int expected)
+    {
+        List<string> opened = [];
+        SoundPresenter presenter = Presenter([Decapitation(50, 0, 7)], opened);
+
+        Play(presenter, 40, 40, []);
+        Play(presenter, 50, 50, []);
+        if (replaced)
+        {
+            presenter.Schedule = new SoundSchedule([]);
+        }
+
+        presenter.Update(
+            new ScriptWaveDeckConformanceTests.Silent(), 51, Ears, EarsRight, now: 0d, move: new FrameSkip(51, 1, 0),
+            corpses: [Corpse(7, 50, built: true)]);
 
         opened.Count.ShouldBe(expected);
     }

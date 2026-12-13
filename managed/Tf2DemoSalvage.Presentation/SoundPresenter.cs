@@ -230,9 +230,11 @@ public sealed partial class SoundPresenter(
         {
             // A new demo plays from its start. The deck is NOT cleared: its flags live in soundemittersystem.dll for the
             // life of the process, across demos and maps alike (B504).
-            // The waiting decapitations need no clearing: a new schedule's first pass is a skip, which forgets them.
+            // The waiting decapitations are the old demo's: forgotten here, since a new schedule's first pass need not be a
+            // skip (a fresh move that was a played step, `FrameSkip.Take` false; round 11).
             _schedule = value;
             _playedTo = null;
+            _unreadDecapitations.Clear();
         }
     }
 
@@ -526,11 +528,10 @@ public sealed partial class SoundPresenter(
         // batch deals on top of the playthrough's deck.
         bool landsARebuild = DealRebuiltLanding(schedule, tick, corpses);
 
-        // Nothing waiting from before the seek either: the pre-roll dealt its ticks, and a decapitation queued by a frame before
-        // the landing would play again when play next crosses it (round 10).
+        // What waits is the landing's own (`DealRebuiltLanding`): nothing from before the seek (round 10), since the pre-roll
+        // dealt its ticks and a later tick is crossed again, and play crossing it again would play it twice.
         if (landsARebuild)
         {
-            _unreadDecapitations.Clear();
             starting = schedule.Repositioned ? starting : [];
         }
 
