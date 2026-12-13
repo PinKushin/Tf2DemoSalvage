@@ -25,7 +25,8 @@ public sealed record PrecacheArrival(string Table, int Index, string Name, bool 
 /// (<c>0x1801e61a0</c>) for a new string or an existing one whose user data changed, and <c>SetStringUserData</c>
 /// (<c>0x1801e8dd0</c>) when the data changed. The engine installs one callback per precache table
 /// (<c>CClientState::InstallStringTableCallback</c>, <c>0x1800a3270</c>), each with its own index guard; the client DLL
-/// installs <c>Materials</c> and <c>ParticleEffectNames</c> (<c>cdll_client_int.cpp:1843-1859</c>) with none. Any other
+/// installs <c>Materials</c> and <c>ParticleEffectNames</c> (<c>cdll_client_int.cpp:1900-1926</c>, callbacks at
+/// <c>:1843-1859</c>) with none. Both match a table's name without regard to case, and an arrival carries the installed name. Any other
 /// table fires nothing here. A create, and the <c>dem_stringtables</c> block read as one, starts its table empty
 /// (<c>DeleteAllStrings</c>, <c>0x1801e6880</c>), so every entry it carries is new.
 /// </remarks>
@@ -33,15 +34,31 @@ public sealed class PrecacheArrivals
 {
     private readonly Dictionary<string, Dictionary<int, (string Name, byte[] Data)>> _tables = new(StringComparer.Ordinal);
 
-    /// <summary>The lowest index a table's callback acts on, or null for a table with no callback.</summary>
-    /// <param name="table">The table's name.</param>
+    /// <summary>Every table with a callback, by the name it is installed under.</summary>
+    private static readonly string[] CallbackTables =
+    [
+        ModelPrecache.TableName, SoundNames.TableName, GenericTableName, DecalTableName, ModelPrecache.DynamicTableName,
+        ParticleTableName, MaterialsTableName,
+    ];
+
+    /// <summary>
+    /// The installed name a table's callback answers to, compared without regard to case as the engine's
+    /// <c>Q_stricmp</c> (<c>InstallStringTableCallback</c>, <c>0x1800a3270</c>) and the client's <c>Q_strcasecmp</c>
+    /// (<c>cdll_client_int.cpp:1900-1926</c>) compare it; null for a table with no callback.
+    /// </summary>
+    /// <param name="table">The table's name as the demo sent it.</param>
+    /// <returns>The installed name.</returns>
+    private static string? Installed(string table) =>
+        Array.Find(CallbackTables, name => string.Equals(name, table, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The lowest index a table's callback acts on.</summary>
+    /// <param name="table">The table's installed name.</param>
     /// <returns>The guard.</returns>
-    private static int? FirstIndex(string table) => table switch
+    private static int FirstIndex(string table) => table switch
     {
         ModelPrecache.TableName => 2,
         SoundNames.TableName or GenericTableName => 1,
-        DecalTableName or ModelPrecache.DynamicTableName or ParticleTableName or MaterialsTableName => 0,
-        _ => null,
+        _ => 0,
     };
 
     /// <summary>The generic precache table's name.</summary>
@@ -67,11 +84,13 @@ public sealed class PrecacheArrivals
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(entries);
 
-        if (FirstIndex(table) is not { } first)
+        if (Installed(table) is not { } installed)
         {
             return [];
         }
 
+        table = installed;
+        int first = FirstIndex(table);
         if (!_tables.TryGetValue(table, out Dictionary<int, (string Name, byte[] Data)>? held))
         {
             held = [];

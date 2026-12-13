@@ -235,6 +235,7 @@ public sealed class PlayerCompletenessTests
         SpawnCounter = 1,
         PlayerSkinOverride = 1,
         UsingVRHeadset = true,
+        HostPose = new HostPlayerPose("models/player/scout.mdl", 3, 0.25f, [0.5f], [], (1f, 2f, 3f)),
         CustomModel = "models/bots/heavy/bot_heavy.mdl",
         CustomModelOffset = (1f, 2f, 3f),
         CustomModelHiddenFromSelf = true,

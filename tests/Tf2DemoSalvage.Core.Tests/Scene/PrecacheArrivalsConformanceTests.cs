@@ -52,6 +52,18 @@ public sealed class PrecacheArrivalsConformanceTests
     }
 
     [Test]
+    public void Read_ATableNamedInAnotherCase_FiresUnderTheInstalledName()
+    {
+        // `InstallStringTableCallback` (0x1800a3270) matches with `Q_stricmp` (0x180282b10), so `ModelPrecache` takes the
+        // model callback, guard and all; the arrival names the table as installed, which every reader compares against.
+        PrecacheArrivals tables = new();
+
+        tables.Read("ModelPrecache", Entries(string.Empty, "maps/cp_x.bsp", "models/a.mdl"), replace: true, tick: 0)
+            .Select(arrival => (arrival.Table, arrival.Index))
+            .ShouldBe([(ModelPrecache.TableName, 2)]);
+    }
+
+    [Test]
     public void Read_ATableWithNoCallback_OffersNothing()
     {
         PrecacheArrivals tables = new();
