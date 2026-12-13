@@ -4039,7 +4039,7 @@ public sealed class ViewerSessionTests
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
-        rig.Transport.DemoLength.ShouldBe(130, "the last packet's tick, past the header's 120 (B937)");
+        rig.Transport.DemoLength.ShouldBe(130, "the tick dem_stop is read on, past the header's 120 (B937)");
         rig.Transport.PressPlayPause(true);
         AskedSink sink = new();
         FreeCamera ears = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };

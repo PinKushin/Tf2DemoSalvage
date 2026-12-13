@@ -115,10 +115,6 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The host being drawn; a seek replaces it.</summary>
     public DemoHost Host { get; private set; }
 
-    /// <summary>The playback tick the host reads `dem_stop` on (<see cref="DemoPacketReader.LastWaitedTick"/>); walks the file.</summary>
-    /// <returns>That tick.</returns>
-    public int LastWaitedTick() => DemoPacketReader.LastWaitedTick(_commands);
-
     /// <summary>The frames recorded, played or not: what a replay can run again.</summary>
     internal int RecordedFrames => _frames.Count;
 

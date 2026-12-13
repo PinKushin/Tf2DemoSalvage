@@ -193,18 +193,22 @@ public sealed class DemoPacketReader(IEnumerable<DemoCommand> commands) : IDispo
     }
 
     /// <summary>
-    /// The playback tick `ReadPacket` reads `dem_stop` on: the latest tick of a command that waits before it, since `dem_stop`
-    /// itself never waits and is read in the same `ProcessPlayback` as the command before it (B937). A file with no
-    /// `dem_stop` stops there too, at its end.
+    /// The playback tick `ReadPacket` reads `dem_stop` on, played forward: the latest tick of a command that waits before
+    /// it, since `dem_stop` itself never waits and is read in the same `ProcessPlayback` as the command before it (B937). A
+    /// file with no `dem_stop` stops there too, at its end.
     /// </summary>
+    /// <remarks>
+    /// Exact for a recording played forward after its `dem_synctick` and first full update, which is every recording the
+    /// engine writes. Later than the reader's stop, never earlier, when a waiting command's tick is highest before either
+    /// (nothing waits then), or when a skip reads the end (a skip waits for nothing and plays at the last packet's tick):
+    /// the transport then runs on over the held last frame and ends (B937 review 3, Fable, Gemini, GLM).
+    /// </remarks>
     /// <param name="commands">The demo's commands, in file order.</param>
-    /// <returns>That tick, or 0 when nothing waits.</returns>
+    /// <returns>That tick, or 0 when nothing waits or every tick is negative.</returns>
     public static int LastWaitedTick(IEnumerable<DemoCommand> commands) =>
         commands.TakeWhile(static command => command.Type != DemoCommandType.Stop)
             .Where(static command => Waits(command.Type))
-            .Select(static command => command.Tick)
-            .DefaultIfEmpty(0)
-            .Max();
+            .Aggregate(0, static (latest, command) => Math.Max(latest, command.Tick));
 
     /// <inheritdoc/>
     public void Dispose() => _commands?.Dispose();

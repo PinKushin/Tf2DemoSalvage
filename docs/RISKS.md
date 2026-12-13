@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` 35/35, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
+## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` 38/38, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
 
 **Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
 header's `PlaybackTicks`, while the host stands on 119 and the demo's content runs to 130. The transport's length is the
@@ -50245,8 +50245,8 @@ same (Fable). And a header past `dem_stop` played on to the header's count, whic
 **Fixed:** the length is the tick the host reads `dem_stop` on, `DemoPacketReader.LastWaitedTick`: the latest tick of a
 packet, console command or user command before the first `dem_stop`, the same `Waits` rule `ReadPacket` holds back by,
 since `dem_stop` never waits and is read in the same `ProcessPlayback` as the command before it. A file without
-`dem_stop` stops at its end, which is the same tick. `DemoPlayback.LastWaitedTick` reads it from its own commands, and
-the header's count is used only with no demo player. The ceiling is gone: the clock's last tick is the stop's tick.
+`dem_stop` stops at its end, which is the same tick. The header's count is used only with no demo player (review 3 moved
+where the tick is read). The ceiling is gone: the clock's last tick is the stop's tick.
 Tests: `LastWaitedTick_CommandsThatWaitBeforeDemStop_IsTheLatestOfTheirTicks`, and
 `ReadPacket_PlayedTickByTick_StopsAtTheLastWaitedTick`, whose oracle is the reader itself; the session test is now
 `RenderFrame_PlayedToTheEnd_StopsAtDemStop` with three cases (header 120 to content 130; header 200 stopping at 130; a
@@ -50262,6 +50262,20 @@ frame that reads `dem_stop` does draw up to one tick past the last, its own fram
 against the engine, which also interpolates its drawn tick past the host tick by the remainder (`_Host_RunFrame`), but
 what it draws on the frame after `StopPlayback` was not read.
 **Cosmetic, not fixed:** the status line's duration and `LoadedDemo.LastTick` still read the header.
+
+**Review 3 (Sonnet, Fable, Gemini, GLM; no blocker):** the length was read by a second pass over the file, on the
+viewer's thread, allocating every payload. **Reported by the Fable review seat** (its own timing, no measurement file, not re-run here): 53 to 75 ms on z1800 (8.5 MB), 276 to 445 ms warm and
+1675 ms cold on a 97.4 MB demo, linear in size. Now read once by the decode, off that thread, from the commands it already
+holds (`DemoTimeline.Builder.End`, carried on `EndFacts` to `DemoTimeline.StopTick`, so a window reports the whole file's).
+Also: `Aggregate` from zero, so a corrupt file whose waiting ticks are all negative gives 0 rather than a negative length
+the clock and the bar refuse (Fable); and the fixture now has a waiting command whose tick is lower than one before it,
+which `.Last()` in place of the maximum fails (Sonnet, Fable), with cases for no `dem_stop` and for nothing waiting.
+**Not exact, and said so in `LastWaitedTick`'s remarks** (Fable, Gemini, GLM): the reader waits for nothing before the
+first full update or during a skip, and `dem_synctick` resets its offset, so a waiting command highest before either, or a
+skip that reads the end, stops the reader before this tick. Never after it: the transport then runs on over the held last
+frame and ends, with no hang. No recording the engine writes puts its highest tick before its sync or first full update.
+A demo with nothing waiting has length 0 and a disabled transport, which matches a demo player that reads `dem_stop` at
+once. *Not tested:* the header's count when there is no demo player (no timeline), unchanged from before this bug.
 
 ## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
 

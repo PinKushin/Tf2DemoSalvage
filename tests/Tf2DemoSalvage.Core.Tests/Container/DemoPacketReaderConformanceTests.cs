@@ -121,8 +121,8 @@ public sealed class DemoPacketReaderConformanceTests
     }
 
     /// <summary>
-    /// A packet past the last entity frame, a console command and a user command later still all wait; the `dem_stop` and
-    /// what follows it do not count (B937 review 2).
+    /// A packet past the last entity frame, a console command and a user command later still all wait; a packet after them
+    /// with a lower tick is read at once; the `dem_stop` and what follows it do not count (B937 review 2, 3).
     /// </summary>
     private static readonly DemoCommand[] EndsPastItsLastPacket =
     [
@@ -131,6 +131,7 @@ public sealed class DemoPacketReaderConformanceTests
         Command(DemoCommandType.Packet, 125),
         Command(DemoCommandType.ConsoleCmd, 128),
         Command(DemoCommandType.UserCmd, 131),
+        Command(DemoCommandType.Packet, 100),
         Command(DemoCommandType.StringTables, 140),
         Command(DemoCommandType.Stop, 150),
         Command(DemoCommandType.Packet, 200),
@@ -139,6 +140,17 @@ public sealed class DemoPacketReaderConformanceTests
     [Test]
     public void LastWaitedTick_CommandsThatWaitBeforeDemStop_IsTheLatestOfTheirTicks() =>
         DemoPacketReader.LastWaitedTick(EndsPastItsLastPacket).ShouldBe(131);
+
+    /// <summary>A file cut short of `dem_stop` stops at its end, the same tick (`ReadPacket`'s missing end tag).</summary>
+    [Test]
+    public void LastWaitedTick_AFileWithoutDemStop_IsTheLatestWaitedTick() =>
+        DemoPacketReader.LastWaitedTick(EndsPastItsLastPacket[..6]).ShouldBe(131);
+
+    /// <summary>Nothing waits, or only below zero (a corrupt file): zero, which a clock and a transport accept.</summary>
+    [TestCase(DemoCommandType.StringTables, 50)]
+    [TestCase(DemoCommandType.Packet, -5)]
+    public void LastWaitedTick_NothingWaitsAboveZero_IsZero(DemoCommandType type, int tick) =>
+        DemoPacketReader.LastWaitedTick([Command(DemoCommandType.SyncTick, 0), Command(type, tick)]).ShouldBe(0);
 
     /// <summary>The oracle is the reader itself: played one host tick at a time, it stops at that tick and not before.</summary>
     [Test]
