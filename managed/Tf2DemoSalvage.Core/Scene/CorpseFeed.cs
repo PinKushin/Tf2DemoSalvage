@@ -265,10 +265,11 @@ public sealed class CorpseFeed
     private readonly List<(int Key, int Serial, int FirstTick, int LastTick, bool Unbuilt)> _unbuilt = [];
 
     /// <summary>
-    /// Each corpse created this frame, by slot and serial: its networked player (`m_iPlayerIndex`, resolved when it arrived)
-    /// and `m_bFeignDeath`, for a placeholder if it is released before it is built.
+    /// Each corpse created this frame, by slot and serial: its networked player as sent (`m_hPlayer`, resolved at the
+    /// frame's data-change events, or `m_iPlayerIndex`) and `m_bFeignDeath`, for a placeholder if it is released before it
+    /// is built.
     /// </summary>
-    private readonly Dictionary<(int Index, int Serial), (int? Player, bool Feign)> _madeAs = [];
+    private readonly Dictionary<(int Index, int Serial), (int? Handle, int? PlayerIndex, bool Feign)> _madeAs = [];
 
     /// <summary>
     /// Each player's last held weapon while alive, for a corpse's bodygroups (B395): measured on
@@ -337,7 +338,7 @@ public sealed class CorpseFeed
             if (state.JustCreated)
             {
                 _created[index] = (state.SerialNumber, tick, last);
-                _madeAs[(index, state.SerialNumber)] = (DemoTimeline.DeadPlayer(state, table), state.Ragdoll().FeignDeath);
+                _madeAs[(index, state.SerialNumber)] = (state.RagdollPlayerHandle(), state.RagdollPlayerIndex(), state.Ragdoll().FeignDeath);
             }
             else if (_created.TryGetValue(index, out (int Serial, int FirstTick, int LastTick) queued))
             {
@@ -397,8 +398,11 @@ public sealed class CorpseFeed
                 // killed the player, so his respawn purged his spawned gibs (`ClientPlayerRespawn`, `c_tf_player.cpp:7994`)
                 // and a feign death left his handles, whether or not the client built the ragdoll. So it keeps the ragdoll's
                 // own networked player and feign death, as its packet carried them, and every walk of a player's corpses
-                // (`ObserverRagdolls`, `RagdollProps.Before`) finds it; it threw nothing, which is what it made.
-                (int? player, bool feign) = _madeAs.GetValueOrDefault((index, serial));
+                // (`ObserverRagdolls`, `RagdollProps.Before`) finds it; it threw nothing, which is what it made. The player is
+                // resolved here, as a built corpse's is (`CorpseOwner`): `m_hPlayer` is an `EHANDLE`, looked up when used, and
+                // a built corpse uses it after every packet of the frame, so a player who arrives later in it is found.
+                (int? handle, int? playerIndex, bool feign) = _madeAs.GetValueOrDefault((index, serial));
+                int? player = DemoTimeline.DeadPlayer(handle, playerIndex, table);
                 _all.Add(new SceneRagdoll(index, serial, null, null, 0f, 0f, 0f, false, false, feign, false, first, first - 1, PlayerIndex: player));
                 continue;
             }

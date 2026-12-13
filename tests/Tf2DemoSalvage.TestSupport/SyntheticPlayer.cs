@@ -1223,6 +1223,10 @@ internal static class SyntheticPlayer
     /// A tick whose command makes a corpse in the first's slot, then, in a second packet, another with a new serial there.
     /// </param>
     /// <param name="damageCustom">Each corpse's <c>m_iDamageCustom</c>, in the schema only when given.</param>
+    /// <param name="playerHandle">Whether the corpse names its player by <c>m_hPlayer</c>, the newer era's handle (B319).</param>
+    /// <param name="ownerReturnsAt">
+    /// A tick the dead player is deleted the tick before and made again, in a second packet after that tick's own.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1240,7 +1244,8 @@ internal static class SyntheticPlayer
         bool undisguisedLater = false, bool gearAfterCorpse = false, bool gearCommandAfterCorpse = false,
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
-        (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null)
+        (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
+        bool playerHandle = false, int? ownerReturnsAt = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1327,7 +1332,7 @@ internal static class SyntheticPlayer
                 [
                     UnsignedInt("m_iClass", bits: 4),
                     UnsignedInt("m_iTeam", bits: 3),
-                    UnsignedInt("m_iPlayerIndex", bits: 7),
+                    playerHandle ? UnsignedInt("m_hPlayer", bits: 21) : UnsignedInt("m_iPlayerIndex", bits: 7),
                     .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
                 ]),
                 ArrayTable("m_iTeam"),
@@ -1414,7 +1419,7 @@ internal static class SyntheticPlayer
             {
                 ["m_iClass"] = PropertyValue.FromInt(playerClass),
                 ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
-                ["m_iPlayerIndex"] = PropertyValue.FromInt(Dead),
+                [playerHandle ? "m_hPlayer" : "m_iPlayerIndex"] = PropertyValue.FromInt(playerHandle ? Dead | (Dead << 11) : Dead),
             };
             if (damageCustom is { } how)
             {
@@ -1548,6 +1553,12 @@ internal static class SyntheticPlayer
             ticks.Add(makingTwice);
         }
 
+        if (ownerReturnsAt is { } returning)
+        {
+            ticks.Add(returning - 1);
+            ticks.Add(returning);
+        }
+
         foreach (int tick in ticks)
         {
             List<DecodedEntity> later =
@@ -1614,7 +1625,20 @@ internal static class SyntheticPlayer
                 later.Add(Corpse(EntityUpdateType.Enter) with { SerialNumber = RagdollEntityIndex + 1 });
             }
 
+            // With `ownerReturnsAt`, the dead player leaves the table the tick before, and comes back in a second packet of
+            // that tick, after the corpse's.
+            if (tick == ownerReturnsAt - 1)
+            {
+                later.Add(new DecodedEntity(Dead, PlayerClassId, first[1].SerialNumber, EntityUpdateType.Delete, []));
+                later.Sort((one, other) => one.EntityIndex.CompareTo(other.EntityIndex));
+            }
+
             messages.Add(Delta(later, messages.Count == 0 ? previous : tick));
+            if (tick == ownerReturnsAt)
+            {
+                messages.Add(Delta([first[1]], tick));
+            }
+
             if (regear.Count > 0 && !gearCommandAfterCorpse)
             {
                 messages.Add(Delta(regear, tick));

@@ -662,6 +662,34 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **The freeze callouts walk the host's corpses** (D283 group F, round 7 follow-up): `WithFreezeCallouts` hands
+    /// <see cref="FreezeCalloutSources.Of"/> the list `FreezeCalloutCorpses` gives, whose places key the simulated gibs and
+    /// roots. Once the host has a frame that is the host's list itself; the control: with no host frame, the timeline's.
+    /// The gibs either list gives are held by `HostCorpseReadersTests.SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone`.
+    /// </summary>
+    [Test]
+    public void FreezeCalloutCorpses_WithAHostFrame_IsTheHostsList()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: 20,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        Window window = new(timeline);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        window.Moments.Source = moments;
+
+        IReadOnlyList<SceneRagdoll>? before = window.Frames.FreezeCalloutCorpses(timeline);
+        moments.VisionFrameAt(double.NegativeInfinity, 106);
+        moments.PropsAt(106, new List<SceneProp>());
+
+        before.ShouldBeSameAs(timeline.Corpses, "the control: no host frame yet");
+        window.Frames.FreezeCalloutCorpses(timeline).ShouldBeSameAs(playback.Host.Corpses.All);
+    }
+
+    /// <summary>
     /// **A played frame's events find the flags the frame BEFORE computed** (`BuildOverlay`; B873 review 9, items 1-2;
     /// `cdll_client_int.cpp:2151`): the moment is shown first, so its computation is this frame's, and the events of its
     /// packets fired before it. Frame 1 draws `FirstTick + 100` with <paramref name="before"/>, frame 2 draws `+ 200` with

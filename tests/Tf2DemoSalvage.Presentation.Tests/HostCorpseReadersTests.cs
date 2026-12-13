@@ -110,6 +110,35 @@ public sealed class HostCorpseReadersTests
     }
 
     /// <summary>
+    /// **A never-built corpse's player is resolved when a built one's is, at the frame's data-change events** (D283 group F,
+    /// round 7 follow-up): `m_hPlayer` is an `EHANDLE`, looked up when it is used, which a built corpse does in
+    /// `CreateTFRagdoll` after every packet of the frame (`c_tf_player.cpp:681-930`, `cdll_client_int.cpp:2194`). Here the
+    /// dead player is gone at 104 and comes back in a second packet at 105, after the corpse's, and the corpse is deleted at
+    /// 106, all read by one host frame. The control: the timeline, reading 105 alone, builds the corpse and resolves him.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_ANeverBuiltCorpseWhosePlayerArrivesLaterInTheFrame_KeepsHisIndex()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation, playerHandle: true, ownerReturnsAt: MadeTick,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter), (MadeTick + 1, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+        moments.PropsAt(MadeTick - 1, props);
+        moments.VisionFrameAt(MadeTick - 1, MadeTick + 1);
+        moments.PropsAt(MadeTick + 1, props);
+        IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
+
+        (timeline.Corpses[^1].FirstTick, timeline.Corpses[^1].PlayerIndex).ShouldBe((MadeTick, (int?)DeadPlayer), "the control: built, and resolved");
+        (hosted[^1].LastTick < hosted[^1].FirstTick, hosted[^1].PlayerIndex).ShouldBe((true, (int?)DeadPlayer));
+    }
+
+    /// <summary>
     /// **A jump the host has yet to land keeps the timeline's corpses** (D283 group F, round 7, Fable; D270, D284): the host
     /// stands at 104, where the first corpse is gone, and the viewer jumps to 105, where the second is made. Until the host
     /// lands, the props are the timeline's, so the corpses are too, and the death camera finds the second. The control: the

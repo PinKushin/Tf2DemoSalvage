@@ -1388,6 +1388,13 @@ public sealed class DemoTimeline
     /// <returns>The player's slot, or null for none.</returns>
     internal static int? DeadPlayer(EntityState corpse, EntityStateTable entities) => Builder.CorpseOwner(corpse, entities);
 
+    /// <summary><see cref="DeadPlayer(EntityState, EntityStateTable)"/> from `m_hPlayer` and `m_iPlayerIndex` as sent.</summary>
+    /// <param name="handle">`m_hPlayer`, or null.</param>
+    /// <param name="index">`m_iPlayerIndex`, or null.</param>
+    /// <param name="entities">The entity table as the client holds it.</param>
+    /// <returns>The player's slot, or null for none.</returns>
+    internal static int? DeadPlayer(int? handle, int? index, EntityStateTable entities) => Builder.CorpseOwner(handle, index, entities);
+
     /// <summary>The model an entity's track is drawn with, by the timeline's rule (`Builder.ModelFor`).</summary>
     /// <param name="state">The entity.</param>
     /// <param name="precache">The model precache.</param>
@@ -7753,7 +7760,14 @@ public sealed class DemoTimeline
     /// <param name="entities">The entity table.</param>
     /// <returns>The dead player's entity index, or null.</returns>
     internal static int? CorpseOwner(EntityState corpse, EntityStateTable entities) =>
-        entities.Resolve(corpse.RagdollPlayerHandle()) ?? corpse.RagdollPlayerIndex();
+        CorpseOwner(corpse.RagdollPlayerHandle(), corpse.RagdollPlayerIndex(), entities);
+
+    /// <summary><see cref="CorpseOwner(EntityState, EntityStateTable)"/> from the two fields as sent, for a corpse no longer held.</summary>
+    /// <param name="handle">`m_hPlayer`, or null.</param>
+    /// <param name="index">`m_iPlayerIndex`, or null.</param>
+    /// <param name="entities">The entity table.</param>
+    /// <returns>The dead player's entity index, or null.</returns>
+    internal static int? CorpseOwner(int? handle, int? index, EntityStateTable entities) => entities.Resolve(handle) ?? index;
 
     /// <summary>A child's place in the body's walk: its `m_hMyWeapons` element, then its `m_hMyWearables` one after every weapon, then last.</summary>
     private static int GearRank(List<int> weapons, List<int> wearables, int entityIndex)

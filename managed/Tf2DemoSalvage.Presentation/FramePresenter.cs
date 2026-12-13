@@ -370,6 +370,15 @@ public sealed partial class FramePresenter
             : null;
     }
 
+    /// <summary>
+    /// The corpses the freeze callouts walk for the local player's gibs and ragdoll: the drawn ones (D283 group F,
+    /// <see cref="TimelineMoments.CorpsesAt"/>), the host's once it has a frame, whose places the simulated bodies are keyed by.
+    /// </summary>
+    /// <param name="shown">The frame's timeline, for a source with no host.</param>
+    /// <returns>The corpses, or null with no demo.</returns>
+    internal IReadOnlyList<Core.Scene.SceneRagdoll>? FreezeCalloutCorpses(Core.Scene.DemoTimeline? shown) =>
+        (_moments.Source as TimelineMoments)?.CorpsesAt() ?? shown?.Corpses;
+
     /// <summary>What the HUD reads at a tick, with what the local player is looking at.</summary>
     /// <param name="view">What the window knows that the HUD reads.</param>
     /// <param name="worldToScreen">`engine->WorldToScreenMatrix()`.</param>
@@ -397,7 +406,7 @@ public sealed partial class FramePresenter
         }
 
         HudState asked = state;
-        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = (_moments.Source as TimelineMoments)?.CorpsesAt() ?? frame.Timeline?.Corpses;
+        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = FreezeCalloutCorpses(frame.Timeline);
         MapLevel? level = frame.Loaded?.Level;
         SolidBrushEntities? doors = frame.Loaded?.Doors;
 

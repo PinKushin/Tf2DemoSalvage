@@ -1992,9 +1992,20 @@ ones on both. The callouts' two sources are then `roots` and `massCentres`, keye
 bodies, which are the host's, so a placeholder's place has neither on either list. One case still differs: a
 placeholder that was a feign death that threw. The timeline built it, so its walk stops there. The host's does not, and
 walks on to an earlier feign death's pieces, which is the engine's answer, since that `CreatePlayerGibs` never ran. The
-wiring takes the host's list. *Not held by a test:* that wiring (`FramePresenter.WithFreezeCallouts`). Its sources are
-non-empty only under corpse physics, which no frame-level rig runs. *Not modelled:* a placeholder whose player arrives
-later in its frame resolves no player (`ownerLate`).
+wiring takes the host's list: `WithFreezeCallouts` hands `FreezeCalloutSources.Of` what
+`FramePresenter.FreezeCalloutCorpses` gives, the host's list itself once it has a frame
+(`FreezeCalloutCorpses_WithAHostFrame_IsTheHostsList`, red on the timeline's). The sources it builds from that list are
+non-empty only under corpse physics, which no frame-level rig runs, so the list is the lowest point it can be held.
+
+*Corrected in the next follow-up:* the placeholder's player was resolved when its packet arrived, so a dead player who
+came back later in the same frame (deleted, then re-entered in a second packet after the corpse's) gave a handle-era
+placeholder no player. `m_hPlayer` is an `EHANDLE`, looked up when used. A built corpse uses it in `CreateTFRagdoll`,
+after every packet of the frame (`cdll_client_int.cpp:2194`). So the placeholder now keeps `m_hPlayer` and
+`m_iPlayerIndex` as sent and resolves them at the frame's data-change events, by the built corpse's own rule
+(`DemoTimeline.DeadPlayer`, `CorpseOwner`). Held by
+`CorpsesAt_ANeverBuiltCorpseWhosePlayerArrivesLaterInTheFrame_KeepsHisIndex` (the fixture's new `playerHandle` and
+`ownerReturnsAt`), red when resolved on arrival, and red with the handle dropped; the control is the timeline's built
+corpse, resolved.
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
