@@ -1092,8 +1092,97 @@ public sealed class MapAssets
     /// Their materials continue the map's own table, so a model's material index indexes
     /// <see cref="Textures"/> exactly like a brush face's.
     /// </remarks>
-    public IReadOnlyDictionary<string, PropModels.ModelFrames> EntityModels { get; private init; } =
-        new Dictionary<string, PropModels.ModelFrames>(StringComparer.OrdinalIgnoreCase);
+    public IReadOnlyDictionary<string, PropModels.ModelFrames> EntityModels
+    {
+        get => _entityModels;
+        private init => _entityModels = new Dictionary<string, PropModels.ModelFrames>(value, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private readonly Dictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Reads one studio model into the level's table after the level loaded, or null when this load cannot.</summary>
+    private Func<string, bool, PropModels.ModelFrames?>? LateModel { get; init; }
+
+    /// <summary>The table every per-material list grows from, held for a late model's materials.</summary>
+    private MaterialTable? Table { get; init; }
+
+    /// <summary>The animated detail frames by file, which a late model's materials add to.</summary>
+    private IReadOnlyDictionary<string, IReadOnlyList<MapTexture>>? LiveAnimatedDetails { get; init; }
+
+    private PropModels.ModelFrames? _lateError;
+    private bool _triedLateError;
+
+    /// <summary>
+    /// Loads a studio model after the level loaded, appending its materials to the table, as the engine's
+    /// <c>GetModelForName</c> does on a precache entry's first ask or a dynamic model's load (D283 group D, finding 118).
+    /// </summary>
+    /// <param name="path">The model path, as the demo names it.</param>
+    /// <param name="mustSkin">Whether it is bone-merged onto a wearer, which keeps its bones (as at level load).</param>
+    /// <returns>Its frames, already held or just read; <see cref="ErrorModel"/>'s when it would not read; null when
+    /// neither is available or these assets were not made by <see cref="Load"/>.</returns>
+    /// <remarks>
+    /// The appended materials reach the device through <see cref="IWorldUpload.UploadAppendedWorldTextures"/>, and a
+    /// prop drawing the model finds it through <see cref="Geometry"/>. After <see cref="ReleaseUploaded"/>, the released
+    /// lists are extended with the new materials' images, which the next release lets go of again.
+    /// </remarks>
+    public PropModels.ModelFrames? LoadModel(string path, bool mustSkin)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        if (_entityModels.TryGetValue(path, out PropModels.ModelFrames? held))
+        {
+            return held;
+        }
+
+        if (LateModel is not { } load || Table is not { } table)
+        {
+            return null;
+        }
+
+        PropModels.ModelFrames? frames = load(path, mustSkin);
+
+        // The same substitution as the level's own load: Valve's error model, read once (props.cpp:245).
+        if (!PropModels.ModelFrames.Loaded(frames))
+        {
+            if (!_triedLateError)
+            {
+                _triedLateError = true;
+                _lateError = StandIn(load(ErrorModel, false));
+            }
+
+            frames = _lateError;
+        }
+
+        if (frames is null)
+        {
+            return null;
+        }
+
+        _entityModels[path] = frames;
+
+        if (Released)
+        {
+            Textures = [.. Textures, .. table.Textures.Skip(Textures.Count)];
+            BlendTextures = [.. BlendTextures, .. table.BlendTextures.Skip(BlendTextures.Count)];
+            Bumps = [.. Bumps, .. table.Bumps.Skip(Bumps.Count)];
+            Details = [.. Details, .. table.Details.Skip(Details.Count)];
+            Cubemaps = [.. Cubemaps, .. table.Cubemaps.Skip(Cubemaps.Count)];
+
+            if (LiveAnimatedDetails is { } live && live.Keys.Any(key => !AnimatedDetails.ContainsKey(key)))
+            {
+                Dictionary<string, IReadOnlyList<MapTexture>> grown = new(AnimatedDetails, StringComparer.OrdinalIgnoreCase);
+
+                foreach ((string key, IReadOnlyList<MapTexture> frames2) in live)
+                {
+                    grown.TryAdd(key, frames2);
+                }
+
+                AnimatedDetails = grown;
+            }
+        }
+
+        return frames;
+    }
 
     /// <summary>One model's triangles, or null for anything this load did not find.</summary>
     /// <param name="path">The model path, as the demo names it.</param>
@@ -2224,6 +2313,13 @@ public sealed class MapAssets
             DecalMaterials = decals,
             DetailModelNames = detailModelNames,
             EntityModels = models,
+
+            // **A model asked for after the level loaded reads through the level's own table and readers** (D283 group
+            // D): the engine's `GetModelForName` runs whenever a precache slot or a dynamic model first needs one.
+            LateModel = (path, mustSkin) => PropModels.LoadFrames(
+                factory.CreateLogger("props"), path, pak, archives, table, ResolveProp, mustSkin),
+            Table = table,
+            LiveAnimatedDetails = animatedDetails,
             UnimplementedParameters = census,
             UnimplementedShaders = shaderCensus,
             BrushMaterialCount = brushMaterials,

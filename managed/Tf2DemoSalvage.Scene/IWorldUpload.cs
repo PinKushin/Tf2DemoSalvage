@@ -33,6 +33,10 @@ public interface IWorldUpload
     /// <param name="assets">What the map read decoded.</param>
     public void UploadWorldTextures(MapAssets assets);
 
+    /// <summary>Uploads the materials a model loaded after the level appended to the table (D283 group D).</summary>
+    /// <param name="assets">The level's assets, grown by <see cref="MapAssets.LoadModel"/> since the last upload.</param>
+    public void UploadAppendedWorldTextures(MapAssets assets);
+
     /// <summary>Uploads the built world geometry.</summary>
     /// <param name="world">The batched vertices.</param>
     public void UploadWorldGeometry(MapWorld world);
