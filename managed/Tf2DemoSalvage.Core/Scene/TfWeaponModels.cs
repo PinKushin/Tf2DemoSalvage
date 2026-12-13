@@ -303,10 +303,16 @@ internal sealed class TfWeaponModels
             return wireModel;
         }
 
-        return _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
+        return CreatedModel(state);
+    }
+
+    /// <summary>The creation model <see cref="CreationModel"/> kept for this client object, without noting one.</summary>
+    /// <param name="state">The entity.</param>
+    /// <returns>The model; null for none kept.</returns>
+    public string? CreatedModel(EntityState state) =>
+        _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
             : null;
-    }
 
     /// <summary>`g_nLocalPlayerVisionFlagsWeaponsCheck` as the last frame computed it.</summary>
     public int WeaponVisionFlags => Step?.WeaponVision ?? 0;
@@ -480,6 +486,92 @@ internal sealed class TfWeaponModels
         ?? ((vision & PyroVision) != 0 ? OverridePath(state, VisionModePyro, precache, protocol) : null)
         ?? ((vision & VisionModels.RomeFlag) != 0 ? OverridePath(state, VisionModeRome, precache, protocol) : null)
         ?? OverridePath(state, VisionModeNone, precache, protocol);
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
+    /// <summary>
+    /// The model an update's `ValidateModelIndex` leaves a non-weapon entity drawn with (`c_baseentity.cpp:2494-2532`, B873
+    /// review 5 item 5): the choices <see cref="VisionOf"/> found, by the flags given; the creating update's untranslated
+    /// (<see cref="VisionModels.AtCreation"/>). The one route for a prop track's model and a corpse's worn gear (D283 group F).
+    /// </summary>
+    /// <param name="state">The entity as the update left it.</param>
+    /// <param name="model">The wire's model, or null for none.</param>
+    /// <param name="vision">The choices, or null for none.</param>
+    /// <param name="entities">The entities, for a parachute's wearer.</param>
+    /// <param name="visionFlags">`g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="weaponVisionFlags">`g_nLocalPlayerVisionFlagsWeaponsCheck`.</param>
+    /// <returns>The model, or null for none.</returns>
+    internal static string? Validated(
+        EntityState state, string? model, VisionModels? vision, EntityStateTable entities, int visionFlags, int weaponVisionFlags)
+    {
+        if ((state.JustCreated ? vision?.AtCreation() : vision) is not { } update)
+        {
+            return model;
+        }
+
+        string validated = update.Resolve(model ?? string.Empty, visionFlags, weaponVisionFlags, ParachuteActive(update, entities));
+
+        return model is null && validated.Length == 0 ? null : validated;
+    }
+
+    /// <summary>
+    /// A wearable's model as its prop track is given it (`RecordProp`), for a corpse's gear (D283 group F): the wire's
+    /// `m_nModelIndex`, its creation model, then <see cref="Validated"/>.
+    /// </summary>
+    /// <param name="state">The wearable.</param>
+    /// <param name="wireModel">The wire's model, or null for none.</param>
+    /// <param name="creationModel">`m_nWorldModelIndex`, the model its creating update left.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
+    /// <param name="entities">The entities.</param>
+    /// <returns>
+    /// The model with no vision flag, or null for none, and the choices a corpse's gear is resolved among (as the track's
+    /// <c>Vision</c>), or null.
+    /// </returns>
+    internal static (string? Model, VisionModels? Vision) WornModel(
+        EntityState state, string? wireModel, string? creationModel, ModelPrecache precache, int protocol, EntityStateTable entities)
+    {
+        VisionModels? vision = VisionOf(
+            state, creationModel, translatesEachDraw: true, wearable: true, wireModel ?? string.Empty, precache, protocol, entities);
+        return (Validated(state, wireModel, vision, entities, 0, 0), vision);
+    }
+
+    /// <summary>Whether a B.A.S.E. Jumper's owner holds `TF_COND_PARACHUTE_ACTIVE` now; false for any other choices.</summary>
+    /// <param name="vision">The choices.</param>
+    /// <param name="entities">The entities.</param>
+    /// <returns>Whether the open pack is chosen.</returns>
+    internal static bool ParachuteActive(VisionModels vision, EntityStateTable entities) =>
+        vision.ParachuteOwner is { } wearer
+        && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
+
+    /// <summary>Whether an entity's owner holds `TF_COND_PARACHUTE_ACTIVE` now; null when its owner is not a player.</summary>
+    /// <param name="state">The entity, as a packet left it.</param>
+    /// <param name="entities">The entities, as the same packet left them.</param>
+    /// <returns>The owner's condition, or null.</returns>
+    internal static bool? OwnerParachuting(EntityState state, EntityStateTable entities) =>
+        !IsPlayer(state) && entities.Resolve(state.Integer(OwnerEntityProperty)) is { } owner
+            && entities.TryGet(owner, out EntityState? holder) && IsPlayer(holder)
+            ? holder.Conditions().Has(ParachuteActiveCondition)
+            : null;
+
+    /// <summary>
+    /// Notes whether a player holds `TF_COND_PARACHUTE_ACTIVE` as a frame's draws leave him: what his pack's next corpse
+    /// copies when no update in the corpse's frame validates it again (D283 group F, round 3 item 4).
+    /// </summary>
+    /// <param name="parachuting">The players who held it.</param>
+    /// <param name="player">The player.</param>
+    internal static void NoteParachute(HashSet<int> parachuting, EntityState player)
+    {
+        if (player.Conditions().Has(ParachuteActiveCondition))
+        {
+            parachuting.Add(player.EntityIndex);
+        }
+        else
+        {
+            parachuting.Remove(player.EntityIndex);
+        }
+    }
 
     /// <summary>
     /// What `ValidateModelIndex` will choose among at each draw of an entity, as this update left it (B873 review 6,

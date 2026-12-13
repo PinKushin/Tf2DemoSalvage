@@ -42,8 +42,12 @@ internal sealed class VisionRenders
     /// <summary>The host frame of the show <see cref="Frame"/> is making, which its render opens under.</summary>
     private long? _showingHostFrame;
 
-    /// <summary>Every render since the last reload: the commands it had read, the tick it drew, its flags.</summary>
-    private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _log = [];
+    /// <summary>
+    /// Every read count rendered since the last reload: the commands, the tick its first render drew, that render's flags,
+    /// and the flags of the last render at the count (D283 group F round 4: above the tick rate, a second frame at one count
+    /// runs the first's `OnDataChanged`s and renders again).
+    /// </summary>
+    private readonly List<(int Reads, double Tick, LocalVisionFlags Flags, LocalVisionFlags Last)> _log = [];
 
     /// <summary>Whether the open render is <see cref="_log"/>'s last entry: a render that read nothing new is not logged.</summary>
     private bool _openLogged;
@@ -55,7 +59,7 @@ internal sealed class VisionRenders
     /// The playthrough's renders from the file's start, one per tick with commands: the log a reload rebuilds up to a
     /// checkpoint. Of <see cref="_history"/>'s recording, which only a reload changes.
     /// </summary>
-    private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _grid = [];
+    private readonly List<(int Reads, double Tick, LocalVisionFlags Flags, LocalVisionFlags Last)> _grid = [];
 
     /// <summary>The step after every <see cref="CheckpointRenders"/>th render of the playthrough, never run on.</summary>
     private readonly List<VisionStep> _checkpoints = [];
@@ -89,6 +93,12 @@ internal sealed class VisionRenders
 
     /// <summary>How many of the playthrough's renders reloads have replayed: a test's count (B873 review 13b, item 1).</summary>
     public int ReplayedRenders { get; private set; }
+
+    /// <summary>
+    /// Whether the last render replaced its count's first, a show of the same host frame again (one render per host frame,
+    /// `cdll_client_int.cpp:2151`, `:2194`), rather than being a later render at the count.
+    /// </summary>
+    internal bool ReplacedFirst { get; private set; }
 
     /// <summary>How many renders the log keeps: a test's count (B873 review 13, item 5).</summary>
     public int Logged => _log.Count;
@@ -162,7 +172,7 @@ internal sealed class VisionRenders
     /// <remarks>The log's counts only rise between reloads (<see cref="Render"/> logs a render only when it read on).</remarks>
     private int FirstReaching(int reads) => FirstReaching(_log, reads);
 
-    private static int FirstReaching(List<(int Reads, double Tick, LocalVisionFlags Flags)> renders, int reads)
+    private static int FirstReaching(List<(int Reads, double Tick, LocalVisionFlags Flags, LocalVisionFlags Last)> renders, int reads)
     {
         int low = 0;
         int high = renders.Count;
@@ -190,11 +200,26 @@ internal sealed class VisionRenders
     /// </summary>
     /// <param name="reads">The commands read before the event's frame.</param>
     /// <returns>The flags, or null with no such render.</returns>
-    public LocalVisionFlags? HeardAt(int reads)
+    public LocalVisionFlags? HeardAt(int reads) => LastAt(reads)?.Flags;
+
+    /// <summary>The last render that had read no more than <paramref name="reads"/> commands: its own count and flags.</summary>
+    /// <param name="reads">The commands read.</param>
+    /// <returns>The render, or null with none.</returns>
+    public (int Reads, LocalVisionFlags Flags)? LastAt(int reads)
     {
         int past = FirstReaching(reads + 1);
 
-        return past > 0 ? _log[past - 1].Flags : null;
+        return past > 0 ? (_log[past - 1].Reads, _log[past - 1].Last) : null;
+    }
+
+    /// <summary>The first render whose commands reach <paramref name="reads"/>: its own count and flags.</summary>
+    /// <param name="reads">The commands read.</param>
+    /// <returns>The render, or null with none.</returns>
+    public (int Reads, LocalVisionFlags Flags)? FirstFrom(int reads)
+    {
+        int first = FirstReaching(reads);
+
+        return first < _log.Count ? (_log[first].Reads, _log[first].Flags) : null;
     }
 
     /// <summary>The flags of the render that ended having read exactly <paramref name="reads"/> commands; null when none did.</summary>
@@ -301,20 +326,23 @@ internal sealed class VisionRenders
     private LocalVisionFlags Render(double tick, bool replace, double frameRead)
     {
         LocalVisionFlags flags = _step!.Render();
+        ReplacedFirst = replace && _openLogged;
 
-        // Only a render that read on is kept (B873 review 13, item 5): every question asks for the FIRST render at a count,
-        // so a paused or repeated frame adds nothing, and the log grows with the commands read, not the frames drawn.
+        // One entry per count (B873 review 13, item 5), so the log grows with the commands read, not the frames drawn: the
+        // FIRST render at a count, which played its updates, and the LAST, which a later count's frame found (D283 group F
+        // round 4). A paused or repeated frame only moves the last.
         if (replace && _openLogged)
         {
-            _log[^1] = (_read, tick, flags);
+            _log[^1] = (_read, tick, flags, flags);
         }
         else if (_log.Count == 0 || _log[^1].Reads < _read)
         {
-            _log.Add((_read, tick, flags));
+            _log.Add((_read, tick, flags, flags));
             _openLogged = true;
         }
         else
         {
+            _log[^1] = _log[^1] with { Last = flags };
             _openLogged = false;
         }
 

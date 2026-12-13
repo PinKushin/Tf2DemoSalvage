@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
@@ -323,6 +324,85 @@ public sealed class VisionFrameTests
         int second = history.FrameAt(10.5d, 11d, spectatePyrovision: true, playback).Vision;
 
         (first, second, playback.PlayedWith(10), playback.PlayedWith(11)).ShouldBe((0, VisionModels.PyroFlag, false, true));
+    }
+
+    /// <summary>
+    /// **The render a corpse's gear was last drawn by is the LAST at its read count** (round 4, item 3): above the tick rate
+    /// a second frame reading nothing new runs the first's `OnDataChanged`s (<c>cdll_client_int.cpp:2194</c>), here the
+    /// goggles' registration, and renders again (`:2151`), so a corpse at 11 takes Pyro. The corpse's own frame is the FIRST
+    /// render at its count, before those events. The control: without the second frame, the render before 11 is the one
+    /// that drew nothing.
+    /// </summary>
+    /// <param name="twoRenders">Whether a second frame renders at 10's read count.</param>
+    /// <param name="before">The vision flags drawn before a corpse at 11.</param>
+    [TestCase(true, VisionModels.PyroFlag, TestName = "DrawnBefore_TwoRendersAtOneReadCount_TakesTheLast")]
+    [TestCase(false, 0, TestName = "DrawnBefore_OneRenderAtAReadCount_TakesIt")]
+    public void DrawnBefore_RendersAtOneReadCount_TakesTheLast(bool twoRenders, int before)
+    {
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Read(11).History;
+        ConVarPlayback playback = new();
+        history.FrameAt(9d, 10.5d, spectatePyrovision: false, playback);
+        if (twoRenders)
+        {
+            history.FrameAt(10.5d, 10.75d, spectatePyrovision: false, playback);
+        }
+
+        history.DrawnBefore(11, playback).Vision.ShouldBe(before);
+    }
+
+    /// <summary>
+    /// **A corpse's own frame is the FIRST render at its count** (round 4, item 3): of two renders at 10's count, the first
+    /// drew before the goggles' registration and the second after. The control is the second's Pyro, which
+    /// <see cref="LocalVisionHistory.DrawnBefore"/> finds, so the two renders differ and the first is told from the last.
+    /// </summary>
+    [Test]
+    public void DrawnAt_TwoRendersAtOneReadCount_TakesTheFirst()
+    {
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Read(11).History;
+        ConVarPlayback playback = new();
+        history.FrameAt(9d, 10.5d, spectatePyrovision: false, playback);
+        history.FrameAt(10.5d, 10.75d, spectatePyrovision: false, playback);
+
+        (history.DrawnAt(10, playback).Vision, history.DrawnBefore(11, playback).Vision).ShouldBe((0, VisionModels.PyroFlag));
+    }
+
+    /// <summary>
+    /// **The cvar a corpse's gear was drawn with is the one its render read** (round 4, item 2; `cdll_client_int.cpp:2151`,
+    /// <c>c_baseanimating.cpp:3195</c>), for a local spectator under <c>tf_spectate_pyrovision</c>:
+    /// <list type="bullet">
+    /// <item>Turned on by a frame reading no new command (above the tick rate, or paused): the render before a corpse at 11
+    /// is that frame's, drawn with it on.</item>
+    /// <item>Turned on by a frame reading 10 and 11 at once, the corpse's: the render before it read through 9, drawn off.</item>
+    /// <item>Turned on by a frame reading 10 alone: its render, the one before 11, drew with it on.</item>
+    /// </list>
+    /// Keying on the commands read before the change got the first two backwards. The corpse's own frame (`DrawnAt`) draws
+    /// with its own value, and a host frame shown again renders once (`cdll_client_int.cpp:2151`, `:2194`): the show again
+    /// replaces the show, its cvar the frame's, either way round (round 5, item 5).
+    /// </summary>
+    /// <param name="frames">Each frame's read tick, drawn tick and cvar, after one drawing 9 with it off; the last reads 11.</param>
+    /// <param name="before">Whether the render before a corpse at 11 drew with Pyro.</param>
+    /// <param name="own">Whether the render reading 11 did.</param>
+    [TestCase("9 10 0|10 10.5 1|10.5 11 1", true, true, TestName = "DrawnBefore_ACvarFlipAboveTheTickRate_TakesTheFlip")]
+    [TestCase("9 10 0|10 10 1|10 11 1", true, true, TestName = "DrawnBefore_ACvarFlipWhilePaused_TakesTheFlip")]
+    [TestCase("9 11 1", false, true, TestName = "DrawnBefore_ACvarFlipInTheCorpsesFrameReadingTwoTicks_KeepsTheValueBefore")]
+    [TestCase("9 10 1|10 11 1", true, true, TestName = "DrawnBefore_ACvarFlipAtTheTickBefore_TakesTheFlip")]
+    [TestCase("9 10 0|10 11 1", false, true, TestName = "DrawnBefore_ACvarFlipInTheCorpsesFrame_KeepsTheValueBefore")]
+    [TestCase("9 10 0|10 11 0|10 11 1", false, true, TestName = "DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOn_TakesTheShowAgain")]
+    [TestCase("9 10 0|10 11 1|10 11 0", false, false, TestName = "DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOff_TakesTheShowAgain")]
+    public void DrawnBefore_ACvarFlip_TakesTheValueItsRenderRead(string frames, bool before, bool own)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local, team: 1)).Through(2, 30).History;
+        ConVarPlayback playback = new();
+        history.FrameAt(8d, 9d, spectatePyrovision: false, playback);
+        foreach (string frame in frames.Split('|'))
+        {
+            double[] read = [.. frame.Split(' ').Select(part => double.Parse(part, CultureInfo.InvariantCulture))];
+            history.FrameAt(read[0], read[1], read[2] != 0, playback);
+        }
+
+        (history.DrawnBefore(11, playback).Vision, history.DrawnAt(11, playback).Vision)
+            .ShouldBe((before ? VisionModels.PyroFlag : 0, own ? VisionModels.PyroFlag : 0));
     }
 
     /// <summary>
@@ -827,4 +907,31 @@ public sealed class VisionFrameTests
 
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>
     private static int Drawn(LocalVisionHistory history, double tick) => new ConVarPlayback().Renders.Frame(history, tick, tick).Vision;
+
+    /// <summary>
+    /// **Only what a draw can reach is loaded** (D283 group F, round 3 item 6): a none-mode override stands before the pack
+    /// and the translation, a pack before the translation, and the wire's model is the creation's. Each case is the others'
+    /// control, and every model <c>Resolve</c> returns, for every flag and both conditions, here and at creation, is listed.
+    /// </summary>
+    /// <param name="none">The none-mode override, or null.</param>
+    /// <param name="parachute">Whether it is a B.A.S.E. Jumper.</param>
+    /// <param name="expected">The models listed, joined.</param>
+    [TestCase("none", false, "pyro,none", TestName = "Reachable_ANoneOverride_ShadowsThePackTheTranslationAndTheWire")]
+    [TestCase(null, true, "pyro,open,closed,wire", TestName = "Reachable_AParachute_ShadowsTheTranslation")]
+    [TestCase(null, false, "pyro,world,worldPyro,wire", TestName = "Reachable_ATranslation_ListsBothAndTheWire")]
+    public void Reachable_EveryChoice_ListsWhatResolveCanReturn(string? none, bool parachute, string expected)
+    {
+        VisionModels choices = new(
+            null, "pyro", null, none, "world", "worldPyro", null, parachute ? 2 : null, parachute ? "open" : null,
+            parachute ? "closed" : null, "wire");
+        List<string> reachable = [.. choices.Reachable().OfType<string>()];
+        IEnumerable<string> resolved =
+            from vision in Enumerable.Range(0, 8)
+            from weaponVision in Enumerable.Range(0, 2)
+            from active in new[] { false, true }
+            from chosen in new[] { choices, choices.AtCreation() }
+            select chosen.Resolve("model", vision, weaponVision, active);
+
+        (string.Join(",", reachable), string.Join(",", resolved.Except(reachable))).ShouldBe((expected, string.Empty));
+    }
 }

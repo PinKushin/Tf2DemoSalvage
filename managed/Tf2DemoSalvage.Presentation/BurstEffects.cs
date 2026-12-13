@@ -603,7 +603,7 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/dispatches", partAt);
         AddWeaponMuzzleFlashes(timeline, tick, systems);
         partAt = Part("camera particles/bursts/muzzles", partAt);
-        AddDecapitationBlood(timeline, tick, systems);
+        AddDecapitationBlood(timeline, frame.Source, tick, systems);
         partAt = Part("camera particles/bursts/decapitations", partAt);
 
         DrawnPlayers(frame.Players, tick);
@@ -979,34 +979,42 @@ public sealed class BurstEffects
     /// </code>
     /// The ragdoll owns it, so it follows the `head` attachment of the drawn body, which a decapitated corpse answers with
     /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. A finished one is not
-    /// offered while playing, as an owned dispatch is not (finding 86). The bleeding corpses are listed once per timeline,
-    /// so a frame walks only them. *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence,
-    /// and no Pyrovision, which is not built), and the corpse's own team stands for its found player's.
+    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the drawn ones**
+    /// (`TimelineMoments.CorpsesAt`, the host's once it has a frame; D283 group F round 7): a host frame reading several
+    /// ticks makes only what its entity list holds at its end, so its corpse in a place can differ from the timeline's — a
+    /// placeholder for one made and deleted inside it, which bleeds nothing. The bleeding places are listed as the list
+    /// grows, so a frame walks only them; a list replaced or shorter, a new host's or a restored one's, is listed again.
+    /// *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence, and no Pyrovision, which is
+    /// not built), and the corpse's own team stands for its found player's.
     /// </remarks>
-    private void AddDecapitationBlood(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    private void AddDecapitationBlood(
+        DemoTimeline timeline, IMomentSource? source, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
         if (!systems.TryGetValue(DecapitationBlood, out ParticleSystem? definition))
         {
             return;
         }
 
-        if (!ReferenceEquals(_bleedingOf, timeline))
-        {
-            _bleedingOf = timeline;
-            _bleeding.Clear();
+        IReadOnlyList<SceneRagdoll> corpses = (source as TimelineMoments)?.CorpsesAt() ?? timeline.Corpses;
 
-            for (int index = 0; index < timeline.Corpses.Count; index++)
+        if (!ReferenceEquals(_bleedingOf, corpses) || corpses.Count < _bleedingListed)
+        {
+            _bleedingOf = corpses;
+            _bleedingListed = 0;
+            _bleeding.Clear();
+        }
+
+        for (; _bleedingListed < corpses.Count; _bleedingListed++)
+        {
+            if (Bleeds(timeline, corpses[_bleedingListed]))
             {
-                if (Bleeds(timeline, timeline.Corpses[index]))
-                {
-                    _bleeding.Add(index);
-                }
+                _bleeding.Add(_bleedingListed);
             }
         }
 
         foreach (int index in _bleeding)
         {
-            SceneRagdoll corpse = timeline.Corpses[index];
+            SceneRagdoll corpse = corpses[index];
             long key = DecapitationKeys + index;
 
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
@@ -1028,10 +1036,13 @@ public sealed class BurstEffects
         !corpse.Gib && RagdollProps.IsDecapitation(corpse) &&
         !(corpse.PlayerIndex is not null && corpse.Team == SceneTeams.Blu && timeline.RulesAt(corpse.FirstTick).MannVsMachine);
 
-    /// <summary>The timeline <see cref="_bleeding"/> lists.</summary>
-    private DemoTimeline? _bleedingOf;
+    /// <summary>The corpse list <see cref="_bleeding"/> lists.</summary>
+    private IReadOnlyList<SceneRagdoll>? _bleedingOf;
 
-    /// <summary>The corpses that spurt, by their place in the timeline's list.</summary>
+    /// <summary>How many of <see cref="_bleedingOf"/>'s corpses have been asked whether they bleed.</summary>
+    private int _bleedingListed;
+
+    /// <summary>The corpses that spurt, by their place in the list.</summary>
     private readonly List<int> _bleeding = [];
 
     /// <summary>Draws every medigun beam at this tick — `CWeaponMedigun::UpdateEffects` (B396).</summary>

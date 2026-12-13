@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -39,6 +41,224 @@ public sealed class TimelineMomentsPlaybackTests
         return (new TimelineMoments(DemoTimeline.Build(demo)) { Playback = playback, PlayedClasses = played, Jumps = jumps }, playback);
     }
 
+    /// <summary>
+    /// A dead player with a Pyro-override hat, recorded by a spectator so <c>tf_spectate_pyrovision</c> decides: a corpse at
+    /// the first packet, deleted at 104, and a second made at 105, after a render, still held at the file's last packet, 110.
+    /// The first has no render before it.
+    /// </summary>
+    private static byte[] SpectatedPyroHat() =>
+        SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, gear: true, pyroHat: true, recorderTeam: 1,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(110, 0f)]);
+
+    private const int SecondCorpseTick = 105;
+
+    private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null) =>
+        new(DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null)))
+        {
+            Playback = playback,
+            ClassModels = () => playerClass => $"models/class{playerClass}.mdl",
+            WatcherConVar = name => name == "tf_spectate_pyrovision" ? pyrovision() : null,
+        };
+
+    /// <summary>
+    /// The second corpse's worn models, drawn at a tick as the presenter draws a frame: its flags, then its props. The
+    /// frame jumps there, or reads on from <paramref name="from"/> one frame a tick.
+    /// </summary>
+    private static List<string> DrawnModels(TimelineMoments moments, double tick, double? from = null)
+    {
+        Draw(moments, from ?? double.NegativeInfinity, tick);
+        List<SceneProp> props = [];
+        moments.PropsAt(tick, props);
+        return [.. props.Where(prop => prop.AttachedTo == RagdollProps.FirstCorpseEntityIndex + 1).Select(prop => prop.ModelPath)];
+    }
+
+    /// <summary>Frames to <paramref name="tick"/>: a jump there from negative infinity, else one a tick from <paramref name="from"/>.</summary>
+    private static void Draw(TimelineMoments moments, double from, double tick)
+    {
+        if (double.IsNegativeInfinity(from))
+        {
+            moments.VisionFrameAt(from, tick);
+            return;
+        }
+
+        for (double drawn = from + 1; drawn <= tick; drawn++)
+        {
+            moments.VisionFrameAt(drawn - 1, drawn);
+        }
+    }
+
+    /// <summary>The first tick with entities: where a played demo's first frame jumps to.</summary>
+    private const int FirstEntityTick = 100;
+
+    /// <summary>
+    /// **A corpse's hat is drawn as the flags of the render before it was made chose** (B873; `c_tf_player.cpp:10219`,
+    /// `:10232`), the same whichever list draws it: a spectator with <c>tf_spectate_pyrovision 1</c> sees the Pyro override on
+    /// the timeline's corpse and on the host's. The control: with 0, the wire's hat on both.
+    /// </summary>
+    /// <param name="pyrovision">The watcher's cvar.</param>
+    /// <param name="hosted">Whether a host draws the corpse.</param>
+    /// <param name="expected">The hat drawn.</param>
+    [TestCase("1", false, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_ATimelineCorpseUnderSpectatePyrovision_WearsTheOverride")]
+    [TestCase("1", true, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_AHostCorpseUnderSpectatePyrovision_WearsTheOverride")]
+    [TestCase("0", false, SyntheticPlayer.CorpseHat, TestName = "PropsAt_ATimelineCorpseWithoutPyrovision_WearsTheWiresHat")]
+    [TestCase("0", true, SyntheticPlayer.CorpseHat, TestName = "PropsAt_AHostCorpseWithoutPyrovision_WearsTheWiresHat")]
+    public void PropsAt_ACorpsesHat_WearsTheFlagsOfItsCreation(string pyrovision, bool hosted, string expected)
+    {
+        byte[] demo = SpectatedPyroHat();
+        using DemoPlayback? playback = hosted
+            ? new DemoPlayback(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25)
+            : null;
+        TimelineMoments moments = Spectating(demo, () => pyrovision, playback);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+
+        List<string> drawn = DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
+
+        (moments.CorpsesAt() == moments.Playback?.Host.Corpses.All).ShouldBe(hosted);
+        drawn.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+    }
+
+    /// <summary>
+    /// **Baked by the render before, and kept** (`c_tf_player.cpp:10219`, `:10232`: the gib keeps the model it was given):
+    /// played past the corpse with <c>tf_spectate_pyrovision 1</c>, then set to 0, the corpse still wears the override a
+    /// frame later. The control is <see cref="PropsAt_ACorpseRemadeByARewind_TakesTheCvarOfTheReplay"/>, where a rewind makes
+    /// that render again. Without the install's facts, no flags.
+    /// </summary>
+    [Test]
+    public void PropsAt_ACvarChangeAfterTheCorpse_KeepsTheModelItWasMadeWith()
+    {
+        byte[] demo = SpectatedPyroHat();
+        string? store = "1";
+        TimelineMoments moments = Spectating(demo, () => store);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
+        store = "0";
+
+        DrawnModels(moments, SecondCorpseTick + 2, SecondCorpseTick + 1).ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
+        DemoTimeline bare = DemoTimeline.Build(demo);
+        new TimelineMoments(bare).CorpseGearVision(bare.Corpses[1]).ShouldBe((0, 0), "no facts");
+    }
+
+    /// <summary>
+    /// **A rewind reloads and replays with the cvar as it is now** (TF2's rewind restarts the file; D270): played past the
+    /// corpse with 0, set to 1, rewound before it and played on, the remade corpse wears the override, as a playthrough with
+    /// 1 draws it. The control is the playthrough with 0, the wire's hat.
+    /// </summary>
+    [Test]
+    public void PropsAt_ACorpseRemadeByARewind_TakesTheCvarOfTheReplay()
+    {
+        byte[] demo = SpectatedPyroHat();
+        string? store = "0";
+        TimelineMoments moments = Spectating(demo, () => store);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        List<string> before = DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
+        store = "1";
+        Draw(moments, double.NegativeInfinity, SecondCorpseTick - 2);
+
+        List<string> replayed = DrawnModels(moments, SecondCorpseTick + 1, SecondCorpseTick - 2);
+
+        (string.Join(",", before), string.Join(",", replayed))
+            .ShouldBe((string.Join(",", Playthrough(demo, "0")), string.Join(",", Playthrough(demo, "1"))));
+        replayed.ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
+    }
+
+    /// <summary>
+    /// **A jump forward to a corpse not yet drawn** renders the landing's replay with the cvar at the jump: played to 101
+    /// with 0, set to 1, then jumped past the corpse, it wears the override, as the playthrough with 1 does. The control is
+    /// the playthrough with 0.
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpPastAnUndrawnCorpse_TakesTheCvarOfTheLanding()
+    {
+        byte[] demo = SpectatedPyroHat();
+        string? store = "0";
+        TimelineMoments moments = Spectating(demo, () => store);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        Draw(moments, FirstEntityTick, FirstEntityTick + 1);
+        store = "1";
+
+        List<string> landed = DrawnModels(moments, SecondCorpseTick + 2);
+
+        (string.Join(",", landed), string.Join(",", Playthrough(demo, "0")))
+            .ShouldBe((string.Join(",", Playthrough(demo, "1")), $"{SyntheticPlayer.CorpseSecondHat},{SyntheticPlayer.CorpseHat}"));
+        landed.ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
+    }
+
+    /// <summary>
+    /// **A spy whose death ends his disguise has his gear validated again by his corpse's own frame** (round 4, item 4):
+    /// his `OnDataChanged` runs `UpdateWearables` (<c>c_tf_player.cpp:4591-4597</c>) after that frame's `OnRenderStart`
+    /// (<c>cdll_client_int.cpp:2151</c>) and before the corpse copies the models, so <c>tf_spectate_pyrovision</c> turned on
+    /// by the frame reading the death reaches the hat. The control: a player who was not disguised keeps the render before.
+    /// The same whichever list draws the corpse (round 5): the host's corpse, at the tick its frame read it.
+    /// </summary>
+    /// <param name="disguised">Whether he died disguised, the death clearing it.</param>
+    /// <param name="hosted">Whether a host draws the corpse.</param>
+    /// <param name="expected">The hat drawn.</param>
+    [TestCase(true, false, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_ACorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar")]
+    [TestCase(false, false, SyntheticPlayer.CorpseHat, TestName = "PropsAt_ACorpseOfAnUndisguisedPlayer_TakesTheCvarOfTheFrameBefore")]
+    [TestCase(true, true, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_AHostCorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar")]
+    [TestCase(false, true, SyntheticPlayer.CorpseHat, TestName = "PropsAt_AHostCorpseOfAnUndisguisedPlayer_TakesTheCvarOfTheFrameBefore")]
+    public void PropsAt_ACorpseWhoseDeathEndsADisguise_TakesItsOwnFramesCvar(bool disguised, bool hosted, string expected)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            8, string.Empty, disguised: disguised, disguiseClass: 3, gear: true, pyroHat: true, recorderTeam: 1, undisguisedLater: true,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f), (110, 0f)]);
+        using DemoPlayback? playback = hosted
+            ? new DemoPlayback(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25)
+            : null;
+        string? store = "0";
+        TimelineMoments moments = Spectating(demo, () => store, playback);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        Draw(moments, FirstEntityTick, SecondCorpseTick - 1);
+        store = "1";
+
+        List<string> drawn = DrawnModels(moments, SecondCorpseTick + 1, SecondCorpseTick - 1);
+
+        (moments.CorpsesAt() == moments.Playback?.Host.Corpses.All).ShouldBe(hosted);
+        drawn.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+    }
+
+    /// <summary>The second corpse's models one frame past it, played one frame a tick from the first with the cvar fixed.</summary>
+    private static List<string> Playthrough(byte[] demo, string pyrovision)
+    {
+        TimelineMoments moments = Spectating(demo, () => pyrovision);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        return DrawnModels(moments, SecondCorpseTick + 1, FirstEntityTick);
+    }
+
+    /// <summary>
+    /// **Asked for the corpse's first tick**, whatever tick is drawn: <see cref="RagdollProps.Fill"/> resolves the gear with
+    /// the flags of the corpse's creation, not of the frame.
+    /// </summary>
+    [Test]
+    public void Fill_ACorpseDrawnLater_AsksForItsFirstTicksFlags()
+    {
+        SceneRagdoll corpse = DemoTimeline.Build(SpectatedPyroHat()).Corpses[1];
+        List<int> asked = [];
+        List<SceneProp> props = [];
+
+        RagdollProps.Fill([corpse], SecondCorpseTick + 2, playerClass => $"models/class{playerClass}.mdl", props, gearVision: dead =>
+        {
+            asked.Add(dead.FirstTick);
+            return (VisionModels.PyroFlag, VisionModels.PyroFlag);
+        });
+
+        (string.Join(",", asked.Distinct()), corpse.FirstTick, props.Any(prop => prop.ModelPath == SyntheticPlayer.CorpsePyroHat))
+            .ShouldBe(($"{SecondCorpseTick}", SecondCorpseTick, true));
+    }
+
+    /// <summary>
+    /// **A vision override is loaded as worn too** (`c_baseentity.cpp:2494-2532`): it is drawn bone-merged on the same parent,
+    /// a corpse's hat among them, so it needs its skeleton. The control: the wire's hat.
+    /// </summary>
+    [Test]
+    public void From_AWearableWithAPyroOverride_ListsTheOverride()
+    {
+        HashSet<string> worn = WornModels.From(DemoTimeline.Build(SpectatedPyroHat()).Props, []);
+
+        (worn.Contains(SyntheticPlayer.CorpseHat), worn.Contains(SyntheticPlayer.CorpsePyroHat)).ShouldBe((true, true));
+    }
+
     private static bool Drawn(TimelineMoments moments, double tick)
     {
         List<SceneProp> props = [];
@@ -51,6 +271,71 @@ public sealed class TimelineMomentsPlaybackTests
         List<SceneProp> props = [];
         moments.PropsAt(tick, props, interpolating: interpolating);
         return props.Single(prop => prop.EntityIndex == Prop).Pose.X;
+    }
+
+    /// <summary>
+    /// The corpses drawn are the ones the landed host's entity list created (D283 group F, finding 118), not the timeline's
+    /// whole-demo list. The host plays a demo whose corpse is a scout's, the timeline one whose corpse is a soldier's, so
+    /// the drawn model says whose list reached the renderer. The control: with no host, the timeline's soldier.
+    /// </summary>
+    [Test]
+    public void PropsAt_ACorpseTheHostCreated_IsDrawnFromTheHostsList()
+    {
+        const int Scout = 1;
+        const int Soldier = 3;
+        byte[] drawnByTheTimeline = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty);
+        static string? ClassModel(int playerClass) => $"models/class{playerClass}.mdl";
+
+        string Drawn(TimelineMoments moments)
+        {
+            List<SceneProp> props = [];
+            moments.PropsAt(101d, props);
+            return props.Single(prop => prop.EntityIndex == RagdollProps.FirstCorpseEntityIndex).ModelPath;
+        }
+
+        Drawn(new TimelineMoments(DemoTimeline.Build(drawnByTheTimeline)) { ClassModels = () => ClassModel })
+            .ShouldBe("models/class3.mdl", "the control: the timeline's corpse");
+
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(SyntheticPlayer.DemoOfACorpse(Scout, string.Empty)),
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            0.25);
+        Drawn(new TimelineMoments(DemoTimeline.Build(drawnByTheTimeline)) { Playback = playback, ClassModels = () => ClassModel })
+            .ShouldBe("models/class1.mdl");
+    }
+
+    /// <summary>
+    /// **The last landed host's corpses, wherever the drawn tick stands** (D283 group F review, item 4): past `dem_stop`, a
+    /// frame held inside a tick, a fractional step back. The host's demo has a scout's corpse, the timeline's a soldier's.
+    /// The control: before the host has read anything, the timeline's.
+    /// </summary>
+    /// <param name="drawn">The ticks drawn, in order.</param>
+    /// <param name="expectedClass">The class of the first corpse then.</param>
+    [TestCase(new double[0], 3, TestName = "CorpsesAt_BeforeAnyHostFrame_IsTheTimelines")]
+    [TestCase(new[] { 101d, 1000d }, 1, TestName = "CorpsesAt_PastTheDemosStop_IsTheLastHosts")]
+    [TestCase(new[] { 101d, 101.4d }, 1, TestName = "CorpsesAt_InsideATick_IsTheLastHosts")]
+    [TestCase(new[] { 103d, 102.5d }, 1, TestName = "CorpsesAt_AStepBack_IsTheLastHosts")]
+    public void CorpsesAt_OnceAHostHasRead_IsTheHostsWhereverTheTickStands(double[] drawn, int expectedClass)
+    {
+        ArgumentNullException.ThrowIfNull(drawn);
+
+        // The corpse leaves at 110, so the host still plays at 101 to 103 and has stopped by 1000.
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(SyntheticPlayer.DemoOfACorpse(1, string.Empty, corpseLater: [(110, EntityUpdateType.Leave)])),
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            0.25);
+        TimelineMoments moments = new(DemoTimeline.Build(SyntheticPlayer.DemoOfACorpse(3, string.Empty))) { Playback = playback };
+
+        foreach (double tick in drawn)
+        {
+            moments.PropsAt(tick, []);
+        }
+
+        moments.CorpsesAt().ShouldHaveSingleItem().PlayerClass.ShouldBe(expectedClass);
     }
 
     [Test]

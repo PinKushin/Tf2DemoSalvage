@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -538,6 +539,51 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(timeline, 100), World());
 
         bursts.Bursts.Count.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The blood is decided from the drawn corpses, the host's** (D283 group F, round 7): two decapitated corpses, the
+    /// second made at 105 and deleted at 106, both ticks read by one host frame, which never makes it (`OnDataChanged` once a
+    /// frame, `cdll_client_int.cpp:2020-2041`) and lists a placeholder in its place. Both places answer a `head`, so only
+    /// which list decides can tell them apart: the first spurts, the second does not. The control: with no moment source,
+    /// the timeline's list, both spurt.
+    /// </summary>
+    [Test]
+    public void StepOver_ADecapitationTheHostNeverMade_DoesNotSpurt()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: Decapitation,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, 104);
+        moments.PropsAt(104, props);
+        moments.VisionFrameAt(104, 106);
+        moments.PropsAt(106, props);
+
+        BurstEffects Bursts()
+        {
+            (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+            models.Named[(RagdollProps.FirstCorpseEntityIndex, "head")] = ParticleControlPoint.Facing(Vector3.Zero, 0f);
+            models.Named[(RagdollProps.FirstCorpseEntityIndex + 1, "head")] = ParticleControlPoint.Facing(Vector3.One, 0f);
+            return bursts;
+        }
+
+        string Spurting(BurstEffects bursts, IMomentSource? source, int tick = 106)
+        {
+            bursts.StepOver(Frame(timeline, tick) with { Source = source }, World());
+            return string.Join(',', bursts.Bursts.Select(static burst => burst.Key - DecapitationKeys));
+        }
+
+        // The third: one presenter that listed the timeline's bleeding at 104, before the second was made, lists the host's
+        // again at 106 rather than keep the timeline's second place, which the placeholder would answer.
+        BurstEffects switched = Bursts();
+        (Spurting(Bursts(), null), Spurting(Bursts(), moments), Spurting(switched, null, 104) + "|" + Spurting(switched, moments))
+            .ShouldBe(("0,1", "0", "0|"));
     }
 
     private const long DecapitationKeys = 10L << 32;

@@ -263,6 +263,44 @@ public sealed class LocalVisionHistory
         return playthrough.Renders.HeardAt(ReadsThrough(tick - 1d)) ?? default;
     }
 
+    /// <summary>
+    /// The flags the drawn render before <paramref name="tick"/> computed, with `tf_spectate_pyrovision` as that render read
+    /// it (D283 group F): what a wearable's last `ValidateModelIndex` used before a corpse made at the tick copied its model.
+    /// </summary>
+    /// <param name="tick">The corpse's first tick.</param>
+    /// <param name="playback">The drawn playback, since its last reload: a rewind or a jump replays with the cvar then.</param>
+    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>; 0 before any render.</returns>
+    /// <remarks>
+    /// The render is the LAST at its read count, and the cvar the one it drew with (D283 group F round 4): above the tick
+    /// rate or paused, a frame reading nothing new renders again, and every frame's `OnRenderStart` reads the cvar then
+    /// (`cdll_client_int.cpp:2151`), which the next draw's `ValidateModelIndex` uses (`c_baseanimating.cpp:3195`).
+    /// </remarks>
+    public (int Vision, int WeaponVision) DrawnBefore(int tick, ConVarPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+
+        (int Reads, LocalVisionFlags Flags)? render = playback.Renders.LastAt(ReadsThrough(tick - 1d));
+
+        return (render?.Flags ?? default).With(playback.RenderedWith(render?.Reads ?? -1, first: false));
+    }
+
+    /// <summary>
+    /// The flags the drawn render that read <paramref name="tick"/> computed, with the cvar it read: what an `OnDataChanged`
+    /// of that frame validates with (`cdll_client_int.cpp:2151`, `:2194`) — a dying disguised spy's `UpdateWearables`
+    /// (`c_tf_player.cpp:4591-4597`) before his corpse copies the models (D283 group F round 4).
+    /// </summary>
+    /// <param name="tick">The corpse's first tick.</param>
+    /// <param name="playback">The drawn playback.</param>
+    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>; 0 when no render read it.</returns>
+    public (int Vision, int WeaponVision) DrawnAt(int tick, ConVarPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+
+        (int Reads, LocalVisionFlags Flags)? render = playback.Renders.FirstFrom(ReadsThrough(tick));
+
+        return (render?.Flags ?? default).With(playback.RenderedWith(render?.Reads ?? -1, first: true));
+    }
+
     /// <summary>One command's inputs, then its local player's `PostDataUpdate`.</summary>
     internal void Apply(VisionStep step, int read)
     {
@@ -307,6 +345,7 @@ public sealed class LocalVisionHistory
 
         playback.Observe(frameRead, spectatePyrovision, playback.Renders.ReadSoFar);
         (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, hostFrame).With(spectatePyrovision);
+        playback.Rendered(playback.Renders.ReadSoFar, playback.Renders.ReplacedFirst);
 
         return new VisionFrame(vision, weaponVision, playback);
     }
@@ -393,6 +432,8 @@ public sealed class ConVarPlayback
         {
             _baseline = value;
             _changes.Clear();
+            _rendered.Clear();
+            _renderedReads = -1;
         }
         else if (value != _current)
         {
@@ -415,6 +456,67 @@ public sealed class ConVarPlayback
     /// <param name="updateRead">The commands read through the update's packet (<see cref="VisionUpdate.Read"/>).</param>
     /// <returns>The render's flags; null when this playback has made no render reading it.</returns>
     public LocalVisionFlags? PlayedBy(int updateRead) => Renders.PlayedBy(updateRead);
+
+    /// <summary>
+    /// Each read count whose renders drew with a value other than the count before's last: the count, its first render's
+    /// value and its last's (D283 group F round 4). Keyed on the render, not on the commands it read past, because a frame
+    /// reading no new command (above the tick rate, a pause) draws with this frame's value, and one reading several draws
+    /// none of them with it until its own render.
+    /// </summary>
+    private readonly List<(int Reads, bool First, bool Last)> _rendered = [];
+
+    /// <summary>The read count of the last render noted; -1 for none since the playback began.</summary>
+    private int _renderedReads = -1;
+
+    /// <summary>A drawn frame rendered, having read <paramref name="reads"/> commands, with this frame's value.</summary>
+    /// <param name="reads">The commands the render had read (<see cref="VisionRenders.ReadSoFar"/> after it).</param>
+    /// <param name="replacesFirst">
+    /// Whether it replaced its count's first render, a show of the same host frame again (<see cref="VisionRenders.ReplacedFirst"/>):
+    /// the replaced show was not a render, so its value is not the count's first.
+    /// </param>
+    internal void Rendered(int reads, bool replacesFirst = false)
+    {
+        // The entry of the renders at the count before, rebuilt: this render joins them, or the show it replaces was none.
+        bool same = reads == _renderedReads;
+        if ((same || replacesFirst) && _rendered.Count > 0 && _rendered[^1].Reads == _renderedReads)
+        {
+            _rendered.RemoveAt(_rendered.Count - 1);
+        }
+
+        bool before = _rendered.Count > 0 ? _rendered[^1].Last : _baseline;
+        if (!same || replacesFirst)
+        {
+            _renderedFirst = _current;
+        }
+
+        // Kept only where the count's renders drew with a value other than the count before's last.
+        if (_renderedFirst != before || _current != before)
+        {
+            _rendered.Add((reads, _renderedFirst, _current));
+        }
+
+        _renderedReads = reads;
+    }
+
+    /// <summary>The value the first render at <see cref="_renderedReads"/> drew with.</summary>
+    private bool _renderedFirst;
+
+    /// <summary>The value the render at <paramref name="reads"/> drew with: the count's first or last render.</summary>
+    /// <param name="reads">The render's own count (<see cref="VisionRenders.LastAt"/>, <see cref="VisionRenders.FirstFrom"/>).</param>
+    /// <param name="first">Whether the count's first render is meant, rather than its last.</param>
+    /// <returns>The value.</returns>
+    internal bool RenderedWith(int reads, bool first)
+    {
+        for (int at = _rendered.Count - 1; at >= 0; at--)
+        {
+            if (_rendered[at].Reads <= reads)
+            {
+                return first && _rendered[at].Reads == reads ? _rendered[at].First : _rendered[at].Last;
+            }
+        }
+
+        return _baseline;
+    }
 
     /// <summary>The value an update was played with, keyed by the commands read through its packet as its render is.</summary>
     /// <param name="updateRead">The commands read through the update's packet (<see cref="VisionUpdate.Read"/>).</param>

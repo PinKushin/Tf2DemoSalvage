@@ -1418,6 +1418,13 @@ public sealed partial class EntityState
     /// </remarks>
     public bool JustCreated { get; internal set; }
 
+    /// <summary>
+    /// The packet (<see cref="EntityStateTable.Packets"/>) of the last update that ran this entity's `PostDataUpdate`: any but
+    /// a <c>Leave</c> (D283 group F). <see cref="JustCreated"/> stays set until the next update, so this says whether it is
+    /// of a given packet.
+    /// </summary>
+    public int UpdatedInPacket { get; internal set; }
+
     /// <summary>The tick this entity last simulated on, or null before any packet said.</summary>
     /// <remarks>
     /// **What the engine timestamps an interpolation history entry with**, for anything latched as
@@ -2562,14 +2569,19 @@ public sealed partial class EntityState
         return weapons;
     }
 
-    /// <summary>`m_hMyWearables`: every wearable the player has, as entity slots, up to the vector's length.</summary>
-    /// <returns>The slots; empty when none were sent.</returns>
-    /// <remarks>
-    /// `SendPropUtlVector( m_hMyWearables, 8 )` on `DT_BasePlayer`: its elements under `_ST_m_hMyWearables_8`, its size
-    /// under that table's `lengthproxy` member. An element at or past the size is a stale slot. The size's key is found
-    /// once per entity and kept, because it carries the path above it.
-    /// </remarks>
-    public IReadOnlyList<int> MyWearables()
+    /// <summary>Whether `m_hMyWeapons` has been received at all: false for a player out of the table's data.</summary>
+    /// <returns>Whether its first element has a value.</returns>
+    public bool SendsMyWeapons() => Integer(MyWeaponKeys[0]) is not null;
+
+    /// <summary>
+    /// Whether `m_hMyWearables`' size has been received at all: false in an era before it (measured on the gcor specimens:
+    /// protocols 11 and 14 send `m_hMyWeapons` alone, 15 on both).
+    /// </summary>
+    /// <returns>Whether its size has a value.</returns>
+    public bool SendsMyWearables() => WearableLengthKey() is not null;
+
+    /// <summary>The key `m_hMyWearables`' size is stored under, found once; null until received.</summary>
+    private string? WearableLengthKey()
     {
         // The size travels under the vector's `lengthproxy` member, so it is stored by PATH (B234), not by flat name.
         if (_wearableLengthKey is null)
@@ -2584,7 +2596,19 @@ public sealed partial class EntityState
             }
         }
 
-        int length = _wearableLengthKey is { } lengthKey && _properties.TryGetValue(lengthKey, out PropertyValue sent) ? (int)sent.AsInt : 0;
+        return _wearableLengthKey;
+    }
+
+    /// <summary>`m_hMyWearables`: every wearable the player has, as entity slots, up to the vector's length.</summary>
+    /// <returns>The slots; empty when none were sent.</returns>
+    /// <remarks>
+    /// `SendPropUtlVector( m_hMyWearables, 8 )` on `DT_BasePlayer`: its elements under `_ST_m_hMyWearables_8`, its size
+    /// under that table's `lengthproxy` member. An element at or past the size is a stale slot. The size's key is found
+    /// once per entity and kept, because it carries the path above it.
+    /// </remarks>
+    public IReadOnlyList<int> MyWearables()
+    {
+        int length = WearableLengthKey() is { } lengthKey && _properties.TryGetValue(lengthKey, out PropertyValue sent) ? (int)sent.AsInt : 0;
         List<int> wearables = [];
 
         for (int element = 0; element < Math.Min(length, MaxWearables); element++)

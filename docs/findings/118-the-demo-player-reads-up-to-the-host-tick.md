@@ -3267,6 +3267,591 @@ round 5: delete what cannot fire, then pin what is left with synthetic tests tha
 `git log --diff-filter=D -- tools/Tf2DemoSalvage.Probe/Probes/LatchClocksProbe.cs`, then check the file out from its
 parent.
 
+### Group F, corpses (2026-12-12)
+
+**The engine's route, read from the SDK before any code** (`src/game/client/tf/c_tf_player.cpp`; the clangd MCP was
+disconnected this session, so the functions were found by text search and read in place).
+
+- **The corpse is a networked entity the client entity list creates.** The server's `CTFRagdoll` is sent to everyone,
+  `UpdateTransmitState` returning `SetTransmitState( FL_EDICT_ALWAYS )` (`server/tf/tf_player.cpp:411-416`). On the
+  client it is a `C_TFRagdoll`, constructed when a packet's entities create it. Its constructor records
+  `m_bCreatedWhilePlaybackSkipping = engine->IsSkippingPlayback()` (`:583`).
+- **It is built once, on the creating data update.** `C_TFRagdoll::OnDataChanged` does its work only for
+  `DATA_UPDATE_CREATED` (`:1157-1266`); every later update only resets `m_nRenderFX` when ragdoll physics is off
+  (`:1267-1274`). The created event is queued (`AddDataChangeEvent`, `c_baseentity.cpp:4978`; once per entity,
+  CREATED overriding CHANGED, `cdll_client_int.cpp:2020-2041`) and runs at the frame's `ProcessOnDataChangedEvents`
+  (`:2051`, called from `FRAME_RENDER_START` at `:2194`), after every packet the frame read. *Corrected in review round
+  1:* this said "as the host already runs it", but round 0 described the corpse as its packet was read; it is now built
+  at that event (`CorpseFeed.DataChanged`, run by `DemoHost.RunFrame` right after `ProcessOnDataChangedEvents`). So
+  everything `CreateTFRagdoll` copies is read once, from the player as the client holds him at the end of the frame:
+  the class model unless `ShouldDrawSpyAsDisguised()` (`:688-699`), the skin from `m_iTeam` (`:712-719`), the head,
+  torso and hand scales (`:701-706`), the player's interpolated history, render angles, sequence and playback rate
+  when he is not dormant (`if ( pPlayer && !pPlayer->IsDormant() )`, `:748`) and not the local player (`:757-767`), or
+  his render origin and `RagdollSpawn` for the local player (`:768-787`), or `m_vecRagdollOrigin` and
+  `m_vecRagdollVelocity` with no player (`:795-803`). Then `m_nBody = pPlayer->GetBody()` (`:789-793`), the death
+  sequence roll (`:810-860`), `StartFadeOut( cl_ragdoll_fade_time )` (`:863`), the wearables
+  (`CreateBoneAttachmentsFromWearables`, `:869`), and `InitAsClientRagdoll` from the player's bone arrays (`:882-921`).
+- **A gibbed death breaks instead** (`:1235-1237`): `CreateTFGibs` calls `CreatePlayerGibs` from
+  `m_vecRagdollOrigin` along `m_vecForce + m_vecRagdollVelocity` (`:1101-1106`) and then ends the ragdoll
+  (`EndFadeOut`, or `kRenderNone`, `:1124-1133`). A decapitation adds `CreateTFHeadGib` (`:1242-1258`), and every
+  created corpse drops its wearable gibs (`CreateWearableGibs`, `:1264`, `:1139-1149`).
+- **The one-second guard is dead in a demo.** `bCreateRagdoll` is cleared when the player (or, with no player, the
+  local player) was created within `TIME_TO_TICKS( 1.0f )` of `gpGlobals->tickcount` (`:1163-1184`). But the next
+  statement overwrites it while a demo plays: `bCreateRagdoll = !m_bCreatedWhilePlaybackSkipping` (`:1190-1193`). So a
+  demo builds every corpse it receives, including those of the first full packet, unless the corpse was created while
+  `demo_gototick` was skipping.
+- **What a skip does.** A corpse created during a skip is never built: no model, no ragdoll, nothing drawn (`:1190-1193`,
+  with the comment's reason, the queued `OnDataChanged` of a corpse that died before the first frame). Our seek is a
+  replay, not a skip (D270), so this branch is never taken here, as the skip gates of group C are not. Where a corpse
+  is made during a demo skip, D250 keeps its ragdoll anyway, above Valve (`docs/ABOVE-VALVE.md`); the host has no skip
+  entry point of its own, so the host path cannot reach that case yet, and the D250 row's test stays on the timeline.
+- **A corpse released before its event runs is never built.** `~C_BaseEntity` calls
+  `ClearDataChangedEvent( m_DataChangeEventRef )` (`c_baseentity.cpp:986`; `cdll_client_int.cpp:2044-2048`), so a
+  corpse created and deleted inside one frame never reaches `OnDataChanged`.
+- **How it ends.** `ClientThink` fades it: re-armed at a third of `cl_ragdoll_fade_time` while `IsRagdollVisible`
+  (`:1531-1546`), removed by `EndFadeOut` once `m_fDeathTime` passes (`:1548-1553`, `:1634-1660`). The entity itself
+  goes on being received until the server deletes it, and a dormant entity is not drawn.
+
+**What follows.** A corpse is client state made at the moment its entity is created, from what the client holds then.
+Nothing about it needs the rest of the demo. The timeline's `Corpses` list knows two things the engine does not: each
+corpse's last tick, which is the future, and its later updates, which re-describe it (the yaw, the worn gear, the model)
+where the engine does not.
+
+**On the host.** `DemoHost.Corpses`, a `CorpseFeed`. Every `CTFRagdoll` the host's table creates is queued as its
+packet is read and built at the frame's data-change event, by `DemoTimeline.DescribeCorpse`, the function the timeline
+builds its corpses with, so the two cannot disagree on a rule. One released before the event (a `Delete`, a new object
+in its slot, a full packet that omits it) is never built: it stays in the list as a placeholder that ends before it
+begins and is never drawn, so each later corpse keeps its place. The worn and carried gear is walked over the host's own
+table (`PlayerChild`), filtered to the dead player's children, and a wearable's model takes the timeline's own route:
+its creation model validated (`TfWeaponModels.WornModel`, the `ValidateModelIndex` overrides and the parachute rule
+extracted into one function, `Validated`, that the timeline's prop tracks also call).
+
+**When a corpse's hat picks its vision model** (read from the SDK, review round 3). A living wearable runs
+`ValidateModelIndex` at three points:
+
+- its update's `PostDataUpdate` (`c_baseentity.cpp:2609`);
+- every draw (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3195`, TF only);
+- `C_BasePlayer::UpdateWearables` (`c_baseplayer.cpp:2906`).
+
+Each reads `g_nLocalPlayerVisionFlags`, which is set once a frame, so each uses the flags of the render before it.
+`CreateBoneAttachmentsFromWearables` then copies the model NAME of `pItem->GetModel()` into a new `C_EconWearableGib`
+(`c_tf_player.cpp:10219`, `SetModelName` at `:10232`). That model is whatever the wearable's last validation left. The
+gib is a `CEconEntity` (`econ_wearable.h:107`). It overrides no `ValidateModelIndex`, and its `m_nModelIndexOverrides`
+are never set, so its own per-draw validation (`c_baseentity.cpp:2494-2532`) ends in `SetModelByIndex( m_nModelIndex )`
+and keeps the copied model.
+
+The model is therefore baked when the corpse is made, with the flags of the render before that tick. It is not chosen
+per frame. A later change of vision, or of the watcher's `tf_spectate_pyrovision`, does not reach a corpse already made.
+
+So both lists keep each worn item's choices (`SceneWornItem.Vision`). Those are the wearable's `ScenePropTrack.Vision`
+on the timeline and the same `TfWeaponModels.VisionOf` on the host. The drawn scene resolves them in one place,
+`RagdollProps.Worn`, with `TimelineMoments.CorpseGearVision(corpse)`: the flags of the drawn render before the
+first tick, with `tf_spectate_pyrovision` as that render read it (`LocalVisionHistory.DrawnBefore`, over the drawn
+playback's renders and `ConVarPlayback.RenderedWith`; round 4, below). The presenter now computes a frame's flags before its props, as
+`OnRenderStart` (`cdll_client_int.cpp:2151`) precedes the `OnDataChanged`s that build its corpses (`:2194`).
+
+*Corrected in review round 3:* round 3's first version kept each tick's answer from its first ask. That made the answer
+depend on the order of asks, and it is not what TF2 does. TF2's rewind reloads the file and replays it with the cvar as
+it is then, so the corpse is made again by a new render. The answer is now the drawn playback's since its last reload,
+with nothing kept across one: a rewind or a jump recomputes it, and a jump's landing renders its replay with the cvar at
+the jump. Held by `PropsAt_ACvarChangeAfterTheCorpse_KeepsTheModelItWasMadeWith`,
+`PropsAt_ACorpseRemadeByARewind_TakesTheCvarOfTheReplay` and `PropsAt_AJumpPastAnUndrawnCorpse_TakesTheCvarOfTheLanding`,
+each against a playthrough with the cvar fixed. *Corrected before that, in round 3:* round 2 resolved the flags on the
+host through a delegate and left the timeline's corpses with the wearable's build-time model. The two lists then
+disagreed under `tf_spectate_pyrovision`, and a hat swapped when a jump landed (D270). Held by
+`PropsAt_ACorpsesHat_WearsTheFlagsOfItsCreation` (both lists, both cvar values) and
+`Fill_ACorpseDrawnLater_AsksForItsFirstTicksFlags`. A corpse made at the first packet has no render before it and wears
+the wire's model.
+
+**One thread.** `CorpseGearVision` is called only from `PropsAt`, and `VisionFrameAt` only from the presenter's
+`DrawnVision`, both on the frame thread (`MomentPresenter.cs`). The HUD's `VisionPlayedBefore` runs on that thread too
+(`FramePresenter.Hud.cs`, its frame resolve). The HUD's background task builds `HudStates.Step` and reads no vision. So
+none of the three takes a lock. That contract is written on `CorpseGearVision`; a caller on another thread breaks it.
+
+**Which choices, and which parachute, the last validation used** (review round 3, items 4 and 5). The gear copies what
+the wearable's last `ValidateModelIndex` left. If an update in the corpse's packet or later in its frame ran the
+wearable's `PostDataUpdate`, that was the last validation: with the creating update's choices when that update made it
+(`VisionModels.AtCreation`: `m_nWorldModelIndex` is still 0, so no translation and no parachute), else every choice.
+Otherwise the last validation was the frame before's draw, with every choice. `EntityState.UpdatedInPacket` tells the
+two apart. `JustCreated` alone could not, because it stays set until the entity's next update. Round 3's first version
+asked `JustCreated` alone, so a hat created at spawn and never updated again was resolved as if it were new at the death.
+
+The B.A.S.E. Jumper's pack is chosen by its owner's `TF_COND_PARACHUTE_ACTIVE` (`tf_item_wearable.cpp:476-494`). The
+death clears every condition in the tick that makes the ragdoll: `CTFPlayer::Event_Killed` calls `CreateRagdollEntity`
+(`server/tf/tf_player.cpp:12759`), then `m_Shared.RemoveAllCond()` (`:12764`). So the corpse's packet carries the
+owner without the condition (*read from published source*). A pack that packet updates validates with the condition
+cleared, and closes. Any other pack was last validated by the frame before's draw, with the condition held, so it stays
+open. Both lists keep the players the frame before drew holding the condition (`TfWeaponModels.NoteParachute`), and
+`WornAtDeath` reads that set unless the pack was updated at the death. Held by
+`RunFrame_AParachutistsPackNotUpdatedAtDeath_IsOpenOnBothPaths`, `RunFrame_AParachutistsPackUpdatedAtDeath_IsClosedOnBothPaths`,
+`RunFrame_AWearableNewInTheCorpsesPacket_TakesItsCreationsModelOnBothPaths` and
+`RunFrame_AWearableMadeBeforeTheCorpse_TakesItsTranslationOnBothPaths`. *Not modelled:* a pack that was not drawn the
+frame before, such as the recorder's own in first person, whose last draw was earlier.
+
+*Corrected in review round 4 (item 1):* round 3 compared each wearable's last update with the corpse's own LAST update.
+A corpse made in a host frame's first packet and updated in its second then called a wearable updated in the first
+packet older than the frame, and took the frame before's draw; the engine ran that wearable's `PostDataUpdate` in the
+frame, before every `OnDataChanged`. "Validated in the corpse's frame" is now an update after the packets read before
+the frame (`GearValidation.PacketsBefore`: the host's last `DataChanged`, the timeline's last command). And a pack so
+validated takes the condition as ITS packet left the owner, recorded as each packet is applied, not as the frame's last
+packet left him: the case round 3 filed as not modelled. The timeline's frame is a read tick (a command until round 5) and
+the host's a host frame,
+and the two agree on both cases (`RunFrame_ACorpseUpdatedLaterInItsFrame_TakesThePackItsFrameValidated`,
+`RunFrame_APackValidatedBeforeTheDeathInOneFrame_TakesThatPacketsCondition`, each the other's control).
+
+*Corrected in review round 4 (item 6, GLM):* the timeline described a corpse at its creating packet, so a pack updated
+in a LATER packet of the same frame read as not validated, while the host, describing at the frame's `DataChanged`,
+read it as validated — the engine's answer, since every `PostDataUpdate` of the frame precedes its `OnDataChanged`s
+(`c_baseentity.cpp:2609`, `cdll_client_int.cpp:2194`). The timeline now describes a corpse made in a command again after
+the command's last packet, the same boundary as the host's frame when a host frame is one command. Held by
+`RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths`, the pack sent in a second packet of the corpse's
+command. A host frame spanning several ticks still differs from the timeline's tick a frame, as the corpse's yaw does
+(`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond`): the timeline cannot know the frame rate, which
+is why every per-frame reader takes the host's list once it has a frame (round 6, below).
+The re-describe pass was replaced in round 5 by one state machine on both paths, its frame a read tick (below).
+
+**A spy whose death ends his disguise validates his gear again in the corpse's own frame** (review round 4, item 4;
+*read from published source*). `C_TFPlayer::OnPreDataChanged` stores `m_bDisguised = InCond( TF_COND_DISGUISED )` at
+his first update of the frame (`c_tf_player.cpp:4386`; corrected in round 5, below), and `OnDataChanged` runs `UpdateWearables` — `ValidateModelIndex` on every
+wearable, `c_baseplayer.cpp:2899-2911` — when that differs from the condition now (`c_tf_player.cpp:4591-4597`). The
+block sits inside `if ( !IsHLTV() )` (`:4557`), but `C_BasePlayer::IsHLTV` is `IsLocalPlayer() && engine->IsHLTV()`
+(`c_baseplayer.cpp:527-530`), so it is skipped only for SourceTV's own local player, never a dying spy. The death clears
+the condition (`tf_player.cpp:12764`). `ProcessOnDataChangedEvents` runs the frame's events in the order each entity
+first queued one (`cdll_client_int.cpp:2020-2067`), and a packet queues in wire order, so the player's event runs before
+the corpse's whenever his update came in an earlier packet of the frame or at a lower index in the same one — the usual
+case, since players hold the low slots. Then every wearable the corpse copies was last validated with that frame's own
+render (`:2151` precedes `:2194`) and the cvar it read, with every choice and the owner after every packet.
+`GearValidation.Revalidates` decides it on both lists, `SceneRagdoll.GearRevalidated` carries it, and
+`CorpseGearVision` then asks `LocalVisionHistory.DrawnAt` instead of `DrawnBefore`. Held by
+`RunFrame_ASpyUndisguisedByHisDeath_RevalidatesHisGearOnBothPaths` (controls: still disguised; undisguised in the frame's
+packet after the corpse's) and `PropsAt_ACorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar`.
+
+**The render before is the LAST at its read count, with the cvar it read** (review round 4, items 2 and 3). Round 3 took
+the first render at a read count and keyed the cvar on the commands read before a change. Both are wrong away from one
+frame a tick. Above the tick rate, or paused, a frame reading nothing new runs the first frame's `OnDataChanged`s and
+renders again, and the next draw validates with that render's flags and the cvar it read; and a frame reading two ticks
+with a cvar change draws none of them with the new value until its own render. The render log now keeps the first and
+last render per read count (`VisionRenders.LastAt`, `FirstFrom`), and `ConVarPlayback.Rendered` notes each render's
+value by its read count, so `DrawnBefore` asks the value of the very render it found. Held by
+`DrawnBefore_TwoRendersAtOneReadCount_TakesTheLast` and the five `DrawnBefore_ACvarFlip_TakesTheValueItsRenderRead`
+cases (above the tick rate, paused, in the corpse's two-tick frame, the tick before, the corpse's own frame).
+
+**Round 5: one state machine for the corpse's frame** (D269, the fifth round on one boundary). Rounds 1 to 5 each found a
+fault where the timeline and the host disagreed about a corpse's frame, and each time the cause was the same: the
+corpse's lifecycle was written twice, once in `CorpseFeed` (`Observe`, `DataChanged`, release) for the host and once in
+`DemoTimeline.RecordProp` and a per-command re-describe loop for the timeline. The method changed instead of the patch:
+the timeline's builder now owns a `CorpseFeed` too, calls `Observe` after each packet and `DataChanged` at its frame
+boundary, beside `EndFrame`, and its own corpse list, replacement map and re-describe loop are gone. The timeline's frame
+is a read tick: two commands at one tick are one frame, as a host frame reads every command through its tick
+(`RunFrame_APackUpdatedByASecondCommandOfTheCorpsesTick_IsClosedOnBothPaths`). Then, on the one path
+(*read from published source* unless marked):
+
+- **`m_bDisguised` is the condition before his first update of the frame.** `OnPreDataChanged` runs only when an entity's
+  event is newly queued (`c_baseentity.cpp:2153-2157`, `cdll_client_int.cpp:2026-2035`); round 4 overwrote it at every
+  packet. Both directions are held: cleared by the frame's first packet and updated again by its second, revalidated;
+  disguised by the first and cleared by the death in the second, not
+  (`RunFrame_ASpyUpdatedTwiceInHisCorpsesFrame_TakesHisDisguiseBeforeTheFirst`).
+- **A wearable's creation lasts until its `DATA_UPDATE_CREATED` event runs**, not until its next packet:
+  `m_nWorldModelIndex` is 0 until then (`tf_item_wearable.cpp:796-806`), and `CREATED` overrides `CHANGED`
+  (`cdll_client_int.cpp:2028-2030`). `EntityState.JustCreated` clears at the next packet, so a wearable created and
+  updated in one frame lost its creation's choices; `GearValidation.CreatedThisFrame` keeps them for the frame
+  (`RunFrame_AWearableCreatedAndUpdatedInTheCorpsesFrame_TakesItsCreationsModelOnBothPaths`). The pack's parachute
+  follows, since the creation's choices name no owner.
+- **A revalidated corpse's wearable made in the same frame** validates with the creation's choices when the spy's event
+  runs before the wearable's, and with the translation when after (`QueuedBefore`); round 4's `!revalidated` guard gave
+  the translation either way (`RunFrame_AWearableMadeInARevalidatedCorpsesFrame_TakesTheModelItsEventOrderLeaves`).
+- **A client object a full packet or a new serial recreates is new**: `m_bDisguised` false, no queued event, nothing
+  drawn. `GearValidation.Packet` releases the index at a `Delete` or a `JustCreated` (B877) and the serial-keyed
+  `Forget` is gone (`RunFrame_ASpyRecreatedByAFullPacketBesideHisCorpse_DoesNotRevalidateHisGearOnBothPaths`).
+- **A released object takes its queued event with it** (`~C_BaseEntity`, `c_baseentity.cpp:986`), so a new object in the
+  slot queues where it is made, not where the old one did
+  (`RunFrame_ACorpseRemadeInASlotQueuedEarlierInItsFrame_QueuesAfterTheSpyOnBothPaths`).
+- **The host places a corpse at the tick its packet is read** (`EntityStateTable.ReadAt`), as the timeline does: a
+  corpse in the recording's first full packet is born at 0, not at the packet's block tick
+  (`RunFrame_ACorpseInTheFirstFullPacket_IsBornAtPlaybackStartOnBothPaths`; on `z1800` that packet is at demo tick 6 and
+  holds no corpse, so the corpus comparison could not see it).
+- **A host frame shown again renders once** (`cdll_client_int.cpp:2151`, `:2194`): the show again replaces the show, so
+  the count's first render takes the cvar of the show again (`ConVarPlayback.Rendered`, `VisionRenders.ReplacedFirst`;
+  `DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOn_TakesTheShowAgain` and its `Off` pair).
+
+*Corrected in review round 6:* round 5 still left two remnants of the old split. The revalidation took only a disguise
+that ENDED in the frame, where the engine's test is `m_bDisguised != InCond( TF_COND_DISGUISED )` (`c_tf_player.cpp:4591`),
+either way: a spy disguising in the frame of a feigned death's ragdoll is revalidated too
+(`RunFrame_ASpyDisguisingInHisFeignedDeathsFrame_RevalidatesHisGearOnBothPaths`). And the timeline described a corpse's
+children from its prop tracks, whose parent was resolved at each track's last update, while the host resolved it at the
+build. Gear sent once, before its owner existed, therefore hung off nobody on the timeline. Both paths now describe each
+child at the build with one rule (`PlayerChild.Describe`;
+`RunFrame_GearSentBeforeItsOwnerArrived_IsOnHisCorpseOnBothPaths`). A corpse made and replaced in one frame lists its
+placeholder before its successor (`RunFrame_ACorpseMadeAndRemadeInOneFrame_ListsThePlaceholderFirstOnBothPaths`). A
+checkpoint taken between a corpse's packet and its frame's events carries the pending build, so a window from every tick
+lists the whole build's corpses (`Window_FromACheckpointAtEveryTick_ListsTheWholeBuildsCorpses`, D270).
+
+*Corrected in review round 6 (Sonnet):* the drawn bodies took the host's list, but the death camera
+(`ObserverRagdolls.Of`), the freeze cam's callouts (`FreezeCalloutSources`) and the decapitation sound still read the
+timeline's during play. Below the tick rate a host frame reads several ticks, and a corpse made and deleted inside one is
+never made on the host — `OnDataChanged` runs once a frame (`cdll_client_int.cpp:2020-2041`) — while the timeline,
+reading one tick a frame, makes it, aims the death camera at it and schedules its `TFPlayer.Decapitated`. Every per-frame
+reader now takes `TimelineMoments.CorpsesAt`, and a scheduled client-made sound from a corpse the host holds only as a
+placeholder does not play (`DecapitationSounds.Kept`, in `SoundPresenter.FromHost`). *Superseded in the round 7
+follow-up below:* the placeholder then had no player, so the camera's `Latest` and the callouts' gibs passed it by; it
+now keeps its player and feign death. Blood was already held: it is drawn only at a drawn body's head
+attachment. Held by `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, the timeline's list
+its control.
+
+*Corrected in review round 7 (Sonnet):* that test called the readers itself, so the wiring could be reverted with the
+suite green. The death camera is now held through the viewer: a session plays the demo at the rig's 0.1-second frames,
+one host frame reads 105 and 106, and `ViewerPresenter.CorpseOf` finds no corpse at 105
+(`CorpseOf_ACorpseMadeAndDeletedInsideOneHostFrame_IsNoDeathCameraTarget`). The sound gate ran only on a span the host
+covered; it now runs on every branch of `SoundPresenter.FromHost`, a skip's and an uncovered span's included, and is
+held through `SoundPresenter.Update` (`Update_ADecapitation_PlaysOnlyForACorpseTheHostBuilt`, four cases). It also
+dropped any client sound of the corpse's entity and tick; the decapitation now carries its script
+(`SceneSound.Script`) and only it is dropped (`Update_AnotherClientSoundOfANeverBuiltCorpsesEntityAndTick_IsPlayed`).
+*Corrected in review round 7 (Gemini):* "blood was already held" was wrong. The blood decided which places bleed from
+the timeline's corpse in each place, its player, team and gib, and spurted at the host's body in that place; asserting the
+places align held the creation, not those fields. It now reads the drawn list itself (`TimelineMoments.CorpsesAt`,
+the host's once it has a frame), and lists the bleeding places again when the list is replaced. Held by
+`StepOver_ADecapitationTheHostNeverMade_DoesNotSpurt`: both places answer a `head`, the host's placeholder in the second
+does not spurt, the timeline's list (no moment source) spurts in both, and one presenter that listed the timeline's
+places at 104 lists the host's again at 106 rather than keep the second place, which the placeholder would answer.
+
+*Corrected in review round 7 (Fable):* the sound gate matched a placeholder by slot and tick alone, so a slot made,
+released and made again in one frame, a placeholder and a built corpse both at that slot and tick, dropped the built
+one's sound, which the engine plays (`c_tf_player.cpp:1245`). A decapitation is now dropped only when a placeholder
+holds its slot and tick and no built corpse does (`Kept_ACorpseRemadeInOneFrame_PlaysTheBuiltOnesSoundOnce`, on the
+made-twice specimen). And a jump the host had yet to land (D284) kept the props on the timeline's but the corpses on the
+stale host list it jumped from, so the death camera and the drawn bodies showed the old moment until the landing (D270).
+`CorpsesAt` now takes the host's only when no jump is pending, as the props do
+(`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`).
+
+*The sound's wiring in `ViewerPresenter.Sound` is now held through the session* (review round 7 follow-up): the rig's
+install carries a `TFPlayer.Decapitated` script and a wave, so the schedule holds both corpses' sounds, and
+`PlaySoundsOver` plays the second only when the host made it
+(`PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed`, `…TheHostMade_IsPlayed`; red with the corpses not
+passed). *Corrected in review round 8 (Gemini, Sonnet):* that test asked at the host's playback tick, but the session
+asks at the transport's (`ViewerSession.PlaySounds`, `_transport.CurrentTick`), and the corpses came from
+`LandedHost(tick)`, which is the host only when it stands on exactly that tick. The two disagree on a real frame: the
+header ends at 120, the transport stands on 120, and the host's float `host_frametime` lands a hair short, at 119. There
+the corpses were none, and none kept every sound, so the decapitation of a corpse the host never made played while the
+bodies, the blood and the death camera hid it. The sound now reads `CorpsesAt`, the drawn list, and the test asks at the
+tick the transport was shown, with two cases on that last frame
+(`PlaySoundsOver_ADecapitationTheHostNeverMadeOnAFrameOffItsTick_IsNotPlayed`, `…TheHostMadeOnAFrameOffItsTick_IsPlayed`;
+red on the landed host's list; the control asserts the frame was off the host's tick). What was heard and the soundscape
+stay on `LandedHost`: they are records of wire data, which the timeline holds for the same tick (the HUD's rule, D283
+group B); whether a corpse was built is state of the host's frame, so it follows the bodies.
+
+*Corrected in the same follow-up, the freeze callouts:* this note said the two lists give the callouts the same answer.
+They did not. A placeholder had no player, so every walk of a player's corpses passed it by: the host found the death
+before it, and a gibbed or decapitated first death's pieces, still simulated, were offered as the callouts' gibs. The
+engine killed the player all the same, so his respawn purged them (`ClientPlayerRespawn`, `c_tf_player.cpp:7994`). The
+placeholder now keeps the ragdoll's networked player and `m_bFeignDeath`, as its creating packet carried them
+(`CorpseFeed._madeAs`), and threw nothing, which it did not
+(`SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone`, red with the player dropped). *Interpolated, not
+arithmetic as first written (review round 8, Sonnet):* the engine never evaluates `m_hPlayer` for a ragdoll released
+before its `OnDataChanged`, so which player the placeholder names is our rule, the built corpse's applied to it. From the
+readers' code, `Latest`, `Before` and `Thrower` then choose the same place on both lists, because the places align (the
+assertion in `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, red when the placeholder's
+slot is moved) and they read the same fields: the first tick and feign death, which are networked, and the player, which
+each list resolves at the end of its own frame and which can therefore differ (below). The callouts' two sources are then `roots` and `massCentres`, keyed by place and filled only for drawn
+bodies, which are the host's, so a placeholder's place has neither on either list. One case still differs: a
+placeholder that was a feign death that threw. The timeline built it, so its walk stops there. The host's does not, and
+walks on to an earlier feign death's pieces, which is the engine's answer, since that `CreatePlayerGibs` never ran. The
+wiring takes the host's list: `WithFreezeCallouts` hands `FreezeCalloutSources.Of` what
+`FramePresenter.FreezeCalloutCorpses` gives, the host's list itself once it has a frame
+(`FreezeCalloutCorpses_WithAHostFrame_IsTheHostsList`, red on the timeline's). *Corrected in review round 8:* "the list
+is the lowest point it can be held" was wrong, because the call site in `WithFreezeCallouts` was not held: reverted to
+`frame.Timeline?.Corpses`, the suite stayed green. The sources are non-empty only under corpse physics, which no frame-level
+rig runs, so the test reads what the frame hands `FreezeCalloutSources.Of` instead (`FramePresenter.FreezeCalloutsOf`):
+a freeze-cam state with a local player hands it the host's list
+(`WithFreezeCallouts_WithAHostFrame_HandsTheCalloutsTheHostsList`, red on that revert; the control: outside the freeze
+cam nothing is asked).
+
+*Added in review round 8 (Fable), the gib walk:* `RagdollProps.ThrowsPieces` walks a player's feign deaths back from a
+gibbing to find whether `m_hFirstGib` is still held (`c_tf_player.cpp:1070`, `:1102`). A placeholder ends the walk as its
+packet made it: a real death there means a respawn since, which cleared the handle (`:7992-7994`), so the gibbing throws;
+a feign one there left him alive and threw nothing, so the walk goes on to the earlier feign gibbing, and the gibbing
+throws none (`Fill_ADeathAfterARealDeathTheHostNeverBuilt_ThrowsItsOwn`, `…AFeignDeathTheHostNeverBuilt_ThrowsNothing`,
+`…APlaceholderNamingNobody_ThrowsNothing`). The placeholder's feign death is held through the feed
+(`CorpsesAt_AFeignDeathTheHostNeverBuilt_KeepsItsFeignDeath`, on the fixture's new `feignDeath`; red with it dropped).
+
+*Corrected in the next follow-up:* the placeholder's player was resolved when its packet arrived, so a dead player who
+came back later in the same frame (deleted, then re-entered in a second packet after the corpse's) gave a handle-era
+placeholder no player. `m_hPlayer` is an `EHANDLE`, looked up when used. A built corpse uses it in `CreateTFRagdoll`,
+after every packet of the frame (`cdll_client_int.cpp:2194`). So the placeholder now keeps `m_hPlayer` and
+`m_iPlayerIndex` as sent and resolves them at the frame's data-change events, by the built corpse's own rule
+(`DemoTimeline.DeadPlayer`, `CorpseOwner`). Held by
+`CorpsesAt_ANeverBuiltCorpseWhosePlayerArrivesLaterInTheFrame_KeepsHisIndex` (the fixture's new `playerHandle` and
+`ownerReturnsAt`), red when resolved on arrival, and red with the handle dropped; the control is the timeline's built
+corpse, resolved. *Interpolated:* the engine resolves no placeholder's player at all, since it never builds one; the rule
+is the built corpse's, at the same moment.
+
+*Review round 8 (Fable) asked that both lists agree when the player comes back in a LATER tick of the host frame.* They
+do not, and they should not: each resolves at the end of its own frame. The host's frame reads 105 and 106, so at its
+data-change events the player who returned at 106 is there and the placeholder keeps him. The timeline's frame is one read
+tick, so it builds the corpse at 105's end, where `m_hPlayer.Get()` finds nobody (`c_tf_player.cpp:681-930`), which is
+what a client reading one tick a frame does. One rule, two frames
+(`CorpsesAt_APlayerReturningInALaterTickOfTheHostFrame_IsTheHostsAndNotTheTimelines`, red with the placeholder's handle
+dropped). The timeline's answer is drawn only while a jump waits on the walk (D284), which draws the timeline's props as
+well, so it is the stand-in's whole moment and not a mix.
+
+*Corrected in review round 8 (Fable), the frame a jump lands on:* the walk runs on its own thread, so a jump the frame's
+first reader found waiting could land at a later reader of the same frame. `FrameSequence` runs the moment (`Simulate`)
+before the camera (`PlaceCamera`), and the camera's `SpectatorView.Observing` asks `eyes.PlayersAt`, which advances again:
+the bodies were drawn off the timeline and the camera and the callouts read the host's. `TimelineMoments.HostFrame`, opened
+and closed with the host frame by `MomentPresenter.HostFrame`, now keeps the first answer to the end of the frame, as the
+engine's one `_Host_RunFrame` shows one moment. Held by
+`CorpsesAt_AJumpTheWalkReachesMidFrame_StaysTheTimelinesUntilTheNextFrame`: the walk is stepped by hand to `dem_stop`
+between the props and the players; red with the latch or with the presenter's call removed; the control is the next
+frame, which lands. And a landed jump returns the host's list
+(`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`, which now lands it and is red when `Advance` does not
+record the landing). `DecapitationSounds.Kept` is a loop now, which allocates nothing on a frame that drops nothing
+(`Kept_ASoundDroppedBetweenTwoOthers_KeepsBothInOrder`; round 9 adds a drop at the start, two drops, and the same list
+back when nothing drops, `Kept_DropsAtTheStartAndTwice_KeepsTheRestInOrder` and `Kept_NothingDropped_IsTheSameList`).
+
+*Review round 9 (Sonnet, Fable), the last frame's tick.* Round 8 pinned the host at 119 on a frame the transport shows
+as 120 and called it the float. Is that the engine's? *Decompiled:* `Host_FilterTime` (engine.dll `0x1801a1920`) keeps
+`host_frametime` as a float, and `_Host_RunFrame` (`0x1801a5eb0`) widens it into the double remainder it divides by the
+tick interval (itself a float). *Corrected in review round 10 (Fable):* round 9 said a float 0.1 runs six ticks where a
+double's would run seven. It does not follow: `(float)0.1` is above 0.1 and the widened `0.015f` below 0.015, and both
+push to more ticks, not fewer. *Measured* (the session rig, the remainder printed at each `RunFrame`): the frames before
+run 7, 7, 6 ticks over 0.1 s each, and the float rounding of each frame time leaves the remainder a few hundred-millionths
+of a second ahead, so the last frame before the transport stops starts at drawn tick 113.33333600, not 113.33333333. The
+transport asks the host for exactly 120, and the viewer turns that into a frame time, `(120 − DrawnTick) × interval` =
+0.09999995771795515 s (`DemoPlayback.AdvanceTo`). As a float that is 0.09999996, rounded down, so the remainder comes to
+0.10499999672 s, 6.99999994 intervals: six ticks, the host on 119, and a remainder a hair above one interval (drawn tick
+120.00000006). The next frame asks for 120 again, which is within a millionth of a second of the drawn tick, so nothing
+more is run (`SameFrameSeconds`). *Arithmetic:* the engine's host, handed the same frame time, does the same, so the host
+is not the divergence and is not changed. *Not read:* whether the engine's `numticks * interval_per_tick` is a float or a
+double product, which moves the drawn tick by a hair and not the playback tick. What the engine never does is aim a frame
+at a tick: its frame times are the wall clock's, and the frame after adds time and reads 120. The viewer's transport is
+the divergence (B937): it derives the last frame's time from a target tick and then stops at the header's
+`PlaybackTicks`, where the engine plays on to `dem_stop` (`CDemoPlayer::ReadPacket`).
+
+*Corrected in review round 10 (Fable):* round 9 said the next item removed this divergence's cost. It moved it. The
+sound no longer plays without its body, but a corpse made at 120 is now never built and its sound never plays, because
+the host never reads 120; the engine reads it on the next frame and plays both. That cost is B937's.
+
+*Review round 9 (Sonnet, Fable), a decapitation the host has not read yet.* The sound schedule is crossed on the
+transport's tick and the bodies are built on the host's, so a decapitation made in (host tick, shown tick] crossed the
+schedule before the host had read its corpse: `Kept` found neither a built corpse nor a placeholder and played it, with no
+body, blood or death camera. Mid-demo the same: a corpse made at T and deleted at T+1, crossed in frame N, was a
+placeholder only in frame N+1, too late to drop it. The engine emits `TFPlayer.Decapitated` from the ragdoll's
+`OnDataChanged` (`c_tf_player.cpp:1239-1245`), when the host reads it. So `DecapitationSounds.BuildOf` now tells three
+answers apart, built, never built and not read, and a sound whose corpse is not read waits in `SoundPresenter`'s list: it
+plays in the frame the drawn list builds the corpse, is dropped in the frame it is a placeholder, and is forgotten on a
+skip (`Kept_ADecapitationNotReadYet_PlaysInTheFrameThatBuildsItsCorpse`, the control built at once;
+`PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed`, on the last frame; red when not read counts as built,
+and red when a skip keeps the list).
+
+*Review round 9, the latch's edges.* A seek's pre-roll poses one playthrough frame per tick inside one viewer frame
+(`FramePresenter.Seek`), so `MomentPresenter.NextPreRollFrame` resets the latch with each
+(`NextPreRollFrame_AfterAJumpWaited_AsksItAgain`; the control: the same frame still waits). A source set inside an open
+host frame took the frame over, the old closed and the new opened. *Removed in review round 10 (Fable, D180):* the demo
+load is the only setter of the window's source, and it runs outside `FrameSequence.Run`, so no production path reached
+it; the forwarding and its test are gone. `CorpsesAt` does not land a jump itself: the sound stage runs after `Simulate`
+(`FrameSequenceTests.Run_OverAFrame_FollowsTheEnginesStageOrder`), whose props land it. While paused no reader advances
+(B399), so after a jump while paused the corpses stay the timeline's until play resumes, and the bodies with them, since
+`RagdollProps` is filled from the same `CorpsesAt` (`CorpsesAt_AJumpWhilePaused_IsTheTimelinesUntilPlayResumes`; red when
+a paused frame advances). That is the props' own rule. A drawn corpse's `PlayerIndex` can change when the jump lands, the
+timeline's player for the host's: the same switch of the whole moment the props make on a pending jump, not a new one.
+
+*Review round 10 (Fable, Sonnet), the waiting list and the seek's deck.* A seek whose pre-roll dealt the deck lands in an
+update that need not be a skip (a pre-roll spread over frames lands after the frame that took the skip), so `Kept` did
+not forget what waited, and a decapitation queued before the landing played again when play next crossed its corpse.
+The landing now forgets the list (since round 11, what was queued before it; below; the control,
+`Update_ADecapitationWaitingWithNoLanding_PlaysWhenItsCorpseIsBuilt`). The pre-roll and the landing dealt every
+scheduled `TFPlayer.Decapitated`, where a played frame plays only a built corpse's, so a seek landed another deck than
+the playthrough's (D270): both deal by the same rule now, the pre-roll's against its timeline's corpses (one read tick a
+frame, as its ticks are) and the landing's against the drawn list
+(`AdoptDeck_ADecapitationNeverBuilt_LandsWithThePlaythroughsDeck`; red with either list dropped). Dead code went with it
+(D180): `Kept`'s `!repositioned` guard on queueing, since a skip's frame plays no scheduled sound. A frame the sound sits
+out keeps the list, as it keeps every scheduled sound for the next pass (`SoundPresenter.SitOut`).
+
+*Corrected in review round 11 (all four seats):* round 10 also deleted the `Schedule` setter's clear, saying a new
+schedule's first pass is a skip. It need not be: a fresh move that was a played step makes `FrameSkip.Take` answer false,
+and `Advance(tick, false)` is not a skip, so the old demo's waiting decapitations survived into the new one. The clear is
+back (`Schedule_SetWhileADecapitationWaits_ForgetsIt`, red without it; the control, `Schedule_KeptWhileADecapitationWaits_PlaysIt`).
+And round 10's landing forgot everything waiting, including a decapitation of the landing frame's own ticks (after the
+pre-roll's last) whose corpse the drawn list had not read: the playthrough's frame there queues it and plays it when the
+corpse is built, so the seek lost it. The landing now forgets what was queued before it and queues its own ticks' unread
+decapitations, as the playthrough's frame does (`Update_ADecapitationWaitingAtTheLandingsOwnTick_PlaysOnceWithThePlaythroughsDeck`,
+red without the queueing; `Update_ADecapitationTheLandingsPreRollDealt_IsNotPlayed`, red without the forgetting). Only
+forgetting what is at or before the pre-roll's last tick, as first proposed, would keep a sound queued before a seek
+BACK whose tick play crosses again, and play it twice.
+
+*Corrected in review round 12 (Fable):* that last sentence holds only if the landing were the first thing to forget. It
+is not: a seek's jump is a skip, the frame that takes it repositions the schedule's cursor and `Kept` forgets the list
+there, and only a reposition moves the cursor back, so play crosses a tick again only after that frame has forgotten
+it. The proposed rule ("forget at or before the pre-roll's last tick, queue the landing's own if absent") is therefore
+equivalent on every path read, and the full clear stays as the simpler of the two, not the only guard. Measured: the
+new `Update_ADecapitationQueuedPastASeekBack_PlaysOnceWithThePlaythroughsDeck` (queued at 60, a landing at 50 with the
+pre-roll dealt through 49, play to 61 with the corpse built) stays green under the proposed rule and under `Kept`'s
+clear removed alone, and goes red, two plays, with both. Every case's pre-roll deals over a timeline that built the
+corpse, and every case compares the deck with the playthrough's.
+
+*Corrected in review round 13 (Fable):* round 12's tests ran a skip frame before the landing, a sequence production
+does not run. No sound step runs while a pre-roll skips (`ViewerPresenter.StepSounds` returns at `FollowListener`, its
+comment "A seek's move is its landing's to take"), so the landing's own `Update` is the first after the jump and takes
+the skip in the same call as `DealRebuiltLanding`. The tests now land that way. `SoundPresenter.WaitingDecapitations`,
+read only by a test whose play count already caught the same failure, is deleted (D180).
+
+*Corrected in review round 14 (Sonnet, Fable):* a paused snap is the exception. `Snap` calls `BeginRebuild` with no
+`ReplaySkip` (`FramePresenter.Seek.cs`), so its landing takes no skip, `Kept` forgets nothing, and `DealRebuiltLanding`'s
+clear is the only guard there. Two snap cases now land with no skip
+(`Update_ADecapitationAPausedSnapsPreRollDealt_IsNotPlayed`,
+`Update_ADecapitationWaitingAtAPausedSnapsOwnTick_PlaysOnceWithThePlaythroughsDeck`), red with that clear removed.
+
+*Corrected in review round 15 (Fable), and the method changed (D269):* fifteen rounds had patched the landing because the
+pre-roll and the playthrough decided a decapitation by two different lists. The pre-roll's `DealOnly` asked the
+timeline's corpses, which hold every corpse by its tick, so it dealt a sound at its tick; the playthrough asks the drawn
+list (`TimelineMoments.CorpsesAt`), which builds a corpse only in the host frame that reads it, so it queues the sound
+and plays it then. The two agree only when no decapitation's corpse is still unread at the landing, and every round
+found another case where one was: last, a paused snap, whose window runs through its own tick (`Rebuild.End` is the
+target's next), so a decapitation at that tick was dealt by the pre-roll and never played, where the playthrough plays
+it after the resume. The round 14 tests had modelled the snap's window as ending the tick before, so they could not see
+it. Now the window's frames wait on the list each one drew, as a played frame does (`DealOnly(tick, drawn)`), the
+landing takes what still waits at the window's end in place of its own list (`AdoptDeck`), and its frame waits or deals
+by `DecapitationSounds.Kept` like any played frame. Round 12's "dealt by the pre-roll and forgotten" case is gone with
+it: a sound before the landing whose corpse is still unread waits and plays once, as the playthrough plays it. Measured,
+each sabotaged alone: not adopting the pre-roll's list reddens three of the five
+`Update_ADecapitationWaitingAcrossALanding_PlaysAsThePlaythroughDoes` cases, the window deciding by the timeline
+reddens the same three, and adding to the landing's list instead of replacing it reddens both paused snap cases (two
+plays). The light ticks before the window, the checkpoint pass and a seek whose host has yet to land still decide by
+the timeline, since `CorpsesAt` answers the timeline's list until the seek's host lands, which is group G's.
+
+*Corrected in review round 16 (Sonnet, Fable, Gemini, GLM):* round 15's scenario needs a drawn list that has not read
+the corpse at the window's last tick, and production never hands the window one. A seek whose host has yet to land
+gets the timeline's list. A paused snap makes no transport jump (`Snap` calls `BeginRebuild` and nothing else), so its
+window gets the host's list (Fable), but each window frame reads one tick, so that list holds every corpse made by
+then, which is what the timeline holds. The two lists part only in a host frame spanning several ticks: a corpse made
+and deleted inside one, or one not read yet. A window frame never spans several. So round 15 is a structural change
+and not a fix of anything production could show: the window now runs the played frame's rule (`Kept`, the waiting
+list adopted at the landing) on whatever list it is given, so the two can no longer disagree once group G hands the
+window a host that lags. The tests hand the presenter an unread list directly, and that is what they hold: the rule,
+not a production path. And the adopted list leaked across a demo change: a seek's `AdoptDeck`, then a new schedule
+before the landing's `Update`, put the old demo's waiting decapitations into the new demo's first frame. The
+`Schedule` setter now forgets the landing it owes, beside the presenter's own waiting decapitations (round 11)
+(`Schedule_SetBetweenASeeksAdoptionAndItsLanding_LandsNothingOfTheOldDemo`). Clearing the adopted pre-roll's list as
+well was tried and survived its sabotage: with no landing owed nothing reads it, and the next adoption replaces it, so
+it went. Round 17 (Sonnet, Fable) found two more of the old demo's leftovers there: a checkpoint's deck an approximate
+seek adopted and no sound past its tick had taken yet, which would replace the new demo's deck at its first sound past
+that tick, and the view's logged deals, which the new demo's first adoption under another camera would deal again. The
+setter forgets both (`Schedule_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere`,
+`Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption`). Those two are our own seek bookkeeping, which the engine
+has no copy of: they go because a new demo has had no seek, not on any engine citation.
+
+Round 18 (Sonnet, Fable, Gemini, GLM between them) swept every field of the presenter and found two pieces of the
+client's own state the setter kept. The whiz timer: `CBulletWhizTimer` is a `CAutoGameSystem` whose `LevelInitPreEntity`
+sets `m_nextWhizTime = 0` (`src/game/client/clientsideeffects_test.cpp:192-195`, read from the SDK). Ours reset only when
+the run time went back, so a new demo whose ticks started past the old one's last whiz heard nothing until its clock
+passed the old timer, which could be never. A demo open is that level load: its sign-on loads the demo's map, and the
+open itself goes through `SCR_BeginLoadingPlaque` (cited below). Each player's foot and step cache: `m_nStepside` is a
+`C_PlayerLocalData` member (`m_Local.m_nStepside`, `c_playerlocaldata.h:56`) and `m_StepSoundCache` a `C_BasePlayer`
+one (`c_baseplayer.h:634`), both gone with the entities a level load releases. Ours kept them, so player 3's first step in the
+new demo took the foot the old demo's player 3 had left. `UpdateStepSound`'s `iSkipStep` is a function static and
+lives for the process, so it stays (`Schedule_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip`,
+`Schedule_SetAfterAWhiz_StartsTheWaitAtZero`). *Evidence class:*
+- The whiz reset and the step fields' owners are read from the SDK.
+- The channels a demo open stops are read from the decompiled engine: `StartPlayback` reaches
+  `SCR_BeginLoadingPlaque` (engine.dll FUN_1800e9ba0), which calls `S_StopAllSounds( true )` (FUN_18002ffb0). That
+  citation is the one already in `SoundPresenter.Update`.
+- What stays across a demo is the deck's flags, in soundemittersystem.dll (B504), and `iSkipStep`.
+
+And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
+so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
+children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
+him. *Read from published source:* a disconnect runs `CTFGameRules::ClientDisconnected` → `TeamFortress_ClientDisconnected`
+(`tf_gamerules.cpp:13342`, `tf_player.cpp:13344`), whose `RemoveAllWeapons` (`tf_player.cpp:20556-20580`) calls
+`RemoveWearable` on each of `m_hMyWearables`, and `CBasePlayer::RemoveWearable` unequips it — `SetOwnerEntity( NULL )`
+(`econ_wearable.cpp:223`) — and `UTIL_Remove`s it (`player.cpp:7594-7608`). `UpdateOnRemove` alone would not do it:
+`CBaseCombatCharacter::UpdateOnRemove` removes `m_hMyWeapons` only (`basecombatcharacter.cpp:838-863`), and the player's
+and `CTFPlayer`'s add nothing for wearables (`player.cpp:667-684`, `tf_player.cpp:3326-3334`). *Corrected in review round 7:* round 6 first pruned the last draw's parachute
+set of deleted players at each frame's end. A test was asked for, and the reading for it found no path that reads a
+deleted player's entry: a reused slot is released as `JustCreated` before anything reads it, and `EndFrame` rewrites
+every held player's entry each frame. A line no production path can observe was deleted rather than tested (D180).
+
+The corpus comparison (`CorpusHostCorpseTests`) now also compares `GearRevalidated` and each worn item's parachute and
+vision choices on `z1800`, and the host's revalidated corpse is drawn under `tf_spectate_pyrovision` through
+`host.Corpses.All` (`PropsAt_AHostCorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar`).
+
+**The worn set lists every reachable vision choice.** `WornModels.From` listed only a merged track's own model. A Pyro,
+Halloween or Rome override, or a translated world model, was therefore loaded baked and drawn away from its parent. This
+held for a living hat as well as a corpse's. Held by `From_AWearableWithAPyroOverride_ListsTheOverride`. Since review
+round 3 it lists only what `Resolve` can return (`VisionModels.Reachable`): a none-mode override shadows the pack, the
+translation and the wire's model, and a pack shadows the translation. `Reachable_EveryChoice_ListsWhatResolveCanReturn`
+resolves every flag, both conditions and the creation's choices, and checks each answer is listed.
+
+**The gear is walked in the engine's order** (review round 2). The attachments walk the dead player's `m_hMyWearables`
+from the last element down (`CreateBoneAttachmentsFromWearables`, `c_tf_player.cpp:10176`). The body is the player's
+own `m_nBody` (`:790-793`), which `RecalculatePlayerBodygroups` builds in three passes (`tf_player_shared.cpp:13693-13709`):
+the weapons up `m_hMyWeapons` (`CTFWeaponBase::UpdateWeaponBodyGroups`, `tf_weaponbase.cpp:6202`), the wearables up
+`m_hMyWearables` (`CEconWearable::UpdateWearableBodyGroups`, `econ_wearable.cpp:300`), then the held weapon's
+deployed-only groups. So `DescribeCorpse` ranks each child by its place in the dead player's two lists, on both paths.
+A child in neither list is on neither walk, so it is dropped (review round 3). Each kind is filtered on its own list:
+weapons when `m_hMyWeapons` was sent, wearables when `m_hMyWearables` was. *Measured* with the schema probe on the gcor
+SourceTV specimens: protocol 11 (2007, build 3258) and protocol 14 (2008, build 3420) send `m_hMyWeapons` alone; protocols
+15 (2009, build 3862; 2010, build 4231), 16 (2011, build 4604) and 24 (2013, build 1729296; live, build 11138802) send
+both. Round 3's first version keyed both on the weapons list, which dropped every hat on the two oldest eras. Held by
+`RunFrame_ACorpseWithAWeaponsListOnly_KeepsEveryHatOnBothPaths`. Entity order is kept for a kind whose list was never
+received, in an era before it or with the player out of the table; it is held by
+`RunFrame_ACorpseWithGearAndNoLists_WalksByEntityIndexOnBothPaths`. *Corrected in review round 2:*
+round 1 sorted by entity index, chosen because the timeline's track order and the host's table order disagreed on 261
+of 407 `z1800` corpses. That was a divergence, not a choice (D89). Held by
+`RunFrame_ACorpseWithGear_WearsAndCarriesInTheEnginesOrderOnBothPaths`, whose lists disagree with entity order.
+
+The corpse stays open (`LastTick` at `int.MaxValue`) while its entity is held and in the PVS, is closed at a `Leave`
+and reopened when it comes back, and is closed for good when its client object is released: a `Delete` at that tick (a
+dormant corpse keeps the tick it left on), or a new object in its slot (`EntityState.JustCreated`: a new serial of any
+class, or any `Enter` of a full packet, B877) at the tick before. Later updates of the same corpse do not describe it
+again, as `OnDataChanged` does not. Both lists are in creation order, `FirstTick` then entity index, so the host's list
+is the start of the timeline's and each corpse keeps its place: `RagdollProps` draws a corpse under the index of its
+place in the list, and since review round 1 its gibs too (`GibEntityIndex(at, piece)`; keyed on the slot, two gibbed
+corpses of one slot whose pieces were both in the world drew under the same indices). A second `dem_datatables` makes a
+new entity list, and a new `CorpseFeed` with it.
+
+`TimelineMoments.CorpsesAt` draws the last host's corpses once it has read anything, wherever the drawn tick stands:
+past `dem_stop`, inside a tick, on a fractional step back. Only before any host frame, or on a jump the host has yet to
+land, is the timeline's list drawn, and every other per-frame reader takes the same list (round 6; the jump, round 8).
+
+**The control found a timeline bug** (measured on `z1800`, `CorpusHostCorpseTests`). With the creation fields equal and
+in the same order for every corpse, 1,600 corpses still ended at a different tick: a corpse at index 746, born at 926,
+ended at 3610 on the host and at 12670 on the timeline. The timeline closed a corpse on a `Delete` but kept its record in
+the slot, so every later `Delete` at that index, of a later occupant, moved the first corpse's end on. The server
+removes a player's old ragdoll when he dies again (`UTIL_Remove( m_hRagdoll )`, `server/tf/tf_player.cpp:15602`), so the
+host's 3610 is the right end. The timeline now takes a deleted corpse out of its slot as it closes it, and after the
+fix every corpse of `z1800` begins and ends at the same ticks on both lists. Held synthetically by
+`RunFrame_ACorpseDeletedThenAnotherInItsSlot_EndsTheFirstAtItsDelete`. The timeline also used to list corpses in the
+order their slots were last written; since round 5 it takes the same `CorpseFeed` list, built in creation order.
+
+**The timeline describes a corpse once too** (review round 1). Round 0 left it describing a corpse again at each later
+update, so its yaw followed the respawned player's eyes; it now describes at the creating packet and keeps that, and a
+corpse still held at the file's end ends at the last tick read rather than open. *What is left between the two* (since
+round 5's one state machine): both describe at the frame's data-change events, with each child described at the build
+(`PlayerChild.Describe`, round 6), but the timeline's frame is a read tick and the host's a host frame, which may read
+several ticks. So only state that changes between two ticks of one host frame differs
+(`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond` asserts both), and a corpse made and released
+inside such a frame is a placeholder on the host and a corpse on the timeline. That is why no per-frame reader takes the
+timeline's list once a host has a frame, except on a jump the host has yet to land (round 6; the jump, round 8). At a tick a frame, which the corpus test plays, the two are the same.
+
+**Not moved, and why.** The whole-demo readers stay on the timeline until their own groups: the corpse physics record
+(D181, above Valve, simulated ahead in the background, and the death camera's record of it), the blood and
+decapitation-sound schedules (`BurstEffects`, `DecapitationSounds.For`, group C's client-made sounds; each is held to the
+host's list as it plays, above), and the probes (group H). *Corrected in review round 1:* this said they
+"agree with what is drawn". The D181 record cannot be fed from the host, because it is built over the whole demo before
+play reaches a corpse; it reads the timeline's list, which matches the host's except for the multi-packet-frame cases
+above. Those cases are group G's, where a seek's host rebuilds the list it draws.
+
+**For group G.** The host's corpses are a field of the host, so `StateCopy` carries them in a snapshot and a restore
+brings them back. The physics of each corpse is not the host's: it is the Scene layer's `EntityModels`, seeded from the
+death and stepped (or read from the D181 record), and a seek rebuilds it there. That stays as it is until the snapshot
+design gives a seek its own host at each tick.
+
+Group G's open items from group F's review round 1, filed there and not done here:
+
+- **Item 3, the D181 record.** The corpse physics record is still built from the timeline's list, so it must be fed
+  from the host's corpses once a seek has its own host.
+- **Item 12d, the host skip test.** No test plays a `demo_gototick` skip on the host and asserts the corpses it then
+  holds (D250).
+
 ## Not read here
 
 

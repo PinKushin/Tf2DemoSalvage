@@ -370,6 +370,41 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             : null;
     }
 
+    /// <summary>
+    /// The flags a corpse took its gear's models with, whichever list drew it (D283 group F, B873): the drawn render's before
+    /// its first tick, with the cvar as that render read it (<see cref="LocalVisionHistory.DrawnBefore"/>); none before the
+    /// install computes them.
+    /// </summary>
+    /// <remarks>
+    /// **Baked, as the engine bakes them, by the render that came before.** `CreateBoneAttachmentsFromWearables` copies the
+    /// wearable's model NAME into a `C_EconWearableGib` (`c_tf_player.cpp:10219`, `:10232`), a `CEconEntity` with no
+    /// overrides, so its own per-draw `ValidateModelIndex` keeps that model: a later vision change, or a later
+    /// <c>tf_spectate_pyrovision</c>, never reaches it. The model is what the wearable's last validation chose, the draw of
+    /// the render before. **A rewind or a jump makes that render again** (TF2 reloads and replays the file), so the answer is
+    /// the drawn playback's since its last reload, with the cvar of its replay: nothing is kept across one.
+    ///
+    /// **One thread** (round 3): the presenter's frame thread is the only caller, through <see cref="PropsAt"/> after
+    /// <see cref="VisionFrameAt"/> in each frame, and the HUD's <see cref="VisionPlayedBefore"/> runs on that thread too
+    /// (<c>FramePresenter.Hud.cs</c>); the HUD's background step builds no vision. So neither takes a lock.
+    /// </remarks>
+    /// <param name="corpse">The corpse; one whose dead spy's `UpdateWearables` ran in its own frame (<see cref="SceneRagdoll.GearRevalidated"/>)
+    /// takes that frame's render (D283 group F round 4).</param>
+    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>; 0 without the install's facts.</returns>
+    public (int Vision, int WeaponVision) CorpseGearVision(SceneRagdoll corpse)
+    {
+        if (!timeline.LocalVision.Computed)
+        {
+            return (0, 0);
+        }
+
+        return corpse.GearRevalidated
+            ? timeline.LocalVision.DrawnAt(corpse.FirstTick, _spectatePyrovision)
+            : timeline.LocalVision.DrawnBefore(corpse.FirstTick, _spectatePyrovision);
+    }
+
+    /// <summary><see cref="CorpseGearVision"/> as the delegate <see cref="PropsAt"/> hands on, made once.</summary>
+    private Func<SceneRagdoll, (int Vision, int WeaponVision)>? _corpseGearVision;
+
     /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
     private readonly ConVarPlayback _playthrough = new();
 
@@ -398,6 +433,26 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>The jump count when the last frame landed: a jump that waits on the walk is not taken until it lands.</summary>
     private int _jumps;
+
+    /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
+    private bool _inHostFrame;
+
+    /// <summary>The jump count this open host frame found waiting on the walk, or null: it waits for the rest of the frame.</summary>
+    private int? _waitingThisFrame;
+
+    /// <summary>Opens or closes one host frame, inside which every reader sees one moment (D270, round 8).</summary>
+    /// <param name="open">True at the frame's start, false at its end.</param>
+    /// <remarks>
+    /// The walk runs on its own thread, so a jump its first reader found waiting (D284) could land at a later reader of the
+    /// same frame: the bodies drawn off the timeline, the camera and the callouts off the host. The engine's frame shows one
+    /// moment (`demo_gototick` lands inside one `_Host_RunFrame`), so the frame's first answer holds to its end. Outside a
+    /// host frame (a test, a scrub on the window thread) every reader asks again.
+    /// </remarks>
+    public void HostFrame(bool open)
+    {
+        _inHostFrame = open;
+        _waitingThisFrame = null;
+    }
 
     /// <summary>
     /// The classes <see cref="Playback"/> draws: doors first (D283 step 5), then the projectiles whose client code is their
@@ -490,9 +545,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // taken as landed while waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
 
+        // A jump this frame's first reader found waiting waits for every later reader of the frame too (HostFrame).
+        if (_waitingThisFrame == jumps)
+        {
+            return false;
+        }
+
         // Rendered later, with the gates the frame's own view decides (`DemoPlayback.Render`, after `SetUpViews`).
         if (!playback.AdvanceTo(tick, jumps != _jumps))
         {
+            _waitingThisFrame = _inHostFrame ? jumps : null;
             return false;
         }
 
@@ -692,7 +754,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             // times. Null is the first frame, where treating every corpse as unseen is right: their
             // timers have only just started.
             RagdollProps.Fill(
-                timeline.Corpses,
+                CorpsesAt(),
                 tick,
                 classes,
                 into,
@@ -709,9 +771,25 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
                 timeline.RecorderEntityIndex,
-                Clock);
+                Clock,
+                _corpseGearVision ??= CorpseGearVision);
         }
     }
+
+    /// <summary>
+    /// The corpses drawn (D283 group F): those the host's entity list has created (<see cref="DemoHost.Corpses"/>) once it has
+    /// read anything, whether or not it stands on the drawn tick — past `dem_stop`, a frame held across a tick, a step back
+    /// inside one; the timeline's only before any host has (a seek's own host is group G's). Every per-frame reader takes
+    /// this one list — the drawn bodies, the blood, the death camera, the freeze cam's callouts — and the decapitation sound
+    /// is held to it (`DecapitationSounds.Kept`), because a host frame spanning ticks builds only what its entity list holds
+    /// at its end: a corpse made and deleted inside one is a placeholder there, ending before it starts, with the player and
+    /// feign death it was made with, which the timeline built in full. Only
+    /// the whole-demo corpse record stays on the timeline (<see cref="RecordedCorpses"/>, D181), which is above Valve. A jump
+    /// the host has yet to land (D284) keeps the timeline's, as the props do, rather than the stale list it jumped from (D270).
+    /// </summary>
+    /// <returns>The corpses.</returns>
+    public IReadOnlyList<SceneRagdoll> CorpsesAt() =>
+        Playback is { Host: { Frame: not null } host } && (Jumps?.Invoke() ?? 0) == _jumps ? host.Corpses.All : timeline.Corpses;
 
     /// <summary>Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsAt"/> draws them with (D181).</summary>
     /// <returns>The corpses and gibs, or none when there is no class table yet.</returns>

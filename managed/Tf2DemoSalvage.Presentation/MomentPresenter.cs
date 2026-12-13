@@ -379,6 +379,9 @@ public sealed class MomentPresenter
         _hostFrameRead = null;
         _hostFrameDrawn = false;
 
+        // And the source's, whose frame keeps one answer to a jump waiting on the walk (D270).
+        (Source as TimelineMoments)?.HostFrame(open);
+
         if (open)
         {
             _hostFrames++;
@@ -396,6 +399,9 @@ public sealed class MomentPresenter
             _hostFrameRead = null;
             _hostFrameDrawn = false;
             _hostFrames++;
+
+            // Its own frame for the source too: a jump that waited in the last pre-roll frame is asked again (round 9).
+            (Source as TimelineMoments)?.HostFrame(open: true);
         }
     }
 
@@ -571,6 +577,10 @@ public sealed class MomentPresenter
         // **Paused is a different sample, not the same one frozen** (B399): the engine clears
         // `s_bInterpolate` while paused (`c_baseentity.cpp:3226`), so every entity draws its last
         // received position with no `cl_interp` delay. A `--shot` capture is a paused frame.
+        // **The frame's flags before its props** (D283 group F): `OnRenderStart` computes them (`cdll_client_int.cpp:2151`)
+        // before the frame's `OnDataChanged`s build its corpses (`:2194`), whose gear a jump's replay renders first.
+        VisionFrame? vision = PreRolls ? VisionDrawn : DrawnVision(source, tick);
+
         if (PlayersOnly)
         {
             _props.Clear();
@@ -652,7 +662,7 @@ public sealed class MomentPresenter
             ReadFrom = frameRead,
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
-            Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
+            Vision = vision,
 
             // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
             // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).

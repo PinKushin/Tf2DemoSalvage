@@ -181,6 +181,30 @@ public sealed class DemoHost : IDisposable
     /// <summary>The game events, HUD user messages and the demo's own sounds read, kept for the HUD's reach (D283 group C).</summary>
     public HudHeard HudHeard { get; } = new();
 
+    /// <summary>The corpses the received entities have created, in creation order (D283 group F).</summary>
+    public CorpseFeed Corpses { get; private set; } = new();
+
+    /// <summary>The `CTFWearable` classes, whose model is their creation model validated (`tf_item_wearable.cpp:452-516`).</summary>
+    private HashSet<int> _wearables = [];
+
+    /// <summary>Each wearable's `m_nWorldModelIndex` model, with its serial.</summary>
+    private readonly Dictionary<int, (int Serial, string? Model)> _creationModels = [];
+
+    /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
+    private PlayerChild Child(EntityState state) => PlayerChild.Describe(
+        _table!,
+        state,
+        _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
+            ? created.Model
+            : null,
+        _wearables.Contains(state.ClassId),
+        _mergesItself.Contains(state.ClassId),
+        _precache,
+        _state.NetworkProtocol);
+
+    /// <summary>The classes whose table bone-merges itself, as the schema says: a corpse's gear rides the player by them.</summary>
+    private HashSet<int> _mergesItself = [];
+
     /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
     private static readonly WindowSettings DefaultHudReach = new();
 
@@ -379,6 +403,15 @@ public sealed class DemoHost : IDisposable
         }
 
         Entities?.ProcessOnDataChangedEvents(frame.CurTime);
+
+        // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
+        // frame's packets created, from the player as they all left him (`c_tf_player.cpp:1157-1266`). TF2 builds none created
+        // while a demo skips (`:1190-1193`); this builds every one, above Valve (D250), and the host never skips.
+        if (_table is { } described)
+        {
+            // No delegate made in a frame that builds none; none is cached either, as a checkpoint shares delegates (`StateCopy`).
+            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null);
+        }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
@@ -817,6 +850,18 @@ public sealed class DemoHost : IDisposable
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
         NoteReceived(applied);
 
+        // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each
+        // wearable's `m_nWorldModelIndex`, its wire model as its creating `OnDataChanged` leaves it (`tf_item_wearable.cpp:800-805`).
+        // At the tick of the frame that reads it, `ReadAt`, as the timeline's feed: a signon command is read before any frame.
+        Corpses.Observe(applied, _table, ReadAt(command));
+        foreach (DecodedEntity entity in applied)
+        {
+            if (_table.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated && _wearables.Contains(made.ClassId))
+            {
+                _creationModels[entity.EntityIndex] = (made.SerialNumber, DemoTimeline.TrackModel(made, _precache, _state.NetworkProtocol));
+            }
+        }
+
         // The HUD's entities change as they are received: `RecvProxy_CappingTeam` calls `SetCappingTeam`, which stamps
         // `gpGlobals->curtime` and fires `controlpoint_updatecapping` to the icons (`c_team_objectiveresource.cpp:36-40`,
         // `:324-343`; `hud_controlpointicons.cpp:845-865`). So the frame state is read per packet. The stamp is on the clock
@@ -1039,6 +1084,13 @@ public sealed class DemoHost : IDisposable
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
         HashSet<int> mergesItself = [];
+        _mergesItself = mergesItself;
+        HashSet<int> wearables = [];
+        _wearables = wearables;
+
+        // A new schema makes a new entity list (`Entities`, below): every corpse and wearable goes with the old one.
+        Corpses = new CorpseFeed();
+        _creationModels.Clear();
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];
@@ -1051,6 +1103,11 @@ public sealed class DemoHost : IDisposable
             if (SchemaClasses.BoneMergesItself(schema, serverClass.TableName))
             {
                 mergesItself.Add(serverClass.Id);
+            }
+
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable"))
+            {
+                wearables.Add(serverClass.Id);
             }
 
             if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.AnimatingTable))

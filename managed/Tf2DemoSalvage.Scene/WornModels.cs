@@ -63,11 +63,20 @@ public static class WornModels
             // end still drew merged then (B548).
             foreach ((int _, ScenePropFacts facts) in track.FactsHistory)
             {
-                if (facts.AttachedTo is not null &&
-                    facts.ModelPath.Length > 0 &&
-                    ScenePropTrack.Classify(facts.ModelPath) == SceneModelKind.Studio)
+                if (facts.AttachedTo is null)
                 {
-                    paths.Add(facts.ModelPath);
+                    continue;
+                }
+
+                // And every model its `ValidateModelIndex` can choose at a draw (`c_baseentity.cpp:2494-2532`): an override
+                // or translation is drawn merged on the same parent, and a corpse's gear is resolved among the same choices.
+                // Only the choices the item has and a draw can reach (`VisionModels.Reachable`).
+                foreach (string? model in (string?[])[facts.ModelPath, .. facts.Vision?.Reachable() ?? []])
+                {
+                    if (model is { Length: > 0 } path && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
+                    {
+                        paths.Add(path);
+                    }
                 }
             }
         }

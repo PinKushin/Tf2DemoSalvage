@@ -501,4 +501,175 @@ public sealed partial class CheckpointPassTests
         seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 204 ticks before 604").ShouldBe(1, "the control: from the checkpoint at 399");
         WhizzesFrom(seek, world, 604, 640).ShouldBe(played);
     }
+
+    /// <summary>The camera-free pass's checkpoint at 665 of <see cref="Impacts"/>, nothing else dealt.</summary>
+    private static SavedDeals ImpactsCheckpoint()
+    {
+        SoundPresenter pass = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts);
+
+        for (int tick = 100; tick <= 665; tick++)
+        {
+            pass.DealOnly(tick);
+        }
+
+        return pass.SaveDeck();
+    }
+
+    /// <summary>
+    /// **A new demo forgets a checkpoint's deck the old one had yet to take** (review round 17, Sonnet, Fable): an
+    /// approximate seek in the old demo adopts the checkpoint at 665 and a new demo opens before any sound past it is dealt.
+    /// The new demo plays from 100 to 760 as though nothing were adopted, rather than taking the old checkpoint's deck at its
+    /// first sound past 665. The control: the old checkpoint's deck is not the new demo's at 665, so a take would show.
+    /// </summary>
+    [Test]
+    public void Schedule_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere()
+    {
+        SavedDeals checkpoint = ImpactsCheckpoint();
+
+        Dictionary<int, string> Reopened(bool adopted)
+        {
+            SoundPresenter sound = SharedPresenter();
+            Dictionary<int, string> decks = [];
+
+            for (int tick = 450; tick <= 500; tick++)
+            {
+                PlayFrame(sound, tick, []);
+            }
+
+            if (adopted)
+            {
+                sound.AdoptCheckpointDeck(checkpoint, 665, demoCamera: true);
+            }
+
+            sound.Schedule = new SoundSchedule(Impacts);
+
+            for (int tick = 100; tick <= 760; tick++)
+            {
+                PlayFrame(sound, tick, []);
+                decks[tick] = sound.SaveDeck().Waves.Fingerprint();
+            }
+
+            return decks;
+        }
+
+        Dictionary<int, string> none = Reopened(adopted: false);
+
+        checkpoint.Waves.Fingerprint().ShouldNotBe(none[665], "the control: taking the old deck would change the new demo's");
+        Reopened(adopted: true).ShouldBe(none);
+    }
+
+    /// <summary>
+    /// **A new demo forgets the old one's logged view deals** (review round 17, Fable): the old demo's viewmodel dealt
+    /// <see cref="TiedScript"/> at 600, and the new demo adopts the camera-free checkpoint at 665 in place under another
+    /// camera, which deals the view's own deals of the window again. The new demo's view dealt nothing, so its deck from 666
+    /// is the one a viewer that never played the old demo lands with. The control: the old demo's view deal sits in that
+    /// window, so a merge of it would show.
+    /// </summary>
+    [Test]
+    public void Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption()
+    {
+        SavedDeals checkpoint = ImpactsCheckpoint();
+        string before = string.Empty;
+        string dealt = string.Empty;
+
+        Dictionary<int, string> Adopted(bool viewDealtBefore)
+        {
+            SoundPresenter sound = SharedPresenter();
+            Dictionary<int, string> decks = [];
+
+            if (viewDealtBefore)
+            {
+                for (int tick = 450; tick <= 620; tick++)
+                {
+                    PlayFrame(sound, tick, tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex, TiedScript)] : []);
+
+                    if (tick == EventTick - 1)
+                    {
+                        before = sound.SaveDeck().Waves.Fingerprint();
+                    }
+                    else if (tick == EventTick)
+                    {
+                        dealt = sound.SaveDeck().Waves.Fingerprint();
+                    }
+                }
+
+                sound.Schedule = new SoundSchedule(Impacts);
+            }
+
+            for (int tick = 100; tick <= 760; tick++)
+            {
+                if (tick == 666)
+                {
+                    sound.AdoptCheckpointDeck(checkpoint, 665);
+                }
+
+                PlayFrame(sound, tick, []);
+
+                if (tick > 665)
+                {
+                    decks[tick] = sound.SaveDeck().Waves.Fingerprint();
+                }
+            }
+
+            return decks;
+        }
+
+        Dictionary<int, string> fresh = Adopted(viewDealtBefore: false);
+        Dictionary<int, string> reopened = Adopted(viewDealtBefore: true);
+
+        (665 - EventTick).ShouldBeLessThan(SceneCheckpoints.SpacingTicks, "the old view deal is in the window");
+        dealt.ShouldNotBe(before, "the control: the old demo's view dealt at 600, between the schedule's impacts");
+        reopened.ShouldBe(fresh);
+    }
+
+    /// <summary>
+    /// **A new demo forgets each player's foot and keeps the skip counter** (review round 18, all four seats): an approximate
+    /// seek in the old demo put a checkpoint's feet back, player 3 on his left foot with a cached step. The setter forgets
+    /// the side and the cache, `C_BasePlayer` members gone with the entities, and keeps `UpdateStepSound`'s static
+    /// `iSkipStep`. The control: the adoption put the feet there.
+    /// </summary>
+    /// <param name="replaced">Whether a new demo's schedule is set after the adoption.</param>
+    /// <param name="expected">The feet's fingerprint after.</param>
+    [TestCase(false, "steps skip 5 sides 3=1 cache 3/1=step", TestName = "Schedule_KeptAfterAdoptedFeet_KeepsThem")]
+    [TestCase(true, "steps skip 5 sides  cache ", TestName = "Schedule_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip")]
+    public void Schedule_AfterAdoptedFeet_ForgetsOnlyThePlayers(bool replaced, string expected)
+    {
+        SavedDeals checkpoint = ImpactsCheckpoint() with
+        {
+            Feet = new SavedFootsteps(new Dictionary<int, int> { [3] = 1 }, new Dictionary<(int, int), (string, SceneSound)> { [(3, 1)] = ("step", Impacts[0]) }, 5),
+        };
+        SoundPresenter sound = SharedPresenter();
+
+        sound.AdoptCheckpointDeck(checkpoint, 665, demoCamera: true);
+
+        if (replaced)
+        {
+            sound.Schedule = new SoundSchedule(Impacts);
+        }
+
+        sound.SaveDeck().Feet.Fingerprint().ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A new demo's whiz timer starts at zero** (review round 18, all four seats): `CBulletWhizTimer::LevelInitPreEntity`
+    /// sets `m_nextWhizTime = 0` (clientsideeffects_test.cpp:192-195). An old demo's whiz left the wait set far ahead; a new
+    /// demo hears its first near-miss whenever it comes. The control: kept, the old wait stands.
+    /// </summary>
+    /// <param name="replaced">Whether a new demo's schedule is set after the whiz.</param>
+    /// <param name="nextSeconds">`m_nextWhizTime` after.</param>
+    /// <param name="lastAsked">The run time last asked about, after.</param>
+    [TestCase(false, 100d, 200d, TestName = "Schedule_KeptAfterAWhiz_KeepsItsWait")]
+    [TestCase(true, 0d, 0d, TestName = "Schedule_SetAfterAWhiz_StartsTheWaitAtZero")]
+    public void Schedule_AfterAWhiz_ResetsTheWaitOnlyForANewDemo(bool replaced, double nextSeconds, double lastAsked)
+    {
+        SoundPresenter sound = SharedPresenter();
+        sound.Whizzes.Restore(new SavedWhiz(100d, 200d));
+
+        if (replaced)
+        {
+            sound.Schedule = new SoundSchedule(Impacts);
+        }
+
+        sound.Whizzes.Save().ShouldBe(new SavedWhiz(nextSeconds, lastAsked));
+    }
 }

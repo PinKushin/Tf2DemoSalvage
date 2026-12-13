@@ -63,8 +63,8 @@ public sealed class ObserverRagdollsTests
         SceneRagdoll gibbed = Corpse(10) with { Gib = true };
         Dictionary<int, Vector3> centres = new()
         {
-            [RagdollProps.GibEntityIndex(gibbed, 0)] = FirstRoot,
-            [RagdollProps.GibEntityIndex(gibbed, 1)] = SecondRoot,
+            [RagdollProps.GibEntityIndex(0,0)] = FirstRoot,
+            [RagdollProps.GibEntityIndex(0,1)] = SecondRoot,
         };
 
         ObserverRagdoll ragdoll = ObserverRagdolls.Of([gibbed], Roots, Player, 300, centres).ShouldNotBeNull();
@@ -81,7 +81,7 @@ public sealed class ObserverRagdollsTests
     public void Of_AGibbedCorpseWhoseFirstPieceHasFaded_HasNoFirstGib()
     {
         SceneRagdoll gibbed = Corpse(10) with { Gib = true };
-        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(gibbed, 1)] = SecondRoot };
+        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(0,1)] = SecondRoot };
 
         ObserverRagdolls.Of([gibbed], Roots, Player, 300, centres).ShouldNotBeNull().FirstGib.ShouldBeNull();
     }
@@ -95,7 +95,7 @@ public sealed class ObserverRagdollsTests
     public void Of_ADecapitatedCorpse_ViewsFromItsHead()
     {
         SceneRagdoll decapitated = Corpse(10) with { DamageCustom = Decapitation };
-        int head = RagdollProps.GibEntityIndex(decapitated, 6);
+        int head = RagdollProps.GibEntityIndex(0,6);
         Vector3 centre = new(7f, 8f, 9f);
         Vector3 origin = new(6f, 8f, 9f);
         Dictionary<int, Vector3> centres = new() { [head] = centre };
@@ -116,7 +116,7 @@ public sealed class ObserverRagdollsTests
     public void Of_AHeadshotDecapitation_HasAFirstGibButNoHeadView()
     {
         SceneRagdoll decapitated = Corpse(10) with { DamageCustom = HeadshotDecapitation };
-        int head = RagdollProps.GibEntityIndex(decapitated, 6);
+        int head = RagdollProps.GibEntityIndex(0,6);
         Dictionary<int, Vector3> centres = new() { [head] = SecondRoot };
         Dictionary<int, (Vector3, (float, float, float))> placements = new() { [head] = (SecondRoot, (0f, 0f, 0f)) };
 
@@ -131,7 +131,7 @@ public sealed class ObserverRagdollsTests
     public void Of_AGibbedDecapitation_HasNoHeadView()
     {
         SceneRagdoll gibbed = Corpse(10) with { Gib = true, DamageCustom = Decapitation };
-        int first = RagdollProps.GibEntityIndex(gibbed, 0);
+        int first = RagdollProps.GibEntityIndex(0,0);
         Dictionary<int, Vector3> centres = new() { [first] = FirstRoot };
         Dictionary<int, (Vector3, (float, float, float))> placements = new() { [first] = (FirstRoot, (0f, 0f, 0f)) };
 
@@ -146,7 +146,7 @@ public sealed class ObserverRagdollsTests
     public void Of_ADecapitationWithNoPlacements_HasAFirstGibButNoHeadView()
     {
         SceneRagdoll decapitated = Corpse(10) with { DamageCustom = Decapitation };
-        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(decapitated, 6)] = SecondRoot };
+        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(0,6)] = SecondRoot };
 
         ObserverRagdoll ragdoll = ObserverRagdolls.Of([decapitated], Roots, Player, 300, centres).ShouldNotBeNull();
 
@@ -162,7 +162,7 @@ public sealed class ObserverRagdollsTests
     public void Of_ADecapitationPastItsRagdoll_KeepsTheHeadWithNoBody()
     {
         SceneRagdoll decapitated = Corpse(10) with { DamageCustom = Decapitation };
-        int head = RagdollProps.GibEntityIndex(decapitated, 6);
+        int head = RagdollProps.GibEntityIndex(0,6);
         Dictionary<int, Vector3> centres = new() { [head] = SecondRoot };
         Dictionary<int, (Vector3, (float, float, float))> placements = new() { [head] = (SecondRoot, (0f, 0f, 0f)) };
 
@@ -195,7 +195,7 @@ public sealed class ObserverRagdollsTests
     {
         SceneRagdoll feigned = Corpse(10) with { Gib = true, FeignDeath = true };
         SceneRagdoll real = Corpse(200) with { EntityIndex = 101, Gib = true };
-        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(feigned, 0)] = SecondRoot };
+        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(0, 0)] = SecondRoot };
 
         ObserverRagdolls.Of([feigned, real], Roots, Player, 300, centres).ShouldNotBeNull().FirstGib.ShouldBe(SecondRoot);
         ObserverRagdolls.Of([feigned with { FeignDeath = false }, real], Roots, Player, 300, centres).ShouldNotBeNull()
@@ -213,7 +213,7 @@ public sealed class ObserverRagdollsTests
         SceneRagdoll gibbed = Corpse(10) with { Gib = true, FeignDeath = true };
         SceneRagdoll plain = Corpse(100) with { EntityIndex = 101, FeignDeath = true };
         SceneRagdoll real = Corpse(200) with { EntityIndex = 102, Gib = true };
-        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(gibbed, 0)] = SecondRoot };
+        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(0,0)] = SecondRoot };
 
         ObserverRagdolls.Of([gibbed, plain, real], Roots, Player, 300, centres).ShouldNotBeNull().FirstGib.ShouldBe(SecondRoot);
         ObserverRagdolls.Of([gibbed, plain with { Gib = true }, real], Roots, Player, 300, centres).ShouldNotBeNull()
@@ -231,8 +231,8 @@ public sealed class ObserverRagdollsTests
         SceneRagdoll gibbed = Corpse(10) with { Gib = true };
         Dictionary<int, Vector3> centres = new()
         {
-            [RagdollProps.GibEntityIndex(gibbed, 0)] = FirstRoot,
-            [RagdollProps.GibEntityIndex(gibbed, 2)] = SecondRoot,
+            [RagdollProps.GibEntityIndex(0,0)] = FirstRoot,
+            [RagdollProps.GibEntityIndex(0,2)] = SecondRoot,
         };
 
         ObserverRagdolls.SpawnedGibs([gibbed], Player, 300, centres).ShouldBe([(0, FirstRoot), (1, SecondRoot)]);
@@ -246,7 +246,7 @@ public sealed class ObserverRagdollsTests
     public void SpawnedGibs_AGibbedCorpseWithoutItsFirstPiece_AreThePiecesLeft()
     {
         SceneRagdoll gibbed = Corpse(10) with { Gib = true };
-        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(gibbed, 3)] = SecondRoot };
+        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(0,3)] = SecondRoot };
 
         ObserverRagdolls.SpawnedGibs([gibbed], Player, 300, centres).ShouldBe([(0, SecondRoot)]);
     }
@@ -259,7 +259,7 @@ public sealed class ObserverRagdollsTests
     public void SpawnedGibs_ADecapitation_IsTheHeadAtPlaceZero()
     {
         SceneRagdoll decapitated = Corpse(10) with { DamageCustom = Decapitation };
-        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(decapitated, 6)] = SecondRoot };
+        Dictionary<int, Vector3> centres = new() { [RagdollProps.GibEntityIndex(0,6)] = SecondRoot };
 
         ObserverRagdolls.SpawnedGibs([decapitated], Player, 300, centres).ShouldBe([(0, SecondRoot)]);
     }

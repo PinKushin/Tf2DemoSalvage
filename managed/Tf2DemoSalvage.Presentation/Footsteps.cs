@@ -58,12 +58,23 @@ public sealed class Footsteps
     /// <returns>The copy, which <see cref="Restore"/> puts back.</returns>
     public SavedFootsteps Save() => new(new Dictionary<int, int>(_side), new Dictionary<(int, int), (string, SceneSound)>(_cache), _skipStep);
 
+    /// <summary>
+    /// Forgets each player's foot and step cache and keeps the skip counter, as a new demo does (review round 18): the side is
+    /// `m_Local.m_nStepside` (`C_PlayerLocalData`, c_playerlocaldata.h:56) and the cache `C_BasePlayer::m_StepSoundCache`
+    /// (c_baseplayer.h:634), both gone with the entities, and `iSkipStep` is `UpdateStepSound`'s function static
+    /// (baseplayer_shared.cpp:589), which lives for the process.
+    /// </summary>
+    public void ForgetPlayers()
+    {
+        _side.Clear();
+        _cache.Clear();
+    }
+
     /// <summary>The feet as <see cref="Save"/> copied them; null forgets every foot, as a level's start.</summary>
     /// <param name="saved">The copy, or null.</param>
     public void Restore(SavedFootsteps? saved)
     {
-        _side.Clear();
-        _cache.Clear();
+        ForgetPlayers();
         _skipStep = saved?.SkipStep ?? 0;
 
         if (saved is null)

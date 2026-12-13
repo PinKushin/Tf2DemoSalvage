@@ -530,7 +530,7 @@ public sealed class RagdollPropsTests
         RagdollProps.Fill([decapitated], 150d, Classes, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(2);
 
         Body(scene).Pose.Decapitated.ShouldBeTrue();
-        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(decapitated, 2));
+        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(0, 2));
         Head(scene).Pose.RenderMode.ShouldBe(0, "another player's head is drawn");
     }
 
@@ -591,7 +591,30 @@ public sealed class RagdollPropsTests
 
         List<SceneProp> scene = [];
         RagdollProps.Fill([feigned, soon], 310d, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f);
-        scene.ShouldAllBe(piece => piece.SerialNumber == feigned.Serial && piece.EntityIndex < RagdollProps.GibEntityIndex(soon, 0));
+        scene.ShouldAllBe(piece => piece.SerialNumber == feigned.Serial && piece.EntityIndex < RagdollProps.GibEntityIndex(1, 0));
+    }
+
+    /// <remarks>
+    /// **A death the host never built still ends the walk, as the packet made it** (D283 group F, round 8, Fable): a feign
+    /// gibbing at 100, then a corpse made and deleted inside one host frame at 200, a placeholder ending before it starts
+    /// that keeps its networked player and <c>m_bFeignDeath</c>, then a real gibbing at 300 while the feign pieces last.
+    /// A real death at 200 means a respawn since, which cleared <c>m_hFirstGib</c> (<c>c_tf_player.cpp:7992-7994</c>), so
+    /// the gibbing throws its three. A feign one at 200 left him alive and, never built, threw nothing, so the handle is
+    /// the first feign death's and the gibbing throws none (<c>:1102</c>). The control: the placeholder naming nobody is
+    /// passed by, and the gibbing throws none.
+    /// </remarks>
+    [TestCase(false, 3, 3, TestName = "Fill_ADeathAfterARealDeathTheHostNeverBuilt_ThrowsItsOwn")]
+    [TestCase(true, 3, 0, TestName = "Fill_ADeathAfterAFeignDeathTheHostNeverBuilt_ThrowsNothing")]
+    [TestCase(false, null, 0, TestName = "Fill_ADeathAfterAPlaceholderNamingNobody_ThrowsNothing")]
+    public void Fill_ADeathAfterAPlaceholder_ReadsItsPlayerAndFeignDeath(bool feign, int? player, int thrown)
+    {
+        SceneRagdoll feigned = Corpse(SceneTeams.Blu) with { Gib = true, FeignDeath = true, PlayerIndex = 3, LastTick = 100000 };
+        SceneRagdoll placeholder = new(
+            41, 41, null, null, 0f, 0f, 0f, false, false, feign, false, 200, 199, PlayerIndex: player);
+        SceneRagdoll real = feigned with { EntityIndex = 42, Serial = 42, FirstTick = 300, FeignDeath = false };
+
+        Thrown([feigned, real], real).ShouldBe(0, "the control: the feign death's pieces still hold the handle");
+        Thrown([feigned, placeholder, real], real).ShouldBe(thrown);
     }
 
     /// <remarks>The guard is a feign death's alone: a respawn clears the handle between two real deaths (<c>:7992-7994</c>).</remarks>
@@ -658,13 +681,30 @@ public sealed class RagdollPropsTests
         (RagdollProps.Before([first, second], 1, 3), RagdollProps.Before([first, second], 0, 3)).ShouldBe((0, null));
     }
 
+    /// <remarks>
+    /// **Two gibbed corpses of one slot throw their pieces under indices of their own** (D283 group F review, item 14): each
+    /// throw is new client objects (`CreateGibsFromList`, `c_tf_player.cpp:7506`), so the index comes from the corpse's place in
+    /// the list, as its body's does, never its slot. Three pieces each, six distinct indices.
+    /// </remarks>
+    [Test]
+    public void Fill_TwoGibbedCorpsesOfOneSlot_ThrowUnderDistinctIndices()
+    {
+        SceneRagdoll first = Corpse(SceneTeams.Blu) with { Gib = true, PlayerIndex = 3, LastTick = 100000 };
+        SceneRagdoll second = first with { Serial = first.Serial + 1, FirstTick = first.FirstTick + 20, PlayerIndex = 4 };
+        List<SceneProp> scene = [];
+
+        RagdollProps.Fill([first, second], first.FirstTick + 30, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f).ShouldBe(6);
+
+        scene.Select(piece => piece.EntityIndex).Distinct().Count().ShouldBe(6);
+    }
+
     /// <summary>How many pieces one corpse throws at a tick ten after its death, among others.</summary>
     private static int Thrown(SceneRagdoll[] corpses, SceneRagdoll of, float intervalPerTick = 0.015f)
     {
         List<SceneProp> scene = [];
         RagdollProps.Fill(corpses, of.FirstTick + 10, Classes, scene, gibsOf: HeadedGibs, intervalPerTick: intervalPerTick);
 
-        int first = RagdollProps.GibEntityIndex(of, 0);
+        int first = RagdollProps.GibEntityIndex(Array.IndexOf(corpses, of), 0);
 
         return scene.Count(prop => RagdollProps.IsGib(prop.ClassName) && prop.EntityIndex >= first && prop.EntityIndex < first + 32);
     }
@@ -775,7 +815,7 @@ public sealed class RagdollPropsTests
         RagdollProps.Fill([robot], 150d, Classes, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(2);
 
         Body(scene).ModelPath.ShouldBe(RobotMedic);
-        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(robot, 1));
+        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(0, 1));
     }
 
     /// <remarks>
@@ -793,7 +833,7 @@ public sealed class RagdollPropsTests
         RagdollProps.Fill([robot], 150d, Classes, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f).ShouldBe(2);
 
         Body(scene).ModelPath.ShouldBe("models/player/medic.mdl");
-        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(robot, 1));
+        Head(scene).EntityIndex.ShouldBe(RagdollProps.GibEntityIndex(0, 1));
     }
 
     /// <remarks>

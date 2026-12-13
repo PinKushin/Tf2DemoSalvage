@@ -3536,7 +3536,15 @@ public sealed class ViewerSessionTests
 
         public int Silences { get; private set; }
 
-        public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel) => 0;
+        /// <summary>The entity of each sound started, in order.</summary>
+        public List<int> Started { get; } = [];
+
+        public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
+        {
+            Started.Add(entity);
+
+            return 0;
+        }
 
         public bool SetVoiceGain(int voice, float gain) => false;
 
@@ -3852,17 +3860,25 @@ public sealed class ViewerSessionTests
     /// recording of one player moving a unit in x a tick, sent every third tick (2, 5, … 218, 221, …), watched in his eyes
     /// through the session's own camera (`SpectatorView` → `PlayersAt( tick, into, interpolating )`). Played from 200 three
     /// frames to 220.001 and paused, against a paused seek to 220: both eyes are 218, the newest packet's — the network
-    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, eight ticks behind and between
-    /// packets. So the lead's shots (a paused seek against a played frame) differed by pause, not by the seek.
+    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, seven ticks behind the drawn tick
+    /// (eight behind the client tick, which runs one ahead of it) and between packets. So the lead's shots (a paused seek against a played frame) differed by pause, not by the seek.
     /// </summary>
     [Test]
     public async Task RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye()
     {
         using Rig rig = Build().WithDevice();
-        string demo = await WriteDemoBesideTheMap(
-            "ineye",
-            Core.Tests.SyntheticPlayer.DemoOverTicks(0.015f, [.. Enumerable.Range(0, 201).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]),
-            602).ConfigureAwait(false);
+
+        // With the `dem_synctick` a real recording carries: without it the host reads the whole file in its first frame and
+        // stops (`DemoPlayback.AdvanceTo`), so the eyes it places sit at the last packet, 602. And with a model and each
+        // packet's `net_Tick`: the host interpolates only an entity with a model (`C_BaseEntity::ShouldInterpolate`), and
+        // without the server's tick every sample is stamped alike, so either way a played frame draws the network sample.
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOverTicks(
+            0.015f,
+            "models/player/soldier.mdl",
+            [.. Enumerable.Range(0, 201).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("ineye", synced, 602).ConfigureAwait(false);
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
@@ -3912,11 +3928,173 @@ public sealed class ViewerSessionTests
         pausedAt.ShouldBe(220d, 0.01d, "the control: the frames played to 220");
         rig.Session.PlaybackPosition.ShouldBe(220d, "the control: the seek landed");
 
-        // Playing, the eye is interpolated eight ticks behind (`cl_interp` 0.1 s): 206.667 draws 198.667, between packets.
-        played[0].Eye.ShouldBe(198.667f, 0.001f, "the control: a played frame interpolates");
+        // Playing, the eye is the interpolated origin at curtime minus the interpolation amount. Derived by hand:
+        // - amount: `TICKS_TO_TIME( TIME_TO_TICKS( 0.1 ) + 1 )` (`c_baseentity.cpp:5916-5938`), cl_interp 0.1 s over
+        //   0.015 s ticks rounding 6.667 to 7, plus one: 8 ticks;
+        // - stamps: no `m_flSimulationTime`, so each sample is stamped at the read's curtime (`GetLastChangeTime`,
+        //   `:5982`), its `net_Tick`: packet N at N, where his x is N;
+        // - curtime: `ClientTick + remainder`. `++host_tickcount` starts each host tick and the client tick counts with
+        //   it; `dem_synctick` is read in host tick 1, so the playback tick is `host_tickcount - 1` and the client tick one
+        //   ahead of it. No `net_Tick` here is more than `cl_clockdrift_max_ms` 150 (10 ticks) off it, so
+        //   `SetServerTick` never slams it.
+        // So drawn at 206.667, curtime is 207.667, the sample time 199.667: between packets 197 and 200, x 199.667 — seven
+        // ticks behind the drawn tick. (The same fixture without `dem_synctick` has the client tick on the playback tick,
+        // and draws eight behind.)
+        played[0].Eye.ShouldBe(199.667f, 0.001f, "the control: a played frame interpolates");
 
         // Paused, both draw the newest packet at or before 220, the one at 218: the network sample, not interpolated.
         (paused, sought).ShouldBe((218f, 218f));
+    }
+
+    /// <summary>
+    /// **The death camera finds no corpse the host never built** (D283 group F, round 7): a decapitated corpse at the first
+    /// packet, deleted at 104; a second made at 105 and deleted at 106. Played frames move the clock 6.667 ticks from 100,
+    /// so one host frame reads both 105 and 106, and `OnDataChanged`, once a frame (`cdll_client_int.cpp:2020-2041`), never
+    /// makes the second: the host lists a placeholder. The death camera, `ViewerPresenter.CorpseOf`, reads the host's list,
+    /// so the dead player has no corpse at 105. The control: the timeline, reading a tick a frame, made it.
+    /// </summary>
+    [Test]
+    public async Task CorpseOf_ACorpseMadeAndDeletedInsideOneHostFrame_IsNoDeathCameraTarget()
+    {
+        using Rig rig = Build().WithDevice();
+        const int DeadPlayer = 2;
+        const int Made = 105;
+
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: 20,
+            corpseLater:
+            [
+                (104, Core.Schema.EntityUpdateType.Delete), (Made, Core.Schema.EntityUpdateType.Enter),
+                (Made + 1, Core.Schema.EntityUpdateType.Delete),
+            ],
+            turnsLater: [(130, 0f)]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("corpse", synced, 120).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+
+        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+        List<string> trace = [$"start: host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.CorpsesAt().Select(static c => $"{c.FirstTick}-{c.LastTick}"))}"];
+        for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > Made + 1); frame++)
+        {
+            rig.Session.RenderFrame();
+            trace.Add($"host {moments.Playback?.Host.Frame?.Tick} corpses {string.Join(",", moments.CorpsesAt().Select(static c => $"{c.FirstTick}-{c.LastTick}"))}");
+        }
+
+        Core.Scene.SceneRagdoll hosted = moments.CorpsesAt().Single(static corpse => corpse.FirstTick == Made);
+        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+
+        (hosted.LastTick < hosted.FirstTick).ShouldBeTrue("one host frame read both 105 and 106; " + string.Join(" | ", trace));
+        ObserverRagdolls.Of(timeline.Corpses, new Dictionary<int, System.Numerics.Vector3>(), DeadPlayer, Made)
+            .ShouldNotBeNull("the control: the timeline made it");
+        rig.Session.Presenter.CorpseOf(DeadPlayer, Made).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// **The session plays a decapitation only for a corpse the host built** (D283 group F, round 7): the install carries a
+    /// `TFPlayer.Decapitated` script, so the schedule holds the second corpse's sound where it is made. One played frame
+    /// reads 105 and 106, so the host never makes a corpse deleted at 106 and its sound is not played; one deleted at 115 is made,
+    /// and its sound is (`c_tf_player.cpp:1239-1245`, `OnDataChanged` once a frame, `cdll_client_int.cpp:2020-2041`).
+    /// Through `ViewerSession.RenderFrame` and `PlaySoundsOver` at the tick the transport was shown, which is what the
+    /// session's own frame asks at (`_transport.CurrentTick`, the scrubber's tick; the rig's fake records it as shown).
+    /// </summary>
+    /// <remarks>
+    /// **The last three cases are the frame the transport and the host disagree on** (round 8, Gemini, Sonnet; measured in
+    /// round 10, finding 118): the demo's header ends at 120 and the transport stops there. The last frame's time is aimed at
+    /// 120 from a drawn tick the earlier frames' float rounding left a hair ahead, and as a float (`Host_FilterTime`,
+    /// engine.dll `0x1801a1920`) it rounds down, to 6.99999994 intervals of the remainder (`_Host_RunFrame`, `0x1801a5eb0`):
+    /// six ticks, playback tick 119. No host is landed on the tick asked, so a corpse list read off the landed host was
+    /// none, and none kept every sound; the drawn list (`CorpsesAt`) is the host's whatever tick it stands on.
+    /// The control: the frame that crossed the sound was off the host there and on it in the first two.
+    /// </remarks>
+    /// <param name="made">The tick the second corpse is made at, whose sound the schedule holds.</param>
+    /// <param name="deleted">The tick the second corpse is deleted at.</param>
+    /// <param name="expected">How many decapitations the corpse's entity started.</param>
+    /// <param name="offTheHost">Whether the frame that crossed the sound asked at a tick the host was not on.</param>
+    [TestCase(105, 106, 1, false, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
+    [TestCase(105, 115, 2, false, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
+    [TestCase(117, 118, 1, true, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeOnAFrameOffItsTick_IsNotPlayed")]
+    [TestCase(117, 125, 2, true, TestName = "PlaySoundsOver_ADecapitationTheHostMadeOnAFrameOffItsTick_IsPlayed")]
+    // Not the engine's answer: the engine reads 120 on the next frame and plays it, with its body. The host never reads 120
+    // because the transport stops there (B937); this holds that the sound waits for the host's corpse meanwhile.
+    [TestCase(120, 125, 1, true, TestName = "PlaySoundsOver_ADecapitationPastTheTickTheHostRead_IsNotPlayed")]
+    public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected, bool offTheHost)
+    {
+        string tf = Path.Combine(_folder, "tf");
+        Directory.CreateDirectory(Path.Combine(tf, "scripts"));
+        Directory.CreateDirectory(Path.Combine(tf, "sound", "player"));
+        await File.WriteAllTextAsync(
+            Path.Combine(tf, "scripts", "game_sounds_manifest.txt"),
+            "game_sounds_manifest\n{\n\t\"precache_file\"\t\"scripts/game_sounds_test.txt\"\n}\n").ConfigureAwait(false);
+        await File.WriteAllTextAsync(
+            Path.Combine(tf, "scripts", "game_sounds_test.txt"),
+            $"\"{DecapitationSounds.Name}\"\n{{\n\t\"channel\"\t\"CHAN_STATIC\"\n\t\"volume\"\t\"1\"\n\t\"soundlevel\"\t\"SNDLVL_75dB\"\n\t\"wave\"\t\"player/flow.wav\"\n}}\n")
+            .ConfigureAwait(false);
+        await File.WriteAllBytesAsync(Path.Combine(tf, "sound", "player", "flow.wav"), Wave16Mono()).ConfigureAwait(false);
+        _gameFolder = tf;
+        using Rig rig = Build().WithDevice();
+
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: 20,
+            corpseLater:
+            [
+                (104, Core.Schema.EntityUpdateType.Delete), (made, Core.Schema.EntityUpdateType.Enter),
+                (deleted, Core.Schema.EntityUpdateType.Delete),
+            ],
+            turnsLater: [(130, 0f)]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("decapitated", synced, 120).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+        AskedSink sink = new();
+        FreeCamera ears = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
+        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+        List<(int Shown, int Host)> asked = [];
+
+        for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > deleted); frame++)
+        {
+            rig.Session.RenderFrame();
+            asked.Add((rig.Transport.LastShownTick, moments.Playback?.Host.PlaybackTick ?? -1));
+            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.LastShownTick);
+        }
+
+        rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds
+            .Count(static sound => sound.Script == DecapitationSounds.Name).ShouldBe(2, "the control: both corpses' sounds scheduled");
+        (int Shown, int Host) crossed = asked.First(tick => tick.Shown >= made);
+        (crossed.Shown != crossed.Host).ShouldBe(offTheHost, $"the control: the frame that crossed it asked (shown, host) {crossed}");
+        int corpse = rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses[^1].EntityIndex;
+        sink.Started.Count(entity => entity == corpse).ShouldBe(
+            expected,
+            $"started {string.Join(",", sink.Started)}; asked (shown, host) {string.Join(" ", asked)}");
+    }
+
+    /// <summary>A one-sample 16-bit mono PCM wave.</summary>
+    private static byte[] Wave16Mono()
+    {
+        using MemoryStream bytes = new();
+        using BinaryWriter writer = new(bytes);
+        writer.Write("RIFF"u8);
+        writer.Write(38);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(22050);
+        writer.Write(44100);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(2);
+        writer.Write((short)1000);
+        writer.Flush();
+
+        return bytes.ToArray();
     }
 
     /// <summary>The in-eye camera's x at the frame's moment: `SpectatorView.Eye`, which the first-person view draws through.</summary>

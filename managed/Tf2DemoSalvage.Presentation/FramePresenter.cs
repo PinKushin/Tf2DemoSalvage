@@ -370,6 +370,15 @@ public sealed partial class FramePresenter
             : null;
     }
 
+    /// <summary>
+    /// The corpses the freeze callouts walk for the local player's gibs and ragdoll: the drawn ones (D283 group F,
+    /// <see cref="TimelineMoments.CorpsesAt"/>), the host's once it has a frame, whose places the simulated bodies are keyed by.
+    /// </summary>
+    /// <param name="shown">The frame's timeline, for a source with no host.</param>
+    /// <returns>The corpses, or null with no demo.</returns>
+    internal IReadOnlyList<Core.Scene.SceneRagdoll>? FreezeCalloutCorpses(Core.Scene.DemoTimeline? shown) =>
+        (_moments.Source as TimelineMoments)?.CorpsesAt() ?? shown?.Corpses;
+
     /// <summary>What the HUD reads at a tick, with what the local player is looking at.</summary>
     /// <param name="view">What the window knows that the HUD reads.</param>
     /// <param name="worldToScreen">`engine->WorldToScreenMatrix()`.</param>
@@ -389,7 +398,7 @@ public sealed partial class FramePresenter
     /// <param name="frame">What the window knows of the frame.</param>
     /// <returns>The state with its callout sources, or as it was.</returns>
     /// <remarks>Gathered only when the panel asks, which is once a freeze cam; outside one the state is left as it is.</remarks>
-    private HudState WithFreezeCallouts(HudState state, int tick, in ViewFrame frame)
+    internal HudState WithFreezeCallouts(HudState state, int tick, in ViewFrame frame)
     {
         if (!state.HasLocalPlayer || state.ObserverMode != Core.Scene.ObserverModes.FreezeCam)
         {
@@ -397,15 +406,22 @@ public sealed partial class FramePresenter
         }
 
         HudState asked = state;
-        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = frame.Timeline?.Corpses;
+        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = FreezeCalloutCorpses(frame.Timeline);
         MapLevel? level = frame.Loaded?.Level;
         SolidBrushEntities? doors = frame.Loaded?.Doors;
 
         return state with
         {
-            FreezeCallouts = () => FreezeCalloutSources.Of(asked, tick, corpses, _models.Corpses.MassCentres, _models.Corpses.Roots, level, doors),
+            FreezeCallouts = () => FreezeCalloutsOf(asked, tick, corpses, _models.Corpses.MassCentres, _models.Corpses.Roots, level, doors),
         };
     }
+
+    /// <summary>
+    /// What turns the frame's state and corpses into callout sources: <see cref="FreezeCalloutSources.Of"/>. A test replaces
+    /// it to read the list the frame handed over, which only corpse physics' simulated places would otherwise show.
+    /// </summary>
+    internal Func<HudState, int, IReadOnlyList<SceneRagdoll>?, IReadOnlyDictionary<int, Vector3>, IReadOnlyDictionary<int, Vector3>, MapLevel?, SolidBrushEntities?, FreezeCalloutSources?> FreezeCalloutsOf { get; set; } =
+        FreezeCalloutSources.Of;
 
     /// <summary>The HUD's state with what the local player is looking at.</summary>
     /// <param name="state">The HUD's state.</param>
