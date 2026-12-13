@@ -95,7 +95,7 @@ public sealed class VoiceRateProbe : IProbe
 
     /// <summary>
     /// The codec of the init in force for a packet that arrived under init <paramref name="ordinal"/>: the last at or before
-    /// it that `Voice_Init` took (<see cref="VoiceChannels.TakesEffect"/>), as <c>VoicePlan.From</c> reads it; null for none,
+    /// it that `Voice_Init` took (<see cref="VoiceChannels.TakesEffect"/>), as <c>VoicePlan.From</c> reads it; null for none or a deinit,
     /// and for an ordinal outside the inits, which <c>VoicePlan.From</c> reads as under none.
     /// </summary>
     internal static string? CodecInForce(HudHeard heard, int ordinal)
@@ -105,13 +105,19 @@ public sealed class VoiceRateProbe : IProbe
             return null;
         }
 
-        int at = ordinal;
+        // Forward, as each init's effect depends on the client the one before it names (`VoiceChannels.After`).
+        SceneVoiceInit? inForce = null;
 
-        while (at >= 0 && !VoiceChannels.TakesEffect(heard.VoiceInits[at].Codec))
+        for (int at = 0; at <= ordinal; at++)
         {
-            at--;
+            SceneVoiceInit init = heard.VoiceInits[at];
+
+            if (VoiceChannels.TakesEffect(inForce, init.Codec))
+            {
+                inForce = VoiceChannels.After(init);
+            }
         }
 
-        return at >= 0 ? heard.VoiceInits[at].Codec : null;
+        return inForce?.Codec;
     }
 }

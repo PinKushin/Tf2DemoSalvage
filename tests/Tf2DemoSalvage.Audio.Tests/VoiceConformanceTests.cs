@@ -111,14 +111,45 @@ public sealed class VoiceConformanceTests
     /// packets after it are framed by the codec still in force.
     /// </summary>
     [Test]
-    public void From_ARefusedCodecInit_EndsNothingAndKeepsTheCodecInForce()
+    public void From_ARefusedCodecInitUnderTodaysClient_EndsNothingAndKeepsTheCodecInForce()
+    {
+        SceneVoiceInit[] inits = [new(0, "vaudio_celt", 4, 22050), new(300, "vaudio_miles", 4, null)];
+        SceneVoice[] voice = [new(100, 2, false, new byte[64], Init: 0), new(400, 2, false, new byte[64], Init: 1)];
+
+        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
+
+        plan.Spurts.Select(spurt => (spurt.Kind, spurt.EndTick)).ShouldBe([(VoiceKind.Celt, (int?)null), (VoiceKind.Celt, null)]);
+    }
+
+    /// <summary>
+    /// A `steam` body that is no Steam payload frames to nothing: the codec has a decoder, so the refusal names the body,
+    /// and the packet still takes its channel, a spurt of no samples (`Voice_AssignChannel` runs before the decode).
+    /// </summary>
+    [Test]
+    public void From_ASteamBodyThatFramesToNothing_RefusesTheBodyAndHoldsAChannel()
+    {
+        SceneVoiceInit[] inits = [new(0, "steam", 4, null)];
+        SceneVoice[] voice = [new(100, 2, false, new byte[280], Init: 0)];
+
+        VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
+
+        (plan.Spurts.ShouldHaveSingleItem().Length, plan.Refusal).ShouldBe((0, "a voice body under codec 'steam' framed to nothing"));
+    }
+
+    /// <summary>
+    /// Under `vaudio_speex` the client is the 2011 one (D288), whose `Voice_Init` (`0x101abc50`) deinits before it loads
+    /// any name, and leaves voice off when `vaudio_miles` does not load: the first spurt ends at the init, and the packet
+    /// after it is refused as under no codec.
+    /// </summary>
+    [Test]
+    public void From_AnUnknownCodecInitUnderTheOldClient_EndsTheSpurtAndTurnsVoiceOff()
     {
         SceneVoiceInit[] inits = [new(0, "vaudio_speex", 4, null), new(300, "vaudio_miles", 4, null)];
         SceneVoice[] voice = [new(100, 2, false, new byte[28], Init: 0), new(400, 2, false, new byte[28], Init: 1)];
 
         VoicePlanResult plan = VoicePlan.From(inits, voice, Interval, unavailable: _ => null);
 
-        plan.Spurts.Select(spurt => (spurt.Kind, spurt.EndTick)).ShouldBe([(VoiceKind.Speex, (int?)null), (VoiceKind.Speex, null)]);
+        plan.Spurts.Select(spurt => (spurt.Kind, spurt.EndTick)).ShouldBe([(VoiceKind.Speex, (int?)300)]);
     }
 
     // ── CAutoGain ────────────────────────────────────────────────────────────────────────────────
@@ -359,6 +390,14 @@ public sealed class VoiceConformanceTests
     [Test]
     public void Frame_TwoCeltHighFrames_Are2048SamplesAt44100() =>
         VoiceDecoding.Frame("vaudio_celt_high", new byte[256]).ShouldBe(new VoiceFraming(VoiceKind.CeltHigh, 44100, 2048));
+
+    /// <summary>
+    /// `Voice_AddIncomingData` (2011 `0x101ac100`, x64 `0x180056eb0`) hands the decoder 0x5800 bytes, and the plugin's
+    /// `Decompress` (`0x10011c80`) stops before a frame's 320 bytes would not fit: 70 frames, 11200 samples, of 71.
+    /// </summary>
+    [Test]
+    public void Frame_SeventyOneSpeexFrames_AreCutAtSeventy() =>
+        VoiceDecoding.Frame("vaudio_speex", new byte[71 * 28]).ShouldBe(new VoiceFraming(VoiceKind.Speex, 8000, 11200));
 
     [Test]
     public void Frame_TwoRawSpeexFrames_Are320SamplesAt8000() =>

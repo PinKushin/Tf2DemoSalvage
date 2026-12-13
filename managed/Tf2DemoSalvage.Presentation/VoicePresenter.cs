@@ -498,11 +498,12 @@ public sealed class VoicePresenter : IDisposable
     /// ahead. `Voice_Idle` (`0x180058090`) starts it when the pad crosses zero whatever the ring holds, so a channel with
     /// nothing buffered starts on nothing, and that read starves it for the next `Voice_Idle` to free.
     /// <para>
-    /// **A ring at a rate of 0** is read too, though no device plays rate 0. `CAudioSourceVoice` takes the rate as it is
-    /// (`FUN_18005a750`, `FUN_180052130` stores it unchecked), so the mixer's step is 0 (`CAudioMixerWave::MixDataToDevice_`,
-    /// `0x18004ddd0`). Its first paint asks for <c>ceil(0) + 1 - (-1)</c> = 2 samples (`+0x14` starts at -1), through
-    /// `LoadMixBuffer` (`0x18004d900`) and `Voice_GetOutputData`, and later paints ask for none. Those 2 samples empty the
-    /// ring's one, which starves the channel for the next `Voice_Idle` to free.
+    /// **A ring at a rate of 0** is read too, and the device holds its stream, silent (`AudioOutput.Startable`).
+    /// `CAudioSourceVoice` takes the rate as it is (`FUN_18005a750`, `FUN_180052130` stores it unchecked), so the mixer's
+    /// step is 0 (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`). Its first paint asks for <c>ceil(0) + 1 - (-1)</c>
+    /// = 2 samples (`+0x14` starts at -1), through `LoadMixBuffer` (`0x18004d900`) and `Voice_GetOutputData`, and later
+    /// paints ask for none. Those 2 samples empty the ring's one, padded by its copy, which starves the channel for the
+    /// next `Voice_Idle` to free.
     /// </para>
     /// </summary>
     private void StartSound(
@@ -522,7 +523,7 @@ public sealed class VoicePresenter : IDisposable
         if (_sounds[slot] is null)
         {
             // Refused with no mixer: the engine's first paint never happened, so neither did its read.
-            channels.Unread(slot, read);
+            channels.Unread(slot);
         }
     }
 
@@ -554,7 +555,7 @@ public sealed class VoicePresenter : IDisposable
         }
 
         (float X, float Y, float Z) source = (spatial.X, spatial.Y, spatial.Z);
-        int channel = VoiceChannels.EngineChannel(slot);
+        int channel = channels.EngineChannel(slot);
         bool local = proximity ? Loops?.ViewEntity == entity : entity == viewEntity;
         int soundLevel = proximity ? 80 : 60;
         (float distance, float left, float rightGain) = SpeakerPan.Spatialize(

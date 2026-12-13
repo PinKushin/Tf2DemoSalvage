@@ -81,7 +81,8 @@ public sealed class VoicePresenterConformanceTests
     /// <summary>
     /// A `vaudio_speex` voice plays as the 2011 client played it (D288): its pad a fixed 0.2 s (`FUN_101aa3f0`), which at
     /// 1/64 s crosses zero on the 13th countdown, so assigned at 10 it starts at 22; and its sound at 11025 Hz (`0x10387e30`),
-    /// the one 28-byte frame's 160 samples written as 159, all inside the first read.
+    /// the one 28-byte frame's 160 samples written as 159, inside the first read of 0.1 s, <c>(int)(0.1 × 11025)</c> = 1102,
+    /// which `Voice_GetOutputData` pads with a copy of those 159 and then silence.
     /// </summary>
     [Test]
     public void Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025()
@@ -93,8 +94,10 @@ public sealed class VoicePresenterConformanceTests
 
         int started = RunUntil(Presenter(), sink, heard, 9, 40, () => sink.Played.Count > 0);
 
-        SoundSample first = sink.Played.ShouldHaveSingleItem().Sample;
-        (started, first.SampleRate, first.FrameCount).ShouldBe((22, 11025, 159));
+        Recording.Play played = sink.Played.ShouldHaveSingleItem();
+
+        // On channel 0's `index + 7`, as the 2011 `VoiceSE_StartChannel` (`FUN_101adc50`) starts it.
+        (started, played.Sample.SampleRate, played.Sample.FrameCount, played.Channel).ShouldBe((22, 11025, 1102, 7));
     }
 
     /// <summary>
@@ -579,8 +582,9 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// A known codec's packet that frames as nothing (Steam Voice that is not a voice record) still assigns, holds its pad,
-    /// starts and speaks. `Voice_Idle` (`0x180058090`) starts the sound whatever the ring holds, so it starts on nothing;
-    /// the mixer's next read of the empty ring starves it, and the `Voice_Idle` after frees it, at 17.
+    /// starts and speaks. `Voice_Idle` (`0x180058090`) starts the sound whatever the ring holds, so it starts on nothing:
+    /// the first read's 0.1 s at 44100, 4410 samples, all silence (`Voice_GetOutputData` pads what it does not hold). That
+    /// read of the empty ring starves it, and the `Voice_Idle` after frees it, at 17.
     /// </summary>
     [Test]
     public void Update_APacketAKnownCodecFramesAsNothing_StartsOnNothingAndIsFreedAfter()
@@ -594,9 +598,10 @@ public sealed class VoicePresenterConformanceTests
         int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
         int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => sink.Silenced.Count > 0, from: (started + 1 - 9) * Tick);
 
-        Recording.Play played = sink.Played.ShouldHaveSingleItem("a device that refuses a rate of 0 started it");
-        (presenter.Channels.Assignments, started, played.Sample.FrameCount, played.Sample.SampleRate, freed, presenter.Speaking.Count).ShouldBe(
-            (1, 16, 0, 44100, 17, 0));
+        Recording.Play played = sink.Played.ShouldHaveSingleItem("it started on nothing");
+        (presenter.Channels.Assignments, started, played.Sample.FrameCount, played.Sample.SampleRate, freed, presenter.Speaking.Count, played.Channel).ShouldBe(
+            (1, 16, 4410, 44100, 17, 0, 8), "the control: today's client starts channel 0 on index + 8");
+        played.Sample.Pcm16.ToArray().ShouldAllBe(sample => sample == 0);
     }
 
     /// <summary>
@@ -619,8 +624,8 @@ public sealed class VoicePresenterConformanceTests
         int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => presenter.Channels.InUse == 0, from: (started + 1 - 9) * Tick);
 
         Recording.Play played = sink.Played.ShouldHaveSingleItem("the device holds a rate-0 voice, as the engine's channel");
-        // The 2 asked for find the ring's one sample.
-        (started, freed, played.Sample.SampleRate, played.Sample.FrameCount, sink.Silenced.Count).ShouldBe((16, 17, 0, 1, 1));
+        // The 2 asked for find the ring's one sample, and its copy pads the second (`0x180057dc0`).
+        (started, freed, played.Sample.SampleRate, played.Sample.FrameCount, sink.Silenced.Count).ShouldBe((16, 17, 0, 2, 1));
     }
 
     /// <summary>

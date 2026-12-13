@@ -1989,7 +1989,7 @@ the read pointer.
    the ring is empty after the read, it sets the starved flag. The ring is at the codec's rate and holds
    `0xac44 / 2 × codec rate / output rate` samples. The engine resamples into a ring at the output rate (`+0xac60`,
    `+0xac68`), but the device resamples here (findings/31, item 3). Not ported: the underrun's copy of the last samples
-   read, and the resampler's 0.999 start and carry. *Corrected since:* for CELT and `steam` the ring is now at the
+   read (*ported in round 9*), and the resampler's 0.999 start and carry. *Corrected since:* for CELT and `steam` the ring is now at the
    init's rate and written through the engine's loop from the 0.999 carry ("step 3, the write loop ported", and the
    round 5 and 6 fixes); the paragraph above holds only for `vaudio_speex` (D288).
 2. **The sink streams a voice (`IAudioSink.PlayStream` / `Feed`).** A started channel's sound is a stream voice. It goes
@@ -2478,10 +2478,11 @@ B441's, which is kept above Valve. *Read from the binary* before the port, beyon
 
 - **The 2011 `Voice_GetOutputData`** is `FUN_101aa470` (the "Voice - mixed" string at `0x102f8ce0` is used at
   `0x101aa5ba`). It matches the x64 `0x180057dc0`, statement for statement: the read is capped at what was asked and at
-  twice the minimum, the fade runs over the last `N` from `DAT_10387e44` and `DAT_10387e48`, a short read is padded by
+  the caller's buffer, the fade runs over the last `N` from `DAT_10387e44` and `DAT_10387e48`, a short read is padded by
   repeating the samples just read and then by silence, and an empty ring sets the starved byte (`+0x564a` of the
-  record). So `VoiceChannels.Read` serves both clients, and only `N` differs: it is counted at the ring's rate, which
-  is now 11025 for Speex.
+  record). So one `VoiceChannels.Read` serves both clients, and only `N` differs: it is counted at the ring's rate,
+  which is now 11025 for Speex. *Corrected in round 9:* the padding copy was not yet in `Read` when this was written,
+  as item 1 of step 3 says; round 9 ports it (below).
 - **The ring write** `FUN_10174810` drops the oldest on overflow (`count = size`, `read = write`), as x64's does.
 - **Not ported, because nothing reads it:** the record reset clears a last-sample word at `+0x5648`, and
   `Voice_AddIncomingData` stores `(short)*(char *)(buf + n)` there. See the trace below.
@@ -2536,6 +2537,11 @@ What changed, each with its test:
 | fade window | follows from the ring's rate: `(int)(0.1 × 11025)` = 1102 | `Read_TheLastBufferedSamples_FadeToSilence` |
 | ring capacity | `VoiceChannels.SpeexRingSamples`, 11025 | `Add_PastTheRing_DropsTheOldest` |
 | B441 | SILK still chosen by the payload, resampled to the ring's 11025, as the 2011 Steam route handed it over | `Add_ASteamSilkPayloadUnderSpeex_IsDecodedAsSilkAt11025`; `docs/ABOVE-VALVE.md` |
+| entchannel (round 9) | `VoiceChannels.EngineChannel`: `index + 7` under `vaudio_speex` (`FUN_101adc50`), `index + 8` otherwise (`0x18005a670`) | `EngineChannel_UnderSpeexAndUnderCelt_Is7And8PastTheIndex`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
+| short read (round 9, both clients) | padded with a copy of its last `min(read, short)` samples, faded, then silence; all asked returned | `Read_PastWhatTheRingHolds_PadsWithACopyOfItsLastThenSilence` |
+| packet cap (round 9) | at most 70 Speex frames decoded a packet: 0x5800 bytes over 320 (`0x101ac100`, `0x10011c80`) | `Frame_SeventyOneSpeexFrames_AreCutAtSeventy`, `Decode_SeventyOneFrames_LeavesTheDecoderAsSeventyDo` |
+| an unknown codec's init (round 9) | under `vaudio_speex`, the 2011 `Voice_Init` (`0x101abc50`): deinit, then voice off. Otherwise today's: refused, nothing changes. The client is named by the init in force | `Init_AnUnknownCodecUnderTheOldClient_EndsEveryChannelAndTurnsVoiceOff`, `From_AnUnknownCodecInitUnderTheOldClient_EndsTheSpurtAndTurnsVoiceOff` |
+| float decode (round 9) | read from real decoder output: five seeded submode-4 frames against the test's own binding of `speex_decode`, truncated | `Decode_FixedFrames_AreTheFloatDecodeTruncated` |
 
 `VoicePresenterConformanceTests` moved its fixture from `vaudio_speex` to `vaudio_celt` carrying 8000. The x64 ring is
 then at 8 kHz with `voice_buffer_ms`'s pad, so the suite keeps its exact clock (125 samples a tick, a start at 16). Its
@@ -2731,14 +2737,52 @@ Each item was checked against TF2's x64 `engine.dll` before it was fixed.
   (`FUN_18002a330`) and returns with nothing when it gets none, before it loads the source or makes a mixer
   (`FUN_18002c350`). A rate outside 11025, 22050 and 44100 only prints "*** Invalid sample rate". So a rate-0 voice
   that finds a channel is painted, and so starved, and one that finds none is never painted and is held until a
-  deinit, as at any rate. This device refuses rate 0 before it weighs a channel. So the presenter reads only that
-  refusal (`StartRefusal.Unplayable`) as the engine's mixer; any other refusal holds the channel. A refused start
-  also gives back its first read (`VoiceChannels.Unread`), since the engine never painted it. Before, that read
-  starved a short ring at any rate, so the channel was freed a frame later rather than held. Test:
-  `Update_AStartWithNoChannelFree_IsHeldUntilADeinit`, at rates 0 and 22050. `From_AMissingLibrary_RefusesWithItsReason`
-  is now `From_AMissingLibrary_RefusesWithItsReasonAndHoldsTheChannel`. **Still divergent, and marked in the code:** a rate-0
-  voice holds and steals no device channel here. A rate-0 start the engine would find no channel for is read as
-  painted. Closing both needs the device to keep a silent rate-0 voice on a channel.
+  deinit, as at any rate. A refused start gives back its first read (`VoiceChannels.Unread`), since the engine never
+  painted it. Before, that read starved a short ring at any rate, so the channel was freed a frame later rather than
+  held. Test: `Update_AStartWithNoChannelFree_IsHeldUntilADeinit`, at rates 0 and 22050.
+  `From_AMissingLibrary_RefusesWithItsReason` is now `From_AMissingLibrary_RefusesWithItsReasonAndHoldsTheChannel`.
+  *Superseded in round 8:* this bullet first said the device refused rate 0 as `StartRefusal.Unplayable` and the
+  presenter branched on that refusal, leaving a gap. The device now takes a rate-0 stream (`AudioOutput.Startable`,
+  `AudioOutput.cs:455`), so every refused voice start is one with no channel, and the presenter holds the channel for
+  each (`VoicePresenter.cs:590`). The gap is closed ("The rate-0 device gap, closed", above).
+
+### Group C, voice: step 3 review, round 9 fixes (2026-12-13)
+
+Each was re-read in the binary before the fix. The rows they add are in the round 8 table ("Ported in round 8").
+
+- **The entchannel is the client's** (*read*). The 2011 `VoiceSE_StartChannel` (`FUN_101adc50`) sets
+  `local_48 = param_1 + 7`. Today's (`0x18005a670`) sets `local_5c = param_1 + 8`. Both start the sound at 80 dB for
+  proximity and 60 dB otherwise.
+- **A short read is padded by a copy** (*read*). Both `Voice_GetOutputData`s (`0x180057dc0`, 2011 `FUN_101aa470`) fade
+  the samples they read in place. When fewer than asked came out, they `memcpy` the last `min(read, short)` of them,
+  already faded, after the read, and `memset` the rest. They return the count asked, capped at the caller's buffer.
+  `VoiceChannels.Read` now does the same. A start's first sound is therefore its whole first read: 1102 samples at
+  11025, not the 159 the packet wrote. `Unread` gives back only what was taken from the ring (`Record.Taken`).
+- **Still divergent: the read cap** (*read*, not ported). `CAudioSourceVoice`'s read (`0x18005a4a0`) passes a buffer of
+  `0x1000` bytes. `Voice_GetOutputData` halves it to 2048 and then caps the BYTES it reads at that sample count, so one
+  read takes at most 1024 samples and returns at most 2048. `0x18005a4a0` then zeroes from byte offset `ret`, not sample
+  offset `ret`. The engine's mixer asks for one paint at a time, which at these rates is under 1024 samples. Ours asks
+  for a whole 0.1 s first read in one call (`VoicePresenter.MostMixedPerPass`), 4410 samples at 44100. Porting the cap
+  without the engine's paint size would make a copy the engine never makes, so it waits on reading that size.
+- **The Speex packet cap** (*read*). Both clients hand the decoder `0x5800` bytes (2011 `0x101ac100`, x64
+  `0x180056eb0`). The plugin's `Decompress` (`0x10011c80`) loops while a whole compressed frame remains and while
+  `max - written` holds a decoded frame (`+0x100c`, 320 bytes). So it decodes at most 70 frames, and the 71st never
+  reaches the decoder's state. x64 passes the same `0x5800` to the CELT plugin and to Steam's `DecompressVoice`. The
+  CELT plugin's loop was not read this round, so CELT is not capped here.
+- **An unknown codec under the 2011 client** (*read*). The 2011 `Voice_Init` (`0x101abc50`) returns 0 if voice is
+  disabled (`*(DAT_105b16bc + 0x30) == 0`). Otherwise it calls `Voice_Deinit` (`FUN_101ab840`) first, then loads the
+  codec by its name (`FUN_1003cbd0`). If that fails it prints "Unable to load voice codec '%s'. Voice disabled." and
+  deinits again. It has no list of names. Today's client refuses a name outside its four before any deinit. *Era rule,
+  as the lead directed:* the init in force names the client, so the 2011 rule applies while `vaudio_speex` is in force.
+  Under it, a name today's client knows stays loadable, so a Speex-to-CELT demo plays both. Which plugins a 2011
+  install shipped is *interpolated*. The voice-enabled check is not modelled: a demo is played with voice on.
+- **The float decode is tested on real output** (*measured*). `speex_decode` refuses a header naming no mode with -2.
+  So the fixture frames are seeded bytes with the header set to narrowband submode 4, whose 220 bits are the most that
+  fit 28 bytes. The test binds `speex_decode` by name itself, so a decoder on `speex_decode_int`, a skipped `ToPcm`, or
+  a wrong scale reddens it. Its controls show that the frames make sound and that rounding would differ.
+- **Re-read for the round 8 rows** (*read*). `FUN_102ad070` makes each ring with `FUN_101748a0(0x5622)`, which stores
+  the size alone. The ring counts bytes, since `FUN_101aa470` halves what it holds, so 11025 samples. The 2011
+  `voice_fadeouttime` is registered at `0x102acf50` with the default string at `0x102b62c0`: "0.1".
 
 ## Not read here
 

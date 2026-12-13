@@ -50,7 +50,7 @@ public sealed class CorpusVoicePlaybackTests
         // 18796; a non-proximity voice sounds from the view entity, on voice channel 0's engine channel 8.
         (sink.Streams[0].Tick, sink.Streams[0].Entity, sink.Streams[0].Channel).ShouldBe((18796, view, 8));
         view.ShouldBe(1, "the control: z1800's recorder is slot 0");
-        sink.Streams.ShouldAllBe(stream => stream.Channel >= VoiceChannels.ChannelBase && stream.Channel < VoiceChannels.ChannelBase + VoiceChannels.Channels);
+        sink.Streams.ShouldAllBe(stream => stream.Channel >= VoiceChannels.SpeexChannelBase &&stream.Channel < VoiceChannels.ChannelBase + VoiceChannels.Channels);
         sink.Streams.ShouldAllBe(stream => stream.Peak > 0, "every channel started streams speech, not silence");
         sink.Streams.Sum(stream => stream.Samples).ShouldBeGreaterThan(sink.Streams.Count * 800, "each streamed past its first read");
     }

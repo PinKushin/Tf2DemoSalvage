@@ -46,8 +46,14 @@ public readonly record struct VoiceFraming(VoiceKind Kind, int SampleRate, int S
 /// </remarks>
 public static class VoiceDecoding
 {
-    private const int SpeexFrameBytes = 28;
+    internal const int SpeexFrameBytes = 28;
     private const int SpeexFrameSamples = 160;
+
+    /// <summary>
+    /// The most Speex frames a packet decodes to: `Voice_AddIncomingData` (2011 `0x101ac100`, x64 `0x180056eb0`) hands the
+    /// decoder 0x5800 bytes, and the plugin's `Decompress` (`0x10011c80`) stops before a frame's 320 would not fit.
+    /// </summary>
+    internal const int SpeexMostFrames = 0x5800 / (SpeexFrameSamples * 2);
     private const int SilkFrameSamples = SilkVoiceDecoder.SampleRate / 50;
 
     private static readonly Dictionary<VoiceKind, string?> Availability = [];
@@ -78,7 +84,7 @@ public static class VoiceDecoding
 
         if (speex)
         {
-            return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, body.Length / SpeexFrameBytes * SpeexFrameSamples);
+            return new VoiceFraming(VoiceKind.Speex, SpeexVoiceDecoder.SampleRate, Math.Min(body.Length / SpeexFrameBytes, SpeexMostFrames) * SpeexFrameSamples);
         }
 
         if (Is(codec, "vaudio_celt"))
@@ -231,7 +237,10 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
                 break;
 
             case SpeexVoiceDecoder speex:
-                rejected += Frames(body.ToArray(), 28, frame => pcm.AddRange(speex.Decode(frame)));
+                rejected += Frames(
+                    body[..Math.Min(body.Length, VoiceDecoding.SpeexMostFrames * VoiceDecoding.SpeexFrameBytes)].ToArray(),
+                    VoiceDecoding.SpeexFrameBytes,
+                    frame => pcm.AddRange(speex.Decode(frame)));
                 break;
 
             case CeltVoiceDecoder celt:

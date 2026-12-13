@@ -12382,4 +12382,8 @@ second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
   `sv_use_steam_voice` need not be read.
 - Not offered in either question: a choice of which client era to follow per demo. One `vaudio_speex` init means the old
   client, because today's 64-bit client cannot load the codec at all.
+- *Round 9, the lead's review, not the owner:* which client an init is read under is named by **the init in force when
+  it arrives**. While `vaudio_speex` is in force, the 2011 `Voice_Init` (`0x101abc50`) rule applies: any name deinits,
+  and a name today's client does not know leaves voice off. The voice entchannel follows the same rule (`index + 7`).
+  The lead asked for the rule to be decided and written here; nobody chose between options. Finding 118, round 9.
 

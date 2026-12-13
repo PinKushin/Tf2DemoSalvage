@@ -53,6 +53,9 @@ public sealed class VoiceChannels : IDisposable
     /// <summary><c>CHAN_VOICE_BASE</c>: <c>VoiceSE_StartChannel</c> (FUN_18005a670) starts channel <c>index + 8</c>.</summary>
     public const int ChannelBase = 8;
 
+    /// <summary>The 2011 client's base: its `VoiceSE_StartChannel` (`FUN_101adc50`) starts channel <c>index + 7</c>.</summary>
+    public const int SpeexChannelBase = 7;
+
     /// <summary>The default decoders, so the availability check is asked of the native ones only.</summary>
     private static readonly Func<VoiceKind, IVoiceStreamDecoder> Native = kind => new VoiceStreamDecoder(kind);
 
@@ -68,8 +71,8 @@ public sealed class VoiceChannels : IDisposable
 
     /// <summary>The <c>entchannel</c> a voice channel's sound plays on.</summary>
     /// <param name="channel">The voice channel index.</param>
-    /// <returns><c>index + 8</c>.</returns>
-    public static int EngineChannel(int channel) => ChannelBase + channel;
+    /// <returns><c>index + 8</c>, or <c>index + 7</c> under `vaudio_speex`, the 2011 client's (D288).</returns>
+    public int EngineChannel(int channel) => (IsSpeex(_init) ? SpeexChannelBase : ChannelBase) + channel;
 
     /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
     public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
@@ -113,12 +116,17 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>
     /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
     /// `Voice_Init` (`0x180058700`) takes only the four names it compares (`FUN_180282b10`, case-insensitive), refusing any
-    /// other before its deinit.
+    /// other before its deinit. **Under `vaudio_speex` the client is the 2011 one** (D288), whose `Voice_Init`
+    /// (`0x101abc50`) has no list: it deinits (`FUN_101ab840`) and then loads the codec by name, so every init takes effect.
     /// </summary>
+    /// <param name="inForce">The init in force before this one, which names the client.</param>
     /// <param name="codec">The codec name.</param>
     /// <returns>True for an empty name or one `Voice_Init` takes.</returns>
-    public static bool TakesEffect(string? codec) =>
-        string.IsNullOrEmpty(codec) ||
+    public static bool TakesEffect(SceneVoiceInit? inForce, string? codec) =>
+        string.IsNullOrEmpty(codec) || IsSpeex(inForce) || Known(codec);
+
+    /// <summary>The four names today's `Voice_Init` (`0x180058700`) compares (`FUN_180282b10`, case-insensitive).</summary>
+    private static bool Known(string codec) =>
         codec.Equals("vaudio_speex", StringComparison.OrdinalIgnoreCase) ||
         codec.Equals("vaudio_celt", StringComparison.OrdinalIgnoreCase) ||
         codec.Equals("vaudio_celt_high", StringComparison.OrdinalIgnoreCase) ||
@@ -201,14 +209,28 @@ public sealed class VoiceChannels : IDisposable
     {
         ArgumentNullException.ThrowIfNull(init);
 
-        if (!TakesEffect(init.Codec))
+        if (!TakesEffect(_init, init.Codec))
         {
             return false;
         }
 
         Clear();
-        _init = init.Codec.Length > 0 ? init : null;
+        _init = After(init);
         return true;
+    }
+
+    /// <summary>
+    /// The init in force after <paramref name="init"/> takes effect: none for a deinit, and none under the 2011 client for
+    /// a name today's client does not know, which its `Voice_Init` (`0x101abc50`) fails to load after its deinit ("Unable
+    /// to load voice codec"), leaving voice off. A name today's client knows is kept loadable there, so a demo that moves
+    /// from Speex to CELT plays both (interpolated: which plugins a client beside a 2011 build had, finding 118).
+    /// </summary>
+    /// <param name="init">An init that takes effect (<see cref="TakesEffect"/>).</param>
+    /// <returns>The init now in force, or null.</returns>
+    public static SceneVoiceInit? After(SceneVoiceInit init)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        return init.Codec.Length == 0 || !Known(init.Codec) ? null : init;
     }
 
     /// <summary>One packet, as `ProcessVoiceData` hands it on: assigned, decoded and written to the ring.</summary>
@@ -375,17 +397,19 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>
     /// `Voice_GetOutputData` (`0x180057dc0`), the mixer's read of a started channel: what the ring holds, up to what is
     /// asked, each sample read while the ring holds <c>N = max(2, rate × voice_fadeouttime)</c> or fewer faded by
-    /// <c>1 - k / (N - 1)</c>, <c>k</c> being how many short of <c>N</c> it holds, and silence for the rest. The ring empty
-    /// after the read starves the channel, for the next <see cref="Idle"/>; an empty read moves nothing.
+    /// <c>1 - k / (N - 1)</c>, <c>k</c> being how many short of <c>N</c> it holds. A short read is padded as both clients
+    /// pad it (`0x180057dc0`, and the 2011 `FUN_101aa470`): a copy of its own last <c>min(read, short)</c> samples, faded
+    /// as they were, then silence. The ring empty after the read starves the channel, for the next <see cref="Idle"/>.
     /// </summary>
     /// <param name="channel">The channel.</param>
     /// <param name="into">The samples asked for, overwritten.</param>
     /// <param name="fadeSeconds">`voice_fadeouttime`.</param>
-    /// <returns>How many came from the ring.</returns>
+    /// <returns>As the engine's: all that was asked for a started channel, read or padded; 0 for any other.</returns>
     public int Read(int channel, Span<short> into, float fadeSeconds)
     {
         Record record = _records[channel];
         into.Clear();
+        record.Taken = 0;
 
         if (record is not { Entity: >= 0, Started: true })
         {
@@ -412,7 +436,10 @@ public sealed class VoiceChannels : IDisposable
             record.Starved = true;
         }
 
-        return read;
+        record.Taken = read;
+        int copy = Math.Min(read, into.Length - read);
+        into.Slice(read - copy, copy).CopyTo(into[read..]);
+        return into.Length;
     }
 
     /// <summary>
@@ -420,9 +447,8 @@ public sealed class VoiceChannels : IDisposable
     /// sound before it made a mixer, so nothing read the ring or starved it. The read faded only its copy, so the ring
     /// still holds those samples.
     /// </summary>
-    /// <param name="channel">The channel.</param>
-    /// <param name="count">What <see cref="Read"/> returned.</param>
-    public void Unread(int channel, int count) => _records[channel].Unread(count);
+    /// <param name="channel">The channel, whose last <see cref="Read"/> is given back: what it took from the ring.</param>
+    public void Unread(int channel) => _records[channel].Unread(_records[channel].Taken);
 
     /// <summary>`Voice_Idle`, once a frame after the frame's packets: counts the pads, starts sounds, frees starved channels.</summary>
     /// <param name="frameTime">`host_frametime`, seconds.</param>
@@ -511,6 +537,9 @@ public sealed class VoiceChannels : IDisposable
         public bool Started { get; set; }
 
         public bool Starved { get; set; }
+
+        /// <summary>What the last <see cref="VoiceChannels.Read"/> took from the ring, before its padding.</summary>
+        public int Taken { get; set; }
 
         /// <summary>Unread samples in the ring.</summary>
         public int Count { get; private set; }

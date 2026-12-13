@@ -145,9 +145,12 @@ public static class VoicePlan
         int[] inForce = new int[inits.Count];
         for (int i = 0; i < inits.Count; i++)
         {
-            if (VoiceChannels.TakesEffect(inits[i].Codec))
+            SceneVoiceInit? before = taken.Count > 0 ? taken[^1] : null;
+
+            if (VoiceChannels.TakesEffect(before, inits[i].Codec))
             {
-                taken.Add(inits[i]);
+                // A deinit, or a codec the 2011 client cannot load, leaves no codec in force (`VoiceChannels.After`).
+                taken.Add(VoiceChannels.After(inits[i]) ?? inits[i] with { Codec = string.Empty });
             }
 
             inForce[i] = taken.Count - 1;
@@ -180,12 +183,13 @@ public static class VoicePlan
             // starts on nothing at the init's rate and is starved by its first read (`VoiceChannels.Add`, `Idle`).
             if (framing.Kind == VoiceKind.None)
             {
-                refusals.Add("no decoder for voice codec '" + codec + "'");
+                refusals.Add("a voice body under codec '" + codec + "' framed to nothing");
                 framing = framing with { SampleRate = VoiceDecoding.Frame(codec, default).SampleRate };
             }
             else if (framing.Samples > 0 && unavailable(framing.Kind) is { } why)
             {
-                // Asked once per decoder for the process, so a missing library fails the plan rather than each packet.
+                // Asked once per decoder for the process, and reported once: the packet still takes its channel, with no
+                // samples, as a decoder the engine could not make decodes nothing.
                 refusals.Add(why);
                 framing = framing with { Samples = 0 };
             }

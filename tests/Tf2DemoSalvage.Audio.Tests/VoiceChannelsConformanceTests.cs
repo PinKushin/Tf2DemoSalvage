@@ -108,8 +108,37 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
-    /// What the ring does not hold is silence, and a read that empties the ring starves the channel for `Voice_Idle` to free;
-    /// an empty read moves no pointer, so a packet after it is read from its first sample.
+    /// A short read is padded as `Voice_GetOutputData` pads it (x64 `0x180057dc0`, 2011 `FUN_101aa470`): its samples, faded,
+    /// then a copy of its own last <c>min(read, short)</c> = 100, faded as they were, then 55 of silence; all 255 asked are
+    /// returned. A fade of nought (N = 2) scales only the last sample read, at k = 1, to 0, and the copy carries that 0.
+    /// </summary>
+    [Test]
+    public void Read_PastWhatTheRingHolds_PadsWithACopyOfItsLastThenSilence()
+    {
+        Fake fake = new() { Value = index => (short)(index * 3) };
+        VoiceChannels channels = Started(fake);
+        channels.Read(0, new short[Written - 100], fadeSeconds: 0f);
+        short[] read = new short[255];
+
+        int count = channels.Read(0, read, fadeSeconds: 0f);
+
+        // The control: the channel's gain run alone over the packet, then the engine's write of it, then the fade.
+        short[] gained = [.. Enumerable.Range(0, Samples).Select(fake.Value)];
+        new VoiceAutoGain(1f).Process(gained);
+        short[] held = Blend(gained)[(Written - 100)..];
+        held[^1] = 0;
+
+        (count, channels.Buffered(0)).ShouldBe((255, 0));
+        read[..100].ShouldBe(held);
+        read[100..200].ShouldBe(held);
+        read[200..].ShouldAllBe(sample => sample == 0);
+        held[98].ShouldNotBe((short)0, "the control: the copied samples are not silence");
+    }
+
+    /// <summary>
+    /// A read that empties the ring starves the channel for `Voice_Idle` to free, its short part padded with a copy of its
+    /// last samples (min(159, 11) = 11); a read of an empty ring copies nothing and is silence, and moves no pointer, so a
+    /// packet after it is read from its first sample. Both return what was asked.
     /// </summary>
     [Test]
     public void Read_AnEmptyRing_StarvesAndMovesNothing()
@@ -128,7 +157,10 @@ public sealed class VoiceChannelsConformanceTests
         short[] gained = [.. Enumerable.Range(0, 2 * Samples).Select(fake.Value)];
         new VoiceAutoGain(1f).Process(gained);
 
-        (whole, read[Written], empty).ShouldBe((Written, (short)0, 0), "the rest of the read is silence, and the empty read takes none");
+        (whole, empty).ShouldBe((Samples + 10, 5), "both return what was asked");
+        read[Written..(Samples + 10)].ShouldBe(read[(Written - 11)..Written], "the 11 short are a copy of the last 11");
+        read[Samples + 9].ShouldBe((short)0, "the last copied is the fade's last, 0");
+        read[..5].ShouldAllBe(sample => sample == 0, "the empty read is silence");
         after[0].ShouldBe(Blend(gained[Samples..])[0], "the second packet's first sample written");
         channels.Idle(0f).ShouldBeEmpty("the packet cleared the starve");
     }
@@ -545,17 +577,51 @@ public sealed class VoiceChannelsConformanceTests
     /// prints "Voice_Init Failed: invalid voice codec" and returns before `Voice_Deinit`: channels and decoders stay.
     /// </summary>
     [Test]
-    public void Init_AnUnknownCodec_ChangesNothing()
+    public void Init_AnUnknownCodecUnderTodaysClient_ChangesNothing()
     {
         Fake fake = new();
-        VoiceChannels channels = Started(fake);
+        VoiceChannels channels = new(fake.Make);
+        channels.Init(new SceneVoiceInit(0, "vaudio_celt", 4, 22050));
+        Add(channels, 3);
 
         bool unknown = channels.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null));
-        (int kept, int buffered, int disposed) = (channels.EntityOf(0), channels.Buffered(0), fake.Disposed);
+        (int kept, int disposed, string? codec) = (channels.EntityOf(0), fake.Disposed, channels.InForce?.Codec);
         bool known = channels.Init(new SceneVoiceInit(0, "VAUDIO_CELT_HIGH", 4, null));
 
-        (unknown, kept, buffered, disposed, known, channels.EntityOf(0)).ShouldBe(
-            (false, 3, Written, 0, true, -1), "the control: a known name, in any case, deinits");
+        (unknown, kept, disposed, codec, known, channels.EntityOf(0)).ShouldBe(
+            (false, 3, 0, "vaudio_celt", true, -1), "the control: a known name, in any case, deinits");
+    }
+
+    /// <summary>
+    /// Under `vaudio_speex` the client is the 2011 one (D288), whose `Voice_Init` (`0x101abc50`) has no list of names: it
+    /// runs `Voice_Deinit` (`FUN_101ab840`) first, then fails to load `vaudio_miles` ("Unable to load voice codec") and
+    /// deinits again. Every channel ends, voice is off, and a packet after it assigns nothing until a `vaudio_speex` init.
+    /// </summary>
+    [Test]
+    public void Init_AnUnknownCodecUnderTheOldClient_EndsEveryChannelAndTurnsVoiceOff()
+    {
+        VoiceChannels channels = Started(new Fake());
+
+        bool taken = channels.Init(new SceneVoiceInit(0, "vaudio_miles", 4, null));
+        (int ended, string? codec, int after) = (channels.EntityOf(0), channels.InForce?.Codec, Add(channels, 4).Channel);
+        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, null));
+        int again = Add(channels, 4).Channel;
+
+        (taken, ended, codec, after, again).ShouldBe((true, -1, (string?)null, -1, 0), "the control: a Speex init assigns again");
+    }
+
+    /// <summary>
+    /// `VoiceSE_StartChannel` starts a voice channel's sound on <c>index + 8</c> in today's client (`0x18005a670`) and on
+    /// <c>index + 7</c> in the 2011 one (`FUN_101adc50`), which `vaudio_speex` follows (D288).
+    /// </summary>
+    [Test]
+    public void EngineChannel_UnderSpeexAndUnderCelt_Is7And8PastTheIndex()
+    {
+        VoiceChannels speex = Speex(new Fake());
+        VoiceChannels celt = new(new Fake().Make);
+        celt.Init(new SceneVoiceInit(0, "vaudio_celt", 4, 22050));
+
+        (speex.EngineChannel(2), celt.EngineChannel(2)).ShouldBe((9, 10));
     }
 
     [TestCase("steam")]
