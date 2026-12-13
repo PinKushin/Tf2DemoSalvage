@@ -2169,3 +2169,28 @@ The engine loads every one of these too; none is loaded that the engine would no
 `MapAssets` has no load after the first one. Its material table is about twenty-five parallel lists, and the textures
 upload once. Loading in the frame, and a lazy `GetModel` with its cache-miss line, need a material table that grows and
 an upload that adds textures. That is its own piece of work and is not built.
+
+### Group D, what the engine loads later, counted (2026-12-12, measured)
+
+Asked before building the later load: how much of the list above does the engine load on first use rather than at
+level load, and how much memory would loading only the rest save? Probes `precache-arrivals` and `precache-vs-needed`.
+
+| demo | `modelprecache` at signon | with `RES_PRELOAD` | mid-match | `DynamicModels` (none preload) |
+|---|---|---|---|---|
+| z1800 | 893 | 892 (only `[0] ""` without) | 0 | 123 |
+| f12 | 1214 | 1213 (only `[0] ""` without) | 0 | 41 |
+
+**So the extra memory is the engine's own preload, not the later loads.** Every `modelprecache` entry past the guard
+carries `RES_PRELOAD`, and none arrives mid-match. The only entries the engine loads on first use are the
+`DynamicModels` ones. On z1800, 98 of its 123 studio entries are models D287's items already name. The other 25 are
+item models too: style variants and per-class versions the item resolve does not name (for example
+`fall2013_the_special_eyes_style1_Pyro.mdl`, `hwn2019_fuel_injector_style2.mdl`). Loading only the preloaded entries,
+the items and the panels would drop at most those 25 cosmetics from 1303 models. That is not the 1.7 GB. *Measured
+on the corpus; the memory bound is arithmetic.*
+
+**And every first-use entry measured is an item, which D287 already preloads above Valve.** The engine loads a
+`DynamicModels` entry asynchronously, one at a time (read above, previous engine build). What the entity draws
+while it waits was not read. If it draws nothing, a first-use load here would show a cosmetic appearing late, which
+the owner can see. D287 chose the preload for items.
+The 25 style models are a gap in D287's item resolve, not a case for the later load. The later load still has no
+measured case: no mid-match arrival, and no non-preload entry past the guard.

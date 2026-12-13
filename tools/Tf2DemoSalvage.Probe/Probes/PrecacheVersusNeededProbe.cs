@@ -62,6 +62,23 @@ public sealed class PrecacheVersusNeededProbe : IProbe
 
         Report(output, "needed only", needed.Where(name => !tables.Contains(name)));
         Report(output, "tables only", tables.Where(name => !needed.Contains(name)));
+
+        // The engine preloads `modelprecache` entries with RES_PRELOAD and loads the rest, and every `DynamicModels` entry, on
+        // first use: which of those does nothing else on the list (the items, the panels, the preloaded entries) cover?
+        List<PrecacheArrival> arrivals = Arrivals(file);
+        HashSet<string> preloaded = new(
+            arrivals.Where(arrival => arrival.Table == ModelPrecache.TableName && arrival.Preload).Select(arrival => Slashed(arrival.Name)),
+            StringComparer.OrdinalIgnoreCase);
+        HashSet<string> itemModels = new(
+            game.Weapons.AllWornIn(items).Concat(game.Weapons.AllAttachmentsIn(items)).Select(Slashed), StringComparer.OrdinalIgnoreCase);
+        List<string> onFirstUse = [.. arrivals.Where(arrival => !(arrival.Table == ModelPrecache.TableName && arrival.Preload))
+            .Select(arrival => Slashed(arrival.Name))
+            .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+        output.WriteLine(
+            $"  first-use entries (no RES_PRELOAD, or DynamicModels), studio: {onFirstUse.Count}; " +
+            $"covered by the items {onFirstUse.Count(itemModels.Contains)}, by a preloaded entry {onFirstUse.Count(preloaded.Contains)}");
+        Report(output, "first-use entries nothing else covers", onFirstUse.Where(name => !itemModels.Contains(name) && !preloaded.Contains(name)));
     }
 
     /// <summary>
