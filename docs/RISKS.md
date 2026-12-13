@@ -50281,7 +50281,14 @@ once. *Not tested:* the header's count when there is no demo player (no timeline
 tick was 0 while a demo player was still built, so its transport was disabled where review 2 had given it its stop tick
 (Fable, Gemini, GLM; Sonnet held there was no demo player, but `ViewerPresenter` builds one for any timeline). The four
 empty returns now carry the stop tick (`DemoTimeline.Undecoded`; `Build_ADemoWithoutDataTables_StillReportsItsStopTick`).
-A window's stop tick is the whole file's, now tested (`Window_EarlyInALongWalk_ReportsTheWholeFilesStopTick`). Each
+A window carries the stop tick, now tested (`Window_EarlyInALongWalk_ReportsTheWholeFilesStopTick`; review 5, Fable:
+it pins the carry only, since every builder holds the whole file's commands, so it cannot tell whose end facts were used).
+
+**Review 5 (D269: cause named, method changed).** Cause: each fix moved where the stop tick is computed, and every move
+opened a new path. Method: no broad sweep; each seat listed every production path to the viewer's timeline and read only
+the round-4 diff. All four agree: the two paths (`Builder.Finish`, `Undecoded`) carry the stop tick, a failed decode has
+no timeline and uses the header's count, and the `For*` factories (stop tick 0) are test-only. Only finding: the window
+test's wording, fixed. Each
 reddened by its own sabotage. The remarks on `LastWaitedTick` now also name what is **not handled**: a second
 `dem_synctick`, which the engine never writes, resets the reader's offset, so its stop comes later in host ticks and the
 transport would hold at its end waiting for it (Fable). *Instrument note:* the first fixture for the undecoded case used

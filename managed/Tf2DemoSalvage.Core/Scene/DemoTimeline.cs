@@ -3528,7 +3528,7 @@ public sealed class DemoTimeline
 
     /// <summary>
     /// The timeline of a demo with no `dem_datatables`: nothing decodes, but the demo player still reads it to `dem_stop`,
-    /// so the transport's end is still its stop tick (B937 review 4, Fable, GLM).
+    /// so the transport's end is still its stop tick (B937 review 4, Fable, Gemini, GLM).
     /// </summary>
     private static DemoTimeline Undecoded(List<DemoCommand> commands) =>
         new([]) { StopTick = DemoPacketReader.LastWaitedTick(commands) };

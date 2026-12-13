@@ -384,8 +384,9 @@ public sealed class TimelineCheckpointsTests
     }
 
     /// <summary>
-    /// **A window reports the whole file's stop tick** (B937 review 4, Fable, Sonnet): it is the transport's end, which an
-    /// early window's own commands cannot know. The control: the window's own frames end long before it.
+    /// **A window carries the stop tick, the whole file's** (B937 review 4, Fable, Sonnet): it is the transport's end. What
+    /// this pins is that a window's `Finish` carries it at all; which end facts it comes from cannot show here, since every
+    /// builder holds the whole file's commands (review 5, Fable). The control: the window's own frames end long before it.
     /// </summary>
     [Test]
     public void Window_EarlyInALongWalk_ReportsTheWholeFilesStopTick()
