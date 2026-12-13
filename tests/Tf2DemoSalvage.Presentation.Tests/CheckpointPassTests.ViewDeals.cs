@@ -501,4 +501,109 @@ public sealed partial class CheckpointPassTests
         seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 204 ticks before 604").ShouldBe(1, "the control: from the checkpoint at 399");
         WhizzesFrom(seek, world, 604, 640).ShouldBe(played);
     }
+
+    /// <summary>The camera-free pass's checkpoint at 665 of <see cref="Impacts"/>, nothing else dealt.</summary>
+    private static SavedDeals ImpactsCheckpoint()
+    {
+        SoundPresenter pass = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts);
+
+        for (int tick = 100; tick <= 665; tick++)
+        {
+            pass.DealOnly(tick);
+        }
+
+        return pass.SaveDeck();
+    }
+
+    /// <summary>
+    /// **A new demo forgets a checkpoint's deck the old one had yet to take** (review round 17, Sonnet, Fable): an
+    /// approximate seek in the old demo adopts the checkpoint at 665 and a new demo opens before any sound past it is dealt.
+    /// The new demo plays from 100 to 760 as though nothing were adopted, rather than taking the old checkpoint's deck at its
+    /// first sound past 665. The control: the old checkpoint's deck is not the new demo's at 665, so a take would show.
+    /// </summary>
+    [Test]
+    public void Schedule_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere()
+    {
+        SavedDeals checkpoint = ImpactsCheckpoint();
+
+        Dictionary<int, string> Reopened(bool adopted)
+        {
+            SoundPresenter sound = SharedPresenter();
+            Dictionary<int, string> decks = [];
+
+            for (int tick = 450; tick <= 500; tick++)
+            {
+                PlayFrame(sound, tick, []);
+            }
+
+            if (adopted)
+            {
+                sound.AdoptCheckpointDeck(checkpoint, 665, demoCamera: true);
+            }
+
+            sound.Schedule = new SoundSchedule(Impacts);
+
+            for (int tick = 100; tick <= 760; tick++)
+            {
+                PlayFrame(sound, tick, []);
+                decks[tick] = sound.SaveDeck().Waves.Fingerprint();
+            }
+
+            return decks;
+        }
+
+        Dictionary<int, string> none = Reopened(adopted: false);
+
+        checkpoint.Waves.Fingerprint().ShouldNotBe(none[665], "the control: taking the old deck would change the new demo's");
+        Reopened(adopted: true).ShouldBe(none);
+    }
+
+    /// <summary>
+    /// **A new demo forgets the old one's logged view deals** (review round 17, Fable): the old demo's viewmodel dealt
+    /// <see cref="TiedScript"/> at 600, and the new demo adopts the camera-free checkpoint at 665 in place under another
+    /// camera, which deals the view's own deals of the window again. The new demo's view dealt nothing, so its deck from 666
+    /// is the one a viewer that never played the old demo lands with. The control: the old demo's view deal sits in that
+    /// window, so a merge of it would show.
+    /// </summary>
+    [Test]
+    public void Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption()
+    {
+        SavedDeals checkpoint = ImpactsCheckpoint();
+
+        Dictionary<int, string> Adopted(bool viewDealtBefore)
+        {
+            SoundPresenter sound = SharedPresenter();
+            Dictionary<int, string> decks = [];
+
+            if (viewDealtBefore)
+            {
+                for (int tick = 450; tick <= 620; tick++)
+                {
+                    PlayFrame(sound, tick, tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex, TiedScript)] : []);
+                }
+
+                sound.Schedule = new SoundSchedule(Impacts);
+            }
+
+            for (int tick = 100; tick <= 760; tick++)
+            {
+                if (tick == 666)
+                {
+                    sound.AdoptCheckpointDeck(checkpoint, 665);
+                }
+
+                PlayFrame(sound, tick, []);
+
+                if (tick > 665)
+                {
+                    decks[tick] = sound.SaveDeck().Waves.Fingerprint();
+                }
+            }
+
+            return decks;
+        }
+
+        (665 - EventTick).ShouldBeLessThan(SceneCheckpoints.SpacingTicks, "the control: the old view deal is in the window");
+        Adopted(viewDealtBefore: true).ShouldBe(Adopted(viewDealtBefore: false));
+    }
 }

@@ -2179,9 +2179,18 @@ list adopted at the landing) on whatever list it is given, so the two can no lon
 window a host that lags. The tests hand the presenter an unread list directly, and that is what they hold: the rule,
 not a production path. And the adopted list leaked across a demo change: a seek's `AdoptDeck`, then a new schedule
 before the landing's `Update`, put the old demo's waiting decapitations into the new demo's first frame. The
-`Schedule` setter now forgets the landing it owes, with the waiting list
-(`Schedule_SetBetweenASeeksAdoptionAndItsLanding_LandsNothingOfTheOldDemo`). Clearing the adopted list as well was
-tried and survived its sabotage: with no landing owed nothing reads it, and the next adoption replaces it, so it went.
+`Schedule` setter now forgets the landing it owes, beside the presenter's own waiting decapitations (round 11)
+(`Schedule_SetBetweenASeeksAdoptionAndItsLanding_LandsNothingOfTheOldDemo`). Clearing the adopted pre-roll's list as
+well was tried and survived its sabotage: with no landing owed nothing reads it, and the next adoption replaces it, so
+it went. Round 17 (Sonnet, Fable) found two more of the old demo's leftovers there: a checkpoint's deck an approximate
+seek adopted and no sound past its tick had taken yet, which would replace the new demo's deck at its first sound past
+that tick, and the view's logged deals, which the new demo's first adoption under another camera would deal again. The
+setter forgets both (`Schedule_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere`,
+`Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption`). *Evidence class:* the engine side is read from the
+decompiled engine, not the SDK, which ships no engine source: a demo opens through `StartPlayback`, whose
+`SCR_BeginLoadingPlaque` (engine.dll FUN_1800e9ba0) calls `S_StopAllSounds( true )` (FUN_18002ffb0), the citation
+already in `SoundPresenter.Update`. That nothing else of the old demo's sound state survives is interpolated from it;
+the deck's flags do survive, in soundemittersystem.dll (B504).
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's

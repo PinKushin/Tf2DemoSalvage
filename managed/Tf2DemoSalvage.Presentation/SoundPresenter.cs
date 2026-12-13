@@ -233,11 +233,16 @@ public sealed partial class SoundPresenter(
             // The waiting decapitations are the old demo's: forgotten here, since a new schedule's first pass need not be a
             // skip (a fresh move that was a played step, `FrameSkip.Take` false; round 11).
             // So is an adopted pre-roll's landing, which the old demo's seek left for a frame that never came (round 16, all
-            // four seats): with no landing owed, its waiting list is never read, and the next adoption replaces it.
+            // four seats): with no landing owed, its waiting list is never read, and the next adoption replaces it. And so are a
+            // checkpoint's deck not yet taken and the view's logged deals (round 17, Sonnet, Fable): the first would replace
+            // the new demo's deck at its first sound past the old checkpoint's tick, the second merge the old demo's view deals
+            // into the new demo's first adoption under another camera.
             _schedule = value;
             _playedTo = null;
             _unreadDecapitations.Clear();
             _rebuiltTo = null;
+            _checkpointDeck = null;
+            _dealtLog.Clear();
         }
     }
 
