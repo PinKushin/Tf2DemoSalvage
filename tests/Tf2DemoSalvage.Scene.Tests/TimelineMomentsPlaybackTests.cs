@@ -135,7 +135,8 @@ public sealed class TimelineMomentsPlaybackTests
         store = "0";
 
         DrawnModels(moments, SecondCorpseTick + 2, SecondCorpseTick + 1).ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
-        new TimelineMoments(DemoTimeline.Build(demo)).CorpseGearVision(SecondCorpseTick).ShouldBe((0, 0), "no facts");
+        DemoTimeline bare = DemoTimeline.Build(demo);
+        new TimelineMoments(bare).CorpseGearVision(bare.Corpses[1]).ShouldBe((0, 0), "no facts");
     }
 
     /// <summary>
@@ -183,6 +184,30 @@ public sealed class TimelineMomentsPlaybackTests
         landed.ShouldBe([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat]);
     }
 
+    /// <summary>
+    /// **A spy whose death ends his disguise has his gear validated again by his corpse's own frame** (round 4, item 4):
+    /// his `OnDataChanged` runs `UpdateWearables` (<c>c_tf_player.cpp:4591-4597</c>) after that frame's `OnRenderStart`
+    /// (<c>cdll_client_int.cpp:2151</c>) and before the corpse copies the models, so <c>tf_spectate_pyrovision</c> turned on
+    /// by the frame reading the death reaches the hat. The control: a player who was not disguised keeps the render before.
+    /// </summary>
+    /// <param name="disguised">Whether he died disguised, the death clearing it.</param>
+    /// <param name="expected">The hat drawn.</param>
+    [TestCase(true, SyntheticPlayer.CorpsePyroHat, TestName = "PropsAt_ACorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar")]
+    [TestCase(false, SyntheticPlayer.CorpseHat, TestName = "PropsAt_ACorpseOfAnUndisguisedPlayer_TakesTheCvarOfTheFrameBefore")]
+    public void PropsAt_ACorpseWhoseDeathEndsADisguise_TakesItsOwnFramesCvar(bool disguised, string expected)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            8, string.Empty, disguised: disguised, disguiseClass: 3, gear: true, pyroHat: true, recorderTeam: 1, undisguisedLater: true,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f), (110, 0f)]);
+        string? store = "0";
+        TimelineMoments moments = Spectating(demo, () => store);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        Draw(moments, FirstEntityTick, SecondCorpseTick - 1);
+        store = "1";
+
+        DrawnModels(moments, SecondCorpseTick + 1, SecondCorpseTick - 1).ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+    }
+
     /// <summary>The second corpse's models one frame past it, played one frame a tick from the first with the cvar fixed.</summary>
     private static List<string> Playthrough(byte[] demo, string pyrovision)
     {
@@ -202,9 +227,9 @@ public sealed class TimelineMomentsPlaybackTests
         List<int> asked = [];
         List<SceneProp> props = [];
 
-        RagdollProps.Fill([corpse], SecondCorpseTick + 2, playerClass => $"models/class{playerClass}.mdl", props, gearVision: tick =>
+        RagdollProps.Fill([corpse], SecondCorpseTick + 2, playerClass => $"models/class{playerClass}.mdl", props, gearVision: dead =>
         {
-            asked.Add(tick);
+            asked.Add(dead.FirstTick);
             return (VisionModels.PyroFlag, VisionModels.PyroFlag);
         });
 

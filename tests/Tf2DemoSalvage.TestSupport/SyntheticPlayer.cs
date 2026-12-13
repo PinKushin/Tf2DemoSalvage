@@ -1189,6 +1189,8 @@ internal static class SyntheticPlayer
     /// <param name="bombs">Whether the hat at 13 is <see cref="CorpseBombs"/>.</param>
     /// <param name="gearAt">A tick at which every piece of gear is sent again, as a delta.</param>
     /// <param name="gearOnce">Whether the gear is sent only by the first packet, so no later update reaches it.</param>
+    /// <param name="gearAfterCorpse">Whether the gear sent at <paramref name="gearAt"/> is a second packet of its command.</param>
+    /// <param name="undisguisedLater">Whether his updates at <paramref name="turnsLater"/> clear <c>TF_COND_DISGUISED</c>, as a death does.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1202,7 +1204,8 @@ internal static class SyntheticPlayer
         float? laterEyeYaw = null, IReadOnlyList<(int Tick, EntityUpdateType Update)>? corpseLater = null,
         IReadOnlyList<(int Tick, float EyeYaw)>? turnsLater = null, int? replacedAt = null, int? fullPacketAt = null,
         bool gear = false, bool dataTablesAgain = false, bool pyroHat = false, bool gearLists = true, int recorderTeam = SceneTeams.Red,
-        bool wearablesList = true, bool parachute = false, bool bombs = false, int? gearAt = null, bool gearOnce = false)
+        bool wearablesList = true, bool parachute = false, bool bombs = false, int? gearAt = null, bool gearOnce = false,
+        bool undisguisedLater = false, bool gearAfterCorpse = false)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1381,7 +1384,7 @@ internal static class SyntheticPlayer
             };
 
         // `TF_COND_PARACHUTE_ACTIVE` is condition 80, bit 16 of `m_nPlayerCondEx2`.
-        List<DecodedEntity> Entities(string worn, EntityUpdateType update, bool asDied, float? yaw, bool parachuting = false) =>
+        List<DecodedEntity> Entities(string worn, EntityUpdateType update, bool asDied, float? yaw, bool parachuting = false, bool undisguised = false) =>
         [
             Entity(decoder, PlayerClassId, 1, GesturePlayerValues(new GestureSnapshot(100, 0f, 0), recorderTeam, 3)) with
             {
@@ -1392,7 +1395,7 @@ internal static class SyntheticPlayer
                 new GestureSnapshot(100, 0f, OnGroundFlag | (crouched && asDied ? Ducking : 0))
                 {
                     CustomModel = worn,
-                    PlayerCond = disguised ? DisguisedCondition : 0,
+                    PlayerCond = disguised && !undisguised ? DisguisedCondition : 0,
                     DisguiseClass = disguiseClass,
                     PlayerCondEx2 = (ghost ? 1 << (PlayerConditions.HalloweenGhostMode - 64) : 0) | (parachuting ? 1 << (80 - 64) : 0),
                     EyeYaw = yaw,
@@ -1464,7 +1467,7 @@ internal static class SyntheticPlayer
             List<DecodedEntity> later =
             [
                 .. (turnsLater ?? []).Where(turn => turn.Tick == tick)
-                    .Select(turn => Entities(customModel, EntityUpdateType.Delta, asDied: true, turn.EyeYaw)[1]),
+                    .Select(turn => Entities(customModel, EntityUpdateType.Delta, asDied: true, turn.EyeYaw, undisguised: undisguisedLater)[1]),
                 .. tick == gearAt ? Worn(EntityUpdateType.Delta) : [],
                 .. (corpseLater ?? []).Where(entry => entry.Tick == tick).Select(entry => entry.Update == EntityUpdateType.Enter
                     ? Corpse(entry.Update)
@@ -1481,13 +1484,25 @@ internal static class SyntheticPlayer
                 });
             }
 
+            // With `gearAfterCorpse`, the gear's deltas are a second packet of the same command, after the corpse's.
+            List<DecodedEntity> regear = tick == gearAt && gearAfterCorpse ? [.. Worn(EntityUpdateType.Delta)] : [];
+            later.RemoveAll(entity => regear.Any(gearing => gearing.EntityIndex == entity.EntityIndex));
             byte[] body = decoder.EncodeEntities(later, [], isDelta: true, 0, out int bits);
-            commands.Add(SyntheticDemo.PacketAfter(
-                serverInfo,
-                tick,
+            List<INetMessage> messages =
+            [
                 new PacketEntitiesMessage(
                     MaxEntries: 64, IsDelta: true, DeltaFromTick: previous, BaselineIndex: false,
-                    UpdatedEntries: later.Count, LengthBits: bits, UpdateBaseline: false, Body: body)));
+                    UpdatedEntries: later.Count, LengthBits: bits, UpdateBaseline: false, Body: body),
+            ];
+            if (regear.Count > 0)
+            {
+                byte[] gearBody = decoder.EncodeEntities(regear, [], isDelta: true, 0, out int gearBits);
+                messages.Add(new PacketEntitiesMessage(
+                    MaxEntries: 64, IsDelta: true, DeltaFromTick: tick, BaselineIndex: false,
+                    UpdatedEntries: regear.Count, LengthBits: gearBits, UpdateBaseline: false, Body: gearBody));
+            }
+
+            commands.Add(SyntheticDemo.PacketAfter(serverInfo, tick, [.. messages]));
             previous = tick;
         }
 

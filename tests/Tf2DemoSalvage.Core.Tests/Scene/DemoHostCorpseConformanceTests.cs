@@ -360,6 +360,91 @@ public sealed class DemoHostCorpseConformanceTests
     }
 
     /// <summary>
+    /// **A host frame reading two packets validated what either updated** (round 4, item 1): every `PostDataUpdate` of the
+    /// frame runs before its `OnDataChanged`s build the corpse, so a pack updated in the frame's first packet took the
+    /// condition as THAT packet left its owner (`tf_item_wearable.cpp:476-494`). The host reads 105 and 106 in one frame,
+    /// the timeline a command a frame; both agree with the engine.
+    /// <list type="bullet">
+    /// <item>Corpse made at 105 and updated at 106, pack updated at 105 with the death's cleared condition: closed. Comparing
+    /// with the corpse's last packet called the pack's update older and took the frame before's open pack.</item>
+    /// <item>Pack updated at 105 while he still parachutes, the death and its corpse at 106: open, the condition as 105 left
+    /// him, not as 106 did.</item>
+    /// </list>
+    /// Each case is the other's control.
+    /// </summary>
+    /// <param name="corpseAt">The tick the second corpse is made.</param>
+    /// <param name="pack">The pack the corpse wears.</param>
+    [TestCase(105, SyntheticPlayer.CorpsePackClosed, TestName = "RunFrame_ACorpseUpdatedLaterInItsFrame_TakesThePackItsFrameValidated")]
+    [TestCase(106, SyntheticPlayer.CorpsePackOpen, TestName = "RunFrame_APackValidatedBeforeTheDeathInOneFrame_TakesThatPacketsCondition")]
+    public void RunFrame_AFrameOfTwoPackets_TakesThePackEachValidationSaw(int corpseAt, string pack)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, gear: true, parachute: true, gearAt: 105,
+            corpseLater: corpseAt == 105
+                ? [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (106, EntityUpdateType.Delta)]
+                : [(104, EntityUpdateType.Delete), (106, EntityUpdateType.Enter)],
+            turnsLater: [(corpseAt, 0f)]);
+        using DemoHost twoAtOnce = Host(demo);
+
+        PlayThroughTheFirstDelete(twoAtOnce);
+        twoAtOnce.RunFrame(2 * twoAtOnce.IntervalPerTick);
+
+        string expected = Gear([SyntheticPlayer.CorpseSecondHat, pack], [200, 199, 30, 31]);
+        (twoAtOnce.Corpses.All[^1].FirstTick, Gear(DemoTimeline.Build(demo).Corpses[^1], 0), Gear(twoAtOnce.Corpses.All[^1], 0))
+            .ShouldBe((corpseAt, expected, expected));
+    }
+
+    /// <summary>
+    /// **A pack updated AFTER the corpse in its frame was validated before the corpse was built** (round 4, item 6): every
+    /// `PostDataUpdate` of a frame precedes its `OnDataChanged`s (<c>c_baseentity.cpp:2609</c>, <c>cdll_client_int.cpp:2194</c>),
+    /// so a pack sent in a second packet of the corpse's command, with the death's cleared condition, is closed on both
+    /// paths: the timeline describes the corpse again after the command's last packet. The control: the pack sent in the
+    /// corpse's own packet (<see cref="RunFrame_AParachutistsPack_TakesTheConditionItsLastValidationSawOnBothPaths"/>).
+    /// </summary>
+    [Test]
+    public void RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, gear: true, parachute: true, gearAt: 105, gearAfterCorpse: true,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(105, 0f)]);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        string expected = Gear([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePackClosed], [200, 199, 30, 31]);
+        (Gear(DemoTimeline.Build(demo).Corpses[^1], 0), Gear(host.Corpses.All[^1], 0)).ShouldBe((expected, expected));
+    }
+
+    /// <summary>
+    /// **A spy whose death ends his disguise validates his gear again before his corpse copies it** (round 4, item 4):
+    /// `C_TFPlayer::OnDataChanged` runs `UpdateWearables` when `m_bDisguised` — the condition before his last update
+    /// (<c>c_tf_player.cpp:4386</c>) — differs from <c>InCond( TF_COND_DISGUISED )</c> (`:4591-4597`), outside SourceTV's
+    /// local player only; the death clears every condition (<c>tf_player.cpp:12764</c>), and his event, queued first by the
+    /// lower index, runs before the corpse's (<c>cdll_client_int.cpp:2051-2067</c>). The controls: still disguised, no
+    /// flip; the flip in the frame's packet AFTER the corpse's, his event queued second.
+    /// </summary>
+    /// <param name="undisguisedAt">The tick his update clears the disguise; null keeps it.</param>
+    /// <param name="twoAtOnce">Whether the host reads 105 and 106 in one frame.</param>
+    /// <param name="expected">Whether the corpse's gear was validated in its own frame.</param>
+    [TestCase(105, false, true, TestName = "RunFrame_ASpyUndisguisedByHisDeath_RevalidatesHisGearOnBothPaths")]
+    [TestCase(null, false, false, TestName = "RunFrame_ASpyStillDisguised_DoesNotRevalidateHisGear")]
+    [TestCase(106, true, false, TestName = "RunFrame_ASpyUndisguisedAfterHisCorpseInOneFrame_DoesNotRevalidateHisGear")]
+    public void RunFrame_ASpysDeath_RevalidatesHisGearWhenItEndsHisDisguise(int? undisguisedAt, bool twoAtOnce, bool expected)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: true, disguiseClass: Soldier, gear: true, undisguisedLater: undisguisedAt is not null,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], turnsLater: [(undisguisedAt ?? 105, 0f)]);
+        using DemoHost host = Host(demo);
+
+        PlayThroughTheFirstDelete(host);
+        host.RunFrame((twoAtOnce ? 2 : 1) * host.IntervalPerTick);
+
+        SceneRagdoll timeline = DemoTimeline.Build(demo).Corpses[^1];
+        SceneRagdoll hosted = host.Corpses.All[^1];
+        (timeline.FirstTick, hosted.FirstTick, timeline.GearRevalidated, hosted.GearRevalidated).ShouldBe((105, 105, expected, expected));
+    }
+
+    /// <summary>
     /// **A new schema is a new entity list** (`ReadDataTables`): a second <c>dem_datatables</c> leaves no corpse of the
     /// list before it. The control: without it, the corpse stays.
     /// </summary>

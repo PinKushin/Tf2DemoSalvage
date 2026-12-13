@@ -1795,9 +1795,9 @@ per frame. A later change of vision, or of the watcher's `tf_spectate_pyrovision
 
 So both lists keep each worn item's choices (`SceneWornItem.Vision`). Those are the wearable's `ScenePropTrack.Vision`
 on the timeline and the same `TfWeaponModels.VisionOf` on the host. The drawn scene resolves them in one place,
-`RagdollProps.Worn`, with `TimelineMoments.CorpseGearVision(corpse.FirstTick)`: the flags of the drawn render before the
+`RagdollProps.Worn`, with `TimelineMoments.CorpseGearVision(corpse)`: the flags of the drawn render before the
 first tick, with `tf_spectate_pyrovision` as that render read it (`LocalVisionHistory.DrawnBefore`, over the drawn
-playback's renders and `ConVarPlayback.PlayedWith`). The presenter now computes a frame's flags before its props, as
+playback's renders and `ConVarPlayback.RenderedWith`; round 4, below). The presenter now computes a frame's flags before its props, as
 `OnRenderStart` (`cdll_client_int.cpp:2151`) precedes the `OnDataChanged`s that build its corpses (`:2194`).
 
 *Corrected in review round 3:* round 3's first version kept each tick's answer from its first ask. That made the answer
@@ -1835,10 +1835,53 @@ open. Both lists keep the players the frame before drew holding the condition (`
 `WornAtDeath` reads that set unless the pack was updated at the death. Held by
 `RunFrame_AParachutistsPackNotUpdatedAtDeath_IsOpenOnBothPaths`, `RunFrame_AParachutistsPackUpdatedAtDeath_IsClosedOnBothPaths`,
 `RunFrame_AWearableNewInTheCorpsesPacket_TakesItsCreationsModelOnBothPaths` and
-`RunFrame_AWearableMadeBeforeTheCorpse_TakesItsTranslationOnBothPaths`. *Not modelled:* a pack updated in an earlier
-packet of the corpse's host frame was last validated by that update, with the condition as that packet left it, and it
-is read here as the frame before's draw. Nor is a pack that was not drawn the frame before, such as the recorder's own in
-first person, whose last draw was earlier.
+`RunFrame_AWearableMadeBeforeTheCorpse_TakesItsTranslationOnBothPaths`. *Not modelled:* a pack that was not drawn the
+frame before, such as the recorder's own in first person, whose last draw was earlier.
+
+*Corrected in review round 4 (item 1):* round 3 compared each wearable's last update with the corpse's own LAST update.
+A corpse made in a host frame's first packet and updated in its second then called a wearable updated in the first
+packet older than the frame, and took the frame before's draw; the engine ran that wearable's `PostDataUpdate` in the
+frame, before every `OnDataChanged`. "Validated in the corpse's frame" is now an update after the packets read before
+the frame (`GearValidation.PacketsBefore`: the host's last `DataChanged`, the timeline's last command). And a pack so
+validated takes the condition as ITS packet left the owner, recorded as each packet is applied, not as the frame's last
+packet left him: the case round 3 filed as not modelled. The timeline reads a command a frame and the host a host frame,
+and the two agree on both cases (`RunFrame_ACorpseUpdatedLaterInItsFrame_TakesThePackItsFrameValidated`,
+`RunFrame_APackValidatedBeforeTheDeathInOneFrame_TakesThatPacketsCondition`, each the other's control).
+
+*Corrected in review round 4 (item 6, GLM):* the timeline described a corpse at its creating packet, so a pack updated
+in a LATER packet of the same frame read as not validated, while the host, describing at the frame's `DataChanged`,
+read it as validated — the engine's answer, since every `PostDataUpdate` of the frame precedes its `OnDataChanged`s
+(`c_baseentity.cpp:2609`, `cdll_client_int.cpp:2194`). The timeline now describes a corpse made in a command again after
+the command's last packet, the same boundary as the host's frame when a host frame is one command. Held by
+`RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths`, the pack sent in a second packet of the corpse's
+command. A host frame spanning several commands still differs from the timeline's command a frame, as the corpse's yaw
+does (`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond`): the timeline cannot know the frame rate.
+
+**A spy whose death ends his disguise validates his gear again in the corpse's own frame** (review round 4, item 4;
+*read from published source*). `C_TFPlayer::OnPreDataChanged` stores `m_bDisguised = InCond( TF_COND_DISGUISED )` at
+each update (`c_tf_player.cpp:4386`), and `OnDataChanged` runs `UpdateWearables` — `ValidateModelIndex` on every
+wearable, `c_baseplayer.cpp:2899-2911` — when that differs from the condition now (`c_tf_player.cpp:4591-4597`). The
+block sits inside `if ( !IsHLTV() )` (`:4557`), but `C_BasePlayer::IsHLTV` is `IsLocalPlayer() && engine->IsHLTV()`
+(`c_baseplayer.cpp:527-530`), so it is skipped only for SourceTV's own local player, never a dying spy. The death clears
+the condition (`tf_player.cpp:12764`). `ProcessOnDataChangedEvents` runs the frame's events in the order each entity
+first queued one (`cdll_client_int.cpp:2020-2067`), and a packet queues in wire order, so the player's event runs before
+the corpse's whenever his update came in an earlier packet of the frame or at a lower index in the same one — the usual
+case, since players hold the low slots. Then every wearable the corpse copies was last validated with that frame's own
+render (`:2151` precedes `:2194`) and the cvar it read, with every choice and the owner after every packet.
+`GearValidation.Revalidates` decides it on both lists, `SceneRagdoll.GearRevalidated` carries it, and
+`CorpseGearVision` then asks `LocalVisionHistory.DrawnAt` instead of `DrawnBefore`. Held by
+`RunFrame_ASpyUndisguisedByHisDeath_RevalidatesHisGearOnBothPaths` (controls: still disguised; undisguised in the frame's
+packet after the corpse's) and `PropsAt_ACorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar`.
+
+**The render before is the LAST at its read count, with the cvar it read** (review round 4, items 2 and 3). Round 3 took
+the first render at a read count and keyed the cvar on the commands read before a change. Both are wrong away from one
+frame a tick. Above the tick rate, or paused, a frame reading nothing new runs the first frame's `OnDataChanged`s and
+renders again, and the next draw validates with that render's flags and the cvar it read; and a frame reading two ticks
+with a cvar change draws none of them with the new value until its own render. The render log now keeps the first and
+last render per read count (`VisionRenders.LastAt`, `FirstFrom`), and `ConVarPlayback.Rendered` notes each render's
+value by its read count, so `DrawnBefore` asks the value of the very render it found. Held by
+`DrawnBefore_TwoRendersAtOneReadCount_TakesTheLast` and the five `DrawnBefore_ACvarFlip_TakesTheValueItsRenderRead`
+cases (above the tick rate, paused, in the corpse's two-tick frame, the tick before, the corpse's own frame).
 
 **The worn set lists every reachable vision choice.** `WornModels.From` listed only a merged track's own model. A Pyro,
 Halloween or Rome override, or a translated world model, was therefore loaded baked and drawn away from its parent. This

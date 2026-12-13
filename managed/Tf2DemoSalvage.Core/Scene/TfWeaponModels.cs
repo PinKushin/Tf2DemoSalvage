@@ -539,6 +539,16 @@ internal sealed class TfWeaponModels
         vision.ParachuteOwner is { } wearer
         && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
 
+    /// <summary>Whether an entity's owner holds `TF_COND_PARACHUTE_ACTIVE` now; null when its owner is not a player.</summary>
+    /// <param name="state">The entity, as a packet left it.</param>
+    /// <param name="entities">The entities, as the same packet left them.</param>
+    /// <returns>The owner's condition, or null.</returns>
+    internal static bool? OwnerParachuting(EntityState state, EntityStateTable entities) =>
+        !IsPlayer(state) && entities.Resolve(state.Integer(OwnerEntityProperty)) is { } owner
+            && entities.TryGet(owner, out EntityState? holder) && IsPlayer(holder)
+            ? holder.Conditions().Has(ParachuteActiveCondition)
+            : null;
+
     /// <summary>
     /// Notes whether a player holds `TF_COND_PARACHUTE_ACTIVE` as a frame's draws leave him: what his pack's next corpse
     /// copies when no update in the corpse's frame validates it again (D283 group F, round 3 item 4).

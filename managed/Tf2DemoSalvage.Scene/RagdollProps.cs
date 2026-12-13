@@ -81,7 +81,7 @@ public static class RagdollProps
     /// slam also moves (item 5). Null for one that never pauses.
     /// </param>
     /// <param name="gearVision">
-    /// The vision flags a corpse made at a tick took its gear's models with (<see cref="TimelineMoments.CorpseGearVision"/>);
+    /// The vision flags a corpse took its gear's models with (<see cref="TimelineMoments.CorpseGearVision"/>);
     /// null for none.
     /// </param>
     /// <returns>How many were appended.</returns>
@@ -110,7 +110,7 @@ public static class RagdollProps
         IModelBodygroups? bodygroups = null,
         int? recorder = null,
         ClientClock? clock = null,
-        Func<int, (int Vision, int WeaponVision)>? gearVision = null)
+        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(modelForClass);
@@ -260,7 +260,7 @@ public static class RagdollProps
         IModelBodygroups? bodygroups,
         int? recorder,
         ClientClock clock,
-        Func<int, (int Vision, int WeaponVision)>? gearVision = null)
+        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null)
     {
         SceneRagdoll corpse = corpses[at];
 
@@ -632,7 +632,7 @@ public static class RagdollProps
     /// The gold or ice VMT the corpse itself took, or null. **Passed in rather than re-derived**, so
     /// an item cannot disagree with the body it hangs on (B243).
     /// </param>
-    /// <param name="gearVision">The flags a corpse made at a tick took its gear with (<see cref="Fill"/>), or null.</param>
+    /// <param name="gearVision">The flags a corpse took its gear with (<see cref="Fill"/>), or null.</param>
     /// <returns>How many were added.</returns>
     /// <remarks>
     /// **Bone-merged onto the corpse, which is how they were worn in life.** The engine builds a
@@ -669,7 +669,7 @@ public static class RagdollProps
         ICollection<SceneProp> into,
         ItemSchema? items,
         string? material,
-        Func<int, (int Vision, int WeaponVision)>? gearVision)
+        Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision)
     {
         if (corpse.Worn is not { Count: > 0 } worn)
         {
@@ -677,8 +677,9 @@ public static class RagdollProps
         }
 
         // **The model each wearable's last `ValidateModelIndex` left, copied by name into its gib** (`c_tf_player.cpp:10219`,
-        // `:10232`) with the flags of the render before the corpse was made, the same for either list (B873).
-        (int vision, int weaponVision) = gearVision?.Invoke(corpse.FirstTick) ?? (0, 0);
+        // `:10232`) with the flags of the render before the corpse was made — its own frame's for a revalidated corpse — the
+        // same for either list (B873).
+        (int vision, int weaponVision) = gearVision?.Invoke(corpse) ?? (0, 0);
 
         // **Decapitation drops the head and misc slots**, which is the engine's third skip:
         //

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
@@ -323,6 +324,66 @@ public sealed class VisionFrameTests
         int second = history.FrameAt(10.5d, 11d, spectatePyrovision: true, playback).Vision;
 
         (first, second, playback.PlayedWith(10), playback.PlayedWith(11)).ShouldBe((0, VisionModels.PyroFlag, false, true));
+    }
+
+    /// <summary>
+    /// **The render a corpse's gear was last drawn by is the LAST at its read count** (round 4, item 3): above the tick rate
+    /// a second frame reading nothing new runs the first's `OnDataChanged`s (<c>cdll_client_int.cpp:2194</c>), here the
+    /// goggles' registration, and renders again (`:2151`), so a corpse at 11 takes Pyro. The corpse's own frame is the FIRST
+    /// render at its count, before those events. The control: without the second frame, the render before 11 is the one
+    /// that drew nothing.
+    /// </summary>
+    /// <param name="twoRenders">Whether a second frame renders at 10's read count.</param>
+    /// <param name="before">The vision flags drawn before a corpse at 11.</param>
+    [TestCase(true, VisionModels.PyroFlag, TestName = "DrawnBefore_TwoRendersAtOneReadCount_TakesTheLast")]
+    [TestCase(false, 0, TestName = "DrawnBefore_OneRenderAtAReadCount_TakesIt")]
+    public void DrawnBefore_RendersAtOneReadCount_TakesTheLast(bool twoRenders, int before)
+    {
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Read(11).History;
+        ConVarPlayback playback = new();
+        history.FrameAt(9d, 10.5d, spectatePyrovision: false, playback);
+        if (twoRenders)
+        {
+            history.FrameAt(10.5d, 10.75d, spectatePyrovision: false, playback);
+        }
+
+        (history.DrawnBefore(11, playback).Vision, history.DrawnAt(10, playback).Vision).ShouldBe((before, 0));
+    }
+
+    /// <summary>
+    /// **The cvar a corpse's gear was drawn with is the one its render read** (round 4, item 2; `cdll_client_int.cpp:2151`,
+    /// <c>c_baseanimating.cpp:3195</c>), for a local spectator under <c>tf_spectate_pyrovision</c>:
+    /// <list type="bullet">
+    /// <item>Turned on by a frame reading no new command (above the tick rate, or paused): the render before a corpse at 11
+    /// is that frame's, drawn with it on.</item>
+    /// <item>Turned on by a frame reading 10 and 11 at once, the corpse's: the render before it read through 9, drawn off.</item>
+    /// <item>Turned on by a frame reading 10 alone: its render, the one before 11, drew with it on.</item>
+    /// </list>
+    /// Keying on the commands read before the change got the first two backwards. The corpse's own frame (`DrawnAt`) draws
+    /// with its own value.
+    /// </summary>
+    /// <param name="frames">Each frame's read tick, drawn tick and cvar, after one drawing 9 with it off; the last reads 11.</param>
+    /// <param name="before">Whether the render before a corpse at 11 drew with Pyro.</param>
+    /// <param name="own">Whether the render reading 11 did.</param>
+    [TestCase("9 10 0|10 10.5 1|10.5 11 1", true, true, TestName = "DrawnBefore_ACvarFlipAboveTheTickRate_TakesTheFlip")]
+    [TestCase("9 10 0|10 10 1|10 11 1", true, true, TestName = "DrawnBefore_ACvarFlipWhilePaused_TakesTheFlip")]
+    [TestCase("9 11 1", false, true, TestName = "DrawnBefore_ACvarFlipInTheCorpsesFrameReadingTwoTicks_KeepsTheValueBefore")]
+    [TestCase("9 10 1|10 11 1", true, true, TestName = "DrawnBefore_ACvarFlipAtTheTickBefore_TakesTheFlip")]
+    [TestCase("9 10 0|10 11 1", false, true, TestName = "DrawnBefore_ACvarFlipInTheCorpsesFrame_KeepsTheValueBefore")]
+    public void DrawnBefore_ACvarFlip_TakesTheValueItsRenderRead(string frames, bool before, bool own)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local, team: 1)).Through(2, 30).History;
+        ConVarPlayback playback = new();
+        history.FrameAt(8d, 9d, spectatePyrovision: false, playback);
+        foreach (string frame in frames.Split('|'))
+        {
+            double[] read = [.. frame.Split(' ').Select(part => double.Parse(part, CultureInfo.InvariantCulture))];
+            history.FrameAt(read[0], read[1], read[2] != 0, playback);
+        }
+
+        (history.DrawnBefore(11, playback).Vision, history.DrawnAt(11, playback).Vision)
+            .ShouldBe((before ? VisionModels.PyroFlag : 0, own ? VisionModels.PyroFlag : 0));
     }
 
     /// <summary>

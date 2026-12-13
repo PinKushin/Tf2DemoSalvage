@@ -371,12 +371,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// The flags a corpse made at a tick took its gear's models with, whichever list drew it (D283 group F, B873): the drawn
-    /// render's before that tick, with the cvar as that render read it (<see cref="LocalVisionHistory.DrawnBefore"/>); none
-    /// before the install computes them.
+    /// The flags a corpse took its gear's models with, whichever list drew it (D283 group F, B873): the drawn render's before
+    /// its first tick, with the cvar as that render read it (<see cref="LocalVisionHistory.DrawnBefore"/>); none before the
+    /// install computes them.
     /// </summary>
-    /// <param name="tick">The corpse's first tick.</param>
-    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>.</returns>
     /// <remarks>
     /// **Baked, as the engine bakes them, by the render that came before.** `CreateBoneAttachmentsFromWearables` copies the
     /// wearable's model NAME into a `C_EconWearableGib` (`c_tf_player.cpp:10219`, `:10232`), a `CEconEntity` with no
@@ -389,8 +387,23 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <see cref="VisionFrameAt"/> in each frame, and the HUD's <see cref="VisionPlayedBefore"/> runs on that thread too
     /// (<c>FramePresenter.Hud.cs</c>); the HUD's background step builds no vision. So neither takes a lock.
     /// </remarks>
-    public (int Vision, int WeaponVision) CorpseGearVision(int tick) =>
-        timeline.LocalVision.Computed ? timeline.LocalVision.DrawnBefore(tick, _spectatePyrovision) : (0, 0);
+    /// <param name="corpse">The corpse; one whose dead spy's `UpdateWearables` ran in its own frame (<see cref="SceneRagdoll.GearRevalidated"/>)
+    /// takes that frame's render (D283 group F round 4).</param>
+    /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>; 0 without the install's facts.</returns>
+    public (int Vision, int WeaponVision) CorpseGearVision(SceneRagdoll corpse)
+    {
+        if (!timeline.LocalVision.Computed)
+        {
+            return (0, 0);
+        }
+
+        return corpse.GearRevalidated
+            ? timeline.LocalVision.DrawnAt(corpse.FirstTick, _spectatePyrovision)
+            : timeline.LocalVision.DrawnBefore(corpse.FirstTick, _spectatePyrovision);
+    }
+
+    /// <summary><see cref="CorpseGearVision"/> as the delegate <see cref="PropsAt"/> hands on, made once.</summary>
+    private Func<SceneRagdoll, (int Vision, int WeaponVision)>? _corpseGearVision;
 
     /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
     private readonly ConVarPlayback _playthrough = new();
@@ -732,7 +745,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Bodygroups?.Invoke(),
                 timeline.RecorderEntityIndex,
                 Clock,
-                CorpseGearVision);
+                _corpseGearVision ??= CorpseGearVision);
         }
     }
 

@@ -1241,6 +1241,11 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
 /// Whether he was drawn as the dispenser at death (<see cref="ScenePlayer.IsDrawnAsDispenser"/>, `:8990-8998`), the first
 /// branch of <c>ValidateModelIndex</c>, so his pieces are the dispenser's.
 /// </param>
+/// <param name="GearRevalidated">
+/// Whether the dead player's own `OnDataChanged` validated every wearable again in the corpse's frame, before the corpse
+/// copied them: a spy whose disguise the death ended (`UpdateWearables`, `c_tf_player.cpp:4591-4597`). The drawn scene then
+/// resolves <paramref name="Worn"/> with that frame's own render, not the one before (D283 group F round 4).
+/// </param>
 /// <remarks>
 /// **The reason corpses are invisible is that they were never DESCRIBED, not that they were lost.**
 /// `DT_TFRagdoll` is `NOBASE`, so it inherits no model index, no skin, no body and no angles; a prop
@@ -1278,7 +1283,8 @@ public readonly record struct SceneRagdoll(
     bool DrawnAsDisguise = false,
     int? GibDisguiseClass = null,
     bool GibGhost = false,
-    bool GibDispenser = false);
+    bool GibDispenser = false,
+    bool GearRevalidated = false);
 
 /// <summary>One thing a corpse was wearing when it died.</summary>
 /// <param name="Model">The model to draw, bone-merged onto the corpse, with no vision flag.</param>
@@ -1369,12 +1375,12 @@ public sealed class DemoTimeline
     /// <param name="recorderSlot">The local player's slot.</param>
     /// <param name="lastHeld">Each player's last held weapon while alive.</param>
     /// <param name="children">The entities that hang off the dead player.</param>
-    /// <param name="parachuting">The players the previous frame drew holding `TF_COND_PARACHUTE_ACTIVE`.</param>
+    /// <param name="gear">What the dead player's gear was last validated with, by the host's frames.</param>
     /// <returns>The corpse.</returns>
     internal static SceneRagdoll CorpseOf(
         EntityState corpse, EntityStateTable entities, int tick, int? recorderSlot,
-        Dictionary<int, int> lastHeld, IEnumerable<PlayerChild> children, IReadOnlySet<int> parachuting) =>
-        Builder.DescribeCorpse(corpse, entities, tick, recorderSlot, lastHeld, children, parachuting);
+        Dictionary<int, int> lastHeld, IEnumerable<PlayerChild> children, GearValidation gear) =>
+        Builder.DescribeCorpse(corpse, entities, tick, recorderSlot, lastHeld, children, gear);
 
     /// <summary>The player a corpse belongs to, as the timeline resolves it (`Builder.CorpseOwner`), for the host.</summary>
     /// <param name="corpse">The `CTFRagdoll`.</param>
@@ -4240,8 +4246,8 @@ public sealed class DemoTimeline
 
         private readonly Dictionary<int, int> lastHeld;
 
-        /// <summary>The players the last packet's frame drew holding `TF_COND_PARACHUTE_ACTIVE` (D283 group F).</summary>
-        private readonly HashSet<int> parachuting = [];
+        /// <summary>What each dead player's gear was last validated with, a command a frame (D283 group F).</summary>
+        private readonly GearValidation gear = new();
 
         /// <summary>What a TF weapon's client reads beside its own update (B873 review 3).</summary>
         private readonly TfWeaponModels weaponModels = new();
@@ -4418,7 +4424,7 @@ public sealed class DemoTimeline
                     lastHeight.Remove(slot);
                     burningSince.Remove(slot);
                     lastHeld.Remove(slot);
-                    parachuting.Remove(slot);
+                    gear.Forget(slot);
                     gestures.Forget(slot);
                 }
 
@@ -5231,6 +5237,7 @@ public sealed class DemoTimeline
                 // every entity it omits first, as the engine destroys all (B880 review 9, B877); a refused update created
                 // nothing and is left out, so nothing observes it (B880 review 10).
                 IReadOnlyList<DecodedEntity> decoded = ApplyPacket(wire, snapshot.IsDelta, entities, weaponModels, appliedEntities);
+                gear.Packet(decoded, entities);
 
                 if (modelFacts is null)
                 {
@@ -5340,7 +5347,7 @@ public sealed class DemoTimeline
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, parachuting, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls,
+                        lastHeld, gear, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls,
                         serverConVars.GetInt(ClientPredictConVar) != 0, animationLatches);
                 }
 
@@ -5595,6 +5602,24 @@ public sealed class DemoTimeline
                 entities.Resolve(rulesNow?.Integer(ItHandleProperty)),
                 HidesDominationIcons(serverConVars));
 
+            // **A corpse is built by its frame's `OnDataChanged`, after every packet's `PostDataUpdate`** (round 4, item 6;
+            // `cdll_client_int.cpp:2194`, `c_baseentity.cpp:2609`): one made this command is described again from the table
+            // after the command's last packet, as the host's `CorpseFeed.DataChanged` describes it after the host frame's.
+            foreach ((int index, SceneRagdoll made) in corpses.Where(held => held.Value.FirstTick == command.Tick).ToList())
+            {
+                if (entities.TryGet(index, out EntityState? remade) && remade.SerialNumber == made.Serial)
+                {
+                    int? dead = CorpseOwner(remade, entities);
+                    corpses[index] = DescribeCorpse(
+                        remade, entities, command.Tick, recorderSlot, lastHeld,
+                        tracks.Values.Where(track => dead is not null && track.AttachedTo == dead).Select(PlayerChild.Of), gear)
+                        with { LastTick = made.LastTick };
+                }
+            }
+
+            // The parachute this command's draw validates a pack with, for a corpse of the next (D283 group F).
+            gear.EndFrame(entities);
+
             foreach (EntityState player in entities.OfClass(PlayerClass))
             {
                 // **Remembered before the visibility guard, because a dying player fails it.**
@@ -5604,9 +5629,6 @@ public sealed class DemoTimeline
                 {
                     lastHeld[player.EntityIndex] = holding;
                 }
-
-                // The parachute this packet's draw validates a pack with, for a corpse of the next (D283 group F).
-                TfWeaponModels.NoteParachute(parachuting, player);
 
                 // `SyncConditions` runs on every update the local player receives, dormant or not; its team is
                 // `m_pOuter->GetTeamNumber()`, the entity's own.
@@ -7686,8 +7708,8 @@ public sealed class DemoTimeline
     /// <param name="player">The dying player's entity index, or null when it is unknown.</param>
     /// <param name="disguised">The corpse's <c>m_bWasDisguised</c>.</param>
     /// <param name="entities">The entity table as the client holds it, for each wearable's creation and a parachute.</param>
-    /// <param name="madeAt">The corpse's packet (<see cref="EntityState.UpdatedInPacket"/>).</param>
-    /// <param name="parachuting">The players the previous frame drew holding `TF_COND_PARACHUTE_ACTIVE`.</param>
+    /// <param name="gear">What each wearable's last validation saw, by the caller's frames.</param>
+    /// <param name="revalidated">Whether the dead player's `UpdateWearables` validated all of them in the corpse's frame.</param>
     /// <returns>The models to hang on the corpse, or null when there are none.</returns>
     /// <remarks>
     /// **`CreateBoneAttachmentsFromWearables` walks the player and skips four kinds** — a viewmodel
@@ -7705,7 +7727,7 @@ public sealed class DemoTimeline
     /// slots. Each needs the item schema or per-tick effect flags at a point that has neither.
     /// </remarks>
     private static List<SceneWornItem>? WornAtDeath(
-        IEnumerable<PlayerChild> children, int? player, bool disguised, EntityStateTable entities, int madeAt, IReadOnlySet<int> parachuting)
+        IEnumerable<PlayerChild> children, int? player, bool disguised, EntityStateTable entities, GearValidation gear, bool revalidated)
     {
         if (player is not { } owner)
         {
@@ -7739,21 +7761,25 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            // **What its last `ValidateModelIndex` saw** (`c_tf_player.cpp:10219`). An update at or after the corpse's packet
-            // ran `PostDataUpdate` (`c_baseentity.cpp:2609`) before the frame's `OnDataChanged`s built the corpse: with the
-            // creating update's choices when it made the wearable (`VisionModels.AtCreation`), and the owner as that packet
-            // left him. Otherwise the last validation was the previous frame's draw (`c_baseanimating.cpp:3195`): every
-            // choice, and the owner as that frame drew him. `JustCreated` alone stays set until the entity's next update, so
-            // it is asked only of an update in the corpse's frame. The flags are the drawn scene's (B873), either list.
-            bool validatedNow = entities.TryGet(track.EntityIndex, out EntityState? wearing) && wearing.UpdatedInPacket >= madeAt;
-            VisionModels? vision = track.Vision is { } choices && validatedNow && wearing!.JustCreated ? choices.AtCreation() : track.Vision;
+            // **What its last `ValidateModelIndex` saw** (`c_tf_player.cpp:10219`). An update in any packet of the corpse's
+            // frame ran `PostDataUpdate` (`c_baseentity.cpp:2609`) before the frame's `OnDataChanged`s built the corpse: with
+            // the creating update's choices when it made the wearable (`VisionModels.AtCreation`), and the owner as that
+            // packet left him. Otherwise the last validation was the previous frame's draw (`c_baseanimating.cpp:3195`):
+            // every choice, and the owner as that frame drew him. `JustCreated` alone stays set until the entity's next
+            // update, so it is asked only of an update in the corpse's frame. **A spy whose disguise the death ended** had
+            // his own `OnDataChanged` run `UpdateWearables` before the corpse's (`c_tf_player.cpp:4591-4597`): every choice,
+            // the owner after every packet. The flags are the drawn scene's (B873), either list.
+            bool updated = entities.TryGet(track.EntityIndex, out EntityState? wearing) && gear.UpdatedThisFrame(wearing);
+            VisionModels? vision = track.Vision is { } choices && updated && !revalidated && wearing!.JustCreated
+                ? choices.AtCreation()
+                : track.Vision;
 
             // **The parachute as that validation saw it** (`tf_item_wearable.cpp:476-494`): the death clears every condition
             // in the tick that makes the ragdoll (`CreateRagdollEntity`, then `m_Shared.RemoveAllCond()`,
             // `tf_player.cpp:12759`, `:12764`), so the corpse's packet carries the pack closed, and only a pack it updates
             // validates with that.
-            bool parachute = vision is { ParachuteOwner: { } wearer } chosen
-                && (validatedNow ? TfWeaponModels.ParachuteActive(chosen, entities) : parachuting.Contains(wearer));
+            bool parachute = vision is { ParachuteOwner: not null } chosen
+                && gear.PackOpen(track.EntityIndex, chosen, updated || revalidated, revalidated, entities);
 
             worn ??= [];
             worn.Add(new SceneWornItem(track.ModelPath, track.ItemDefinitionIndex, vision, parachute));
@@ -7819,7 +7845,7 @@ public sealed class DemoTimeline
     /// <param name="recorderSlot">The local player's slot, or null for none.</param>
     /// <param name="lastHeld">Each player's last held weapon while alive.</param>
     /// <param name="children">The entities that may hang off the dead player: the timeline's tracks, or the host's table.</param>
-    /// <param name="parachuting">The players the previous frame drew holding `TF_COND_PARACHUTE_ACTIVE`.</param>
+    /// <param name="gear">What the dead player's gear was last validated with, by the caller's frames.</param>
     /// <returns>The corpse.</returns>
     internal static SceneRagdoll DescribeCorpse(
         EntityState corpse,
@@ -7828,7 +7854,7 @@ public sealed class DemoTimeline
         int? recorderSlot,
         Dictionary<int, int> lastHeld,
         IEnumerable<PlayerChild> children,
-        IReadOnlySet<int> parachuting)
+        GearValidation gear)
     {
         (int? playerClass, int? team, bool gib, bool burning, bool feign, bool disguised) = corpse.Ragdoll();
 
@@ -7871,7 +7897,7 @@ public sealed class DemoTimeline
         // Each kind on its own list's presence: protocols 11 and 14 send `m_hMyWeapons` without `m_hMyWearables`.
         bool weaponsListed = listing?.SendsMyWeapons() ?? false;
         bool wearablesListed = listing?.SendsMyWearables() ?? false;
-        List<PlayerChild> gear =
+        List<PlayerChild> walked =
         [
             .. children
                 .Where(child => IsWearable(child)
@@ -7880,9 +7906,9 @@ public sealed class DemoTimeline
                 .OrderBy(child => GearRank(weapons, wearables, child.EntityIndex))
                 .ThenBy(child => child.EntityIndex),
         ];
+        bool revalidated = deadIndex is { } changed && gear.Revalidates(changed, corpse.EntityIndex, entities);
         IReadOnlyList<SceneWornItem>? worn = WornAtDeath(
-            gear.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, disguised, entities,
-            corpse.UpdatedInPacket, parachuting);
+            walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, disguised, entities, gear, revalidated);
 
         // **The body's own set, captured at the same moment and for the same reason** (B395).
         // `m_nBody` is `pPlayer->GetBody()` copied whole (`c_tf_player.cpp:790-793`), and the
@@ -7906,7 +7932,7 @@ public sealed class DemoTimeline
             }
         }
 
-        IReadOnlyList<SceneCarriedItem>? carried = CarriedAtDeath(gear, deadIndex, disguised, held);
+        IReadOnlyList<SceneCarriedItem>? carried = CarriedAtDeath(walked, deadIndex, disguised, held);
 
         // **The player's custom model and his disguise, captured once, at death, with the cosmetics** (B763).
         // `CreateTFRagdoll` asks the player's class for its model name unless `ShouldDrawSpyAsDisguised()`
@@ -7953,7 +7979,7 @@ public sealed class DemoTimeline
             // `RagdollCreate` and the velocity to `SetAbsVelocity` — and folding them together
             // would lose the one that scales by mass.
             corpse.RagdollForce(), corpse.RagdollVelocity(), corpse.RagdollForceBone(),
-            carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser);
+            carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser, revalidated);
     }
 
     private static void RecordProp(
@@ -7977,7 +8003,7 @@ public sealed class DemoTimeline
         Dictionary<int, SceneRagdoll> corpses,
         TailList<SceneRagdoll> replaced,
         Dictionary<int, int> lastHeld,
-        HashSet<int> parachuting,
+        GearValidation gear,
         int? recorderSlot,
         bool isSourceTv,
         Func<string, string?> serverConVar,
@@ -8016,7 +8042,7 @@ public sealed class DemoTimeline
                     int? dead = CorpseOwner(corpse, entities);
                     corpses[entity.EntityIndex] = DescribeCorpse(
                         corpse, entities, tick, recorderSlot, lastHeld,
-                        tracks.Values.Where(track => dead is not null && track.AttachedTo == dead).Select(PlayerChild.Of), parachuting);
+                        tracks.Values.Where(track => dead is not null && track.AttachedTo == dead).Select(PlayerChild.Of), gear);
                 }
                 else if (corpses.TryGetValue(entity.EntityIndex, out SceneRagdoll held))
                 {
