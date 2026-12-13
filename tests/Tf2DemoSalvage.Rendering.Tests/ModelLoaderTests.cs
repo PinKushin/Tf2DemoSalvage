@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -112,7 +113,8 @@ public sealed class ModelLoaderTests
 
         Frame(scene, 1, MedkitProp);
         Frame(scene, 2, MedkitProp).ShouldBe(1, "loaded");
-        Frame(scene, 3).ShouldBe(0, "the entity deleted, released at 0 ms");
+        Frame(scene, 3).ShouldBe(0, "the entity deleted, released");
+        scene.StepLoads().ShouldBeEmpty("the first played step starts the wall clock");
 
         now = 149_999;
         scene.StepLoads().ShouldBeEmpty("the control: one millisecond short of the unload time");
@@ -123,45 +125,131 @@ public sealed class ModelLoaderTests
         (Frame(scene, 4, MedkitProp), Frame(scene, 5, MedkitProp)).ShouldBe(lookAhead ? (1, 1) : (0, 1));
     }
 
-    /// <summary>A dormant entity keeps its reference (`m_AutoRefModelIndex` is cleared only by `Clear`, c_baseanimating.cpp:5892).</summary>
-    [TestCase(true, TestName = "Step_AModelOnlyADormantEntityNames_StaysLoaded")]
-    [TestCase(false, TestName = "Step_AModelItsEntityLeftWithoutGoingDormant_Unloads")]
+    /// <summary>
+    /// An entity the frame does not draw keeps its reference while it holds the model, dormant or no-draw: the engine's
+    /// `m_AutoRefModelIndex` is released only by a model change or a delete (`Clear`, c_baseanimating.cpp:5892;
+    /// `CRefCountedModelIndex::Set`, ivmodelinfo.h:246-258).
+    /// </summary>
+    [TestCase("dormant", false, TestName = "Step_AModelOnlyADormantEntityNames_StaysLoaded")]
+    [TestCase("no-draw", false, TestName = "Step_AModelOnlyANoDrawEntityNames_StaysLoaded")]
+    [TestCase("deleted", true, TestName = "Step_AModelWhoseEntityWasDeleted_Unloads")]
+    [TestCase("changed", true, TestName = "Step_AModelWhoseEntityChangedModel_Unloads")]
     [Category(TestCategories.MutationHeavy)]
-    public void Step_AModelItsEntityLeft_StaysOnlyWhileTheEntityIsDormant(bool dormant)
+    public void Step_AModelItsEntityLeftTheLists_StaysWhileTheEntityHoldsIt(string left, bool unloads)
     {
         long now = 0;
         (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => now);
+        int medkit = MedkitProp.EntityIndex;
+        MomentInfo info = First with { Tick = 3, CurrentTick = 3 };
 
         Frame(scene, 1, MedkitProp);
         Frame(scene, 2, MedkitProp);
-        scene.Build([], [], First with { Tick = 3, CurrentTick = 3, EntityDormant = entity => dormant && entity == MedkitProp.EntityIndex });
+        scene.Build([], [], left switch
+        {
+            "dormant" => info with { EntityDormant = entity => entity == medkit },
+            "no-draw" => info with { EntityModel = entity => entity == medkit ? Medkit : null, EntityDormant = _ => false },
+            "deleted" => info with { EntityModel = _ => null, EntityDormant = entity => entity == medkit },
+            _ => info with { EntityModel = entity => entity == medkit ? "models/props/other.mdl" : null },
+        });
+        scene.StepLoads().ShouldBeEmpty("the first played step starts the wall clock");
 
         now = 600_000;
-        scene.StepLoads().ShouldBe(dormant ? [] : [Medkit]);
+        scene.StepLoads().ShouldBe(unloads ? [Medkit] : []);
     }
 
     /// <summary>
-    /// **The loader steps on a paused frame** (the host frame runs `UpdateDynamicModels` whatever the demo does): a model
-    /// pending when the demo paused draws on the next re-pose, with no new build. Through the presenter's paused render
-    /// frame, as the viewer drives it. The control: the same re-pose without that frame draws nothing.
+    /// **Every prop holds its own reference**, a first-person one and an entity's second included: each is let go with its
+    /// prop, so its model unloads 150 s later as an entity's does. The control: the entity's own world prop beside them.
     /// </summary>
-    [TestCase(true, 1, TestName = "NextFrame_Paused_DrawsAModelThatFinished")]
-    [TestCase(false, 0, TestName = "NextFrame_NotTaken_DrawsNothingNew")]
+    [TestCase(true, TestName = "Step_AFirstPersonPropsModelOnceItLeaves_Unloads")]
+    [TestCase(false, TestName = "Step_AnEntitysSecondPropsModelOnceItLeaves_Unloads")]
     [Category(TestCategories.MutationHeavy)]
-    public void NextFrame_Paused_FinishesWhatWasPending(bool frame, int drawn)
+    public void Step_APropBesideItsEntitysOwn_ReleasesItsModelWithItself(bool firstPerson)
+    {
+        long now = 0;
+        (MomentScene scene, ModelLoader _) = Scene(Level(Medkit, Hat), () => now);
+        SceneProp own = new(1, Hat, SceneModelKind.Studio, new ScenePose(), null);
+        SceneProp beside = own with { ModelPath = Medkit, FirstPerson = firstPerson };
+
+        Frame(scene, 1, own, beside);
+        Frame(scene, 2, own, beside);
+        Frame(scene, 3, own, beside);
+        Frame(scene, 4, own);
+        scene.StepLoads().ShouldBeEmpty("the first played step starts the wall clock");
+
+        now = 600_000;
+        scene.StepLoads().ShouldBe([Medkit]);
+    }
+
+    /// <summary>
+    /// **The loader steps on every render frame, and a paused one stays frozen** (D279, above Valve): the host frame runs
+    /// `UpdateDynamicModels` whatever the demo does, so the load finishes while paused, but the paused picture does not change;
+    /// the model draws on the first frame after the resume. The control: the same frames not paused draw it at once.
+    /// Through the presenter's render frames, as the viewer drives them.
+    /// </summary>
+    [TestCase(true, 0, TestName = "NextFrame_PausedWhileALoadFinishes_TheFrozenFrameDrawsItOnlyOnResume")]
+    [TestCase(false, 1, TestName = "NextFrame_PlayingWhileALoadFinishes_DrawsItAtOnce")]
+    [Category(TestCategories.MutationHeavy)]
+    public void NextFrame_ALoadFinishing_DrawsUnlessTheViewerIsPaused(bool paused, int whilePaused)
     {
         (MomentScene scene, ModelLoader _) = Scene(Level(Medkit), () => 0);
         Tf2DemoSalvage.Presentation.MomentPresenter presenter = new(scene, new Tf2DemoSalvage.Presentation.FrameLedger(), NullLogger.Instance);
 
         Frame(scene, 1, MedkitProp).ShouldBe(0, "pending");
 
-        if (frame)
-        {
-            presenter.NextFrame(null, viewerPaused: true);
-        }
-
+        presenter.NextFrame(null, viewerPaused: paused);
         scene.Pose(First);
-        scene.Instances.Count.ShouldBe(drawn);
+        int first = scene.Instances.Count;
+        presenter.NextFrame(null, viewerPaused: paused);
+        scene.Pose(First);
+        int second = scene.Instances.Count;
+        presenter.NextFrame(null, viewerPaused: false);
+        scene.Pose(First);
+
+        (first, second, scene.Instances.Count).ShouldBe((whilePaused, whilePaused, 1));
+    }
+
+    /// <summary>
+    /// **A seek restores the loader with the set** (D270, B928): a checkpoint keeps which models are loaded, referenced and
+    /// stamped, and the unload clock. A rewind to before a model's load draws it a frame late again, as the playthrough did;
+    /// a forward seek lands with the playthrough's unloads. The control in each: the live state before the restore.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void Restore_ACheckpointFromBeforeALoad_DrawsTheModelAFrameLateAgain()
+    {
+        EntityModelSet models = new();
+        ModelLoader loader = new(Level(Medkit), () => 0);
+        models.Geometry = loader.Geometry;
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Loader = loader, Upload = new Uploads() };
+        SavedEntityState before = models.Save();
+
+        Frame(scene, 1, MedkitProp);
+        Frame(scene, 2, MedkitProp).ShouldBe(1, "the control: loaded on the playthrough");
+
+        models.Restore(before);
+
+        loader.Save().Fingerprint().ShouldBe(before.Fingerprint().Split('\n')[^1]);
+        (Frame(scene, 1, MedkitProp), Frame(scene, 2, MedkitProp)).ShouldBe((0, 1));
+    }
+
+    /// <summary>
+    /// **The replay's unload clock is the playthrough's demo time** (D270): a pass stepping one frame a tick unloads a model
+    /// released 150 demo seconds earlier, whatever wall time the pass took. The control: one tick short.
+    /// </summary>
+    [TestCase(9_999, false, TestName = "StepAt_OneTickShortOfTheUnloadTime_Keeps")]
+    [TestCase(10_000, true, TestName = "StepAt_TheUnloadTimeInDemoSeconds_Unloads")]
+    [Category(TestCategories.MutationHeavy)]
+    public void StepAt_AReleasedModel_UnloadsOnTheDemoClock(int tick, bool unloads)
+    {
+        (MomentScene scene, ModelLoader loader) = Scene(Level(Medkit), () => 0);
+
+        Frame(scene, 1, MedkitProp);
+        Frame(scene, 2, MedkitProp);
+        Frame(scene, 3);
+
+        // Released at tick 3; 150 s at 0.015 s a tick is 10,000 ticks.
+        loader.StepAt((tick + 3) * 0.015).Unloaded.ShouldBe(unloads ? [Medkit] : []);
     }
 
     /// <summary>
@@ -219,10 +307,55 @@ public sealed class ModelLoaderTests
             new(ModelPrecache.TableName, 9, Hat, Preload: false, Tick: 900),
             new(ModelPrecache.TableName, 9, Hat, Preload: true, Tick: 0, Signon: true),
             new(ModelPrecache.DynamicTableName, 9, Hat, Preload: true, Tick: 900),
-        ]);
+        ], 50_000);
         assets.Geometry(Hat).ShouldBeNull("the controls: no preload, the signon's, the dynamic table's");
 
-        loader.Arrive([new(ModelPrecache.TableName, 9, Hat, Preload: true, Tick: 900)]);
+        new ModelLoader(assets).Arrive([new(ModelPrecache.TableName, 9, Hat, Preload: true, Tick: 900)], 50_000);
         assets.Geometry(Hat).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **A seek far past an arrival loads it, as playing there did** (D270): `Arrive` reads the whole record through the
+    /// frame's tick, not what the landed host still holds. Through the presenter's frame, so the wiring is what is tested.
+    /// The control: a frame before the arrival's tick.
+    /// </summary>
+    [TestCase(899, false, TestName = "Show_AFrameBeforeAMidMatchPreload_LoadsNothing")]
+    [TestCase(50_000, true, TestName = "Show_ALongForwardSeekPastAMidMatchPreload_LoadsIt")]
+    [Category(TestCategories.MutationHeavy)]
+    public void Show_AMidMatchPreload_LoadsOnceTheFrameReachesIt(int tick, bool loads)
+    {
+        MapAssets assets = Level();
+        EntityModelSet models = new();
+        ModelLoader loader = new(assets);
+        models.Geometry = loader.Geometry;
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance) { Loader = loader, Upload = new Uploads() };
+        Tf2DemoSalvage.Presentation.MomentPresenter presenter = new(scene, new Tf2DemoSalvage.Presentation.FrameLedger(), NullLogger.Instance)
+        {
+            Source = new Arrivals([new(ModelPrecache.TableName, 9, Hat, Preload: true, Tick: 900)]),
+        };
+
+        presenter.Show(tick, new Tf2DemoSalvage.Presentation.MomentView(tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        (assets.Geometry(Hat) is not null).ShouldBe(loads);
+    }
+
+    /// <summary>A source with no entities and one precache record.</summary>
+    private sealed class Arrivals(IReadOnlyList<PrecacheArrival> precached) : IMomentSource
+    {
+        public float IntervalPerTick => 0.015f;
+
+        public int? Recorder => null;
+
+        public IReadOnlyList<PrecacheArrival> Precached => precached;
+
+        public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true) => into.Clear();
+
+        public void PropsAt(double tick, ICollection<SceneProp> into, int? viewEntity = null, bool interpolating = true) => into.Clear();
+
+        public int? RoundStateAt(double tick) => null;
+
+        public void OnNewModel(int entityIndex, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
+        {
+        }
     }
 }

@@ -495,6 +495,9 @@ public sealed class LevelSystems
         // Not a game system, so it is reset here rather than walked — `IVModelInfo` is an interface
         // the engine sets up once, and the geometry source is the same shape.
         _models.Geometry = EntityModelSet.NoGeometry;
+
+        // And the lookup it was, which holds the level's assets: a level gone keeps no loader over them (D283 group D).
+        _moment.Loader = null;
     }
 
     /// <summary>Says what the level gave the ambience system to work with.</summary>

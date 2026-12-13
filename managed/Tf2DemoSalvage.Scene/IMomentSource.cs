@@ -176,6 +176,15 @@ public interface IMomentSource
     /// <returns>Its prop, hidden, or null when nothing occupies the slot.</returns>
     public SceneProp? HiddenPropAt(int entity, double tick) => null;
 
+    /// <summary>The model an entity's occupant names at a moment, drawn or not (D283 group D); none for a source with no recording.</summary>
+    /// <param name="entity">The entity's slot.</param>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <returns>The model path, or null when nothing occupies the slot.</returns>
+    public string? ModelAt(int entity, double tick) => null;
+
+    /// <summary>Every precache arrival the recording read, in read order (D283 group D); none for a source with no recording.</summary>
+    public IReadOnlyList<PrecacheArrival> Precached => [];
+
     /// <summary>
     /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
     /// nothing for a source that does not interpolate.
@@ -850,6 +859,13 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc/>
     public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);
+
+    /// <inheritdoc/>
+    /// <remarks>The occupant covering the tick (<see cref="DemoTimeline.TrackFor(int, double)"/>), dormant or no-draw included.</remarks>
+    public string? ModelAt(int entity, double tick) => timeline.TrackFor(entity, tick)?.FactsAt(tick).ModelPath;
+
+    /// <inheritdoc/>
+    public IReadOnlyList<PrecacheArrival> Precached => timeline.Precached;
 
     /// <inheritdoc />
     public void OnNewModel(

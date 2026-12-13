@@ -149,6 +149,25 @@ public sealed class DemoModelsTests
     }
 
     /// <remarks>
+    /// **A sprite that arrives mid-match is held from the level load** (D287): the engine's `GetModel` (engine.dll x64
+    /// <c>0x1800a2da0</c>) reads it in the frame that asks, and a sprite has no late loader here, so the level load holds it
+    /// with the look-ahead's models. The control: a studio model arriving at the same tick is left to the frame that reads
+    /// it (`ModelLoader.Arrive`).
+    /// </remarks>
+    [Test]
+    public void SpritesAndNeeded_AMidMatchArrival_OnlyTheSpriteIsHeldFromTheLevelLoad()
+    {
+        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        [
+            new(Core.Scene.ModelPrecache.TableName, 2, "sprites/late_glow.vmt", Preload: true, Tick: 900, Signon: false),
+            new(Core.Scene.ModelPrecache.TableName, 3, "models/props/late.mdl", Preload: true, Tick: 900, Signon: false),
+        ]);
+
+        (DemoModels.Sprites(timeline).Contains("sprites/late_glow.vmt"),
+            DemoModels.Needed(timeline, [], Empty()).Contains("models/props/late.mdl")).ShouldBe((true, false));
+    }
+
+    /// <remarks>
     /// **The look-ahead's wire models are on the list and the worn list** (D283 group D): a wearable draws the model the
     /// server networked, its backpack style included (`CTFWearable::GetWorldModelIndex`, tf_item_wearable.cpp:453-509),
     /// and that is the `DynamicModels` entry the engine loads when the entity names it. A sprite the wire named is not a

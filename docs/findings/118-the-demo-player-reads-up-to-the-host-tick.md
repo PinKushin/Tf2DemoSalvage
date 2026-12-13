@@ -2439,7 +2439,7 @@ registrations still has an index. *The slot name is interpolated from the header
 
 - A `modelprecache` entry loads in its `SetModel` when it preloads, else on the first entity that names it.
 - A `DynamicModels` entry, and any client-registered model, loads through the dynamic loader when an entity
-  references it: queued, one at a time, at least two frames, the entity undrawn meanwhile.
+  references it: queued, one at a time, at least a frame late, the entity undrawn meanwhile.
 - D287's one step on top references every dynamic model the recording will register, at level load, and holds it.
 
 ### Group D, the loader port: a model the level did not load still loads (2026-12-13, landed)
@@ -2450,16 +2450,23 @@ arrived in a signon command (`PrecacheArrival.Signon`), plus D287's items. Every
 
 - **A `modelprecache` entry the level did not load** is read in the call that asks for it, as `GetModel`'s empty slot
   is (`MapAssets.LoadModel`). Its new materials go up before the model's own vertices (`Device3D.UploadModels`).
-- **A mid-match arrival with `RES_PRELOAD`** is read in the frame that reads it. The frame passes the landed host's
-  `HudHeard.Precaches` to `ModelLoader.Arrive` after the props are sampled and before the moment packs.
+- **A mid-match arrival with `RES_PRELOAD`** is read in the frame that reads it. The frame passes the recording's whole
+  arrival record (`DemoTimeline.Precached`) to `ModelLoader.Arrive` with its tick, after the props are sampled and
+  before the moment packs, and the loader reads every arrival up to that tick it has not read yet. A `dem_stringtables`
+  block's arrivals are the level load's, as a signon's are (`PrecacheArrivals.AtLevelLoad`): f12 carries its block
+  between the signon commands at states 3 and 4, and a 2011 POV right after `dem_synctick` at tick 0. *Measured on
+  those two demos' traces.*
 - **A `DynamicModels` entry** (`DemoModels.Dynamic`, whatever entity names it) is queued on the first ask, and its
-  load starts at once. It draws nothing in that frame. The next frame's `ModelLoader.Step`, at the start of
-  `MomentScene.Pack`, reads it, and the frame packs and draws it. One model loads at a time.
+  load starts at once. It draws nothing in that frame. The next render frame's step (`MomentPresenter.NextFrame`)
+  reads it, and the frame packs and draws it; a frame no render frame stepped for, a pass's or a pre-roll's, steps at
+  the start of `MomentScene.Pack`. One model loads at a time.
 
 Before this, a model that was not in the level load's list never loaded at all, and its entity drew nothing for the
 whole demo. That was worse than beta.71, whose track walk had loaded what the recording showed.
 
-A seek's pass keeps its own queue over the same assets, and `LoadModel` takes those reads one thread at a time.
+The background checkpoint pass (D271) has its own loader over the same assets, on its own thread, and `LoadModel`
+takes those reads one thread at a time; `ReleaseUploaded` takes the same gate, as the late reads append to the lists it
+releases.
 
 ### Group D, the loader's schedule, read (2026-12-13, read from the binary)
 
@@ -2477,15 +2484,18 @@ and ported:
   queued nor loaded; `Release` (`0x1800fb170`) decrements and stamps the time. The client holds one reference per
   entity: `C_BaseAnimating::OnNewModel` sets `m_AutoRefModelIndex`, whose `Set` adds the new model before releasing the
   old (`ivmodelinfo.h:246-258`), and only `Clear` on delete gives it up (`c_baseanimating.cpp:5892`), so a dormant
-  entity keeps its model. `ModelLoader` now does the same: one reference per entity from the frame's prop lists, a
-  dormant entity's kept, a wall clock, and an unloaded model taken out of the model set so the next entity naming it
-  waits for its load again (`ModelLoaderTests.Step_AnUnreferencedModel_UnloadsUnlessTheLookAheadHoldsIt`).
+  entity keeps its model. `ModelLoader` now does the same: one reference per prop from the frame's prop lists, an
+  entity the lists leave out keeping its own while its occupant still names that model (dormant or no-draw), and an
+  unloaded model taken out of the model set so the next entity naming it waits for its load again
+  (`ModelLoaderTests.Step_AnUnreferencedModel_UnloadsUnlessTheLookAheadHoldsIt`,
+  `Step_AModelItsEntityLeftTheLists_StaysWhileTheEntityHoldsIt`).
   **D287's look-ahead holds its models from the level load, and those are never unloaded**, so with it a model whose
   entities have gone stays resident; without it, the model goes after 150 s.
 - **The step runs on a paused frame.** The host frame runs `UpdateDynamicModels` whatever the demo does, so a model
   pending when the demo paused finishes while paused. `MomentPresenter.NextFrame` steps the loader on every drawn
-  frame, paused included, and a re-pose draws what finished; nothing else about the frozen frame (D279) changes. A seek
-  pass, which draws no frame, steps in `MomentScene.Pack` instead (`StepLoads_OnAPausedFrame_FinishesWhatWasPending`).
+  frame, paused included. **The paused picture stays frozen** (D279, above Valve): a load that finishes while the viewer
+  is paused is held back and drawn on the first frame after the resume
+  (`NextFrame_ALoadFinishing_DrawsUnlessTheViewerIsPaused`).
 - **A missing model draws `error.mdl`, at the load.** datacache.dll's studio header load (`0x18000b750`): when the
   file fails to load, it sets the handle's error flag and loads `models/error.mdl` in the same call; only if that fails
   too does it raise `"Model %s not found and %s couldn't be loaded"`. `MapAssets.LoadModel` substitutes the error model

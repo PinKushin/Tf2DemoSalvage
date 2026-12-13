@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -76,6 +77,16 @@ public sealed class PrecacheArrivals
 
     /// <summary>The materials table's name.</summary>
     public const string MaterialsTableName = "Materials";
+
+    /// <summary>Whether a command's table reads are the level load's: a signon's, or the <c>dem_stringtables</c> block's.</summary>
+    /// <param name="type">The command carrying the read.</param>
+    /// <returns>True for a read the engine makes while the level loads.</returns>
+    /// <remarks>
+    /// The block is the tables as they stood when recording began, written into the signon section: f12 (2026) carries it
+    /// between the signon commands at signon states 3 and 4, and a 2011 POV right after <c>dem_synctick</c> at tick 0, before
+    /// any packet. Either way <c>ReadStringTables</c> (<c>0x1801e86a0</c>) fires <c>SetModel</c> before the first frame draws.
+    /// </remarks>
+    public static bool AtLevelLoad(DemoCommandType type) => type is DemoCommandType.Signon or DemoCommandType.StringTables;
 
     /// <summary>Reads one message's entries into a table and returns those its callback fires on, in the order read.</summary>
     /// <param name="table">The table's name.</param>

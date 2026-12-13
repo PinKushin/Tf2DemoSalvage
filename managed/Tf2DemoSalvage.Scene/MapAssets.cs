@@ -1098,10 +1098,13 @@ public sealed class MapAssets
         private init => _entityModels = new ConcurrentDictionary<string, PropModels.ModelFrames>(value, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Concurrent because a seek's pass reads and loads on its own thread while the frame does (D283 group D).</summary>
+    /// <summary>
+    /// Concurrent because the background checkpoint pass (D271) poses through its own loader over these assets on its own
+    /// thread while the window's frame does (D283 group D); its lookups read here unlocked.
+    /// </summary>
     private readonly ConcurrentDictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Serialises <see cref="LoadModel"/>, whose reads append to one material table.</summary>
+    /// <summary>Serialises <see cref="LoadModel"/>, whose reads append to one material table, and <see cref="ReleaseUploaded"/>, which releases it.</summary>
     private readonly System.Threading.Lock _lateGate = new();
 
     /// <summary>The demo's <c>DynamicModels</c> entries: what an entity names through the dynamic loader (finding 118).</summary>
@@ -1149,9 +1152,10 @@ public sealed class MapAssets
     /// <returns>Its frames, already held or just read; <see cref="ErrorModel"/>'s when it would not read; null when
     /// neither is available or these assets were not made by <see cref="Load"/>.</returns>
     /// <remarks>
-    /// The appended materials reach the device through <see cref="IWorldUpload.UploadAppendedWorldTextures"/>, and a
-    /// prop drawing the model finds it through <see cref="Geometry"/>. After <see cref="ReleaseUploaded"/>, the released
-    /// lists are extended with the new materials' images, which the next release lets go of again.
+    /// The appended materials reach the device in the next model upload (<c>Device3D.UploadModels</c>, which uploads the
+    /// table's tail first), and a prop drawing the model finds it through <see cref="Geometry"/>. After
+    /// <see cref="ReleaseUploaded"/>, the released lists are extended with the new materials' images, and the tail upload
+    /// releases them again once the device holds them (B407).
     ///
     /// The error model stands in at the load, as the engine's does: datacache.dll x64's studio header load
     /// (<c>0x18000b750</c>) sets the handle's error flag on a failed read and loads <c>models/error.mdl</c> in the same call.
@@ -1316,6 +1320,16 @@ public sealed class MapAssets
     /// that also went here no longer exists: static props are model draws, B426.)
     /// </remarks>
     public void ReleaseUploaded()
+    {
+        // With the late load's gate, which appends to the same lists.
+        lock (_lateGate)
+        {
+            ReleaseUnderGate();
+        }
+    }
+
+    /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
+    private void ReleaseUnderGate()
     {
         static MapTexture? Bare(MapTexture? texture) =>
             texture is { } present ? present with { Image = TextureImage.None } : null;

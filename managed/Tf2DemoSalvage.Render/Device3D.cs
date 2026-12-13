@@ -3340,18 +3340,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The level whose textures are up, whose table a late model grows (<see cref="UploadModels"/>).</summary>
     private MapAssets? _worldAssets;
 
-    /// <summary>Uploads the materials a model loaded after the level appended, keeping every other one (D283 group D).</summary>
-    /// <param name="assets">The map's assets, whose table has grown since the last upload.</param>
-    /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>
-    public void UploadAppendedWorldTextures(MapAssets assets)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        Lock();
-
-        EnsureWorld();
-        _world.UploadAppendedTextures(_device, _context, assets);
-    }
-
     /// <summary>Uploads a map's textures, without touching its geometry.</summary>
     /// <param name="assets">The map's textures and lightmap atlas.</param>
     /// <exception cref="ObjectDisposedException">The device has been disposed.</exception>

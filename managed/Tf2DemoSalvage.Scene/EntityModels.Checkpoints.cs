@@ -22,7 +22,15 @@ public sealed partial class EntityModelSet
         {
             BarrelSpin = new(_barrelSpin),
             SequenceResets = new(_sequenceResets),
+            Loader = Loader?.Save(),
         };
+
+    /// <summary>
+    /// The level's model lookup (D283 group D), set with <see cref="Geometry"/>; null before a level with assets is bound.
+    /// **Its state rides the set's checkpoints** (D270, B928): which dynamic models are loaded, queued and referenced, and the
+    /// unload clock, as the playthrough left them.
+    /// </summary>
+    public ModelLoader? Loader { get; set; }
 
     /// <summary>
     /// Every entity forgotten (<see cref="ForgetEntities"/>), then what <paramref name="saved"/> kept put back; null keeps
@@ -68,6 +76,14 @@ public sealed partial class EntityModelSet
         _mainSequences.Clear();
         _gestureClocks.Clear();
         _slotChecks.Clear();
+
+        // The loader is unbounded state too: a model released 149 s before the checkpoint unloads a second after it.
+        // The packed models follow it, as its own step's unloads and finishes do.
+        if (Loader?.Restore(saved?.Loader) is ({ } lost, { } gained))
+        {
+            Unpack(lost);
+            Precache(gained);
+        }
 
         if (saved is null)
         {
@@ -160,6 +176,9 @@ public sealed class SavedEntityState
     /// <summary>Each missing sequence's reset (`c_baseanimating.cpp:1967-1970`): draw-dependent, as <see cref="BarrelSpin"/>.</summary>
     internal Dictionary<int, (int Networked, double Seconds)> SequenceResets { get; init; } = [];
 
+    /// <summary>The model loader's state (D283 group D), or null for a set with none bound.</summary>
+    internal SavedLoader? Loader { get; init; }
+
     /// <summary>Every value held, in key order, as text that round-trips each number: two equal fingerprints are two equal states.</summary>
     /// <returns>One line per map, named.</returns>
     /// <remarks>For the light step's and the background pass's tests (D271), which compare a checkpoint with a full step's.</remarks>
@@ -174,7 +193,8 @@ public sealed class SavedEntityState
             Line("slots", SlotChecks.ToDictionary(static pair => pair.Key, static pair => string.Join(',', pair.Value))),
             "frame clock " + FrameClock,
             Line("barrels", BarrelSpin),
-            Line("resets", SequenceResets));
+            Line("resets", SequenceResets),
+            Loader?.Fingerprint() ?? "loader none");
 
     private static string Line<TKey, TValue>(string name, Dictionary<TKey, TValue> values)
         where TKey : notnull =>

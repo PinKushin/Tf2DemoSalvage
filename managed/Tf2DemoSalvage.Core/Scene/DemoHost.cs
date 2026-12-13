@@ -903,7 +903,7 @@ public sealed class DemoHost : IDisposable
         int tick = command.Type == DemoCommandType.Signon ? command.Tick : ReadAt(command);
 
         // The precache callbacks fire inside the read (D283 group D, `DataChanged`, `0x1801e6810`).
-        bool signon = command.Type == DemoCommandType.Signon;
+        bool signon = PrecacheArrivals.AtLevelLoad(command.Type);
         if (message is CreateStringTableMessage created)
         {
             HudHeard.Add(_precacheArrivals.Read(created.Name, created.Entries, replace: true, tick, signon));

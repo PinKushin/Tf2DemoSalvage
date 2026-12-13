@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -179,6 +180,28 @@ public sealed class PrecacheArrivalsConformanceTests
         tables.Read(ModelPrecache.TableName, Entries(string.Empty, "maps/cp_x.bsp", "models/a.mdl"), replace: true, tick: 7)
             .Select(arrival => (arrival.Index, arrival.Tick))
             .ShouldBe([(2, 7)]);
+    }
+
+    [TestCase(DemoCommandType.Signon, true)]
+    [TestCase(DemoCommandType.StringTables, true)]
+    [TestCase(DemoCommandType.Packet, false)]
+    [TestCase(DemoCommandType.SyncTick, false)]
+    public void AtLevelLoad_ByCommand_IsTheSignonAndTheBlock(DemoCommandType type, bool expected) =>
+        PrecacheArrivals.AtLevelLoad(type).ShouldBe(expected);
+
+    [Test]
+    public void Precached_APreloadInTheStringTablesBlock_ArrivesAtLevelLoad()
+    {
+        // f12 carries its block inside the signon section, and `ReadStringTables` (0x1801e86a0) fires `SetModel` there.
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            new DemoCommand(DemoCommandType.StringTables, 0, SyntheticDemo.StringTablesBlock(
+                (ModelPrecache.TableName, [(string.Empty, null), ("maps/cp_x.bsp", null), ("models/block.mdl", Preload)])))));
+
+        timeline.Precached.Where(arrival => arrival.Name == "models/block.mdl")
+            .Select(arrival => (arrival.Preload, arrival.Signon))
+            .ShouldBe([(true, true)]);
     }
 
     private static StringTableEntry[] Entries(params string[] names) =>

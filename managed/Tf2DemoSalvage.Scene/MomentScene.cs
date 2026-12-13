@@ -539,33 +539,38 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IModelUpload? Upload { get; set; }
 
     /// <summary>The level's model lookup, set with its geometry (D283 group D); null before a level with assets is bound.</summary>
-    public ModelLoader? Loader { get; set; }
+    /// <remarks>The set's (<see cref="EntityModelSet.Loader"/>), whose checkpoints carry its state.</remarks>
+    public ModelLoader? Loader
+    {
+        get => _models.Loader;
+        set => _models.Loader = value;
+    }
 
     /// <summary>Whether this render frame's loader step ran before its pack.</summary>
     private bool _loadsStepped;
 
     /// <summary>
     /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
-    /// demo does (<c>0x1800ff260</c>), so a model whose load finishes while paused draws, the set packing it for the
-    /// re-pose. Nothing else of the held frame changes.
+    /// demo does (<c>0x1800ff260</c>). **A paused frame is frozen** (D279, above Valve): a load finishing while the viewer is
+    /// paused is held back from the picture until it resumes.
     /// </summary>
+    /// <param name="frozen">Whether the viewer is paused.</param>
     /// <returns>The models the step unloaded, which the set has let go.</returns>
-    public IReadOnlyList<string> StepLoads()
+    public IReadOnlyList<string> StepLoads(bool frozen = false)
     {
-        IReadOnlyList<string> unloaded = StepLoadsNow();
+        IReadOnlyList<string> unloaded = StepLoadsNow(Loader?.Step(frozen));
         _loadsStepped = true;
         return unloaded;
     }
 
     /// <summary>The loader's step, and the set letting go of what it unloaded and packing what it finished.</summary>
-    private IReadOnlyList<string> StepLoadsNow()
+    /// <param name="stepped">The step's answer, or null with no loader.</param>
+    private IReadOnlyList<string> StepLoadsNow((IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? stepped)
     {
-        if (Loader is not { } loader)
+        if (stepped is not ({ } finished, { } unloaded))
         {
             return [];
         }
-
-        (IReadOnlyList<string> finished, IReadOnlyList<string> unloaded) = loader.Step();
 
         if (unloaded.Count > 0)
         {
@@ -1129,7 +1134,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack(info.Seconds, info.EntityDormant);
+        Pack(info.Seconds, Keeps(info));
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -1872,6 +1877,24 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
+    /// <summary>
+    /// Whether an entity the frame's lists leave out still holds a model (D283 group D): its occupant names it, so it keeps its
+    /// reference as the engine's entity does until a model change or a delete (`Clear`, <c>c_baseanimating.cpp:5892</c>).
+    /// A moment with no occupant answer falls back to dormancy, then to the dormant players.
+    /// </summary>
+    private static Func<int, string, bool> Keeps(MomentInfo info)
+    {
+        if (info.EntityModel is { } model)
+        {
+            return (entity, path) => string.Equals(model(entity), path, StringComparison.OrdinalIgnoreCase);
+        }
+
+        IReadOnlyList<SceneDormantPlayer> asleep = info.DormantPlayers ?? [];
+        Func<int, bool> dormant = info.EntityDormant ?? (entity => asleep.Any(player => player.EntityIndex == entity));
+
+        return (entity, _) => dormant(entity);
+    }
+
     /// <summary>Reads whatever geometry this moment needs, and uploads it if the set grew.</summary>
     /// <remarks>
     /// **Timed because nothing else times it, which is how it hid.** `Add` reads and decodes an MDL
@@ -1879,23 +1902,24 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack(double seconds, Func<int, bool>? dormant)
+    private void Pack(double seconds, Func<int, string, bool> keeps)
     {
         long addedAt = Stopwatch.GetTimestamp();
 
         // **The dynamic loader's per-frame step, before this frame's references** (D283 group D, `UpdateDynamicModels`):
-        // taken here only when no render frame took it (<see cref="StepLoads"/>), as a seek's pass has none.
+        // taken here only when no render frame took it (<see cref="StepLoads"/>): a pass's frame or a pre-roll's, whose clock
+        // is the demo's, as the 1x playthrough's is (D270).
         if (_loadsStepped)
         {
             _loadsStepped = false;
         }
         else
         {
-            _ = StepLoadsNow();
+            _ = StepLoadsNow(Loader?.StepAt(seconds));
         }
 
         // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
-        Loader?.Reference(_drawn, _hidden, _undrawn, dormant);
+        Loader?.Reference(_drawn, _hidden, _undrawn, keeps);
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only

@@ -3693,6 +3693,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         if (_textures.Count > 0 && assets.Textures.Count > _textures.Count)
         {
             UploadTextures(device, context, assets, from: _textures.Count);
+
+            // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images
+            // only until they are up, and the device now has them.
+            if (assets.Released)
+            {
+                assets.ReleaseUploaded();
+            }
         }
     }
 

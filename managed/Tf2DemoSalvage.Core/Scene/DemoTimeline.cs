@@ -4996,7 +4996,7 @@ public sealed class DemoTimeline
                     case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
                         precache.Replace(models.Entries);
                         precached.AddRange(precacheArrivals.Read(
-                            models.Name, models.Entries, replace: true, command.Tick, command.Type == DemoCommandType.Signon));
+                            models.Name, models.Entries, replace: true, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
                         continue;
 
                     // **The same arrangement for sounds, and it needs both messages.** A table is
@@ -5155,7 +5155,7 @@ public sealed class DemoTimeline
                         when state.StringTableName(update.TableId) == ModelPrecache.TableName:
                         precache.Apply(update.Entries);
                         precached.AddRange(precacheArrivals.Read(
-                            ModelPrecache.TableName, update.Entries, replace: false, command.Tick, command.Type == DemoCommandType.Signon));
+                            ModelPrecache.TableName, update.Entries, replace: false, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
                         continue;
 
                     // The second model table, which is where every cosmetic lives. A negative
@@ -5164,7 +5164,7 @@ public sealed class DemoTimeline
                     case CreateStringTableMessage { Name: ModelPrecache.DynamicTableName } dynamic:
                         precache.ReplaceDynamic(dynamic.Entries);
                         precached.AddRange(precacheArrivals.Read(
-                            dynamic.Name, dynamic.Entries, replace: true, command.Tick, command.Type == DemoCommandType.Signon));
+                            dynamic.Name, dynamic.Entries, replace: true, command.Tick, PrecacheArrivals.AtLevelLoad(command.Type)));
                         continue;
 
                     case UpdateStringTableMessage update
@@ -5172,7 +5172,7 @@ public sealed class DemoTimeline
                         precache.ApplyDynamic(update.Entries);
                         precached.AddRange(precacheArrivals.Read(
                             ModelPrecache.DynamicTableName, update.Entries, replace: false, command.Tick,
-                            command.Type == DemoCommandType.Signon));
+                            PrecacheArrivals.AtLevelLoad(command.Type)));
                         continue;
 
                     default:
