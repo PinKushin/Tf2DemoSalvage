@@ -3089,6 +3089,12 @@ These are not defects under D270, which makes a seek reproducible: the same tick
   a move. Now the set holds only when the pass is on the same tick, with no jump and no landing. Tests cover a step
   on, a seek forward and back into the speech, a step back, the host landing while paused, and voice off on and off
   the frame. A test also covers the hop from the window's pause to the presenter.
+  - *Each of the three checks has its own failing case* (*measured* by sabotage in round 13, one check removed at a
+    time). Without the reset after a landing, `Update_TheHostLandingWhileFrozen_ShowsItsSpeakers` fails. Without the
+    same-tick check, the step on to 21 fails, with voice on and with voice off. Without `!jumped`, voice off with a
+    seek onto the paused tick fails. With voice on, a jump always lands, so that check matters only with voice off.
+    The seeks to 40 and 60 fail only when both the tick check and the reset are removed, because either one alone
+    clears the hold.
   - *A defect found on the way:* round 12 read the window's pause from `Window.Frame()`, which throws for a
     sound-only caller with no window. Four existing `ViewerPresenter` tests failed on it. A missing window now reads
     as not paused.

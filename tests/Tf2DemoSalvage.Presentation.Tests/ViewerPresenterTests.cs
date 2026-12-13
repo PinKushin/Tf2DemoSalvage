@@ -1370,7 +1370,7 @@ public sealed class ViewerPresenterTests
 
     /// <summary>
     /// The hop from the window and the demo to the voice presenter: the viewer's pause freezes who is drawn speaking
-    /// (D279), and the demo's client is decided once, at its first pass. A demo with no `svc_ServerInfo` (protocol 0 here)
+    /// (D279), and the demo's client is decided once, at its first pass. A demo with no `svc_ServerInfo`
     /// reads as protocol 0, today's client, with no voice init; a protocol 16 demo is the 2011 client's, and a protocol 24
     /// demo is today's unless it carries a `vaudio_speex` init (D288).
     /// </summary>
