@@ -190,31 +190,17 @@ public sealed class DemoHost : IDisposable
     /// <summary>Each wearable's `m_nWorldModelIndex` model, with its serial.</summary>
     private readonly Dictionary<int, (int Serial, string? Model)> _creationModels = [];
 
-    /// <summary>
-    /// An entity as a corpse's gear is walked: its prop track's parent, merge, disguise flag, class and item, and a wearable's
-    /// model and vision choices by the track's route (<see cref="TfWeaponModels.WornModel"/>), which the drawn scene resolves
-    /// with the playback side's flags (B873).
-    /// </summary>
-    private PlayerChild Child(EntityStateTable table, EntityState state)
-    {
-        string? wire = DemoTimeline.TrackModel(state, _precache, _state.NetworkProtocol);
-        string? creation = _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
+    /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
+    private PlayerChild Child(EntityState state) => PlayerChild.Describe(
+        _table!,
+        state,
+        _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
-            : null;
-        (string? model, VisionModels? vision) = _wearables.Contains(state.ClassId)
-            ? TfWeaponModels.WornModel(state, wire, creation, _precache, _state.NetworkProtocol, table)
-            : (wire, null);
-
-        return new PlayerChild(
-            state.EntityIndex,
-            table.Resolve(state.AttachmentHandle()),
-            state.IsBoneMerged || _mergesItself.Contains(state.ClassId),
-            state.OfDisguise(),
-            model ?? string.Empty,
-            state.ClassName ?? string.Empty,
-            state.ItemDefinitionIndex(),
-            vision);
-    }
+            : null,
+        _wearables.Contains(state.ClassId),
+        _mergesItself.Contains(state.ClassId),
+        _precache,
+        _state.NetworkProtocol);
 
     /// <summary>The classes whose table bone-merges itself, as the schema says: a corpse's gear rides the player by them.</summary>
     private HashSet<int> _mergesItself = [];
@@ -423,7 +409,8 @@ public sealed class DemoHost : IDisposable
         // while a demo skips (`:1190-1193`); this builds every one, above Valve (D250), and the host never skips.
         if (_table is { } described)
         {
-            Corpses.DataChanged(described, _playerSlot, state => Child(described, state));
+            // No delegate made in a frame that builds none; none is cached either, as a checkpoint shares delegates (`StateCopy`).
+            Corpses.DataChanged(described, _playerSlot, Corpses.Building ? Child : null);
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local

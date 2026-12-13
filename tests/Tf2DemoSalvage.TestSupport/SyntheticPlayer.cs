@@ -1215,6 +1215,13 @@ internal static class SyntheticPlayer
     /// A tick at which every piece of gear is made again, with new serials: beside that tick's other entities, or, with its
     /// second value, in a packet of its own before them.
     /// </param>
+    /// <param name="ownerLate">
+    /// Whether the dead player first arrives in the second packet, after his gear, whose parent handle the first packet
+    /// cannot resolve; the first packet sends no corpse either, so one needs <paramref name="corpseLater"/>.
+    /// </param>
+    /// <param name="madeTwiceAt">
+    /// A tick whose command makes a corpse in the first's slot, then, in a second packet, another with a new serial there.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1232,7 +1239,7 @@ internal static class SyntheticPlayer
         bool undisguisedLater = false, bool gearAfterCorpse = false, bool gearCommandAfterCorpse = false,
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
-        (int Tick, bool Alone)? gearRemadeAt = null)
+        (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1448,8 +1455,20 @@ internal static class SyntheticPlayer
         List<DecodedEntity> first = Entities(customModel, EntityUpdateType.Enter, asDied: true, eyeYaw, parachute);
         List<DecodedEntity> second = Entities(
             laterCustomModel ?? customModel, EntityUpdateType.Delta, asDied: !standsAfter, laterEyeYaw ?? eyeYaw, parachute);
-        byte[] firstBody = decoder.EncodeEntities(first, [], isDelta: false, 0, out int firstBits);
-        byte[] secondBody = decoder.EncodeEntities(second, [], isDelta: true, 0, out int secondBits);
+
+        // With `ownerLate`, the first packet holds neither him nor the corpse, and the second makes him and not it.
+        List<DecodedEntity> firstSent = ownerLate
+            ? [.. first.Where(entity => entity.EntityIndex is not (Dead or RagdollEntityIndex))]
+            : first;
+        List<DecodedEntity> secondSent = ownerLate
+            ?
+            [
+                .. second.Where(entity => entity.EntityIndex != RagdollEntityIndex)
+                    .Select(entity => entity.EntityIndex == Dead ? first[1] : entity),
+            ]
+            : second;
+        byte[] firstBody = decoder.EncodeEntities(firstSent, [], isDelta: false, 0, out int firstBits);
+        byte[] secondBody = decoder.EncodeEntities(secondSent, [], isDelta: true, 0, out int secondBits);
 
         INetMessage Delta(List<DecodedEntity> entities, int from)
         {
@@ -1479,7 +1498,7 @@ internal static class SyntheticPlayer
                 [
                     new PacketEntitiesMessage(
                         MaxEntries: 64, IsDelta: false, DeltaFromTick: null, BaselineIndex: false,
-                        UpdatedEntries: first.Count, LengthBits: firstBits, UpdateBaseline: false, Body: firstBody),
+                        UpdatedEntries: firstSent.Count, LengthBits: firstBits, UpdateBaseline: false, Body: firstBody),
                     .. gearUpdatedAtCreation ? [Delta([.. Worn(EntityUpdateType.Delta)], 100)] : Array.Empty<INetMessage>(),
                 ]),
             SyntheticDemo.PacketAfter(
@@ -1487,7 +1506,7 @@ internal static class SyntheticPlayer
                 101,
                 new PacketEntitiesMessage(
                     MaxEntries: 64, IsDelta: true, DeltaFromTick: 100, BaselineIndex: false,
-                    UpdatedEntries: second.Count, LengthBits: secondBits, UpdateBaseline: false, Body: secondBody)),
+                    UpdatedEntries: secondSent.Count, LengthBits: secondBits, UpdateBaseline: false, Body: secondBody)),
         ];
 
         int previous = 101;
@@ -1515,6 +1534,11 @@ internal static class SyntheticPlayer
         if (gearRemadeAt is { } regearingAnew)
         {
             ticks.Add(regearingAnew.Tick);
+        }
+
+        if (madeTwiceAt is { } makingTwice)
+        {
+            ticks.Add(makingTwice);
         }
 
         foreach (int tick in ticks)
@@ -1575,6 +1599,12 @@ internal static class SyntheticPlayer
                     later.AddRange(made);
                     later.Sort((one, other) => one.EntityIndex.CompareTo(other.EntityIndex));
                 }
+            }
+
+            if (tick == madeTwiceAt)
+            {
+                messages.Add(Delta([Corpse(EntityUpdateType.Enter)], messages.Count == 0 ? previous : tick));
+                later.Add(Corpse(EntityUpdateType.Enter) with { SerialNumber = RagdollEntityIndex + 1 });
             }
 
             messages.Add(Delta(later, messages.Count == 0 ? previous : tick));

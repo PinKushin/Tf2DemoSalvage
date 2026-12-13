@@ -462,18 +462,23 @@ public sealed class DemoHostCorpseConformanceTests
     /// <item>disguised before it, cleared by the first packet: the frame ends his disguise, revalidated;</item>
     /// <item>not disguised before it, disguised by the first packet and cleared by the death in the second: no flip, not.</item>
     /// </list>
-    /// Taking the condition at each update got both backwards. Each case is the other's control.
+    /// Taking the condition at each update got both backwards. **And either way** (round 6, item 1; `m_bDisguised !=
+    /// InCond( TF_COND_DISGUISED )`, <c>c_tf_player.cpp:4591</c>): a spy who disguises in the frame of a feigned death's
+    /// ragdoll, the Dead Ringer leaving him alive and disguised, is revalidated too. Each case is another's control.
     /// </summary>
     /// <param name="disguisedBefore">Whether he was disguised before the corpse's frame.</param>
     /// <param name="firstPacket">Whether the frame's first packet leaves him disguised.</param>
+    /// <param name="secondPacket">Whether the second does.</param>
     /// <param name="expected">Whether the corpse's gear was validated in its own frame.</param>
-    [TestCase(true, false, true, TestName = "RunFrame_ASpyUndisguisedByHisFirstPacketAndUpdatedByHisSecond_RevalidatesHisGearOnBothPaths")]
-    [TestCase(false, true, false, TestName = "RunFrame_ASpyDisguisedByHisFirstPacketAndDeadInHisSecond_DoesNotRevalidateHisGearOnBothPaths")]
-    public void RunFrame_ASpyUpdatedTwiceInHisCorpsesFrame_TakesHisDisguiseBeforeTheFirst(bool disguisedBefore, bool firstPacket, bool expected)
+    [TestCase(true, false, false, true, TestName = "RunFrame_ASpyUndisguisedByHisFirstPacketAndUpdatedByHisSecond_RevalidatesHisGearOnBothPaths")]
+    [TestCase(false, true, false, false, TestName = "RunFrame_ASpyDisguisedByHisFirstPacketAndDeadInHisSecond_DoesNotRevalidateHisGearOnBothPaths")]
+    [TestCase(false, true, true, true, TestName = "RunFrame_ASpyDisguisingInHisFeignedDeathsFrame_RevalidatesHisGearOnBothPaths")]
+    public void RunFrame_ASpyUpdatedTwiceInHisCorpsesFrame_TakesHisDisguiseBeforeTheFirst(
+        bool disguisedBefore, bool firstPacket, bool secondPacket, bool expected)
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             Spy, string.Empty, disguised: disguisedBefore, disguiseClass: Soldier, gear: true,
-            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], updatedTwiceAt: (105, firstPacket, false));
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter)], updatedTwiceAt: (105, firstPacket, secondPacket));
         using DemoHost host = Host(demo);
 
         PlayThroughTheFirstDelete(host);
@@ -510,6 +515,74 @@ public sealed class DemoHostCorpseConformanceTests
         string expected = Gear([bombs, SyntheticPlayer.CorpseHat], [200, 199, 30, 31]);
         (timeline.GearRevalidated, Gear(timeline, VisionModels.PyroFlag), hosted.GearRevalidated, Gear(hosted, VisionModels.PyroFlag))
             .ShouldBe((true, expected, true, expected));
+    }
+
+    /// <summary>
+    /// **A child's parent is resolved when the corpse is built** (round 6, item 2; `GetMoveParent` dereferences the handle
+    /// then, <c>c_tf_player.cpp:10169-10251</c>): gear sent once, before its owner exists, so its handle resolved to nothing
+    /// at its only update, hangs off him once he arrives, and his corpse wears and carries it on both paths. The timeline
+    /// resolved it at the gear's last update and dropped it.
+    /// </summary>
+    [Test]
+    public void RunFrame_GearSentBeforeItsOwnerArrived_IsOnHisCorpseOnBothPaths()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, gear: true, gearOnce: true, ownerLate: true, corpseLater: [(105, EntityUpdateType.Enter)]);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        string expected = Gear([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpseHat], [200, 199, 30, 31]);
+        (Gear(DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem(), 0), Gear(host.Corpses.All.ShouldHaveSingleItem(), 0))
+            .ShouldBe((expected, expected));
+    }
+
+    /// <summary>
+    /// **Made, released and made again in one frame, listed in the order made** (round 6, item 4): a corpse made by the
+    /// frame's first packet and replaced by a new serial in its second is released before its event runs
+    /// (<c>c_baseentity.cpp:986</c>), a placeholder ending before it begins, and the second is built; both start at the
+    /// frame's tick and slot, so only the order made tells them apart, and the placeholder comes first on both paths.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACorpseMadeAndRemadeInOneFrame_ListsThePlaceholderFirstOnBothPaths()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, corpseLater: [(104, EntityUpdateType.Delete)], madeTwiceAt: 105);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        static string Listed(IEnumerable<SceneRagdoll> corpses) =>
+            string.Join(",", corpses.Select(corpse => $"{corpse.Serial} {corpse.FirstTick}-{(corpse.LastTick == CorpseFeed.Open ? "open" : corpse.LastTick)}"));
+        (Listed(DemoTimeline.Build(demo).Corpses), Listed(host.Corpses.All))
+            .ShouldBe(("40 100-104,40 105-104,41 105-105", "40 100-104,40 105-104,41 105-open"));
+    }
+
+    /// <summary>
+    /// **A checkpoint carries the corpse feed mid-frame** (round 6, item 6; D270): a window from a checkpoint at every tick,
+    /// one taken just after each corpse's packet and before its frame's events, lists the corpses through its tick as the
+    /// whole build does, each described alike; a corpse still held at the window's end is compared to that tick.
+    /// </summary>
+    [Test]
+    public void Window_FromACheckpointAtEveryTick_ListsTheWholeBuildsCorpses()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, gear: true,
+            corpseLater: [(104, EntityUpdateType.Delete), (105, EntityUpdateType.Enter), (108, EntityUpdateType.Delete), (109, EntityUpdateType.Enter)]);
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 1, 16).ShouldNotBeNull();
+
+        static List<string> Through(DemoTimeline timeline, int tick) =>
+        [
+            .. timeline.Corpses.Where(corpse => corpse.FirstTick <= tick)
+                .Select(corpse => $"{corpse.EntityIndex}/{corpse.Serial} {corpse.FirstTick}-{Math.Min(corpse.LastTick, tick)} {Gear(corpse, 0)}"),
+        ];
+
+        whole.Corpses.Count.ShouldBe(3, "the control: three corpses");
+        List<string> differ = [.. Enumerable.Range(100, 12)
+            .Where(tick => !Through(checkpoints.Window(tick, tick), tick).SequenceEqual(Through(whole, tick)))
+            .Select(tick => $"{tick}: {string.Join("; ", Through(checkpoints.Window(tick, tick), tick))}")];
+        differ.ShouldBeEmpty();
     }
 
     /// <summary>

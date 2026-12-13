@@ -303,10 +303,16 @@ internal sealed class TfWeaponModels
             return wireModel;
         }
 
-        return _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
+        return CreatedModel(state);
+    }
+
+    /// <summary>The creation model <see cref="CreationModel"/> kept for this client object, without noting one.</summary>
+    /// <param name="state">The entity.</param>
+    /// <returns>The model; null for none kept.</returns>
+    public string? CreatedModel(EntityState state) =>
+        _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
             : null;
-    }
 
     /// <summary>`g_nLocalPlayerVisionFlagsWeaponsCheck` as the last frame computed it.</summary>
     public int WeaponVisionFlags => Step?.WeaponVision ?? 0;

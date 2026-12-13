@@ -18,12 +18,38 @@ internal readonly record struct PlayerChild(
     int EntityIndex, int? AttachedTo, bool BoneMerged, bool OfDisguise, string ModelPath, string ClassName, int? ItemDefinitionIndex,
     VisionModels? Vision = null)
 {
-    /// <summary>The timeline's prop track as a child.</summary>
-    /// <param name="track">The track.</param>
+    /// <summary>
+    /// An entity as the corpse's build finds it, on both paths (D283 group F round 6): its parent resolved now, against the
+    /// slots as they stand (`GetMoveParent`), a merge by its flag or its class, and a wearable's model and vision choices by
+    /// the track's route (<see cref="TfWeaponModels.WornModel"/>), which the drawn scene resolves with the playback side's
+    /// flags (B873).
+    /// </summary>
+    /// <param name="table">The entity table.</param>
+    /// <param name="state">The entity.</param>
+    /// <param name="creationModel">`m_nWorldModelIndex`, its creating update's wire model; null for none kept.</param>
+    /// <param name="wearable">Whether its class is a `CTFWearable`.</param>
+    /// <param name="mergesItself">Whether its class bone-merges itself on the client (`CEconWearable::Spawn`).</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
     /// <returns>The child.</returns>
-    public static PlayerChild Of(ScenePropTrack track) => new(
-        track.EntityIndex, track.AttachedTo, track.BoneMerged, track.OfDisguise, track.ModelPath, track.ClassName, track.ItemDefinitionIndex,
-        track.Vision);
+    internal static PlayerChild Describe(
+        EntityStateTable table, EntityState state, string? creationModel, bool wearable, bool mergesItself, ModelPrecache precache, int protocol)
+    {
+        string? wire = DemoTimeline.TrackModel(state, precache, protocol);
+        (string? model, VisionModels? vision) = wearable
+            ? TfWeaponModels.WornModel(state, wire, creationModel, precache, protocol, table)
+            : (wire, null);
+
+        return new PlayerChild(
+            state.EntityIndex,
+            table.Resolve(state.AttachmentHandle()),
+            state.IsBoneMerged || mergesItself,
+            state.OfDisguise(),
+            model ?? string.Empty,
+            state.ClassName ?? string.Empty,
+            state.ItemDefinitionIndex(),
+            vision);
+    }
 }
 
 /// <summary>
@@ -117,17 +143,19 @@ internal sealed class GearValidation
                 _packs[entity.EntityIndex] = open;
             }
         }
+    }
 
-        foreach (EntityState player in table.OfClass(DemoTimeline.PlayerClassName))
+    /// <summary>A player as the packet just given to <see cref="Packet"/> left him: whether he is disguised now.</summary>
+    /// <param name="player">The player.</param>
+    internal void Player(EntityState player)
+    {
+        if (player.Conditions().Has(PlayerConditions.Disguised))
         {
-            if (player.Conditions().Has(PlayerConditions.Disguised))
-            {
-                _disguised.Add(player.EntityIndex);
-            }
-            else
-            {
-                _disguised.Remove(player.EntityIndex);
-            }
+            _disguised.Add(player.EntityIndex);
+        }
+        else
+        {
+            _disguised.Remove(player.EntityIndex);
         }
     }
 
@@ -168,8 +196,9 @@ internal sealed class GearValidation
 
     /// <summary>
     /// Whether the dead player's `OnDataChanged` validated every wearable again before his corpse's built: his disguise
-    /// ended in the frame (`m_bDisguised != InCond( TF_COND_DISGUISED )`, `UpdateWearables`, `c_tf_player.cpp:4591-4597`)
-    /// — death clears every condition (`tf_player.cpp:12764`) — and his event queued before the corpse's.
+    /// changed in the frame, either way (`m_bDisguised != InCond( TF_COND_DISGUISED )`, `UpdateWearables`,
+    /// `c_tf_player.cpp:4591-4597`) — a death clears every condition (`tf_player.cpp:12764`), a feigned one may begin one —
+    /// and his event queued before the corpse's.
     /// </summary>
     /// <param name="player">The dead player.</param>
     /// <param name="corpse">The corpse.</param>
@@ -177,8 +206,8 @@ internal sealed class GearValidation
     /// <returns>Whether his gear was validated with the frame's own render.</returns>
     internal bool Revalidates(int player, int corpse, EntityStateTable table) =>
         QueuedBefore(player, corpse)
-        && _disguisedBefore.TryGetValue(player, out bool was) && was
-        && table.TryGet(player, out EntityState? dead) && !dead.Conditions().Has(PlayerConditions.Disguised);
+        && _disguisedBefore.TryGetValue(player, out bool was)
+        && table.TryGet(player, out EntityState? dead) && was != dead.Conditions().Has(PlayerConditions.Disguised);
 
     /// <summary>Whether an entity's last update was in this frame, so its `PostDataUpdate` validated it (`c_baseentity.cpp:2609`).</summary>
     /// <param name="wearing">The entity.</param>
@@ -243,14 +272,14 @@ public sealed class CorpseFeed
     /// <summary>The serial of the player at each slot, to forget a slot's held weapon when another player takes it.</summary>
     private readonly Dictionary<int, int> _players = [];
 
-    /// <summary>Every corpse built so far, in creation order: `FirstTick`, then entity index.</summary>
+    /// <summary>
+    /// Every corpse created so far, built or released before its event ran (a placeholder ending before it begins), in
+    /// creation order: `FirstTick`, then entity index, then the order the packets made them.
+    /// </summary>
     public IReadOnlyList<SceneRagdoll> All => _all;
 
-    /// <summary>Corpses in creation order: `FirstTick`, then entity index, the order <see cref="All"/> keeps.</summary>
-    /// <param name="corpses">The corpses.</param>
-    /// <returns>The same corpses, ordered.</returns>
-    internal static IEnumerable<SceneRagdoll> InCreationOrder(IEnumerable<SceneRagdoll> corpses) =>
-        corpses.OrderBy(corpse => corpse.FirstTick).ThenBy(corpse => corpse.EntityIndex);
+    /// <summary>Whether the frame created a corpse, so its <see cref="DataChanged"/> builds or places one.</summary>
+    internal bool Building => _created.Count + _unbuilt.Count > 0;
 
     /// <summary>A packet's received entities: each corpse created, left, returned or released, then each player's held weapon.</summary>
     /// <param name="applied">The packet's entities, as applied to <paramref name="table"/>, with any releases.</param>
@@ -311,9 +340,13 @@ public sealed class CorpseFeed
             }
         }
 
-        // Each player's held weapon after the corpses, as the timeline's frame reads it after its entities.
+        _gear.Packet(applied, table);
+
+        // Each player's held weapon after the corpses, as the timeline's frame reads it after its entities, and his disguise
+        // as the packet left it, in one walk.
         foreach (EntityState player in table.OfClass(DemoTimeline.PlayerClassName))
         {
+            _gear.Player(player);
             if (_players.TryGetValue(player.EntityIndex, out int serial) && serial != player.SerialNumber)
             {
                 _lastHeld.Remove(player.EntityIndex);
@@ -325,8 +358,6 @@ public sealed class CorpseFeed
                 _lastHeld[player.EntityIndex] = holding;
             }
         }
-
-        _gear.Packet(applied, table);
     }
 
     /// <summary>
@@ -335,15 +366,19 @@ public sealed class CorpseFeed
     /// </summary>
     /// <param name="table">The entity table.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
-    /// <param name="child">An entity as a child of a player; null for one the caller does not walk.</param>
-    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild?> child)
+    /// <param name="child">An entity as a child of a player (<see cref="PlayerChild.Describe"/>); null when not <see cref="Building"/>.</param>
+    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild>? child)
     {
-        // Built in creation order, so each is appended in place (a frame's ticks follow the frames before).
-        foreach ((int index, int serial, int first, int last, bool unbuilt) in _created
-            .Select(created => (created.Key, created.Value.Serial, created.Value.FirstTick, created.Value.LastTick, Unbuilt: false))
-            .Concat(_unbuilt)
-            .OrderBy(created => created.FirstTick)
-            .ThenBy(created => created.Key))
+        // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
+        // corpse before the one made in it after, the order being stable.
+        IEnumerable<(int Key, int Serial, int FirstTick, int LastTick, bool Unbuilt)> made = child is null
+            ? []
+            : _unbuilt
+                .Concat(_created.Select(created =>
+                    (created.Key, created.Value.Serial, created.Value.FirstTick, created.Value.LastTick, Unbuilt: false)))
+                .OrderBy(created => created.FirstTick)
+                .ThenBy(created => created.Key);
+        foreach ((int index, int serial, int first, int last, bool unbuilt) in made)
         {
             if (unbuilt || !table.TryGet(index, out EntityState? state) || state.SerialNumber != serial)
             {
@@ -356,8 +391,7 @@ public sealed class CorpseFeed
             int? dead = DemoTimeline.DeadPlayer(state, table);
             IEnumerable<PlayerChild> children = table.All
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
-                .Select(child)
-                .OfType<PlayerChild>();
+                .Select(child!);
             _held[index] = _all.Count;
             _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children, _gear) with { LastTick = last });
         }

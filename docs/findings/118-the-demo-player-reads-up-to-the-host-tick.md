@@ -1922,6 +1922,18 @@ is a read tick: two commands at one tick are one frame, as a host frame reads ev
   the count's first render takes the cvar of the show again (`ConVarPlayback.Rendered`, `VisionRenders.ReplacedFirst`;
   `DrawnAt_TheCorpsesFrameShownAgainWithTheCvarOn_TakesTheShowAgain` and its `Off` pair).
 
+*Corrected in review round 6:* round 5 still left two remnants of the old split. The revalidation took only a disguise
+that ENDED in the frame, where the engine's test is `m_bDisguised != InCond( TF_COND_DISGUISED )` (`c_tf_player.cpp:4591`),
+either way: a spy disguising in the frame of a feigned death's ragdoll is revalidated too
+(`RunFrame_ASpyDisguisingInHisFeignedDeathsFrame_RevalidatesHisGearOnBothPaths`). And the timeline described a corpse's
+children from its prop tracks, whose parent was resolved at each track's last update, while the host resolved it at the
+build. Gear sent once, before its owner existed, therefore hung off nobody on the timeline. Both paths now describe each
+child at the build with one rule (`PlayerChild.Describe`;
+`RunFrame_GearSentBeforeItsOwnerArrived_IsOnHisCorpseOnBothPaths`). A corpse made and replaced in one frame lists its
+placeholder before its successor (`RunFrame_ACorpseMadeAndRemadeInOneFrame_ListsThePlaceholderFirstOnBothPaths`). A
+checkpoint taken between a corpse's packet and its frame's events carries the pending build, so a window from every tick
+lists the whole build's corpses (`Window_FromACheckpointAtEveryTick_ListsTheWholeBuildsCorpses`, D270).
+
 The corpus comparison (`CorpusHostCorpseTests`) now also compares `GearRevalidated` and each worn item's parachute and
 vision choices on `z1800`, and the host's revalidated corpse is drawn under `tf_spectate_pyrovision` through
 `host.Corpses.All` (`PropsAt_AHostCorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar`).
@@ -1972,15 +1984,17 @@ removes a player's old ragdoll when he dies again (`UTIL_Remove( m_hRagdoll )`, 
 host's 3610 is the right end. The timeline now takes a deleted corpse out of its slot as it closes it, and after the
 fix every corpse of `z1800` begins and ends at the same ticks on both lists. Held synthetically by
 `RunFrame_ACorpseDeletedThenAnotherInItsSlot_EndsTheFirstAtItsDelete`. The timeline also used to list corpses in the
-order their slots were last written; it now sorts them into creation order, which is the order the host keeps.
+order their slots were last written; since round 5 it takes the same `CorpseFeed` list, built in creation order.
 
 **The timeline describes a corpse once too** (review round 1). Round 0 left it describing a corpse again at each later
 update, so its yaw followed the respawned player's eyes; it now describes at the creating packet and keeps that, and a
-corpse still held at the file's end ends at the last tick read rather than open. *What is left between the two:* the
-timeline describes at the creating packet, the host after every packet of the frame, so state that changes between two
-packets of one host frame differs (`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond` asserts both),
-and a corpse made and released inside one host frame is a placeholder on the host and a corpse on the timeline. At a
-tick a frame, which the corpus test plays, the two are the same.
+corpse still held at the file's end ends at the last tick read rather than open. *What is left between the two* (since
+round 5's one state machine): both describe at the frame's data-change events, with each child described at the build
+(`PlayerChild.Describe`, round 6), but the timeline's frame is a read tick and the host's a host frame, which may read
+several ticks. So only state that changes between two ticks of one host frame differs
+(`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond` asserts both), and a corpse made and released
+inside such a frame is a placeholder on the host and a corpse on the timeline. At a tick a frame, which the corpus test
+plays, the two are the same.
 
 **Not moved, and why.** The whole-demo readers stay on the timeline until their own groups: the corpse physics record
 (D181, above Valve, simulated ahead in the background), the blood and decapitation-sound schedules (`BurstEffects`,

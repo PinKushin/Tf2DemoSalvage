@@ -7585,7 +7585,7 @@ public sealed class DemoTimeline
     }
 
     /// <summary>Everything the player had equipped at death, for the corpse's body (B395).</summary>
-    /// <param name="tracks">Every track, to find the player's bone-merged children.</param>
+    /// <param name="children">The entities hanging off him, described at the build (<see cref="PlayerChild.Describe"/>).</param>
     /// <param name="player">The dead player's entity index.</param>
     /// <param name="disguised">Whether the corpse wears its disguise's gear.</param>
     /// <param name="activeWeapon">The entity he was holding, or null if it cannot be read.</param>
@@ -7608,20 +7608,10 @@ public sealed class DemoTimeline
     /// </remarks>
     /// <remarks>
     /// **Internal rather than private so its branches can be tested directly.** It is a pure
-    /// function of the tracks, the player and the held weapon — the surrounding `Build` needs a
+    /// function of the children, the player and the held weapon — the surrounding `Build` needs a
     /// whole demo, and the interesting cases here (a weapon against a wearable, a disguise
-    /// mismatch, a track with no item index) are cheaper and more exact stated as inputs.
+    /// mismatch, a child with no item index) are cheaper and more exact stated as inputs.
     /// </remarks>
-    internal static List<SceneCarriedItem>? CarriedAtDeath(
-        Dictionary<int, ScenePropTrack> tracks, int? player, bool disguised, int? activeWeapon) =>
-        CarriedAtDeath(tracks.Values.Select(PlayerChild.Of), player, disguised, activeWeapon);
-
-    /// <summary>The walk <see cref="CarriedAtDeath(Dictionary{int, ScenePropTrack}, int?, bool, int?)"/> makes, over any children.</summary>
-    /// <param name="children">The timeline's tracks, or the host's table (D283 group F).</param>
-    /// <param name="player">The dead player's entity index.</param>
-    /// <param name="disguised">Whether the corpse wears its disguise's gear.</param>
-    /// <param name="activeWeapon">The entity he was holding, or null if it cannot be read.</param>
-    /// <returns>Each equipped item with its kind and whether it was deployed, or null.</returns>
     internal static List<SceneCarriedItem>? CarriedAtDeath(
         IEnumerable<PlayerChild> children, int? player, bool disguised, int? activeWeapon)
     {
@@ -7667,7 +7657,7 @@ public sealed class DemoTimeline
     private sealed partial class Builder
     {
     /// <summary>What a player was wearing, for the corpse being made of them.</summary>
-    /// <param name="children">Every prop track so far, or the host's table (D283 group F).</param>
+    /// <param name="children">Every entity hanging off the player, described at the corpse's build (<see cref="PlayerChild.Describe"/>).</param>
     /// <param name="player">The dying player's entity index, or null when it is unknown.</param>
     /// <param name="disguised">The corpse's <c>m_bWasDisguised</c>.</param>
     /// <param name="entities">The entity table as the client holds it, for each wearable's creation and a parachute.</param>
@@ -7781,15 +7771,16 @@ public sealed class DemoTimeline
     /// <summary>
     /// What a corpse is made of, read once, off the ragdoll and the player as the client holds them when its
     /// `OnDataChanged( DATA_UPDATE_CREATED )` builds it (`CreateTFRagdoll`, `c_tf_player.cpp:681-930`; later updates build
-    /// nothing, `:1267-1274`): the timeline's at the creating packet, the host's at that frame's data-change events (D283
-    /// group F). Its last tick is <see cref="CorpseFeed.Open"/>, the caller's to close.
+    /// nothing, `:1267-1274`): at the frame's data-change events, by the one <see cref="CorpseFeed"/> both paths run (D283
+    /// group F round 5), the timeline's frame a read tick and the host's a host frame. Its last tick is
+    /// <see cref="CorpseFeed.Open"/>, the caller's to close.
     /// </summary>
     /// <param name="corpse">The `CTFRagdoll`.</param>
     /// <param name="entities">The entity table as the client holds it.</param>
     /// <param name="tick">The creating packet's tick: the corpse's first.</param>
     /// <param name="recorderSlot">The local player's slot, or null for none.</param>
     /// <param name="lastHeld">Each player's last held weapon while alive.</param>
-    /// <param name="children">The entities that may hang off the dead player: the timeline's tracks, or the host's table.</param>
+    /// <param name="children">The entities hanging off the dead player, described at the build (<see cref="PlayerChild.Describe"/>).</param>
     /// <param name="gear">What the dead player's gear was last validated with, by the caller's frames.</param>
     /// <returns>The corpse.</returns>
     internal static SceneRagdoll DescribeCorpse(
@@ -9112,15 +9103,24 @@ public sealed class DemoTimeline
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue, after every packet of the frame, as the
         // host's `RunFrame` builds them: one state machine for both (D283 group F round 5). Built with or without facts.
+        // Each child described as the host describes it, at the build (round 6): no delegate in a frame that builds none, and
+        // none cached, as a checkpoint shares delegates (`StateCopy`).
         if (corpseFrame is not null)
         {
-            corpseFeed.DataChanged(
-                entities,
-                recorderSlot,
-                state => tracks.TryGetValue(state.EntityIndex, out ScenePropTrack? track) ? PlayerChild.Of(track) : null);
+            corpseFeed.DataChanged(entities, recorderSlot, corpseFeed.Building ? CorpseChild : null);
             corpseFrame = null;
         }
     }
+
+    /// <summary>An entity as a corpse's gear is walked (<see cref="PlayerChild.Describe"/>).</summary>
+    private PlayerChild CorpseChild(EntityState state) => PlayerChild.Describe(
+        entities,
+        state,
+        weaponModels.CreatedModel(state),
+        weaponModels.Wearables.Contains(state.ClassId),
+        mergesItself.Contains(state.ClassId),
+        precache,
+        protocol);
 
     /// <summary>The weapons' part of <see cref="EndFrame"/>: their vision flags and `OnDataChanged`s, which need the facts.</summary>
     private void WeaponsDataChanged()
