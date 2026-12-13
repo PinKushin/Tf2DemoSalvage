@@ -2375,6 +2375,95 @@ wrote):
 No gcor demo carries `steam` voice. The live specimen was recorded with `sv_voicecodec vaudio_celt`, so the `steam`
 path is held by the synthetic tests alone.
 
+### Group C, voice: Speex against the old 32-bit client (2026-12-12)
+
+**The owner's answer** to round 5's question, verbatim: *"I mean thats technically still parity with old clients.
+parity with old clients is still parity, but I need to know the difference between what we are doing and what old 32
+bit tf2 did"*. So Speex voice follows the old 32-bit client, and it gets no `docs/ABOVE-VALVE.md` entry. This round is
+read-only: it reads that client and lists every difference, and it ports nothing.
+
+**The builds read.** Both were read in the Ghidra MCP server, and the addresses belong to these builds only:
+
+- **`engine-2011.dll`**: the 32-bit `engine.dll` of June 2011, build 4604, in Ghidra project `tf2engine2011`. It is the
+  era of the Speex specimen `tf2-2011-build4604-spec-pov`, so it is the client that played that demo.
+- **`vaudio_speex-live-x86.dll`**: today's 32-bit `bin/vaudio_speex.dll` (318,104 bytes, 2026-12-09), in project
+  `tf2vaudiospeex32`. *Interpolated:* this shipped plugin is taken to decode as the 2011 one did. The Speex bitstream is
+  fixed, and the plugin's `VoiceCodec_Frame` wrapper is too thin to have changed in any way that matters (see below).
+  The 2011 plugin itself was not read.
+
+**What was read** (*read from the binary* unless marked otherwise):
+
+- **The plugin decodes at 8000 Hz nominal, 160 samples a frame, and does no resampling.**
+  - `VoiceEncoder_Speex::Init` (`0x10012040`) picks narrowband mode (`0x10036d40`). It sets `SPEEX_SET_SAMPLING_RATE`
+    to 8000 and `SPEEX_SET_ENH` to 1 on the decoder. The raw frame is `0x140` bytes, which is 160 samples.
+  - The engine quality maps to bytes a frame and a Speex quality: 2 gives 15 bytes and quality 2, 3 gives 20 and 4,
+    4 gives 28 and 6, and 5 gives 38 and 8. Any other quality gives 6 and 0.
+  - `DecodeFrame` (`0x10011ea0`) is `speex_bits_read_from`, then the float `speex_decode` into 160 floats. Each float
+    goes to a short by `CVTTSS2SI` (truncation), and the low 16 bits are stored. There is no clamp and no gain.
+  - `VoiceCodec_Frame::Decompress` (`0x10011c80`, vtable `0x100281a8` slot 4) decodes whole frames while a full frame
+    is left. A partial tail is dropped. It returns the number of samples.
+- **The 2011 engine plays every voice at 11025 Hz.** Its one wave format is static at `0x10387e30`: PCM, mono,
+  `nSamplesPerSec` `0x2b11` (11025), 16-bit. `FUN_101c2680` can only force that same 11025. `Voice_Init`
+  (`0x101abc50`) takes a codec name and no rate. It opens capture at that 11025, and calls the codec's `Init(4)`.
+- **So Speex in 2011 was 11025 Hz on both ends.** The microphone captured at 11025, and 160-sample frames went through
+  a narrowband codec that is nominally 8 kHz. Each decoded 160 samples were written back at 11025 with no resampling.
+  The "8000" is a label inside the codec, not the rate anyone heard. (*Arithmetic:* capture rate = playback rate =
+  11025, and the step below is 1.)
+- **`Voice_AddIncomingData`** (`0x101ac100`):
+  - It decodes by the frame codec, unless `sv_use_steam_voice` is in force (`DAT_10387e42`, set each frame in
+    `Voice_Idle` `0x101ac390`). In that case the whole payload goes to Steam's `DecompressVoice` (vtable `+0x2c`), with
+    the arguments `(data, length, buffer, 0x5800, &written)` and no rate.
+  - Then AutoGain (`0x101ac680`).
+  - Then the write `FUN_101aa250`, with step = `DAT_10387e34` × `9.070294784580499e-05`. That constant is 1/11025, so
+    the step is exactly 1.
+  - The write loop has the x64 shape: it runs while `p < n - 1` (`fcomi` and `jc`). Each sample is
+    `frac × (s1 - s0) + s0`, truncated by `_ftol`, and the carry `p - floor p` is kept at record `+0x5640`. **So the old
+    engine also writes `n - 1` samples a packet.**
+- **The carry starts at 0.999, not 0, in both engines.** The 2011 channel assign (`FUN_101aa5e0`) calls the record
+  reset `FUN_101aa3f0`. That reset stores the double `0x3feff7ced916872b` (0.999) at `+0x5640`, clears the last-sample
+  word at `+0x5648`, and stores 0.2f at `+0x564c`. The x64 build does the same at its carry `+0xac60`, in
+  `FUN_180057350` at `0x18005743f` and in `FUN_180055600` at `0x180055836`.
+  - With a step of 1 the carry stays 0.999, and the count stays `n - 1`. Each written sample is
+    `0.001 × s[i] + 0.999 × s[i + 1]`, so the written stream begins at `s[1]` rather than `s[0]`.
+  - **This also applies to the CELT and `steam` path that 150e6f017 ported.** That port starts the carry at 0.
+- **AutoGain matches ours.**
+  - Reset (`0x101ac620`): the block is `0x80`, and the gains are `voice_maxgain`, `voice_avggain` and `voice_scale`,
+    as passed by `FUN_101aa3f0`. The current and next gains are 1.0, and the fixed gain is `0x80`.
+  - The per-block update has the same float order as `VoiceAutoGain.Process`, with a truncating `CVTTSS2SI`.
+- **No `voice_buffer_ms`: the jitter pad is a fixed 0.2 seconds.** The 2011 binary has no such string. The 0.2f at
+  `+0x564c` is a per-channel timer. `Voice_Idle` subtracts the frame time from it, and when it crosses 0 it starts the
+  channel (`FUN_101adc50`).
+- **The fade window is in 11025-Hz samples.** `Voice_Idle` sets `DAT_10387e44 = max(2, (int)(voice_fadeouttime ×
+  11025.0))` and `DAT_10387e48 = 1 / (N - 1)`. The 11025 is a constant there, not the record's rate.
+
+**The difference table.** "Ours" means `fix/d283-group-c-voice` at `150e6f017`.
+
+| behaviour | old 32-bit TF2 (build 4604 engine; today's x86 plugin) | ours now | same? | audible effect |
+|---|---|---|---|---|
+| Speex decode rate | 160 samples a frame, nominally 8000; `Init` `0x10012040` | 160 samples, `SpeexVoiceDecoder.SampleRate = 8000` (`SpeexVoiceDecoder.cs:30`) | same decode | none by itself |
+| **rate Speex is played at** | **11025**: static format `0x10387e30`, step 1 in `0x101ac100` | **8000**: the ring is at the codec's rate (`VoiceChannels.cs:258`) | **different** | **large.** Ours plays every Speex voice 11025/8000 = 1.378 times too slow, about 5.5 semitones low, and each spurt lasts 38% longer. Old TF2 played it at the speed and pitch it was spoken. |
+| samples written a packet | `n - 1` (`FUN_101aa250`, bound `p < n - 1`) | `n`, every sample (`VoiceChannels.cs:258-259`) | different | one sample lost a packet, 1/11025 s; not audible by itself |
+| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x18005743f`) | 0 (`VoiceChannels.cs:511`, `:583`), on every codec | different | a one-sample shift a channel; not audible. The CELT and `steam` port has it too. |
+| float to short | `CVTTSS2SI` truncation, low 16 bits kept, no clamp (`0x10011ea0`) | `speex_decode_int` in a `FLOATING_POINT` libspeex 1.2.1 (`SpeexVoiceDecoder.cs`, `tools/native-audio/build.ps1:70`); *not re-read this round:* libspeex rounds and clamps there | different | at most 1 LSB a sample, except at overflow, where Valve wraps and we clamp. Inaudible except as a click on a clipped peak. |
+| perceptual enhancement | `SPEEX_SET_ENH` = 1 | libspeex's decoder default; *not re-read:* on | same, pending a read | none expected |
+| frame slicing | whole frames of the quality's bytes, the tail dropped (`0x10011c80`); `Init(4)` gives 28 bytes | whole 28-byte frames, the remainder dropped (`VoiceDecoding.cs:49`, `:81`, `:234`) | same | none |
+| AutoGain | block 128, `voice_maxgain`, `voice_avggain`, `voice_scale` (`0x101ac620`, `0x101ac680`) | `VoiceAutoGain` | same | none |
+| jitter pad before the channel starts | fixed 0.2 seconds (`+0x564c`, `Voice_Idle` `0x101ac390`); no `voice_buffer_ms` | `voice_buffer_ms`, default 100 ms (`VoiceChannels.cs:61`, `:461`, `:504`), the x64 rule | different | the old client starts each spurt 0.1 seconds later than ours |
+| fade window | `max(2, voice_fadeouttime × 11025)` samples, a constant rate (`0x101ac390`) | `max(2, record.Rate × voice_fadeouttime)` (`VoiceChannels.cs:347`), so 8000 × for Speex | different in samples | the same 0.1 seconds once the ring is at 11025; today it is 800 samples at the wrong speed |
+| ring capacity | *interpolated from the record layout:* about `0x562c` bytes between `+0x14` and `+0x5640`, so about 11025 samples, 1 second | `Capacity(8000, 8000)` = 22050 samples (`VoiceChannels.cs:67`) | different, *interpolated* | only when a speaker overruns 1 second of backlog |
+| B441: a `vaudio_speex` init carrying Steam SILK | not chosen by the payload. Under `sv_use_steam_voice` everything goes to Steam's `DecompressVoice` with no rate argument (`0x101ac100`), then 11025 with step 1. Without it, the Speex plugin decodes the bytes as Speex frames. *Published, not read here:* the old Steamworks `DecompressVoice` output 11025 Hz. | chosen by the payload's CRC32 shape (`VoiceDecoding.cs:65-67`); SILK decoded at 16000, the ring at 16000 (`VoiceChannels.cs:258`) | different route; *interpolated* same speed | SILK at 16000 played at 16000 is the right speed and pitch. Old TF2 with Steam voice enabled heard it at 11025 (narrower band). With it disabled, it heard Speex decoded from SILK bytes: noise. Which flag each B441 demo was recorded under is not known from the demo. |
+
+**Not read in this round:**
+
+- The 2011 mixer's read side: `CAudioSourceVoice`, `snd_mixahead`, and the starved-channel timeout. `snd_mixahead`
+  exists as a string (`0x102f69ec`). Its reads were not followed.
+- The 2011 plugin itself. Today's x86 plugin stands in for it, as interpolated above.
+- The default of 2011's `voice_fadeouttime`.
+- libspeex 1.2.1's `speex_decode_int` rounding, which is from memory and not re-read here.
+
+**Not ported, as the lead asked.** The row that matters is the playback rate. The rest are one-sample or one-LSB
+effects, plus the start-delay difference of 0.1 seconds.
+
 ## Not read here
 
 - The message handler's `PacketStart`/`PacketEnd` bodies and where `FRAME_NET_UPDATE_START`/`_END` are called around a

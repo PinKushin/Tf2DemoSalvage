@@ -12335,3 +12335,28 @@ would come from.
 block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 is done; the block
 is rewritten then to say what a beta.71 user sees change.
 
+## D286 — where today's client dropped a feature, the old client that had it is the parity reference (2026-12-12)
+
+**What happened.** D283 group C ported the engine's voice ring from the x64 client of May 2026. That client cannot
+play Speex voice. `bin/x64` ships no `vaudio_speex.dll`, so a `vaudio_speex` init prints "Unable to load voice codec"
+and disables voice (finding 118, round 5). Strict parity with today's client would therefore silence every 2007 to
+2013 demo, and every B441 demo. D246 says parity never removes a feature without asking, so the lead put two questions
+to the owner. Should Speex stay as an addition above the engine, in `docs/ABOVE-VALVE.md`? And if it stays, what
+reference should it follow?
+
+**The owner, 2026-12-12:** *"I mean thats technically still parity with old clients. parity with old clients is still
+parity, but I need to know the difference between what we are doing and what old 32 bit tf2 did"*.
+
+**Decision.**
+- When today's TF2 lacks a feature that an older client had, such as Speex voice, the old client is the parity
+  reference. The feature is parity, so it gets no `docs/ABOVE-VALVE.md` entry.
+- The reference is read from the old client's own binaries: the 32-bit engine and plugins of the era the demo comes
+  from. A build's addresses are named with that build.
+- Before porting, the owner sees a difference table: old client, ours, same or different, and audible effect. For
+  Speex it is finding 118, "Speex against the old 32-bit client". It was read from the build 4604 `engine.dll` and
+  today's 32-bit `vaudio_speex.dll`.
+
+**Why it follows.** This project plays demos of every era (D5, `docs/TIMELINE.md`). The client a demo was recorded
+for is as much Valve's behaviour as today's client is. Today's client is not more correct about a codec it no longer
+loads.
+

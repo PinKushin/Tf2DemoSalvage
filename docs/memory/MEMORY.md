@@ -3,6 +3,7 @@
 - [[a-measurement-hook-checks-the-record-not-the-science]] — `git cat-file`, not `git show sha:path`.
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs.
 - [[a-reentry-keeps-what-its-buffer-omits]] (B895, B896 closed) — forget only for a new object or a full packet.
+- [[old-client-parity-is-parity]] (D286) — feature today's TF2 dropped (Speex voice) follows the old client; show diff table first.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
 - [[handoff-2026-12-12]] — D283 head `bd0c3fc39`: groups C (HUD, sounds) and E merged; voice research running; D, F, H, G left.
