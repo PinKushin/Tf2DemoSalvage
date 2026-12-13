@@ -236,7 +236,7 @@ public sealed partial class ViewerPresenter
                 _voicePlanCancel = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
                 System.Threading.CancellationToken token = _voicePlanCancel.Token;
                 _voicePlan = System.Threading.Tasks.Task.Run(
-                    () => VoicePresenter.LaySpeakers(demo.VoiceInits, demo.Voice, VoiceInterval(demo), demo.FirstTick, filter, cancel: token), token);
+                    () => VoicePresenter.LaySpeakers(demo.VoiceInits, demo.Voice, VoiceInterval(demo), demo.FirstTick, demo.NetworkProtocol, filter, cancel: token), token);
             }
         }
 
@@ -268,6 +268,10 @@ public sealed partial class ViewerPresenter
         // The demo's own tick, on the played path: the pads and a landing's replay step by it, the plan landed or not.
         _voice.Interval = VoiceInterval(timeline);
         _voice.FirstTick = timeline.FirstTick;
+        _voice.Protocol = timeline.NetworkProtocol;
+
+        // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
+        _voice.Frozen = Window.Frame().ViewerPaused;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = _timeline?.RecorderEntityIndex;

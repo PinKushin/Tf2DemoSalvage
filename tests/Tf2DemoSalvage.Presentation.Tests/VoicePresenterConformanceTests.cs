@@ -56,7 +56,7 @@ public sealed class VoicePresenterConformanceTests
     /// <summary>What the engine's write keeps of it: <c>n - 1</c>.</summary>
     private const int Written = Decoded - 1;
 
-    /// <summary>Three bare CELT frames: 1536 samples decoded, 1535 written to the 8 kHz ring.</summary>
+    /// <summary>Three bare CELT frames: 1536 samples decoded, 1535 written to the 22050 Hz ring.</summary>
     private static readonly byte[] ThreeFrames = new byte[3 * 64];
 
     /// <summary>One bare CELT frame: 512 samples decoded, 511 written.</summary>
@@ -138,15 +138,22 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// No default interval or first tick stands in for the demo's: a pass before both are set is refused, not padded or
-    /// clocked at a guess. The control sets both.
+    /// No default interval, first tick or protocol stands in for the demo's: a pass before all three are set is refused,
+    /// not padded, clocked or painted at a guess. The control sets all three.
     /// </summary>
-    [TestCase(0f, 9, true)]
-    [TestCase(Tick, null, true)]
-    [TestCase(Tick, 9, false)]
-    public void Update_BeforeAnIntervalAndFirstTickAreSet_Throws(float interval, int? firstTick, bool throws)
+    [TestCase(0f, 9, 24, true)]
+    [TestCase(Tick, null, 24, true)]
+    [TestCase(Tick, 9, null, true)]
+    [TestCase(Tick, 9, 24, false)]
+    public void Update_BeforeIntervalFirstTickOrProtocolIsSet_ThrowsOnlyWhenOneIsUnset(float interval, int? firstTick, int? protocol, bool throws)
     {
-        VoicePresenter presenter = new() { Decoders = _ => new Writing(_ => 1000), Interval = interval, FirstTick = firstTick };
+        VoicePresenter presenter = new()
+        {
+            Decoders = _ => new Writing(_ => 1000),
+            Interval = interval,
+            FirstTick = firstTick,
+            Protocol = protocol,
+        };
 
         Action pass = () => presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: Speech(proximity: false));
 
@@ -891,7 +898,7 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// The seek HUD's speakers are the playthrough's at every tick (D270, B928: one state machine): the plan is this
-    /// presenter's own passes over every packet, passing over idle ticks, and a playthrough at 1x from tick 0 leaves the
+    /// presenter's own passes, one every tick from the first packet's to the last channel's free, and a playthrough at 1x from tick 0 leaves the
     /// same <see cref="VoicePresenter.Speaking"/> on each pass. The fixture: six speakers at once (the sixth finds no
     /// channel), one speaking again after its channel ran dry, a second init ending everyone, and speech after it.
     /// </summary>
@@ -911,7 +918,7 @@ public sealed class VoicePresenterConformanceTests
         heard.Add(new SceneVoiceInit(110, "vaudio_celt", 4, Rate));
         heard.Add(new SceneVoice(140, 2, false, ThreeFrames, Init: 1));
         VoicePresenter presenter = Presenter(firstTick: 0);
-        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 0, decoders: _ => new Writing(_ => 1000)).Speech;
+        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 0, 0, decoders: _ => new Writing(_ => 1000)).Speech;
         Recording sink = new();
         List<string> played = [];
         List<string> planned = [];
@@ -928,13 +935,146 @@ public sealed class VoicePresenterConformanceTests
         presenter.Plan.Count.ShouldBeGreaterThanOrEqualTo(8, "the control: every speaker's spans, the second init's included");
     }
 
+    /// <summary>
+    /// A ring no pass paints is never read, so never starved: its speaker speaks from the start to the deinit. At 8000 a
+    /// packet at tick 10 pads 0.1 s, crossing zero on the seventh countdown, and starts at 16; the second init at 50 ends
+    /// it. Hand-computed, not compared with another run.
+    /// </summary>
+    [Test]
+    public void LaySpeakers_ARingNoPassPaints_SpeaksFromItsStartToTheDeinit()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 8000));
+        heard.Add(new SceneVoice(10, Speaker - 1, false, ThreeFrames, Init: 0));
+        heard.Add(new SceneVoiceInit(50, "vaudio_celt", 4, 8000));
+
+        VoiceSpeakers laid = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 0, 0, decoders: _ => new Writing(_ => 1000));
+
+        laid.Speech.ShouldBe([new VoiceSpeech(Speaker, 16, 50)]);
+    }
+
+    /// <summary>
+    /// A packet on the demo's first tick: the walk's first pass is the playthrough's own first, a landing that plays that
+    /// one frame with no frame time before it (D270), so the plan is the playthrough's at every tick. Not proved here: a
+    /// walk that began a tick early, painting the first frame on a whole interval, leaves the same speakers on this and
+    /// seven other fixtures tried, so the start's guard is held by reading, not by this test.
+    /// </summary>
+    [Test]
+    public void LaySpeakers_APacketOnTheFirstTick_IsThePlaythroughsSpeakingAtEveryTick()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
+        heard.Add(new SceneVoice(5, Speaker - 1, false, ThreeFrames, Init: 0));
+        heard.Add(new SceneVoice(6, Speaker - 1, false, ThreeFrames, Init: 0));
+
+        VoicePresenter presenter = Presenter(firstTick: 5);
+        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, 5, 0, decoders: _ => new Writing(_ => 1000)).Speech;
+        Recording sink = new();
+        List<string> played = [];
+        List<string> planned = [];
+
+        for (int tick = 5; tick <= 60; tick++)
+        {
+            presenter.Update(sink, tick, jumped: false, Origin, Ears, (tick - 5) * (double)Tick, View, Nowhere, heard: heard);
+            played.Add(tick + ": " + string.Join(",", presenter.Speaking.Order()));
+            planned.Add(tick + ": " + string.Join(",", presenter.SpeakingAt(tick).Order()));
+        }
+
+        planned.ShouldBe(played);
+        presenter.Plan.ShouldHaveSingleItem("the control: the speaker spoke").StartTick.ShouldBe(11);
+    }
+
+    /// <summary>
+    /// The mixer's paints are the client's that recorded the demo, before any init too: the first pass's frame of nothing
+    /// paints toward 0.1 s ahead, which the 2011 client (protocol 16) rounds to 4412 and today's (0, 24) paints as 9
+    /// buffers, 4608.
+    /// </summary>
+    [TestCase(16, 4412L)]
+    [TestCase(24, 4608L)]
+    [TestCase(0, 4608L)]
+    public void Update_BeforeAnyInit_PaintsAsTheDemosClient(int protocol, long painted)
+    {
+        VoicePresenter presenter = Presenter(protocol: protocol);
+
+        presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere);
+
+        presenter.Paint.Painted.ShouldBe(painted);
+    }
+
+    /// <summary>
+    /// A landing whose host no longer holds the span an init was read in is the playthrough's: the init is replayed on its
+    /// own frame, so a `vaudio_speex` init read at 55 paints as the 2011 client from 56, as the playthrough did, and the
+    /// channel its packet at 56 is given matches the playthrough's in every part. The landing is at 56: one frame of the
+    /// other client's paints is the difference, which a frame more of the 2011 client's would erase.
+    /// </summary>
+    [Test]
+    public void Update_ALandingPastAForgottenInit_LeavesThePlaythroughsChannels()
+    {
+        HudHeard all = new();
+        HudHeard held = new();
+        foreach (HudHeard heard in (HudHeard[])[all, held])
+        {
+            heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
+            heard.Add(new SceneVoice(10, Speaker - 1, false, ThreeFrames, Init: 0));
+            heard.Add(new SceneVoiceInit(55, "vaudio_speex", 4, null));
+            heard.Add(new SceneVoice(56, Speaker - 1, false, new byte[28], Init: 1));
+        }
+
+        held.Forget(55);
+        VoicePresenter playthrough = Presenter(firstTick: 0);
+        VoicePresenter landed = Presenter(firstTick: 0);
+
+        Run(playthrough, new Recording(), all, 0, 56);
+        landed.Update(new Recording(), 56, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: held);
+
+        ChannelState(landed).ShouldBe(ChannelState(playthrough));
+        landed.Paint.State.ShouldBe(playthrough.Paint.State);
+        landed.Channels.InUse.ShouldBe(1, "the control: the packet at 56 holds a channel");
+    }
+
+    /// <summary>
+    /// A paused frame is frozen (D279): who is drawn speaking holds while the voice plays on and its channel is freed as
+    /// it starves. The control: the channel is freed, and the first pass after the pause shows it.
+    /// </summary>
+    [Test]
+    public void Update_WhileFrozen_HoldsWhoIsSpeaking()
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        HudHeard heard = Speech(proximity: false);
+        Run(presenter, sink, heard, 9, 20);
+        string before = string.Join(",", presenter.Speaking);
+
+        presenter.Frozen = true;
+        for (int pass = 1; pass <= 60; pass++)
+        {
+            presenter.Update(sink, 20, jumped: false, Origin, Ears, (11 + pass) * (double)Tick, View, Nowhere, heard: heard);
+        }
+
+        string frozen = string.Join(",", presenter.Speaking);
+        int inUse = presenter.Channels.InUse;
+        presenter.Frozen = false;
+        presenter.Update(sink, 20, jumped: false, Origin, Ears, 72 * (double)Tick, View, Nowhere, heard: heard);
+
+        (before, frozen, inUse, presenter.Speaking.Count).ShouldBe(("3", "3", 0, 0));
+    }
+
+    /// <summary>Every channel's part of the state the next pass reads, and the client its init follows.</summary>
+    private static string ChannelState(VoicePresenter presenter)
+    {
+        VoiceChannels channels = presenter.Channels;
+        IEnumerable<string> each = Enumerable.Range(0, VoiceChannels.Channels).Select(channel =>
+            $"{channels.HasStarted(channel)}/{channels.EntityOf(channel)}/{channels.RateOf(channel)}/{channels.Buffered(channel)}");
+        return channels.FollowsOldClient + ": " + string.Join(" ", each);
+    }
+
     /// <summary>Two three-frame packets from <see cref="Speaker"/> at ticks 10 and 11, after the fixture's init at tick 0.</summary>
     private static HudHeard Speech(bool proximity) =>
         Heard(
             new SceneVoice(10, Speaker - 1, proximity, ThreeFrames, Init: 0),
             new SceneVoice(11, Speaker - 1, proximity, ThreeFrames, Init: 0));
 
-    /// <summary>A host that heard the given packets, after a `vaudio_celt` init carrying 8000 at tick 0.</summary>
+    /// <summary>A host that heard the given packets, after a `vaudio_celt` init carrying <see cref="Rate"/> at tick 0.</summary>
     private static HudHeard Heard(params SceneVoice[] voice)
     {
         HudHeard heard = new();
@@ -987,8 +1127,15 @@ public sealed class VoicePresenterConformanceTests
     private static (float X, float Y, float Z, float Radius)? Nowhere(int entity) => null;
 
     /// <summary>A presenter on 1/64 s ticks whose decoders write <paramref name="value"/> of a running sample index, 1000 by default.</summary>
-    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0, int firstTick = 9) =>
-        new() { Decoders = _ => new Writing(value ?? (_ => 1000), rejects), Interval = interval, FirstTick = firstTick, Scale = 1f };
+    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0, int firstTick = 9, int protocol = 0) =>
+        new()
+        {
+            Decoders = _ => new Writing(value ?? (_ => 1000), rejects),
+            Interval = interval,
+            FirstTick = firstTick,
+            Protocol = protocol,
+            Scale = 1f,
+        };
 
     /// <summary>Writes <paramref name="value"/> of a running sample index, and reports <paramref name="rejects"/> frames rejected a packet.</summary>
     private sealed class Writing(Func<int, short> value, int rejects = 0) : IVoiceStreamDecoder

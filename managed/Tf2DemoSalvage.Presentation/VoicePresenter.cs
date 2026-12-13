@@ -11,13 +11,13 @@ namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>Plays a demo's voice as the host hears it, through the engine's voice channels.</summary>
 /// <remarks>
-/// **The engine's state machine end to end** (finding 118, "Group C, voice: step 3, the ring"). Each pass runs
-/// `_Host_RunFrame_Client`'s order over <see cref="VoiceChannels"/>: the mixer's paints of the frame (<see cref="SoundPaint"/>),
-/// each reading every sounding channel at a pass rate (`Voice_GetOutputData`, engine.dll x64 `0x180057dc0`), which the
-/// channel's streaming sound plays; then each
-/// packet the host read in the span (`CClientState::ProcessVoiceData`, `0x1801fa0d0`), decoded into its channel's ring
-/// as it arrives; then `Voice_Idle` once (`0x180058090`), which starts a channel whose pad crossed zero and frees one the
-/// mixer starved.
+/// **The engine's state machine end to end** (finding 118, "Group C, voice: step 3, the ring"). The engine's frame is each
+/// packet the host read (`CClientState::ProcessVoiceData`, `0x1801fa0d0`), decoded into its channel's ring as it arrives;
+/// then `Voice_Idle` once (`0x180058090`), which starts a channel whose pad crossed zero and frees one the mixer starved;
+/// then `S_Update`'s paints (<see cref="SoundPaint"/>), each reading every sounding channel at a pass rate
+/// (`Voice_GetOutputData`, engine.dll x64 `0x180057dc0`), which the channel's streaming sound plays. A pass here runs that
+/// cycle rotated: the paints first, on the wall time since the last pass, then the span's packets and `Voice_Idle`. Each
+/// paint still reads what the previous frame's packets and `Voice_Idle` left, as the engine's does.
 ///
 /// **The sound is <c>VoiceSE_StartChannel</c>'s** (<c>FUN_18005a670</c>): channel <see cref="VoiceChannels.EngineChannel"/>
 /// (<c>index + 8</c>, or <c>index + 7</c> under the old client), volume 1, pitch 100; a
@@ -93,6 +93,19 @@ public sealed class VoicePresenter : IDisposable
     /// </summary>
     public int? FirstTick { get; set; }
 
+    /// <summary>
+    /// The demo's network protocol, which names the client that recorded it: its mixer's paints are that client's
+    /// (<see cref="VoiceChannels.IsOldClient(int)"/>) before any init, after a deinit and under a refused init too. No
+    /// default stands in for it: a pass before it is set throws.
+    /// </summary>
+    public int? Protocol { get; set; }
+
+    /// <summary>
+    /// Whether the 2011 client's mixer paints: a demo it recorded, or `vaudio_speex` in force at any protocol (D288), which
+    /// only that client played.
+    /// </summary>
+    private bool PaintsOld => VoiceChannels.IsOldClient(Protocol.GetValueOrDefault()) || Channels.FollowsOldClient;
+
     /// <summary>The mixer's clock on the played path, for a test to compare with a playthrough's.</summary>
     internal SoundPaint Paint => _paint;
 
@@ -140,8 +153,18 @@ public sealed class VoicePresenter : IDisposable
     /// <c>FUN_180058bb0</c>). Not the pad: speaking starts with the sound (B549). A channel whose sound another start stole
     /// is freed, and stops speaking.
     /// </summary>
-    /// <remarks>The live set, refreshed by each <see cref="Update"/>: a reader holds it for one frame.</remarks>
+    /// <remarks>
+    /// The live set, refreshed by each <see cref="Update"/>: a reader holds it for one frame. While <see cref="Frozen"/> it
+    /// is the set as the viewer paused, though the channels play on.
+    /// </remarks>
     public IReadOnlySet<int> Speaking => _speaking;
+
+    /// <summary>
+    /// The viewer is paused: <see cref="Speaking"/>, which the HUD and the head labels draw, holds as it was (D279, above
+    /// Valve: a paused frame is frozen). The voice itself plays on and drains as in TF2 (finding 118, round 2), and its
+    /// channels are freed as they starve; a landing, a seek while paused, still shows its own tick's speakers.
+    /// </summary>
+    public bool Frozen { get; set; }
 
     /// <summary>Silences every voice this started and starts over with no plan, for a demo about to be replaced.</summary>
     /// <param name="output">Where those voices went.</param>
@@ -199,6 +222,11 @@ public sealed class VoicePresenter : IDisposable
             throw new InvalidOperationException("VoicePresenter.FirstTick, the tick the playthrough starts on, is set before the first pass.");
         }
 
+        if (Protocol is null)
+        {
+            throw new InvalidOperationException("VoicePresenter.Protocol, the demo's network protocol, is set before the first pass.");
+        }
+
         // The wall clock is the mixer's: `S_Update` averages the real frame time, and the device plays on it.
         double wallFrame = _wallBefore is { } before ? Math.Max(0d, now - before) : 0d;
         _wallBefore = now;
@@ -218,7 +246,12 @@ public sealed class VoicePresenter : IDisposable
             _covered = true;
             _offThrough = tick;
             output.VoiceIdle(Overdriving, 0, 0f, enabled: false);
-            _speaking.Clear();
+
+            if (!Frozen)
+            {
+                _speaking.Clear();
+            }
+
             return;
         }
 
@@ -252,6 +285,12 @@ public sealed class VoicePresenter : IDisposable
         _covered = covered;
         _lastTick = tick;
         output.VoiceIdle(Overdriving, channels.InUse, frameTime);
+
+        if (Frozen && !landing)
+        {
+            return;
+        }
+
 
         _speaking.Clear();
         for (int channel = 0; channel < VoiceChannels.Channels; channel++)
@@ -318,7 +357,7 @@ public sealed class VoicePresenter : IDisposable
                 if (heard is null || frame <= heardFrom || (channels.InUse == 0 && !packet))
                 {
                     // Nothing to read and nothing heard: the mixer paints, and the inits read by the frame run.
-                    paint.Update((float)wall, wall, MixAhead, channels.FollowsOldClient, _paints);
+                    paint.Update((float)wall, wall, MixAhead, PaintsOld, _paints);
                     if (heard is not null)
                     {
                         InitsReadBy(tape, heard, frame);
@@ -395,7 +434,7 @@ public sealed class VoicePresenter : IDisposable
     private void Mix(IAudioSink output, SoundPaint paint, double wallFrame, float fade)
     {
         VoiceChannels channels = Channels;
-        paint.Update((float)wallFrame, wallFrame, MixAhead, channels.FollowsOldClient, _paints);
+        paint.Update((float)wallFrame, wallFrame, MixAhead, PaintsOld, _paints);
         long end = paint.Painted;
 
         for (int index = _paints.Count - 1; index >= 0; index--)
@@ -407,12 +446,7 @@ public sealed class VoicePresenter : IDisposable
         {
             end += painted;
 
-            // ponytail: the landing's tape is told which output samples this paint covers; a sink with a clock of its own
-            // would take it through IAudioSink.
-            if (output is Tape tape)
-            {
-                tape.Painting(end - painted, end);
-            }
+            output.Painting(end - painted, end);
 
             for (int channel = 0; channel < VoiceChannels.Channels; channel++)
             {
@@ -686,6 +720,7 @@ public sealed class VoicePresenter : IDisposable
     /// <param name="voice">Every voice packet of the demo, in stream order.</param>
     /// <param name="interval">The demo's seconds per tick.</param>
     /// <param name="firstTick">The tick the playthrough starts on (<see cref="FirstTick"/>).</param>
+    /// <param name="protocol">The demo's network protocol (<see cref="Protocol"/>).</param>
     /// <param name="filter">`cl_voice_filter`.</param>
     /// <param name="cancel">Abandons the walk.</param>
     /// <param name="decoders">The decoders; <see cref="VoiceChannels.Counting"/> by default, a test's own to compare a run.</param>
@@ -695,6 +730,7 @@ public sealed class VoicePresenter : IDisposable
         IReadOnlyList<SceneVoice> voice,
         float interval,
         int firstTick,
+        int protocol,
         string filter = "",
         Func<VoiceKind, IVoiceStreamDecoder>? decoders = null,
         CancellationToken cancel = default)
@@ -709,19 +745,30 @@ public sealed class VoicePresenter : IDisposable
         }
 
         HudHeard heard = HudHeard.OfVoice(inits, voice);
-        using VoicePresenter run = new() { Decoders = decoders ?? VoiceChannels.Counting, Interval = interval, FirstTick = firstTick, Filter = filter, Enabled = true };
+        using VoicePresenter run = new()
+        {
+            Decoders = decoders ?? VoiceChannels.Counting,
+            Interval = interval,
+            FirstTick = firstTick,
+            Protocol = protocol,
+            Filter = filter,
+            Enabled = true,
+        };
         Tape tape = new(run._paint);
         Dictionary<int, int> since = [];
         List<int> ended = [];
 
-        // ponytail: a channel that is never freed (a ring no pass paints, or a start the device refused, held until a
-        // deinit) ends the walk at this bound, the ring drained at 1 Hz after the longest pad; a tighter bound needs the
-        // ring's rate.
-        int bound = voice[^1].Tick + (int)Math.Ceiling((VoiceChannels.BufferSamples + 5d) / interval);
+        // After the last packet and the last init, a channel that will be freed is freed within the longest pad and the
+        // time a full ring takes to drain at the slowest pass rate, 11025, plus the frame that sees it starve. One that is
+        // never freed (a ring no pass paints, or a start the device refused, held until a deinit) ends the walk there.
+        int lastEvent = Math.Max(voice[^1].Tick, inits.Count > 0 ? inits[^1].Tick : int.MinValue);
+        double drain = Math.Max(VoiceChannels.PadSeconds, VoiceChannels.SpeexPadSeconds) + (VoiceChannels.BufferSamples / 11025d);
+        int bound = lastEvent + (int)Math.Ceiling(drain / interval) + 2;
 
-        // Every tick is a pass, as the playthrough's, so the mixer's paints keep its pace; the walk ends once no channel is
-        // in use after the last packet.
-        for (int tick = voice[0].Tick - 1; tick <= bound && (tick <= voice[^1].Tick || run.Channels.InUse != 0); tick++)
+        // Every tick is a pass, as the playthrough's, so the mixer's paints keep its pace, from the tick before the first
+        // packet or the playthrough's own first pass, whichever is later; the walk ends once no channel is in use after the
+        // last packet and init.
+        for (int tick = Math.Max(voice[0].Tick - 1, firstTick); tick <= bound && (tick <= lastEvent || run.Channels.InUse != 0); tick++)
         {
             cancel.ThrowIfCancellationRequested();
             run.Update(tape, tick, jumped: false, default, default, tick * (double)interval, 0, _ => null, heard);
@@ -778,6 +825,7 @@ public sealed class VoicePresenter : IDisposable
     private sealed class Tape(SoundPaint paint) : IAudioSink
     {
         private readonly List<List<(long From, long To, short[] Samples)>> _held = [];
+        private readonly List<int> _rates = [];
         private long _from;
         private long _to;
 
@@ -789,19 +837,21 @@ public sealed class VoicePresenter : IDisposable
         public StartRefusal Refusal { get; private set; }
 
         /// <summary>The output samples the feeds that follow cover.</summary>
-        public void Painting(long from, long to)
+        public void Painting(long first, long past)
         {
-            _from = from;
-            _to = to;
+            _from = first;
+            _to = past;
         }
 
         /// <summary>
-        /// What the device holds of a voice and has not played: each paint after its play position, the one it is in cut at
-        /// the same fraction of its samples.
+        /// What the device holds of a voice and has not played: each paint after its play position, and of the paint it is
+        /// in, every source sample after the last one it has wholly played. A pass at the voice's rate paints each source
+        /// sample over <c>44100 / rate</c> output samples, the read's samples first (<see cref="SoundPaint.PassSamples"/>).
         /// </summary>
         public short[] Unplayed(int voice)
         {
             long played = paint.Played;
+            long step = SoundPaint.OutputRate / _rates[voice - 1];
             List<short> unplayed = [];
 
             foreach ((long from, long to, short[] samples) in _held[voice - 1])
@@ -811,7 +861,7 @@ public sealed class VoicePresenter : IDisposable
                     continue;
                 }
 
-                int skip = from >= played ? 0 : (int)((played - from) * samples.Length / (to - from));
+                int skip = from >= played ? 0 : (int)Math.Min(samples.Length, (played - from) / step);
                 unplayed.AddRange(samples.AsSpan(skip));
             }
 
@@ -827,6 +877,9 @@ public sealed class VoicePresenter : IDisposable
             }
 
             _held.Add([]);
+
+            // A rate no pass paints is never fed, so its step is never asked for.
+            _rates.Add(SoundPaint.Paints(first.SampleRate) ? first.SampleRate : SoundPaint.OutputRate);
             return _held.Count;
         }
 

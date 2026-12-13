@@ -45,7 +45,7 @@ public sealed class SoundPaint
     public long Played => (long)_played;
 
     /// <summary>The whole state, to compare two clocks: the estimate, the device's position and what is painted.</summary>
-    public (float Estimate, double Played, long Painted) State => (_estimate, _played, Painted);
+    internal (float Estimate, double Played, long Painted) State => (_estimate, _played, Painted);
 
     /// <summary>Takes another clock's state: a landing's device is where the playthrough's is.</summary>
     /// <param name="other">The clock to match.</param>

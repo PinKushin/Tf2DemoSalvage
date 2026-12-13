@@ -66,7 +66,7 @@ public sealed class SpeechDuckProbe : IProbe
 
         int view = timeline.RecorderEntityIndex ?? 0;
         HudHeard heard = VoiceHeard.From(timeline);
-        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick, FirstTick = timeline.FirstTick };
+        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick, FirstTick = timeline.FirstTick, Protocol = timeline.NetworkProtocol };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
         float[] tone = new float[Rate];

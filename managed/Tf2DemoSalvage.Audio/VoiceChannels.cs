@@ -76,17 +76,20 @@ public sealed class VoiceChannels : IDisposable
     /// <param name="decoders">Makes a decoder for a kind; the native one by default, a fake for a test.</param>
     public VoiceChannels(Func<VoiceKind, IVoiceStreamDecoder>? decoders = null) => _decoders = decoders ?? Native;
 
+    /// <summary>Why a decoder cannot be made here (<see cref="VoiceDecoding.Unavailable"/>); a test's machine for a test.</summary>
+    internal Func<VoiceKind, string?> Unavailable { get; init; } = VoiceDecoding.Unavailable;
+
     /// <summary>The <c>entchannel</c> a voice channel's sound plays on.</summary>
     /// <param name="channel">The voice channel index.</param>
     /// <returns>
     /// <c>index + 7</c>, the 2011 client's (`FUN_101adc50`, which tests no codec), under `vaudio_speex` at any protocol
-    /// (D288) and under any codec the old client loaded (<see cref="IsOldClient"/>); else <c>index + 8</c>.
+    /// (D288) and under any codec the old client loaded (<see cref="IsOldClient(int)"/>); else <c>index + 8</c>.
     /// </returns>
     public int EngineChannel(int channel) => (FollowsOldClient ? SpeexChannelBase : ChannelBase) + channel;
 
     /// <summary>
     /// Whether the init in force plays as the 2011 client played it: `vaudio_speex` at any protocol (D288), or any codec
-    /// the old client loaded (<see cref="IsOldClient"/>). Its entchannel and its mixer's paints are the 2011 client's.
+    /// the old client loaded (<see cref="IsOldClient(int)"/>). Its entchannel and its mixer's paints are the 2011 client's.
     /// </summary>
     public bool FollowsOldClient => _init is { } init && (IsSpeex(init) || IsOldClient(init));
 
@@ -143,7 +146,12 @@ public sealed class VoiceChannels : IDisposable
     /// </summary>
     /// <param name="init">The init.</param>
     /// <returns>True under the old client.</returns>
-    internal static bool IsOldClient(SceneVoiceInit init) => init.Protocol is > 0 and < ListedInitProtocol;
+    internal static bool IsOldClient(SceneVoiceInit init) => IsOldClient(init.Protocol);
+
+    /// <summary>Whether a demo of <paramref name="protocol"/> was recorded by the 2011 client: 1 to 23; 0 and 24 on are today's.</summary>
+    /// <param name="protocol">The demo's network protocol.</param>
+    /// <returns>True under the old client.</returns>
+    public static bool IsOldClient(int protocol) => protocol is > 0 and < ListedInitProtocol;
 
     /// <summary>
     /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
@@ -318,7 +326,7 @@ public sealed class VoiceChannels : IDisposable
             return (channel, assigned);
         }
 
-        if ((ReferenceEquals(_decoders, Native) || ReferenceEquals(_decoders, Counting)) && VoiceDecoding.Unavailable(framing.Kind) is { } why)
+        if ((ReferenceEquals(_decoders, Native) || ReferenceEquals(_decoders, Counting)) && Unavailable(framing.Kind) is { } why)
         {
             Refusal = why;
             return (channel, assigned);

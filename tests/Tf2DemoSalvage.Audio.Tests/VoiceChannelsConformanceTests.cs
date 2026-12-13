@@ -567,6 +567,39 @@ public sealed class VoiceChannelsConformanceTests
     }
 
     /// <summary>
+    /// The cap's edge, `FUN_1380d5750`'s compare: 13 SILK frames, 4160 at 16 kHz, resample to a ring at 43333 as
+    /// <c>ceil(4159 × 43333 / 16000) = 11264</c>, exactly 0x5800 bytes, which is kept (11263 written); at 43334 they are
+    /// 11265, one over, and none are.
+    /// </summary>
+    [TestCase(43333, 11263)]
+    [TestCase(43334, 0)]
+    public void Add_ASteamPacketAtTheCapsEdge_IsKeptAtItAndDroppedOneOver(int ringRate, int written)
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, ringRate));
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamSilk(13), scale: 1f);
+
+        channels.Buffered(0).ShouldBe(written);
+    }
+
+    /// <summary>
+    /// <see cref="VoiceChannels.Counting"/>'s silent decoders are refused where the native ones would be: a walk that counts
+    /// must drop the packets a machine without the library drops. The control: a test's own decoders are never asked.
+    /// </summary>
+    [TestCase(true, "no library", 0)]
+    [TestCase(false, null, 159)]
+    public void Add_ADecoderThisMachineCannotMake_IsRefusedUnderCountingDecodersOnly(bool counting, string? refusal, int written)
+    {
+        VoiceChannels channels = new(counting ? VoiceChannels.Counting : new Fake().Make) { Unavailable = _ => "no library" };
+        channels.Init(new SceneVoiceInit(0, "vaudio_speex", 4, null));
+
+        Add(channels, 3);
+
+        (channels.Refusal, channels.Buffered(0)).ShouldBe((refusal, written));
+    }
+
+    /// <summary>
     /// Each `Voice_AssignChannel` resets its channel's decoder (`ResetState`): a fresh one here, the first disposed when the
     /// channel is freed. Packets on one assignment share one.
     /// </summary>

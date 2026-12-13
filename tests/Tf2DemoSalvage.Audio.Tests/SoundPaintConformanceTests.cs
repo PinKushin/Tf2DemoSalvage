@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 
@@ -83,6 +84,104 @@ public sealed class SoundPaintConformanceTests
         paint.Update(20f, 0d, MixAhead, oldClient: true, paints);
 
         (paints.Count, paints[^1], paint.Painted).ShouldBe((17, 68, 16388L));
+    }
+
+    /// <summary>
+    /// A first 2011 frame of 0 s: est = 0, so the end is (int)(44100 × 0.1) = 4410, 2 past a multiple of 4, and the paint
+    /// is rounded up to 4412 (`0x1017afa0`, <c>count + 4 - (count &amp; 3)</c>): four chunks of 1020 and one of 332.
+    /// </summary>
+    [Test]
+    public void Update_TheOldClientsFirstFrameOfNothing_RoundsTheCountUpToFour()
+    {
+        SoundPaint paint = new();
+        List<int> paints = [];
+
+        paint.Update(0f, 0d, MixAhead, oldClient: true, paints);
+
+        (string.Join(',', paints), paint.Painted).ShouldBe(("1020,1020,1020,1020,332", 4412L));
+    }
+
+    /// <summary>
+    /// A 1 s hitch on the 2011 client: the device played 44100 past the 4412 painted, est = 0.1, the end is 44100 + 8820.
+    /// `S_Update_Guts` (`FUN_10185570`) holds no <c>paintedtime &lt; soundtime</c> clamp, and `MIX_PaintChannels`
+    /// (`FUN_1019a8b0`) paints from the old <c>paintedtime</c>: 48508 samples, 47 chunks of 1020 and one of 568.
+    /// </summary>
+    [Test]
+    public void Update_TheOldClientAfterAHitch_PaintsFromWhereItLeftOff()
+    {
+        SoundPaint paint = new();
+        List<int> paints = [];
+        paint.Update(0f, 0d, MixAhead, oldClient: true, paints);
+
+        paint.Update(1f, 1d, MixAhead, oldClient: true, paints);
+
+        (paints.Count, paints[^1], paints.Sum(), paint.Painted, paint.Played).ShouldBe((48, 568, 48508, 52920L, 44100L));
+    }
+
+    /// <summary>
+    /// The queue's cap with buffers still queued: a 1 s mixahead paints the 13 the device holds; 2600 samples on, 5 have
+    /// played, 8 are queued, 79 are wanted and <c>13 - 8 = 5</c> are painted.
+    /// </summary>
+    [Test]
+    public void Update_AQueuePartlyPlayed_PaintsOnlyTheBuffersItHasRoomFor()
+    {
+        SoundPaint paint = new();
+        List<int> paints = [];
+        paint.Update(0f, 0d, 1f, oldClient: false, paints);
+
+        paint.Update(0f, 2600d / SoundPaint.OutputRate, 1f, oldClient: false, paints);
+
+        (paints.Count, paint.Painted).ShouldBe((5, 9216L));
+    }
+
+    /// <summary>
+    /// The x64 paints nothing when the queue holds exactly the time ahead (`0x1800306c0` tests <c>left &gt; 0</c>): 9 buffers
+    /// queued and a mixahead of exactly their length leave 0, where <c>(int)(0 × 86.13281 + 1)</c> would paint one.
+    /// </summary>
+    [Test]
+    public void Update_AQueueHoldingExactlyTheTimeAhead_PaintsNothing()
+    {
+        SoundPaint paint = new();
+        List<int> paints = [];
+        paint.Update(0f, 0d, MixAhead, oldClient: false, paints);
+
+        paint.Update(0f, 0d, (9 << 9) * 2.2675737e-05f, oldClient: false, paints);
+
+        (paints.Count, paint.Painted).ShouldBe((0, 9 * 512L));
+    }
+
+    /// <summary>
+    /// The 2011 client paints nothing when its end is not past what is painted (`0x1017afa0`'s <c>jle</c>): after 4412, an
+    /// end of 4410; without the test the count of -2 would round to 0 and be raised to 512.
+    /// </summary>
+    [Test]
+    public void Update_TheOldClientsEndBehindWhatIsPainted_PaintsNothing()
+    {
+        SoundPaint paint = new();
+        List<int> paints = [];
+        paint.Update(0f, 0d, MixAhead, oldClient: true, paints);
+
+        paint.Update(0f, 0d, MixAhead, oldClient: true, paints);
+
+        (paints.Count, paint.Painted).ShouldBe((0, 4412L));
+    }
+
+    /// <summary>A clock that took another's state is that clock: the same state, and the same paints after.</summary>
+    [Test]
+    public void CopyFrom_AnotherClock_PaintsAsItWould()
+    {
+        SoundPaint paint = new();
+        SoundPaint copy = new();
+        List<int> paints = [];
+        List<int> copied = [];
+        paint.Update(Frame, 0d, MixAhead, oldClient: true, paints);
+        paint.Update(0.05f, 0.02d, MixAhead, oldClient: true, paints);
+
+        copy.CopyFrom(paint);
+        paint.Update(Frame, Frame, MixAhead, oldClient: true, paints);
+        copy.Update(Frame, Frame, MixAhead, oldClient: true, copied);
+
+        (copy.State, string.Join(',', copied)).ShouldBe((paint.State, string.Join(',', paints)));
     }
 
     /// <summary>`MIX_MixChannelsToPaintbuffer` (`0x18003f7f0`) runs at 11025, 22050 and 44100 only.</summary>

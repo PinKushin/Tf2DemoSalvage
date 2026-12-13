@@ -62,10 +62,10 @@ public sealed class VoiceLandProbe : IProbe
             windowed.Forget(tick - reach);
 
             // Timed warm, both: the first landing on a path pays its JIT, which no later jump does.
-            _ = Land(heard, tick, timeline.IntervalPerTick, first, view);
-            (int replayed, double ms, double replay) = Land(heard, tick, timeline.IntervalPerTick, first, view);
-            _ = Land(windowed, tick, timeline.IntervalPerTick, first, view);
-            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, timeline.IntervalPerTick, first, view);
+            _ = Land(heard, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
+            (int replayed, double ms, double replay) = Land(heard, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
+            _ = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
+            (int windowReplayed, double windowMs, double windowReplay) = Land(windowed, tick, timeline.IntervalPerTick, first, timeline.NetworkProtocol, view);
             worst = Math.Max(worst, ms);
             worstWindowed = Math.Max(worstWindowed, windowMs);
 
@@ -78,9 +78,9 @@ public sealed class VoiceLandProbe : IProbe
     }
 
     /// <summary>One fresh presenter's landing: the packets its replay handed on and its replay's time, both as it reports them.</summary>
-    private static (int Replayed, double Milliseconds, double Replay) Land(HudHeard heard, int tick, float interval, int first, int view)
+    private static (int Replayed, double Milliseconds, double Replay) Land(HudHeard heard, int tick, float interval, int first, int protocol, int view)
     {
-        using VoicePresenter voice = new() { Interval = interval, FirstTick = first };
+        using VoicePresenter voice = new() { Interval = interval, FirstTick = first, Protocol = protocol };
         long start = Stopwatch.GetTimestamp();
         voice.Update(Quiet.Instance, tick, jumped: true, (0f, 0f, 0f), (0f, -1f, 0f), 0d, view, _ => null, heard);
         double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;

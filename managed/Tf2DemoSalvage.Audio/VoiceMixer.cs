@@ -41,7 +41,8 @@ public sealed class VoiceMixer
         for (int left = passSamples; left > 0;)
         {
             int chunk = Math.Min(left, MostPerChunk);
-            int asked = (int)(_position + chunk - 1 + 1 - _loaded);
+            // floor(position + (chunk - 1) × step) + 1 - loaded, at a step of 1.
+            int asked = (int)(_position + chunk - _loaded);
 
             if (into.Length < total + asked)
             {
