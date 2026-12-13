@@ -1664,7 +1664,8 @@ starve flag.
   codec (CELT, Speex) a fresh decoder and a reset one should agree. *Interpolated, not tested.*
 - Not ported: the underrun's copy of the last samples read, the resampler's 0.999 start and its carry across packets
   (the device resamples, item 3), and the local player's talking flag. No skip gate is missing: the engine has none
-  for voice.
+  for voice. *Corrected since:* the 0.999 start, its carry and the ring at the init's rate are ported for CELT and
+  `steam` ("step 3, the write loop ported", and the round 5 fixes); only `vaudio_speex` keeps the codec's rate (D288).
 
 **The port, smallest first.**
 
@@ -1716,6 +1717,1410 @@ any frame the host's span does not cover, as the timeline is for sounds.
 
 *Evidence classes.* The containers, the per-packet steps, the per-frame order and the absent skip gate were read from
 the binary. The equivalence of a fresh decoder and a reset one is interpolated. Nothing was heard, and no test was run.
+
+### Group C, voice: steps 1 and 2 landed (2026-12-12)
+
+**Step 1, the host hears voice.** `DemoHost.Hear` keeps each `svc_VoiceData` with a body and each `svc_VoiceInit` in
+`HudHeard.Voice` and `HudHeard.VoiceInits`, compressed, built by `DemoTimeline.VoiceOf` and `VoiceInitOf`, the functions the
+timeline now builds its own with. The speaker's name comes from the host's roster at that read. The packets are forgotten
+with the HUD's other items. The inits are never forgotten, because `SceneVoice.Init` is an ordinal into them and a session
+carries one or two.
+
+**The tick question had no divergence to fix.** The plan above says the timeline records voice at `command.Tick` where
+sounds use the read placement. That was a misreading: the timeline rewrites every packet's `command` to
+`EntityStateTable.ReadAt` before it reads a message (`DemoTimeline.cs`, the `read with { Tick = entities.ReadAt(...) }`
+line at the top of the command loop), so `command.Tick` there IS the read placement, and a signon keeps its own tick in
+both. The host's `Hear` already used the same rule, so both agree, and the engine needs nothing else: `ProcessVoiceData`
+runs per packet as it is read. The test with a packet ahead of `dem_datatables` confirms it: both stamp 0, not the demo
+tick 100.
+
+Tested by `RunFrame_VoiceDataAndInit_KeepsEachAsTheTimelineRecordsIt` (tick, client, proximity, body, init ordinal and
+speaker equal the timeline's, the timeline the control, with an empty body excluded and an init in mid-demo) and
+`RunFrame_VoiceInAPacketBeforeTheSchema_KeepsTheTimelinesTick`. Two sabotages: stamping `command.Tick` reddened the
+second test, and an init ordinal one too high reddened both.
+
+**Step 2, channels assigned as packets arrive.** `VoiceChannels` (Audio) holds the five records: entity, pad, started,
+starved, and the samples arrived since assignment. `Add` is `Voice_GetChannel` then `Voice_AssignChannel` then
+`Voice_AddIncomingData`, which clears the starved flag. `Idle` is `Voice_Idle`: it frees a starved channel, otherwise it
+counts the pad down and starts the sound on the frame the pad crosses zero. `Init` deinits, and an empty codec leaves no
+decoder, so nothing is assigned after it. `Starve` is the mixer's read emptying the ring.
+
+`VoicePresenter.Update` takes the landed host's `HudHeard`. On a frame where the host still covers the span since the last
+pass (`last >= CoveredAfter`, the sound presenter's rule), it runs `_Host_RunFrame_Client`'s order. First the mixer's read
+since the last pass: a started channel whose sound has read every sample that arrived is starved. Then each packet the
+host heard in `(last, tick]`, in read order, through `cl_voice_filter`, the init it arrived under and `Add`. Then `Idle`
+once. A paused frame's span is empty, so it adds nothing. On a jump, and on any frame the host does not cover, the plan
+plays as before. `Resume` now marks the channel each kept or queued plan voice holds (`VoiceChannels.Hold`), so that
+speaker's next heard packet lands on the same channel rather than a second one.
+
+**The samples are still the plan's.** The sink takes whole runs (step 3, a streaming source, is filed and not done).
+So a channel's start renders the plan's spurt from the packet that assigned it, found by speaker and tick. The channel,
+not the plan, decides when the run starts, when it is freed and which packets are dropped. Two limits follow. A packet
+the plan has no spurt for, before the plan lands or under a refusal, holds its channel silent, as the engine holds it.
+A new plan run whose first packet lands on a channel the records still hold is started at once (a `ponytail:` in
+`Hear`), because the sound in hand ends with the samples it rendered. Both go with the streaming source.
+
+**A divergence found: the plan starts one frame late.** `Voice_Idle` runs after `CL_ReadPackets` in the same frame, so
+the assigning frame already counts the pad down. At one tick a frame of 15 ms, a 0.1 s pad crosses zero on the seventh
+`Idle`, the assigning frame included, which is the assigning tick plus 6. `VoicePlan.Build` places `StartTick` at the
+assigning tick plus `PadTicks`, `ceil(0.1 / 0.015)`, which is plus 7. The host path follows the engine and starts at
+plus 6. *Arithmetic from the order read in the binary.* **Fixed in the plan the same day:** `VoicePlan.PadTicks` is
+now the countdowns less the assigning frame's own, `ceil(pad / interval) - 1`, and a spurt's mixer clock starts at
+`StartTick` rather than at the arrival plus the whole pad. Three plan tests (Audio) and five presenter tests
+(Presentation) pinned plus 7; each went red against the fix with its old value and was moved by the one tick (or, for
+the fade, re-staged on the 50 ms stall grid). A pad shorter than one tick now starts in the assigning frame, as the
+engine's `Idle` after the packets does.
+
+Tested by `VoiceChannelsConformanceTests` (Audio, five tests): a sixth speaker is dropped; the pad starts the sound once;
+a packet between the starve and `Idle` keeps the channel with no fresh pad; a starved channel with no packet is freed and
+the next packet assigns afresh with a fresh pad and ring; an empty-codec init deinits and nothing is assigned after it
+until a codec's init. And by `Update_VoiceTheHostHeard_AssignsAsItArrives` (Presentation): with no host the plan's spurt
+plays at 16 (the control, after the plan's fix below); with a host the channel is assigned on frame 10, the paused frame adds nothing, the second
+packet arrives on 11, the sound starts on 16, on channel 8, and nothing else plays. Each was broken on purpose and went
+red: the starve clear in `Add` (the between-starve test), the decoder gate (the init test), the free in `Idle` (the starved
+test), the pad's once-only guard (the crossing and the between-starve tests), a sixth speaker given channel 0 (the
+sixth-speaker test), the host branch disabled and the span's lower bound made inclusive (the presenter test each time).
+
+*Evidence class:* the order and the records were read from the binary (above). The host equality is differential, on
+synthetic demos, with the timeline as the control. The channel behaviour is conformance against the read, on hand-built
+packets. `CorpusVoicePlaybackTests` was not changed and runs the plan path. Nothing was heard.
+
+**Not parity yet.** The samples are the plan's (step 3). The local player's talking flag, the underrun's copy of the last
+samples and the resampler's carry are not ported. The overdrive's channel count is the records' on a host frame and the
+plan's estimate otherwise. A `cl_voice_filter` change still lays the plan out again and withdraws every voice, because
+the plan is still the fallback and the source of samples; the host path judges each packet by the filter as it arrives.
+An init read with no packet after it reaches the records only with the next packet; the plan's `EndTick` ends the sound
+on time either way. Seek stays group G's.
+
+### Group C, voice: review round 1 (2026-12-12)
+
+Four reviewers found ten items. Each was checked against the code first; nine were real, one was rejected. Most came from
+one seam: the channel records are driven by host packets while the samples still come from the plan's spurts.
+
+**`Voice_Init` read again for an unknown codec** (`0x180058700`, decompiled this round). It compares the name with
+`vaudio_speex`, `vaudio_celt_high`, `vaudio_celt` and `steam` (`FUN_180282b10`, case-insensitive). For any other name it
+prints "Voice_Init Failed: invalid voice codec %s" and returns **before** `Voice_Deinit`, so the channels and the decoders
+stay as they were. A codec module that fails to load ("Unable to load voice codec") deinits and returns, which leaves no
+decoder. `ProcessVoiceInit` (`0x1801fa2b0`) calls `Voice_Deinit` alone for an empty name. *Read from the binary.*
+
+Fixed:
+
+- **A, the init ordinal after a resume.** A resume held the plan's channels but left the records at "no init", so the
+  first heard packet ran `Voice_Init` again, cleared the holds and gave the speaker a second channel with a fresh pad. Now
+  a host frame that follows a frame the host did not cover runs the inits read by the last tick, then holds what the plan
+  holds (`VoicePresenter.HoldPlan`). Test: `Update_HostFramesAfterAResume_KeepTheHeldChannel`.
+- **B, a record with no sound never starved.** The starve walked the sounds playing, so a record with none (a silence-only
+  Steam run, a failed decode, a packet the plan has no spurt for, a late decode skipped past its end, a sound an init's
+  `EndTick` removed) was never freed, and it kept `InUse`, which drives the overdrive's ducking. Now each record keeps its
+  own mixer clock from its start (`VoiceChannels.Drain`, `Left`), as `Voice_GetOutputData` reads the ring whether or not
+  anything plays it. Tests: `Drain_AStartedChannelReadEmpty_IsFreedByTheNextIdle`,
+  `Update_AHeardPacketThePlanLacks_FreesItsChannelWhenRead`, `Update_AHeardChannelReadEmpty_IsFreedAndSilenced`.
+- **C, no ring cap on the records.** `VoiceChannels.Add` now keeps only what the 0xac44-byte ring holds, losing the oldest
+  unread samples on overflow (`FUN_180016fd0`), with the plan's capacity shared (`VoicePlan.Capacity`). Test:
+  `Add_PastTheRing_KeepsOnlyWhatItHolds`.
+- **D, an init behind the filter.** The `cl_voice_filter` check ran before the init, and an init reached the channels only
+  with the next packet. Now each init runs as it is read, in stream order, before the next packet and whatever its
+  speaker, and an init after the span's last packet runs on that frame. This closes the gap "an init read with no packet
+  after it" listed above. Test: `Update_AnInitReadMidSpeech_EndsTheChannelOnItsFrame` (with no packet after the init, and
+  with a filtered one).
+- **E, an unknown codec.** `VoiceChannels.Init` now refuses an unknown name and changes nothing, as `Voice_Init` does, and
+  the presenter frames later packets under the init still in force. Test: `Init_AnUnknownCodec_ChangesNothing`.
+- **F, the seam between plan frames and host frames.** The records' per-frame half (the mixer's read and `Voice_Idle`) now
+  runs on every frame that is not a jump, so a pending pad keeps counting on a plan frame. A host frame after a plan
+  frame holds the plan's channels, so the run is not started twice. A plan frame drops a starved run's next packet if
+  that packet arrived on a host frame. A run already in hand is never queued again, even on another channel. Tests:
+  `Update_AHostFrameAfterAPlanFrame_StartsTheRunOnce`, `Update_APlanFrameAfterAStarveTheHostTookUp_QueuesNothingAgain`,
+  `Update_APlanRunWhoseChannelTheRecordsHold_StartsOnce`.
+- **G, the `ponytail:` restart.** The restart reset the sound's start but not the record's arrived count, so the record
+  starved late by the earlier run's length. `VoiceChannels.Restart` now resets the count and the clock. Tests:
+  `Restart_AHeldChannel_ReadsFromTheRestart`, `Update_ANewRunOnAHeldChannel_StarvesByItsOwnLength`.
+- **I, the pad's tick count.** `VoicePlan.PadTicks` was `ceil(pad / interval) - 1`, a quotient in floats. It disagreed with
+  `Voice_Idle`'s own countdown (`pad -= host_frametime`, float) at 10 ms and at 25 ms a tick, where the pad is a whole
+  number of ticks and float rounding puts the quotient and the countdown a tick apart. It now counts the pad down as the engine does. At 15 ms (TF2's
+  interval) both give 6. Test: `PadTicks_AnyInterval_AgreesWithIdle` (10, 15, 20, 25 ms and 1/66 s). The old formula failed
+  the 10 ms and 25 ms cases. *Arithmetic, against the countdown read from the binary.*
+- **J.** A starve marks only a started record. One reset (`Record.Reset`) serves assignment, hold, free and clear, so a
+  freed record is a fresh one. `cl_voice_filter` is one predicate (`VoicePlan.Filtered`) shared by the plan and the host
+  path.
+
+Tests added: the presenter's filter drop (`Update_AHeardPacketTheFilterDrops_AssignsNothing`), a sixth heard speaker
+(`Update_ASixthHeardSpeaker_HoldsNoChannel`), the plan fallback once the host no longer covers the span
+(`Update_AFrameTheHostNoLongerCovers_FallsBackToThePlan`), and `HudHeardTests`: voice packets are forgotten and inits
+never are. `Update_VoiceTheHostHeard_AssignsAsItArrives` now asserts the start tick, 16, on both paths.
+
+**Rejected, H: "a paused fresh channel can starve and free unheard."** A record that has not started has no read to empty
+it: the old starve needed a playing sound, which needs a start, and `Drain` now needs `Started`. A paused frame passes
+`frameTime` 0, so the pad holds. A started channel does drain during a pause, because the mixer reads on the wall clock.
+The plan path did the same before this branch ("Stalled: nothing arrives, but the mixer reads on"), and so does TF2's
+mixer during a demo pause. D279 freezes what is drawn. Whether it also covers voice audio, and the HUD speaking icon that
+goes with it, is a question for the owner and is not changed here. *Settled in round 2, below.*
+
+**Rejected in part, E: `VoiceDecoding.Unavailable`.** The plan refuses a kind whose native library is missing on this
+machine. That is our renderer's limit, not an engine state: TF2 has the decoder. So the records still assign the channel,
+hold it silent and starve it by what arrived (B). The channel count the overdrive reads therefore stays the engine's.
+
+**Still open.** Packets that arrive on a plan frame are not added to the records (`ponytail:` in spirit: only the plan
+hears them), so a channel driven by the host can starve early across a frame the host does not cover. `VoiceDecoding.Frame`
+has no case for `vaudio_celt_high`, which `Voice_Init` accepts and loads as `vaudio_celt`. Both are noted, not fixed.
+
+*Evidence classes:* the `Voice_Init` refusal was read from the binary this round. The other fixes are conformance
+against the reads above, on hand-built packets. Nothing was heard.
+
+### Group C, voice: review round 2 (2026-12-12)
+
+**Voice while paused stays as it is.** The lead's ruling on round 1's question: D279 covers what is drawn. A started
+voice that drains while the viewer is paused behaves like every other sound playing here, and it did so before this
+branch. The speaking icon (`TfHudVoiceStatus`) steps on `gpGlobals->frametime`, so it already freezes. Nothing changed.
+
+**`vaudio_celt_high`, read from the binary.** `Voice_Init` (`0x180058700`) copies `vaudio_celt` into the module name when
+the init names `vaudio_celt_high` (`pcVar10 = "vaudio_celt"`). It then sets the quality to `4 - (name != "vaudio_celt_high")`
+for the two CELT names, and to 3 for Speex. So plain CELT is quality 3 and `_high` is quality 4. The same quality goes to
+the encoder's `Init` (`MOV EDX, EDI` at `0x1800589ce`) and to each of the five channels' decoders (`MOV EDX, EDI` at
+`0x1800589f9`, in the loop over the `0xacc0` stride). `vaudio_celt.dll` uses the quality as a direct index into its mode
+table (findings/02): entry 3 is 22050 Hz, 512 samples, 64 bytes, and entry 4 is **44100 Hz, 1024 samples, 128 bytes**.
+`VoiceDecoding.Frame` had no case for the name and framed it as nothing, so such a demo's voice was refused outright. It
+now frames `vaudio_celt_high` as `VoiceKind.CeltHigh` at entry 4. `CeltVoiceDecoder(high: true)` builds that mode
+(`celt_mode_create(44100, 1024)`, a custom mode, which the CUSTOM_MODES build makes) and splits packets into 128-byte
+frames. *Read from the binary* for the quality; the table is findings/02's earlier read. No corpus demo carries this
+codec, so no real `_high` frame has been decoded. *The decode itself is untested on real bytes.*
+
+Tests: `Frame_TwoCeltHighFrames_Are2048SamplesAt44100`, `Construct_ByQuality_TakesThatModeTableEntry` (quality 3 is the
+control), and `Decode_GarbageByKind_RejectsEachFrameOfItsWidth` (two 128-byte frames rejected, against four 64-byte ones).
+
+**Packets on a plan frame reach the records.** Round 1 left them out: on a frame the host does not cover, only the plan
+heard the span, so a channel the records drive could starve early. `ProcessVoiceData` adds every packet it reads, whatever
+supplies the samples. On such a frame the presenter now holds the plan's new starts first, then adds each plan packet in
+`(last, tick]` to the records in tick order (`VoicePresenter.AddPlanned`). Its rate and ring come from the spurt, which
+now carries its init's output rate (`VoiceSpurt.OutputRate`). `VoiceChannels.Hold` now refuses a channel in use and a
+speaker already on a channel, because `Voice_GetChannel` finds one record per speaker. Tests:
+`Update_APacketReadOnAPlanFrame_ReachesTheChannel` (three packets keep the channel past tick 51, where two would have
+starved it past 39) and `Hold_ASpeakerOrAChannelInUse_HoldsNothingMore`.
+
+The one limit left is the plan's own: a packet the plan refused (a codec it cannot frame, a missing native library) is not
+in it, so a plan frame cannot add it, and an init read on a plan frame reaches the records only on the next host frame
+(`InitsReadBy` at the transition). Both cover only frames where the host has not landed.
+
+*Evidence classes:* the quality was read from the binary. The rest is conformance on hand-built packets. Nothing was heard.
+
+### Group C, voice: review round 2 fixes (2026-12-12)
+
+The second review found eleven items. Each was checked against the code, and nine were fixed as filed. R4 needed no
+change of its own, and R5's scope was narrower than filed.
+
+- **R1: a jump back across an init kept the later codec.** `Resume` freed the channels, but the count of inits already
+  run (`_channelsInit`) only moved forward. A jump back across a deinit therefore left the deinit in force, and the
+  next packet was dropped. `Resume` now rewinds that count and the init in force, so the next host frame runs the inits
+  again from the first, as far as the tick (`InitsReadBy`). There is one side effect: frames after a resume that the host
+  does not cover run with no init until the next host frame. The plan supplies their samples, so only the channel
+  records wait. Test: `Update_AJumpBackAcrossAnInit_RunsTheInitInForceAtTheTick`.
+- **R2: the plan treated a refused init as real.** `Voice_Init` (`0x180058700`) refuses an unknown codec before its
+  deinit. `VoicePlan.From` now uses only the inits that take effect: one predicate, `VoiceChannels.TakesEffect`, which
+  `VoiceChannels.Init` shares. It gives each packet the last such init at or before its own, and passes only those
+  ticks to `Build`. `EndDeinited` no longer ends a voice the records drive on a frame the host covers. There, the init
+  ends it as the init is read (`EndChanneled`), and that path knows a refused init. Tests:
+  `From_ARefusedCodecInit_EndsNothingAndKeepsTheCodecInForce` and
+  `Update_ARefusedInitOnAHostFrame_LeavesTheChanneledVoice`.
+- **R3: an init's removals never freed the held record.** `EndDeinited` now calls `FreeHeld` for each plan voice it
+  ends, whether playing or still to start. Test: `Update_APlanVoiceAnInitEnds_FreesItsHeldChannel`.
+- **R4: a hold's clock, subsumed by R6.** The finding is real: a hold stamped no clock, so the ring cap read everything
+  as consumed. But a held ring holds nothing, and R6's rule moves an empty ring's read point to its end at the first
+  packet. That rule writes the read point before anything reads it. A clock passed to `Hold` was measured unread: the
+  sabotage that dropped it reddened nothing. So `Hold` takes no clock. Test: `Add_AfterAHold_IsCappedAtTheRing`, which
+  reddens when R6's rule is broken.
+- **R5: the ponytail restart orphaned a start still in its pad.** This is real, but the start was not orphaned for ever.
+  Measured: the orphaned start stayed queued from 12 until the channel's free at 26, when `EndChanneled` removed it. The
+  restart now drops it at once. Test: `Update_ARestartOverAStartStillInItsPad_LeavesNothingQueued`.
+- **R6: an underrun was charged to the next packet.** `Voice_GetOutputData` (`0x180057dc0`) reads what the ring holds
+  and fills the rest. An empty read does not move the read pointer. `VoiceChannels.Add` now moves a started ring's read
+  point to the end of what arrived before adding. Test: `Add_AfterAnUnderrun_IsReadWhole`.
+- **R7: a played-out plan voice stayed in `_playing`.** `Starve` now removes it, then frees its held channel once. Test:
+  `Update_APlanVoicePlayedOut_LeavesNothingForALaterInit`. With R7 broken, `Update_HostFramesAfterAResume_KeepTheHeldChannel`
+  also fails, because the stale voice blocks the free.
+- **R8: a plan start could land on another speaker's engine channel.** When `Hold` is refused because the record still
+  sounds for another speaker, `ReslotPlan` moves the start to the channel its own packet was given by
+  `Voice_AssignChannel`, through `AddPlanned`'s add. Test: `Update_APlanStartOnAChannelTheRecordsGaveAnother_TakesItsOwn`.
+  In that test, entity 5 still sounds on channel 0 at 30 when entity 3's run arrives. The plan gives both spurts
+  channel 0.
+- **R9: a packet framed as nothing skipped the records.** `Voice_AssignChannel` runs before the decode, so the packet
+  is now added with no samples. `Speaking` now also follows the records: a started record that is not held is a
+  speaker, from `VoiceStatus( ent, 1 )` at the pad's crossing to the free. That covers a run with nothing to play. Test:
+  `Update_APacketAKnownCodecFramesAsNothing_AssignsAndSpeaks`, which uses a `steam` init and a body that is not a Steam
+  payload. The packet is assigned at 10 and speaking at 16, and nothing plays.
+- **R10: the `_high` mode, on a real frame.** The native build exports CELT's encoder, so `NativeCelt` now binds
+  `celt_encoder_create_custom`, `celt_encode` and `celt_encoder_destroy` for the test's use. The viewer itself encodes
+  nothing. *Reversed in step 3 (`1d1002e7b`):* the three imports moved to the test project's `CeltEncoder`, and
+  `NativeCelt` binds the decoder alone. The test encodes four 440 Hz frames at entry 4 (44100 Hz, 1024 samples, 128 bytes each) and decodes them on
+  the `_high` decoder. *Measured:* the correct mode gives 21 zero crossings at 5513 RMS, against 5657 encoded. Entry 3's
+  mode decodes the same frames to 20 crossings at 1778 RMS, so the **level** tells the two modes apart, not the pitch.
+  libcelt accepts the 1024-sample frame on either mode. Test: `Decode_AFrameEncodedAtEntry4_IsTheToneItCarried`.
+- **R11: nits.** `VoiceDecoding.Frame` compares names with `OrdinalIgnoreCase`, with no per-packet allocation.
+  `CeltVoiceDecoder.IsAvailable` now includes the `_high` mode's failure. `Idle`'s `now` default is gone. *Reversed in
+  step 3 (`1d1002e7b`):* `IsAvailable` answers for the shared mode alone, and `_high` is asked per kind through
+  `VoiceDecoding.Unavailable(VoiceKind.CeltHigh)`.
+
+*Evidence classes:* R6 is read from the binary. R10 is a measurement on frames the native encoder wrote, not on demo
+bytes. The rest is conformance on hand-built packets. Nothing was heard.
+
+### Group C, voice: step 3, the ring (2026-12-12)
+
+**Why the method changed (D269, at round 3).** Rounds 1 to 3 kept finding defects at one seam. The channel records were
+driven by the host's packets, but the samples came from the plan's spurts. Each round's fixes sat on that seam:
+resume and init rewinds wiped the records, a plan-to-host transition had no reslot, a plan start with no voice never
+freed its held record, `_decoders` went stale after a clear, and the restart raced a decode in flight. The lead ruled on
+2026-12-12: patching the seam is over, so remove it. The played path becomes the engine's state machine end to end, and
+`VoicePlan` leaves it.
+
+**The shape, as read above.** Per packet: `ProcessVoiceData`, then `Voice_GetChannel` / `Voice_AssignChannel`, then
+`Voice_AddIncomingData`, which decodes the packet into the channel's ring. Per frame: `Voice_Idle` counts the pad down,
+starts the sound at the crossing, and frees a starved channel. The mixer pulls the ring through `Voice_GetOutputData`
+(`0x180057dc0`). It fades over `voice_fadeouttime`, and it sets the starved flag on an empty read, which does not move
+the read pointer.
+
+**The port.**
+
+1. **`VoiceChannels` owns the rings and the decoders (Audio).** Each record holds a ring of decoded samples and its
+   count. Each record also holds a decoder per kind and its `CAutoGain`. `Init` makes the decoders afresh, as
+   `Voice_Init` does. `Voice_AssignChannel` resets the decoder and the gain, and reads `voice_scale`. Our decoders have
+   no reset, so the reset is a fresh decoder (*interpolated*, filed in step 2). `Add(entity, body)` frames the packet by
+   the codec in force, decodes it through the channel's decoder, runs the gain, and writes the ring. On overflow, the
+   oldest unread samples are lost (`FUN_180016fd0`). A packet framed as nothing writes nothing and moves no pointer, but
+   it still clears the starved flag, as each add does. `Read(channel, into)` is `Voice_GetOutputData`. It reads up to
+   what is asked, fades the samples whose ring count is inside the fade window, and fills the rest with silence. When
+   the ring is empty after the read, it sets the starved flag. The ring is at the codec's rate and holds
+   `0xac44 / 2 × codec rate / output rate` samples. The engine resamples into a ring at the output rate (`+0xac60`,
+   `+0xac68`), but the device resamples here (findings/31, item 3). Not ported: the underrun's copy of the last samples
+   read (*ported in round 9*), and the resampler's 0.999 start and carry. *Corrected since:* for CELT and `steam` the ring is now at the
+   init's rate and written through the engine's loop from the 0.999 carry ("step 3, the write loop ported", and the
+   round 5 and 6 fixes); the paragraph above holds only for `vaudio_speex` (D288).
+2. **The sink streams a voice (`IAudioSink.PlayStream` / `Feed`).** A started channel's sound is a stream voice. It goes
+   through the same dynamic channel pick, steal and spatialisation as any start (B730, B731), and the presenter feeds it
+   what each mixer pass reads from the ring. `AudioOutput` queues those samples as OpenAL buffers on both ear sources and
+   deletes them as they are played. A stream voice ends only when it is silenced, as the engine's voice sound ends only
+   at the channel's free. The first pass after a start reads `snd_mixahead` (0.1 s) ahead, as the mixer paints ahead of
+   the device; later passes read what the mixer's clock advanced.
+3. **The presenter runs the engine's order and nothing else.** Each pass on a frame the host covers does the following:
+   the mixer's read since the last pass (`Read` per started channel, fed to its stream), each packet the host heard in
+   `(last, tick]` through `cl_voice_filter`, its init and `Add`, then `Idle` once. A start makes the stream voice. A
+   free silences it. `Speaking` is the records' started set (`VoiceStatus`). The overdrive counts the records in use.
+   There is no spurt lookup, no `_byArrival`, no reslot, no hold, and no restart.
+
+**Seek and jump: where the state lives, and the honest limit.** D270 says a seek draws the playthrough, and B928 says
+engine state per frame comes from a stepper and checkpoints, never from f(tick). The voice state's input is already
+host state: the landed host's `HudHeard` holds every packet and init it read, compressed, and `StateCopy` checkpoints
+them with the host. The voice state itself (records, rings, decoders) cannot be: Core references no Audio, and the
+decoders are native, so `StateCopy` cannot copy them. libcelt 0.11, Speex and Opus expose no state copy. So a landing
+**steps** the state rather than restoring it. On the first pass the host covers after a jump, a step back, or a frame
+it did not cover, the presenter frees every channel. It then runs the heard packets from the first tick the host still
+holds (`HudHeard.CoveredAfter`) to the tick, silently, through `Add`, `Idle` and a read at demo time. That read is the
+playthrough's mixer at 1x, which is D270's oracle. The channels, the pads, the rings and the speakers land where the
+playthrough has them, **except** for what happened before the host's window:
+
+- **Decoders reset at the window's start.** A frame codec's first frames after it decode from a fresh state, where the
+  playthrough's decoder carried state from earlier packets. *Interpolated:* CELT and Speex converge within a few
+  frames.
+- **A channel assigned before the window** is assigned again by its first packet inside it, with a fresh pad. The
+  playthrough would have it started, with the same speaker, and possibly on another slot.
+
+Both are **group G's open item**: a checkpoint of the voice state at the host's checkpoints would need the native
+decoders' state carried. The closest alternative is to keep each live channel's packets since its assignment in the host
+and replay them on restore.
+
+**What stays of `VoicePlan`.** One consumer is off the played path: the seek HUD's speaker replay
+(`VguiHud.VoiceBefore`, through `VoicePresenter.SpeakingAt`). That replay is group G's (seek UI). It keeps the plan's
+layout (`From`, `Build`, `PlaysOutBy`) until group G moves it to the stepped records. `Render`, the fade arithmetic on
+a whole spurt, `KeptOffset`'s use on the played path, and every presenter path that reads spurts are deleted.
+
+**Tests, red first.** *Conformance, Audio* (`VoiceChannelsConformanceTests`): an add decodes into the ring, and a read
+returns exactly what was decoded. An empty read starves and moves nothing, so the next packet is read whole. The fade
+scales the tail by `1 - k / (N - 1)`. A packet framed as nothing on a started record keeps the ring. An assign resets
+the decoder. Overflow loses the oldest samples. *Presenter* (`VoicePresenterConformanceTests`, rewritten against the
+records): a heard packet starts a stream at the pad's crossing, and its samples are the decoded packet's. A starve
+silences it. A jump lands on the stepped records. A filter drops before assignment. *Output level:*
+`CorpusVoicePlaybackTests` plays z1800 through the host's heard packets, the records and a recording sink, and asserts
+that every stream carries speech.
+
+#### What landed (2026-12-12)
+
+The design above landed as written, with these details settled in the code:
+
+- **The mixer's clock.** Each pass reads `floor(to × rate) − floor(from × rate)` samples of each channel, from mixer
+  time, so no pass drifts. Mixer time is wall time, but it advances at most 0.1 s a pass (`MostMixedPerPass`). A long
+  hitch therefore reads 0.1 s, not the whole gap, and the ring underruns rather than jumping. Below full speed, the
+  channel underruns into silence and is not freed, because each packet clears the starved flag before the next
+  `Voice_Idle`. That is the engine's behaviour, measured by the presenter test that plays at half speed.
+- **The landing replays at 1x.** Frames with no channel in use are skipped to the frame before the next packet. Each
+  replayed frame reads `Interval × rate` samples silently, adds its packets, and runs `Idle`. The streams of the
+  channels started at the tick begin after the replay. A test lands a jump and compares the samples fed to a stream
+  with the playthrough's: they agree (1900 = 1900).
+- **A `cl_voice_filter` change no longer cuts voice.** Only a timeline change withdraws the presenter. A filter change
+  re-plans the seek HUD's speakers and leaves the channels, as the engine's filter acts only on later packets.
+- **OpenAL Soft paints about 64 frames past a starved stream's end.** The stream test reads its waiting level past
+  128 frames for that reason. *Measured* through the loopback device.
+- **A stream that runs dry is kept** and starts again at the next `Feed`, as the engine's voice sound waits on its ring.
+
+**Group G's open items, from this step:**
+
+1. The decoder state is not checkpointable, so a landing resets the decoders and reassigns any channel assigned before
+   the host's window (above).
+2. `SpeakingAt`, for the seek HUD, still reads the plan rather than the stepped records.
+3. The steal reads a stream's `SamplesLeft` as fed minus dequeued minus the played part of the current buffer,
+   interpolated. `CAudioSourceVoice`'s own count is not read.
+4. The underrun's copy of the last samples read is not ported (step 1, above).
+
+### Group C, voice: step 3 review, round 1 (2026-12-12)
+
+**A stolen voice sound frees its channel.** *Read from the binary* (engine.dll x64). `VoiceSE_StartChannel`'s sound is
+made by `FUN_18005a750`, which builds a `CAudioSourceVoice` (vtable `0x180362a50`, its channel at `+0x78`, a reference
+count at `+0x7c`). Its `ReferenceAdd` (`0x18005a510`) increments the count. Its `ReferenceRemove` (`0x18005a520`)
+decrements it and, at zero, calls the deleting destructor (`0x18005a3d0`). The destructor calls the free
+(`0x1800578c0`) with its channel. The free empties the record, ends the sound through `VoiceSE_EndChannel`
+(`FUN_18005a550`), and reports `VoiceStatus(ent, 0)`. So a steal, which deletes the channel's mixer and releases its
+source, frees the voice channel and ends the speaker's speaking. *Interpolated:* the mixer holds the source's one
+reference, as every other mixer holds its source's; the mixer's own release is not read here. Step 3 had kept the
+stolen channel speaking and unread, pinned by a test with no citation. That was wrong. The presenter now frees the
+channel at the next read, when the sink refuses the feed. Test: `Update_AStolenSound_FreesItsChannel`.
+
+**The other fixes:**
+
+- **The tick interval is the demo's on the played path.** `VoicePresenter.Interval` was set only when the seek HUD's
+  plan landed, so the pads and a landing used 0.015 s until then, and for ever if the plan faulted. The viewer now sets
+  it every pass from the timeline, and the presenter refuses a pass with no interval rather than padding by a default.
+  A demo with no accepted `svc_ServerInfo` passes `DEFAULT_TICK_INTERVAL` (`const.h:31`), the host's own interval until
+  one is accepted, as `PlaybackClock` already does.
+- **A landing replays the mixer by the same floor clock as a pass.** At 22050 Hz a 0.015 s tick is 330.75 samples, and
+  the replay read a whole 330 a frame, so the ring landed fuller than the playthrough's.
+- **A landing takes the start's `snd_mixahead` read on the start's frame**, as playing does, and the stream starts with
+  the last 0.1 s the replay read, which is what the playthrough's device still holds. Nothing more is read, so the ring
+  is the playthrough's. A short spurt now frees on the playthrough's frame.
+- **The inits read by the tick run** even when the host holds nothing before it.
+- **A packet read while `voice_enable` is 0 never plays**: `ProcessVoiceData` drops it, so the span is passed rather
+  than left for a landing to replay.
+- **A rejected frame is counted** (`VoiceChannels.RejectedFrames`) and logged.
+- **The ring's rate ceiling is pinned** by `Add_ALaterPacketAtAnotherRate_IsWrittenAtTheRingsRate`.
+- **The corpus pins the first stream exactly**: z1800's first voice stream is entity 1 at tick 18796, channel 8.
+- **Three tests that could not fail were deleted**: `PadTicks_AnyInterval_AgreesWithIdle` (a tautology),
+  `Construct_ByQuality_TakesThatModeTableEntry` (the tone test already proves the mode), and
+  `EngineChannel_ForTheThirdSlot_IsTen` (the presenter's channel-8 test covers the mapping).
+
+**What a landing costs, measured.** *Measured on the corpus* with the `voice-land` probe on z1800, 20 jumps, warm. A
+landing over the seek HUD's window (800 ticks) took 7.86 ms at worst before this round (measured, `voice-land` probe), and a landing over the whole
+file took 61 to 115 ms (measured, `voice-land` probe). Two changes brought them down:
+
+1. **A landing decodes only at the tick.** The replay runs the ring by sample counts and keeps each packet since the
+   assignment. At the tick, `VoiceChannels.Settle` decodes them. Alone this barely helped (worst 3.22 ms on the window,
+   the whole file unchanged; measured, `voice-land` probe).
+2. **The ring writes and takes in block copies**, not sample by sample. The fade scales only samples read while the ring
+   holds `N` or fewer, so a read takes `Count - N` whole and fades the rest.
+
+After both, with the settle decoding only the last packets that covered the ring: the window's worst landing was 1.03 ms
+(0.5 to 0.74 ms typical), and the whole file's 28.37 ms (measured, `voice-land` probe).
+
+**That settle was a divergence, and it is gone.** It started the decoder and `CAutoGain` fresh at the suffix, so the
+first samples could differ from the playthrough's. A seek to a tick must equal playing to it (D270). *Read from the
+binary* (engine.dll x64): the decoder's state begins only at `Voice_AssignChannel` (`0x180057350`). For a free record it
+calls the decoder's vtable `+0x28` (its `ResetState`, on the decoder at record `+0xac70`) and `CAutoGain::Reset`
+(`FUN_1800591d0`, block 128 with `voice_maxgain`, `voice_avggain`, `voice_scale`). `Voice_AddIncomingData`
+(`0x180056eb0`) only decodes (vtable `+0x20`) and gains (`FUN_180058fe0`) packet by packet; it resets nothing. A freed
+channel's next packet is a new assignment, so a talk spurt after a starve also resets. `Voice_Init` makes all five
+decoders afresh and frees every record. So `Settle` now decodes every packet since the assignment, and gains each one
+as it is decoded, as the playthrough does. It writes only the last `Count + lead` samples. Test:
+`Settle_AMidSpurtSuffix_EqualsThePlaythroughsSamples`. A decoder that restarts at each packet reddens it, and so does a
+gain that is not the channel's.
+
+**The exact route costs more than 1 ms.** Two runs of `voice-land z1800 20`, warm (measured, `voice-land` probe):
+
+| | worst, host's window | worst, whole file |
+|---|---|---|
+| run 1 | 16.66 ms (settle 15.37) | 66.69 ms (settle 17.06) |
+| run 2 | 3.59 ms (settle 2.59) | 55.62 ms (settle 23.84) |
+
+The worst is the jump to 46039. There a spurt is in progress at the tick, and the settle decodes it from its
+assignment, up to 73 packets on the window. Every other jump settles nothing (0.00 ms). Without a spurt in progress, the
+replay is all of the cost: at most 1.71 ms for 75 packets (jump to 31651), against 1.03 ms before. That replay is what
+took the earlier 1.03 ms worst. Exactness was not traded for time. The two runs differ by a factor of four on the same
+jump, so a single run's worst is noise-dominated.
+
+### Group C, voice: step 3 review, round 2 (2026-12-12)
+
+**The landing reconstructed the device, and that was the wrong shape.** It replayed the ring by counts in a parallel
+`Replay`, then rebuilt what the device held from a lead count (`Settle`'s lead slice, `_leads`). Four reviewers found
+forms of the same fault. The lead was not faded, though `Voice_GetOutputData` fades a read while the ring holds `N` or
+fewer, which the defaults make normal. The pads of silence a read hands on were missing. A short start was made longer.
+An overflow after a read put the lead in the wrong place. A state machine is ported as a state machine
+(`docs/memory/a-state-machine-is-ported-as-a-state-machine.md`), and a seek draws the playthrough (D270).
+
+**Now the landing runs the playthrough's own steps.** `VoicePresenter.Step` is one pass: the mixer's read (`Mix`), the
+span's packets (`Hear`), `Voice_Idle` (`Idle`), and the starts and steals inside them. The played path calls it once a
+pass. A landing calls it once a frame at 1x, from the first frame the host covers to the tick, into a device that keeps
+what it is handed (`Tape`). Each channel sounding at the tick then starts with what the playthrough's device still
+holds: everything it was handed after what it has played, which is what the mixer read since the start. `Settle`,
+`Deferred`, `_leads`, `Lead`, `Replay` and `ReadSilently` are gone. Every packet is decoded as it is replayed, so the
+decoder and the gain carry their state from the assignment by construction. Test:
+`Update_AJump_StartsWithWhatThePlaythroughsDeviceHolds`, which compares the landed start sample for sample against the
+playthrough's own handed samples, then the next read and the ring. It uses a counting decoder, the engine's fade, a tick
+inside the fade before a spurt's end, and an overflowing stream.
+
+**The tape grants every start, so a steal does not replay.** *Not ported, and named:* a voice's sound is stolen only by
+another sound's start, which the landing does not replay. The playthrough frees a stolen channel at its next read, and
+the next packet assigns it afresh with a new pad and decoder. A landing after such a steal keeps the channel. Closing it
+needs the sound presenter's landing and the voice landing to replay into one device, which is group G's.
+
+**A channel started on nothing now starts.** *Read from the binary:* `Voice_Idle` (`0x180058090`), for each record
+whose pad crosses zero, calls `VoiceSE_StartChannel` (`FUN_18005a670`) and `VoiceStatus(ent, 1)` whatever the ring
+holds. The presenter returned when the start's read was empty, so the channel was never read, never starved, never
+freed, its speaker stuck speaking. Now the sound starts on nothing, the next read starves it, and the `Voice_Idle` after
+frees it. `AudioOutput` refused an empty start (`Unplayable`); a stream may now start empty, queued with no samples, and
+its first feed starts it. Tests: `Update_APacketAKnownCodecFramesAsNothing_StartsOnNothingAndIsFreedAfter`,
+`PlayStream_AnEmptyFirstRead_StartsAndTakesReads`.
+
+**A start the device refuses keeps its channel.** *Interpolated:* with no mixer for the source, nothing calls
+`Voice_GetOutputData` on the channel, so it is never starved and `Voice_Idle` keeps it speaking until a `Voice_Deinit`.
+`S_StartSound`'s failure path is not read here. The presenter already did this; it now says why.
+
+**The span voice was off for stays dropped.** `ProcessVoiceData` drops a packet read while `voice_enable` is 0. A
+landing that followed re-enabling without a jump (the host's first covered frame after one it did not cover) replayed
+from the host's first packet, the dropped ones too. It now starts after the last tick voice was off for. A jump or step
+back clears that, since it lands on the playthrough with voice on. Test:
+`Update_ALandingRightAfterVoiceComesOn_ReplaysNothingReadWhileOff`.
+
+**The other fixes:**
+
+- **One interval.** `VoicePlan.From` was handed the raw `IntervalPerTick` while the channels had the
+  `DEFAULT_TICK_INTERVAL` fallback; both now take `ViewerPresenter.VoiceInterval`.
+- **Rejected frames are counted on the played path only**, so a landing's replay does not count them again, and the
+  warning is logged once a demo.
+- **The probe reports the presenter's own numbers**: the packets the replay handed on and its time
+  (`VoicePresenter.LastLanding`), not a recount from the heard list (B243), and both columns are timed warm.
+- **Tests restored for live code** deleted last round: `VoicePlan.PadTicks` at three intervals, the channels `8 + index`
+  at three speakers, and the CELT frame size by decoding a frame at each quality.
+
+**What the stepped landing costs.** Two runs of `voice-land z1800 20`, both columns warm (measured, `voice-land` probe):
+
+| | worst, host's window | worst, whole file |
+|---|---|---|
+| run 1 | 32.48 ms (jump to 46039, 73 packets) | 55.47 ms (jump to 43161, 529 packets) |
+| run 2 | 5.91 ms (jump to 31651, 75 packets) | 53.59 ms (jump to 43161, 529 packets) |
+
+The replay is the whole cost: starting the sounds after it is under 0.1 ms on every jump. Run 2 put the jump to 46039 at
+4.04 ms against run 1's 32.48 on the same 73 packets, so run 1's figure is noise. Every packet is decoded as it is
+replayed. Round 1's first figure, 7.86 ms, also decoded every packet in the window. So the window's cost sits where
+decoding every packet put it, above the 1 ms bar. Exactness is not traded for it. *Interpolated:* the decode is most
+of the replay; the split between decode and the rest of a step is not timed.
+
+### Group C, voice: step 3 review, round 3 (2026-12-12)
+
+**A channel started on nothing never started on the device.** Round 2's empty start built its sound at the ring's rate,
+and a channel no packet had framed a sample for had no rate yet: 0. `AudioOutput.Start` refuses a rate of 0
+(`Unplayable`), so the real device refused the start that the landing's tape had granted. The speaker stayed stuck
+speaking, and the landing diverged from the playthrough.
+
+*Read from the binary:* the engine's source never takes its rate from a packet. `FUN_18005a750` creates the
+`CAudioSourceVoice`, and its rate is `FUN_180058e80`, which is `FUN_18021eaa0(DAT_1804611bc)`. `DAT_1804611bc` is the
+output rate `Voice_Init` (`0x180058700`) set: the init's rate, or 44100 for `steam` with no rate. The port's ring is at
+the codec's rate, fixed once an assignment by its first packet. A channel whose ring still has no rate when its pad
+crosses zero now takes the init codec's decode rate (Speex 8000, CELT 22050, CELT high 44100), or `steam`'s output
+rate. *Interpolated, and corrected in round 4:* those three codec rates are this port's decoders' rates, not a value
+the engine was read to use. The engine's ring is at `DAT_1804611bc` for every codec. Tests: `Idle_AChannelStartingOnNothing_HasTheInitsRate` at each codec, and
+`PlayStream_AVoiceChannelStartingOnNothing_StartsOnTheDevice` through the loopback device. The second test's control
+is the same empty start at rate 0, which the device refuses.
+
+*Ceiling, named:* a ring's rate is pinned once it is set. A `steam` channel that starts on nothing at 44100, then gets a
+SILK or Opus packet at another rate, has that packet written at 44100. That is the same pinned ceiling a later packet
+at another rate had before.
+
+**A feed is buffered at the start's rate, confirmed.** `AudioOutput.Feed` builds each chunk at
+`found.Sound.SampleRate`, the rate of the sound the stream started with (`AudioOutput.cs`, the `chunk` in `Feed`), and
+not at the feed's own rate. Since the ring's rate is fixed for the assignment, every feed of a stream is at its start's
+rate, so this loses nothing.
+
+**The tape refuses what the device refuses, by one check.** `AudioOutput.Startable` holds the device's refusal before
+any channel is weighed (a rate, channels, and samples unless it streams). `AudioOutput.Start` and the landing's tape
+both call it, and so does the tests' recording device.
+
+**The tape also grants what the device can refuse for want of a channel or a source.** *Not ported, and named, beside
+the steal (round 2):* the real device can refuse a start as `NoDynamicChannel` or `NoSource` when the other sounds hold
+every channel. Those sounds' starts are the sound presenter's, which the landing does not replay. So a landing grants a
+start that the playthrough's device refused. This is group G's, with the steal: both need the two landings to replay
+into one device.
+
+**The other fixes:**
+
+- **A landing with no heard list reports nothing**: `LastLanding` is now `(0, 0)`, not the previous landing's numbers.
+- **The tape keeps one buffer a voice** of the start's length, with the newest feed shifted in, not every sample fed.
+- **"Counted on the played path only" has a test**, `Update_AJumpReplayingRejectedFrames_CountsThemOnlyAsPlayed`. The
+  test decoder returned the samples it wrote, where the contract is the frames it rejected
+  (`IVoiceStreamDecoder.Decode`). It now returns a set count, 0 by default.
+
+### Group C, voice: step 3 review, round 4 (2026-12-12): the ring's rate, read
+
+The review asked for the ring to be at the init's rate, with each packet resampled from its codec's rate into it. The
+read below shows the engine does not resample from a codec's rate at all. So that port waits on a read of the codec
+plugins, and this round changes no code for it. *Read from the binary* unless marked otherwise:
+
+- **The ring's rate is the init's.** `Voice_Init` (`0x180058700`) sets `DAT_1804611bc` to the init's rate. For `steam`
+  with a rate of 0 it sets 44100 (`0xac44`) instead. `ProcessVoiceInit` (`0x1801fa2b0`) passes the message's field at
+  offset 300 as that rate. For a non-`steam` codec with a rate of 0, `DAT_1804611bc` is 0.
+- **`Voice_AddIncomingData` (`0x180056eb0`) steps through the decoded samples at `r / DAT_1804611bc`.** Here `r` is
+  `DAT_1804611bc`, passed through `FUN_18021eaa0`: `divsd xmm7, xmm0` at `0x18005708b`. So the step is exactly 1, and
+  it is not the codec's rate over the ring's. Each output sample is linear between `s[floor p]` and `s[floor p + 1]`,
+  truncated to a short (`cvttsd2si` at `0x180057117`). The loop runs while `p < n - 1`, a strict `comisd` at
+  `0x18005708f` and `0x180057129`. The fraction left over is carried at record `+0xac60` (`0x18005718c`). With a step of
+  1, a packet of `n` samples writes `n - 1`. *Corrected in round 5 of review:* this read assumed a carry of 0, so that
+  the last sample is dropped. `Voice_AssignChannel` starts the carry at 0.999 (see "Speex against the old 32-bit
+  client" and the round 5 fixes below), so it is the first sample that is effectively dropped.
+- **Steam's decompress is asked for the ring's rate.** `DecompressVoice`, vtable `+0x58`, gets `r` as its rate, so
+  Steam resamples SILK and Opus itself. A non-`steam` codec's plugin output (vtable `+0x20`) is taken as if it were at
+  the ring's rate.
+- **`FUN_18021eaa0` makes the rate 11025 when the byte at `DAT_18047c9ed` is set.** That byte is at `+0x13d` of the
+  object at `0x18047c8b0`. `FUN_18021f580` sets it to 1: it opens a file, starts `Voice_RecordStart` (`0x180058b00`) on
+  that path, and calls `FUN_180057960`. `FUN_18021f750` clears it, after `Voice_RecordStop` (`FUN_180058cf0`). So the
+  byte is a client-side voice recording to a file. A demo played back never sets it, so the 11025 branch cannot be
+  reached from the viewer.
+- **With a ring rate of 0** (non-`steam`, no rate in the init), the step is 0/0, a NaN. The loop writes `s[0]`, then
+  `p` is a NaN and every later comparison fails. The carry stored is a NaN too, so later packets write nothing.
+  *Arithmetic*, from the bytes above.
+
+*Open, and the reason this round stops:* what rate the `vaudio_speex` and `vaudio_celt` plugins decode at. This port's
+decoders run at 8000 (Speex) and 22050 (CELT). Our reader leaves a legacy init's rate empty (`NetMessageReader`, its
+comment: "22050 for celt, 11025 otherwise"), where the engine's reader fills it in. If the engine fills in 11025 for
+Speex and the plugin decodes at 8000, the engine plays Speex at 11025. That would be 1.38 times fast, unless the plugin
+itself resamples. Also not read: how a `vaudio_speex` init carrying a Steam payload (B441) reaches Steam's decoder,
+since the non-`steam` path above hands it to the plugin. Both need `vaudio_speex.dll` and `vaudio_celt.dll` read.
+
+**The other fixes:** the rejected-frames test now also asserts the channels' own count after the jump: 4, the
+control that the landing decoded both packets again. `Update_ALandingWithNoHeardListAfterOneWithPackets_ReportsNothing`
+tests the `(0, 0)` branch.
+
+### Group C, voice: step 3 review, round 5 (2026-12-12): which build, and what the plugins say
+
+**Which build every address in this finding belongs to.** All the `engine.dll` addresses in this finding, rounds 1 to
+4 included, were read in the Ghidra program `engine.dll`. Its PE `TimeDateStamp` is `0x6A0CF620`, from 2026-05-19
+(`docs/memory/an-engine-address-belongs-to-one-build.md`). TF2 updated on 2026-12-12 to `PatchVersion=11336148`. The new
+`bin/x64/engine.dll` has `TimeDateStamp` `0x6B1C58E9` (2026-12-11 20:11 UTC). A copy of it is under
+`D:\ghidra-proj\build-11336148`. The new build was checked against the old bytes (*measured*, a byte comparison):
+
+- **`Voice_Init`** (old `0x180058700`) is in the new file at file offset `0x59a10`. Of its 928 bytes, 107 differ, in 56
+  runs, none longer than 3 bytes: only the RIP-relative and call displacements moved. The code is the same.
+- **`Voice_AddIncomingData`'s write loop** was recompiled. Its bytes are not found, so it was read again by hand from
+  the new file, at file offset `0x58370` onward. The floor of `p` is now a call, where it used to be inlined as
+  `cvttsd2si` with a `movmskpd` sign fix. Other registers are used. The arithmetic is unchanged:
+  - the step is `movd xmm8, [rsp+0x40]` over the output rate, by `divsd`;
+  - the bound is `lea eax, [rsi-1]`, with a strict `comisd` and `jb` back;
+  - each sample is `(p - floor p) × (s[i+1] - s[i]) + s[i]`, truncated by `cvttsd2si` and written 2 bytes at a time;
+  - the carry `p - floor p` is stored at record `+0xac60`, and the byte store at `+0xac68` is still there.
+- **The 11025 override and its byte** are both still there. The `jz` / `mov dword [rcx], 0x2b11` / `ret` body is at file
+  offset `0x222017`. The `+0x13d` set to 1 is at `0x222bce` and the clear to 0 at `0x222cde`.
+
+**How the engine picks the decoder: by the codec's name, not the payload.** *Read from the binary* (the May build, its
+bytes unchanged as above). `Voice_Init` sets `DAT_18051ee50` to "the name is `steam`" (`DAT_18051ee50 = iVar6 == 0`).
+`Voice_AddIncomingData` takes Steam's `DecompressVoice` only when that byte is set. For any other name it calls the
+plugin `Voice_Init` loaded by that name (`FUN_180191390`: the filesystem's `LoadModule`). So a `vaudio_speex` init
+whose packets carry a Steam payload with SILK inside (B441) is not decoded as SILK by the engine. It goes to the Speex
+plugin.
+
+**The 64-bit client cannot load the Speex plugin.** `bin/x64` ships `vaudio_celt.dll` and `vaudio_minimp3.dll`, and no
+`vaudio_speex.dll`. `bin/` has a 32-bit `vaudio_speex.dll` (318,104 bytes, 2026-12-09), which a 64-bit process cannot
+load. This was already measured on the live client: `vaudio_speex` printed "Unable to load voice codec 'vaudio_speex'.
+Voice disabled." (`docs/measurements/2026-10-28-era-specimens-v2-plan.md`, and findings/06, "The 64-bit client ships no
+`vaudio_speex.dll`"). On that failure `Voice_Init` deinits and returns, so no channel has a decoder. Every later packet
+is dropped before any decode.
+
+**So in today's TF2, a `vaudio_speex` demo has no voice at all.** That covers every 2007 to 2013 era specimen, and every
+B441 demo that carries SILK. Parity would silence them. Findings/06 names decoding Speex as this project's founding
+argument: it "reads voice the live game no longer can". So parity here would remove a feature, which D246 says goes to
+the owner before any code. This round stops there. The questions only the owner can answer:
+
+1. Does Speex voice stay as an addition above the engine? It would go in `docs/ABOVE-VALVE.md` with a test.
+2. If it stays, what reference does it follow, since the live client gives none? The 32-bit client's `vaudio_speex.dll`
+   could give its decode rate.
+
+**CELT, from the plugin.** The new `bin/x64/vaudio_celt.dll` (`TimeDateStamp` `0x6B162769`, 2026-12-07) differs from
+the copy read in August (`0x6A0CF5DD`, under `D:\ghidra-proj\celt-analysis`). It still holds 22050 three times at a
+12-byte stride (file offsets `0x3c214`, `0x3c220`, `0x3c22c`). That is the shape of findings/02's mode table, whose
+`{22050, 512, 64}` entry is quality 3. *Measured* (a byte search), not decompiled again. A CELT init in the corpus
+carries 22050, so for CELT the ring's rate, the plugin's rate and the init's rate are all the same. That leaves the write
+loop as CELT's only divergence: `n - 1` samples a packet.
+
+### Group C, voice: step 3, the write loop ported for CELT and `steam` (2026-12-12)
+
+The engine's write, as read in rounds 4 and 5, is now `VoiceChannels.Stepped`. Starting from the carried position `p`,
+and while `p < n - 1`, it writes the sample linear between `s[floor p]` and `s[floor p + 1]`, truncated to a short. Then
+`p` grows by the step. The fraction left over is carried in the record, as the engine carries it at `+0xac60`. The
+step is `FUN_18021eaa0(rate) / rate`: 1 in playback, and a NaN at a rate of 0. *Corrected in round 5 of review:* this
+port started the carry at 0. The engine starts it at 0.999, and the resample below now runs across packets. See "the
+round 5 fixes" below. Under every init but `vaudio_speex`:
+
+- **The ring is at the init's rate** (`DAT_1804611bc`). For `steam` with no rate that is 44100, and an init carrying
+  0 gives 0. Its length is always `0xac44` bytes. This replaces the old per-packet rate, which the ring took from its
+  first packet.
+- **CELT is written raw at that rate.** The plugin decodes at the mode's rate, which is the init's 22050 on every CELT
+  specimen.
+- **SILK and Opus under `steam` are resampled to the ring's rate first.** *Interpolated, and named in the code:*
+  Steam's `DecompressVoice` does this itself, by a method that is closed. Here it is the same linear stepping from each
+  packet's start, at codec rate over ring rate. Then the engine's step of 1 writes `n - 1` of the result.
+- **A ring rate of 0** writes a packet's first sample, then carries a NaN, so nothing later is written.
+- **An init carrying no rate** (a legacy quality) takes the codec's rate. The engine's reader fills one in, and that
+  fill is not read yet.
+
+**`vaudio_speex` keeps its old path, pending the owner** (round 5): the ring at the codec's rate, every sample
+written. The HUD plan (`VoicePlan`) still lays out spurts on the old arithmetic. That is group G's. *Corrected in
+round 5 of review:* the plan is ported in this branch after all (D261: a filed part is not split off).
+
+Tests: `Add_TwoCeltPackets_WriteEachButItsLastSample` (exact values),
+`Add_AtARingRateOfZero_WritesTheFirstSampleThenNothing`, `Add_AnOpusPacketUnderSteamWithNoRate_IsWrittenAt44100`
+(880 of 480 at 24 kHz), and `Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate`, which replaces the pinned
+ceiling.
+
+**The corpus control** (*measured*, the `voice-written` probe with the native decoders; "framed" is what the old path
+wrote):
+
+| demo | init | packets | framed | written |
+|---|---|---|---|---|
+| `z1800` | `vaudio_celt` 22050 | 806, four speakers | 555,520 | 554,714 (framed less one a packet, every speaker) |
+| `tf2-live-build11138802-spec-pov` | `vaudio_celt` 22050 | 79 | 54,272 | 54,193 |
+| `tf2-2011-build4604-spec-pov` | `vaudio_speex`, no rate | 88 | 32,480 | 32,480 (unchanged, as intended) |
+
+No gcor demo carries `steam` voice. The live specimen was recorded with `sv_voicecodec vaudio_celt`, so the `steam`
+path is held by the synthetic tests alone.
+
+### Group C, voice: Speex against the old 32-bit client (2026-12-12)
+
+**The owner's answer** to round 5's question, verbatim: *"I mean thats technically still parity with old clients.
+parity with old clients is still parity, but I need to know the difference between what we are doing and what old 32
+bit tf2 did"*. So Speex voice follows the old 32-bit client, and it gets no `docs/ABOVE-VALVE.md` entry. This round is
+read-only: it reads that client and lists every difference, and it ports nothing.
+
+**The builds read.** Both were read in the Ghidra MCP server, and the addresses belong to these builds only:
+
+- **`engine-2011.dll`**: the 32-bit `engine.dll` of June 2011, build 4604, in Ghidra project `tf2engine2011`. It is the
+  era of the Speex specimen `tf2-2011-build4604-spec-pov`, so it is the client that played that demo.
+- **`vaudio_speex-live-x86.dll`**: today's 32-bit `bin/vaudio_speex.dll` (318,104 bytes, 2026-12-09), in project
+  `tf2vaudiospeex32`. *Interpolated:* this shipped plugin is taken to decode as the 2011 one did. The Speex bitstream is
+  fixed, and the plugin's `VoiceCodec_Frame` wrapper is too thin to have changed in any way that matters (see below).
+  The 2011 plugin itself was not read.
+
+**What was read** (*read from the binary* unless marked otherwise):
+
+- **The plugin decodes at 8000 Hz nominal, 160 samples a frame, and does no resampling.**
+  - `VoiceEncoder_Speex::Init` (`0x10012040`) picks narrowband mode (`0x10036d40`). It sets `SPEEX_SET_SAMPLING_RATE`
+    to 8000 and `SPEEX_SET_ENH` to 1 on the decoder. The raw frame is `0x140` bytes, which is 160 samples.
+  - The engine quality maps to bytes a frame and a Speex quality: 2 gives 15 bytes and quality 2, 3 gives 20 and 4,
+    4 gives 28 and 6, and 5 gives 38 and 8. Any other quality gives 6 and 0.
+  - `DecodeFrame` (`0x10011ea0`) is `speex_bits_read_from`, then the float `speex_decode` into 160 floats. Each float
+    goes to a short by `CVTTSS2SI` (truncation), and the low 16 bits are stored. There is no clamp and no gain.
+  - `VoiceCodec_Frame::Decompress` (`0x10011c80`, vtable `0x100281a8` slot 4) decodes whole frames while a full frame
+    is left. A partial tail is dropped. It returns the number of samples.
+- **The 2011 engine plays every voice at 11025 Hz.** Its one wave format is static at `0x10387e30`: PCM, mono,
+  `nSamplesPerSec` `0x2b11` (11025), 16-bit. `FUN_101c2680` can only force that same 11025. `Voice_Init`
+  (`0x101abc50`) takes a codec name and no rate. It opens capture at that 11025, and calls the codec's `Init(4)`.
+- **So Speex in 2011 was 11025 Hz on both ends.** The microphone captured at 11025, and 160-sample frames went through
+  a narrowband codec that is nominally 8 kHz. Each decoded 160 samples were written back at 11025 with no resampling.
+  The "8000" is a label inside the codec, not the rate anyone heard. (*Arithmetic:* capture rate = playback rate =
+  11025, and the step below is 1.)
+- **`Voice_AddIncomingData`** (`0x101ac100`):
+  - It decodes by the frame codec, unless `sv_use_steam_voice` is in force (`DAT_10387e42`, set each frame in
+    `Voice_Idle` `0x101ac390`). In that case the whole payload goes to Steam's `DecompressVoice` (vtable `+0x2c`), with
+    the arguments `(data, length, buffer, 0x5800, &written)` and no rate.
+  - Then AutoGain (`0x101ac680`).
+  - Then the write `FUN_101aa250`, with step = `DAT_10387e34` × `9.070294784580499e-05`. That constant is 1/11025, so
+    the step is exactly 1.
+  - The write loop has the x64 shape: it runs while `p < n - 1` (`fcomi` and `jc`). Each sample is
+    `frac × (s1 - s0) + s0`, truncated by `_ftol`, and the carry `p - floor p` is kept at record `+0x5640`. **So the old
+    engine also writes `n - 1` samples a packet.**
+- **The carry starts at 0.999, not 0, in both engines.** The 2011 channel assign (`FUN_101aa5e0`) calls the record
+  reset `FUN_101aa3f0`. That reset stores the double `0x3feff7ced916872b` (0.999) at `+0x5640`, clears the last-sample
+  word at `+0x5648`, and stores 0.2f at `+0x564c`. The x64 build does the same at its carry `+0xac60`, in
+  `FUN_180057350` at `0x180057451` and in `FUN_180055600` at `0x180055840` (the stores to `+0xac60`; round 6 corrected
+  `0x18005743f` and `0x180055836`, which are the `mov rax, imm64` loads of the constant just before them).
+  - With a step of 1 the carry stays 0.999, and the count stays `n - 1`. Each written sample is
+    `0.001 × s[i] + 0.999 × s[i + 1]`, so the written stream begins at `s[1]` rather than `s[0]`.
+  - **This also applies to the CELT and `steam` path that 150e6f017 ported.** That port starts the carry at 0.
+- **AutoGain matches ours.**
+  - Reset (`0x101ac620`): the block is `0x80`, and the gains are `voice_maxgain`, `voice_avggain` and `voice_scale`,
+    as passed by `FUN_101aa3f0`. The current and next gains are 1.0, and the fixed gain is `0x80`.
+  - The per-block update has the same float order as `VoiceAutoGain.Process`, with a truncating `CVTTSS2SI`.
+- **No `voice_buffer_ms`: the jitter pad is a fixed 0.2 seconds.** The 2011 binary has no such string. The 0.2f at
+  `+0x564c` is a per-channel timer. `Voice_Idle` subtracts the frame time from it, and when it crosses 0 it starts the
+  channel (`FUN_101adc50`).
+- **The fade window is in 11025-Hz samples.** `Voice_Idle` sets `DAT_10387e44 = max(2, (int)(voice_fadeouttime ×
+  11025.0))` and `DAT_10387e48 = 1 / (N - 1)`. The 11025 is a constant there, not the record's rate.
+
+**The difference table.** "Ours" means `fix/d283-group-c-voice` at `150e6f017`.
+
+| behaviour | old 32-bit TF2 (build 4604 engine; today's x86 plugin) | ours now | same? | audible effect |
+|---|---|---|---|---|
+| Speex decode rate | 160 samples a frame, nominally 8000; `Init` `0x10012040` | 160 samples, `SpeexVoiceDecoder.SampleRate = 8000` (`SpeexVoiceDecoder.cs:30`) | same decode | none by itself |
+| **rate Speex is played at** | **11025**: static format `0x10387e30`, step 1 in `0x101ac100` | **8000**: the ring is at the codec's rate (`VoiceChannels.cs:258`) | **different** | **large.** Ours plays every Speex voice 11025/8000 = 1.378 times too slow, about 5.5 semitones low, and each spurt lasts 38% longer. Old TF2 played it at the speed and pitch it was spoken. |
+| samples written a packet | `n - 1` (`FUN_101aa250`, bound `p < n - 1`) | `n`, every sample (`VoiceChannels.cs:258-259`) | different | one sample lost a packet, 1/11025 s; not audible by itself |
+| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x180057451`) | 0, on every codec (since round 5, `VoiceChannels.AssignCarry` in `VoiceRingWrite`) | different | a one-sample shift a channel; not audible. *Since the round 5 fixes:* 0.999 for CELT and `steam`; the Speex path writes raw and has no carry. |
+| float to short | `CVTTSS2SI` truncation, low 16 bits kept, no clamp (`0x10011ea0`) | `speex_decode_int` in a `FLOATING_POINT` libspeex 1.2.1 (`SpeexVoiceDecoder.cs`, `tools/native-audio/build.ps1:70`); *not re-read this round:* libspeex rounds and clamps there | different | at most 1 LSB a sample, except at overflow, where Valve wraps and we clamp. Inaudible except as a click on a clipped peak. |
+| perceptual enhancement | `SPEEX_SET_ENH` = 1 | libspeex's decoder default; *not re-read:* on | same, pending a read | none expected |
+| frame slicing | whole frames of the quality's bytes, the tail dropped (`0x10011c80`); `Init(4)` gives 28 bytes | whole 28-byte frames, the remainder dropped (`VoiceDecoding.cs:49`, `:81`, `:234`) | same | none |
+| AutoGain | block 128, `voice_maxgain`, `voice_avggain`, `voice_scale` (`0x101ac620`, `0x101ac680`) | `VoiceAutoGain` | same | none |
+| jitter pad before the channel starts | fixed 0.2 seconds (`+0x564c`, `Voice_Idle` `0x101ac390`); no `voice_buffer_ms` | `voice_buffer_ms`, default 100 ms (`VoiceChannels.cs:61`, `:461`, `:504`), the x64 rule | different | the old client starts each spurt 0.1 seconds later than ours |
+| fade window | `max(2, voice_fadeouttime × 11025)` samples, a constant rate (`0x101ac390`) | `max(2, record.Rate × voice_fadeouttime)` (`VoiceChannels.cs:347`), so 8000 × for Speex | different in samples | the same 0.1 seconds once the ring is at 11025; today it is 800 samples at the wrong speed |
+| ring capacity | *interpolated from the record layout:* about `0x562c` bytes between `+0x14` and `+0x5640`, so about 11025 samples, 1 second. *Read in round 8:* `FUN_102ad070` makes each of the five rings with `FUN_101748a0(0x5622)`, exactly 11025 samples | `Capacity(8000, 8000)` = 22050 samples (`VoiceChannels.cs:67`) | different, *interpolated* | only when a speaker overruns 1 second of backlog |
+| B441: a `vaudio_speex` init carrying Steam SILK | not chosen by the payload. Under `sv_use_steam_voice` everything goes to Steam's `DecompressVoice` with no rate argument (`0x101ac100`), then 11025 with step 1. Without it, the Speex plugin decodes the bytes as Speex frames. *Published, not read here:* the old Steamworks `DecompressVoice` output 11025 Hz. | chosen by the payload's CRC32 shape (`VoiceDecoding.cs:65-67`); SILK decoded at 16000, the ring at 16000 (`VoiceChannels.cs:258`) | different route; *interpolated* same speed | SILK at 16000 played at 16000 is the right speed and pitch. Old TF2 with Steam voice enabled heard it at 11025 (narrower band). With it disabled, it heard Speex decoded from SILK bytes: noise. Which flag each B441 demo was recorded under is not known from the demo. |
+
+**Not read in this round:**
+
+- The 2011 mixer's read side: `CAudioSourceVoice`, `snd_mixahead`, and the starved-channel timeout. `snd_mixahead`
+  exists as a string (`0x102f69ec`). Its reads were not followed.
+- The 2011 plugin itself. Today's x86 plugin stands in for it, as interpolated above.
+- The default of 2011's `voice_fadeouttime`.
+- libspeex 1.2.1's `speex_decode_int` rounding, which is from memory and not re-read here.
+
+**Not ported, as the lead asked.** The row that matters is the playback rate. The rest are one-sample or one-LSB
+effects, plus the start-delay difference of 0.1 seconds.
+
+**Ported in round 8, after the owner's picks (D288 addendum).** Every row of the table above now reads "same" except
+B441's, which is kept above Valve. *Read from the binary* before the port, beyond what the table already cites:
+
+- **The 2011 `Voice_GetOutputData`** is `FUN_101aa470` (the "Voice - mixed" string at `0x102f8ce0` is used at
+  `0x101aa5ba`). It matches the x64 `0x180057dc0`, statement for statement: the read is capped at what was asked and at
+  the caller's buffer, the fade runs over the last `N` from `DAT_10387e44` and `DAT_10387e48`, a short read is padded by
+  repeating the samples just read and then by silence, and an empty ring sets the starved byte (`+0x564a` of the
+  record). So one `VoiceChannels.Read` serves both clients, and only `N` differs: it is counted at the ring's rate,
+  which is now 11025 for Speex. *Corrected in round 9:* the padding copy was not yet in `Read` when this was written,
+  as item 1 of step 3 says; round 9 ports it (below).
+- **The ring write** `FUN_10174810` drops the oldest on overflow (`count = size`, `read = write`), as x64's does.
+- **Not ported, because nothing reads it:** the record reset clears a last-sample word at `+0x5648`, and
+  `Voice_AddIncomingData` stores `(short)*(char *)(buf + n)` there. See the trace below.
+
+**The `+0x5648` word is written and never read** (*read*, build 4604 `engine.dll`, every access found):
+
+| address | function | access |
+|---|---|---|
+| `0x101aa424` | `FUN_101aa3f0`, the record reset | `mov word [ESI+0x5648], 0` |
+| `0x101ac27a` | `FUN_101ac100`, `Voice_AddIncomingData` | `mov word [EDI+0x5648], AX` |
+
+The search for a reader, and its control:
+
+- An operand search for `0x564` across the whole program finds only `+0x5640` (the carry), `+0x564a` (the starved
+  byte) and `+0x564c` (the pad), in the voice functions, besides the two writes above. Those three hits are the
+  control: the search does find the record's fields that are read.
+- The only cross-reference to the absolute address `0x105b6d78` (record 0's word) is the write at `0x101ac27a`.
+- An operand search for `0x105b6d7` finds only `0x101ac47a` (`mov ESI, 0x105b6d7c`, the pad, in `Voice_Idle`).
+  `Voice_Idle` (`FUN_101ac390`) then reads its fields at `-0x564c`, `-0x2`, `+0x38`, `+0x3c` and `+0x40` from that
+  pointer. A read of the word would be at `-0x4`, and there is none.
+- An operand search for `0x5644` (the word, from the ring pointer at `+0x4`) finds nothing.
+- `Voice_GetOutputData` (`FUN_101aa470`) indexes the record with `imul EDI, EDI, 0x5690`. Its only record field
+  above `0x5600` is the starved byte (`0x101aa5a1`, `[EDI+0x564a]`).
+
+Not excluded: a read through a copy of the whole record. No `memcpy` of a record was seen in the voice functions,
+but the program was not searched for one. So the word changes nothing written to the ring or read from it, and the
+port leaves it out. Interpolated from the name and the store: it was meant for a smoothing or click-removal step
+between packets that the 2011 build does not run.
+
+**The two paths round 8 removed have no engine step to match** (*read*, x64 `engine.dll`):
+
+- **The empty-buffer write at rate 0.** The engine writes no device buffer for a voice at all. `S_StartDynamicSound`
+  (`0x18002dd10`) takes the channel, loads the source and makes a mixer, and a bad rate only prints "*** Invalid sample
+  rate". `CAudioMixerWave::MixDataToDevice_` (`0x18004ddd0`) then mixes into the paint buffer at a step of 0. Our
+  device's empty buffer stood in for a sound the engine still has, so a rate-0 voice now goes to OpenAL as one. OpenAL
+  refuses the frequency, and the channel is held and silent (*measured*, `PlayStream_ARateOfZero_HoldsASilentChannel`).
+- **`Feed`'s rate-0 guard.** The engine has no guard on the read. `LoadMixBuffer` (`0x18004d900`) calls the source's
+  `+0x80` on every paint, unguarded. `Voice_GetOutputData` (`0x180057dc0`) is asked for the samples the step covers,
+  which at a step of 0 is none after the first paint, and sets the starved flag when the ring is empty after the read.
+  So the read is the mechanism, and the count it reads is the rule. Here the presenter reads the ring and sets that count.
+  `AudioOutput.Feed` (`AudioOutput.cs:354`) reads no ring: it only queues samples already read. The guard was not the mechanism: it stopped a hand-over the device
+  refuses anyway. Sabotage confirmed this: with the guard restored, no test outcome changed.
+
+What changed, each with its test:
+
+| row | now | test |
+|---|---|---|
+| rate Speex is played at | the ring at `VoiceChannels.SpeexRate`, 11025, for any `vaudio_speex` init | `Read_AStartedSpeexChannel_ReturnsTheOldEnginesWriteOfThePacket`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
+| samples written a packet, carry | through `VoiceRingWrite` at a step of 1 from 0.999, so `n - 1`, like every other codec | the same, `3k + 2` for samples `3k` |
+| float to short | the float `speex_decode` and `SpeexVoiceDecoder.ToPcm`: `(short)(int)f`, truncated, wrapping past the range | `ToPcm_FloatsPastAHalfAndPastTheRange_TruncateAndWrap` |
+| jitter pad | `VoiceChannels.PadOf`: 0.2 s fixed for `vaudio_speex`, `voice_buffer_ms` otherwise | `Idle_AStarvedChannelWithNoPacket_FreesItAndTheNextPacketAssignsAfresh`, `From_ASpeexPacket_IsLaidOutAsTheOldClientsChannel` |
+| fade window | follows from the ring's rate: `(int)(0.1 × 11025)` = 1102 | `Read_TheLastBufferedSamples_FadeToSilence` |
+| ring capacity | `VoiceChannels.SpeexRingSamples`, 11025 | `Add_PastTheRing_DropsTheOldest` |
+| B441 | SILK still chosen by the payload, resampled to the ring's 11025, as the 2011 Steam route handed it over | `Add_ASteamSilkPayloadUnderSpeex_IsDecodedAsSilkAt11025`; `docs/ABOVE-VALVE.md` |
+| entchannel (round 9; corrected in round 13) | `VoiceChannels.EngineChannel`: `index + 7` on the 2011 client (`FUN_101adc50`), `index + 8` on today's (`0x18005a670`), the client decided once a demo | `EngineChannel_ByClient_Is7Or8PastTheIndex`, `Update_AProtocol24DemoWithOrWithoutASpeexInit_PlaysEveryStartOnItsClientsChannel`, `Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025` |
+| short read (round 9, both clients) | padded with a copy of its last `min(read, short)` samples, faded, then silence; all asked returned | `Read_PastWhatTheRingHolds_PadsWithACopyOfItsLastThenSilence` |
+| packet cap (round 9) | at most 70 Speex frames decoded a packet: 0x5800 bytes over 320 (`0x101ac100`, `0x10011c80`) | `Frame_SeventyOneSpeexFrames_AreCutAtSeventy`, `Decode_SeventyOneFrames_LeavesTheDecoderAsSeventyDo` |
+| an unknown codec's init (round 10) | below protocol 24, the old `Voice_Init` (2011 `0x101abc50`): deinit, then voice off unless `vaudio_speex` or `vaudio_miles`. At 24, today's: refused, nothing changes. The demo's protocol names the client | `Init_ACodecTheOldClientCannotLoadAtProtocol16_EndsEveryChannelAndTurnsVoiceOff`, `Init_VaudioMilesAtProtocol16And24_IsInForceAndIsRefused`, `From_ACodecTheOldClientCannotLoadAtProtocol16_EndsTheSpurtAndTurnsVoiceOff` |
+| paint chunks (round 10, both clients) | `VoiceMixer`: at most 1020 output samples a chunk, each a read of `floor(pos + (n - 1) × step) + 1 - loaded` | `Paint_AFirstPaintPastWhatTheRingHolds_PadsOnlyTheFirstChunksRead`, `Update_PassesOfAFractionalSampleCount_ReadTheSamplesTheClockCrossed` |
+| read cap (round 10, both clients) | at most 1024 samples taken a read, at most 2048 returned (`0x18005a4a0`) | `Read_MoreThan1024FromAFullerRing_Takes1024AndReturnsWhatWasAsked` |
+| float decode (round 9) | read from real decoder output: five seeded submode-4 frames against the test's own binding of `speex_decode`, truncated | `Decode_FixedFrames_AreTheFloatDecodeTruncated` |
+
+`VoicePresenterConformanceTests` moved its fixture from `vaudio_speex` to `vaudio_celt` carrying 8000. The x64 ring is
+then at 8 kHz with `voice_buffer_ms`'s pad, so the suite keeps its exact clock (125 samples a tick, a start at 16). Its
+predictions moved by the write's `n - 1` and the blend, and each one was recomputed rather than read off the run.
+
+**The rate-0 device gap, closed.** `AudioOutput.Startable` now takes a stream at a rate of 0. `S_StartDynamicSound`
+(`0x18002dd10`) takes the channel before it loads the source, and a rate outside 11025, 22050 and 44100 is only a
+warning. So a rate-0 voice holds or steals a channel as the engine's does. It is silent because OpenAL refuses a
+frequency of 0 (`AL_INVALID_VALUE`) and leaves each ear's buffer empty (*measured* on the loopback,
+`PlayStream_ARateOfZero_HoldsASilentChannel`). The presenter's `_engineMixes` stand-in, and the ponytail comment that
+named this gap, are gone: a rate-0 sound is a sound, `Mix` reads none of it each pass, and that starves it. This also
+answers GLM's round 7 note on `VoicePresenter.cs:377`. A sink that takes the rate-0 start now drains the ring's one
+sample in the start's first read of 2 (`Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart`: one frame handed over,
+freed at 17).
+
+**A measurement meant to settle the rate from the demos, and why it does not** (*measured*, the `voice-rate` probe).
+A client sends voice as it captures it. So a spurt's framed samples, divided by the demo time it covers, should give
+the capture rate: about 11025 a second if the claim above holds, and about 8000 if not. The demo time of a spurt is
+`(last tick - first tick + one packet's span) × interval`, where one packet's span is the spurt's median gap. A spurt
+is one speaker's packets with no gap over 0.25 seconds, and spurts of fewer than 5 packets are skipped.
+
+| demo | codec | spurts | samples a second |
+|---|---|---|---|
+| `z1800` (control) | `vaudio_celt` 22050 | 16 | 21,049 to 22,952 on the 13 spurts of 0.9 seconds or more. Short ones scatter (25,600; 51,200 over 0.06 seconds). Mean 24,043. |
+| `tf2-2011-build4604-spec-pov` | `vaudio_speex` | 7 | 4,315; 14,476; ∞; 5,333; 9,026; ∞; 9,143. Packets arrive in bursts in one tick. |
+| `tf2-2011-build4604-spec-stv` | `vaudio_speex` | 1 | 9,293 over 3.495 seconds |
+| `tf2-2010-build4231-spec-pov` | `vaudio_speex` | 1 | 3,934 |
+| `tf2-2009-build3862-spec-pov` | `vaudio_speex` | 1 | 3,818 |
+| `tf2-2008-build3420-spec-pov` | `vaudio_speex` | 1 | 68,279 |
+| `tf2-2007-build3258-spec-pov` | `vaudio_speex` | 1 | 11,059 |
+| `tf2-2013-build1729296-spec-pov` | `vaudio_speex` | 0 | no voice packets |
+
+The control holds: real microphones on `z1800` come out at CELT's 22050 on every spurt long enough to measure. **The
+Speex specimens cannot answer the question.** Every one was voiced by `voice_inputfromfile`, not a microphone
+(`docs/measurements/2026-10-28-era-specimens-v2-plan.md`, lines 325 and 1375). That reads a file as fast as the engine
+feeds it, not on a capture clock. The numbers say so themselves: they scatter from 3,818 to 68,279 a second, on both
+sides of both candidates. The 11025 claim therefore rests on the binary read above, with no measurement behind it. (*Measured since*: see "The
+measurement, with the file fed" below.) A
+Speex demo with a real microphone on an old client would settle it with this probe.
+
+**The same question by pitch, and why the specimens cannot answer that either** (*measured*, the `voice-pitch` probe).
+`voice_inputfromfile` breaks timing but not pitch. The specimens' file is a known tone
+(`tools/specimen/voice_input.wav`: 11025 Hz header, 440 and 660 Hz alternating each half second, amplitude 16383). If
+the engine hands the codec 11025 samples a second, the decoded period is 25.06 samples (440 Hz) and 16.70 (660 Hz). If
+it hands it 8000, the period is 18.18 and 12.12. The probe decodes each speaker's packets, without gain, joins them,
+and finds the period two ways: the gap between upward zero crossings, and the peak of a normalised autocorrelation
+over each 1024-sample window.
+
+| demo | codec | decoded samples | RMS per window (median, max) | period found |
+|---|---|---|---|---|
+| `tf2-2011-build4604-spec-pov` | `vaudio_speex` | 32,480 | 97, 118 | none. Zero-crossing gaps spread flat from 5 to 16 samples. Autocorrelation peaks scatter from 25 to 114, and no peak holds more than 6 of 31 windows. |
+| `tf2-2011-build4604-spec-stv` | `vaudio_speex` | 32,480 | not run | zero-crossing histogram identical to the POV |
+| `tf2-2007-build3258-spec-pov` | `vaudio_speex` | 45,120 | 114, 186 | none. Zero-crossing bins at 9.0, 8.0, 35.5, 7.5, 16.0, 13.0, each with 30 or fewer |
+| `tf2-2010-build4231-spec-pov` | `vaudio_speex` | 15,520 | not run | none. Zero-crossing bins at 5.5, 7.5, 23.0, 6.5, 9.5, 12.0 |
+| `tf2-live-build11138802-spec-pov` (control) | `vaudio_celt` 22050 | 54,272 | 96, 140 | none. 22 zero-crossing periods in 54,272 samples, and no autocorrelation peak above 0.3 |
+
+**No specimen carries the tone, and the CELT control fails the same way.** A sine of amplitude 16383 has an RMS of
+11,585. Every decoded window is about 100, which is under 1% of that, in both codecs. Two independent decoders that
+agree on the level point at the input, not the decoder. Either `voice_inputfromfile` did not reach the encoder on
+these recordings, or what it sent was near silence. So the experiment needs a new recording, not a better estimator.
+The lead's plan: a 1000 Hz tone at an 11025 header and at an 8000 header, each fed through the 2011 client, then this
+probe, with a CELT recording on a current client as the control (period 22.05 expected). Before trusting that
+result, check that the decoded RMS is near the tone's own. A run that comes back at about 100 again has not fed the
+file.
+
+**Why the specimens carry no tone** (*read from the binary*, 2011 engine). `+voicerecord` (`0x1004da80`) passes
+`"voice_input.wav"` to `Voice_RecordStart` (`FUN_101ab900`) when `voice_inputfromfile` and `sv_allow_voice_from_file`
+(replicated, default 1) are both set. `Voice_RecordStart` hands the name to `FUN_101add30`, which opens it with the C
+runtime's `fopen(name, "rb")`, not the game's filesystem. So the path is relative to the process's working directory,
+the folder holding `hl2.exe`. The era sessions placed the file in `tf/`. The open failed silently there, and the
+microphone was recorded instead, at about 100 RMS. The same reader shows two more things. It reads the header's rate
+but never uses it. And `FUN_101aa010` takes `(now - last) × 11025` samples from the file each time it is polled (the
+count is `DAT_10387e34` through `FUN_101c2680`). So the engine feeds the file at 11025 samples per wall second,
+whatever its header says, and hands those samples to the codec's `Compress` without resampling.
+
+**The measurement, with the file fed** (*measured*, 2026-12-12, build 4604 on this machine). The owner approved
+blanking `SteamClientDll` for the session. It was restored afterwards and read back equal. One session, one demo per
+WAV. Each WAV was placed beside `hl2.exe` (`make-voice-wav.ps1 -Frequency 1000`, with `-Rate 8000` for the second).
+The game was driven by RCON: `sv_use_steam_voice 0`, `map cp_granary`, then for each WAV `record`,
+`voice_loopback 1; voice_inputfromfile 1; +voicerecord`, 4 seconds, `-voicerecord`, `stop`. The game folder's hashed
+listing was identical before and after.
+
+| WAV (1000 Hz, amplitude 16383) | packets | decoded samples | RMS per window (median, max) | period (`voice-pitch`) | feed rate (`voice-rate`) |
+|---|---|---|---|---|---|
+| 11025 samples a second (period 11.025) | 259 | 44,800 | 11,713, 11,761 | **11.024**, all 43 windows | 11,062 a second over 4.050 s |
+| 8000 samples a second (period 8.000) | 204 | 40,000 | 11,029, 11,531 | **7.995**, all 39 windows | 11,019 a second over 3.630 s, which is the whole 5-second file used up |
+
+The RMS shows the file reached the encoder. Each WAV's own period comes back to within 0.001 and 0.005 samples. So
+`vaudio_speex` neither resamples nor drops samples: a decoded sample is a fed sample. Both files were taken at about
+11025 samples per wall second, the 8000 one included, so the header is ignored as read. **Old 32-bit TF2 therefore
+feeds Speex 11025 samples a second, from the microphone and from a file alike, and writes the decoded samples at step 1
+into its 11025 ring.** Speech decoded from a Speex demo is 11025-a-second audio. Played at 8000, as our Speex path
+does, it is 1.378 times slow and pitched down by the same factor: the 1000 Hz tone sounds at 726 Hz. The difference
+table's first row stands, now measured. The two WAVs are each other's control, since each has a known period and the
+instrument recovered both, so the CELT control was not run.
+
+### Group C, voice: step 3 review, round 5 fixes (2026-12-12)
+
+- **The carry starts at 0.999.** *Read from the binary.* The double `0x3feff7ced916872b` is stored at `+0xac60` in
+  three places:
+  - `Voice_AssignChannel`: `0x180057451` in the May build, `0x180059362` in build 11336148.
+  - `FUN_180055600`: `0x180055840`, and `0x1800577b6` in build 11336148.
+  - The write itself (`0x18005718c`).
+
+  An operand search over the May build finds no other access to `+0xac60`. So the ring is written `(int)(0.999 × (s[k+1]
+  - s[k]) + s[k])` for `k` = 0 to `n - 2`. The count is unchanged, which is why the `z1800` control above could not see
+  it. Our record now starts each assignment at `VoiceChannels.AssignCarry`, and `Begin` no longer touches it.
+- **The Steam resample runs across packets.** *Still interpolated, named in the code* (`VoiceChannels.Resampled`).
+  - Positions count from the previous packet's last sample, so the stream keeps its length: 480 at 24 kHz into 44100
+    is 881 from a fresh channel, then 882.
+  - Before, each packet started afresh at its own first sample, so every packet gave 881 against the exact 882, and
+    the ring filled about one sample a packet short.
+- **The plan counts as the ring is written.** `VoicePlan` runs the channel's own writer (`VoiceRingWrite`) over silence
+  for each packet under a non-Speex init, at the ring's rate and into a `BufferSamples` ring. So `Remaining`, the
+  close and the cuts follow the channel. `vaudio_speex` keeps the old arithmetic in both, pending the owner (D288).
+- **A ring rate of 0 is freed after its start.** *Read from the binary.* *Superseded in round 9 (2026-12-13), "the
+  mixer's bottom layer" below: no pass paints a rate-0 source, so it is never read and is held until a deinit.*
+  - `CAudioSourceVoice` stores the rate unchecked (`FUN_18005a750`, `FUN_180052130`).
+  - The mixer's step is then 0 (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`, which clamps the rate only above
+    2 in `FUN_18003f6e0`).
+  - Its first paint asks `LoadMixBuffer` (`0x18004d900`) for `ceil(0) + 1 - (-1)` = 2 samples, since `+0x14` starts
+    at -1 (`0x18004d650`). Later paints ask for none.
+  - So the ring's one sample is read at the start, the ring starves, and the next `Voice_Idle` frees the channel.
+
+  Ours read nothing, because no device plays rate 0. The channel held its sample, and five such speakers held every
+  channel. `StartSound` now reads 2 at a rate of 0. The plan's and the HUD's rate-0 spurts end at their start.
+- **The probe no longer frees a channel after every packet**, which had reset the carry each time. It also no longer
+  freed channel 0 for a dropped packet. It now counts the packets dropped for want of a channel. Rerun after the fixes
+  (*measured*), with no packet dropped on any of the three:
+  - `z1800`: 554,714 written.
+  - the live specimen: 54,193.
+  - the 2011 specimen: 32,480.
+
+  These are the same counts as the control table above, as expected, since the carry changes values, not counts.
+
+Tests:
+- `Stepped_AFractionalCarryOverNegativeSamples_TruncatesAndCarriesAcrossCalls`: exact values, truncation against floor
+  and round, and the carry into a second call.
+- `Stepped_ANaNStep_WritesTheCarrysBlendThenNothing`: 99, then nothing.
+- `Resampled_TwoPackets_InterpolateAcrossTheJoin`.
+- `Add_TwoCeltPackets_WriteEachButItsLastSample`, repinned: 99, 199, and the blend computed alone. Renamed in round 6
+  to `Add_TwoCeltPackets_WriteEachAsTheAssignCarrysBlend`.
+- `Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate`: 2643 + 881.
+- `From_CeltAndSteamInits_CountEachPacketAsTheRingIsWritten`: 511,511 and 880,881.
+- `Build_ARingRateOfZero_EndsTheSpurtAtItsStart`. *Superseded in round 6*: the spurt lives until the frame after its
+  start and its last packet. The test is now `Build_ARingRateOfZero_EndsTheSpurtTheFrameAfterItsLastPacket`, with the
+  opposite expectation.
+- `Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart`: started 16, freed 17.
+
+Round 6 tests: `Add_AnOpusPacketUnderSteam_IsGainedAtTheRingsRate`, `Add_AfterAFreeUnderSteam_WritesAsAFreshChannel`
+(880), `Add_AfterAFreeAtARingRateOfZero_WritesTheFirstSampleAgain` (1),
+`Build_ARingRateOfZero_EndsTheSpurtTheFrameAfterItsLastPacket`, and
+`Update_PacketsAfterTheStartAtARingRateOfZero_AreFreedTheFrameAfterTheLast` (started 16, freed 19).
+
+### Group C, voice: step 3 review, round 6 fixes (2026-12-12)
+
+Each item was checked against TF2's x64 `engine.dll` before it was fixed.
+
+- **The gain runs at the ring's rate** (*read*). `Voice_AddIncomingData` (`0x180056eb0`) asks Steam's `DecompressVoice`
+  (vtable +0x58) for `DAT_1804611bc`, the ring's rate. Then it runs `CAutoGain::ProcessSamples` (`FUN_180058fe0`), and
+  then the write loop. The channels gained before the interpolated resample, so the gain's 128-sample blocks fell on
+  the 24 or 16 kHz stream. Now the order is resample, gain, write. A constant tone now ramps from the 129th ring sample,
+  where it ramped from about the 234th before.
+- **A rate-0 channel is starved by every paint** (*read*; *superseded in round 9*, as the item above: the rate gate in
+  `MIX_MixChannelsToPaintbuffer` runs before `LoadMixBuffer` is reached). `LoadMixBuffer` (`0x18004d900`) calls the source's +0x80
+  unguarded on every paint, and a step of 0 asks for no samples. `Voice_GetOutputData` (`0x180057dc0`) sets the
+  starved flag whenever the ring is empty after a read, whatever was asked. No device here plays rate 0, so the
+  presenter now makes that empty read itself for a started rate-0 channel with no sound. Before, a packet after the
+  start cleared the starve and nothing set it again, so the channel was never freed.
+- **The plan's rate-0 spurt matches the channel** (*arithmetic*, from the two items above; *superseded in round 9* with
+  them, and `VoicePlan` is gone: the plan is the presenter's own passes). Each packet clears the
+  starve and writes nothing, because the carry is a NaN. So at one frame a tick, the channel is freed by the first
+  frame after both its start and its last packet: `VoicePlan.RateZeroFreed`. `PlaysOutBy` now reads that tick, where
+  it used to end the spurt at its start.
+- **The write's rate is fixed per channel.** The engine's step uses the global `DAT_1804611bc`, which only `Voice_Init`
+  sets. The channel now writes at the rate its ring took at its first write or start. Under any init that is not
+  `vaudio_speex`, every packet already gave the same rate, so this changes no output. No test was added, because no
+  input can reach the difference: the init's name fixes CELT's rate, and `steam` fixes its own.
+- **The next assignment starts the write afresh**, now tested. The engine's free (`0x1800578c0`) does not touch
+  `+0xac60`; `Voice_AssignChannel` stores 0.999 there (`0x180057451`). Here the reset is done in `Free`, which every
+  assignment runs first, so the two agree. A starve and a fresh assignment write 880 for a Steam Opus packet, not
+  881. At rate 0, the next assignment writes its one sample again.
+- The probes now frame each packet with the codec of the init in force, as `VoicePlan.From` does, not with the codec of
+  the packet's own init, which may be one `Voice_Init` refused. `voice-written` now reports packets left without a
+  channel as "unassigned", since that count includes packets that arrive with no init in force.
+
+### Group C, voice: step 3 review, round 7 fixes (2026-12-12)
+
+- **The plan assigns a channel to a packet that decodes nothing** (*read*). `ProcessVoiceData` runs
+  `Voice_AssignChannel` before `Voice_AddIncomingData` decodes, and `VoiceChannels.Add` does the same. So does a
+  packet whose decoder cannot be made. The plan used to drop such packets before taking a slot. Now it gives each one
+  a spurt of no samples at the init's rate, so five of them hold every channel and a sixth speaker is refused, as on
+  the channels. Test: `From_FivePacketsThatDecodeNothing_HoldEveryChannelAsTheChannelsDo`. A packet with no init in
+  force, or after a deinit, still takes nothing.
+- **Which refused rate-0 start the engine paints** (*read*). `S_StartDynamicSound` (`0x18002dd10`) picks the channel
+  (`FUN_18002a330`) and returns with nothing when it gets none, before it loads the source or makes a mixer
+  (`FUN_18002c350`). A rate outside 11025, 22050 and 44100 only prints "*** Invalid sample rate". So a rate-0 voice
+  that finds a channel is painted, and so starved, and one that finds none is never painted and is held until a
+  deinit, as at any rate. A refused start gives back its first read (`VoiceChannels.Unread`), since the engine never
+  painted it. Before, that read starved a short ring at any rate, so the channel was freed a frame later rather than
+  held. Test: `Update_AStartWithNoChannelFree_IsHeldUntilADeinit`, at rates 0 and 22050.
+  `From_AMissingLibrary_RefusesWithItsReason` is now `From_AMissingLibrary_RefusesWithItsReasonAndHoldsTheChannel`.
+  *Superseded in round 8:* this bullet first said the device refused rate 0 as `StartRefusal.Unplayable` and the
+  presenter branched on that refusal, leaving a gap. The device now takes a rate-0 stream (`AudioOutput.Startable`,
+  `AudioOutput.cs:455`), so every refused voice start is one with no channel, and the presenter holds the channel for
+  each (`VoicePresenter.cs:590`). The gap is closed ("The rate-0 device gap, closed", above).
+
+### Group C, voice: step 3 review, round 9 fixes (2026-12-13)
+
+Each was re-read in the binary before the fix. The rows they add are in the round 8 table ("Ported in round 8").
+
+- **The entchannel is the client's** (*read*). The 2011 `VoiceSE_StartChannel` (`FUN_101adc50`) sets
+  `local_48 = param_1 + 7`. Today's (`0x18005a670`) sets `local_5c = param_1 + 8`. Both start the sound at 80 dB for
+  proximity and 60 dB otherwise.
+- **A short read is padded by a copy** (*read*). Both `Voice_GetOutputData`s (`0x180057dc0`, 2011 `FUN_101aa470`) fade
+  the samples they read in place. When fewer than asked came out, they `memcpy` the last `min(read, short)` of them,
+  already faded, after the read, and `memset` the rest. They return the count asked, capped at the caller's buffer.
+  `VoiceChannels.Read` now does the same. A start's first sound is therefore its whole first read: 1102 samples at
+  11025, not the 159 the packet wrote. `Unread` gives back only what was taken from the ring (`Record.Taken`).
+  *Corrected in round 10:* 1104, read a chunk at a time, and `Unread` takes the ring's count before less after.
+- **Still divergent: the read cap** (*read*, not ported; *ported in round 10*, below). `CAudioSourceVoice`'s read (`0x18005a4a0`) passes a buffer of
+  `0x1000` bytes. `Voice_GetOutputData` halves it to 2048 and then caps the BYTES it reads at that sample count, so one
+  read takes at most 1024 samples and returns at most 2048. `0x18005a4a0` then zeroes from byte offset `ret`, not sample
+  offset `ret`. The engine's mixer asks for one paint at a time, which at these rates is under 1024 samples. Ours asks
+  for a whole 0.1 s first read in one call (`VoicePresenter.MostMixedPerPass`), 4410 samples at 44100. Porting the cap
+  without the engine's paint size would make a copy the engine never makes, so it waits on reading that size.
+- **The Speex packet cap** (*read*). Both clients hand the decoder `0x5800` bytes (2011 `0x101ac100`, x64
+  `0x180056eb0`). The plugin's `Decompress` (`0x10011c80`) loops while a whole compressed frame remains and while
+  `max - written` holds a decoded frame (`+0x100c`, 320 bytes). So it decodes at most 70 frames, and the 71st never
+  reaches the decoder's state. x64 passes the same `0x5800` to the CELT plugin and to Steam's `DecompressVoice`. The
+  CELT plugin's loop was not read this round, so CELT is not capped here.
+- **An unknown codec under the 2011 client** (*read*). The 2011 `Voice_Init` (`0x101abc50`) returns 0 if voice is
+  disabled (`*(DAT_105b16bc + 0x30) == 0`). Otherwise it calls `Voice_Deinit` (`FUN_101ab840`) first, then loads the
+  codec by its name (`FUN_1003cbd0`). If that fails it prints "Unable to load voice codec '%s'. Voice disabled." and
+  deinits again. It has no list of names. Today's client refuses a name outside its four before any deinit. *Era rule,
+  as the lead directed (replaced in round 10 by the demo's protocol, below):* the init in force names the client, so the 2011 rule applies while `vaudio_speex` is in force.
+  Under it, a name today's client knows stays loadable, so a Speex-to-CELT demo plays both. Which plugins a 2011
+  install shipped is *interpolated*. The voice-enabled check is not modelled: a demo is played with voice on.
+- **The float decode is tested on real output** (*measured*). `speex_decode` refuses a header naming no mode with -2.
+  So the fixture frames are seeded bytes with the header set to narrowband submode 4, whose 220 bits are the most that
+  fit 28 bytes. The test binds `speex_decode` by name itself, so a decoder on `speex_decode_int`, a skipped `ToPcm`, or
+  a wrong scale reddens it. Its controls show that the frames make sound and that rounding would differ.
+- **Re-read for the round 8 rows** (*read*). `FUN_102ad070` makes each ring with `FUN_101748a0(0x5622)`, which stores
+  the size alone. The ring counts bytes, since `FUN_101aa470` halves what it holds, so 11025 samples. The 2011
+  `voice_fadeouttime` is registered at `0x102acf50` with the default string at `0x102b62c0`: "0.1".
+
+### Group C, voice: step 3 review, round 10 fixes (2026-12-13)
+
+- **The read cap and the paint size** (*read*, ported; corrects round 9's "still divergent"). The paint loop is
+  `CAudioMixerWave::MixDataToDevice_` (x64 `0x18004ddd0`, 2011 `FUN_101a0c50`). Both paint at most `0x3fc` (1020)
+  output samples a chunk. Each chunk asks `LoadMixBuffer` (`0x18004d900`) for
+  `floor(pos + (n - 1) × step) + 1 - loaded` source samples, where `loaded` (`+0x14`) starts at -1 and grows by what
+  the source returned (`0x18004d870`). The position moves by `n × step`. The step is fixed point, `step × 2^28`:
+  x64 truncates it and the 2011 `FUN_101a0830` rounds it. `VoiceMixer` ports the x64 form, and each `Voice_GetOutputData`
+  read is now one chunk's ask. That makes the read cap reachable only in principle: a chunk asks at most 1022 at a
+  step of 1. The cap is ported as read: at most 1024 samples taken a read, at most 2048 returned. *Arithmetic:* the
+  asks telescope, so after `M` output samples the source has been read to `floor((M - 1) × step) + 2`. The first
+  0.1 s therefore reads 801 at 8000 (not 800), 1104 at 11025 (not 1102) and 4411 at 44100. What chunking changes is
+  the padding: a short read copies only within its own chunk. A started Speex ring of 159 now pads its first chunk
+  of 256 with 97 copied samples, and the later chunks are silence. One read of 1104 would have copied 159. The 2011
+  rounding of the step is not modelled; it differs from the truncation only in the last of 28 bits.
+- **The era comes from the demo, not the init in force** (*measured*; replaces round 9's rule). Which `Voice_Init` an
+  init meets is now decided by the demo's network protocol, carried on `SceneVoiceInit.Protocol`. Engines read:
+  - 2007, 2011 (protocol 16) and March 2013 (build 1729296, protocol 24, `F:/tf2-builds/tf2-2013/TF2/bin`): no
+    "invalid voice codec" string, only "Unable to load voice codec '%s'.", and `bin` ships only `vaudio_speex.dll`
+    and `vaudio_miles.dll`.
+  - Today's x86 and x64: the list of four names.
+
+  So a demo below protocol 24 follows the old rule: any name deinits, `vaudio_speex` and `vaudio_miles` load, and any
+  other name leaves voice off. Protocol 24 follows today's rule. **The boundary is uncertain at protocol 24 and only
+  there.** Protocols 17–23 lie between two measured list-less builds (2011 and March 2013), so they are *bounded*, not
+  interpolated. Protocol 24 covers both the March 2013 build (old rule) and today's (list), and no header field tells
+  them apart. The choice is invisible for every demo known: findings/06 measured `vaudio_speex` for every period demo,
+  and `vaudio_speex` is in today's list too. Only an unknown name or `vaudio_miles` at protocol 24 would differ.
+  The ring, pad and rate stay keyed on `vaudio_speex` (D288). *The `index + 7` entchannel was corrected the next
+  round: see round 11.*
+- **`vaudio_miles`** (*read*, filed, not ported). The old client loads it, so under the old rule a `vaudio_miles`
+  init takes effect and voice stays on under it. No Miles decoder exists here (the codec is proprietary), so its
+  bodies frame to no kind (`VoiceDecoding.Frame`) and play nothing. No demo in either corpus is known to carry
+  it. **Open gap:** a period demo with a `vaudio_miles` init would play silent where TF2 played speech.
+
+### Group C, voice: step 3 review, round 11 fixes (2026-12-13)
+
+The review of `5386cebd3`.
+
+- **The entchannel keying rule** (*read*; corrects round 10). Two facts decide it:
+  - The old client's channel setup (`FUN_101adc50`) has no codec test. Every codec it loads, Speex or Miles, puts
+    channel `i` on entchannel `i + 7`.
+  - Today's client cannot play Speex at all, so a Speex init follows the old client at any protocol (D288).
+
+  The rule is therefore: `index + 7` when the init is `vaudio_speex` at any protocol, or when the demo is from the old
+  client's era (protocol 1 to 23) whatever the codec. Otherwise `index + 8`. `VoiceChannels.EngineChannel` keys on
+  both. Tested: protocol 24 with `vaudio_speex` gives +7, protocol 16 with `vaudio_miles` gives +7, and protocol 24
+  with CELT gives +8. *Corrected in round 13:* the rule is keyed on the demo, not the init in force, so a CELT init in
+  a demo that also carries Speex plays on +7 too.
+- **Protocol 0 is unknown, not old.** A demo with no `svc_ServerInfo` (a synthetic one) has protocol 0. It now reads as
+  today's client. The old rule applies only to protocols 1 to 23 (`VoiceChannels.IsOldClient`).
+- **The speaker plan is the playthrough's own state machine** (B928,
+  `docs/memory/a-state-machine-is-ported-as-a-state-machine.md`). The only production reader of `VoicePlan` was the
+  seek HUD's speaker list, and that list is drawn. The plan drained the ring by arithmetic. It ignored the first
+  paint's read-ahead and the free time after a pad that starves, so it could differ from playback by a tick.
+  `VoicePlan` is deleted. `VoicePresenter.LaySpeakers` runs the presenter's own `Update` once a tick over every packet,
+  with decoders that write silence (`VoiceChannels.Counting`). Who speaks depends only on how many samples each packet
+  writes, never on their values. Every tick from the one before the first packet is a pass, idle ones too, so the
+  mixer's paints keep the playthrough's pace. A test runs
+  six speakers and a second init through both and compares the speaking set at every tick from 0 to 260.
+- **The 0x5800 cap holds for CELT too** (*read*). x64 `Voice_AddIncomingData` (`0x180056eb0`) passes 0x5800 as the
+  output size to the codec's `Decompress` (`[codec+0x20]`). The CELT plugin's `VoiceCodec_Frame::Decompress` (x64
+  `vaudio_celt.dll` `0x180001b10`) has the same loop as Speex: it stops when fewer than one decoded frame's bytes
+  remain. So CELT keeps at most 22 frames of 512 samples, and CELT high at most 11 frames of 1024.
+  `VoiceDecoding.MostFrames` gives the cap, and framing and decoding both apply it.
+- **Steam drops a packet over the cap whole** (*read*, `steamclient64.dll` of 2026-11-12). The same call passes
+  0x5800 to `ISteamUser::DecompressVoice` (`[+0x58]`). On a nonzero result the engine treats the packet as 0
+  samples: the gain and the write loop run on nothing and the carry is kept. Otherwise it takes `bytesWritten / 2`.
+  - `DecompressVoice` (`FUN_1380cfbf0`) sets `*written = 0`. It returns 1 with no voice object, and 5 for a payload
+    under 12 bytes, a rate outside 1000–50000, a bad CRC or a bad header. Otherwise it calls the voice singleton's
+    `+0x58`, passing the output size unchanged.
+  - The singleton is `p2pvoicesingleton002`, the static at `0x1397390f0`, vtable `0x1391c29b8`. Its `+0x58` is
+    `FUN_1380d5750`. That finds or makes the speaker's decoder, then decodes the whole payload into the speaker's own
+    buffer (`FUN_1380dd200`), resampling to the requested rate as it goes.
+  - Only then does it compare. Over the size, it sets `*written` to the size needed and returns 4,
+    `k_EVoiceResultBufferTooSmall`, copying nothing. Otherwise it copies and returns 0.
+
+  So a Steam packet over 11264 samples at the ring's rate is lost whole, not cut, and Steam's decoder and resampler have
+  still moved past it. `VoiceRingWrite.Write` ports both: after the resample, a SILK or Opus packet over the cap writes
+  nothing. The tests are `Add_ASteamPacketOverTheCap_WritesNothingAndKeepsTheResamplersPlace` and
+  `Add_SteamOpusAtTheRingsOwnRate_IsCutWholeOverTheCap`. *Not read:* the 2011 Steam library behind the old client's
+  vtable `+0x2c` route; today's rule is applied there too, since the old client passes the same 0x5800.
+
+### Group C, voice: the mixer's bottom layer, read (2026-12-13)
+
+**Why this section exists.** The review named the cause of eleven rounds: voice was ported from the top down. Each
+round guessed the layer below it: what calls the mixer's read, how often, how much, and at which rate. This section
+reads that layer in both clients before any of it is ported again. *Read from the binary* unless marked otherwise.
+Today's client is `F:/SteamLibrary/steamapps/common/Team Fortress 2/bin/x64/engine.dll`. The 2011 client is
+`engine-2011.dll` (32-bit, build 4604).
+
+**What this read overturns.** Three earlier claims are not engine behaviour:
+- *A start's first paint of 0.1 s.* The engine paints no first read at a start. The next paint of the whole mixer reads
+  from the channel, along with every other sound.
+- *A voice painted at its own rate over 44100.* A channel is painted only by the pass whose rate equals its own, at a
+  step of its pitch. A channel at any other rate is never painted.
+- *The 0x3fc chunk split.* It never fires in today's client, because each paint is 512 output samples.
+
+The numbers 4410, 2206, 801, 1104, 4411 and the chunk split 256-255-255-255-83 in the round 10 tests came from those
+claims. They are not engine numbers.
+
+#### How often the mixer paints, today's client
+
+`S_Update` (the caller, `0x180030560`–`0x18003062a`) first updates an estimate of the frame time:
+
+- `est = est × 0.9 + frametime × 0.1` (`0x1800305c5`–`0x1800305ef`). The constants 0.9 and 0.1 are at `0x18035dd38`
+  and `0x18035dd2c`. `est` is the float at `0x1804600e4`.
+- `frametime` comes from `CEngine` vtable `+0x30` (`0x180018f10`, which returns `[this + 8]`). *Interpolated:* this is
+  `CEngine::GetFrameTime`, the real frame time, not `host_frametime`. `sys_engine.cpp` is not published.
+- `mixahead = est + snd_mixahead` (`0x1800305f7`). `snd_mixahead` defaults to "0.1", flag `0x80`
+  (`FUN_180001bf0`).
+
+`S_Update_Guts(mixahead)` (`0x1800306c0`, `snd_dma.cpp`) then paints whole buffers of 512 output samples:
+
+- `queued` = device vtable `+0x18`. The device is the XAudio2 one (`FUN_18027e800`, vtable `0x1803d5230`), and
+  `+0x18` (`0x1801fb070`) returns its count of submitted buffers not yet played (`+0x50`).
+- `free` = vtable `+0x20` (`0x18027ee30`): `+0x44 - queued`. `+0x44` is the buffer count, 13 (`_DAT_1804a3fd0 = 0xd`,
+  `FUN_18002be20`; copied in `FUN_18027ee60`).
+- `left = mixahead - queued × 512 / 44100`. If `left > 0`, `n = (int)(left × 86.13281 + 1)`, at most `free`. 86.13281
+  is 44100 / 512.
+- Each of the `n` buffers is one `MIX_PaintChannels(paintedtime + 0x200)` (`0x180045620`).
+- A branch for a movie being recorded (`FUN_180046cb0`) paints by the recording's clock instead. Playback never takes
+  it.
+
+So the device holds about `mixahead` of audio, and each frame paints the buffers it played since the last frame. After
+a stall, the queue is empty and 13 buffers fill it again: there is no 0.1 s cap per pass.
+
+#### How often the mixer paints, the 2011 client
+
+`S_Update` (`FUN_101889c0`, `0x10188f80`–`0x10188fe7`) updates the same estimate: 0.1 (`0x102c0e4c`) and 0.9
+(`0x102bd2b0`), plus `snd_mixahead`. `S_Update_Guts` (`FUN_10185570`) then works by end time, not buffers:
+
+- `soundtime` is the device's play position (`FUN_10183050`). The device is DirectSound (`FUN_1017c810`, vtable
+  `0x102f4cf4`).
+- `endtime` = device vtable `+0x20` (`0x1017afa0`) of `(mixahead, soundtime, paintedtime)`:
+  - `end = soundtime + (int)(44100 × mixahead)`. If `end <= paintedtime`, nothing is painted.
+  - Otherwise `n = end - paintedtime`, rounded up to a multiple of 4. If that is under 512, it is 512. Then
+    `end = paintedtime + n`.
+  - If `end - soundtime` exceeds the device's buffer (vtable `+0x70`, `+0x10`), `end = soundtime + buffer`. 4 is then
+    added minus `end & 3`, so an aligned end gains 4. The buffer is `0x10000` bytes (`FUN_1017c8a0`,
+    `0x1017cd5f`). *Arithmetic:* at 16-bit stereo that is 16384 samples.
+- `MIX_PaintChannels(end)` (`FUN_1019a8b0`) paints from `paintedtime` to `end` in chunks of at most `0x3fc`
+  output samples.
+
+#### Which channels a paint reads, both clients
+
+`MIX_MixChannelsToPaintbuffer` (x64 `0x18003f7f0`, 2011 `FUN_10199f30`) is called once per pass rate. The callers
+pass only three rates: 11025, 22050 and 44100 (x64 `FUN_180041580` and `FUN_180040a80`; 2011 `FUN_1019a300` and
+`FUN_1019a1c0`).
+
+- For each channel, the pass mixes it only when the pass rate equals the source's rate. The source's rate is vtable
+  `+0x28` on x64 and `+0x14` on 2011. For a voice source that is `Voice_SamplesPerSec` (`0x180058e80`): the ring's
+  rate `DAT_1804611bc`, made 11025 only while voice is being recorded to a file (`FUN_18021eaa0`).
+- The count each channel gets is `(end - paintedtime) / (44100 / rate)`, integer division. That is 128 at 11025, 256
+  at 22050 and 512 at 44100 for one x64 buffer.
+- The step is the channel's pitch, since source rate and pass rate are equal. A voice plays at pitch 100, so the step
+  is exactly 1.
+
+**A voice at any other rate is never painted.** Rates 0, 8000, 12000, 16000 and 24000 match no pass. So
+`MixDataToDevice` is never called, `Voice_GetOutputData` never reads the ring, and the channel is never starved.
+`Voice_Idle` keeps it, speaking, until a `Voice_Deinit`. *This reverses rounds 6 and 7*, which had a rate-0 channel
+read 2 samples at its first chunk and starved. `MixDataToDevice` is never reached at that rate.
+
+#### The pitch multiplier
+
+Before it mixes, the pass multiplies each channel's pitch (`+0xbc` on x64) by a factor, and restores it afterwards.
+The factor is 1 unless `DAT_180522e38` vtable `+0x30` is true and `DAT_180522e38` is `PTR_DAT_18047c210`, the engine's
+own demo player (`0x18077b660`, vtable `0x1803b52c0`).
+
+- `+0x30` (`0x180072a30`) returns the byte at `+0x5b0`. *Interpolated:* `IsPlayingBack`.
+- `+0x60` (`0x1801eff90`) is four instructions: `mov rcx,[0x18077b580]`, `test rcx,rcx`, and if null
+  `movss xmm0,[0x18035c93c]` (bytes `00 00 80 3f`, 1.0f), else `jmp [rax+0xa8]`. It reads no ConVar.
+- `DAT_18077b580` has one writer, `0x18006e9e2` in `FUN_18006e760` (the client DLL's init). It stores the result of
+  `DAT_1807a4440` vtable `+0x90`. `DAT_1807a4440` is the replay system's client context, the same object whose `+0x68`,
+  `+0x70`, `+0x78` and `+0x88` that function stores into `DAT_18077b568`, `b588`, `b570` and `b578`.
+- In the published `IClientReplayContext` (`src/common/replay/iclientreplaycontext.h`), counting the destructor and
+  `IReplayContext`'s eleven, slots 13 to 18 are `GetReplayManager` (`+0x68`), `GetMovieRenderer` (`+0x70`),
+  `GetMovieManager` (`+0x78`), `GetScreenshotManager`, `GetPerformanceManager` (`+0x88`) and
+  `GetPerformanceController` (`+0x90`). So `DAT_18077b580` is the `IReplayPerformanceController`.
+- Its `+0xa8` is slot 21. In `src/common/replay/ireplayperformancecontroller.h`, slot 21, counting the destructor, is
+  `GetPlaybackTimeScale() const`.
+- The only other reader of `DAT_18077b580` is `FUN_1801f0740`, the replay performance tick (`+0x80`, `+0x28`).
+  `demo_timescale` (string `0x1803685e0`) is referenced only by its ConVar registration (`FUN_180003dd0`), and
+  `host_timescale` (`0x1803a8e00`) is a separate ConVar. Neither reaches `+0x60`.
+
+So the factor is the **replay editor's playback time scale, not `demo_timescale` or `host_timescale`** (*read*). Its
+body is in `replay.dll`, which is not read. A plain `.dem` has no replay performance, so the factor is 1 there.
+*Interpolated:* the controller returns 1 when no performance is playing. The 2011 client has the same test
+(`DAT_103c86a8` vtable `+0x18` and `+0x30`).
+
+**Our playback speed control plays the part of `demo_timescale`, so it maps to nothing this reads.** The viewer has no replay editor, and its
+only voice-pitch write is the `svc_Sounds` alter path. So nothing is ported. A voice's step stays 1, and the 14-bit
+path (`0x18003f000`) for a non-integer pitch is never taken.
+
+#### A seek lands the paint clock in phase (D270)
+
+The paint state (the `0.9`/`0.1` frame estimate, the device's played position, and the samples painted) depends on
+every frame since playback began. A landing that started its replay late was up to one 512-sample buffer out of phase
+with the playthrough, which D270 makes a divergence. The landing now replays the paint clock from the playthrough's
+first tick (`VoicePresenter.FirstTick`, set from the demo's first tick), at 1x, with the first frame's wall time 0 as a
+playthrough's first pass has. Frames with no voice are only painted, with no decode. The live device then takes the
+replay's state (`SoundPaint.CopyFrom`). A pass before `FirstTick` is set throws, since no default is right. The
+conformance tests compare a playthrough and a jump to the same tick, at 0.015 s frames (661.5 output samples, which
+512 does not divide): the same queue, the same paint state, the same voice samples.
+
+**The limit of "exact"** (review rounds 12 and 13). D270's oracle is settled: a playthrough from the demo's start at
+1x, one pass a tick, each a tick's interval of wall time. The landing is exact against that. The viewer's real
+playthrough runs on the wall clock: it may run several passes in one tick, or stall, and `S_Update` paints on that
+clock (`frametime` is `CEngine::GetFrameTime`, above). The played path keeps the wall clock, because that is
+`S_Update`'s parity. So at a landing the device can differ from what this viewer actually played, by these amounts
+(*arithmetic*):
+- **Today's client, at 1x:** up to one 512-sample buffer, since it paints whole buffers toward the same time ahead.
+- **The 2011 client, at 1x:** it paints to `soundtime + 44100 × (est + snd_mixahead)`, so the gap is the difference
+  in `est` times 44100. `est` settles on the frame time, so a 30 fps viewer on a 64-tick demo is ahead by about
+  (1/30 − 1/64) × 44100 ≈ 780 output samples.
+- **A pause:** the voice plays on and drains on the wall clock while the playthrough's tick does not move, so the gap
+  grows with the pause, up to the whole queue and the ring.
+- **Any speed but 1x:** the device runs on wall time and the packets on demo time. Slower, the ring starves and
+  underruns into silence; faster, it overflows. The gap is then as large as those differences.
+
+These are not defects under D270, which makes a seek reproducible: the same tick gives the same state on every seek.
+
+#### Review round 12 (2026-12-13)
+
+- **The mixer is the demo's client from the first pass** (*read*: `0x1017afa0` against `0x1800306c0`, above). The
+  paint algorithm belongs to the client build, so it follows the demo's protocol (the same 1-to-23 rule as the
+  entchannel), not the init in force. Before the first init, after a deinit and under a refused init, a protocol 16
+  demo now paints the 2011 way: its first pass of nothing paints 4412, where today's client paints 9 buffers, 4608.
+  *Corrected in round 13:* this round still ORed in the init in force, so a `vaudio_speex` init or a deinit flipped
+  the paint mid-demo. See round 13.
+- **The 2011 client paints from where it left off after a hitch** (*read*, `engine-2011.dll`). `S_Update_Guts`
+  (`FUN_10185570`) calls `GetSoundTime` (`FUN_10183050`), then the device's end function (`0x1017afa0`).
+  `0x1017afa0` matches the port instruction by instruction:
+  - `cvtsi2ss` of the rate, times `mixahead`, plus `soundtime`, then a `jle` against `paintedtime`;
+  - `& 3`, then `+ 4 - (n & 3)`;
+  - `n - 1` against `0x1fe` with an unsigned `ja`, else `0x200`;
+  - the buffer from `+0x70` / `+0x60`, and the same `+ 4 - (end & 3)` clamp.
+
+  `MIX_PaintChannels` (`FUN_1019a8b0`) loops `while paintedtime < end` in chunks of at most 0x3fc. No
+  `paintedtime < soundtime` clamp exists on either path. So when the device overruns the mixer (a 1 s hitch), the next
+  paint runs from the old `paintedtime` up to the new end: 48508 samples in 48 chunks, not just the 8820 ahead of
+  `soundtime`. `SoundPaint.PaintOld` already did this. A test now pins it, with tests for each no-paint branch and the
+  round-up.
+- **What a landing's device still holds is cut at a whole source sample.** `Tape.Unplayed` used to keep the part of a
+  paint after the play position in proportion. This round it skipped `(played - from) / (44100 / rate)` source
+  samples of each paint. *Corrected in round 13:* that is one sample short in every paint after the first, as the
+  round 13 note below explains.
+- **A paused frame holds who is drawn speaking** (D279). While the viewer is paused the voice plays on, as round 2
+  ruled, so its ring drains and `Voice_Idle` frees the channel. The HUD's list and the head labels read
+  `VoicePresenter.Speaking`, and that set used to drop the speaker on a paused frame. Round 2's point covers only
+  the icon's own animation, which steps on `gpGlobals->frametime`. `VoicePresenter.Frozen`, set from the viewer's pause,
+  now holds the set. A landing, which is a seek while paused, still shows its own tick's speakers. *Narrowed in
+  round 13* to the same frame only.
+- **A landing past a forgotten init is the playthrough's** (review item 5, *rejected as a defect*). A landing replays
+  every init over the span the host no longer holds, while a played pass over that span would run none. That is right:
+  the oracle is a playthrough that heard everything (D270), and `HudHeard` keeps every init. A played pass over an
+  uncovered span is never the state that stays, because the first covered pass after it is a landing. What *is*
+  heard during such a span differs. Audio already buffered plays on, and the mixer paints it under the init in force
+  when the span began, without that span's inits: an init read in the span does not end those channels until the
+  landing. Only the state after the landing is the playthrough's. The test lands on a tick whose whole span is
+  forgotten, a `vaudio_speex` init read inside it and no packet after it, and matches the playthrough's channels and
+  paint clock. Removing the replayed init turns it red.
+
+#### Review round 13 (2026-12-13)
+
+- **The paint is decided once a demo.** The client build paints, and a build never switches. Round 12 still ORed in
+  the init in force, so at protocol 0 or 24 a `vaudio_speex` init, a deinit, a codec change or a landing's reset
+  flipped the algorithm mid-demo. Now `VoicePresenter.OldClient` is set once a demo from
+  `VoicePresenter.IsOldClientsDemo`. That is true for protocol 1 to 23, or for a demo that carries any `vaudio_speex`
+  init: today's client cannot play Speex, and D288 has Speex follow the old client, so the whole demo is the old
+  client's. `HudHeard` and the timeline keep every init, so the answer is known before the first pass. A test crosses
+  a `vaudio_celt` init, a Speex init and a deinit at protocol 24 and matches a clock that paints the 2011 way on every
+  frame.
+  - The entchannel follows the same decision. `VoiceSE_StartChannel` is the client build's code, like the paint loop:
+    `index + 8` in today's client (`0x18005a670`) and `index + 7` in the 2011 one (`FUN_101adc50`). So one decision
+    for the demo covers both. `VoiceChannels.EngineChannel(slot, oldClient)` takes `OldClient`. The per-init
+    `FollowsOldClient` is deleted, because nothing else read it (D180). At protocol 24, a demo with a celt init and
+    then a Speex init starts every sound on `+ 7`, including the celt ones. A demo with celt only starts them on `+ 8`
+    (`Update_AProtocol24DemoWithOrWithoutASpeexInit_PlaysEveryStartOnItsClientsChannel`).
+  - **That CELT voice is above Valve** (*read*, the lead's ruling). No real client played it. The 2011 `Voice_Init`
+    (`0x101abc50`) loads only `vaudio_speex` and `vaudio_miles`, so it would have left the CELT init silent. Today's
+    client plays CELT but cannot play Speex. We accept the CELT by today's list of names and play it with the old
+    client's paints and channel. Refusing it would silence voice that today's client plays, and parity never removes a
+    feature (D246). It is in `docs/ABOVE-VALVE.md` and D288, named by the `{ 7, 7 }` case of the test above.
+- **The tape is cut as one stream** (*arithmetic*, `VoiceMixer`'s read). The first read after a start is one sample
+  ahead (257 for a 512-sample paint at 22050). So every later paint's array starts one source sample past its own
+  span, and the sample before it is played in the paint before. Cutting each paint by its own start therefore kept one
+  sample too few: 2,559 at tick 24 where the device holds 2,560, and 2,422 at tick 40 where it holds 2,423.
+  - `Tape` now keeps each voice's stream from its first paint's first output sample and cuts it at
+    `(played − first) / (44100 / rate)`.
+  - A proportional cut gives the same wrong answer as the per-paint one on both cases, so both cases tell either
+    apart from the stream cut.
+  - Landing in the first `step` samples of a paint no longer loses the previous paint's last sample.
+- **Frozen holds only the same frame.** Round 12 held the set whenever no landing ran. A paused step on by a few ticks
+  is not a jump (a skip is more than 133 ticks), so it showed the old tick's speakers. The host catching up on the
+  paused tick (`covered && !_covered`) also left the set empty all pause. And `voice_enable 0` kept stale speakers on
+  a move. Now the set holds only when the pass is on the same tick, with no jump and no landing. Tests cover a step
+  on, a seek forward and back into the speech, a step back, the host landing while paused, and voice off on and off
+  the frame. A test also covers the hop from the window's pause to the presenter.
+  - *Each of the three checks has its own failing case* (*measured* by sabotage in round 13, one check removed at a
+    time). Without the reset after a landing, `Update_TheHostLandingWhileFrozen_ShowsItsSpeakers` fails. Without the
+    same-tick check, the step on to 21 fails, with voice on and with voice off. Without `!jumped`, voice off with a
+    seek onto the paused tick fails. With voice on, a jump always lands, so that check matters only with voice off.
+    The step back to 15 is not a jump, so it fails only when both the tick check and the reset are removed. Either
+    one alone clears the hold. The seeks to 40 and 60 are jumps, so `!jumped` also clears them. They fail only when
+    all three checks are removed. Both results were measured in round 13's rerun.
+  - *A defect found on the way:* round 12 read the window's pause from `Window.Frame()`, which throws for a
+    sound-only caller with no window. Four existing `ViewerPresenter` tests failed on it. A missing window now reads
+    as not paused.
+- **The speaker walk starts at the demo's first tick.** Its first pass is a landing, and a landing replays the paint
+  clock from `FirstTick`, so starting at the tick before the first packet never left the clock out of phase (Sonnet's
+  concern is false). But it left a guard that no test could fail. The walk now starts at the playthrough's own first
+  pass. Before the first packet it only paints, as every later idle tick already did.
+
+#### The walk's clock and the landing's (round 12 review, rejected)
+
+Fable's concern was that the walk passes `tick × (double)interval` as the wall time, and each played pass takes the
+difference of two such values, while a landing passes `Interval` directly. At 0.015 and a long silent prefix on the
+2011 paint, it said, `(long)_played` could flip and one paint could come out 4 samples off.
+
+That cannot happen (*arithmetic*). `Interval` is a float, so as a double it has at most 24 significant bits. Its
+product with an integer tick below 2^29 needs at most 53 bits, so `tick × interval` is exact in a double. The difference
+of two exact neighbours, `(t + 1) × interval − t × interval`, is then exactly `interval`, which is the value a landing
+passes. The two clocks feed the mixer identical doubles, and no test can tell them apart. The walk's comment now says
+so.
+
+#### Where the round 11 text above was right
+
+The 0x5800 cap and the ring's own read (`Voice_GetOutputData`) are unchanged. Each read is now asked for by a paint
+of the whole mixer, in the counts above. `index + 7` and `+ 8` are still the two channels, but which one a sound uses
+is now decided once a demo (the entchannel bullet above).
 
 ### Group H, probes (2026-12-12)
 

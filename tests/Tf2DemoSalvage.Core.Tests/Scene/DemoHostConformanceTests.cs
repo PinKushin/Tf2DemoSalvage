@@ -430,6 +430,110 @@ public sealed class DemoHostConformanceTests
         host.HudHeard.Sounds.Select(Played).ShouldBe(timeline.Sounds.Select(Played));
     }
 
+    /// <summary>
+    /// The voice era rule reads the demo's network protocol off each init (finding 118, round 10), so the timeline and the
+    /// host both carry it: a protocol 16 demo's init reads 16, not the record's default of 24.
+    /// </summary>
+    [Test]
+    public void RunFrame_AVoiceInitAtProtocol16_CarriesTheDemosProtocol()
+    {
+        const ushort Old = 16;
+        byte[] demo = SyntheticDemo.From(
+            Old,
+            SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+            SyntheticDemo.Packet(Old, 7, new VoiceInitMessage("vaudio_speex", 4)));
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new([.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])], Old, TwoTicks, _ => new ClientEntityList(_ => false, null));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (DemoTimeline.Build(demo).VoiceInits.ShouldHaveSingleItem().Protocol, host.HudHeard.VoiceInits.ShouldHaveSingleItem().Protocol)
+            .ShouldBe((16, 16));
+    }
+
+    /// <summary>
+    /// Voice is read as it arrives (D283 group C): `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) hands each
+    /// packet with a body to its channel in the same call, and `ProcessVoiceInit` (`0x1801fa2b0`) runs `Voice_Init` as it is
+    /// read. The host keeps each as the timeline records it: tick, client, proximity, body, the init in force by stream
+    /// order, and the speaker's name from the roster at that read. An empty body is not voice.
+    /// </summary>
+    [Test]
+    public void RunFrame_VoiceDataAndInit_KeepsEachAsTheTimelineRecordsIt()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        byte[] pyro = new byte[PlayerInfo.RecordBytes];
+        "Pyro"u8.CopyTo(pyro);
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(0, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, new VoiceInitMessage("vaudio_speex", 4)) with { Type = DemoCommandType.Signon });
+        commands.Insert(1, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, SyntheticDemo.StringTable(RosterBuilder.TableName, [("0", pyro)])));
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            102,
+            new VoiceDataMessage(0, 1, 16, new byte[] { 0xAB, 0xCD }),
+            new VoiceDataMessage(5, 0, 8, new byte[] { 0x11 }),
+            new VoiceDataMessage(0, 0, 0)));
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            104,
+            new VoiceInitMessage("vaudio_celt", 255, 22050),
+            new VoiceDataMessage(0, 0, 8, new byte[] { 0x22 })));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        string.Join(" | ", timeline.Voice.Select(Spoken))
+            .ShouldBe("102 0 True ABCD 0 Pyro | 102 5 False 11 0  | 104 0 False 22 1 Pyro", "the control: three packets with a body, each under its init");
+        string.Join(" | ", timeline.VoiceInits.Select(Init)).ShouldBe("0 vaudio_speex 4  | 104 vaudio_celt 22050 22050", "the control");
+        host.HudHeard.Voice.Select(Spoken).ShouldBe(timeline.Voice.Select(Spoken));
+        host.HudHeard.VoiceInits.Select(Init).ShouldBe(timeline.VoiceInits.Select(Init));
+    }
+
+    /// <summary>
+    /// A voice packet read on the first frame, ahead of `dem_datatables`, takes the tick it is read at, 0, in the host and
+    /// the timeline alike (`EntityStateTable.ReadAt`), as a sound there does.
+    /// </summary>
+    [Test]
+    public void RunFrame_VoiceInAPacketBeforeTheSchema_KeepsTheTimelinesTick()
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+
+        commands.Insert(
+            commands.FindIndex(command => command.Type == DemoCommandType.Packet),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 100, new VoiceDataMessage(2, 0, 8, new byte[] { 0x33 })));
+        byte[] demo = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoHost host = Host(demo, TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        timeline.Voice.Select(Spoken).ShouldBe(["0 2 False 33 -1 "], "the control: read at 0, not its demo tick 100");
+        host.HudHeard.Voice.Select(Spoken).ShouldBe(timeline.Voice.Select(Spoken));
+    }
+
+    private static string Spoken(SceneVoice voice) =>
+        $"{voice.Tick} {voice.Client} {voice.Proximity} {Convert.ToHexString(voice.Body.Span)} {voice.Init} {voice.Speaker}";
+
+    private static string Init(SceneVoiceInit init) => $"{init.Tick} {init.Codec} {init.Quality} {init.SampleRate}";
+
     private static string Played(SceneSound sound) =>
         $"{sound.Tick} {sound.Name} {sound.Channel} {sound.IsStop} {sound.FromSignon}";
 

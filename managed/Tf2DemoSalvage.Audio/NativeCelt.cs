@@ -109,4 +109,6 @@ internal static partial class NativeCelt
     [DefaultDllImportSearchPaths(SearchPath)]
     internal static unsafe partial int Decode(
         nint decoder, byte* data, int length, short* pcm, int frameSize);
+
+    // The encoder a test authors frames with is imported by the test (`CeltEncoder`): nothing in the viewer encodes.
 }

@@ -166,7 +166,7 @@ public sealed partial class ViewerPresenter
             landed?.HudHeard);
 
         long voiceAt = Stopwatch.GetTimestamp();
-        PlayVoice(output, tick, ears.Origin, ears.Right);
+        PlayVoice(output, tick, ears.Origin, ears.Right, landed?.HudHeard);
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
@@ -174,6 +174,9 @@ public sealed partial class ViewerPresenter
 
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice = new();
+
+    /// <summary>The voice presenter, for a test of what each pass hands it.</summary>
+    internal VoicePresenter Voice => _voice;
 
     /// <summary>Nobody speaking: the answer for a demo whose voice plan is not laid out yet.</summary>
     private static readonly System.Collections.Generic.IReadOnlySet<int> NoSpeakers = new System.Collections.Generic.HashSet<int>();
@@ -185,7 +188,7 @@ public sealed partial class ViewerPresenter
     private string _voiceFilter = string.Empty;
 
     /// <summary>The plan being laid out off the frame, or null once it has landed.</summary>
-    private System.Threading.Tasks.Task<VoicePlanResult>? _voicePlan;
+    private System.Threading.Tasks.Task<VoiceSpeakers>? _voicePlan;
 
     /// <summary>Cancels <see cref="_voicePlan"/> when its demo is replaced or the window closes.</summary>
     private System.Threading.CancellationTokenSource? _voicePlanCancel;
@@ -198,41 +201,47 @@ public sealed partial class ViewerPresenter
         _voicePlanCancel = null;
     }
 
-    /// <summary>Stops voice work for a closing window: the plan in flight and every decode.</summary>
+    /// <summary>Stops voice work for a closing window: the plan in flight, and the channels with their decoders.</summary>
     private void ReleaseVoice()
     {
         CancelVoicePlan();
         _voice.Dispose();
     }
 
-    private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right)
+    private void PlayVoice(IAudioSink output, int tick, (float X, float Y, float Z) listener, (float X, float Y, float Z) right, HudHeard? heard)
     {
         // `cl_voice_filter` as the client has it now (B549 item 4): `ProcessVoiceData` asks it of each packet as it arrives,
-        // so a change lays the plan out again, as every packet would have been judged under the new filter.
+        // which the channels do; a change lays the seek HUD's plan out again, as every packet would have been judged under it.
         // No window attached (a sound-only caller) is the default "", which keeps everyone.
         string filter = _viewerWindow?.ClientConVars("cl_voice_filter") ?? string.Empty;
 
         if (!ReferenceEquals(_timeline, _voiceTimeline) || !string.Equals(filter, _voiceFilter, StringComparison.Ordinal))
         {
             _voiceFilter = filter;
-            // Laid out once per demo from the framing alone, off the frame: 46 ms on the heaviest lcor voice demo
-            // (voice-memory probe, 6,861 packets). Until it lands no voice plays; decoding happens per start.
+            // Laid out once per demo off the frame, by the presenter's own passes over every packet with decoders that write
+            // silence (`VoicePresenter.LaySpeakers`). Read only by the seek HUD's speaker list; what plays is the channels'.
             //
             // `Voice` and `VoiceInits` are the builder's lists handed out whole (`TailList.HandOut`), not streamed
             // (B449), and nothing writes them after the build, so a pool thread may read them.
+            if (!ReferenceEquals(_timeline, _voiceTimeline))
+            {
+                // A new demo: what the old one's channels play is silenced. A filter change cuts nothing: the channels
+                // judge each packet as it arrives, and what is buffered drains, as the engine's does.
+                _voice.Withdraw(output);
+                _voiceRejected = 0;
+            }
+
             _voiceTimeline = _timeline;
-            // What the old plan started is silenced, or a filter change would leave it on the device while the new
-            // plan's resume starts its speaker again. The engine instead lets each channel drain its buffered ~100 ms
-            // and judges only packets yet to arrive; a re-plan cannot tell those apart, so it cuts at once.
-            _voice.Withdraw(output);
             CancelVoicePlan();
 
             if (_timeline is { } demo)
             {
+                // The paint is the client build's, so it is decided once a demo.
+                _voice.OldClient = VoicePresenter.IsOldClientsDemo(demo.NetworkProtocol, demo.VoiceInits);
                 _voicePlanCancel = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
                 System.Threading.CancellationToken token = _voicePlanCancel.Token;
                 _voicePlan = System.Threading.Tasks.Task.Run(
-                    () => VoicePlan.From(demo.VoiceInits, demo.Voice, demo.IntervalPerTick, filter: filter, cancel: token), token);
+                    () => VoicePresenter.LaySpeakers(demo.VoiceInits, demo.Voice, VoiceInterval(demo), demo.FirstTick, demo.NetworkProtocol, filter, cancel: token), token);
             }
         }
 
@@ -243,12 +252,11 @@ public sealed partial class ViewerPresenter
             // A cancelled plan is a demo that closed or was replaced: nothing to report.
             if (laid.IsCompletedSuccessfully)
             {
-                VoicePlanResult plan = laid.Result;
-                _voice.Plan = plan.Spurts;
-                _voice.Interval = _timeline?.IntervalPerTick ?? _voice.Interval;
+                VoiceSpeakers plan = laid.Result;
+                _voice.Plan = plan.Speech;
                 _audioLog.LogInformation(
                     "{Message}",
-                    $"voice: {plan.Spurts.Count} spurts from {_timeline?.Voice.Count ?? 0} packets" +
+                    $"voice: the seek HUD's speaker plan, {plan.Speech.Count} spans from {_timeline?.Voice.Count ?? 0} packets" +
                     (plan.Refusal is { } refusal ? "; " + refusal : string.Empty));
             }
             else if (laid.IsFaulted)
@@ -262,11 +270,19 @@ public sealed partial class ViewerPresenter
             return;
         }
 
+        // The demo's own tick, on the played path: the pads and a landing's replay step by it, the plan landed or not.
+        _voice.Interval = VoiceInterval(timeline);
+        _voice.FirstTick = timeline.FirstTick;
+
+        // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
+        // A sound-only caller has no window, and so no pause.
+        _voice.Frozen = _viewerWindow is { } window && window.Frame().ViewerPaused;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
         _voice.VoiceSteal = _settingsOwner.VoiceSteal;
         _voice.Enabled = _settingsOwner.VoiceEnable;
+        _voice.Filter = filter;
         _voiceTick = tick;
         _voice.Update(
             output,
@@ -280,18 +296,35 @@ public sealed partial class ViewerPresenter
             timeline.RecorderEntityIndex ?? 0,
             _speakerAt ??= SpeakerAt,
 
-            // Only a reload stopped the voices (B550); a skip ahead leaves them playing, still followed.
-            stopped: _sound.Reloaded);
+            // What the landed host heard drives the channels as it arrives (D283 group C, voice step 3).
+            heard: heard);
 
         if (_voice.Failure is { } failure && !string.Equals(failure, _voiceFailure, StringComparison.Ordinal))
         {
             _voiceFailure = failure;
-            _audioLog.LogWarning("{Message}", "voice: a start could not be decoded: " + failure);
+            _audioLog.LogWarning("{Message}", "voice: a packet could not be decoded: " + failure);
+        }
+
+        // Once a demo: the first rejection says the stream has them; the count is the presenter's to read.
+        if (_voiceRejected == 0 && _voice.RejectedFrames > 0)
+        {
+            _voiceRejected = _voice.RejectedFrames;
+            _audioLog.LogWarning("{Message}", $"voice: a decoder rejected {_voiceRejected} frames, each played as silence; later rejections are not logged");
         }
     }
 
+    /// <summary>
+    /// The interval the voice plan and the channels both step by: the demo's, or for a demo with no accepted
+    /// `svc_ServerInfo` the host's `DEFAULT_TICK_INTERVAL` (`const.h:31`), as the clock does.
+    /// </summary>
+    private static float VoiceInterval(DemoTimeline timeline) =>
+        timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
+
     /// <summary>The last decode failure logged, so each is logged once.</summary>
     private string? _voiceFailure;
+
+    /// <summary>The rejected-frame count logged for this demo, 0 until its first rejection.</summary>
+    private int _voiceRejected;
 
     /// <summary>The tick <see cref="SpeakerAt"/> answers for.</summary>
     private int _voiceTick;

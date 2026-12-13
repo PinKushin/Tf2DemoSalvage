@@ -36,6 +36,36 @@ public sealed class HudHeard
     public IReadOnlyList<SceneSound> Sounds => _sounds;
 
     /// <summary>
+    /// The voice packets read (`svc_VoiceData` with a body), in the order read, each as the timeline records it, compressed:
+    /// decoding is the presenter's (D283 group C).
+    /// </summary>
+    public IReadOnlyList<SceneVoice> Voice => _voice;
+
+    /// <summary>
+    /// Every `svc_VoiceInit` read, in stream order, never forgotten: <see cref="SceneVoice.Init"/> is an ordinal into it, and
+    /// a session carries one or two.
+    /// </summary>
+    public IReadOnlyList<SceneVoiceInit> VoiceInits => _voiceInits;
+
+    private readonly List<SceneVoice> _voice = [];
+    private readonly List<SceneVoiceInit> _voiceInits = [];
+
+    /// <summary>
+    /// What a host that covered the whole file has heard of its voice: every init and packet, never pruned, as the
+    /// timeline records them.
+    /// </summary>
+    /// <param name="inits">The voice inits, in stream order.</param>
+    /// <param name="voice">The voice packets, in stream order.</param>
+    /// <returns>The heard set.</returns>
+    public static HudHeard OfVoice(IEnumerable<SceneVoiceInit> inits, IEnumerable<SceneVoice> voice)
+    {
+        HudHeard heard = new();
+        heard._voiceInits.AddRange(inits);
+        heard._voice.AddRange(voice);
+        return heard;
+    }
+
+    /// <summary>
     /// How many sounds were ever added, forgotten or not: the count a reader of <see cref="Sounds"/> frame by frame checks
     /// its takes against (the `static-sounds` probe's control, D283 group H).
     /// </summary>
@@ -74,6 +104,14 @@ public sealed class HudHeard
         SoundsAdded++;
     }
 
+    /// <summary>A voice packet read.</summary>
+    /// <param name="voice">The packet.</param>
+    internal void Add(SceneVoice voice) => _voice.Add(voice);
+
+    /// <summary>A voice init read.</summary>
+    /// <param name="init">The init.</param>
+    internal void Add(SceneVoiceInit init) => _voiceInits.Add(init);
+
     /// <summary>An event read.</summary>
     /// <param name="fired">The event.</param>
     internal void Add(SceneGameEvent fired) => _events.Add(fired);
@@ -109,5 +147,6 @@ public sealed class HudHeard
         _events.RemoveAll(fired => fired.Tick <= through);
         _messages.RemoveAll(message => message.Tick <= through);
         _sounds.RemoveAll(sound => sound.Tick <= through);
+        _voice.RemoveAll(voice => voice.Tick <= through);
     }
 }

@@ -12335,3 +12335,79 @@ would come from.
 block on main, untagged, that describes the demo player and its walk as shipped. No tag until D283 is done; the block
 is rewritten then to say what a beta.71 user sees change.
 
+## D288 — where today's client dropped a feature, the old client that had it is the parity reference (2026-12-12)
+
+**What happened.** D283 group C ported the engine's voice ring from the x64 client of May 2026. That client cannot
+play Speex voice. `bin/x64` ships no `vaudio_speex.dll`, so a `vaudio_speex` init prints "Unable to load voice codec"
+and disables voice (finding 118, round 5). Strict parity with today's client would therefore silence every 2007 to
+2013 demo, and every B441 demo. D246 says parity never removes a feature without asking, so the lead put two questions
+to the owner. Should Speex stay as an addition above the engine, in `docs/ABOVE-VALVE.md`? And if it stays, what
+reference should it follow?
+
+**The owner, 2026-12-12:** *"I mean thats technically still parity with old clients. parity with old clients is still
+parity, but I need to know the difference between what we are doing and what old 32 bit tf2 did"*.
+
+**Decision.**
+- When today's TF2 lacks a feature that an older client had, such as Speex voice, the old client is the parity
+  reference. The feature is parity, so it gets no `docs/ABOVE-VALVE.md` entry.
+- The reference is read from the old client's own binaries: the 32-bit engine and plugins of the era the demo comes
+  from. A build's addresses are named with that build.
+- Before porting, the owner sees a difference table: old client, ours, same or different, and audible effect. For
+  Speex it is finding 118, "Speex against the old 32-bit client". It was read from the build 4604 `engine.dll` and
+  today's 32-bit `vaudio_speex.dll`.
+
+**Why it follows.** This project plays demos of every era (D5, `docs/TIMELINE.md`). The client a demo was recorded
+for is as much Valve's behaviour as today's client is. Today's client is not more correct about a codec it no longer
+loads.
+
+**Addendum, 2026-12-12: the Speex port and B441.** The lead put two more questions to the owner after showing the owner the
+pitch measurement (finding 118, "The measurement, with the file fed"): the 2011 client feeds the codec 11025 samples a
+second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
+
+- *Provenance: picked from offered options, not voiced.* To *"Should Speex voice play at 11025 like the old client?"* the
+  owner picked **"Yes, 11025"**. So Speex voice now rings and plays as the build 4604 engine does: at 11025 (the static
+  format `0x10387e30`), each 160-sample frame unresampled, `n - 1` samples a packet from the carry 0.999, a fixed 0.2 s
+  pad (no `voice_buffer_ms`), the fade counted at 11025, a ring of 11025 samples (`0x5622` bytes, `FUN_102ad070`), and
+  each float truncated to a short with no clamp, as the plugin's `DecodeFrame` (`0x10011ea0`) does. Every one of those
+  was read from the 2011 binary or the x86 plugin before the port; the difference table in finding 118 records each
+  against the x64 path.
+- *Provenance: picked from offered options, not voiced.* For Steam SILK inside a `vaudio_speex` stream (B441), the owner
+  picked **"Keep ours, mark above-Valve"**. We keep choosing the decoder by the payload's shape and playing it cleanly.
+  The 2011 client chose by `sv_use_steam_voice`, not by the payload: on, it handed the payload to Steam's
+  `DecompressVoice`, which played it cleanly at 11025; off, it decoded the bytes as Speex frames, which is noise. So only
+  the "off" case is above Valve, and it is in `docs/ABOVE-VALVE.md` with a test.
+- **The rate of the clean SILK, decided from the engine:** 11025 in both cases. Where TF2 played it cleanly, it played
+  it at 11025 (`0x101ac100` passes no rate, and *published, not read:* that Steamworks' `DecompressVoice` gave 11025),
+  and the 2011 client has no other voice rate. Since the rate is the same whichever way the flag was set, the recorded
+  `sv_use_steam_voice` need not be read.
+- Not offered in either question: a choice of which client era to follow per demo. One `vaudio_speex` init means the old
+  client, because today's 64-bit client cannot load the codec at all.
+- *Round 9, the lead's review, not the owner:* which client an init is read under is named by **the init in force when
+  it arrives**. While `vaudio_speex` is in force, the 2011 `Voice_Init` (`0x101abc50`) rule applies: any name deinits,
+  and a name today's client does not know leaves voice off. The voice entchannel follows the same rule (`index + 7`).
+  The lead asked for the rule to be decided and written here; nobody chose between options. Finding 118, round 9.
+- *Round 10, the lead's review, not the owner — replaces the round 9 rule:* the era comes from **the demo itself**, its
+  network protocol, not from the init in force. The lead: "Era should come from the demo itself (header network
+  protocol / build) … not from the init in force". Measured: the 2007, 2011 and March 2013 (protocol 24) engines have
+  no list of names and ship only `vaudio_speex` and `vaudio_miles`; today's x86 and x64 have the list. So below
+  protocol 24 the old rule holds (any name deinits; only those two load); at 24, today's rule. Protocol 24 is the one
+  uncertain value, since it holds both clients. The ring, pad, rate and entchannel stay keyed on `vaudio_speex` as
+  decided above. Finding 118, round 10.
+- *Round 11, the lead's review, not the owner — corrects the entchannel:* Speex stays keyed on the codec at any
+  protocol, because today's client cannot play it. Under the old client's era (protocol 1 to 23), every codec it
+  loads uses `index + 7`, because its channel setup (`FUN_101adc50`) has no codec test. The lead: "under the old-client
+  era (<24) every codec the old client loads uses +7 … so vaudio_miles gets +7". Protocol 0, a demo with no server info,
+  reads as today's client. Finding 118, round 11.
+- *Round 13, the lead's ruling, not the owner — the paint and the entchannel are keyed per demo:* both are the client
+  build's code (the paint loop, and `VoiceSE_StartChannel`: `index + 8` in today's client at `0x18005a670`, `index + 7`
+  in the 2011 one at `FUN_101adc50`), so one decision for the whole demo covers both. A demo is the 2011 client's when
+  its protocol is 1 to 23, or when it carries any `vaudio_speex` init. This applies the owner's D288 words above: where
+  today's client dropped a feature, the old client that had it is the reference. The lead: "Entchannel: yes, follow
+  OldClient. It is the client build's Voice_Init … same as the paint loop, so one per-demo decision covers both".
+  Finding 118, round 13.
+- *Round 13, the lead's ruling, not the owner — a CELT init in a Speex demo keeps playing:* a protocol 24 demo with a
+  `vaudio_celt` init and a `vaudio_speex` init plays as the old client, yet its CELT is still accepted by today's list
+  of names. No real client did that, because the 2011 `Voice_Init` (`0x101abc50`) loads only Speex and Miles. The lead:
+  "keep it. Refusing celt there would silence voice today's client plays (D246: parity never removes a feature)". It
+  is recorded in `docs/ABOVE-VALVE.md` with a test.
+

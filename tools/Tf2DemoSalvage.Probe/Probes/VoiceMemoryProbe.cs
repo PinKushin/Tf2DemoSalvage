@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -47,23 +48,20 @@ public sealed class VoiceMemoryProbe : IProbe
         }
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        // Once to load the codec libraries' availability, then timed: the viewer lays this out on the frame thread.
-        _ = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
+        // Once to load the codec libraries' availability, then timed: the viewer lays this out off the frame.
+        _ = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick, timeline.FirstTick, timeline.NetworkProtocol);
         long before = DemoCensus.LiveHeap();
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        VoicePlanResult plan = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
+        VoiceSpeakers plan = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick, timeline.FirstTick, timeline.NetworkProtocol);
         TimeSpan took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         long after = DemoCensus.LiveHeap();
         output.WriteLine($"  plan time        {took.TotalMilliseconds:0.0} ms");
 
-        long[] renders = [.. plan.Spurts.Select(spurt => (long)spurt.Length * sizeof(float))];
         long bodies = timeline.Voice.Sum(voice => (long)voice.Body.Length);
 
-        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} packets ({bodies:N0} body bytes, held by the timeline), {plan.Spurts.Count} spurts");
+        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} packets ({bodies:N0} body bytes, held by the timeline), {plan.Speech.Count} speaker spans");
         output.WriteLine($"  plan heap        {after - before:N0} bytes");
-        output.WriteLine($"  largest render   {(renders.Length == 0 ? 0 : renders.Max()):N0} bytes");
-        output.WriteLine($"  five largest     {renders.OrderByDescending(bytes => bytes).Take(VoicePlan.Channels).Sum():N0} bytes (the most five channels hold at once)");
-        output.WriteLine($"  every render     {renders.Sum():N0} bytes (what holding the whole demo's PCM would cost)");
+        output.WriteLine($"  channel rings    {VoiceChannels.Channels * (long)VoiceChannels.BufferSamples * sizeof(short):N0} bytes at most (five rings: all the PCM the played path holds)");
         output.WriteLine($"  refusal          {plan.Refusal ?? "none"}");
         GC.KeepAlive(plan);
     }

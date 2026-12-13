@@ -83,8 +83,12 @@ internal static partial class NativeSpeex
     [DefaultDllImportSearchPaths(SearchPath)]
     internal static unsafe partial void BitsReadFrom(ref SpeexBits bits, byte* bytes, int length);
 
+    /// <summary>
+    /// The float decode `vaudio_speex` calls: it converts each sample itself, by truncation and without a clamp, where
+    /// <c>speex_decode_int</c> rounds and clamps (<see cref="SpeexVoiceDecoder.ToPcm"/>).
+    /// </summary>
     /// <returns>0 on success, negative on error, 1 to signal end-of-stream (no more frames).</returns>
-    [LibraryImport(Library, EntryPoint = "speex_decode_int")]
+    [LibraryImport(Library, EntryPoint = "speex_decode")]
     [DefaultDllImportSearchPaths(SearchPath)]
-    internal static unsafe partial int DecodeInt(nint state, ref SpeexBits bits, short* pcm);
+    internal static unsafe partial int Decode(nint state, ref SpeexBits bits, float* pcm);
 }
