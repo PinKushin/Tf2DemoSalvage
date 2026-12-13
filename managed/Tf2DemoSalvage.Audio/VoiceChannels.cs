@@ -249,12 +249,12 @@ public sealed class VoiceChannels : IDisposable
         Span<short> decoded = _decoded.AsSpan(0, framing.Samples);
 
         RejectedFrames += record.Decoder(framing.Kind, _decoders).Decode(body.Span, decoded);
-        record.Gain.Process(decoded);
 
         if (IsSpeex(_init))
         {
             // Pending the owner (finding 118, round 5): the 64-bit client cannot load `vaudio_speex`, so this path keeps
             // the ring at the codec's rate, as before.
+            record.Gain.Process(decoded);
             record.Write(decoded, framing.SampleRate, Capacity(framing.SampleRate, OutputRate(_init, framing.SampleRate)));
             SamplesWritten += decoded.Length;
             return (channel, assigned);
@@ -583,16 +583,19 @@ public sealed class VoiceChannels : IDisposable
             Count += samples.Length;
         }
 
-        /// <summary>A packet through <see cref="VoiceRingWrite"/> into a ring at the init's rate; how many it wrote.</summary>
-        public int WriteEngine(ReadOnlySpan<short> decoded, int codecRate, int ringRate, bool resample)
+        /// <summary>
+        /// A packet through <see cref="VoiceRingWrite"/> and the channel's gain into a ring at the init's rate, fixed by the
+        /// channel's first write or start (<paramref name="ringRate"/> is read only then); how many it wrote.
+        /// </summary>
+        public int WriteEngine(Span<short> decoded, int codecRate, int ringRate, bool resample)
         {
             if (!Begun)
             {
                 Begin(ringRate, BufferSamples);
             }
 
-            ReadOnlySpan<short> written = _write.Write(decoded, codecRate, ringRate, resample);
-            Write(written, ringRate, BufferSamples);
+            ReadOnlySpan<short> written = _write.Write(decoded, codecRate, Rate, resample, Gain);
+            Write(written, Rate, BufferSamples);
             return written.Length;
         }
 
@@ -650,18 +653,20 @@ internal sealed class VoiceRingWrite
     private short[] _stepped = [];
 
     /// <summary>
-    /// What one packet writes to the ring: resampled to the ring's rate first when <paramref name="resample"/> and the
-    /// rates differ (<see cref="VoiceChannels.Resampled"/>), then the engine's write at
-    /// <c>FUN_18021eaa0(rate) / rate</c>, which is 1 in playback and a NaN at a rate of 0.
+    /// What one packet writes to the ring, in `Voice_AddIncomingData`'s (`0x180056eb0`) order: resampled to the ring's rate
+    /// when <paramref name="resample"/> and the rates differ (<see cref="VoiceChannels.Resampled"/>, Steam's
+    /// `DecompressVoice`, vtable +0x58, being asked for the ring's rate), then the channel's `CAutoGain` (`FUN_180058fe0`),
+    /// then the engine's write at <c>FUN_18021eaa0(rate) / rate</c>, which is 1 in playback and a NaN at a rate of 0.
     /// </summary>
-    /// <param name="decoded">The decoded, gained samples.</param>
+    /// <param name="decoded">The decoded samples, which a gain may rewrite.</param>
     /// <param name="codecRate">Their rate.</param>
     /// <param name="ringRate">The ring's.</param>
     /// <param name="resample">Whether Steam hands them over resampled: SILK and Opus.</param>
+    /// <param name="gain">The channel's gain, or null to count only.</param>
     /// <returns>The samples written, valid until the next call.</returns>
-    public ReadOnlySpan<short> Write(ReadOnlySpan<short> decoded, int codecRate, int ringRate, bool resample)
+    public ReadOnlySpan<short> Write(Span<short> decoded, int codecRate, int ringRate, bool resample, VoiceAutoGain? gain = null)
     {
-        ReadOnlySpan<short> atRing = decoded;
+        Span<short> atRing = decoded;
 
         if (decoded.IsEmpty)
         {
@@ -673,6 +678,8 @@ internal sealed class VoiceRingWrite
             Span<short> into = VoiceChannels.Scratch(ref _resampled, (int)((long)decoded.Length * ringRate / codecRate) + 2);
             atRing = into[..VoiceChannels.Resampled(decoded, (double)codecRate / ringRate, ref _resampleAt, ref _last, into)];
         }
+
+        gain?.Process(atRing);
 
         Span<short> stepped = VoiceChannels.Scratch(ref _stepped, atRing.Length);
         return stepped[..VoiceChannels.Stepped(atRing, (double)ringRate / ringRate, ref _carry, stepped)];

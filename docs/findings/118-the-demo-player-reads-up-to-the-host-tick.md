@@ -1664,7 +1664,8 @@ starve flag.
   codec (CELT, Speex) a fresh decoder and a reset one should agree. *Interpolated, not tested.*
 - Not ported: the underrun's copy of the last samples read, the resampler's 0.999 start and its carry across packets
   (the device resamples, item 3), and the local player's talking flag. No skip gate is missing: the engine has none
-  for voice.
+  for voice. *Corrected since:* the 0.999 start, its carry and the ring at the init's rate are ported for CELT and
+  `steam` ("step 3, the write loop ported", and the round 5 fixes); only `vaudio_speex` keeps the codec's rate (D288).
 
 **The port, smallest first.**
 
@@ -1988,7 +1989,9 @@ the read pointer.
    the ring is empty after the read, it sets the starved flag. The ring is at the codec's rate and holds
    `0xac44 / 2 × codec rate / output rate` samples. The engine resamples into a ring at the output rate (`+0xac60`,
    `+0xac68`), but the device resamples here (findings/31, item 3). Not ported: the underrun's copy of the last samples
-   read, and the resampler's 0.999 start and carry.
+   read, and the resampler's 0.999 start and carry. *Corrected since:* for CELT and `steam` the ring is now at the
+   init's rate and written through the engine's loop from the 0.999 carry ("step 3, the write loop ported", and the
+   round 5 and 6 fixes); the paragraph above holds only for `vaudio_speex` (D288).
 2. **The sink streams a voice (`IAudioSink.PlayStream` / `Feed`).** A started channel's sound is a stream voice. It goes
    through the same dynamic channel pick, steal and spatialisation as any start (B730, B731), and the presenter feeds it
    what each mixer pass reads from the ring. `AudioOutput` queues those samples as OpenAL buffers on both ear sources and
@@ -2427,7 +2430,8 @@ read-only: it reads that client and lists every difference, and it ports nothing
 - **The carry starts at 0.999, not 0, in both engines.** The 2011 channel assign (`FUN_101aa5e0`) calls the record
   reset `FUN_101aa3f0`. That reset stores the double `0x3feff7ced916872b` (0.999) at `+0x5640`, clears the last-sample
   word at `+0x5648`, and stores 0.2f at `+0x564c`. The x64 build does the same at its carry `+0xac60`, in
-  `FUN_180057350` at `0x18005743f` and in `FUN_180055600` at `0x180055836`.
+  `FUN_180057350` at `0x180057451` and in `FUN_180055600` at `0x180055840` (the stores, by their references to the
+  constant; round 6 corrected `0x18005743f` and `0x180055836`, which were not them).
   - With a step of 1 the carry stays 0.999, and the count stays `n - 1`. Each written sample is
     `0.001 × s[i] + 0.999 × s[i + 1]`, so the written stream begins at `s[1]` rather than `s[0]`.
   - **This also applies to the CELT and `steam` path that 150e6f017 ported.** That port starts the carry at 0.
@@ -2448,7 +2452,7 @@ read-only: it reads that client and lists every difference, and it ports nothing
 | Speex decode rate | 160 samples a frame, nominally 8000; `Init` `0x10012040` | 160 samples, `SpeexVoiceDecoder.SampleRate = 8000` (`SpeexVoiceDecoder.cs:30`) | same decode | none by itself |
 | **rate Speex is played at** | **11025**: static format `0x10387e30`, step 1 in `0x101ac100` | **8000**: the ring is at the codec's rate (`VoiceChannels.cs:258`) | **different** | **large.** Ours plays every Speex voice 11025/8000 = 1.378 times too slow, about 5.5 semitones low, and each spurt lasts 38% longer. Old TF2 played it at the speed and pitch it was spoken. |
 | samples written a packet | `n - 1` (`FUN_101aa250`, bound `p < n - 1`) | `n`, every sample (`VoiceChannels.cs:258-259`) | different | one sample lost a packet, 1/11025 s; not audible by itself |
-| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x18005743f`) | 0 (`VoiceChannels.cs:511`, `:583`), on every codec | different | a one-sample shift a channel; not audible. *Since the round 5 fixes:* 0.999 for CELT and `steam`; the Speex path writes raw and has no carry. |
+| carry at channel start | 0.999 (`FUN_101aa3f0`; x64 `0x180057451`) | 0 (`VoiceChannels.cs:511`, `:583`), on every codec | different | a one-sample shift a channel; not audible. *Since the round 5 fixes:* 0.999 for CELT and `steam`; the Speex path writes raw and has no carry. |
 | float to short | `CVTTSS2SI` truncation, low 16 bits kept, no clamp (`0x10011ea0`) | `speex_decode_int` in a `FLOATING_POINT` libspeex 1.2.1 (`SpeexVoiceDecoder.cs`, `tools/native-audio/build.ps1:70`); *not re-read this round:* libspeex rounds and clamps there | different | at most 1 LSB a sample, except at overflow, where Valve wraps and we clamp. Inaudible except as a click on a clipped peak. |
 | perceptual enhancement | `SPEEX_SET_ENH` = 1 | libspeex's decoder default; *not re-read:* on | same, pending a read | none expected |
 | frame slicing | whole frames of the quality's bytes, the tail dropped (`0x10011c80`); `Init(4)` gives 28 bytes | whole 28-byte frames, the remainder dropped (`VoiceDecoding.cs:49`, `:81`, `:234`) | same | none |
@@ -2566,6 +2570,34 @@ Tests:
 - `From_CeltAndSteamInits_CountEachPacketAsTheRingIsWritten`: 511,511 and 880,881.
 - `Build_ARingRateOfZero_EndsTheSpurtAtItsStart`.
 - `Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart`: started 16, freed 17.
+
+### Group C, voice: step 3 review, round 6 fixes (2026-12-12)
+
+Each item was checked against TF2's x64 `engine.dll` before it was fixed.
+
+- **The gain runs at the ring's rate** (*read*). `Voice_AddIncomingData` (`0x180056eb0`) asks Steam's `DecompressVoice`
+  (vtable +0x58) for `DAT_1804611bc`, the ring's rate. Then it runs `CAutoGain::ProcessSamples` (`FUN_180058fe0`), and
+  then the write loop. The channels gained before the interpolated resample, so the gain's 128-sample blocks fell on
+  the 24 or 16 kHz stream. Now the order is resample, gain, write. A constant tone now ramps from the 129th ring sample,
+  where it ramped from about the 234th before.
+- **A rate-0 channel is starved by every paint** (*read*). `LoadMixBuffer` (`0x18004d900`) calls the source's +0x80
+  unguarded on every paint, and a step of 0 asks for no samples. `Voice_GetOutputData` (`0x180057dc0`) sets the
+  starved flag whenever the ring is empty after a read, whatever was asked. No device here plays rate 0, so the
+  presenter now makes that empty read itself for a started rate-0 channel with no sound. Before, a packet after the
+  start cleared the starve and nothing set it again, so the channel was never freed.
+- **The plan's rate-0 spurt matches the channel** (*arithmetic*, from the two items above). Each packet clears the
+  starve and writes nothing, because the carry is a NaN. So at one frame a tick, the channel is freed by the first
+  frame after both its start and its last packet: `VoicePlan.RateZeroFreed`. `PlaysOutBy` now reads that tick, where
+  it used to end the spurt at its start.
+- **The write's rate is fixed per channel.** The engine's step uses the global `DAT_1804611bc`, which only `Voice_Init`
+  sets. The channel now writes at the rate its ring took at its first write or start. Under any init that is not
+  `vaudio_speex`, every packet already gave the same rate, so this changes no output. No test was added, because no
+  input can reach the difference: the init's name fixes CELT's rate, and `steam` fixes its own.
+- **Free resets the write**, now tested: a starve and a fresh assignment write 880 for a Steam Opus packet, not 881.
+  At rate 0, the next assignment writes its one sample again.
+- The probes now frame each packet with the codec of the init in force, as `VoicePlan.From` does, not with the codec of
+  the packet's own init, which may be one `Voice_Init` refused. `voice-written` now reports packets left without a
+  channel as "unassigned", since that count includes packets that arrive with no init in force.
 
 ## Not read here
 

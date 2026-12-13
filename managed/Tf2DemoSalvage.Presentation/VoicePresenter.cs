@@ -374,6 +374,14 @@ public sealed class VoicePresenter : IDisposable
         {
             if (_sounds[channel] is not { } sounding)
             {
+                if (channels.HasStarted(channel) && channels.RateOf(channel) == 0)
+                {
+                    // A rate-0 sound the device refused but the engine plays: its mixer's step is 0, so every paint after
+                    // the first asks `LoadMixBuffer` (`0x18004d900`, which calls the source's +0x80 unguarded) for no
+                    // samples, and `Voice_GetOutputData` (`0x180057dc0`) starves the channel whenever its ring is empty.
+                    _ = channels.Read(channel, [], fade);
+                }
+
                 continue;
             }
 
@@ -658,10 +666,10 @@ public sealed class VoicePresenter : IDisposable
     /// <param name="tick">The tick.</param>
     /// <param name="interval">Seconds per tick.</param>
     /// <returns>True once the mixer has read everything it keeps.</returns>
-    /// <remarks>At a ring rate of 0 the first read takes the ring's one sample (<see cref="StartSound"/>): played out at its start.</remarks>
+    /// <remarks>At a ring rate of 0 the channel speaks from its start until <see cref="VoicePlan.RateZeroFreed"/> frees it.</remarks>
     internal static bool PlaysOutBy(VoiceSpurt spurt, int tick, float interval) =>
         spurt.SampleRate <= 0
-            ? tick >= spurt.StartTick
+            ? tick >= VoicePlan.RateZeroFreed(spurt.StartTick, spurt.Packets[^1].Tick)
             : (tick - spurt.StartTick) * (double)interval >=
               (double)(VoicePlan.KeptOffset(spurt, spurt.Length) - VoicePlan.KeptOffset(spurt, 0)) / spurt.SampleRate;
 

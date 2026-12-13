@@ -149,7 +149,7 @@ public sealed class VoiceChannelsConformanceTests
     /// 100), and the ring holds 511 of each.
     /// </summary>
     [Test]
-    public void Add_TwoCeltPackets_WriteEachButItsLastSample()
+    public void Add_TwoCeltPackets_WriteEachAsTheAssignCarrysBlend()
     {
         Fake fake = new() { Value = index => (short)(index % 200 * 100) };
         VoiceChannels channels = new(fake.Make);
@@ -266,6 +266,68 @@ public sealed class VoiceChannelsConformanceTests
         channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
 
         (channels.Buffered(0), channels.RateOf(0)).ShouldBe((880, 44100));
+    }
+
+    /// <summary>
+    /// `Voice_AddIncomingData` (`0x180056eb0`) gains what Steam's `DecompressVoice` (+0x58) handed over at the ring's rate,
+    /// then writes it: the gain's 128-sample blocks fall on the 44100 stream. A constant 1000 resampled is 881 of 1000; the
+    /// gain leaves the first block and ramps from the 129th; the write blends each pair. Gained before the resample, the
+    /// ramp would start near the 234th instead.
+    /// </summary>
+    [Test]
+    public void Add_AnOpusPacketUnderSteam_IsGainedAtTheRingsRate()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, null));
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+        short[] read = new short[channels.Buffered(0) - 1];
+        channels.Read(0, read, fadeSeconds: 0f);
+
+        short[] gained = [.. Enumerable.Repeat((short)1000, 881)];
+        new VoiceAutoGain(1f).Process(gained);
+
+        (read.Length, read[127], read[130] > 1000).ShouldBe((879, (short)1000, true), "the control: the ramp is inside the packet");
+        read.ShouldBe(Blend(gained)[..^1]);
+    }
+
+    /// <summary>
+    /// The free resets the write (`+0xac60` and Steam's position): after a starve, the speaker's next Opus packet assigns
+    /// afresh and writes 880, as the first did. A position carried from the freed channel would write 881
+    /// (<see cref="Add_PacketsAtTwoRatesUnderSteam_AreBothWrittenAtTheInitsRate"/>).
+    /// </summary>
+    [Test]
+    public void Add_AfterAFreeUnderSteam_WritesAsAFreshChannel()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "steam", 5, null));
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f);
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+        channels.Read(0, new short[VoiceChannels.BufferSamples], 0f);
+        channels.Idle(0.01f).ShouldHaveSingleItem("the control: the starve freed it");
+
+        channels.Add(3, proximity: false, VoiceConformanceTests.SteamOpus(1), scale: 1f).ShouldBe((0, true));
+
+        channels.Buffered(0).ShouldBe(880);
+    }
+
+    /// <summary>
+    /// At a ring rate of 0 the write's carry turns to a NaN after one sample; the free puts back the assignment's 0.999, so
+    /// the next assignment writes its one sample again.
+    /// </summary>
+    [Test]
+    public void Add_AfterAFreeAtARingRateOfZero_WritesTheFirstSampleAgain()
+    {
+        VoiceChannels channels = new(new Fake().Make);
+        channels.Init(new SceneVoiceInit(0, "vaudio_celt", 255, 0));
+        channels.Add(3, proximity: false, new byte[64], scale: 1f);
+        channels.Idle(VoiceChannels.PadSeconds).ShouldHaveSingleItem("the control: it started");
+        channels.Read(0, new short[2], 0f);
+        channels.Idle(0.01f).ShouldHaveSingleItem("the control: the starve freed it");
+
+        channels.Add(3, proximity: false, new byte[64], scale: 1f).ShouldBe((0, true));
+
+        channels.Buffered(0).ShouldBe(1);
     }
 
     /// <summary>

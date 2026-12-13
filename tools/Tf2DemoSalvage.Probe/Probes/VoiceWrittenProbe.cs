@@ -55,16 +55,17 @@ public sealed class VoiceWrittenProbe : IProbe
             }
 
             long before = channels.SamplesWritten;
-            VoiceFraming framing = VoiceDecoding.Frame(init >= 0 ? heard.VoiceInits[init].Codec : null, packet.Body.Span);
+            VoiceFraming framing = VoiceDecoding.Frame(VoiceRateProbe.CodecInForce(heard, init), packet.Body.Span);
             // Never freed between packets, so each speaker's carry runs on as it does on a channel; nothing drives the mixer,
-            // so a channel is freed only by the next init. A packet that finds all five held is counted as dropped.
+            // so a channel is freed only by the next init. A packet given no channel (all five held, or no init in force)
+            // is counted as unassigned.
             dropped += channels.Add(packet.Entity, packet.Proximity, packet.Body, scale: 1f).Channel < 0 ? 1 : 0;
             (int packets, long framed, long written) = speakers.GetValueOrDefault(packet.Entity);
             speakers[packet.Entity] = (packets + 1, framed + framing.Samples, written + channels.SamplesWritten - before);
         }
 
         string inits = string.Join(", ", heard.VoiceInits.Select(i => $"{i.Codec} {i.SampleRate?.ToString(CultureInfo.InvariantCulture) ?? "no rate"}"));
-        output.WriteLine($"{Path.GetFileName(path)}: {heard.Voice.Count} voice packets, {dropped} dropped for want of a channel; inits {inits}; refusal {channels.Refusal ?? "none"}");
+        output.WriteLine($"{Path.GetFileName(path)}: {heard.Voice.Count} voice packets, {dropped} unassigned (no channel free, or no init in force); inits {inits}; refusal {channels.Refusal ?? "none"}");
 
         foreach ((int entity, (int packets, long framed, long written)) in speakers)
         {

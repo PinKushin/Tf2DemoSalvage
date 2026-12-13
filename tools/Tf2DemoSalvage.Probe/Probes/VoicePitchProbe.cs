@@ -56,7 +56,7 @@ public sealed class VoicePitchProbe : IProbe
         {
             foreach (SceneVoice packet in heard.Voice)
             {
-                string? codec = packet.Init >= 0 && packet.Init < heard.VoiceInits.Count ? heard.VoiceInits[packet.Init].Codec : null;
+                string? codec = VoiceRateProbe.CodecInForce(heard, packet.Init);
                 VoiceFraming framing = VoiceDecoding.Frame(codec, packet.Body.Span);
 
                 if (framing.Kind == VoiceKind.None || framing.Samples <= 0)

@@ -51,7 +51,7 @@ public sealed class VoiceRateProbe : IProbe
 
         foreach (SceneVoice packet in heard.Voice)
         {
-            string? codec = packet.Init >= 0 && packet.Init < heard.VoiceInits.Count ? heard.VoiceInits[packet.Init].Codec : null;
+            string? codec = CodecInForce(heard, packet.Init);
             int samples = VoiceDecoding.Frame(codec, packet.Body.Span).Samples;
 
             if (open.TryGetValue(packet.Entity, out List<(int Tick, int Samples)>? run) && (packet.Tick - run[^1].Tick) * interval > GapSeconds)
@@ -91,5 +91,21 @@ public sealed class VoiceRateProbe : IProbe
         output.WriteLine(rates.Count == 0
             ? "  no spurt long enough"
             : string.Create(CultureInfo.InvariantCulture, $"  mean {rates.Average():F0}/s over {rates.Count} spurts, min {rates.Min():F0}, max {rates.Max():F0}"));
+    }
+
+    /// <summary>
+    /// The codec of the init in force for a packet that arrived under init <paramref name="ordinal"/>: the last at or before
+    /// it that `Voice_Init` took (<see cref="VoiceChannels.TakesEffect"/>), as <c>VoicePlan.From</c> reads it; null for none.
+    /// </summary>
+    internal static string? CodecInForce(HudHeard heard, int ordinal)
+    {
+        int at = Math.Min(ordinal, heard.VoiceInits.Count - 1);
+
+        while (at >= 0 && !VoiceChannels.TakesEffect(heard.VoiceInits[at].Codec))
+        {
+            at--;
+        }
+
+        return at >= 0 ? heard.VoiceInits[at].Codec : null;
     }
 }

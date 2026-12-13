@@ -589,6 +589,29 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
+    /// At a ring rate of 0 every paint after the first asks for nothing (`LoadMixBuffer`, `0x18004d900`, calls the source
+    /// unguarded), and `Voice_GetOutputData` (`0x180057dc0`) starves the empty ring each time. Packets at 17 and 18, after
+    /// the start at 16, each clear the starve and write nothing (the carry is a NaN), so the channel lives to the first
+    /// frame with no packet, 19: the plan's <see cref="VoicePlan.RateZeroFreed"/>. Without the re-starve it is never freed.
+    /// </summary>
+    [Test]
+    public void Update_PacketsAfterTheStartAtARingRateOfZero_AreFreedTheFrameAfterTheLast()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 0));
+        heard.Add(new SceneVoice(10, 4, false, new byte[64], Init: 0));
+        heard.Add(new SceneVoice(17, 4, false, new byte[64], Init: 0));
+        heard.Add(new SceneVoice(18, 4, false, new byte[64], Init: 0));
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+
+        int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
+        int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => presenter.Channels.InUse == 0, from: (started + 1 - 9) * Tick);
+
+        (started, freed, VoicePlan.RateZeroFreed(started, 18), presenter.Channels.Assignments).ShouldBe((16, 19, 19, 1));
+    }
+
+    /// <summary>
     /// A decoder's rejected frames are counted on the played path alone: two packets each rejecting one frame count 2,
     /// and a jump that replays them counts nothing more.
     /// </summary>

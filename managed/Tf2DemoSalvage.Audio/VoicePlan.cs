@@ -219,8 +219,12 @@ public static class VoicePlan
             lastInit = packet.Init;
 
             // `Voice_Idle` ends a channel once its pad has drained and the mixer has read everything buffered. Checked
-            // for every channel at every arrival, so a slot freed since the last packet is free for this one.
-            Close(slots, done, open => open.PlayFrom <= now && open.PlayFrom + open.Remaining <= now);
+            // for every channel at every arrival, so a slot freed since the last packet is free for this one. At a ring
+            // rate of 0 every paint starves the channel (`VoicePresenter.Mix`) and each packet clears it, so it is freed
+            // by the first frame after its start with no packet: one tick per frame, `RateZeroFreed`.
+            Close(slots, done, open => open.SampleRate > 0
+                ? open.PlayFrom <= now && open.PlayFrom + open.Remaining <= now
+                : packet.Tick > RateZeroFreed(open.StartTick, open.Packets[^1].Tick));
 
             int slot = Array.FindIndex(slots, open => open?.Entity == packet.Entity);
 
@@ -269,6 +273,16 @@ public static class VoicePlan
         initTicks is not null && open.Init + 1 < initTicks.Count
             ? Math.Max(initTicks[open.Init + 1], open.Packets[^1].Tick)
             : null;
+
+    /// <summary>
+    /// The tick whose `Voice_Idle` frees a channel at a ring rate of 0, at one frame a tick: its start's read empties the
+    /// ring, each later paint asks for nothing and starves it again, and each packet clears the starve but writes nothing
+    /// (the write's carry is a NaN). So the first frame after both its start and its last packet frees it.
+    /// </summary>
+    /// <param name="startTick">The tick its sound starts.</param>
+    /// <param name="lastPacketTick">Its last packet's tick.</param>
+    /// <returns>The freeing tick.</returns>
+    public static int RateZeroFreed(int startTick, int lastPacketTick) => Math.Max(startTick, lastPacketTick) + 1;
 
     /// <summary>Where a spurt sample lands once the runs the buffer overwrote are taken out.</summary>
     /// <param name="spurt">The spurt.</param>
@@ -334,11 +348,8 @@ public static class VoicePlan
 
         public List<VoiceCut> Cuts { get; } = [];
 
-        /// <summary>
-        /// Seconds of what is buffered, played or not, after the cuts: when the mixer would run dry. At a ring rate of 0 the
-        /// mixer's first read takes the ring's one sample (`StartSound`), so there is nothing left to wait for.
-        /// </summary>
-        public float Remaining => SampleRate > 0 ? (float)(_total - _cut) / SampleRate : 0f;
+        /// <summary>Seconds of what is buffered, played or not, after the cuts: when the mixer would run dry; read at a rate above 0.</summary>
+        public float Remaining => (float)(_total - _cut) / SampleRate;
 
         public void Add(VoiceArrival packet, float now)
         {

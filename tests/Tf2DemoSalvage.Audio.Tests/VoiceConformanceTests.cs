@@ -289,17 +289,21 @@ public sealed class VoiceConformanceTests
     }
 
     /// <summary>
-    /// At a ring rate of 0 the plan's spurt has nothing left once it starts: the mixer's first read takes the ring's one
-    /// sample. So the next packet after the start, 30 ticks on, assigns afresh rather than joining a spurt that never drains.
+    /// At a ring rate of 0 the channel lives from its start, <c>S</c>, to the first frame after it and its last packet
+    /// (<see cref="VoicePlan.RateZeroFreed"/>), as <c>VoicePresenter</c>'s channels free it. Packets at S + 1 and S + 2 each
+    /// join, writing nothing after the first's one sample; one at S + 4, after the free at S + 3, assigns afresh.
     /// </summary>
     [Test]
-    public void Build_ARingRateOfZero_EndsTheSpurtAtItsStart()
+    public void Build_ARingRateOfZero_EndsTheSpurtTheFrameAfterItsLastPacket()
     {
+        int start = 10 + VoicePlan.PadTicks(Interval);
         VoiceArrival first = new(10, 3, Proximity: false, new VoiceFraming(VoiceKind.Celt, 22050, 512), RingRate: 0);
 
-        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build([first, first with { Tick = 40 }], Interval);
+        IReadOnlyList<VoiceSpurt> spurts = VoicePlan.Build(
+            [first, first with { Tick = start + 1 }, first with { Tick = start + 2 }, first with { Tick = start + 4 }], Interval);
 
-        spurts.Select(spurt => (spurt.SampleRate, spurt.Packets.Count, spurt.Packets[0].Samples)).ShouldBe([(0, 1, 1), (0, 1, 1)]);
+        spurts.Select(spurt => (spurt.StartTick - start, string.Join(",", spurt.Packets.Select(packet => packet.Samples)))).ShouldBe(
+            [(0, "1,0,0"), (4 + VoicePlan.PadTicks(Interval), "1")]);
     }
 
     // ── Framing, with no native library ───────────────────────────────────────────────────────────
