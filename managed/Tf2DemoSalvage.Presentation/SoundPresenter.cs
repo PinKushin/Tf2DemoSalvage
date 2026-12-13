@@ -232,9 +232,12 @@ public sealed partial class SoundPresenter(
             // life of the process, across demos and maps alike (B504).
             // The waiting decapitations are the old demo's: forgotten here, since a new schedule's first pass need not be a
             // skip (a fresh move that was a played step, `FrameSkip.Take` false; round 11).
+            // So is an adopted pre-roll's landing, which the old demo's seek left for a frame that never came (round 16, all
+            // four seats): with no landing owed, its waiting list is never read, and the next adoption replaces it.
             _schedule = value;
             _playedTo = null;
             _unreadDecapitations.Clear();
+            _rebuiltTo = null;
         }
     }
 
@@ -528,8 +531,9 @@ public sealed partial class SoundPresenter(
         // batch deals on top of the playthrough's deck.
         bool landsARebuild = DealRebuiltLanding(schedule, tick, corpses);
 
-        // What waits is the landing's own (`DealRebuiltLanding`): nothing from before the seek (round 10), since the pre-roll
-        // dealt its ticks and a later tick is crossed again, and play crossing it again would play it twice.
+        // What waits is the pre-roll's (`DealRebuiltLanding`, round 15): nothing the presenter queued before the seek, since
+        // the pre-roll dealt or queued its ticks again and a later tick is crossed again, and play crossing it again would
+        // play it twice.
         if (landsARebuild)
         {
             starting = schedule.Repositioned ? starting : [];

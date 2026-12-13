@@ -2166,8 +2166,22 @@ each sabotaged alone: not adopting the pre-roll's list reddens three of the five
 `Update_ADecapitationWaitingAcrossALanding_PlaysAsThePlaythroughDoes` cases, the window deciding by the timeline
 reddens the same three, and adding to the landing's list instead of replacing it reddens both paused snap cases (two
 plays). The light ticks before the window, the checkpoint pass and a seek whose host has yet to land still decide by
-the timeline, since `CorpsesAt` answers the timeline's list until the seek's host lands, which is group G's. Until
-then, no test can tell the window's drawn list from the timeline's.
+the timeline, since `CorpsesAt` answers the timeline's list until the seek's host lands, which is group G's.
+
+*Corrected in review round 16 (Sonnet, Fable, Gemini, GLM):* round 15's scenario needs a drawn list that has not read
+the corpse at the window's last tick, and production never hands the window one. A seek whose host has yet to land
+gets the timeline's list. A paused snap makes no transport jump (`Snap` calls `BeginRebuild` and nothing else), so its
+window gets the host's list (Fable), but each window frame reads one tick, so that list holds every corpse made by
+then, which is what the timeline holds. The two lists part only in a host frame spanning several ticks: a corpse made
+and deleted inside one, or one not read yet. A window frame never spans several. So round 15 is a structural change
+and not a fix of anything production could show: the window now runs the played frame's rule (`Kept`, the waiting
+list adopted at the landing) on whatever list it is given, so the two can no longer disagree once group G hands the
+window a host that lags. The tests hand the presenter an unread list directly, and that is what they hold: the rule,
+not a production path. And the adopted list leaked across a demo change: a seek's `AdoptDeck`, then a new schedule
+before the landing's `Update`, put the old demo's waiting decapitations into the new demo's first frame. The
+`Schedule` setter now forgets the landing it owes, with the waiting list
+(`Schedule_SetBetweenASeeksAdoptionAndItsLanding_LandsNothingOfTheOldDemo`). Clearing the adopted list as well was
+tried and survived its sabotage: with no landing owed nothing reads it, and the next adoption replaces it, so it went.
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's

@@ -113,7 +113,7 @@ public static class DecapitationSounds
     /// <param name="corpses">The drawn corpses, or null for none, which keeps every sound.</param>
     /// <param name="sounds">The frame's scheduled sounds.</param>
     /// <param name="unread">The decapitations still waiting, kept by the caller across frames.</param>
-    /// <param name="repositioned">Whether the frame is a skip's: nothing queued before one waits across it (a seek's landing then queues its own, `SoundPresenter.DealRebuiltLanding`).</param>
+    /// <param name="repositioned">Whether the frame is a skip's: nothing queued before one waits across it (a seek's landing then takes its pre-roll's, `SoundPresenter.DealRebuiltLanding`).</param>
     /// <returns>The sounds, the same list when none is added or dropped.</returns>
     public static IReadOnlyList<SceneSound> Kept(
         IReadOnlyList<SceneRagdoll>? corpses, IReadOnlyList<SceneSound> sounds, IList<SceneSound> unread, bool repositioned)

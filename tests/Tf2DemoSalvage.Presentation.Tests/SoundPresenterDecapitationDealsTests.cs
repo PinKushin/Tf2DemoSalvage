@@ -174,6 +174,41 @@ public sealed class SoundPresenterDecapitationDealsTests
     }
 
     /// <summary>
+    /// **A new schedule forgets a seek's adopted pre-roll** (review round 16, all four seats): a decapitation the pre-roll
+    /// left waiting is adopted, and a demo is opened before the landing's frame. The new demo's first frame takes its own
+    /// skip, and nothing of the old seek lands, so the corpse built at 51 plays nothing. The control: kept, the landing takes
+    /// the waiting sound and it plays once. The new schedule holds the same sound, so only the adopted list could play it.
+    /// </summary>
+    /// <param name="replaced">Whether a new schedule is set between the adoption and the landing.</param>
+    /// <param name="expected">How many waves were opened.</param>
+    [TestCase(false, 1, TestName = "Schedule_KeptBetweenASeeksAdoptionAndItsLanding_LandsTheWaitingDecapitation")]
+    [TestCase(true, 0, TestName = "Schedule_SetBetweenASeeksAdoptionAndItsLanding_LandsNothingOfTheOldDemo")]
+    public void Schedule_SetBetweenASeeksAdoptionAndItsLanding_ForgetsTheAdoptedPreRoll(bool replaced, int expected)
+    {
+        SceneSound[] sounds = [Decapitation(49, 0, 7)];
+        List<string> opened = [];
+        SoundPresenter presenter = Presenter(sounds, opened);
+        SoundPresenter deals = SoundPresenter.DealsOnly(presenter.Scripts!, sounds, timeline: DemoTimeline.ForTracks([], corpses: []));
+        for (int tick = 40; tick < 50; tick++)
+        {
+            deals.DealOnly(tick, []);
+        }
+
+        presenter.AdoptDeck(deals, 49);
+        if (replaced)
+        {
+            presenter.Schedule = new SoundSchedule(sounds);
+        }
+
+        presenter.Update(
+            new ScriptWaveDeckConformanceTests.Silent(), 50, Ears, EarsRight, now: 0d, move: new FrameSkip(50, 1, 1) { Skipped = true },
+            corpses: []);
+        Play(presenter, 51, 51, [Corpse(7, 49, built: true)]);
+
+        opened.Count.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **A new schedule forgets the old demo's waiting decapitations** (review round 11, Sonnet, GLM, Fable): its first pass
     /// need not be a skip, since a fresh move that was a played step makes `FrameSkip.Take` answer false. The control: the
     /// same schedule kept plays the sound when its corpse is built.
