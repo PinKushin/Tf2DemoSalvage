@@ -1946,8 +1946,12 @@ placeholder does not play (`DecapitationSounds.Made`, in `SoundPresenter.FromHos
 the camera's `Latest` and the callouts' gibs pass it by. Blood was already held: it is drawn only at a drawn body's head
 attachment. Held by `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, the timeline's list
 its control. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
-so whatever next enters it is `JustCreated` and released by that arm alone; the one set read across a delete, the last
-draw's parachute, is now pruned at the frame's end, when this frame's draw no longer saw the player.
+so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
+children hang off a player the table holds, and a pack's parachute owner is its wearer (*interpolated*: the server
+removes a player's wearables with him). *Corrected in review round 7:* round 6 first pruned the last draw's parachute
+set of deleted players at each frame's end. A test was asked for, and the reading for it found no path that reads a
+deleted player's entry: a reused slot is released as `JustCreated` before anything reads it, and `EndFrame` rewrites
+every held player's entry each frame. A line no production path can observe was deleted rather than tested (D180).
 
 The corpus comparison (`CorpusHostCorpseTests`) now also compares `GearRevalidated` and each worn item's parachute and
 vision choices on `z1800`, and the host's revalidated corpse is drawn under `tf_spectate_pyrovision` through

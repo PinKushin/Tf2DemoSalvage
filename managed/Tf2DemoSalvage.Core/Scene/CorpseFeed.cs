@@ -105,8 +105,8 @@ internal sealed class GearValidation
             // and a new object made in the slot — a new serial or any `Enter` of a full packet (B877) — starts with
             // `m_bDisguised` false, having drawn nothing. Its first update is where both are forgotten. A `Delete` needs no
             // arm of its own: the table drops the slot (`EntityStateTable.Apply`), so whatever enters it next, in this frame or
-            // a later one, is `JustCreated`. Until then only the last draw's parachute is read for it, which is what that draw saw, and the
-            // frame's end drops it (`EndFrame`).
+            // a later one, is `JustCreated`. Until then nothing reads the slot: a corpse's children are entities parented to a player the table
+            // holds, and a pack's parachute owner is its wearer, so no pack names a deleted one.
             if (table.TryGet(index, out EntityState? made) && made.JustCreated)
             {
                 _queued.Remove(index);
@@ -169,11 +169,6 @@ internal sealed class GearValidation
             TfWeaponModels.NoteParachute(_parachuting, player);
         }
 
-        // A player deleted this frame was not drawn holding anything; until this frame's draw, the last one's still stands.
-        if (_parachuting.Count > 0)
-        {
-            _parachuting.RemoveWhere(player => !table.TryGet(player, out _));
-        }
 
         _queued.Clear();
         _queuing = 0;
