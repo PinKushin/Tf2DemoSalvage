@@ -198,6 +198,7 @@ public sealed class LoadedMap
     /// <param name="bytes">The whole BSP.</param>
     /// <param name="game">What the install provides.</param>
     /// <param name="timeline">The open demo, whose models are loaded with the map.</param>
+    /// <param name="items">Every (class, item) the open demo's entities carry (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">The largest texture edge to decode to.</param>
     /// <param name="loggers">Where each stage reports itself, by category (D83).</param>
     /// <param name="mapName">
@@ -212,11 +213,13 @@ public sealed class LoadedMap
         ReadOnlyMemory<byte> bytes,
         GameContent game,
         DemoTimeline? timeline,
+        IEnumerable<(string ClassName, int Item)> items,
         int textureQuality,
         ILoggerFactory loggers,
         string mapName)
     {
         ArgumentNullException.ThrowIfNull(game);
+        ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(loggers);
 
         ILogger assetLog = loggers.CreateLogger("assets");
@@ -401,8 +404,8 @@ public sealed class LoadedMap
                     bytes,
                     game.Archives,
                     textureQuality,
-                    DemoModels.Needed(timeline, game),
-                    DemoModels.Worn(timeline, game),
+                    DemoModels.Needed(timeline, items, game),
+                    DemoModels.Worn(timeline, items, game),
 
                     // **Named, because everything after it is positional and a sprite list is not a
                     // model list.** Adding a parameter in the middle of a positional call is how the
@@ -445,6 +448,7 @@ public sealed class LoadedMap
 
                     // The level's name, for its own particle manifest (B554).
                     mapName: mapName,
+                    dynamicModels: DemoModels.Dynamic(timeline),
                     decalMaterials: decalMaterials,
                     effectMaterials: timeline is null ? [] : ImpactEffects.Materials,
 

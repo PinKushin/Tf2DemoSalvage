@@ -1833,6 +1833,7 @@ internal static class SyntheticPlayer
                     [
                         .. table.Properties, Table("playershared", "DT_TFPlayerShared"),
                         NoScaleFloat("m_flKartNextAvailableBoost"), Int("m_iKartHealth", bits: 10), Int("m_iSpawnCounter", bits: 8),
+                        UnsignedInt("m_bUsingVRHeadset", bits: 1),
                         Table("tflocaldata", "DT_TFLocalPlayerExclusive"),
                     ],
                 },
@@ -1932,6 +1933,7 @@ internal static class SyntheticPlayer
             ["m_flKartNextAvailableBoost"] = PropertyValue.FromFloat(203.5f),
             ["m_iKartHealth"] = PropertyValue.FromInt(137),
             ["m_iSpawnCounter"] = PropertyValue.FromInt(1),
+            ["m_bUsingVRHeadset"] = PropertyValue.FromInt(1),
             ["m_iDesiredPlayerClass"] = PropertyValue.FromInt(4),
             ["m_bIsCoaching"] = PropertyValue.FromInt(1),
             ["m_hStudent"] = LoadoutHandle(30),

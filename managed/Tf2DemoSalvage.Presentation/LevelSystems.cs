@@ -297,6 +297,7 @@ public sealed class LevelSystems
     /// <param name="bytes">The BSP.</param>
     /// <param name="game">What the install provides.</param>
     /// <param name="timeline">The decoded demo, or null when none is open.</param>
+    /// <param name="items">Every (class, item) the demo's entities carry (<see cref="DecodedDemo.Items"/>); empty with none.</param>
     /// <param name="textureQuality">How far to downscale textures.</param>
     /// <param name="mapName">The level's name without path or extension — the engine's <c>MapName()</c>.</param>
     /// <returns>The level, for the caller to keep.</returns>
@@ -306,6 +307,7 @@ public sealed class LevelSystems
         ReadOnlyMemory<byte> bytes,
         GameContent game,
         DemoTimeline? timeline,
+        IEnumerable<(string ClassName, int Item)> items,
         int textureQuality,
         string mapName)
     {
@@ -315,7 +317,7 @@ public sealed class LevelSystems
         // **A map load no longer depends on which VIEW is on** (B219). It took a `colourByClass`
         // flag until 2026-08-27, because the category view's colours were baked into the geometry —
         // which is what made switching the view a reload, and what let it throw the models away.
-        LoadedMap map = LoadedMap.Read(bytes, game, timeline, textureQuality, _loggers, mapName);
+        LoadedMap map = LoadedMap.Read(bytes, game, timeline, items, textureQuality, _loggers, mapName);
 
         // **The payload, assigned before the walk.** Valve's hooks take no arguments because a
         // system reads globals; ours are handed their data here and then told the level has begun.
@@ -423,8 +425,11 @@ public sealed class LevelSystems
         // carries none — which leaves the cull frustum-only rather than culling everything.
         models.Tree = map.Level.Leaves;
 
-        models.Geometry = map.Assets is { } content
-            ? content.Geometry
+        // **Through the engine's lookup, not the level-load set alone** (D283 group D): a model the level did not load reads
+        // in the frame that asks, or a frame late through the dynamic loader (`ModelLoader`).
+        moment.Loader = map.Assets is { } content ? new ModelLoader(content) : null;
+        models.Geometry = moment.Loader is { } loader
+            ? loader.Geometry
             : EntityModelSet.NoGeometry;
 
         // **The map's detail MODELS, packed here because this is where the loader arrives** (B363).
@@ -490,6 +495,9 @@ public sealed class LevelSystems
         // Not a game system, so it is reset here rather than walked — `IVModelInfo` is an interface
         // the engine sets up once, and the geometry source is the same shape.
         _models.Geometry = EntityModelSet.NoGeometry;
+
+        // And the lookup it was, which holds the level's assets: a level gone keeps no loader over them (D283 group D).
+        _moment.Loader = null;
     }
 
     /// <summary>Says what the level gave the ambience system to work with.</summary>

@@ -3859,3 +3859,806 @@ Group G's open items from group F's review round 1, filed there and not done her
   packet. The client half's order is quoted from `cdll_client_int.cpp:2270`; the engine's call sites are not yet read.
 - The player's own state beyond the fields named above. (How `demo_timescale` scales the frame time in
   `Host_FilterTime` was read in round 5 of the review; see the guard bullet.)
+
+## Group D, precache: the engine's route and the plan (2026-12-12)
+
+Group D moves the load-time precache off a whole-timeline scan and onto the precache string tables, read as their
+entries arrive. The engine half was read in the decompiler, from TF2's x64 engine.dll as installed on 2026-12-12 (the
+build the sounds and voice sections read). The client half is the published SDK. Everything below is *read from the
+binary* unless marked otherwise.
+
+**The owner's decision (D286).** A precache entry that arrives mid-match loads in the frame that reads it, so the viewer
+hitches there as TF2 does. Signon entries still load before the first frame. The owner picked "Match TF2, hitch" over a
+whole-demo look-ahead.
+
+**Installing the callbacks.** `CBaseClientState::ProcessCreateStringTable` (`0x1800694d0`) works in three steps:
+
+1. It creates the table (container vtable `+0x30`, `CreateStringTable` at `0x1801e6660`).
+2. It calls the client state's vtable `+0xa0` with the table's name.
+3. Only then does it parse the entries (`ParseUpdate`, `0x1801e7b60`).
+
+So a callback sees every entry the create carries. The `+0xa0` call is *interpolated* to be the hook at `0x1800a3480`.
+That hook first tries the engine's `CClientState::InstallStringTableCallback` (`0x1800a3270`). When that returns false,
+it hands the name to the client DLL's `InstallStringTableCallback` (vtable `+0x110`, `cdll_client_int.cpp:1889-1944`).
+The engine's install compares names case-insensitively and installs one callback per table through
+`SetStringChangedCallback` (`0x1801e8dc0`):
+
+| table | callback | guard | calls |
+|---|---|---|---|
+| `modelprecache` | `0x18008ec30` | index **> 1** | `SetModel` `0x1800a3d10` |
+| `soundprecache` | `0x18008ec50` | index **>= 1** | `SetSound` `0x1800a4290` |
+| `genericprecache` | `0x18008ec10` | index >= 1 | `SetGeneric` `0x1800a3c90` |
+| `decalprecache` | `0x18008ebc0` | the table only | `SetDecal` `0x1800a3bf0` |
+| `DynamicModels` | `0x18008ebe0` | none | forwarded to vtable `+0x1d0` of the object at `0x18047beb0`, *to be read* |
+
+The client DLL installs its own:
+
+- `Materials` → `OnMaterialStringTableChanged` (`:1843-1848`), which calls `PrecacheMaterial` and then
+  `RequestCacheUsedMaterials`.
+- `ParticleEffectNames` → `OnParticleSystemStringTableChanged` (`:1854-1859`).
+- `Scenes` → an empty callback (`:1881-1883`).
+
+**Firing is synchronous, inside the message read.** `DataChanged` (`0x1801e6810`) is called the moment an entry is read:
+
+- `AddString` (`0x1801e61a0`) calls it for a new string, or for an existing one whose user data changed.
+- `SetStringUserData` (`0x1801e8dd0`) calls it when the data changed.
+- `ParseUpdate` sends each entry to one of those two.
+- `dem_stringtables` takes the same route through `ReadStringTables` (`0x1801e86a0`), which calls `AddString` once per
+  entry.
+
+There is no queue between reading an entry and acting on it.
+
+**What each callback does with one entry.**
+
+- `SetModel` reads the entry's user data. Flag `2` (`RES_PRELOAD`) loads the model now, through
+  `GetModelForName(name, FMODELLOADER_CLIENT)`. Otherwise the slot is stored empty.
+- `GetModel` (`0x1800a2da0`) loads an entry that was not preloaded, lazily and synchronously, on the first call that asks
+  for it. It logs "client model cache miss" when `host_showcachemiss` is set. Flag `1` (`RES_FATALIFMISSING`) disconnects
+  on a failed load.
+- `SetSound` follows the same preload rule through `S_PrecacheSound`. `GetSound` (`0x1800a2ef0`) loads a sound on its
+  first ask when it was not preloaded.
+- `SetGeneric` stores the name. `SetDecal` stores the name and calls `0x1800bdbb0`.
+
+**Which entries carry preload.** Read from source: the server's `CBaseEntity::PrecacheModel` defaults `bPreload = true`
+(`baseentity.h:1947`), and `PrecacheSound` always passes `true` (`SoundEmitterSystem.cpp:1507`). A late precache is
+allowed (`baseentity.cpp:5430-5434`). How many entries in a real demo carry flag 2, and how many arrive after signon, is
+*not measured*. That is the first probe, with a control: the world entry and a `*N` brush entry must be present.
+
+**The client's own level-init precache is not table-driven.** `W_Precache` reads every weapon script in
+`scripts/weapon_manifest.txt` at level load (`c_world.cpp:147-149`, `weapon_parse.cpp:163-189`).
+
+**Ours.** `DemoHost` already holds the model names (`_precache`) and `SoundNames`, and `StringTableEntry.UserData`
+carries the preload flag. Nothing loads from either. The consumers below scan the whole timeline instead:
+
+| consumer | file:line | the engine's route |
+|---|---|---|
+| models loaded | `DemoModels.Needed`, `DemoModels.cs:348-442`, at `LoadedMap.cs:404` | `modelprecache` ∪ `DynamicModels`: preloaded on arrival, else on first `GetModel` |
+| models packed | `DemoModels.ToPack` `:467-530`, `Precache` `:276-326`, at `ViewerPresenter.cs:694` | the same entries |
+| worn and skinned | `DemoModels.Worn` `:630-670` | the same entries, decided when the model loads |
+| sprites | `DemoModels.Sprites` `:547-618` | `modelprecache` entries; rope, head label and sun materials are client precaches, *to be read* |
+| sounds | `DemoSounds.Precache`, `DemoTimeline.SoundsToPrecache` | `soundprecache` through `SetSound` / `GetSound`; surface, script and soundscape sounds stay client level-init |
+| appearance | `DemoAppearance.Ensure` `:62-190` | the whole weapon manifest at level init; scenes on arrival, *to be read*; face lengths from `S_PrecacheSound` |
+| particle systems | `LoadedMap.ParticleSystemsUsed` `:173-187` | `ParticleEffectNames` on arrival, plus the client's level-init calls |
+| decal materials | `LoadedMap.cs:318-362` | `decalprecache` → `SetDecal` on arrival |
+| shot traces | `LoadedMap.cs:272-370` | traced when fired (`TE_FireBullets`): a group C stream |
+| war paint | `LoadedMap.cs:452` | composited when the item is created, *to be read* |
+
+`DemoModels.cs:271-274` records a choice of the timeline over `modelprecache` because the timeline is narrower. That is a
+departure from the engine. Parity is the table, which loads more models and draws the same picture.
+
+**The port.**
+
+1. **The host holds** each precache table's entries and flags (`_precache`, `SoundNames`, plus `ParticleEffectNames` and
+   `decalprecache`), copied into each checkpoint.
+2. **The host records arrivals** — (table, index, name, preload flag, read tick) — for each entry that `AddString` or
+   `SetStringUserData` would have fired on, with the engine's index guards. The presentation receives them over the same
+   half-open span the sounds use (`Hear`): each arrival goes to exactly one frame, and a paused frame takes none.
+3. **The viewer**, on each arrival, loads it in that frame when it is preloaded (decode, pack, add materials, sounds and
+   particle systems), and otherwise marks the slot known. Signon arrivals all come before the first drawn frame.
+4. **A model asked for before it is loaded** loads synchronously on the ask, as `GetModel` does, and logs a cache miss.
+   This needs an incremental add of materials and textures, because `LoadedMap.cs:396-399` builds the table once. That
+   is the main work.
+5. **Weapon scripts** are read for the whole manifest at level init.
+
+**Tests to write red first.**
+
+- **Conformance**, `Core.Tests`, on `SyntheticDemo`:
+  - `Hear_ModelPrecacheCreate_OffersEveryEntryAboveTheWorld`
+  - `Hear_SoundPrecacheCreate_OffersFromIndexOne`
+  - `Hear_LatePrecacheUpdate_ArrivesInTheFrameThatReadsIt`
+  - `Hear_UserDataChangedOnAnExistingEntry_ArrivesAgain`, with a control: unchanged data does not arrive again
+  - `Hear_DemStringTables_OffersItsEntries`
+  - `Restore_Checkpoint_KeepsTheTablesAndRepeatsNoArrival`
+- **Presentation**:
+  - `Update_PreloadedArrival_LoadsTheModelInThatFrame`
+  - `Model_AskedBeforeLoaded_LoadsOnTheAskAndLogsAMiss`
+  - `Appearance_AtLevelInit_ReadsEveryManifestScript`
+- **Output level**: on `z1800`, every model the frame draws is in the tables or the client's level-init set. The
+  difference is recorded as a measurement, not asserted.
+
+**Deferred to group G.**
+
+- A seek's pre-roll.
+- A seek landing past a late precache.
+- The shot traces' tracer counter as host state.
+- The B814 reload after a lost world.
+
+`0x1801e6880` and the `DynamicModels` forward are still *to be read*.
+
+### Group D, measured: no precache arrives mid-match in the sample (2026-12-12)
+
+`precache-arrivals` (`tools/Tf2DemoSalvage.Probe/Probes/PrecacheArrivalsProbe.cs`) walks a demo with the production
+`NetMessageReader`. For each precache table it counts the arrivals the engine's `DataChanged` fires on: a new index, or an
+existing one whose user data changed. It splits signon commands from game packets, and counts flag 2 (`RES_PRELOAD`).
+
+**The control.** `modelprecache[1]` named the level's `.bsp`, and a `*N` brush entry was present in every demo.
+`userinfo` changed in game packets in 8 of the 13 demos, for example 41 times on `z1800` between ticks 19322 and 52621.
+So the probe does see mid-match table updates. The 5 without a `userinfo` change are ones nobody joined or left during.
+
+**The sample.** 13 demos: `z1800` (koth, 2013), the live-build granary SourceTV specimen, and 11 from lcor. The lcor
+demos are 2011–2012 pubs on `cp_granary` and `cp_quay`, a 2010s POV on `cp_process`, demos.tf competitive matches on
+`cp_snakewater`, `cp_gullywash`, `pass_coastal` and `koth_harvest_event`, and three `pl_pier` recordings.
+
+**Measured.**
+
+| table | signon entries (z1800) | with preload | mid-match arrivals, all 13 demos |
+|---|---|---|---|
+| `modelprecache` | 893 | 892; only `[0] ""` lacks it | 0 |
+| `soundprecache` | 6,803 | 6,802; only `[0] ""` lacks it | 0 |
+| `DynamicModels` | 123 | 0: the cosmetics, none flagged | 0 |
+| `ParticleEffectNames` | 3,095 | 0 (no preload rule) | 0 |
+| `decalprecache` | 133 | 0 (no preload rule) | 0 |
+| `genericprecache`, `Materials` | 1, 7 | 0 | 0 |
+
+The other demos show the same shape, with 615 to 1,158 models and 3,762 to 6,803 sounds.
+
+**What it changes.**
+
+- **D286's hitch has no case in this sample.** Every model and sound a demo names arrives at signon, and every one except
+  the empty index 0 carries `RES_PRELOAD`. So the engine loads all of them in `SetModel` / `SetSound` before the first
+  frame. The late path stays in the port, because the engine has it, but nothing in the sample exercises it.
+  *Measured on 13 demos*, not a census.
+- **Lazy `GetModel` has no case in the sample either**, except index 0, which is never drawn.
+- **The open question is `DynamicModels`.** It holds the worn items and carries no preload flag. When TF2 loads those
+  models is decided by the forward at vtable `+0x1d0` (`0x18008ebe0`), which is still *to be read*. Its answer — at
+  arrival, on first use, or on a loader thread — sets whether the cosmetics follow the same signon rule. It is the next
+  engine read before any group D code.
+
+### Group D, the worn items: TF2 loads them asynchronously, one at a time (2026-12-12, read)
+
+The `DynamicModels` forward (`0x18008ebe0`) tail-calls vtable `+0x1d0` on the object at `0x18047beb0`. That slot is
+`IVModelInfo::OnDynamicModelsStringTableChange( int nStringIndex, const char *pString, const void *pData )`
+(`ivmodelinfo.h:211`). Below it, `FUN_1800fb770` finds the model's dynamic record and sets or clears one flag from the
+entry's data. It prints *"dynamic model [%s] loaded on client but not server! is this bad? unknown..."*. So **the
+table says whether the SERVER has the model loaded. It does not start a client load.** *Read from the binary.* That
+`param_3` is the user data's first byte is *interpolated* from the call shape.
+
+**What starts a client load is an entity referencing the model.** `C_BaseAnimating::OnNewModel`
+(`c_baseanimating.cpp:1045-1067`):
+
+```cpp
+	m_AutoRefModelIndex = nNewIndex;
+	if ( IsDynamicModelIndex( nNewIndex ) && modelinfo->IsDynamicModelLoading( nNewIndex ) )
+	{
+		m_bDynamicModelPending = true;
+		modelinfo->RegisterModelLoadCallback( nNewIndex, this );
+	}
+
+	if ( IsDynamicModelLoading() )
+	{
+		// Called while dynamic model still loading -> new model, clear deferred state
+		m_bResetSequenceInfoOnLoad = false;
+		return NULL;
+	}
+```
+
+While the model is pending, the entity draws nothing: `ShouldDraw` returns `!IsDynamicModelLoading() &&
+BaseClass::ShouldDraw()` (`:3158`). The bodygroup queries answer defaults (`:5646-5671`). *Read from source.* A dynamic
+model index is negative (`IsDynamicModelIndex`, `ivmodelinfo.h:98`). That matches what the project already found
+(`docs/memory/negative-model-indices-are-dynamic.md`).
+
+**The load is asynchronous and serial.** `modelloader->UpdateDynamicModels` (vtable `+0xd0` on `0x180471748`, called
+once a frame from `FUN_1801a4570` under that label) is `FUN_1800ff260`. That function first runs the load step
+`FUN_180105910`, then the unload pass. The load step works like this:
+
+1. It does nothing while `mod_dynamicloadpause` is set. It also does nothing until `mod_dynamicloadthrottle` seconds
+   have passed since the last completion; the throttle's default is `"0"` (string at `0x18035de18`).
+2. If a load is in flight (`+0x348`), it asks the loader (`DAT_1807a8ca0` vtable `+0x68`) whether it has finished.
+   When it has, it pops the queue head (`+0x328`), finishes the model (`FUN_1800ff630`), and fires the waiting callbacks
+   (`FUN_1800fe960`). Each waiting entity then leaves `m_bDynamicModelPending` and draws. If the load is still running,
+   it returns.
+3. Otherwise, when the queue is not empty and the loader is idle (`+0xa0`), it starts the head's load
+   (`DAT_1807a8ca0` vtable `+0x58`, with the name stripped of its leading `models/`) and marks the record in flight.
+
+**Where a model joins the queue** is `AddRefDynamicModel`, not the registration. `IVModelInfo`'s vtable is at
+`0x1803af8b8` (the object at `0x18047bf30`). Slot `+0x1a0` is `RegisterDynamicModel` (`0x1801c9c10`). It handles
+only client-side names and calls the model loader's `GetDynamicModel` (`+0xe8`, `0x1800faf30`), which finds or makes
+the record and loads nothing. Slot `+0x1b0` is `AddRefDynamicModel` (`0x1801ca720`). It forwards to the loader's
+`+0xf8` (`0x1800fb080`), which counts the reference. Then, when the record is neither loaded nor queued (flags
+`& 5`), it inserts the model into the queue at `+0x328`. It appends, except that a client-side reference goes to
+position 1, just behind the load in flight. After that it marks the record queued and, **if no load is in flight,
+runs the load step at once.** So the first worn item starts loading in the frame that references it. It still
+cannot finish in that frame, because the step returns after starting a load. Slot `+0x1c0`,
+`RegisterModelLoadCallback`, forwards to the loader's `+0x108` (`0x1800fb270`). That function calls back at once
+when the model is loaded, and otherwise stores the callback. *Read from the binary;* the slot names come from
+`ivmodelinfo.h:192-202` by order, which is *interpolated* (no RTTI was read).
+
+The model loader has no synchronous mode. Its only `mod_dynamic*` cvars are `mod_dynamicmodeldebug`,
+`mod_dynamicunloadtime`, `mod_dynamicunloadtex`, `mod_dynamicloadpause`, `mod_dynamicloadthrottle` and
+`mod_dynamicloadspew` (strings at `0x1803914e0`..`0x180391790`). The load step has exactly two callers: the per-frame
+update and `AddRef`. *Read from the binary.*
+
+So at most one worn item's model is loading at any time. Each one takes at least the frame that starts it and the frame
+that finds it finished, and possibly many more. The unload pass frees a model nobody references after
+`mod_dynamicunloadtime` seconds, clamped to 1–600.
+
+**What this means for us — not yet decided.** In TF2, a worn item whose model is not already loaded appears some
+frames after its wearer, one model at a time. The viewer loads every worn item before the first frame (the
+`DemoModels.Worn` scan), so it never shows that pop-in. That is a difference the owner can SEE, which is the condition
+for asking (D89's standing note). It is also not yet established what TF2 does in a demo:
+
+- Whether the loader at `DAT_1807a8ca0` is the queued loader running on another thread, or one that finishes within
+  `+0x58` when demo playback or a loading screen forces it. Its class is *to be read*.
+- Whether signon-time references, while the loading plaque is up, are finished before the first frame.
+- How long a typical load takes.
+
+These are three reads plus one TF2 measurement (record a demo, count the frames a new wearer's items take), before
+anything is ported or asked.
+
+**Measured in live TF2, 2026-12-12** (`mod_dynamicloadspew 1`, `mod_dynamicmodeldebug 1`, `developer 1`; demos
+`auto-20260817-1720-cp_process_f12.dem` and `tf2-2026-pub-pov-clean.dem`). The demo path takes the same route. Each
+worn item prints `registered` when its name first arrives, and `addref` when a wearer references it. There is no
+synchronous load at signon: on the 2026 public demo, items register and are referenced in bursts as each player
+`connected` line arrives, well after the level has loaded. Partway through that demo, the `mod_dynamicmodeldebug`
+listing held 72 client-side names. When a model's last reference goes, it prints `release`, and the unload pass
+prints `unload` later. No line prints a load's completion or its duration: `"Load of %s took %.3f msec"`
+(`0x1803923d8`) did not print under `developer 1`. So the number of frames before a hat appears is **not measured**.
+The read gives the floor: two frames per model, one model at a time. The 2020 STV demo (`etf2l-12030`) did not play
+at all (`CL_ParseClassInfo_EndClasses: CreateDecoders failed`). *Measured on live TF2.*
+
+**Decided (owner, D287):** the viewer keeps loading every worn item before the first frame, above Valve. Only that
+timing differs; how each model is loaded and drawn stays the engine's.
+
+### Group D, measured: what the tables name against what the viewer loads (2026-12-12)
+
+Probe `precache-vs-needed`, on `z1800.dem`. It compares `DemoModels.Needed`, the timeline walk the viewer loads today,
+with the `modelprecache` and `DynamicModels` arrivals, read through the production `PrecacheArrivals` with slashes
+normalised. The control passed: both sets name a class model.
+
+| set | models |
+|---|---|
+| `Needed` | 809 |
+| the tables | 1013 |
+| both | 409 |
+| `Needed` only | 400: 271 `models/workshop`, 88 `models/player` (items), 22 `models/workshop_partner`, 19 `models/weapons` (festivizers) |
+| tables only | 604: weapons 103, player gibs 106, workshop cases and taunts 159, bots 23, buildables 14, brush models 39, HUD and effect materials 60 |
+
+**Correction to the plan, and to D287's design.** Most worn items are in NEITHER table. The client resolves an item's
+model from the item schema and registers it itself: `RegisterDynamicModel( name, bClientSide )` (`ivmodelinfo.h:192`)
+with `bClientSide` true, which is the slot-`+0x1a0` path read above. So the tables cannot be the whole worn set, and a
+look-ahead over `DynamicModels` alone would miss up to 381 on z1800 (the three item families above; how many of the 88 `models/player` are items is read
+from the sample names, not counted). The look-ahead D287 needs is over the client's
+own registrations: every item definition the recording's entities carry, resolved as the client resolves it. That is a
+walk over entity data, not over a string table. The background walk (D284) already reads every entity, so it is the
+place to collect them. The 604 tables-only models are what the engine preloads at signon (`RES_PRELOAD`), and parity
+loads them too. *Measured on the corpus.*
+
+The same on a 2026 match, `demostf-cp_process_f12-2026-08-08-2207.dem`: `Needed` 469, the tables 1250, both 245. Of
+the 224 in `Needed` only, 163 are `models/workshop`, 35 `models/player` items, 24 `models/workshop_partner` and 2
+festivizers. Of the 1005 in the tables only, 308 are workshop cases and taunts, 200 brush models, 155 weapons and 113
+player gibs. The control passed. The pattern holds across 2012 and 2026: worn items come from the client, and the
+server preloads far more than the timeline walk loads.
+
+### Group D, the plan after the measurements (2026-12-12)
+
+Steps 1 and 2 of the port landed (`6249d7554`): `PrecacheArrivals` and `HudHeard.Precaches`. What remains replaces
+`DemoModels.Needed`, `Worn`, `Sprites` and `ToPack` as the source of what loads. Three sources, each the engine's:
+
+1. **The tables, as they arrive.** A `RES_PRELOAD` model or sound loads in the frame that reads it (D286). Signon
+   arrivals all come before the first drawn frame, so the level load takes them. Without the flag, the slot is known
+   and loads on the first ask (`GetModel`, `0x1800a2da0`), which logs a cache miss.
+2. **The client's own level-init precaches**, which no table names: each class model's gibs (`PrecacheGibsForModel`,
+   already `DemoModels.GibsOf`), the weapon manifest (`W_Precache`), the HUD's, rope, head-label and sun materials.
+   Each needs its client call site cited before it is kept; `DemoModels.Needed` holds them today mixed with the
+   timeline walk.
+3. **The client's dynamic registrations, held from level load (D287).** Every item definition the recording's
+   entities carry, resolved through the schema as `C_EconEntity` resolves it, then registered and held. The source is
+   a pass over entity data, and it must read no timeline. **Probably not a full host walk:** D217's measurements
+   put a whole-demo walk on f12 at 174 to 326 s (DECISIONS.md D217, "walk 174 s"; the table's "walk 326 s"),
+   which the level load cannot wait for. The same entry reports "decode 266 ms", but what that run decoded is not
+   stated there, so a decode-only pass's cost is *not established*. The first step is to measure one: the
+   production entity decoder over every packet, with no host frames. If it is cheap, the look-ahead is that pass,
+   collecting each entity's `(class name, m_iItemDefinitionIndex)` and each player's held
+   weapon. Every per-class and per-team model is then resolved from those pairs as `WeaponModels.AllWornIn`,
+   `AllAttachmentsIn` and `AllIn` already resolve them from timeline tracks.
+
+   **Measured (2026-12-12, the `item-pass` probe, Release, second run of two so not the first-call JIT):**
+
+   | demo | decode-only pass | pairs | timeline build | pairs | timeline pairs the pass missed |
+   |---|---|---|---|---|---|
+   | z1800 | 1,638 ms | 311 | 55,560 ms | 311 | 0 |
+   | `demostf-cp_process_f12-2026-08-08-2207` | 3,203 ms | 104 | 126,158 ms | 104 | 0 |
+
+   The pass finds every `(class, item)` pair the timeline finds, on both, at about one fortieth of the cost. The
+   control was proven before it was believed: the probe's first run collected 0 pairs against the timeline's 311,
+   because the pass never gave its table the server class names (`EntityStateTable.SetClassName`, which
+   `DemoHost.ReadDataTables` does), so every entity had no class. A pass that passed that run would have been
+   wrong. Three seconds on f12 is above any frame but inside a level load, so the look-ahead is this pass, run beside
+   the map load rather than in front of it.
+
+   **Landed (2026-12-12):** the pass is `ItemLookAhead.Collect` in Core (`3ce70f8d6`, the probe now calls it), and
+   `WeaponModels.AllWornIn` and `AllAttachmentsIn` take its pairs (`c883fe818`), the timeline overloads projecting their
+   tracks into the same pairs so the two routes share one walk. The worn walk now skips repeats by `(class, item)`: the
+   look-ahead's set has no order, and an item on two classes can name two stock models. **Then read by production**
+   (the D287 consumer, on `fix/d283-group-d`): `DecodedDemo.Read` runs the pass over the bytes the timeline build already read, timed in the demo log
+   as "collecting the items worn", and carries the result as `DecodedDemo.Items`; `DemoModels.Needed`, `ToPack`, `Worn`
+   and `Precache`, `LoadedMap.Read` and `LevelSystems.Load` take the pairs, and the viewer hands them through on every
+   load path, the reload after a lost world included. The worn and attachment walks read the pairs alone; everything
+   else in those lists still reads the timeline, which the other groups remove. The timeline overloads of
+   `AllWornIn` and `AllAttachmentsIn` had no production caller left and were deleted (D180); `WeaponModels.ItemsOf` is
+   public for a fixture with a timeline and no bytes, and for the control below.
+
+   **Measured (2026-12-12, the `precache-vs-needed` probe, which now builds the load lists both ways):**
+
+   | demo | pairs | timeline pairs | item models | `Needed` from pairs / timeline | `Worn` from pairs / timeline | differences |
+   |---|---|---|---|---|---|---|
+   | z1800 | 311 | 311 | 638 | 809 / 809 | 660 / 660 | 0 |
+   | `demostf-cp_process_f12-2026-08-08-2207` | 104 | 104 | 322 | 469 / 469 | 328 / 328 | 0 |
+
+   The lists are identical, set for set, on both. The control is the item-model count: an equality over lists that
+   held no worn or attachment model would say nothing, and the probe fails if that count is zero. A synthetic
+   control proves the pairs are what is read: `NeededToPackAndWorn_APairOnATimelineWithNoItemTrack_HoldTheItemsModel`
+   puts one pair on a timeline with no item track. It failed while the lists still read the timeline, and it failed
+   again under a sabotage that handed `Worn` no pairs.
+
+The incremental add that a late `RES_PRELOAD` arrival needs (materials and textures joining a built table, since
+`LoadedMap.cs:396-399` builds once) is the largest piece. With 0 late arrivals measured in 13 demos it is exercised
+only by synthetic fixtures, which is where its tests live.
+
+**Cost.** Parity loads the server's preloads: 1013 models on z1800 and 1250 on the 2026 match, against 809 and 469
+today. Load time and memory both rise. That is parity (D89), not a choice, but both are measured before and after.
+
+*Evidence classes:* the engine route, guards, flags and synchronous firing were read from the binary. The preload
+defaults and the client callbacks were read from published source. The meaning of a flag bit, the logger, the decal hook
+and the `+0xa0` dispatch are interpolated where marked. Nothing has been measured on the corpus yet.
+
+### Group D, the client's model precaches load nothing the tables do not name (2026-12-12, read)
+
+The last two reads the port waited on.
+
+**`0x1801e6880` is the table's `DeleteAllStrings`.** It frees the string dictionary at `+0x50` and makes a new one
+(`0x50` bytes, vtable `0x1803b3f88`, or a `0x30`-byte one with vtable `0x1803b3f38` when flag `0x10` of `+0x28` is set).
+When the table has a second dictionary at `+0x58`, it remakes that one too and adds `___clientsideitemsplaceholder0___`
+and `___clientsideitemsplaceholder1___` to it. `PrecacheArrivals` already starts a create from an empty table; the two
+placeholders live in the client-side dictionary, which fires no model callback. *Read from the binary.*
+
+**A client `PrecacheModel` is a lookup.** `C_BaseEntity::PrecacheModel` is `return modelinfo->GetModelIndex( name );`
+(`c_baseentity.cpp:4730-4733`), and `W_Precache` only asks for indices too (`c_world.cpp:147-159`). The engine's
+`GetModelIndex` is slot 2 of `IVModelInfo` (`0x1801ca310`, from the vtable at `0x1803af8b8`; `ivmodelinfo.h:111`).
+It returns -1 for a null name. Otherwise it tries the networked tables (vtable `+0x1e0`). On a miss it looks the name up
+in the `DynamicModels` table (`+0x1d8`, then the table's `+0x60` find), retrying without `models/` when the name starts
+with it. A hit there returns the dynamic index `(-1 - i) * 2`. Anything else goes to `+0x198`, slot 51, which is
+`GetModelClientSideIndex` by declaration order (`ivmodelinfo.h:189`; the slot name is *interpolated*, as for `+0x1a0`).
+No branch loads a model. *Read from the binary and from source.*
+
+**So the client's level-init precache adds no model.** What a client precache names must already be in a table, or it
+draws nothing. The models the client loads outside the tables come by other routes:
+
+- the worn items, through `RegisterDynamicModel( name, true )` and the dynamic loader (above; D287 preloads them);
+- models a panel or a client-only entity loads on demand through `FindOrLoadModel` (`ivmodelinfo.h:214`), for example
+  the HUD's model panels (`basemodelpanel.cpp:407`, `mdlpanel.cpp:185`).
+
+**What the port does to the owner's load, beyond D286's hitch.** The tables preload every entry they carry at signon,
+so parity loads them all behind the loading screen: 1013 models on z1800 against 809 today, and 1250 on the 2026 f12
+match against 469 (the `precache-vs-needed` sections above). That makes the level load longer, and it uses more memory,
+on every demo that opens. The panel models stay preloaded either way: no table names them, so the port does not touch
+them.
+
+**Decided: table parity.** The owner had already said it, in D286's follow-up: *"shouldnt tf2 prechache, all be during
+load too? its literally called a PREchache"*. D89 and D129 stand: performance never buys a departure. The longer load
+and the extra memory are the engine's own cost. They are measured and recorded below, not traded away.
+
+**Which engine build these addresses belong to.** Every engine.dll address in the group D sections (`0x1800a3d10`,
+`0x1800a2da0`, `0x1801e6880`, `0x1801ca310`, the vtable `0x1803af8b8`, and the rest) is from the build before TF2's
+2026-12-12 update (PatchVersion 11336148, which rewrote engine.dll). They are not valid against the current install.
+A new read names its build.
+
+### Group D, the precache tables are the level's model list (2026-12-12, landed)
+
+`DemoTimeline.Precached` holds every `modelprecache` and `DynamicModels` entry the table callbacks fire on, read through
+`PrecacheArrivals` inside the timeline build. `DemoModels.Needed` is now built from it: the tables' studio models, D287's
+item models, the HUD panels' models, and the break pieces the client lists itself (a custom model's and the ghosts',
+`InitPlayerGibs`, `c_tf_player.cpp:7362`). `DemoModels.Sprites` takes the tables' `.vmt` and `.spr` entries; a rope's
+`_back` material and the two head labels stay walks, because the client precaches those itself. The timeline walk is gone,
+with no fallback: props, viewmodels, held weapons, the class roster, the arrows and dispenser list, custom models, ghosts,
+halos and suns. `ToPack` is gone too. `Precache` packs `Needed`, so B195's two lists are one.
+
+**Nothing the old list held is lost.** On both demos the earlier measurement found that every model only the old list
+held was an item family (400 on z1800, 224 on f12), and the pairs keep those. On z1800 after the change, `precache-vs-needed`
+reports 400 in `Needed` only (the same item families) and 111 in the tables only: 39 brush entries and 72 materials,
+which are the sprites list's. No table studio model is missing from `Needed`. The pairs control holds: 1303 from pairs
+and from the timeline's tracks, 0 differences. *Measured on the corpus.*
+
+**The cost, probe `level-load`** (the production path: `LoadedMap.Read`, `LevelSystems.Bind`, `DemoModels.Precache`;
+CPU side only, no GPU upload; the heap after full collections with the map alive):
+
+| demo | listed models | sprites | entity models loaded | packed | vertices | load | managed heap |
+|---|---|---|---|---|---|---|---|
+| z1800, before | 809 | 7 | 918 | 924 | 6,414,249 | 34.0 s | 3271 MB |
+| z1800, after | 1303 | 74 | 1412 | 1392 | 11,177,430 | 39.2 s | 5009 MB |
+| f12, before | 469 | 5 | 749 | 757 | 3,883,269 | 31.9 s | 2901 MB |
+| f12, after | 1204 | 73 | 1484 | 1342 | 11,464,890 | 32.0 s | 5602 MB |
+
+One run each, so the load times are single samples. The memory is the larger cost: 1.7 GB more on z1800 and 2.7 GB more
+on f12.
+
+**Above the engine in timing only, and still open.** These load at level load here, and later in the engine:
+
+- an entry that arrives mid-match (none in the thirteen demos measured). The engine loads it in the frame that reads it
+  (D286).
+- an entry without `RES_PRELOAD` (only index 0 measured). The engine loads it on the first `GetModel`, and logs a cache
+  miss. *Wrong once the list became the preload (below, "the level's list is the engine's preload"): such an entry is
+  then on no list and never loads here, a miss rather than an early load (review r1). No demo measured has one past the
+  guard, so nothing drawn changes, but the gap is the loader port's.*
+- a `DynamicModels` entry. The engine loads it when an entity names it. *Closed below: taken off the list.*
+- a rope's `_back` material and the head labels. The client precaches each when the entity is made. *Closed below:
+  that is signon, so level load is the engine's moment.*
+
+The engine loads every one of these too; none is loaded that the engine would not. They stay at level load because
+`MapAssets` has no load after the first one. Its material table is about twenty-five parallel lists, and the textures
+upload once. Loading in the frame, and a lazy `GetModel` with its cache-miss line, need a material table that grows and
+an upload that adds textures. That is its own piece of work and is not built.
+
+### Group D, what the engine loads later, counted (2026-12-12, measured)
+
+Asked before building the later load: how much of the list above does the engine load on first use rather than at
+level load, and how much memory would loading only the rest save? Probes `precache-arrivals` and `precache-vs-needed`.
+
+| demo | `modelprecache` at signon | with `RES_PRELOAD` | mid-match | `DynamicModels` (none preload) |
+|---|---|---|---|---|
+| z1800 | 893 | 892 (only `[0] ""` without) | 0 | 123 |
+| f12 | 1214 | 1213 (only `[0] ""` without) | 0 | 41 |
+
+**So the extra memory is the engine's own preload, not the later loads.** Every `modelprecache` entry past the guard
+carries `RES_PRELOAD`, and none arrives mid-match. The only entries the engine loads on first use are the
+`DynamicModels` ones. On z1800, 98 of its 123 studio entries are models D287's items already name. The other 25 are
+item models too: style variants and per-class versions the item resolve does not name (for example
+`fall2013_the_special_eyes_style1_Pyro.mdl`, `hwn2019_fuel_injector_style2.mdl`). Loading only the preloaded entries,
+the items and the panels would drop at most those 25 cosmetics from 1303 models. That is not the 1.7 GB. *Measured
+on the corpus; the memory bound is arithmetic.*
+
+**And every first-use entry measured is an item, which D287 already preloads above Valve.** The engine loads a
+`DynamicModels` entry asynchronously, one at a time (read above, previous engine build). What the entity draws
+while it waits was not read. If it draws nothing, a first-use load here would show a cosmetic appearing late, which
+the owner can see. D287 chose the preload for items.
+The 25 style models are a gap in D287's item resolve, not a case for the later load. The later load still has no
+measured case: no mid-match arrival, and no non-preload entry past the guard.
+
+### Group D, the level's list is the engine's preload, and the items are D287's (2026-12-12, landed)
+
+Decided without a new owner question, because D287 had already decided it (owner: *"Keep preloading"* the items, above
+Valve, and *"make sure we are still handeling the actual loading and redering like valve"*):
+
+- **The level-load list is now exactly the engine's preload**: `modelprecache` entries with `RES_PRELOAD`
+  (`DemoModels.TableModels`). On z1800 and f12 that is every entry past `[0] ""`. **The heap this costs is the
+  engine's cost**, the 892 (z1800) and 1213 (f12) models TF2 itself loads at signon, so it is not a divergence to win back.
+- **`DynamicModels` is off the list.** The engine loads those on first use. They are worn items, and D287 preloads
+  worn items above Valve through its look-ahead, so that list covers them, and no second list does.
+- **The look-ahead's resolve now names the engine's style models.** `ItemSchema.StyleModels` follows
+  `CEconItemDefinition::GeneratePrecacheModelStrings` (`econ_item_schema.cpp:2721-2728`) into TF's
+  `CTFStyleInfo::GeneratePrecacheModelStringsForStyle` (`tf_item_schema.cpp:1230-1247`). Every style adds its non-empty
+  `m_pszPlayerDisplayModel[team][class]` slots. `BInitFromKV` (`:1150-1175`) fills those slots: `model_player` fills
+  every class of slot 0; otherwise the per-class blocks fill the slots, with `_red` replacing the plain block in slot 0
+  and `_blue` filling slot 1. `InitPerClassStringArray` (`:489-541`) gives each class its own entry, or `basename` with
+  `%s`, and "demo" for the demoman (`:519-528`). `WeaponModels.AllWornIn` adds them for every item the look-ahead saw.
+  *Read from published source.*
+- **A rope's `_back` material and the head labels stay at level load, because the engine loads them then.**
+  `C_RopeKeyframe::OnDataChanged` finds both rope materials on `DATA_UPDATE_CREATED` (`c_rope.cpp:1283-1325`).
+  `C_TFPlayer::OnDataChanged` calls `SetupHeadLabelMaterials` when the local player is created (`c_tf_player.cpp:4641-4645`).
+  Both happen in the first entity packet at signon. The head labels used to load only when a demo carried voice. They
+  now load always, as the engine's do. *Read from published source.*
+
+**`precache-vs-needed`, the first-use entries** (no `RES_PRELOAD`, or `DynamicModels`; studio models):
+
+| demo | first-use entries | covered by the items | uncovered | uncovered that a track names |
+|---|---|---|---|---|
+| z1800, before the style resolve | 123 | 98 | 25 | not measured |
+| z1800, after | 123 | 105 | 18 | **0** (control: tracks name 75 covered ones) |
+| f12, after | 41 | 41 | **0** | **0** (control: 28) |
+
+The 18 left on z1800 are items no entity in the recording carries, for example the Stainless Pot (`soldier_pot.mdl`,
+a plain `model_player`) and the bamboo style of the Polar Pal. The server registers a `DynamicModels` entry for items
+the recorder's client may never receive, but the engine loads such an entry only when an entity names it. No track
+names any of the 18, so the engine never loads them either, and nothing drawn is missing. *Measured on the corpus.*
+
+**The cost, probe `level-load`** (as above, one run each):
+
+| demo | listed models | sprites | entity models loaded | packed | vertices | load | managed heap |
+|---|---|---|---|---|---|---|---|
+| z1800, tables + items (previous) | 1303 | 74 | 1412 | 1392 | 11,177,430 | 39.2 s | 5009 MB |
+| z1800, preload + items with styles | 1406 | 74 | 1515 | 1495 | 11,672,034 | 46.5 s | 5132 MB |
+| f12, tables + items (previous) | 1204 | 73 | 1484 | 1342 | 11,464,890 | 32.0 s | 5602 MB |
+| f12, preload + items with styles | 1317 | 75 | 1597 | 1455 | 11,960,325 | 40.9 s | 5744 MB |
+
+*Superseded by the next section: preloading every style was more than D287 asked for, and reading why led to a draw fix.*
+The list grew, because every style of every worn item now loads, and that is more than the `DynamicModels` entries
+taken off. The style models are D287's above-Valve preload, so the extra 123 MB (z1800) and 142 MB (f12) is the price
+of that decision, not the engine's. f12 gained two sprites, the head labels, because it carries no voice. The load times
+are single samples taken while other jobs shared the machine. They are not a measured slowdown.
+
+### Group D, a worn item draws the model the server sent (2026-12-12, landed)
+
+**What the engine does.** The style choice is made on the server. `CEconEntity::UpdateModelToClass`
+(`econ_entity.cpp:382-420`) is compiled under `TF_DLL` only, and its callers are `ReapplyProvision` under `GAME_DLL`
+(`:287`) and `OnOwnerClassChange` under `!CLIENT_DLL` (`:348`). `CEconWearable::InternalSetPlayerDisplayModel`
+(`econ_wearable.cpp:66-99`) runs from `Spawn` (`:105-111`), and a networked entity does not run `Spawn` on the client.
+The client draws what arrives: `CTFWearable::GetWorldModelIndex` (`tf_item_wearable.cpp:453-509`) returns the
+networked `m_nWorldModelIndex`, or `m_nModelIndex` when that is 0. Its only exceptions are the VR headset, the
+B.A.S.E. Jumper's open and closed packs under `TF_COND_PARACHUTE_ACTIVE`, and the vision filter's
+`TranslateEffectForVisionFilter`. The style itself comes from `CEconItemView::GetItemStyle` (`econ_item_view.cpp:731-783`):
+a client override, then the "item style override" attribute, then "style changes on strange level", then the SOC style,
+which a demo does not carry. That code is shared by client and server, so the model the server sends already includes
+the attribute style. *Read from published source.*
+
+**What we did instead.** `WeaponPropModels.Resolve` replaced a wearable's networked model with the item schema's base
+model whenever the two differed. Probe `wearable-wire`, before the fix:
+
+| demo | wearables whose model matches the resolve | differ | of which the resolve names another model |
+|---|---|---|---|
+| z1800 | 81 (control) | 20 | 5 |
+| f12 | 27 (control) | 6 | 3 |
+
+Examples of the overdrawn ones: item 30168, the Special Eyes, carries `fall2013_the_special_eyes_style1_Pyro.mdl` and
+was drawn as `fall2013_the_special_eyes_scout.mdl`; item 30309 carries `xmas2013_jacket_s2_Scout.mdl` and was drawn as
+the base jacket; on f12 item 31018 carries the bamboo Polar Pal and was drawn as the plain one. Most of the other
+differences are item 65535 entities (MvM loot, the spellbook), which the schema does not resolve at all. *Measured on
+the corpus.*
+
+**The fix, three parts.**
+
+- **(a) A wearable keeps its networked model.** The item resolve is used only when the networked model names nothing.
+  Weapons are unchanged: a TF weapon's world model is chosen on the client from the item, which is a separate,
+  pre-existing difference not touched here. **Visible effect:** styled cosmetics now draw in the style the server sent
+  (Special Eyes style 1, the jacket's second style, the bamboo Polar Pal, and so on) instead of the base style.
+- **(b) The look-ahead reads the model each item entity carries** (`CarriedItems.WireModels`): the world-model index,
+  else the model index, resolved through `modelprecache` and `DynamicModels` as the timeline does. `DemoModels.Needed`
+  and `Worn` preload exactly those studio models. No attribute collection is needed, because the networked model
+  already reflects the attributes. z1800 carries 198 such models, f12 69.
+- **(c) `ItemSchema.StyleModels` is removed**, with its conformance test, so the look-ahead no longer preloads every
+  style of every worn item.
+
+**Not implemented, and not new:** the VR headset and the B.A.S.E. Jumper pack swap. **For the merge with group F:**
+the vision filter models on `fix/d283-group-f` (`VisionModels`, `RagdollProps`) must apply on top of the networked
+model, as `GetWorldModelIndex` does. Check that resolve after merging both branches.
+
+**Re-measured.** `precache-vs-needed`:
+
+| demo | first-use entries | covered by the items | uncovered | uncovered that a track names |
+|---|---|---|---|---|
+| z1800 | 123 | 103 | 20 | **0** (control: tracks name 75 covered ones) |
+| f12 | 41 | 38 | 3 | **0** (control: 28) |
+
+The uncovered entries rose from 18 to 20 on z1800 and from 0 to 3 on f12. The extra entries are styles of items that
+the recording registers but no entity draws, which the all-styles list used to cover. No track names any of them, so
+nothing drawn is missing. *Measured on the corpus.*
+
+`level-load` (one run each, other jobs sharing the machine):
+
+| demo | listed models | sprites | entity models loaded | packed | vertices | load | managed heap |
+|---|---|---|---|---|---|---|---|
+| z1800, preload + items with styles (previous) | 1406 | 74 | 1515 | 1495 | 11,672,034 | 46.5 s | 5132 MB |
+| z1800, preload + networked item models | 1283 | 74 | 1392 | 1372 | 11,068,275 | 38.5 s | 4975 MB |
+| f12, preload + items with styles (previous) | 1317 | 75 | 1597 | 1455 | 11,960,325 | 40.9 s | 5744 MB |
+| f12, preload + networked item models | 1201 | 75 | 1481 | 1339 | 11,453,682 | 31.7 s | 5599 MB |
+
+The 123 MB (z1800) and 142 MB (f12) that the all-styles list cost is gone. Both demos now sit slightly below the list
+from before the style resolve.
+
+### Group D, the rest of `GetWorldModelIndex`: weapons, the B.A.S.E. Jumper and the VR headset (2026-12-12)
+
+**A TF weapon is not a wearable: its client resolves from the item, and that is already what we do.**
+`CTFWeaponBase::GetWorldModelIndex` caches `modelinfo->GetModelIndex( GetWorldModel() )` into `m_iCachedModelIndex` and
+writes it over the networked `m_iWorldModelIndex` (`tf_weaponbase.cpp:3597-3607`); only the taunt prop (`:3561-3594`) and
+the disguise weapon (`:3609-3633`) branch away. `GetWorldModel` is the item's `model_world`, else
+`GetPlayerDisplayModel( iClass, iTeam )` (`:681-701`). `WeaponPropModels` already follows both. The one weapon gap is
+that `GetPlayerDisplayModel` applies `GetItemStyle` on the client (`econ_item_view.cpp:924-949`), so a weapon carrying the
+"item style override" attribute draws that style; that is B234, unchanged here. *Read from published source.*
+
+**The B.A.S.E. Jumper was already ported** (B873): the creation-model latch (`m_nWorldModelIndex` set once in
+`OnDataChanged`, `tf_item_wearable.cpp:796-806`), the open or closed pack by the owner's `TF_COND_PARACHUTE_ACTIVE`
+(`:473-493`) and the vision translation (`:495-506`) live in `TfWeaponModels.VisionOf` and `VisionModels.Resolve`, and
+`MomentScene.ValidateModels` applies them every frame after `WeaponPropModels.Resolve`, so they sit on top of the wire
+model as the engine's do.
+
+**The VR headset is now ported** (B882's last `GetWorldModelIndex` branch). Past creation, the item named
+"The TF2VRH" (item 1033 in the shipped `items_game.txt`) draws `GetPlayerDisplayModelAlt( iClass )` while its owner
+`IsUsingVRHeadset()` (`:457-471`):
+
+- `ItemSchema` reads `model_player_per_class_alt` (`tf_item_schema.cpp:1029`, `InitPerClassStringArray` at `:489-548`),
+  and `WeaponModels.VrHeadsetModel` answers only for "The TF2VRH", as the engine's `CSchemaItemDefHandle` does.
+- `ScenePlayer.UsingVRHeadset` is `DT_TFPlayer.m_bUsingVRHeadset` (`tf_player.cpp:826`, `c_tf_player.cpp:3816`).
+- `ValidateModels` takes it in the engine's order: the `m_nModelIndexOverrides` first (`c_baseentity.cpp:2494-2532`), then
+  the headset, then the parachute, then the translation.
+- `AllWornIn` preloads the alternate models, which the server registers beside the worn one (`econ_entity.cpp:422-426`).
+
+No recording in the corpus has been seen with a headset in use; the branch is held by synthetic tests only.
+
+**For the merge with group F:** `VisionModels.Resolve` and `VisionFrame.Resolve` gain an optional `headset` argument,
+checked after the none-mode override and before `ParachuteOwner`. If group F's branch reorders or reshapes those methods,
+keep the headset in that slot.
+
+**The output-level check.** `CorpusWearableWireModelTests` runs the production `WeaponPropModels.Resolve` across z1800
+every 1000 ticks and asserts no wearable is redrawn off its wire model, with a control that some item resolves name another
+model. With fix (a) undone it fails on entity 681 (item 30168, the Special Eyes on a pyro), drawn as
+`fall2013_the_special_eyes_pyro.mdl` instead of the wire's `fall2013_the_special_eyes_style1_Pyro.mdl`, and on item 31108,
+the Fire Fighter, drawn in style 1 instead of style 2. The old rule also rewrote paths that differ only in case
+(`Medic_earbuds.mdl` against `medic_earbuds.mdl`), because its comparison was ordinal; that changed nothing on screen.
+*Measured on the corpus.*
+
+**And on the picture.** A headless `--shot` of z1800 at tick 2000, the recorder's view of that pyro (player 17), taken
+with fix (a) undone and again with it in place: 96 of 541,184 pixels differ, all inside the box (430,156)-(472,169), which
+is the pyro's two lenses. Before, the lenses draw the base Special Eyes' half-lidded shape; after, the full round yellow
+lens of style 1 that the server sent. Nothing else in the frame changes. *Measured on the rendered frame.*
+
+### Group D, review r1: the wearable is its class, and the string table keeps its strings (2026-12-13)
+
+**A wearable is decided by its class, not by what it lacks.** The wire rule used to apply to any item prop with no
+weapon state. It now applies to a `CTFWearable` and its subclasses (`DT_TFWearable` in the schema), marked on the track
+at creation. A weapon keeps the item resolve (`tf_weaponbase.cpp:3597-3607`), and a `CTFWearable` with no wire model
+draws nothing, as `GetWorldModelIndex` returns the 0 it latched (`tf_item_wearable.cpp:453-455`, `:796-806`). The old
+fallback to the item's model, and its test, are gone. *Read from published source.*
+
+**The headset's guards are the engine's.** The alternate applies only to a `CTFWearable` whose creation model is set
+(`m_nWorldModelIndex != 0`), whose owner reports `IsUsingVRHeadset`, for any class including 0 (`GetPlayerClass` never
+returns null), and with or without a vision frame. The name goes through `GetModelIndex`, so a model no table has
+named by that tick is index −1 and draws nothing. *Read from published source; held by synthetic tests.*
+
+**An empty user data update is a real arrival.** Review r1 asked whether an existing entry sent with no user data
+should fire. The engine says yes. `ParseUpdate` (engine.dll x64 `0x1801e7b60`) calls `SetStringUserData( index, 0,
+NULL )` for every existing index, whether or not the user data bit is set. The item's `SetUserData` (`0x1801ea350`)
+sees old data, no new data and a different length, so it frees the old data and returns true, and the callback fires
+with no `RES_PRELOAD`. The same read found a real divergence. For an existing index the engine reads the string and
+drops it: the table keeps the name it holds, and the callback is handed that name. Ours took the string sent. Fixed,
+with a test. *Read from the disassembly.*
+
+**What r1 leaves open is the loader.** Since the list became the preload, a `modelprecache` entry without
+`RES_PRELOAD` is on no list and never loads here; a `RES_PRELOAD` entry arriving mid-match loads at level load rather
+than in the frame that reads it. No demo measured has either (the counts above). Both are the loader port's, and
+`HudHeard.Precaches` is its input: the host already hands each arrival over in the frame that reads it.
+
+### Group D, the loader port: every branch of the engine's model lookup (2026-12-13, read)
+
+Read before the loader port, from TF2's x64 engine.dll as installed, to fill what the sections above left open. The
+dynamic loader's queue, `AddRef`, callbacks and unload pass are in "the worn items" above and are not repeated here.
+*Read from the binary* unless marked.
+
+**`CModelInfoClient::GetModel( int index )`** (`IVModelInfo` slot 1, `0x1801c9d90`) has three routes, chosen by the index
+(`ivmodelinfo.h:90-99`):
+
+1. **`index >= -1`, a precache index.** Forwarded to `CClientState::GetModel` (`0x1800a2da0`), below.
+2. **Odd and below −1, a client-only dynamic model.** Returns the `model_t` of local record `(-2 - index) >> 1`, or
+   null when there is none. The record exists once `RegisterDynamicModel( name, true )` made it, loaded or not.
+3. **Even and below −1, a networked dynamic model.** Returns the cached `model_t` of `DynamicModels` entry
+   `(-2 - index) >> 1`. On a miss it reads the entry's name, prefixes `models/` for a demo whose protocol is below
+   `0x14`, asks the model loader's `GetDynamicModel` (vtable `+0xe8`, `0x1800faf30`, which makes the record and loads
+   nothing), caches the record and returns it.
+
+So a dynamic index always answers a record. Whether its data is loaded is `IsDynamicModelLoading`, and the entity draws
+nothing until it is not (`c_baseanimating.cpp:3158`).
+
+**`CClientState::GetModel( int index )`** (`0x1800a2da0`):
+
+- No `modelprecache` table, an index outside `1..4095`, or an index past the table's count: null.
+- A slot already holding a model: that model.
+- **An empty slot loads now, synchronously, inside the call.** It reads the entry's name, prints `client model cache
+  miss on %s` when `host_showcachemiss` is set, and loads through `GetModelForName( name, FMODELLOADER_CLIENT )`. A
+  failed load on an entry whose user data has flag 1 (`RES_FATALIFMISSING`) disconnects (`Cannot continue without
+  model %s`). The result, null or not, is stored in the slot.
+- Index 1, the world, never loads here: `Attempting to get world model before it was loaded`.
+
+**`SetModel( int index )`** (`0x1800a3d10`), the `modelprecache` callback, stores a model in the slot only when it
+preloads, and stores NULL otherwise. It preloads when flag 2 (`RES_PRELOAD`) is set or the command line has
+`-preload`, and never under `-nopreload` or `-nopreloadmodels`. So a callback fired again for an entry without the
+flag empties its slot, and the next `GetModel` loads it again.
+
+**What asks.** `C_BaseEntity::ValidateModelIndex` ends in `SetModelByIndex( m_nModelIndex )`, which reads
+`modelinfo->GetModel( index )` (`c_baseentity.cpp:2494-2532`); it runs in `PostDataUpdate` and again in `DrawModel`. So a precache entry without `RES_PRELOAD`
+loads in the frame whose entity update first names it, and that frame takes the load's time. The level's own model
+is asked for by `CL_RegisterResources` (`0x18008d610`), which reads `GetModel( 1 )` at signon.
+
+**`GetModelIndex( const char *name )`** (`IVModelInfo` slot 2, `0x1801ca310`) answers, in order: the `modelprecache`
+index; else the `DynamicModels` entry's dynamic index `(-1 - entry) * 2` (with the same `models/` retry for old
+protocols); else `GetModelClientSideIndex` (slot `+0x198`); else −1. A model named only by the client's own
+registrations still has an index. *The slot name is interpolated from the header's order.*
+
+**What that leaves for the port.**
+
+- A `modelprecache` entry loads in its `SetModel` when it preloads, else on the first entity that names it.
+- A `DynamicModels` entry, and any client-registered model, loads through the dynamic loader when an entity
+  references it: queued, one at a time, at least a frame late, the entity undrawn meanwhile.
+- D287's one step on top references every dynamic model the recording will register, at level load, and holds it.
+
+### Group D, the loader port: a model the level did not load still loads (2026-12-13, landed)
+
+The level load now holds only what the engine loads at signon: each `modelprecache` entry with `RES_PRELOAD` that
+arrived in a signon command (`PrecacheArrival.Signon`), plus D287's items. Every other model goes through
+`ModelLoader`, one per model set, which answers the set's geometry lookup the way the read above describes:
+
+- **A `modelprecache` entry the level did not load** is read in the call that asks for it, as `GetModel`'s empty slot
+  is (`MapAssets.LoadModel`). Its new materials go up before the model's own vertices (`Device3D.UploadModels`).
+- **A mid-match arrival with `RES_PRELOAD`** is read in the frame that reads it. The frame passes the recording's whole
+  arrival record (`DemoTimeline.Precached`) to `ModelLoader.Arrive` with its tick, after the props are sampled and
+  before the moment packs, and the loader reads every arrival up to that tick it has not read yet. A `dem_stringtables`
+  block's arrivals are the level load's, as a signon's are (`PrecacheArrivals.AtLevelLoad`): f12 carries its block
+  between the signon commands at states 3 and 4, and a 2011 POV right after `dem_synctick` at tick 0. *Measured on
+  those two demos' traces.*
+- **A `DynamicModels` entry** (`DemoModels.Dynamic`, whatever entity names it) is queued on the first ask, and its
+  load starts at once. It draws nothing in that frame. The next render frame's step (`MomentPresenter.NextFrame`)
+  reads it, and the frame packs and draws it; a frame no render frame stepped for, a pass's or a pre-roll's, steps at
+  the start of `MomentScene.Pack`. One model loads at a time.
+
+Before this, a model that was not in the level load's list never loaded at all, and its entity drew nothing for the
+whole demo. That was worse than beta.71, whose track walk had loaded what the recording showed.
+
+The background checkpoint pass (D271) has its own loader over the same assets, on its own thread, and `LoadModel`
+takes those reads one thread at a time; `ReleaseUploaded` takes the same gate, as the late reads append to the lists it
+releases.
+
+### Group D, the loader's schedule, read (2026-12-13, read from the binary)
+
+Three questions the section above left open, each read in the shipped binaries (engine.dll and datacache.dll, x64)
+and ported:
+
+- **One step finishes a load and starts the next.** The load step (`0x180105910`) returns early only while a load is
+  still in flight. When the loader reports the in-flight load done, the step pops the queue head, finishes the model,
+  marks it loaded with a `Plat_MSTime` stamp and fires its callbacks. It then falls through: if the queue holds another
+  entry and the loader is idle, it starts that entry's load in the same call. `mod_dynamicloadpause` and
+  `mod_dynamicloadthrottle` (default 0) gate the step; neither is set by a demo. *Read from the binary.*
+- **The unload pass.** `UpdateDynamicModels` (`0x1800ff260`) runs the load step, then walks the records. A record goes
+  when its reference count is below one, it is not loading, and either `mod_dynamicunloadtime` (default `"150"`, clamped
+  to 1–600 s) has passed since its stamp or it never loaded. `AddRef` (`0x1800fb080`) queues a record that is neither
+  queued nor loaded; `Release` (`0x1800fb170`) decrements and stamps the time. The client holds one reference per
+  entity: `C_BaseAnimating::OnNewModel` sets `m_AutoRefModelIndex`, whose `Set` adds the new model before releasing the
+  old (`ivmodelinfo.h:246-258`), and only `Clear` on delete gives it up (`c_baseanimating.cpp:5892`), so a dormant
+  entity keeps its model. `ModelLoader` now does the same: one reference per prop from the frame's prop lists, an
+  entity the lists leave out keeping its own while its occupant still names that model (dormant or no-draw), and an
+  unloaded model taken out of the model set so the next entity naming it waits for its load again
+  (`ModelLoaderTests.Step_AnUnreferencedModel_UnloadsUnlessTheLookAheadHoldsIt`,
+  `Step_AModelItsEntityLeftTheLists_StaysWhileTheEntityHoldsIt`).
+  **D287's look-ahead holds its models from the level load, and those are never unloaded**, so with it a model whose
+  entities have gone stays resident; without it, the model goes after 150 s.
+- **The step runs on a paused frame.** The host frame runs `UpdateDynamicModels` whatever the demo does, so a model
+  pending when the demo paused finishes while paused. `MomentPresenter.NextFrame` steps the loader on every drawn
+  frame, paused included. **The paused picture stays frozen** (D279, above Valve): a load that finishes while the viewer
+  is paused is held back and drawn on the first frame after the resume
+  (`NextFrame_ALoadFinishing_DrawsUnlessTheViewerIsPaused`).
+- **A missing model draws `error.mdl`, at the load.** datacache.dll's studio header load (`0x18000b750`): when the
+  file fails to load, it sets the handle's error flag and loads `models/error.mdl` in the same call; only if that fails
+  too does it raise `"Model %s not found and %s couldn't be loaded"`. `MapAssets.LoadModel` substitutes the error model
+  at the same point, so a dynamic model whose file is missing draws as `error.mdl` from the frame its load finishes.
+  *Read from the binary.*
+
+**A regression the late load brought, and its fix (measured).** The f12 viewer's peak working set was 12.25 GB at
+`d01214529` and 13.83 GB after the loader port, over the same 20-minute `--shot` at tick 3000. The released texture
+pixels (B407) were still reachable through the late model read: its lambda was written inside `MapAssets.Load`, so it
+shared that method's closure class with the material resolve's `found` array and every image in it, and the material
+table it appends to kept the same images. The late read is now built by a static method that captures only the table and
+readers, and `ReleaseUploaded` releases the table's images and the animated frames too
+(`MapAssetsLateModelTests.ReleaseUploaded_TheLevelsDecodedImage_IsCollectedOnlyAfterTheRelease`: a released image is
+collected, the control before the release survives). The 20-minute `--shot` itself does not finish at the parent either:
+the seek on f12 pages at about 12 GB, which predates this work. It is B932's classification ahead (measured
+2026-12-13 on `1e1582b25`): with it switched off the same `--shot` finishes in 282 s at a 7.30 GB peak, beside 288 s
+and 7.9 GB at `5bfeeb836`, the last commit before B932; with it on, the run is stopped at 700 s and 11.56 GB, unfinished.
+
+One part is still not the engine's: an unloaded model's vertices stay in the set's buffers until the level changes,
+because the set packs once and only appends. The model draws and loads as the engine's does; only the memory is not
+given back.
+
+**D287 is now one step on top of that loader** (`DemoModels.LookAhead`). It holds every `DynamicModels` entry that an
+entity of the recording names, plus the items' schema, attachment and wire models, from the level load. An entry the
+server registers but no entity names is not held: the engine reads one only when an entity references it, so holding it
+spends heap the engine does not (z1800 registers 20 such entries, f12 3; measured with `level-load` below). So
+`ModelLoader` finds each one already held. `DemoModels.Needed(..., lookAhead: false)` is the engine's own list. The frame
+test shows the difference and nothing else: without the step, a dynamic model's entity draws nothing in the frame that
+names it and draws from the next frame on. With the step, it draws from the first frame
+(`ModelLoaderTests.Build_ADynamicModel_DrawsWhenTheLoaderHasIt`).

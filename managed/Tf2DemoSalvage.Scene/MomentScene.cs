@@ -538,6 +538,54 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <remarks>Null before one does, which is every frame until the viewport has a handle.</remarks>
     public IModelUpload? Upload { get; set; }
 
+    /// <summary>The level's model lookup, set with its geometry (D283 group D); null before a level with assets is bound.</summary>
+    /// <remarks>The set's (<see cref="EntityModelSet.Loader"/>), whose checkpoints carry its state.</remarks>
+    public ModelLoader? Loader
+    {
+        get => _models.Loader;
+        set => _models.Loader = value;
+    }
+
+    /// <summary>
+    /// Whether the moment is the viewer's paused frame (D279), so a loader step its build takes holds back what it finishes,
+    /// as a render frame's does: a paused seek's landing is one (review 4, Fable F2, Gemini).
+    /// </summary>
+    public bool LoadsFrozen { get; set; }
+
+    /// <summary>
+    /// `UpdateDynamicModels`, once a render frame, paused or not (D283 group D): the engine's host frame runs it whatever the
+    /// demo does (<c>0x1800ff260</c>). **A paused frame is frozen** (D279, above Valve): a load finishing while the viewer is
+    /// paused is held back from the picture until it resumes.
+    /// </summary>
+    /// <param name="frozen">Whether the viewer is paused.</param>
+    /// <returns>The models the step unloaded, which the set has let go.</returns>
+    public IReadOnlyList<string> StepLoads(bool frozen = false)
+    {
+        return StepLoadsNow(Loader?.Step(frozen));
+    }
+
+    /// <summary>The loader's step, and the set letting go of what it unloaded and packing what it finished.</summary>
+    /// <param name="stepped">The step's answer, or null with no loader.</param>
+    private IReadOnlyList<string> StepLoadsNow((IReadOnlyList<string> Finished, IReadOnlyList<string> Unloaded)? stepped)
+    {
+        if (stepped is not ({ } finished, { } unloaded))
+        {
+            return [];
+        }
+
+        if (unloaded.Count > 0)
+        {
+            _models.Unpack(unloaded);
+        }
+
+        if (finished.Count > 0)
+        {
+            _models.Precache(finished);
+        }
+
+        return unloaded;
+    }
+
     /// <summary>Where first-person weapons come from, set when a demo is loaded.</summary>
     public IViewmodelSource? Viewmodels { get; set; }
 
@@ -717,20 +765,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
-        if (info.Vision is { } frame)
-        {
-            ValidateModels(_drawn, players, frame, _validated);
+        // A frame with no flags (no recording) validates no vision choice, but the TF2VRH's branch reads none and still runs;
+        // its copies end with the frame either way (B873 review 8, item 9).
+        HeadsetLookup headset = new(Weapons.VrHeadsetModel, ModelTables, info.Tick);
+        ValidateModels(_drawn, players, info.Vision, _validated, headset);
 
-            // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
-            // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
-            ValidateModels(_holstered, players, frame, _validatedHidden);
-        }
-        else
-        {
-            // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
-            _validated.EndFrame();
-            _validatedHidden.EndFrame();
-        }
+        // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
+        // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
+        ValidateModels(_holstered, players, info.Vision, _validatedHidden, headset);
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
@@ -1093,7 +1135,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack(info.Seconds);
+        Pack(info.Seconds, info.EntityModel);
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -1843,9 +1885,22 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack(double seconds)
+    private void Pack(double seconds, Func<int, string?>? occupant)
     {
         long addedAt = Stopwatch.GetTimestamp();
+
+        // **The dynamic loader's per-frame step, before this frame's references** (D283 group D, `UpdateDynamicModels`):
+        // taken here only when no render frame took it since (<see cref="StepLoads"/>, <see cref="ModelLoader.StepAtUnlessStepped"/>):
+        // a pass's frame or a pre-roll's, whose clock is the demo's, as the 1x playthrough's is (D270).
+        // **Not in a players-only show** (review 4, Fable F1): a seek's decal replay re-shows earlier ticks, which no
+        // playthrough frame steps again, and its lists hold the players alone, which would release every other reference.
+        if (!PlayersOnly)
+        {
+            _ = StepLoadsNow(Loader?.StepAtUnlessStepped(seconds, LoadsFrozen));
+
+            // Each entity's reference on its model, which queues a dynamic model nobody loaded and releases one left behind.
+            Loader?.Reference(_drawn, _hidden, _undrawn, occupant);
+        }
 
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only
@@ -2016,21 +2071,34 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
     /// <param name="drawn">The props.</param>
     /// <param name="players">This moment's players, for a parachute owner's condition.</param>
-    /// <param name="frame">The frame's vision flags.</param>
+    /// <param name="frame">The frame's vision flags; null for a caller with no recording, which validates no vision choice.</param>
     /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
+    /// <param name="headset">The TF2VRH's lookups; null for none.</param>
     /// <remarks>
     /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
     /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
     /// </remarks>
     internal static void ValidateModels(
-        List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame, ValidatedProps? validated = null)
+        List<SceneProp> drawn,
+        IReadOnlyList<ScenePlayer> players,
+        VisionFrame? frame,
+        ValidatedProps? validated = null,
+        HeadsetLookup? headset = null)
     {
         for (int index = 0; index < drawn.Count; index++)
         {
             SceneProp prop = drawn[index];
+            string? headsetModel = headset?.ModelFor(prop, players);
 
-            if (prop.Vision is not { } vision)
+            if (prop.Vision is not { } vision || frame is null)
             {
+                // No overrides and no creation model to differ: `GetWorldModelIndex` is the headset's or the wire's.
+                if (headsetModel is not null && !string.Equals(headsetModel, prop.ModelPath, StringComparison.Ordinal))
+                {
+                    drawn[index] = validated?.Copy(prop, headsetModel)
+                        ?? prop with { ModelPath = headsetModel, Kind = ScenePropTrack.Classify(headsetModel) };
+                }
+
                 continue;
             }
 
@@ -2045,7 +2113,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 }
             }
 
-            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive);
+            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive, headsetModel);
 
             if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
             {
@@ -2058,6 +2126,33 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
     private const int ParachuteActiveCondition = 80;
+
+    /// <summary>
+    /// Each model's first arrival tick in `modelprecache` or `DynamicModels`: what `modelinfo->GetModelIndex( name )` can find
+    /// by a tick; null for no recording. Set by the demo's systems.
+    /// </summary>
+    public IReadOnlyDictionary<string, int>? ModelTables { get; set; }
+
+    /// <summary>Each model's first arrival in the two model tables, for <see cref="ModelTables"/>.</summary>
+    /// <param name="arrivals">The timeline's precache arrivals.</param>
+    /// <returns>Model name to the tick it first arrived, case ignored as the tables' lookup ignores it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arrivals"/> is null.</exception>
+    public static Dictionary<string, int> FirstModelArrivals(IEnumerable<PrecacheArrival> arrivals)
+    {
+        ArgumentNullException.ThrowIfNull(arrivals);
+
+        Dictionary<string, int> first = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (PrecacheArrival arrival in arrivals)
+        {
+            if (arrival.Table is ModelPrecache.TableName or ModelPrecache.DynamicTableName)
+            {
+                first.TryAdd(arrival.Name, arrival.Tick);
+            }
+        }
+
+        return first;
+    }
 
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>
     /// <param name="prop">The entity being drawn.</param>

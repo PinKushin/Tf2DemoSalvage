@@ -3667,8 +3667,75 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(assets);
 
-        ReleaseTextures();
-        TextureUploads++;
+        // Under the late load's gate, so a model the pass loads on its own thread (D271) appends to no list mid-read (review
+        // 4, Fable F3, Gemini).
+        assets.UnderLateGate(() => UploadTextures(device, context, assets, from: 0));
+    }
+
+    /// <summary>How many materials the device holds a base texture slot for.</summary>
+    internal int UploadedMaterials => _textures.Count;
+
+    /// <summary>The first material's base texture view, so a test can tell a tail upload from a full one.</summary>
+    internal unsafe nint FirstMaterialView => _textures.Count > 0 ? (nint)_textures[0].Handle : 0;
+
+    /// <summary>
+    /// Uploads the materials a model loaded after the level appended to the table (D283 group D, the loader port), keeping
+    /// everything already on the device.
+    /// </summary>
+    /// <param name="device">Device to create textures on.</param>
+    /// <param name="context">Context to upload through.</param>
+    /// <param name="assets">The map's assets, whose table has grown since the last upload.</param>
+    /// <remarks>
+    /// The engine's materials are separate objects, so a late model's load adds its own and touches no other
+    /// (`GetModelForName`, finding 118). Here the per-material lists are index-aligned, so the tail is the same loops
+    /// run over the new indices only.
+    /// </remarks>
+    public void UploadAppendedTextures(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapAssets assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+
+        // **Under the late load's gate** (D283 group D review 3, Sonnet, Gemini, Fable): the checkpoint pass loads models on
+        // its own thread (D271) and appends to these lists, so a read outside it could see them torn, and a release after it
+        // would bare a tail appended between the upload and the release, never to be uploaded.
+        // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
+        // Asked outside the gate, so a model upload's frame with no tail never waits on a late model's whole read (review 4,
+        // Fable F4); the level's upload (`WorldPresenter.Project`) calls this already holding the gate. A load only appends,
+        // so a tail seen here is still there inside the gate. That one read outside it is a count, which a concurrent append
+        // can only make stale-low, never torn: a tail missed here goes up with the next upload.
+        if (_textures.Count == 0 || assets.Textures.Count <= _textures.Count)
+        {
+            return;
+        }
+
+        assets.UnderLateGate(() =>
+        {
+            UploadTextures(device, context, assets, from: _textures.Count);
+
+            // **The tail's pixels go as the level's did** (B407): a level already released holds the late model's images only
+            // until they are up. One not yet released is released by the level's own upload (`WorldPresenter.Project`), which
+            // calls this first under the same hold of the gate. **A late model that is never packed is never uploaded**, so
+            // its tail keeps its pixels: one model's textures at most (review 6, Sonnet, Fable; ponytail: release on
+            // unload if that ever measures).
+            if (assets.Released)
+            {
+                assets.ReleaseUploaded();
+            }
+        });
+    }
+
+    private void UploadTextures(
+        ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, MapAssets assets, int from)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+
+        bool full = from == 0;
+
+        if (full)
+        {
+            ReleaseTextures();
+            TextureUploads++;
+        }
 
         if (_addBlend.Handle is null)
         {
@@ -3803,7 +3870,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // like art, while a magenta chequer looks like a bug and gets reported.
         // **The texture manager's own `error` texture** (B713, `ErrorTexture`): squares of four texels, the black ones at alpha
         // 128 — this drew squares of eight, opaque, until 2026-11-10.
-        _white = CreateTexture(device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+        if (full)
+        {
+            _white = CreateTexture(device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Image());
+        }
 
         // **An actually white texture, because `_white` is not one** (B62). The field above is
         // Valve's magenta-and-black chequer and has been since it was written; the name is the trap
@@ -3834,28 +3904,37 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         foreach ((string path, IReadOnlyList<MapTexture> frames) in assets.AnimatedDetails)
         {
+            // A late model's materials may name a file the level did not; one the device holds already stays.
+            if (!full && _detailAnimations.ContainsKey(path))
+            {
+                continue;
+            }
+
             bool srgb = detailSrgb.GetValueOrDefault(path, true);
 
             _detailAnimations[path] = [.. frames.Select(frame => Upload(device, context, frame, srgb))];
         }
 
-        _flatWhite = CreateTexture(
-            device, context, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }));
-        _flatBlack = CreateTexture(
-            device, context, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }));
-        // Raw, one level: the engine's is BGRA8888 with NOMIP (`0x40100`, `materialsystem.dll` 0x1800550e0), and a bump
-        // sampler reads no sRGB.
-        _errorTexture = CreatePixelTexture(
-            device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Rgba(), srgb: false, mips: false);
-
-        if (assets.DevGrid is { } grid)
+        if (full)
         {
-            _devGrid = CreateTexture(device, context, grid.Width, grid.Height, grid.Image);
-        }
+            _flatWhite = CreateTexture(
+                device, context, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }));
+            _flatBlack = CreateTexture(
+                device, context, 1, 1, TextureImage.Rgba(new byte[] { 0, 0, 0, 255 }));
+            // Raw, one level: the engine's is BGRA8888 with NOMIP (`0x40100`, `materialsystem.dll` 0x1800550e0), and a bump
+            // sampler reads no sRGB.
+            _errorTexture = CreatePixelTexture(
+                device, context, ErrorTexture.Size, ErrorTexture.Size, ErrorTexture.Rgba(), srgb: false, mips: false);
 
-        if (assets.LuxelGrid is { } luxels)
-        {
-            _luxelGrid = CreateTexture(device, context, luxels.Width, luxels.Height, luxels.Image);
+            if (assets.DevGrid is { } grid)
+            {
+                _devGrid = CreateTexture(device, context, grid.Width, grid.Height, grid.Image);
+            }
+
+            if (assets.LuxelGrid is { } luxels)
+            {
+                _luxelGrid = CreateTexture(device, context, luxels.Width, luxels.Height, luxels.Image);
+            }
         }
 
         // **Which materials will draw as the chequer, said once, by index.** A batch whose texture
@@ -3869,7 +3948,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // **The map's own cubemaps, uploaded before the materials that will ask for them.** These
         // are indexed by PLACEMENT rather than by material: a model's `$envmap "env_cubemap"` is
         // resolved per draw from where the model stands, so no material can own one.
-        foreach (MapPlacedCubemap placed in assets.PlacedCubemaps)
+        foreach (MapPlacedCubemap placed in full ? assets.PlacedCubemaps : [])
         {
             ComPtr<ID3D11ShaderResourceView> uploadedCube = UploadCube(_assets, device, placed.Faces);
 
@@ -3886,7 +3965,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             _placements.Add(placed.Placement);
         }
 
-        for (int index = 0; index < assets.Textures.Count; index++)
+        for (int index = from; index < assets.Textures.Count; index++)
         {
             MapTexture? texture = assets.Textures[index];
 
@@ -4066,9 +4145,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // have to be recomputed each time the material is bound.
         _proxies = assets.Proxies;
 
-        foreach (MapTexture? texture in assets.BlendTextures)
+        for (int index = from; index < assets.BlendTextures.Count; index++)
         {
-            _blendTextures.Add(Upload(device, context, texture));
+            _blendTextures.Add(Upload(device, context, assets.BlendTextures[index]));
         }
 
         // **Where the two whole-model override materials landed in the table** (B325). Nothing is
@@ -4103,9 +4182,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _mapLineFill = _lineFill.Any(material => !_wireframeIgnoresZ.ContainsKey(material));
 
         // Which materials run `WeaponSkin`, at what size, and what their composites read (B754).
-        UploadWeaponSkins(assets);
+        // ponytail: level load only; a war paint first named by a late model would need its skin uploaded here too.
+        if (full)
+        {
+            UploadWeaponSkins(assets);
+        }
 
-        for (int index = 0; index < assets.Details.Count; index++)
+        for (int index = from; index < assets.Details.Count; index++)
         {
             MapDetail? detail = assets.Details[index];
             MapBump? bump = index < assets.Bumps.Count ? assets.Bumps[index] : null;
@@ -4655,6 +4738,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // **Linear, not sRGB.** A lightmap is light rather than a picture: linearising it on
         // sampling would apply the curve to values that never had it, darkening every shadow.
         // Four bytes a luxel of R11G11B10_FLOAT, as BspLightmaps.Store packs them (B514).
+        // The lightmap and the water are the level's, so a late model's tail stops here.
+        if (!full)
+        {
+            return;
+        }
+
         _lightmap = CreatePixelTexture(
             device,
             context,

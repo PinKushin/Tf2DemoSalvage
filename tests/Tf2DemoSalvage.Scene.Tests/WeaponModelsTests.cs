@@ -490,8 +490,8 @@ public sealed class WeaponModelsTests
     /// replaces a prop's model with `GetPlayerDisplayModel` at draw time for every prop carrying an
     /// item index — `CEconEntity::UpdateModelToClass` lets the item win over the networked one
     /// (`econ_entity.cpp:411`) — so the model that reaches the renderer is named by the ITEM and not
-    /// by the track. `DemoModels.Needed` builds the asset load list by walking tracks, so without
-    /// this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
+    /// by the track. `DemoModels.Needed` builds the asset load list from the precache tables, which
+    /// need not name an item's model, so without this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
     /// has no such key, and the prop packs no batches.
     ///
     /// **Measured before it was written**: on `20130518_0313_cp_granary_blu_blu`, 34 of the 66 models
@@ -511,14 +511,14 @@ public sealed class WeaponModelsTests
         wearable.Add(0, new ScenePose());
 
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [wearable]))
+            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [wearable])))
             .ShouldContain(RocketLauncherModel);
     }
 
     /// <remarks>
     /// **A track carrying no item contributes nothing**, which is what keeps the walk from being
     /// "yield everything": an ordinary prop's model is named by the wire and already covered by the
-    /// track walk in `DemoModels.Needed`.
+    /// precache tables in `DemoModels.Needed`.
     ///
     /// **This does NOT test the `ItemDefinitionIndex` guard, and saying so is the point.** Removing
     /// that guard reddens nothing, because `For(null, …)` returns null and the walk yields nothing
@@ -532,7 +532,7 @@ public sealed class WeaponModelsTests
 
         crate.Add(0, new ScenePose());
 
-        Weapons().AllWornIn(DemoTimeline.ForEverything(props: [crate])).ShouldBeEmpty();
+        Weapons().AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [crate]))).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -553,7 +553,7 @@ public sealed class WeaponModelsTests
 
         hat.Add(0, new ScenePose());
 
-        List<string> worn = [.. Weapons().AllWornIn(DemoTimeline.ForEverything(props: [hat]))];
+        List<string> worn = [.. Weapons().AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [hat])))];
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
@@ -573,7 +573,8 @@ public sealed class WeaponModelsTests
 
         hat.Add(0, new ScenePose());
 
-        HashSet<string> worn = DemoModels.Worn(DemoTimeline.ForEverything(props: [hat]), Weapons());
+        DemoTimeline timeline = DemoTimeline.ForEverything(props: [hat]);
+        HashSet<string> worn = DemoModels.Worn(timeline, WeaponModels.ItemsOf(timeline), Weapons());
 
         worn.ShouldContain(ScoutHatModel);
         worn.ShouldContain(SoldierHatModel);
@@ -599,7 +600,7 @@ public sealed class WeaponModelsTests
         weapon.Add(0, new ScenePose());
 
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [weapon]))
+            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [weapon])))
             .ShouldContain(StockRocketLauncherModel);
     }
 
@@ -622,8 +623,63 @@ public sealed class WeaponModelsTests
         glove.Add(0, new ScenePose());
 
         Weapons()
-            .AllWornIn(DemoTimeline.ForEverything(props: [glove]))
+            .AllWornIn(WeaponModels.ItemsOf(DemoTimeline.ForEverything(props: [glove])))
             .ShouldContain(GloveWorldModel);
+    }
+
+    /// <remarks>
+    /// **D287's look-ahead hands pairs, not tracks** (`ItemLookAhead.Collect`, finding 118 group D): the same per-class walk
+    /// as <see cref="AllWornIn_ForAnItemWhoseModelDiffersPerClass_NamesEveryClasssVariant"/>, asked of a pair.
+    /// </remarks>
+    [Test]
+    public void AllWornIn_ForAPairCarryingAPerClassItem_NamesEveryClasssVariant()
+    {
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", HatItem)])];
+
+        worn.ShouldContain(ScoutHatModel);
+        worn.ShouldContain(SoldierHatModel);
+    }
+
+    /// <remarks>
+    /// **One item on two classes is asked twice, because `For` falls back to each class's stock route.** The look-ahead's set
+    /// has no order, so a walk keyed on the item alone would ask whichever class came first — here one with no stock route —
+    /// and lose the rocket launcher's stock model.
+    /// </remarks>
+    [Test]
+    public void AllWornIn_ForAnUnknownItemOnTwoClasses_AsksEachClasssStockRoute()
+    {
+        Weapons()
+            .AllWornIn([("CTFNoSuchWeapon", UnknownItem), (RocketLauncherServerClass, UnknownItem)])
+            .ShouldContain(StockRocketLauncherModel);
+    }
+
+    /// <summary>
+    /// **Only the item named "The TF2VRH" has an alternate drawn** (`CSchemaItemDefHandle pItemDef_OculusRiftHeadset(
+    /// "The TF2VRH" )`, `tf_item_wearable.cpp:458-460`): another item's `model_player_per_class_alt` is never asked.
+    /// </summary>
+    [Test]
+    public void VrHeadsetModel_TheHeadsetAndAnotherItemWithAnAlternate_AnswersOnlyTheHeadset()
+    {
+        WeaponModels weapons = Weapons();
+
+        (weapons.VrHeadsetModel(1033, 3), weapons.VrHeadsetModel(1034, 3))
+            .ShouldBe(("models/oculus_soldier_on.mdl", (string?)null));
+    }
+
+    /// <summary>
+    /// **The headset's alternate models are preloaded with it, every class** (the server registers the alternate beside
+    /// the worn model, `econ_entity.cpp:422-426`). The decoy's alternate, which no draw can ask, is not.
+    /// </summary>
+    [Test]
+    public void AllWornIn_TheVrHeadset_NamesItsAlternateModels()
+    {
+        List<string> worn = [.. Weapons().AllWornIn([("CTFWearable", 1033), ("CTFWearable", 1034)])];
+
+        worn.ShouldSatisfyAllConditions(
+            () => worn.ShouldContain("models/oculus_soldier_on.mdl"),
+            () => worn.ShouldContain("models/oculus_demo_on.mdl"),
+            () => worn.ShouldContain("models/oculus_soldier.mdl", "the control: the plain model is listed too"),
+            () => worn.ShouldNotContain("models/decoy_soldier_on.mdl"));
     }
 
     /// <summary>A resolver over a hand-authored schema, a rocket launcher's script, a shovel's and the objects file.</summary>
@@ -708,6 +764,20 @@ public sealed class WeaponModelsTests
                 }
                 "items"
                 {
+                    "1033"
+                    {
+                        "name" "The TF2VRH"
+                        "item_class" "tf_wearable"
+                        "model_player_per_class" { "basename" "models/oculus_%s.mdl" }
+                        "model_player_per_class_alt" { "basename" "models/oculus_%s_on.mdl" }
+                    }
+                    "1034"
+                    {
+                        "name" "Not The Headset"
+                        "item_class" "tf_wearable"
+                        "model_player" "models/decoy.mdl"
+                        "model_player_per_class_alt" { "basename" "models/decoy_%s_on.mdl" }
+                    }
                     "{{BothStyleItem}}"
                     {
                         "name"              "A Launcher Styled Both Ways"

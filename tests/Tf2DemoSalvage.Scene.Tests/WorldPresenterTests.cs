@@ -79,6 +79,8 @@ public sealed class WorldPresenterTests
 
         public void UploadWorldTextures(MapAssets assets) => Calls.Add("textures");
 
+        public void UploadAppendedWorldTextures(MapAssets assets) => Calls.Add("appended-textures");
+
         public void UploadWorldGeometry(MapWorld world) => Calls.Add("geometry");
 
         // **Recorded with whether it was given anything**, so a test can tell "the presenter set

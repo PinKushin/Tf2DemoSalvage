@@ -2096,6 +2096,34 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A `CTFWearable` class is marked on its track** (D283 group D): `CTFWearable::GetWorldModelIndex` draws the networked
+    /// model rather than the item's (`tf_item_wearable.cpp:453-509`), so the scene asks the class, not whether `m_iState` was
+    /// sent. The ammo pack, which has no `DT_TFWearable`, is the control.
+    /// </summary>
+    /// <param name="className">The entity's class.</param>
+    /// <param name="wearable">Whether its prop is a `CTFWearable`.</param>
+    [TestCase(SyntheticAnimatingProp.WearableClass, true)]
+    [TestCase(SyntheticAnimatingProp.AmmoPackClass, false)]
+    public void PropsAt_AWearableClass_IsMarkedTfWearable(string className, bool wearable)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, Models.Where(name => name.Length > 0).ToDictionary(
+            name => name, _ => new ModelFacts([false, false], StaticProp: false, SequenceLoops: null), StringComparer.Ordinal));
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec { ClassName = className, OwnerClass = 3, GameRules = true },
+                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: facts);
+
+        List<SceneProp> props = [];
+        timeline.PropsAt(timeline.FirstTick, props);
+
+        (Track(timeline).TfWearable, props.Single(prop => prop.EntityIndex == Track(timeline).EntityIndex).TfWearable)
+            .ShouldBe((wearable, wearable));
+    }
+
+    /// <summary>
     /// **A B.A.S.E. Jumper's pack is its owner's `TF_COND_PARACHUTE_ACTIVE`, at every draw** (`tf_item_wearable.cpp:473-494`;
     /// review 6, item 4): checked before the translation, and only once `m_nWorldModelIndex` is set. Control: the owner's
     /// condition off.

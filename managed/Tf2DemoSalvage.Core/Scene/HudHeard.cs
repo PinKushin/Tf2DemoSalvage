@@ -16,6 +16,7 @@ public sealed class HudHeard
     private readonly List<SceneGameEvent> _events = [];
     private readonly List<SceneUserMessage> _messages = [];
     private readonly List<SceneSound> _sounds = [];
+    private readonly List<PrecacheArrival> _precaches = [];
 
     /// <summary>The events read, in the order read.</summary>
     public IReadOnlyList<SceneGameEvent> Events => _events;
@@ -96,6 +97,12 @@ public sealed class HudHeard
         return (start, end);
     }
 
+    /// <summary>
+    /// The precache entries the table callbacks fired on, in the order read (D283 group D, <see cref="PrecacheArrivals"/>),
+    /// for the viewer to load in the frame that reads them (D286).
+    /// </summary>
+    public IReadOnlyList<PrecacheArrival> Precaches => _precaches;
+
     /// <summary>A sound read.</summary>
     /// <param name="sound">The sound.</param>
     internal void Add(SceneSound sound)
@@ -111,6 +118,10 @@ public sealed class HudHeard
     /// <summary>A voice init read.</summary>
     /// <param name="init">The init.</param>
     internal void Add(SceneVoiceInit init) => _voiceInits.Add(init);
+
+    /// <summary>Precache entries read.</summary>
+    /// <param name="arrived">The entries.</param>
+    internal void Add(IReadOnlyList<PrecacheArrival> arrived) => _precaches.AddRange(arrived);
 
     /// <summary>An event read.</summary>
     /// <param name="fired">The event.</param>
@@ -148,5 +159,6 @@ public sealed class HudHeard
         _messages.RemoveAll(message => message.Tick <= through);
         _sounds.RemoveAll(sound => sound.Tick <= through);
         _voice.RemoveAll(voice => voice.Tick <= through);
+        _precaches.RemoveAll(arrival => arrival.Tick <= through);
     }
 }

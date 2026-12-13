@@ -82,6 +82,100 @@ public sealed class ValidateModelsWiringTests
             () => third.ShouldNotBeSameAs(first));
     }
 
+    private const string Headset = "models/player/items/all_class/all_class_oculus_soldier.mdl";
+
+    private const string HeadsetOn = "models/player/items/all_class/all_class_oculus_soldier_on.mdl";
+
+    private const int HeadsetItem = 1033;
+
+    /// <summary>
+    /// **The TF2VRH draws its `model_player_per_class_alt` while its wearer uses a VR headset**
+    /// (`CTFWearable::GetWorldModelIndex`, `tf_item_wearable.cpp:457-471`): `m_bUsingVRHeadset` and the wearer's class pick
+    /// the alternate model. The control: the same wearer not using one draws the wire.
+    /// </summary>
+    /// <param name="usingHeadset">The wearer's `m_bUsingVRHeadset`.</param>
+    /// <param name="expected">The model drawn.</param>
+    [TestCase(true, HeadsetOn)]
+    [TestCase(false, Headset)]
+    public void ValidateModels_TheVrHeadsetWornByAPlayerUsingOne_DrawsTheAlternateModel(bool usingHeadset, string expected)
+    {
+        List<SceneProp> drawn = [HeadsetProp()];
+        ScenePlayer wearer = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 3) { UsingVRHeadset = usingHeadset };
+
+        MomentScene.ValidateModels(drawn, [wearer], new VisionFrame(0, 0, new ConVarPlayback()), headset: Lookup());
+
+        drawn[0].ModelPath.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The guards, each against the engine's branch** (`tf_item_wearable.cpp:454-471`):
+    /// <list type="bullet">
+    /// <item>class 0 still asks: `GetPlayerClass()` returns a member's address, never null, and slot 0 is the first class's;</item>
+    /// <item>a creation model of none (index 0) returns `m_nModelIndex` first, so no headset;</item>
+    /// <item>a class that is not a `CTFWearable` has no such branch;</item>
+    /// <item>no frame (no recording) still runs it, since it reads no vision flag;</item>
+    /// <item>an alternate no model table names by the tick is `GetModelIndex`'s -1, the NULL model, drawn as "".</item>
+    /// </list>
+    /// </summary>
+    [Test]
+    public void ValidateModels_TheVrHeadsetsGuards_FollowTheEnginesBranch()
+    {
+        ScenePlayer classless = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 0) { UsingVRHeadset = true };
+        ScenePlayer soldier = classless with { PlayerClass = 3 };
+        VisionFrame frame = new(0, 0, new ConVarPlayback());
+
+        string classZero = Drawn(HeadsetProp(), classless, frame, Lookup());
+        string noCreationModel = Drawn(HeadsetProp() with { ModelPath = string.Empty }, soldier, frame, Lookup());
+        string notAWearable = Drawn(HeadsetProp() with { TfWearable = false }, soldier, frame, Lookup());
+        string noFrame = Drawn(HeadsetProp(), soldier, null, Lookup());
+        Dictionary<string, int> tables = new() { [HeadsetOn] = 50 };
+        string beforeArrival = Drawn(HeadsetProp(), soldier, frame, new HeadsetLookup(AlternateOf, tables, 49));
+        string afterArrival = Drawn(HeadsetProp(), soldier, frame, new HeadsetLookup(AlternateOf, tables, 50));
+
+        (classZero, noCreationModel, notAWearable, noFrame, beforeArrival, afterArrival)
+            .ShouldBe((HeadsetOnScout, string.Empty, Headset, HeadsetOn, string.Empty, HeadsetOn));
+    }
+
+    private static string Drawn(SceneProp prop, ScenePlayer wearer, VisionFrame? frame, HeadsetLookup headset)
+    {
+        List<SceneProp> drawn = [prop];
+        MomentScene.ValidateModels(drawn, [wearer], frame, headset: headset);
+        return drawn[0].ModelPath;
+    }
+
+    private static SceneProp HeadsetProp() =>
+        new(1, Headset, SceneModelKind.Studio, default, AttachedTo: 3, OwnedBy: 3, ItemDefinitionIndex: HeadsetItem, TfWearable: true);
+
+    private static HeadsetLookup Lookup() => new(AlternateOf, null, 0);
+
+    private const string HeadsetOnScout = "models/player/items/all_class/all_class_oculus_scout_on.mdl";
+
+    /// <summary>
+    /// **The vision overrides come before the headset** (`C_BaseEntity::ValidateModelIndex`, `c_baseentity.cpp:2494-2532`,
+    /// sets an override's model before `CTFWearable`'s `m_nModelIndex` is used): under Pyrovision a Pyro override wins; without
+    /// it the headset's alternate model is drawn.
+    /// </summary>
+    /// <param name="vision">The frame's flags.</param>
+    /// <param name="expected">The model drawn.</param>
+    [TestCase(VisionModels.PyroFlag, PyroModel)]
+    [TestCase(0, HeadsetOn)]
+    public void ValidateModels_TheVrHeadsetWithAPyroOverride_TakesTheOverrideFirst(int vision, string expected)
+    {
+        List<SceneProp> drawn = [HeadsetProp() with { Vision = new VisionModels(null, PyroModel, null, null, null, null) }];
+        ScenePlayer wearer = new(3, 0f, 0f, 0f, Team: 2, Health: 200, PlayerClass: 3) { UsingVRHeadset = true };
+
+        MomentScene.ValidateModels(drawn, [wearer], new VisionFrame(vision, vision, new ConVarPlayback()), headset: Lookup());
+
+        drawn[0].ModelPath.ShouldBe(expected);
+    }
+
+    private static string? AlternateOf(int item, int playerClass) => (item, playerClass) switch
+    {
+        (HeadsetItem, 3) => HeadsetOn,
+        (HeadsetItem, 0) => HeadsetOnScout,
+        _ => null,
+    };
+
     private static SceneProp Validated(SceneProp sample, VisionFrame frame, ValidatedProps validated)
     {
         List<SceneProp> drawn = [sample];

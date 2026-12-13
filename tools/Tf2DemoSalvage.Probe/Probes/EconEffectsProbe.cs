@@ -68,7 +68,7 @@ public sealed class EconEffectsProbe : IProbe
         // **The map, for its geometry loader — the only route to a `.mdl`** (B69 review I): `EntityModelSet.Geometry` answers
         // nothing until a map sets it, and then every `LookupAttachment` is 0 and every effect "follows its abs origin".
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader.Parse(bytes).MapName;
-        (MapAssets? assets, string mapState) = ReadMap(mapName, game, timeline);
+        (MapAssets? assets, string mapState) = ReadMap(mapName, game, timeline, ItemLookAhead.Collect(bytes));
 
         output.WriteLine(
             $"{Path.GetFileName(path)}, recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}, "
@@ -208,7 +208,8 @@ public sealed class EconEffectsProbe : IProbe
         new EconParticleHolder(true, true, false, false, false, true, false, false, null));
 
     /// <summary>The demo's map as the viewer reads it, or null with why: not named, not installed, or failing to parse.</summary>
-    private static (MapAssets? Assets, string State) ReadMap(string mapName, GameContent game, DemoTimeline timeline)
+    private static (MapAssets? Assets, string State) ReadMap(
+        string mapName, GameContent game, DemoTimeline timeline, IReadOnlySet<(string ClassName, int Item)> items)
     {
         if (mapName.Length == 0 || ProbeInstall.Map(mapName) is not { } mapPath)
         {
@@ -217,7 +218,7 @@ public sealed class EconEffectsProbe : IProbe
 
         try
         {
-            return (LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath).Assets, "loaded");
+            return (LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, items, 0, NullLoggerFactory.Instance, mapPath).Assets, "loaded");
         }
         catch (InvalidDataException failure)
         {

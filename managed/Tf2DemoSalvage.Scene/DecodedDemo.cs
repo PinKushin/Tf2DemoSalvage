@@ -28,6 +28,13 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
     /// <remarks>Kept only when asked: the whole file held for the demo's life is the window cache's input, not a default.</remarks>
     public ReadOnlyMemory<byte> Bytes { get; init; }
 
+    /// <summary>
+    /// Every (class name, item definition) the recording's entities ever carry, D287's look-ahead (<see cref="ItemLookAhead"/>):
+    /// what the worn and attachment models are resolved from at level load. Empty when the timeline could not be built.
+    /// </summary>
+    /// <remarks>Above Valve (D287): the client registers an item's models when an entity first carries it; this holds them from level load.</remarks>
+    public IReadOnlySet<(string ClassName, int Item)> Items { get; init; } = new HashSet<(string ClassName, int Item)>();
+
     /// <summary>The class scripts the timeline was built with, which a window walk of the same bytes must use too (B872).</summary>
     public IClassAnimationScripts? Classes { get; init; }
 
@@ -73,6 +80,7 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             (loaded.LengthWasMeasured ? ", length measured (truncated)" : string.Empty));
 
         DemoTimeline? timeline = null;
+        IReadOnlySet<(string ClassName, int Item)> items = new HashSet<(string ClassName, int Item)>();
         byte[] bytes = [];
 
         try
@@ -132,9 +140,30 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             demo.LogWarning(failure, "{Message}", "building the position timeline");
         }
 
+        // **D287's one step above Valve, over the bytes the build just read**: the production entity decoder again, no
+        // host frames (finding 118, group D). Timed beside the timeline so its cost is never folded into another line, and
+        // outside the timeline's catch (review r1): a look-ahead that fails costs its preload only, never the timeline.
+        if (timeline is not null)
+        {
+            try
+            {
+                using (demo.Time("collecting the items worn"))
+                {
+                    items = ItemLookAhead.Collect(bytes);
+                }
+
+                demo.LogInformation("{Message}", $"{items.Count} (class, item) pairs carried");
+            }
+            catch (Exception failure) when (failure is ArgumentException or InvalidDataException or IOException)
+            {
+                demo.LogWarning(failure, "{Message}", "collecting the items worn");
+            }
+        }
+
         return new DecodedDemo(loaded, timeline)
         {
             Bytes = keepBytes ? bytes : ReadOnlyMemory<byte>.Empty,
+            Items = items,
             Classes = classes,
             Models = models,
         };

@@ -89,6 +89,9 @@ public sealed class DemoHost : IDisposable
     /// <summary>The `soundprecache` table as read, which names each sound's number.</summary>
     private readonly SoundNames _soundNames = new();
 
+    /// <summary>The precache tables as the callbacks see them (D283 group D).</summary>
+    private readonly PrecacheArrivals _precacheArrivals = new();
+
     /// <summary>The signon's sounds, held until the first packet sound places them (<see cref="HearSounds"/>).</summary>
     private readonly List<SceneSound> _signonSounds = [];
 
@@ -943,6 +946,17 @@ public sealed class DemoHost : IDisposable
     {
         // A signon's messages carry the command's own tick; a packet's, the tick it is read at.
         int tick = command.Type == DemoCommandType.Signon ? command.Tick : ReadAt(command);
+
+        // The precache callbacks fire inside the read (D283 group D, `DataChanged`, `0x1801e6810`).
+        bool signon = PrecacheArrivals.AtLevelLoad(command.Type);
+        if (message is CreateStringTableMessage created)
+        {
+            HudHeard.Add(_precacheArrivals.Read(created.Name, created.Entries, replace: true, tick, signon));
+        }
+        else if (message is UpdateStringTableMessage updated && _state.StringTableName(updated.TableId) is { } updatedName)
+        {
+            HudHeard.Add(_precacheArrivals.Read(updatedName, updated.Entries, replace: false, tick, signon));
+        }
 
         switch (message)
         {

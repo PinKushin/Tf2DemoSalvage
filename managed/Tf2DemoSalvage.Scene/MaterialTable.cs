@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
@@ -67,6 +68,40 @@ public sealed class MaterialTable
 
     /// <summary>How many materials the table holds.</summary>
     public int Count => _materials.Count;
+
+    /// <summary>
+    /// Lets go of the pixels of the lists <see cref="MapAssets.ReleaseUploaded"/> releases, which the device now holds (B407).
+    /// </summary>
+    /// <remarks>
+    /// **The table outlives the level load** (D283 group D: a model loaded later appends its materials here), so without
+    /// this every image the level load decoded stayed reachable through it after its upload, about 1.6 GB on f12.
+    /// </remarks>
+    public void ReleaseImages()
+    {
+        static MapTexture? Bare(MapTexture? texture) =>
+            texture is { } present ? present with { Image = TextureImage.None } : null;
+
+        for (int index = 0; index < _materials.Count; index++)
+        {
+            _textures[index] = Bare(_textures[index]);
+            _blendTextures[index] = Bare(_blendTextures[index]);
+
+            if (_bumps[index] is { } bump)
+            {
+                _bumps[index] = bump with { Texture = Bare(bump.Texture)!.Value };
+            }
+
+            if (_details[index] is { } detail)
+            {
+                _details[index] = detail with { Texture = Bare(detail.Texture)!.Value };
+            }
+
+            if (_cubemaps[index] is { } cubemap)
+            {
+                _cubemaps[index] = cubemap with { Faces = [.. cubemap.Faces.Select(face => Bare(face)!.Value)] };
+            }
+        }
+    }
 
     /// <summary>The map's texture table, for reflectivity where a texture is missing.</summary>
     public IReadOnlyList<BspMaterial> Materials => _materials;

@@ -12,12 +12,13 @@ public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Pl
     /// <param name="model">The prop's `m_nModelIndex` model.</param>
     /// <param name="vision">Its choices.</param>
     /// <param name="parachuteActive">Whether its parachute owner holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
+    /// <param name="headset">The TF2VRH's alternate model while its wearer uses a VR headset; null otherwise.</param>
     /// <returns>The model; "" for the NULL pointer.</returns>
     /// <remarks>
     /// A TF weapon's translation takes the weapon flags its update USED (<see cref="VisionModels.Updated"/>), with the cvar
     /// as that update was played (<see cref="ConVarPlayback"/>); everything else takes this frame's (B873 review 7, item 1).
     /// </remarks>
-    public string Resolve(string model, VisionModels vision, bool parachuteActive)
+    public string Resolve(string model, VisionModels vision, bool parachuteActive, string? headset = null)
     {
         System.ArgumentNullException.ThrowIfNull(vision);
 
@@ -27,7 +28,7 @@ public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Pl
             ? (Playback.PlayedBy(update.Read) ?? default).With(Playback.PlayedWith(update.Read)).WeaponVision
             : WeaponVision;
 
-        return vision.Resolve(model, Vision, weaponVision, parachuteActive);
+        return vision.Resolve(model, Vision, weaponVision, parachuteActive, headset);
     }
 }
 
@@ -112,6 +113,10 @@ public sealed record VisionModels(
     /// used for a TF weapon.
     /// </param>
     /// <param name="parachuteActive">Whether <see cref="ParachuteOwner"/> holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
+    /// <param name="headset">
+    /// The TF2VRH's `GetPlayerDisplayModelAlt( iClass )` while its wearer `IsUsingVRHeadset()`, the first branch of
+    /// `CTFWearable::GetWorldModelIndex` past creation (`tf_item_wearable.cpp:457-471`); null otherwise.
+    /// </param>
     /// <returns>The model; "" for the NULL pointer.</returns>
     /// <remarks>
     /// `C_BaseEntity::ValidateModelIndex` (`c_baseentity.cpp:2494-2532`): Halloween's override while the flags hold
@@ -120,7 +125,7 @@ public sealed record VisionModels(
     /// (`c_tf_ammo_pack.cpp:112-118`) first set to `GetWorldModelIndex()`: the parachute's pack by its owner's condition,
     /// else `TranslateEffectForVisionFilter( "weapons", … )` of the creation model (`tf_gamerules.cpp:17475-17513`).
     /// </remarks>
-    public string Resolve(string model, int vision, int weaponVision, bool parachuteActive = false)
+    public string Resolve(string model, int vision, int weaponVision, bool parachuteActive = false, string? headset = null)
     {
         if ((vision & HalloweenFlag) != 0 && Halloween is { } halloween)
         {
@@ -140,6 +145,11 @@ public sealed record VisionModels(
         if (None is { } none)
         {
             return none;
+        }
+
+        if (headset is not null)
+        {
+            return headset;
         }
 
         if (ParachuteOwner is not null)

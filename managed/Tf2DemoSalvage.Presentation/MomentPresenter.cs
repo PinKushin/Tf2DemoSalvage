@@ -538,6 +538,7 @@ public sealed class MomentPresenter
             // the server's own end. **A skip's frames run** whatever the transport says (`IsPlaybackPaused` answers false
             // while skipping, B873 review 9, item 1), so they are no paused frames here either.
             bool viewerPaused = !view.Playing && !ShowsSkipFrames;
+            _moment.LoadsFrozen = viewerPaused;
 
             if (viewerPaused)
             {
@@ -613,6 +614,11 @@ public sealed class MomentPresenter
             }
 
             source.PropsAt(tick, _props, view.Followed, view.Playing);
+
+            // **What the read through this frame precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
+            // `RES_PRELOAD` entry inside the message read, before the frame draws. From the whole record, so a seek past the
+            // host's reach loads what playing there did (D270).
+            _moment.Loader?.Arrive(source.Precached, tick);
         }
 
         long sampleTicks = Stopwatch.GetTimestamp() - sampledAt;
@@ -656,6 +662,8 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+            // The same: which model each slot's occupant holds, for the loader's references (D283 group D).
+            EntityModel = _entityModel ??= entity => _dormantOf.Source.ModelAt(entity, _dormantOf.Tick),
             // None in a players-only replay, which builds no prop (B903 review 11).
             HiddenPropAt = PlayersOnly ? null : _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
             // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
@@ -749,6 +757,9 @@ public sealed class MomentPresenter
     /// <summary>A no-draw entity's prop at <see cref="_dormantOf"/>, made once, as <see cref="_dormantSince"/> (B903).</summary>
     private Func<int, SceneProp?>? _hiddenPropAt;
 
+    /// <summary>Each slot's occupant's model at <see cref="_dormantOf"/>, made once, as <see cref="_dormantSince"/> (D283 group D).</summary>
+    private Func<int, string?>? _entityModel;
+
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's
     /// source and tick: a build replaces the last, so the moment holding the delegate is always the one it answers for.
@@ -776,6 +787,16 @@ public sealed class MomentPresenter
     /// </remarks>
     public void NextFrame(double? realTime, bool viewerPaused = false)
     {
+        // The dynamic loader steps every render frame, paused too, and before this frame's show (D283 group D); a paused
+        // frame stays frozen (D279), so what finishes while paused shows on resume. **Not while a skip's frames are shown**
+        // (review 3, Fable), a seek's pre-roll among them: its ticks step the loader on the demo's clock, as the
+        // playthrough's did (D270), and a wall step between them would cost a batch its first tick's step and its clock the
+        // time since the last. Read here, where the skip sets it, rather than passed by the view (review 4, Sonnet, Fable).
+        if (!ShowsSkipFrames)
+        {
+            _ = _moment.StepLoads(frozen: viewerPaused);
+        }
+
         // Stryker disable once : a mutant that empties the guard body leaves 'info' unassigned (CS0165), and Safe Mode then
         // drops every mutation in this method — B410.
         if (_builtFor is not { } info || !_posed)

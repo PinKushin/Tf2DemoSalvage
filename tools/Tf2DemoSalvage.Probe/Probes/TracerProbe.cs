@@ -53,7 +53,7 @@ public sealed class TracerProbe : IProbe
         int shown = arguments.Count > 2 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : 5;
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 256, NullLoggerFactory.Instance, mapPath);
+        LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, ItemLookAhead.Collect(File.ReadAllBytes(path)), 256, NullLoggerFactory.Instance, mapPath);
 
         IReadOnlyList<ShotTracer> tracers = map.Tracers;
         IReadOnlyList<SceneShot> shots = timeline.Shots.All;

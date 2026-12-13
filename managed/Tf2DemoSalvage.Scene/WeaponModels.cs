@@ -136,6 +136,21 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// </remarks>
     public string? WorldDisplayModel(int item) => Schema()?.WorldDisplayModel(item);
 
+    /// <summary>
+    /// The TF2VRH's `GetPlayerDisplayModelAlt( iClass )`: `CTFWearable::GetWorldModelIndex` asks it only of the item named
+    /// "The TF2VRH" (`tf_item_wearable.cpp:457-471`); null for any other item or no schema.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="playerClass">The wearer's class.</param>
+    /// <returns>The alternate model, or null.</returns>
+    public string? VrHeadsetModel(int item, int playerClass) =>
+        Schema() is { } schema && schema.ItemDefinitionIndex(VrHeadsetName) == item
+            ? schema.PlayerDisplayModelAlt(item, playerClass)
+            : null;
+
+    /// <summary>`CSchemaItemDefHandle pItemDef_OculusRiftHeadset( "The TF2VRH" )` (tf_item_wearable.cpp:458).</summary>
+    private const string VrHeadsetName = "The TF2VRH";
+
     /// <summary>`GetWorldModel()` of a TF weapon's client class: the model it sets over its wire model (B873).</summary>
     /// <param name="question">The weapon and its owner.</param>
     /// <returns>The answer; null when this install cannot give one.</returns>
@@ -570,26 +585,53 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return models;
     }
 
-    /// <summary>Every attachment model the demo could ever show, for packing.</summary>
-    /// <param name="timeline">The decoded demo.</param>
-    /// <returns>Distinct model paths.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
+    /// <summary>Every attachment model the given items could ever show, for packing, over D287's look-ahead.</summary>
+    /// <param name="items">Each entity class and the item it carried (<c>ItemLookAhead.Collect</c>).</param>
+    /// <returns>Model paths, both teams.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
     /// <remarks>
     /// **Both teams, because a prop's owner can change sides** and geometry is loaded once before
     /// the first frame — the engine treats a mid-play load as a programming error (D86), so the
-    /// packing set is deliberately wider than any single moment needs.
+    /// packing set is deliberately wider than any single moment needs. The timeline overload this replaced was deleted
+    /// once production read the pairs (D180).
     /// </remarks>
-    public IEnumerable<string> AllAttachmentsIn(DemoTimeline timeline)
+    public IEnumerable<string> AllAttachmentsIn(IEnumerable<(string ClassName, int Item)> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        return ResolveAttachments(items);
+    }
+
+    /// <summary>Each prop track's class and item: the timeline's own reading of what <c>ItemLookAhead.Collect</c> returns.</summary>
+    /// <param name="timeline">The decoded demo.</param>
+    /// <returns>One pair per track carrying an item.</returns>
+    /// <remarks>
+    /// For a caller with a timeline and no bytes (a synthetic fixture), and for the probe that holds the look-ahead to the
+    /// timeline's answer. Production reads the look-ahead (D287).
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
+    public static IEnumerable<(string ClassName, int Item)> ItemsOf(DemoTimeline timeline)
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
-        return ResolveAttachments(timeline);
+        return Tracked(timeline);
     }
 
-    /// <summary>Every model an ITEM names for itself, for packing (B379).</summary>
-    /// <param name="timeline">The decoded demo.</param>
-    /// <returns>Distinct model paths.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
+    private static IEnumerable<(string ClassName, int Item)> Tracked(DemoTimeline timeline)
+    {
+        foreach (ScenePropTrack track in timeline.Props)
+        {
+            if (track.ItemDefinitionIndex is { } item)
+            {
+                yield return (track.ClassName, item);
+            }
+        }
+    }
+
+    /// <summary>Every model an ITEM names for itself, for packing (B379), over D287's look-ahead.</summary>
+    /// <param name="items">Each entity class and the item it carried (<c>ItemLookAhead.Collect</c>).</param>
+    /// <returns>Distinct model paths, every class.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
     /// <remarks>
     /// **The walk that was missing, and it is the one that draws the hats.**
     /// <see cref="AllIn"/> resolves what a player HOLDS, from the active weapon on each frame's
@@ -612,29 +654,29 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// <see cref="AllAttachmentsIn"/> already makes for teams, one axis wider. Nine classes and two
     /// teams over the demo's distinct items is a bounded product, resolved once before playback.
     /// </remarks>
-    public IEnumerable<string> AllWornIn(DemoTimeline timeline)
+    public IEnumerable<string> AllWornIn(IEnumerable<(string ClassName, int Item)> items)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(items);
 
-        return ResolveWorn(timeline);
+        return ResolveWorn(items);
     }
 
     /// <summary>The worn walk, once the argument is known good.</summary>
-    private IEnumerable<string> ResolveWorn(DemoTimeline timeline)
+    private IEnumerable<string> ResolveWorn(IEnumerable<(string ClassName, int Item)> items)
     {
         if (Schema() is null)
         {
             yield break;
         }
 
-        HashSet<int> asked = [];
+        // Keyed on the pair, not the item: `For` falls back to the class's stock route when the item names nothing, so one
+        // item carried by two classes (65535 on `CTFWearable` and `CTFWearableVM`) can name two models.
+        HashSet<(string, int)> asked = [];
         HashSet<string> named = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (ScenePropTrack track in timeline.Props)
+        foreach ((string className, int item) in items)
         {
-            // Stryker disable once : a mutant that empties the guard body leaves 'item'
-            // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (track.ItemDefinitionIndex is not { } item || !asked.Add(item))
+            if (!asked.Add((className, item)))
             {
                 continue;
             }
@@ -645,10 +687,17 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             // narrower one that would quietly cover fewer models.
             for (int playerClass = 0; playerClass <= Classes; playerClass++)
             {
-                if (For(item, track.ClassName, playerClass) is { Length: > 0 } model &&
+                if (For(item, className, playerClass) is { Length: > 0 } model &&
                     named.Add(model))
                 {
                     yield return model;
+                }
+
+                // The TF2VRH's "on" model, which the server registers beside the worn one (econ_entity.cpp:422-426)
+                // and the client draws while its wearer uses a headset (tf_item_wearable.cpp:457-471).
+                if (VrHeadsetModel(item, playerClass) is { Length: > 0 } headset && named.Add(headset))
+                {
+                    yield return headset;
                 }
             }
 
@@ -671,7 +720,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     private const int Classes = 9;
 
     /// <summary>The attachment walk, once the argument is known good.</summary>
-    private IEnumerable<string> ResolveAttachments(DemoTimeline timeline)
+    private IEnumerable<string> ResolveAttachments(IEnumerable<(string ClassName, int Item)> items)
     {
         if (Schema() is null)
         {
@@ -680,11 +729,9 @@ public sealed partial class WeaponModels : IWeaponModelFacts
 
         HashSet<int> asked = [];
 
-        foreach (ScenePropTrack track in timeline.Props)
+        foreach ((string _, int item) in items)
         {
-            // Stryker disable once : a mutant that empties the guard body leaves 'item'
-            // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (track.ItemDefinitionIndex is not { } item || !asked.Add(item))
+            if (!asked.Add(item))
             {
                 continue;
             }

@@ -820,6 +820,10 @@ public readonly record struct ScenePose
 /// </param>
 /// <param name="FlipViewModel">Whether this viewmodel prop is drawn left-handed — <c>ShouldFlipViewModel</c> (B515).</param>
 /// <param name="NoIk">Whether the client gives this entity's class no IK — <c>SchemaClasses.UsesNoIk</c> (B739).</param>
+/// <param name="TfWearable">
+/// Whether its class is a `CTFWearable` (`DT_TFWearable` or a table built on it), whose `GetWorldModelIndex` draws the
+/// networked model (`tf_item_wearable.cpp:453-509`) rather than its item's.
+/// </param>
 /// <param name="ItemTeam">The item view's <c>m_iTeamNumber</c>, or null for anything not an econ item (B754).</param>
 /// <param name="WeaponAssociatedWith">A wearable's controlling weapon, slot and serial, or null (B770).</param>
 /// <param name="RepurposedForTaunt">A weapon's <c>m_bBeingRepurposedForTaunt</c> (B770).</param>
@@ -1046,6 +1050,7 @@ public sealed record SceneProp(
     bool FlipViewModel = false,
     int SerialNumber = 0,
     bool NoIk = false,
+    bool TfWearable = false,
 
     // **The item view's own team** (`m_iTeamNumber`, B754), which a `WeaponSkin` composite is made for. Null for anything
     // that is not an econ item.
@@ -2398,6 +2403,9 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
     /// <summary>Whether the client gives this entity's class no IK — a NextBot's `ENTCLIENTFLAG_DONTUSEIK` (B739).</summary>
     public bool NoIk { get; internal set; }
+
+    /// <summary>Whether its class is a `CTFWearable`, which draws its networked model (`tf_item_wearable.cpp:453-509`).</summary>
+    public bool TfWearable { get; internal set; }
 
     /// <summary>When the animation now playing was stamped as having begun, in seconds.</summary>
     /// <remarks>

@@ -229,6 +229,9 @@ public sealed class ItemSchema
         /// <summary>The taunt block's `custom_taunt_prop_scene_per_class` (:828-831), or null.</summary>
         public PerClassBlock? TauntPropScenes { get; set; }
 
+        /// <summary>`model_player_per_class_alt` (tf_item_schema.cpp:1029), or null.</summary>
+        public PerClassBlock? PerClassAlt { get; set; }
+
         /// <summary>Visuals scalars (`skin`, `use_per_class_bodygroups`), keyed <c>block/key</c>.</summary>
         public Dictionary<string, string> VisualKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -984,6 +987,7 @@ public sealed class ItemSchema
         string section = string.Empty;
         Entry? entry = null;
         bool inPerClass = false;
+        PerClassBlock? perClassAlt = null;
 
         // **Where in a `visuals` block the walk is.** `attached_models` sits three levels below an
         // entry — `visuals` / `attached_models` / an index / `model` — and the per-team variants
@@ -1049,6 +1053,7 @@ public sealed class ItemSchema
                     entry = null;
                     inStyles = inPoseParam = inAnimation = inReplacement = false;
                     inPerClass = false;
+                    perClassAlt = null;
                     inVisuals = false;
                     inAttached = false;
                     inAttachedParticles = inAnyCustomParticle = false;
@@ -1060,6 +1065,7 @@ public sealed class ItemSchema
                 case 2:
                     inStyles = inPoseParam = inAnimation = inReplacement = false;
                     inPerClass = false;
+                    perClassAlt = null;
                     inVisuals = false;
                     inAttached = false;
                     inAttachedParticles = inAnyCustomParticle = false;
@@ -1329,6 +1335,14 @@ public sealed class ItemSchema
                     inPerClass =
                         value is null &&
                         string.Equals(key, "model_player_per_class", StringComparison.OrdinalIgnoreCase);
+
+                    perClassAlt = null;
+
+                    if (value is null && string.Equals(key, "model_player_per_class_alt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        perClassAlt = new PerClassBlock();
+                        entry.PerClassAlt = perClassAlt;
+                    }
 
                     // `visuals`, `visuals_red`, `visuals_blu`. The suffix IS the team.
                     inVisuals = value is null
@@ -1686,6 +1700,18 @@ public sealed class ItemSchema
                     else
                     {
                         tauntBlock.PerClass[key] = value;
+                    }
+
+                    break;
+
+                case 4 when perClassAlt is not null && value is not null:
+                    if (string.Equals(key, "basename", StringComparison.OrdinalIgnoreCase))
+                    {
+                        perClassAlt.BaseName = value;
+                    }
+                    else
+                    {
+                        perClassAlt.PerClass[key] = value;
                     }
 
                     break;
@@ -2800,6 +2826,14 @@ public sealed class ItemSchema
             ? null
             : TauntPerClass(definitionIndex, entry => entry.TauntProps, playerClass);
     }
+
+    /// <summary>`GetPlayerDisplayModelAlt( iClass )` (tf_item_schema.h:264): `model_player_per_class_alt` at a class.</summary>
+    /// <param name="definitionIndex">The item.</param>
+    /// <param name="playerClass">The wearer's class.</param>
+    /// <returns>The alternate model, or null for an item without the block.</returns>
+    /// <remarks>`InitPerClassStringArray` (tf_item_schema.cpp:489-548, :1029), prefabs merged as for the taunt arrays.</remarks>
+    public string? PlayerDisplayModelAlt(int definitionIndex, int playerClass) =>
+        TauntPerClass(definitionIndex, entry => entry.PerClassAlt, playerClass);
 
     /// <summary>One of the taunt block's per-class arrays at a class, merged across the prefab chain nearest-first.</summary>
     private string? TauntPerClass(int definitionIndex, Func<Entry, PerClassBlock?> block, int playerClass)

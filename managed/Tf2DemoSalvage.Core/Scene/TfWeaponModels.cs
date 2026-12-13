@@ -602,8 +602,9 @@ internal sealed class TfWeaponModels
     /// review 7, item 9d): a wire that later changes `m_nModelIndex` is overwritten at the next validate, so it is never
     /// drawn. **The fallback is the wire's `m_nModelIndex`** (review 7, item 9b): the base `ValidateModelIndex` ends in
     /// `SetModelByIndex( m_nModelIndex )` (`c_baseentity.cpp:2494-2532`), and an override sets the pointer only — so a
-    /// pickup validated under Pyro at an update draws its wire model again once the flag goes. **Not modelled**: the VR
-    /// headset's alternate model (`:457-471`, `m_bUsingVRHeadset` and the item's `GetPlayerDisplayModelAlt`), filed (B882).
+    /// pickup validated under Pyro at an update draws its wire model again once the flag goes. The VR headset's alternate
+    /// model (`:457-471`, `m_bUsingVRHeadset` and the item's `GetPlayerDisplayModelAlt`) is decided per frame in
+    /// `MomentScene.ValidateModels`, before the parachute and the translation, as the engine's branch order has it.
     /// </remarks>
     internal static VisionModels? VisionOf(
         EntityState state,

@@ -19,7 +19,7 @@ public sealed class LoadedMapWarmUpTests
         RecordingLoggers loggers = new();
 
         _ = LoadedMap.Read(
-            SyntheticBsp.Build(new Dictionary<int, byte[]>()), SyntheticMap.NoInstall(), null, textureQuality: 0, loggers, "synthetic");
+            SyntheticBsp.Build(new Dictionary<int, byte[]>()), SyntheticMap.NoInstall(), null, [], textureQuality: 0, loggers, "synthetic");
 
         loggers.Count("[assets] warmed 0 of 0 loaded particle systems among 0 listed names").ShouldBe(1);
     }
