@@ -63,11 +63,19 @@ public static class WornModels
             // end still drew merged then (B548).
             foreach ((int _, ScenePropFacts facts) in track.FactsHistory)
             {
-                if (facts.AttachedTo is not null &&
-                    facts.ModelPath.Length > 0 &&
-                    ScenePropTrack.Classify(facts.ModelPath) == SceneModelKind.Studio)
+                if (facts.AttachedTo is null)
                 {
-                    paths.Add(facts.ModelPath);
+                    continue;
+                }
+
+                // And every model its `ValidateModelIndex` can choose at a draw (`c_baseentity.cpp:2494-2532`): an override
+                // or translation is drawn merged on the same parent, and a corpse's gear is resolved among the same choices.
+                foreach (string? model in (string?[])[facts.ModelPath, .. Choices(facts.Vision)])
+                {
+                    if (model is { Length: > 0 } path && ScenePropTrack.Classify(path) == SceneModelKind.Studio)
+                    {
+                        paths.Add(path);
+                    }
                 }
             }
         }
@@ -82,4 +90,12 @@ public static class WornModels
 
         return paths;
     }
+
+    private static string?[] Choices(VisionModels? vision) => vision is { } choices
+        ?
+        [
+            choices.Halloween, choices.Pyro, choices.Rome, choices.None, choices.World, choices.WorldPyro, choices.ParachuteOpen,
+            choices.ParachuteClosed, choices.Wire,
+        ]
+        : [];
 }

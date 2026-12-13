@@ -2562,6 +2562,10 @@ public sealed partial class EntityState
         return weapons;
     }
 
+    /// <summary>Whether `m_hMyWeapons` has been received at all: false in an era, or a table, that never sends the lists.</summary>
+    /// <returns>Whether its first element has a value.</returns>
+    public bool SendsMyWeapons() => Integer(MyWeaponKeys[0]) is not null;
+
     /// <summary>`m_hMyWearables`: every wearable the player has, as entity slots, up to the vector's length.</summary>
     /// <returns>The slots; empty when none were sent.</returns>
     /// <remarks>

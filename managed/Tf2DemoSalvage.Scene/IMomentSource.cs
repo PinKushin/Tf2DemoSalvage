@@ -365,29 +365,42 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        lock (_playthrough)
-        {
-            return timeline.LocalVision.Computed
-                ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
-                : null;
-        }
+        return timeline.LocalVision.Computed
+            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+            : null;
     }
 
     /// <summary>
-    /// The flags a corpse made at a tick validates its gear with on the playback's host (D283 group F): the render's before
-    /// it, as <see cref="VisionPlayedBefore"/>; none before the install. Locked: the walk ahead asks from its own thread.
+    /// The flags a corpse made at a tick took its gear's models with, whichever list drew it (D283 group F, B873): the
+    /// render's before that tick, as <see cref="VisionPlayedBefore"/>; none before the install computes them.
     /// </summary>
     /// <param name="tick">The corpse's first tick.</param>
     /// <returns><c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>.</returns>
+    /// <remarks>
+    /// **Baked, as the engine bakes them.** `CreateBoneAttachmentsFromWearables` copies the wearable's model NAME into a
+    /// `C_EconWearableGib` (`c_tf_player.cpp:10219`, `:10232`), a `CEconEntity` with no overrides, so its own per-draw
+    /// `ValidateModelIndex` keeps that model: a later vision change, or a later <c>tf_spectate_pyrovision</c>, never reaches
+    /// it. So a tick's answer is kept from its first ask, the cvar as read then. Not kept before the install's facts, which
+    /// would bake the none it answers until then.
+    /// </remarks>
     public (int Vision, int WeaponVision) CorpseGearVision(int tick)
     {
-        lock (_playthrough)
+        if (!timeline.LocalVision.Computed)
         {
-            return timeline.LocalVision.Computed
-                ? timeline.LocalVision.PlayedBefore(tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision)))
-                : (0, 0);
+            return (0, 0);
         }
+
+        if (!_gearVision.TryGetValue(tick, out (int Vision, int WeaponVision) baked))
+        {
+            baked = timeline.LocalVision.PlayedBefore(tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision)));
+            _gearVision[tick] = baked;
+        }
+
+        return baked;
     }
+
+    /// <summary><see cref="CorpseGearVision"/>'s answers, by first tick.</summary>
+    private readonly Dictionary<int, (int Vision, int WeaponVision)> _gearVision = [];
 
     /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
     private readonly ConVarPlayback _playthrough = new();
@@ -728,7 +741,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
                 timeline.RecorderEntityIndex,
-                Clock);
+                Clock,
+                CorpseGearVision);
         }
     }
 

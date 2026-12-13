@@ -13,14 +13,17 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="ModelPath">Its model, empty for none.</param>
 /// <param name="ClassName">Its network class.</param>
 /// <param name="ItemDefinitionIndex">Its econ item definition, or null.</param>
+/// <param name="Vision">What its <c>ValidateModelIndex</c> chooses among (<see cref="ScenePropTrack.Vision"/>), or null.</param>
 internal readonly record struct PlayerChild(
-    int EntityIndex, int? AttachedTo, bool BoneMerged, bool OfDisguise, string ModelPath, string ClassName, int? ItemDefinitionIndex)
+    int EntityIndex, int? AttachedTo, bool BoneMerged, bool OfDisguise, string ModelPath, string ClassName, int? ItemDefinitionIndex,
+    VisionModels? Vision = null)
 {
     /// <summary>The timeline's prop track as a child.</summary>
     /// <param name="track">The track.</param>
     /// <returns>The child.</returns>
     public static PlayerChild Of(ScenePropTrack track) => new(
-        track.EntityIndex, track.AttachedTo, track.BoneMerged, track.OfDisguise, track.ModelPath, track.ClassName, track.ItemDefinitionIndex);
+        track.EntityIndex, track.AttachedTo, track.BoneMerged, track.OfDisguise, track.ModelPath, track.ClassName, track.ItemDefinitionIndex,
+        track.Vision);
 }
 
 /// <summary>
@@ -137,8 +140,8 @@ public sealed class CorpseFeed
     /// </summary>
     /// <param name="table">The entity table.</param>
     /// <param name="recorderSlot">The local player's slot.</param>
-    /// <param name="child">An entity as a child of a player, for a corpse made at the tick given.</param>
-    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, int, PlayerChild> child)
+    /// <param name="child">An entity as a child of a player.</param>
+    internal void DataChanged(EntityStateTable table, int? recorderSlot, Func<EntityState, PlayerChild> child)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before).
         foreach ((int index, int serial, int first, int last, bool unbuilt) in _created
@@ -158,7 +161,7 @@ public sealed class CorpseFeed
             int? dead = DemoTimeline.DeadPlayer(state, table);
             IEnumerable<PlayerChild> children = table.All
                 .Where(entity => dead is not null && table.Resolve(entity.AttachmentHandle()) == dead)
-                .Select(entity => child(entity, first));
+                .Select(child);
             _held[index] = _all.Count;
             _all.Add(DemoTimeline.CorpseOf(state, table, first, recorderSlot, _lastHeld, children) with { LastTick = last });
         }

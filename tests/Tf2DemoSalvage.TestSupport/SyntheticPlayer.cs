@@ -1162,10 +1162,13 @@ internal static class SyntheticPlayer
     /// Whether the dead player wears <see cref="CorpseHat"/> (item 30, a <c>CTFWearable</c> at 10) and
     /// <see cref="CorpseSecondHat"/> (item 31, at 13), and carries <see cref="CorpseGun"/> as two <c>CTFShotgun</c>s (item 199
     /// at 11, item 200 at 12), each bone-merged under his <c>moveparent</c>. His lists disagree with entity order:
-    /// <c>m_hMyWeapons</c> is 12 then 11, <c>m_hMyWearables</c> 10 then 13.
+    /// <c>m_hMyWeapons</c> is 12 then 11, <c>m_hMyWearables</c> 10 then 13. A third hat (item 32, at 14) hangs off him in
+    /// neither list.
     /// </param>
+    /// <param name="gearLists">Whether the schema has his <c>m_hMyWeapons</c> and <c>m_hMyWearables</c> at all, with <c>gear</c>.</param>
     /// <param name="dataTablesAgain">Whether a second <c>dem_datatables</c> follows every packet.</param>
     /// <param name="pyroHat">Whether the hat at 10 sends <see cref="CorpsePyroHat"/> as its <c>VISION_MODE_PYRO</c> override.</param>
+    /// <param name="recorderTeam">The recorder's team; 1 makes him a spectator.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1178,7 +1181,7 @@ internal static class SyntheticPlayer
         bool onGround = true, int groundSerial = 1, bool standsAfter = false, int? resourceTeam = null, float? eyeYaw = null,
         float? laterEyeYaw = null, IReadOnlyList<(int Tick, EntityUpdateType Update)>? corpseLater = null,
         IReadOnlyList<(int Tick, float EyeYaw)>? turnsLater = null, int? replacedAt = null, int? fullPacketAt = null,
-        bool gear = false, bool dataTablesAgain = false, bool pyroHat = false)
+        bool gear = false, bool dataTablesAgain = false, bool pyroHat = false, bool gearLists = true, int recorderTeam = SceneTeams.Red)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1188,6 +1191,7 @@ internal static class SyntheticPlayer
         const int GunEntityIndex = 11;
         const int SecondGunEntityIndex = 12;
         const int SecondHatEntityIndex = 13;
+        const int UnlistedHatEntityIndex = 14;
         const int BoneMergeEffect = 1;
         const int RagdollEntityIndex = 40;
         const int Dead = 2;
@@ -1199,8 +1203,9 @@ internal static class SyntheticPlayer
         const int GroundSerial = 1;
         DemoSchema gestures = SchemaWithGestures();
         // The dead player's lists, as `DemoWithLoadout` sends them.
-        SendProperty[] loadout = gear ? [Table("m_hMyWeapons", "m_hMyWeapons"), Table("m_hMyWearables", "_ST_m_hMyWearables_8")] : [];
-        SendTable[] loadoutTables = gear
+        bool lists = gear && gearLists;
+        SendProperty[] loadout = lists ? [Table("m_hMyWeapons", "m_hMyWeapons"), Table("m_hMyWearables", "_ST_m_hMyWearables_8")] : [];
+        SendTable[] loadoutTables = lists
             ?
             [
                 new SendTable("m_hMyWeapons", NeedsDecoder: true,
@@ -1289,9 +1294,10 @@ internal static class SyntheticPlayer
                 Gear(ShotgunClassId, GunEntityIndex, 2, 199, update),
                 Gear(ShotgunClassId, SecondGunEntityIndex, 2, 200, update),
                 Gear(WearableClassId, SecondHatEntityIndex, 3, 31, update),
+                Gear(WearableClassId, UnlistedHatEntityIndex, 3, 32, update),
             ]
             : [];
-        Dictionary<string, PropertyValue> lists = gear
+        Dictionary<string, PropertyValue> listed = lists
             ? new()
             {
                 ["_LPT_m_hMyWearables_8.lengthprop8"] = PropertyValue.FromInt(2),
@@ -1330,7 +1336,7 @@ internal static class SyntheticPlayer
 
         List<DecodedEntity> Entities(string worn, EntityUpdateType update, bool asDied, float? yaw) =>
         [
-            Entity(decoder, PlayerClassId, 1, GesturePlayerValues(new GestureSnapshot(100, 0f, 0), SceneTeams.Red, 3)) with
+            Entity(decoder, PlayerClassId, 1, GesturePlayerValues(new GestureSnapshot(100, 0f, 0), recorderTeam, 3)) with
             {
                 UpdateType = update,
                 SerialNumber = GroundSerial,
@@ -1351,7 +1357,7 @@ internal static class SyntheticPlayer
                     dispenser && asDied ? 1 << (PlayerConditions.DisguisedAsDispenser - 32) : 0),
                 ["m_hGroundEntity"] = PropertyValue.FromInt(
                     onGround && asDied ? 1 | (groundSerial << 11) : InvalidNetworkedHandle),
-            }.Concat(lists).ToDictionary()) with
+            }.Concat(listed).ToDictionary()) with
             {
                 UpdateType = update,
             },

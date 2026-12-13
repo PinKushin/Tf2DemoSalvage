@@ -192,27 +192,18 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// An entity as a corpse's gear is walked: its prop track's parent, merge, disguise flag, class and item, and a wearable's
-    /// model by the track's route (<see cref="TfWeaponModels.WornModel"/>), validated with the playback side's flags at the
-    /// corpse's first tick (<see cref="ClientEntityList.CorpseGearVision"/>).
+    /// model and vision choices by the track's route (<see cref="TfWeaponModels.WornModel"/>), which the drawn scene resolves
+    /// with the playback side's flags (B873).
     /// </summary>
-    private PlayerChild Child(EntityStateTable table, EntityState state, int tick)
+    private PlayerChild Child(EntityStateTable table, EntityState state)
     {
-        (int vision, int weaponVision) = Entities?.CorpseGearVision?.Invoke(tick) ?? (0, 0);
         string? wire = DemoTimeline.TrackModel(state, _precache, _state.NetworkProtocol);
         string? creation = _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
             : null;
-        string? model = _wearables.Contains(state.ClassId)
-            ? TfWeaponModels.WornModel(
-                state,
-                wire,
-                creation,
-                _precache,
-                _state.NetworkProtocol,
-                table,
-                vision,
-                weaponVision)
-            : wire;
+        (string? model, VisionModels? vision) = _wearables.Contains(state.ClassId)
+            ? TfWeaponModels.WornModel(state, wire, creation, _precache, _state.NetworkProtocol, table)
+            : (wire, null);
 
         return new PlayerChild(
             state.EntityIndex,
@@ -221,7 +212,8 @@ public sealed class DemoHost : IDisposable
             state.OfDisguise(),
             model ?? string.Empty,
             state.ClassName ?? string.Empty,
-            state.ItemDefinitionIndex());
+            state.ItemDefinitionIndex(),
+            vision);
     }
 
     /// <summary>The classes whose table bone-merges itself, as the schema says: a corpse's gear rides the player by them.</summary>
@@ -431,7 +423,7 @@ public sealed class DemoHost : IDisposable
         // while a demo skips (`:1190-1193`); this builds every one, above Valve (D250), and the host never skips.
         if (_table is { } described)
         {
-            Corpses.DataChanged(described, _playerSlot, (state, first) => Child(described, state, first));
+            Corpses.DataChanged(described, _playerSlot, state => Child(described, state));
         }
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local

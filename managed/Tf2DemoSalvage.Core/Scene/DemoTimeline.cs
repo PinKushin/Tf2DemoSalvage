@@ -1281,7 +1281,13 @@ public readonly record struct SceneRagdoll(
     bool GibDispenser = false);
 
 /// <summary>One thing a corpse was wearing when it died.</summary>
-/// <param name="Model">The model to draw, bone-merged onto the corpse.</param>
+/// <param name="Model">The model to draw, bone-merged onto the corpse, with no vision flag.</param>
+/// <param name="Vision">
+/// What the wearable's last <c>ValidateModelIndex</c> chose among, as it stood when the corpse was made (the creating
+/// update's when the wearable was new with it); null when no vision flag changes it. The drawn scene resolves it with the
+/// flags of the render before the corpse (B873).
+/// </param>
+/// <param name="ParachuteActive">Whether a B.A.S.E. Jumper's owner held <c>TF_COND_PARACHUTE_ACTIVE</c> then.</param>
 /// <param name="ItemDefinitionIndex">
 /// Its econ item definition, or null when the entity did not say. **The two filters the engine
 /// applies that this project could not, before B324, both key on it**: an item whose `drop_type` is
@@ -1289,7 +1295,8 @@ public readonly record struct SceneRagdoll(
 /// and misc slots. Both need `items_game.txt`, which the decode layer has no access to — so the
 /// index travels and the Scene layer, which can open the install, does the filtering.
 /// </param>
-public readonly record struct SceneWornItem(string Model, int? ItemDefinitionIndex);
+public readonly record struct SceneWornItem(
+    string Model, int? ItemDefinitionIndex, VisionModels? Vision = null, bool ParachuteActive = false);
 
 /// <summary>One item a player had equipped when he died, for the corpse's body (B395).</summary>
 /// <param name="ItemDefinitionIndex">Which item, so the schema can say what it hides.</param>
@@ -7667,6 +7674,7 @@ public sealed class DemoTimeline
     /// <param name="children">Every prop track so far, or the host's table (D283 group F).</param>
     /// <param name="player">The dying player's entity index, or null when it is unknown.</param>
     /// <param name="disguised">The corpse's <c>m_bWasDisguised</c>.</param>
+    /// <param name="entities">The entity table as the client holds it, for each wearable's creation and a parachute.</param>
     /// <returns>The models to hang on the corpse, or null when there are none.</returns>
     /// <remarks>
     /// **`CreateBoneAttachmentsFromWearables` walks the player and skips four kinds** — a viewmodel
@@ -7684,7 +7692,7 @@ public sealed class DemoTimeline
     /// slots. Each needs the item schema or per-tick effect flags at a point that has neither.
     /// </remarks>
     private static List<SceneWornItem>? WornAtDeath(
-        IEnumerable<PlayerChild> children, int? player, bool disguised)
+        IEnumerable<PlayerChild> children, int? player, bool disguised, EntityStateTable entities)
     {
         if (player is not { } owner)
         {
@@ -7719,8 +7727,17 @@ public sealed class DemoTimeline
                 continue;
             }
 
+            // **The choices its last `ValidateModelIndex` used** (`c_tf_player.cpp:10219`): the creating update's when the
+            // wearable is new in the corpse's packet (`VisionModels.AtCreation`), else the full set a draw or a later update
+            // validates with. The flags are the drawn scene's (B873), the same for either list.
+            VisionModels? vision = track.Vision is { } choices
+                && entities.TryGet(track.EntityIndex, out EntityState? wearing) && wearing.JustCreated
+                    ? choices.AtCreation()
+                    : track.Vision;
+
             worn ??= [];
-            worn.Add(new SceneWornItem(track.ModelPath, track.ItemDefinitionIndex));
+            worn.Add(new SceneWornItem(
+                track.ModelPath, track.ItemDefinitionIndex, vision, vision is { } chosen && TfWeaponModels.ParachuteActive(chosen, entities)));
         }
 
         return worn;
@@ -7825,14 +7842,21 @@ public sealed class DemoTimeline
         // **The engine's order, whoever walks them**, the host's table or the timeline's tracks: the dead player's own lists.
         // The body's passes walk `GetWeapon( i )` up `m_hMyWeapons` (`tf_weaponbase.cpp:6202`) and `GetWearable( i )` up
         // `m_hMyWearables` (`econ_wearable.cpp:300`), so weapons in the one, then wearables in the other; the attachments walk
-        // `m_hMyWearables` DOWN (`c_tf_player.cpp:10176`). A child in neither list (the player out of the table) goes after,
-        // by entity index.
+        // `m_hMyWearables` DOWN (`c_tf_player.cpp:10176`). A child in neither list is on neither walk, so it is dropped; only a
+        // player whose lists were never sent (an era before them, or one out of the table) is walked by entity index.
         EntityState? listing = deadIndex is { } lister && entities.TryGet(lister, out EntityState? lists) ? lists : null;
         List<int> weapons = [.. listing?.MyWeapons() ?? []];
         List<int> wearables = [.. listing?.MyWearables() ?? []];
-        List<PlayerChild> gear = [.. children.OrderBy(child => GearRank(weapons, wearables, child.EntityIndex)).ThenBy(child => child.EntityIndex)];
+        bool listed = listing?.SendsMyWeapons() ?? false;
+        List<PlayerChild> gear =
+        [
+            .. children
+                .Where(child => !listed || weapons.Contains(child.EntityIndex) || wearables.Contains(child.EntityIndex))
+                .OrderBy(child => GearRank(weapons, wearables, child.EntityIndex))
+                .ThenBy(child => child.EntityIndex),
+        ];
         IReadOnlyList<SceneWornItem>? worn = WornAtDeath(
-            gear.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, disguised);
+            gear.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, disguised, entities);
 
         // **The body's own set, captured at the same moment and for the same reason** (B395).
         // `m_nBody` is `pPlayer->GetBody()` copied whole (`c_tf_player.cpp:790-793`), and the

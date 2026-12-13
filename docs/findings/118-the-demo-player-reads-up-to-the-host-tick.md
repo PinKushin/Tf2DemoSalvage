@@ -1774,20 +1774,54 @@ in its slot, a full packet that omits it) is never built: it stays in the list a
 begins and is never drawn, so each later corpse keeps its place. The worn and carried gear is walked over the host's own
 table (`PlayerChild`), filtered to the dead player's children, and a wearable's model takes the timeline's own route:
 its creation model validated (`TfWeaponModels.WornModel`, the `ValidateModelIndex` overrides and the parachute rule
-extracted into one function, `Validated`, that the timeline's prop tracks also call). The vision flags come from the
-playback side, as B873 puts them: `ClientEntityList.CorpseGearVision`, which the viewer answers from
-`TimelineMoments.CorpseGearVision`, the flags of the render before the corpse's first tick, the same reading
-`VisionPlayedBefore` gives a played frame's events. *Corrected in review round 2:* round 1 passed no flags, so a
-vision-mode override of a corpse's hat was not taken on the host. Held by
-`RunFrame_ACorpseWithAPyroOverrideUnderPyrovision_WearsTheOverride`.
+extracted into one function, `Validated`, that the timeline's prop tracks also call).
+
+**When a corpse's hat picks its vision model** (read from the SDK, review round 3). A living wearable runs
+`ValidateModelIndex` at three points:
+
+- its update's `PostDataUpdate` (`c_baseentity.cpp:2609`);
+- every draw (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3195`, TF only);
+- `C_BasePlayer::UpdateWearables` (`c_baseplayer.cpp:2906`).
+
+Each reads `g_nLocalPlayerVisionFlags`, which is set once a frame, so each uses the flags of the render before it.
+`CreateBoneAttachmentsFromWearables` then copies the model NAME of `pItem->GetModel()` into a new `C_EconWearableGib`
+(`c_tf_player.cpp:10219`, `SetModelName` at `:10232`). That model is whatever the wearable's last validation left. The
+gib is a `CEconEntity` (`econ_wearable.h:107`). It overrides no `ValidateModelIndex`, and its `m_nModelIndexOverrides`
+are never set, so its own per-draw validation (`c_baseentity.cpp:2494-2532`) ends in `SetModelByIndex( m_nModelIndex )`
+and keeps the copied model.
+
+The model is therefore baked when the corpse is made, with the flags of the render before that tick. It is not chosen
+per frame. A later change of vision, or of the watcher's `tf_spectate_pyrovision`, does not reach a corpse already made.
+
+So both lists keep each worn item's choices (`SceneWornItem.Vision`). Those are the wearable's `ScenePropTrack.Vision`
+on the timeline and the same `TfWeaponModels.VisionOf` on the host, reduced to the creating update's
+(`VisionModels.AtCreation`) when the wearable is new in the corpse's packet. The drawn scene resolves them in one place,
+`RagdollProps.Worn`, with `TimelineMoments.CorpseGearVision(corpse.FirstTick)`: the render before the first tick, read
+as `VisionPlayedBefore` reads it. The answer is kept per tick from its first ask, so the cvar is the one read then. That
+is the engine's staleness: the cvar at the corpse's creation is the watcher's live setting, which no recording holds, so
+the first draw stands in for it.
+
+*Corrected in review round 3:* round 2 resolved the flags on the host through a delegate and left the timeline's
+corpses with the wearable's build-time model. The two lists then disagreed under `tf_spectate_pyrovision`, and a hat
+swapped when a jump landed (D270). That delegate is gone, and with it the walk-ahead thread's read and the presenter's
+wiring race the review found. Held by `PropsAt_ACorpsesHat_WearsTheFlagsOfItsCreation` (both lists, both cvar values),
+`CorpseGearVision_AskedTwiceAcrossACvarChange_KeepsTheFirstAnswer`, `Fill_ACorpseDrawnLater_AsksForItsFirstTicksFlags`
+and `RunFrame_ACorpseWithGear_WearsAndCarriesInTheEnginesOrderOnBothPaths`. A corpse made at the first packet has no
+render before it and wears the wire's model.
+
+**The worn set lists every vision choice.** `WornModels.From` listed only a merged track's own model. A Pyro, Halloween
+or Rome override, or a translated world model, was therefore loaded baked and drawn away from its parent. This held for
+a living hat as well as a corpse's. Held by `From_AWearableWithAPyroOverride_ListsTheOverride`.
 
 **The gear is walked in the engine's order** (review round 2). The attachments walk the dead player's `m_hMyWearables`
 from the last element down (`CreateBoneAttachmentsFromWearables`, `c_tf_player.cpp:10176`). The body is the player's
 own `m_nBody` (`:790-793`), which `RecalculatePlayerBodygroups` builds in three passes (`tf_player_shared.cpp:13693-13709`):
 the weapons up `m_hMyWeapons` (`CTFWeaponBase::UpdateWeaponBodyGroups`, `tf_weaponbase.cpp:6202`), the wearables up
 `m_hMyWearables` (`CEconWearable::UpdateWearableBodyGroups`, `econ_wearable.cpp:300`), then the held weapon's
-deployed-only groups. So `DescribeCorpse` ranks each child by its place in the dead player's two lists, and falls back to
-entity index for a child in neither list (the player out of the table), on both paths. *Corrected in review round 2:*
+deployed-only groups. So `DescribeCorpse` ranks each child by its place in the dead player's two lists, on both paths.
+A child in neither list is on neither walk, so it is dropped (review round 3). Entity order is kept only for a player
+whose `m_hMyWeapons` was never received, in an era before the lists or with the player out of the table; it is held by
+`RunFrame_ACorpseWithGearAndNoLists_WalksByEntityIndexOnBothPaths`. *Corrected in review round 2:*
 round 1 sorted by entity index, chosen because the timeline's track order and the host's table order disagreed on 261
 of 407 `z1800` corpses. That was a divergence, not a choice (D89). Held by
 `RunFrame_ACorpseWithGear_WearsAndCarriesInTheEnginesOrderOnBothPaths`, whose lists disagree with entity order.

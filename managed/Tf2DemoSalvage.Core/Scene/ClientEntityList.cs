@@ -155,17 +155,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public Func<int, CommandBuffer, PredictedFrame?>? LocalPrediction { get; init; }
 
-    /// <summary>
-    /// The local player's vision flags, <c>g_nLocalPlayerVisionFlags</c> and <c>…WeaponsCheck</c>, as the render before the
-    /// frame drawing a tick computed them: the playback side's, from the recorded inputs (B873); null for none set.
-    /// </summary>
-    /// <remarks>
-    /// A corpse's gear takes the wearable's <c>GetModel()</c> at its <c>OnDataChanged</c> (<c>c_tf_player.cpp:10219</c>),
-    /// which the wearable's last <c>ValidateModelIndex</c> set, at its own update or the last draw, both with the flags of
-    /// the render before (<c>UpdateLocalPlayerVisionFlags</c> runs after the packets): the timeline's corpses take the same.
-    /// </remarks>
-    public Func<int, (int Vision, int WeaponVision)>? CorpseGearVision { get; init; }
-
     /// <summary>`gpGlobals->interval_per_tick`.</summary>
     public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
 

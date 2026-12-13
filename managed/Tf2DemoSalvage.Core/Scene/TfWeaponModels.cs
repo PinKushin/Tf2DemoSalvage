@@ -504,9 +504,7 @@ internal sealed class TfWeaponModels
             return model;
         }
 
-        bool parachuteActive = update.ParachuteOwner is { } wearer
-            && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
-        string validated = update.Resolve(model ?? string.Empty, visionFlags, weaponVisionFlags, parachuteActive);
+        string validated = update.Resolve(model ?? string.Empty, visionFlags, weaponVisionFlags, ParachuteActive(update, entities));
 
         return model is null && validated.Length == 0 ? null : validated;
     }
@@ -521,19 +519,25 @@ internal sealed class TfWeaponModels
     /// <param name="precache">The model precache.</param>
     /// <param name="protocol">The demo's protocol.</param>
     /// <param name="entities">The entities.</param>
-    /// <param name="visionFlags">`g_nLocalPlayerVisionFlags`.</param>
-    /// <param name="weaponVisionFlags">`g_nLocalPlayerVisionFlagsWeaponsCheck`.</param>
-    /// <returns>The model, or null for none.</returns>
-    internal static string? WornModel(
-        EntityState state, string? wireModel, string? creationModel, ModelPrecache precache, int protocol, EntityStateTable entities,
-        int visionFlags, int weaponVisionFlags) =>
-        Validated(
-            state,
-            wireModel,
-            VisionOf(state, creationModel, translatesEachDraw: true, wearable: true, wireModel ?? string.Empty, precache, protocol, entities),
-            entities,
-            visionFlags,
-            weaponVisionFlags);
+    /// <returns>
+    /// The model with no vision flag, or null for none, and the choices a corpse's gear is resolved among (as the track's
+    /// <c>Vision</c>), or null.
+    /// </returns>
+    internal static (string? Model, VisionModels? Vision) WornModel(
+        EntityState state, string? wireModel, string? creationModel, ModelPrecache precache, int protocol, EntityStateTable entities)
+    {
+        VisionModels? vision = VisionOf(
+            state, creationModel, translatesEachDraw: true, wearable: true, wireModel ?? string.Empty, precache, protocol, entities);
+        return (Validated(state, wireModel, vision, entities, 0, 0), vision);
+    }
+
+    /// <summary>Whether a B.A.S.E. Jumper's owner holds `TF_COND_PARACHUTE_ACTIVE` now; false for any other choices.</summary>
+    /// <param name="vision">The choices.</param>
+    /// <param name="entities">The entities.</param>
+    /// <returns>Whether the open pack is chosen.</returns>
+    internal static bool ParachuteActive(VisionModels vision, EntityStateTable entities) =>
+        vision.ParachuteOwner is { } wearer
+        && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
 
     /// <summary>
     /// What `ValidateModelIndex` will choose among at each draw of an entity, as this update left it (B873 review 6,

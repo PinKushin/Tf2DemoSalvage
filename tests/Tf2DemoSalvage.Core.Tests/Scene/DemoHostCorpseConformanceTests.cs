@@ -21,15 +21,24 @@ public sealed class DemoHostCorpseConformanceTests
 
     private static readonly ClientInterp TwoTicks = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
 
-    private static DemoHost Host(byte[] demo, (int Vision, int WeaponVision) vision = default)
+    private static DemoHost Host(byte[] demo)
     {
         ReadOnlyMemory<byte> file = demo;
         return new DemoHost(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
             TwoTicks,
-            _ => new ClientEntityList(_ => false) { CorpseGearVision = _ => vision });
+            _ => new ClientEntityList(_ => false));
     }
+
+    /// <summary>A corpse's worn models as drawn with the flags given, then the items it carries.</summary>
+    private static string Gear(SceneRagdoll corpse, int vision) =>
+        string.Join(",", corpse.Worn.ShouldNotBeNull().Select(item => item.Vision is { } choices
+            ? choices.Resolve(item.Model, vision, vision, item.ParachuteActive)
+            : item.Model))
+        + "|" + string.Join(",", corpse.Carried.ShouldNotBeNull().Select(item => item.ItemDefinitionIndex));
+
+    private static string Gear(string[] worn, int[] carried) => string.Join(",", worn) + "|" + string.Join(",", carried);
 
     /// <summary>Plays the whole demo; each frame's corpses' last ticks, each change once.</summary>
     private static List<string> Play(DemoHost host)
@@ -241,48 +250,45 @@ public sealed class DemoHostCorpseConformanceTests
     /// where it does. **In the engine's order, which is not entity order**: the attachments walk <c>m_hMyWearables</c> down
     /// (<c>c_tf_player.cpp:10176</c>), the body's passes walk <c>m_hMyWeapons</c> up (<c>tf_weaponbase.cpp:6202</c>), then
     /// <c>m_hMyWearables</c> up (<c>econ_wearable.cpp:300</c>). The specimen's lists are 12, 11 and 10, 13, so entity order
-    /// would give 199 before 200 and the first hat before the second.
+    /// would give 199 before 200 and the first hat before the second; the hat at 14 is in neither list, so on neither walk.
+    /// **And one set of vision choices**: the hat at 10 has a <c>VISION_MODE_PYRO</c> override, which both lists carry the
+    /// same, so both draw it under <c>TF_VISION_FILTER_PYRO</c> and the wire's hat without (<c>c_baseentity.cpp:2494-2532</c>).
     /// </summary>
     [Test]
     public void RunFrame_ACorpseWithGear_WearsAndCarriesInTheEnginesOrderOnBothPaths()
     {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, eyeYaw: 90f, gear: true);
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, eyeYaw: 90f, gear: true, pyroHat: true);
         using DemoHost host = Host(demo);
 
         Play(host);
 
         SceneRagdoll expected = DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem();
         SceneRagdoll actual = host.Corpses.All.ShouldHaveSingleItem();
-        SceneWornItem[] worn = [new(SyntheticPlayer.CorpseSecondHat, 31), new(SyntheticPlayer.CorpseHat, 30)];
-        int[] carried = [200, 199, 30, 31];
-        expected.Worn.ShouldNotBeNull().ShouldBe(worn);
-        expected.Carried.ShouldNotBeNull().Select(item => item.ItemDefinitionIndex).ShouldBe(carried);
-        actual.Worn.ShouldNotBeNull().ShouldBe(worn);
-        actual.Carried.ShouldNotBeNull().Select(item => item.ItemDefinitionIndex).ShouldBe(carried);
+        string wire = Gear([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpseHat], [200, 199, 30, 31]);
+        string pyro = Gear([SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpsePyroHat], [200, 199, 30, 31]);
+        (Gear(expected, 0), Gear(actual, 0)).ShouldBe((wire, wire));
+        (Gear(expected, VisionModels.PyroFlag), Gear(actual, VisionModels.PyroFlag)).ShouldBe((pyro, pyro));
+        actual.Worn.ShouldBe(expected.Worn);
         actual.Carried.ShouldBe(expected.Carried);
         (actual.Yaw, actual.X, actual.Y, actual.Z).ShouldBe((expected.Yaw, expected.X, expected.Y, expected.Z));
     }
 
     /// <summary>
-    /// **The host validates the gear with the playback side's vision flags** (B873): a hat whose
-    /// <c>m_nModelIndexOverrides[VISION_MODE_PYRO]</c> is set is worn as its override under <c>TF_VISION_FILTER_PYRO</c>
-    /// (<c>c_baseentity.cpp:2494-2532</c>, by <c>TfWeaponModels.WornModel</c>, the timeline's route). The control: no flags
-    /// wear the wire's model.
+    /// **A player whose lists were never sent** (an era before them) is walked by entity index, every child included: the
+    /// hats at 10, 13 and 14 worn in that order, and every item carried. The control is the test above, with the lists.
     /// </summary>
     [Test]
-    public void RunFrame_ACorpseWithAPyroOverrideUnderPyrovision_WearsTheOverride()
+    public void RunFrame_ACorpseWithGearAndNoLists_WalksByEntityIndexOnBothPaths()
     {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, gear: true, pyroHat: true);
-        using DemoHost pyro = Host(demo, (1, 1));
-        using DemoHost none = Host(demo);
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, gear: true, gearLists: false);
+        using DemoHost host = Host(demo);
 
-        Play(pyro);
-        Play(none);
+        Play(host);
 
-        SceneWornItem[] overridden = [new(SyntheticPlayer.CorpseSecondHat, 31), new(SyntheticPlayer.CorpsePyroHat, 30)];
-        SceneWornItem[] wire = [new(SyntheticPlayer.CorpseSecondHat, 31), new(SyntheticPlayer.CorpseHat, 30)];
-        pyro.Corpses.All.ShouldHaveSingleItem().Worn.ShouldNotBeNull().ShouldBe(overridden);
-        none.Corpses.All.ShouldHaveSingleItem().Worn.ShouldNotBeNull().ShouldBe(wire, "the control");
+        string byIndex = Gear(
+            [SyntheticPlayer.CorpseHat, SyntheticPlayer.CorpseSecondHat, SyntheticPlayer.CorpseSecondHat], [30, 199, 200, 31, 32]);
+        (Gear(DemoTimeline.Build(demo).Corpses.ShouldHaveSingleItem(), 0), Gear(host.Corpses.All.ShouldHaveSingleItem(), 0))
+            .ShouldBe((byIndex, byIndex));
     }
 
     /// <summary>
