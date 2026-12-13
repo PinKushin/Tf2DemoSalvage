@@ -906,7 +906,9 @@ public sealed partial class FramePresenter
 
                 // The HUD hears the tick's events as the played frame's would, and its script sounds are dealt, not played (B876).
                 HearHud(rebuild.Timeline, rebuild.Next, window: true);
-                rebuild.Deals?.DealOnly(rebuild.Next);
+
+                // A decapitation waits on the list this frame drew, as the played frame's does (round 15, Fable).
+                rebuild.Deals?.DealOnly(rebuild.Next, (_moments.Source as TimelineMoments)?.CorpsesAt());
             }
 
             posed = true;

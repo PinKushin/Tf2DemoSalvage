@@ -61,6 +61,9 @@ public sealed partial class SoundPresenter
     /// <summary>Whether every deal is logged — a deals-only presenter's, whose checkpoints keep them — or only the view's.</summary>
     private bool _logsEveryDeal;
 
+    /// <summary>The adopted pre-roll's waiting decapitations, which its landing takes (<see cref="AdoptDeck"/>).</summary>
+    private readonly List<SceneSound> _rebuiltWaiting = [];
+
     /// <summary>A deals-only presenter's flags at the last checkpoint tick it dealt past, or null with none: a window's start.</summary>
     private SavedScriptWaves? _windowStart;
 
@@ -125,6 +128,8 @@ public sealed partial class SoundPresenter
         // dealt again by a later adoption.
         Whizzes.Restore(from.Whizzes.Save());
         _dealtLog.Clear();
+        _rebuiltWaiting.Clear();
+        _rebuiltWaiting.AddRange(from._unreadDecapitations);
         _rebuiltTo = dealtThrough;
         _checkpointDeck = null;
     }
@@ -296,7 +301,12 @@ public sealed partial class SoundPresenter
     /// as a played frame's is.
     /// </summary>
     /// <param name="tick">The tick.</param>
-    public void DealOnly(int tick)
+    /// <param name="drawn">
+    /// The drawn corpses of the window's frame at the tick (<c>TimelineMoments.CorpsesAt</c>), or null outside a seek's window:
+    /// with them a decapitation waits for the frame that builds its corpse, as <see cref="Update"/> holds it, and the landing
+    /// adopts what still waits (round 15, Fable); without, the timeline's corpses decide (<see cref="Built"/>).
+    /// </param>
+    public void DealOnly(int tick, IReadOnlyList<SceneRagdoll>? drawn = null)
     {
         if (Schedule is not { } schedule)
         {
@@ -321,7 +331,10 @@ public sealed partial class SoundPresenter
         }
 
         _playedTo = tick;
-        DealSilently(schedule.Repositioned ? [] : Built(starting, _dealsTimeline?.Corpses), schedule.Jumped ? [] : _emitted, tick);
+        IReadOnlyList<SceneSound> kept = drawn is null
+            ? Built(starting, _dealsTimeline?.Corpses)
+            : DecapitationSounds.Kept(drawn, starting, _unreadDecapitations, schedule.Repositioned);
+        DealSilently(schedule.Repositioned ? [] : kept, schedule.Jumped ? [] : _emitted, tick);
         ClearEmitted();
     }
 
@@ -376,7 +389,7 @@ public sealed partial class SoundPresenter
     /// </summary>
     /// <param name="schedule">The schedule.</param>
     /// <param name="tick">The landing's tick.</param>
-    /// <param name="corpses">The drawn corpses, whose decapitations alone are dealt (<see cref="Built"/>), or null for every sound.</param>
+    /// <param name="corpses">The drawn corpses, whose decapitations alone are dealt (<see cref="DecapitationSounds.Kept"/>), or null for every sound.</param>
     /// <returns>Whether the update lands such a seek.</returns>
     private bool DealRebuiltLanding(SoundSchedule schedule, int tick, IReadOnlyList<SceneRagdoll>? corpses)
     {
@@ -387,31 +400,25 @@ public sealed partial class SoundPresenter
 
         _rebuiltTo = null;
 
-        // **The waiting decapitations are the landing frame's** (round 11): one whose corpse the drawn list has not read
-        // waits for the frame that builds it, as the playthrough's frame at this tick queues it, and is played and dealt then.
-        // Anything queued before the landing is forgotten: at or before the pre-roll's last tick the pre-roll dealt it, and
-        // past it the landing queues it again here, or play crosses it again. A seek's landing also took its skip, and
-        // `DecapitationSounds.Kept` forgot the list then, so the two overlap there (round 12); a paused snap lands with no skip
-        // (`CritPowerSounds`), and this clear is its only guard (round 14,
-        // `Update_ADecapitationWaitingAtAPausedSnapsOwnTick_PlaysOnceWithThePlaythroughsDeck`).
+        // **The waiting decapitations are the pre-roll's** (round 15, Fable): its window's frames waited on the drawn list as
+        // the playthrough's do (`DealOnly`), so what waits at its last tick is what the playthrough's frame there left
+        // waiting. Taken in place of whatever waited here before the landing: a seek's skip forgot that already, and a
+        // paused snap, which lands with no skip (`CritPowerSounds`), forgets it only here. The landing's frame then waits or
+        // deals as a played frame does.
         _unreadDecapitations.Clear();
+        _unreadDecapitations.AddRange(_rebuiltWaiting);
+        _rebuiltWaiting.Clear();
         List<SceneSound> scheduled = [];
 
         foreach (SceneSound sound in schedule.Through(tick))
         {
-            if (sound.Tick <= rebuilt)
+            if (sound.Tick > rebuilt)
             {
-                continue;
-            }
-
-            scheduled.Add(sound);
-            if (corpses is not null && DecapitationSounds.BuildOf(corpses, sound) == DecapitationSounds.CorpseBuild.Unread)
-            {
-                _unreadDecapitations.Add(sound);
+                scheduled.Add(sound);
             }
         }
 
-        DealSilently(Built(scheduled, corpses), _emitted, tick);
+        DealSilently(DecapitationSounds.Kept(corpses, scheduled, _unreadDecapitations, repositioned: false), _emitted, tick);
         ClearEmitted();
 
         return true;

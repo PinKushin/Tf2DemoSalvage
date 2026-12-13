@@ -2150,6 +2150,25 @@ clear is the only guard there. Two snap cases now land with no skip
 (`Update_ADecapitationAPausedSnapsPreRollDealt_IsNotPlayed`,
 `Update_ADecapitationWaitingAtAPausedSnapsOwnTick_PlaysOnceWithThePlaythroughsDeck`), red with that clear removed.
 
+*Corrected in review round 15 (Fable), and the method changed (D269):* fifteen rounds had patched the landing because the
+pre-roll and the playthrough decided a decapitation by two different lists. The pre-roll's `DealOnly` asked the
+timeline's corpses, which hold every corpse by its tick, so it dealt a sound at its tick; the playthrough asks the drawn
+list (`TimelineMoments.CorpsesAt`), which builds a corpse only in the host frame that reads it, so it queues the sound
+and plays it then. The two agree only when no decapitation's corpse is still unread at the landing, and every round
+found another case where one was: last, a paused snap, whose window runs through its own tick (`Rebuild.End` is the
+target's next), so a decapitation at that tick was dealt by the pre-roll and never played, where the playthrough plays
+it after the resume. The round 14 tests had modelled the snap's window as ending the tick before, so they could not see
+it. Now the window's frames wait on the list each one drew, as a played frame does (`DealOnly(tick, drawn)`), the
+landing takes what still waits at the window's end in place of its own list (`AdoptDeck`), and its frame waits or deals
+by `DecapitationSounds.Kept` like any played frame. Round 12's "dealt by the pre-roll and forgotten" case is gone with
+it: a sound before the landing whose corpse is still unread waits and plays once, as the playthrough plays it. Measured,
+each sabotaged alone: not adopting the pre-roll's list reddens three of the five
+`Update_ADecapitationWaitingAcrossALanding_PlaysAsThePlaythroughDoes` cases, the window deciding by the timeline
+reddens the same three, and adding to the landing's list instead of replacing it reddens both paused snap cases (two
+plays). The light ticks before the window, the checkpoint pass and a seek whose host has yet to land still decide by
+the timeline, since `CorpsesAt` answers the timeline's list until the seek's host lands, which is group G's. Until
+then, no test can tell the window's drawn list from the timeline's.
+
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
 children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
