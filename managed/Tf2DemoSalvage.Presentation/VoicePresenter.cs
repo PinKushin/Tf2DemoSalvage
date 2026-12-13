@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Net;
@@ -36,7 +37,7 @@ public sealed class VoicePresenter : IDisposable
 
     private readonly HashSet<int> _speaking = [];
     private readonly HashSet<int> _speakingAt = [];
-    private IReadOnlyList<VoiceSpurt> _plan = [];
+    private IReadOnlyList<VoiceSpeech> _plan = [];
     private VoiceChannels? _channels;
     private short[] _read = [];
 
@@ -58,10 +59,10 @@ public sealed class VoicePresenter : IDisposable
     internal VoiceChannels Channels => _channels ??= new VoiceChannels(Decoders);
 
     /// <summary>
-    /// The demo's voice laid out by <see cref="VoicePlan"/>, for <see cref="SpeakingAt"/> alone: the played path is the
+    /// The demo's speakers laid out by <see cref="LaySpeakers"/>, for <see cref="SpeakingAt"/> alone: the played path is the
     /// records', which a new plan leaves as they are.
     /// </summary>
-    public IReadOnlyList<VoiceSpurt> Plan
+    public IReadOnlyList<VoiceSpeech> Plan
     {
         get => _plan;
         set => _plan = value ?? [];
@@ -623,8 +624,8 @@ public sealed class VoicePresenter : IDisposable
     }
 
     /// <summary>
-    /// Who a playthrough at normal speed hears speaking at <paramref name="tick"/> (D270): each spurt from its start until it
-    /// plays out or a `Voice_Init` ends it, for a seek's HUD speaker list (group G moves this to the stepped records).
+    /// Who a playthrough at normal speed hears speaking at <paramref name="tick"/> (D270), for a seek's HUD speaker list:
+    /// the <see cref="Speaking"/> a pass at that tick would leave, from <see cref="Plan"/>.
     /// </summary>
     /// <param name="tick">The tick.</param>
     /// <returns>The speakers; one set, reused by the next call.</returns>
@@ -632,34 +633,117 @@ public sealed class VoicePresenter : IDisposable
     {
         _speakingAt.Clear();
 
-        foreach (VoiceSpurt spurt in _plan)
+        foreach (VoiceSpeech speech in _plan)
         {
-            if (spurt.StartTick > tick)
+            if (speech.StartTick > tick)
             {
-                // In order of first packet, so a later one's start is later still give or take a pad: pads are one length.
+                // In order of start.
                 break;
             }
 
-            if ((spurt.EndTick is not { } end || tick < end) && !PlaysOutBy(spurt, tick, Interval))
+            if (tick < speech.EndTick)
             {
-                _speakingAt.Add(spurt.Entity);
+                _speakingAt.Add(speech.Entity);
             }
         }
 
         return _speakingAt;
     }
 
-    /// <summary>Whether a spurt played from its start at normal speed has been read to its end by <paramref name="tick"/>.</summary>
-    /// <param name="spurt">The spurt.</param>
-    /// <param name="tick">The tick.</param>
-    /// <param name="interval">Seconds per tick.</param>
-    /// <returns>True once the mixer has read everything it keeps.</returns>
-    /// <remarks>At a ring rate of 0 the channel speaks from its start until <see cref="VoicePlan.RateZeroFreed"/> frees it.</remarks>
-    internal static bool PlaysOutBy(VoiceSpurt spurt, int tick, float interval) =>
-        spurt.SampleRate <= 0
-            ? tick >= VoicePlan.RateZeroFreed(spurt.StartTick, spurt.Packets[^1].Tick)
-            : (tick - spurt.StartTick) * (double)interval >=
-              (double)(VoicePlan.KeptOffset(spurt, spurt.Length) - VoicePlan.KeptOffset(spurt, 0)) / spurt.SampleRate;
+    /// <summary>
+    /// The demo's speakers as a playthrough at 1x from its start has them (D270, B928: one state machine): this presenter's
+    /// own passes, one a tick, over every packet the host would hear, into a device that takes every start. Who speaks
+    /// depends only on what each packet writes to the ring and what the mixer reads, never on the samples, so the
+    /// decoders write silence (<see cref="VoiceChannels.Counting"/>). Ticks with no channel in use and no packet are
+    /// passed over to the one before the next packet, as a landing's replay passes them.
+    /// </summary>
+    /// <param name="inits">Every voice init of the demo, in stream order.</param>
+    /// <param name="voice">Every voice packet of the demo, in stream order.</param>
+    /// <param name="interval">The demo's seconds per tick.</param>
+    /// <param name="filter">`cl_voice_filter`.</param>
+    /// <param name="cancel">Abandons the walk.</param>
+    /// <param name="decoders">The decoders; <see cref="VoiceChannels.Counting"/> by default, a test's own to compare a run.</param>
+    /// <returns>Each speaker's spans, in order of start, and the channels' refusal if any.</returns>
+    public static VoiceSpeakers LaySpeakers(
+        IReadOnlyList<SceneVoiceInit> inits,
+        IReadOnlyList<SceneVoice> voice,
+        float interval,
+        string filter = "",
+        Func<VoiceKind, IVoiceStreamDecoder>? decoders = null,
+        CancellationToken cancel = default)
+    {
+        ArgumentNullException.ThrowIfNull(inits);
+        ArgumentNullException.ThrowIfNull(voice);
+        List<VoiceSpeech> speech = [];
+
+        if (voice.Count == 0)
+        {
+            return new VoiceSpeakers(speech, null);
+        }
+
+        HudHeard heard = HudHeard.OfVoice(inits, voice);
+        using VoicePresenter run = new() { Decoders = decoders ?? VoiceChannels.Counting, Interval = interval, Filter = filter, Enabled = true };
+        Tape tape = new();
+        Dictionary<int, int> since = [];
+        List<int> ended = [];
+
+        // ponytail: a channel that is never freed (a start the device refused, held until a deinit) ends the walk at this
+        // bound, the ring drained at 1 Hz after the longest pad; a tighter bound needs the ring's rate.
+        int bound = voice[^1].Tick + (int)Math.Ceiling((VoiceChannels.BufferSamples + 5d) / interval);
+        int next = 0;
+
+        for (int tick = voice[0].Tick - 1; tick <= bound; tick = Advance(tick))
+        {
+            cancel.ThrowIfCancellationRequested();
+            run.Update(tape, tick, jumped: false, default, default, tick * (double)interval, 0, _ => null, heard);
+            IReadOnlySet<int> speaking = run.Speaking;
+
+            foreach (int entity in speaking)
+            {
+                since.TryAdd(entity, tick);
+            }
+
+            ended.Clear();
+            foreach (KeyValuePair<int, int> open in since)
+            {
+                if (!speaking.Contains(open.Key))
+                {
+                    speech.Add(new VoiceSpeech(open.Key, open.Value, tick));
+                    ended.Add(open.Key);
+                }
+            }
+
+            foreach (int entity in ended)
+            {
+                since.Remove(entity);
+            }
+        }
+
+        foreach (KeyValuePair<int, int> open in since)
+        {
+            speech.Add(new VoiceSpeech(open.Key, open.Value, int.MaxValue));
+        }
+
+        speech.Sort((a, b) => a.StartTick != b.StartTick ? a.StartTick.CompareTo(b.StartTick) : a.Entity.CompareTo(b.Entity));
+        return new VoiceSpeakers(speech, run.Failure);
+
+        // The next tick to pass: with no channel in use, the tick before the next packet not yet landed, or past the bound.
+        int Advance(int tick)
+        {
+            tick++;
+            if (run.Channels.InUse != 0)
+            {
+                return tick;
+            }
+
+            while (next < voice.Count && voice[next].Tick < tick)
+            {
+                next++;
+            }
+
+            return next == voice.Count ? int.MaxValue : Math.Max(tick, voice[next].Tick - 1);
+        }
+    }
 
     /// <summary>
     /// The mixer's clock: wall time, but advancing at most <see cref="MostMixedPerPass"/> a pass, so a long hitch — a map

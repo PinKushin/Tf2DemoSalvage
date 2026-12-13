@@ -50,10 +50,14 @@ public static class VoiceDecoding
     private const int SpeexFrameSamples = 160;
 
     /// <summary>
-    /// The most Speex frames a packet decodes to: `Voice_AddIncomingData` (2011 `0x101ac100`, x64 `0x180056eb0`) hands the
-    /// decoder 0x5800 bytes, and the plugin's `Decompress` (`0x10011c80`) stops before a frame's 320 would not fit.
+    /// The most frames of <paramref name="frameSamples"/> a packet decodes to: `Voice_AddIncomingData` (2011 `0x101ac100`,
+    /// x64 `0x180056eb0`) hands the codec 0x5800 bytes, and each plugin's `VoiceCodec_Frame::Decompress` (Speex
+    /// `0x10011c80`, x64 CELT `0x180001b10`) stops before a decoded frame would not fit: Speex 70, CELT 22, CELT high 11.
     /// </summary>
-    internal const int SpeexMostFrames = 0x5800 / (SpeexFrameSamples * 2);
+    internal static int MostFrames(int frameSamples) => 0x5800 / (frameSamples * 2);
+
+    /// <summary><see cref="MostFrames"/> for Speex.</summary>
+    internal static readonly int SpeexMostFrames = MostFrames(SpeexFrameSamples);
     private const int SilkFrameSamples = SilkVoiceDecoder.SampleRate / 50;
 
     private static readonly Dictionary<VoiceKind, string?> Availability = [];
@@ -89,7 +93,10 @@ public static class VoiceDecoding
 
         if (Is(codec, "vaudio_celt"))
         {
-            return new VoiceFraming(VoiceKind.Celt, CeltVoiceDecoder.SampleRate, body.Length / CeltVoiceDecoder.CompressedFrameBytes * NativeCelt.FrameSize);
+            return new VoiceFraming(
+                VoiceKind.Celt,
+                CeltVoiceDecoder.SampleRate,
+                Math.Min(body.Length / CeltVoiceDecoder.CompressedFrameBytes, MostFrames(NativeCelt.FrameSize)) * NativeCelt.FrameSize);
         }
 
         // `Voice_Init` (engine.dll x64 `0x180058700`) loads `vaudio_celt` for this name and hands every decoder quality 4, the
@@ -97,7 +104,9 @@ public static class VoiceDecoding
         if (Is(codec, "vaudio_celt_high"))
         {
             return new VoiceFraming(
-                VoiceKind.CeltHigh, CeltVoiceDecoder.HighSampleRate, body.Length / CeltVoiceDecoder.HighCompressedFrameBytes * CeltVoiceDecoder.HighFrameSize);
+                VoiceKind.CeltHigh,
+                CeltVoiceDecoder.HighSampleRate,
+                Math.Min(body.Length / CeltVoiceDecoder.HighCompressedFrameBytes, MostFrames(CeltVoiceDecoder.HighFrameSize)) * CeltVoiceDecoder.HighFrameSize);
         }
 
         // `steam` with no Steam payload, or a codec this cannot frame.
@@ -244,7 +253,10 @@ public sealed class VoiceStreamDecoder(VoiceKind kind) : IVoiceStreamDecoder
                 break;
 
             case CeltVoiceDecoder celt:
-                rejected += Frames(body.ToArray(), celt.FrameBytes, frame => pcm.AddRange(celt.Decode(frame)));
+                rejected += Frames(
+                    body[..Math.Min(body.Length, VoiceDecoding.MostFrames(celt.FrameSize) * celt.FrameBytes)].ToArray(),
+                    celt.FrameBytes,
+                    frame => pcm.AddRange(celt.Decode(frame)));
                 break;
         }
 

@@ -641,7 +641,7 @@ public sealed class VoicePresenterConformanceTests
     /// At a ring rate of 0 every paint after the first asks for nothing (`LoadMixBuffer`, `0x18004d900`, calls the source
     /// unguarded), and `Voice_GetOutputData` (`0x180057dc0`) starves the empty ring each time. Packets at 17 and 18, after
     /// the start at 16, each clear the starve and write nothing (the carry is a NaN), so the channel lives to the first
-    /// frame with no packet, 19: the plan's <see cref="VoicePlan.RateZeroFreed"/>. Without the re-starve it is never freed.
+    /// frame with no packet, 19. Without the re-starve it is never freed.
     /// </summary>
     [Test]
     public void Update_PacketsAfterTheStartAtARingRateOfZero_AreFreedTheFrameAfterTheLast()
@@ -657,7 +657,7 @@ public sealed class VoicePresenterConformanceTests
         int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
         int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => presenter.Channels.InUse == 0, from: (started + 1 - 9) * Tick);
 
-        (started, freed, VoicePlan.RateZeroFreed(started, 18), presenter.Channels.Assignments).ShouldBe((16, 19, 19, 1));
+        (started, freed, presenter.Channels.Assignments).ShouldBe((16, 19, 1));
     }
 
     /// <summary>
@@ -851,19 +851,42 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// The seek HUD's speaker list still reads the plan (group G's): a spurt from 16 holds 0.4 s, 26.7 ticks of 15 ms, so at
-    /// 42 the playthrough still sounds it and at 43 it has played out.
+    /// The seek HUD's speakers are the playthrough's at every tick (D270, B928: one state machine): the plan is this
+    /// presenter's own passes over every packet, passing over idle ticks, and a playthrough at 1x from tick 0 leaves the
+    /// same <see cref="VoicePresenter.Speaking"/> on each pass. The fixture: six speakers at once (the sixth finds no
+    /// channel), one speaking again after its channel ran dry, a second init ending everyone, and speech after it.
     /// </summary>
-    [TestCase(42, true)]
-    [TestCase(43, false)]
-    public void SpeakingAt_NearASpurtsEnd_IsThePlaythroughsSpeaker(int tick, bool speaking)
+    [Test]
+    public void LaySpeakers_SixSpeakersAndASecondInit_IsThePlaythroughsSpeakingAtEveryTick()
     {
-        VoiceSpurt spurt = VoicePlan.Build(
-            [.. Enumerable.Range(0, 2).Select(i => new VoiceArrival(10 + i, Speaker, false, new VoiceFraming(VoiceKind.Speex, 8000, 1600)))],
-            0.015f).ShouldHaveSingleItem();
-        VoicePresenter presenter = new() { Plan = [spurt], Interval = 0.015f };
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 8000));
+        foreach (int client in Enumerable.Range(0, 6))
+        {
+            heard.Add(new SceneVoice(10, client, false, ThreeFrames, Init: 0));
+        }
 
-        presenter.SpeakingAt(tick).Contains(Speaker).ShouldBe(speaking);
+        heard.Add(new SceneVoice(60, 1, false, OneFrame, Init: 0));
+        heard.Add(new SceneVoice(61, 1, false, OneFrame, Init: 0));
+        heard.Add(new SceneVoice(100, 5, false, ThreeFrames, Init: 0));
+        heard.Add(new SceneVoiceInit(110, "vaudio_celt", 4, 8000));
+        heard.Add(new SceneVoice(140, 2, false, ThreeFrames, Init: 1));
+        VoicePresenter presenter = Presenter();
+        presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, decoders: _ => new Writing(_ => 1000)).Speech;
+        Recording sink = new();
+        List<string> played = [];
+        List<string> planned = [];
+
+        for (int tick = 0; tick <= 260; tick++)
+        {
+            presenter.Update(sink, tick, jumped: false, Origin, Ears, tick * (double)Tick, View, Nowhere, heard: heard);
+            played.Add(tick + ": " + string.Join(",", presenter.Speaking.Order()));
+            planned.Add(tick + ": " + string.Join(",", presenter.SpeakingAt(tick).Order()));
+        }
+
+        planned.ShouldBe(played);
+        played.ShouldContain("16: 1,2,3,4,5", "the control: five speak at once and the sixth finds no channel");
+        presenter.Plan.Count.ShouldBeGreaterThanOrEqualTo(8, "the control: every speaker's spans, the second init's included");
     }
 
     /// <summary>Two three-frame packets from <see cref="Speaker"/> at ticks 10 and 11, after the fixture's init at tick 0.</summary>

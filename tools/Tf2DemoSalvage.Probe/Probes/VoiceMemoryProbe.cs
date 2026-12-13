@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -47,22 +48,20 @@ public sealed class VoiceMemoryProbe : IProbe
         }
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        // Once to load the codec libraries' availability, then timed: the viewer lays this out on the frame thread.
-        _ = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
+        // Once to load the codec libraries' availability, then timed: the viewer lays this out off the frame.
+        _ = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
         long before = DemoCensus.LiveHeap();
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        VoicePlanResult plan = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
+        VoiceSpeakers plan = VoicePresenter.LaySpeakers(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
         TimeSpan took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
         long after = DemoCensus.LiveHeap();
         output.WriteLine($"  plan time        {took.TotalMilliseconds:0.0} ms");
 
         long bodies = timeline.Voice.Sum(voice => (long)voice.Body.Length);
-        long largest = plan.Spurts.Count == 0 ? 0 : plan.Spurts.Max(spurt => (long)spurt.Length * sizeof(short));
 
-        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} packets ({bodies:N0} body bytes, held by the timeline), {plan.Spurts.Count} spurts");
+        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} packets ({bodies:N0} body bytes, held by the timeline), {plan.Speech.Count} speaker spans");
         output.WriteLine($"  plan heap        {after - before:N0} bytes");
         output.WriteLine($"  channel rings    {VoiceChannels.Channels * (long)VoiceChannels.BufferSamples * sizeof(short):N0} bytes at most (five rings: all the PCM the played path holds)");
-        output.WriteLine($"  largest spurt    {largest:N0} bytes of 16-bit PCM (what one decoded whole would cost)");
         output.WriteLine($"  refusal          {plan.Refusal ?? "none"}");
         GC.KeepAlive(plan);
     }

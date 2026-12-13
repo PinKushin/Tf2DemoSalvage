@@ -185,7 +185,7 @@ public sealed partial class ViewerPresenter
     private string _voiceFilter = string.Empty;
 
     /// <summary>The plan being laid out off the frame, or null once it has landed.</summary>
-    private System.Threading.Tasks.Task<VoicePlanResult>? _voicePlan;
+    private System.Threading.Tasks.Task<VoiceSpeakers>? _voicePlan;
 
     /// <summary>Cancels <see cref="_voicePlan"/> when its demo is replaced or the window closes.</summary>
     private System.Threading.CancellationTokenSource? _voicePlanCancel;
@@ -215,8 +215,8 @@ public sealed partial class ViewerPresenter
         if (!ReferenceEquals(_timeline, _voiceTimeline) || !string.Equals(filter, _voiceFilter, StringComparison.Ordinal))
         {
             _voiceFilter = filter;
-            // Laid out once per demo from the framing alone, off the frame: 46 ms on the heaviest lcor voice demo
-            // (voice-memory probe, 6,861 packets). Read only by the seek HUD's speaker list; what plays is the channels'.
+            // Laid out once per demo off the frame, by the presenter's own passes over every packet with decoders that write
+            // silence (`VoicePresenter.LaySpeakers`). Read only by the seek HUD's speaker list; what plays is the channels'.
             //
             // `Voice` and `VoiceInits` are the builder's lists handed out whole (`TailList.HandOut`), not streamed
             // (B449), and nothing writes them after the build, so a pool thread may read them.
@@ -236,7 +236,7 @@ public sealed partial class ViewerPresenter
                 _voicePlanCancel = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
                 System.Threading.CancellationToken token = _voicePlanCancel.Token;
                 _voicePlan = System.Threading.Tasks.Task.Run(
-                    () => VoicePlan.From(demo.VoiceInits, demo.Voice, VoiceInterval(demo), filter: filter, cancel: token), token);
+                    () => VoicePresenter.LaySpeakers(demo.VoiceInits, demo.Voice, VoiceInterval(demo), filter, cancel: token), token);
             }
         }
 
@@ -247,11 +247,11 @@ public sealed partial class ViewerPresenter
             // A cancelled plan is a demo that closed or was replaced: nothing to report.
             if (laid.IsCompletedSuccessfully)
             {
-                VoicePlanResult plan = laid.Result;
-                _voice.Plan = plan.Spurts;
+                VoiceSpeakers plan = laid.Result;
+                _voice.Plan = plan.Speech;
                 _audioLog.LogInformation(
                     "{Message}",
-                    $"voice: the seek HUD's speaker plan, {plan.Spurts.Count} spurts from {_timeline?.Voice.Count ?? 0} packets" +
+                    $"voice: the seek HUD's speaker plan, {plan.Speech.Count} spans from {_timeline?.Voice.Count ?? 0} packets" +
                     (plan.Refusal is { } refusal ? "; " + refusal : string.Empty));
             }
             else if (laid.IsFaulted)

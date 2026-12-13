@@ -59,6 +59,13 @@ public sealed class VoiceChannels : IDisposable
     /// <summary>The default decoders, so the availability check is asked of the native ones only.</summary>
     private static readonly Func<VoiceKind, IVoiceStreamDecoder> Native = kind => new VoiceStreamDecoder(kind);
 
+    /// <summary>
+    /// Decoders that write silence, for a walk that needs only the counts: what a packet writes to the ring and when the
+    /// mixer starves it depend on the framing, never on the samples. Asked the availability check as the native ones are,
+    /// so a missing library refuses the same packets.
+    /// </summary>
+    public static readonly Func<VoiceKind, IVoiceStreamDecoder> Counting = _ => new SilentDecoder();
+
     private readonly Record[] _records = [new(), new(), new(), new(), new()];
     private readonly List<VoiceChannelChange> _changes = [];
     private readonly Func<VoiceKind, IVoiceStreamDecoder> _decoders;
@@ -71,8 +78,12 @@ public sealed class VoiceChannels : IDisposable
 
     /// <summary>The <c>entchannel</c> a voice channel's sound plays on.</summary>
     /// <param name="channel">The voice channel index.</param>
-    /// <returns><c>index + 8</c>, or <c>index + 7</c> under `vaudio_speex`, the 2011 client's (D288).</returns>
-    public int EngineChannel(int channel) => (IsSpeex(_init) ? SpeexChannelBase : ChannelBase) + channel;
+    /// <returns>
+    /// <c>index + 7</c>, the 2011 client's (`FUN_101adc50`, which tests no codec), under `vaudio_speex` at any protocol
+    /// (D288) and under any codec the old client loaded (<see cref="IsOldClient"/>); else <c>index + 8</c>.
+    /// </returns>
+    public int EngineChannel(int channel) =>
+        (_init is { } init && (IsSpeex(init) || IsOldClient(init)) ? SpeexChannelBase : ChannelBase) + channel;
 
     /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
     public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
@@ -121,10 +132,13 @@ public sealed class VoiceChannels : IDisposable
     /// </summary>
     public const int ListedInitProtocol = 24;
 
-    /// <summary>Whether an init was recorded by a client older than <see cref="ListedInitProtocol"/>.</summary>
+    /// <summary>
+    /// Whether an init was recorded by a client older than <see cref="ListedInitProtocol"/>. Protocol 0 is a demo with no
+    /// `svc_ServerInfo` (a synthetic one), which names no client, so it reads as today's.
+    /// </summary>
     /// <param name="init">The init.</param>
     /// <returns>True under the old client.</returns>
-    internal static bool IsOldClient(SceneVoiceInit init) => init.Protocol < ListedInitProtocol;
+    internal static bool IsOldClient(SceneVoiceInit init) => init.Protocol is > 0 and < ListedInitProtocol;
 
     /// <summary>
     /// Whether a `svc_VoiceInit` changes anything: an empty name deinits (`ProcessVoiceInit`, `0x1801fa2b0`), and
@@ -299,7 +313,7 @@ public sealed class VoiceChannels : IDisposable
             return (channel, assigned);
         }
 
-        if (ReferenceEquals(_decoders, Native) && VoiceDecoding.Unavailable(framing.Kind) is { } why)
+        if ((ReferenceEquals(_decoders, Native) || ReferenceEquals(_decoders, Counting)) && VoiceDecoding.Unavailable(framing.Kind) is { } why)
         {
             Refusal = why;
             return (channel, assigned);
@@ -559,6 +573,21 @@ public sealed class VoiceChannels : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Clear();
 
+    /// <summary><see cref="Counting"/>'s decoder: every packet decodes to silence, nothing rejected.</summary>
+    private sealed class SilentDecoder : IVoiceStreamDecoder
+    {
+        public int Decode(ReadOnlySpan<byte> body, Span<short> into)
+        {
+            into.Clear();
+            return 0;
+        }
+
+        public void Dispose()
+        {
+            // Holds nothing.
+        }
+    }
+
     private sealed class Record
     {
         private readonly Dictionary<VoiceKind, IVoiceStreamDecoder> _decoders = [];
@@ -734,8 +763,7 @@ public sealed class VoiceChannels : IDisposable
 
 /// <summary>
 /// One channel's write state from assignment on: the engine's carry (`+0xac60`, from <see cref="VoiceChannels.AssignCarry"/>)
-/// and, for SILK and Opus under Steam, the interpolated resampler's position. Shared by the channels and
-/// <see cref="VoicePlan"/>, so the plan counts what the ring is written.
+/// and, for SILK and Opus under Steam, the interpolated resampler's position.
 /// </summary>
 internal sealed class VoiceRingWrite
 {
@@ -755,9 +783,9 @@ internal sealed class VoiceRingWrite
     /// <param name="codecRate">Their rate.</param>
     /// <param name="ringRate">The ring's.</param>
     /// <param name="resample">Whether Steam hands them over resampled: SILK and Opus.</param>
-    /// <param name="gain">The channel's gain, or null to count only.</param>
+    /// <param name="gain">The channel's gain.</param>
     /// <returns>The samples written, valid until the next call.</returns>
-    public ReadOnlySpan<short> Write(Span<short> decoded, int codecRate, int ringRate, bool resample, VoiceAutoGain? gain = null)
+    public ReadOnlySpan<short> Write(Span<short> decoded, int codecRate, int ringRate, bool resample, VoiceAutoGain gain)
     {
         Span<short> atRing = decoded;
 
@@ -772,7 +800,7 @@ internal sealed class VoiceRingWrite
             atRing = into[..VoiceChannels.Resampled(decoded, (double)codecRate / ringRate, ref _resampleAt, ref _last, into)];
         }
 
-        gain?.Process(atRing);
+        gain.Process(atRing);
 
         Span<short> stepped = VoiceChannels.Scratch(ref _stepped, atRing.Length);
         return stepped[..VoiceChannels.Stepped(atRing, (double)ringRate / ringRate, ref _carry, stepped)];

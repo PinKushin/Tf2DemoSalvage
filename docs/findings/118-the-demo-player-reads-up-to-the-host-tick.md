@@ -2815,11 +2815,47 @@ Each was re-read in the binary before the fix. The rows they add are in the roun
   interpolated. Protocol 24 covers both the March 2013 build (old rule) and today's (list), and no header field tells
   them apart. The choice is invisible for every demo known: findings/06 measured `vaudio_speex` for every period demo,
   and `vaudio_speex` is in today's list too. Only an unknown name or `vaudio_miles` at protocol 24 would differ.
-  The ring, pad, rate and `index + 7` entchannel stay keyed on `vaudio_speex` (D288).
+  The ring, pad and rate stay keyed on `vaudio_speex` (D288). *The `index + 7` entchannel was corrected the next
+  round: see round 11.*
 - **`vaudio_miles`** (*read*, filed, not ported). The old client loads it, so under the old rule a `vaudio_miles`
   init takes effect and voice stays on under it. No Miles decoder exists here (the codec is proprietary), so its
   bodies frame to no kind (`VoiceDecoding.Frame`) and play nothing. No demo in either corpus is known to carry
   it. **Open gap:** a period demo with a `vaudio_miles` init would play silent where TF2 played speech.
+
+### Group C, voice: step 3 review, round 11 fixes (2026-12-13)
+
+The review of `5386cebd3`.
+
+- **The entchannel keying rule** (*read*; corrects round 10). Two facts decide it:
+  - The old client's channel setup (`FUN_101adc50`) has no codec test. Every codec it loads, Speex or Miles, puts
+    channel `i` on entchannel `i + 7`.
+  - Today's client cannot play Speex at all, so a Speex init follows the old client at any protocol (D288).
+
+  The rule is therefore: `index + 7` when the init is `vaudio_speex` at any protocol, or when the demo is from the old
+  client's era (protocol 1 to 23) whatever the codec. Otherwise `index + 8`. `VoiceChannels.EngineChannel` keys on
+  both. Tested: protocol 24 with `vaudio_speex` gives +7, protocol 16 with `vaudio_miles` gives +7, and protocol 24
+  with CELT gives +8.
+- **Protocol 0 is unknown, not old.** A demo with no `svc_ServerInfo` (a synthetic one) has protocol 0. It now reads as
+  today's client. The old rule applies only to protocols 1 to 23 (`VoiceChannels.IsOldClient`).
+- **The speaker plan is the playthrough's own state machine** (B928,
+  `docs/memory/a-state-machine-is-ported-as-a-state-machine.md`). The only production reader of `VoicePlan` was the
+  seek HUD's speaker list, and that list is drawn. The plan drained the ring by arithmetic. It ignored the first
+  paint's read-ahead and the free time after a pad that starves, so it could differ from playback by a tick.
+  `VoicePlan` is deleted. `VoicePresenter.LaySpeakers` runs the presenter's own `Update` once a tick over every packet,
+  with decoders that write silence (`VoiceChannels.Counting`). Who speaks depends only on how many samples each packet
+  writes, never on their values. Ticks with no channel in use skip to the tick before the next packet. A test runs
+  six speakers and a second init through both and compares the speaking set at every tick from 0 to 260.
+- **The 0x5800 cap holds for CELT too** (*read*). x64 `Voice_AddIncomingData` (`0x180056eb0`) passes 0x5800 as the
+  output size to the codec's `Decompress` (`[codec+0x20]`). The CELT plugin's `VoiceCodec_Frame::Decompress` (x64
+  `vaudio_celt.dll` `0x180001b10`) has the same loop as Speex: it stops when fewer than one decoded frame's bytes
+  remain. So CELT keeps at most 22 frames of 512 samples, and CELT high at most 11 frames of 1024.
+  `VoiceDecoding.MostFrames` gives the cap, and framing and decoding both apply it.
+- **Steam is not ported** (*not read*). The same call passes 0x5800 to `ISteamUser::DecompressVoice` (`[+0x58]`). On a
+  nonzero result the engine treats the packet as 0 samples; otherwise it takes `bytesWritten / 2`. `DecompressVoice` is
+  in the closed `steamclient`, which was not read. Valve's published Steamworks documentation says a buffer that is
+  too small returns `k_EVoiceResultBufferTooSmall` and writes nothing, but that is documentation, not a reading of the
+  code. **Open gap:** a single Steam packet of more than 11264 output samples would play here and be dropped by TF2.
+  At 24000 Hz that is about 0.47 s in one packet, and no such packet is known.
 
 ## Not read here
 

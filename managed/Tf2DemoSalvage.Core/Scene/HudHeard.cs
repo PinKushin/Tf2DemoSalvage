@@ -50,6 +50,21 @@ public sealed class HudHeard
     private readonly List<SceneVoice> _voice = [];
     private readonly List<SceneVoiceInit> _voiceInits = [];
 
+    /// <summary>
+    /// What a host that covered the whole file has heard of its voice: every init and packet, never pruned, as the
+    /// timeline records them.
+    /// </summary>
+    /// <param name="inits">The voice inits, in stream order.</param>
+    /// <param name="voice">The voice packets, in stream order.</param>
+    /// <returns>The heard set.</returns>
+    public static HudHeard OfVoice(IEnumerable<SceneVoiceInit> inits, IEnumerable<SceneVoice> voice)
+    {
+        HudHeard heard = new();
+        heard._voiceInits.AddRange(inits);
+        heard._voice.AddRange(voice);
+        return heard;
+    }
+
     /// <summary>A sound read.</summary>
     /// <param name="sound">The sound.</param>
     internal void Add(SceneSound sound) => _sounds.Add(sound);

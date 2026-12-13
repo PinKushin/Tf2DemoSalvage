@@ -17,19 +17,6 @@ public static class VoiceHeard
     public static HudHeard From(DemoTimeline timeline)
     {
         ArgumentNullException.ThrowIfNull(timeline);
-
-        HudHeard heard = new();
-
-        foreach (SceneVoiceInit init in timeline.VoiceInits)
-        {
-            heard.Add(init);
-        }
-
-        foreach (SceneVoice voice in timeline.Voice)
-        {
-            heard.Add(voice);
-        }
-
-        return heard;
+        return HudHeard.OfVoice(timeline.VoiceInits, timeline.Voice);
     }
 }

@@ -46,16 +46,15 @@ public sealed class SpeechDuckProbe : IProbe
         }
 
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
-        VoicePlanResult plan = VoicePlan.From(timeline.VoiceInits, timeline.Voice, timeline.IntervalPerTick);
-        output.WriteLine($"{Path.GetFileName(path)}: {plan.Spurts.Count} spurts{(plan.Refusal is { } r ? "; " + r : string.Empty)}");
+        output.WriteLine($"{Path.GetFileName(path)}: {timeline.Voice.Count} voice packets");
 
         foreach (bool off in new[] { true, false })
         {
-            Play(output, timeline, plan, SpeechDucking.Engine with { Off = off });
+            Play(output, timeline, SpeechDucking.Engine with { Off = off });
         }
     }
 
-    private static void Play(TextWriter output, DemoTimeline timeline, VoicePlanResult plan, SpeechDucking ducking)
+    private static void Play(TextWriter output, DemoTimeline timeline, SpeechDucking ducking)
     {
         using AudioOutput? device = AudioOutput.TryCreateLoopback(Rate, NullLogger.Instance);
 
@@ -67,11 +66,7 @@ public sealed class SpeechDuckProbe : IProbe
 
         int view = timeline.RecorderEntityIndex ?? 0;
         HudHeard heard = VoiceHeard.From(timeline);
-        using VoicePresenter voice = new()
-        {
-            Plan = plan.Spurts,
-            Interval = timeline.IntervalPerTick,
-        };
+        using VoicePresenter voice = new() { Interval = timeline.IntervalPerTick };
 
         // The subject: a second of tone, looping, on an entity no voice uses.
         float[] tone = new float[Rate];

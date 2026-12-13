@@ -12393,4 +12393,9 @@ second, and a 1000 Hz tone played at our 8000 sounds at 726 Hz.
   protocol 24 the old rule holds (any name deinits; only those two load); at 24, today's rule. Protocol 24 is the one
   uncertain value, since it holds both clients. The ring, pad, rate and entchannel stay keyed on `vaudio_speex` as
   decided above. Finding 118, round 10.
+- *Round 11, the lead's review, not the owner — corrects the entchannel:* Speex stays keyed on the codec at any
+  protocol, because today's client cannot play it. Under the old client's era (protocol 1 to 23), every codec it
+  loads uses `index + 7`, because its channel setup (`FUN_101adc50`) has no codec test. The lead: "under the old-client
+  era (<24) every codec the old client loads uses +7 … so vaudio_miles gets +7". Protocol 0, a demo with no server info,
+  reads as today's client. Finding 118, round 11.
 
