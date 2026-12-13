@@ -143,37 +143,62 @@ public sealed class VoiceChannelsConformanceTests
     [Test]
     public void Read_MoreThan1024FromAFullerRing_Takes1024AndReturnsWhatWasAsked()
     {
-        VoiceChannels channels = Started(new Fake());
+        VoiceChannels channels = Started(new Fake { Value = index => (short)(index + 1) });
         for (int i = 0; i < 7; i++)
         {
             Add(channels, 3);
         }
 
         int held = channels.Buffered(0);
-        int count = channels.Read(0, new short[1500], fadeSeconds: 0f);
+        short[] read = new short[1500];
+        int count = channels.Read(0, read, fadeSeconds: 0f);
 
         (held, count, held - channels.Buffered(0)).ShouldBe((8 * Written, 1500, 1024));
+        read[1024..].ShouldBe(read[(1024 - 476)..1024], "the 476 short are a copy of the last 476 taken");
+        read[(1024 - 476)..1024].ShouldAllBe(sample => sample != 0, "the control: the copied samples are not silence");
     }
 
     /// <summary>
-    /// `CAudioMixerWave::MixDataToDevice_` (`0x18004ddd0`, 2011 `FUN_101a0c50`) paints at most 1020 output samples a
-    /// chunk, each asking the source for <c>floor(pos + (n - 1) × step) + 1 - loaded</c>. A first paint of 4410 at the
-    /// Speex step of 11025 / 44100 = 0.25 asks 256, 255, 255, 255 and 83: the 159 a started ring holds fill the first
-    /// read, padded by a copy of its last 97, and the later reads find an empty ring and copy nothing. One read of all
-    /// 1104 would copy 159.
+    /// `Voice_GetOutputData` returns at most the 2048 its buffer holds (`0x18005a4a0`): a read of 3000 from a ring of 1272
+    /// takes 1024, copies 1024, and returns 2048, the rest of what was asked left silent.
     /// </summary>
     [Test]
-    public void Paint_AFirstPaintPastWhatTheRingHolds_PadsOnlyTheFirstChunksRead()
+    public void Read_MoreThan2048_Returns2048()
     {
         VoiceChannels channels = Started(new Fake { Value = index => (short)(index + 1) });
+        for (int i = 0; i < 7; i++)
+        {
+            Add(channels, 3);
+        }
+
+        short[] read = new short[3000];
+        int count = channels.Read(0, read, fadeSeconds: 0f);
+
+        count.ShouldBe(VoiceChannels.MostReadSamples);
+        read[1024..2048].ShouldBe(read[..1024]);
+        read[2048..].ShouldAllBe(sample => sample == 0);
+    }
+
+    /// <summary>
+    /// A pass at the Speex ring's own rate, 11025, asks for 128 of a 512-sample paint, at a step of 1
+    /// (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`): <c>floor(0 + 127) + 1 - (-1)</c> = 129 at the first read, and
+    /// 128 after. A started ring of 159 fills the first whole; the second finds 30, padded by a copy of those 30, then
+    /// silence (finding 118, "the mixer's bottom layer").
+    /// </summary>
+    [Test]
+    public void Paint_TwoPaintsAtTheSpeexPass_Ask129Then128()
+    {
+        VoiceChannels channels = Started(new Fake { Value = index => (short)(index + 1) });
+        VoiceMixer mixer = new();
         short[] into = [];
 
-        int count = new VoiceMixer().Paint(channels, 0, 4410, fadeSeconds: 0f, ref into);
+        int first = mixer.Paint(channels, 0, SoundPaint.PassSamples(VoiceChannels.SpeexRate, SoundPaint.BufferSamples), 0f, ref into);
+        int second = mixer.Paint(channels, 0, SoundPaint.PassSamples(VoiceChannels.SpeexRate, SoundPaint.BufferSamples), 0f, ref into);
 
-        count.ShouldBe(1104);
-        into[159..256].ShouldBe(into[62..159]);
-        into[256..count].ShouldAllBe(sample => sample == 0);
-        into[62..158].ShouldAllBe(sample => sample != 0, "the control: the copied samples are not silence");
+        (first, second).ShouldBe((129, 128));
+        into[30..60].ShouldBe(into[..30]);
+        into[60..128].ShouldAllBe(sample => sample == 0);
+        into[..29].ShouldAllBe(sample => sample != 0, "the control: the copied samples are not silence");
     }
 
     /// <summary>

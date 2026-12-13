@@ -82,8 +82,13 @@ public sealed class VoiceChannels : IDisposable
     /// <c>index + 7</c>, the 2011 client's (`FUN_101adc50`, which tests no codec), under `vaudio_speex` at any protocol
     /// (D288) and under any codec the old client loaded (<see cref="IsOldClient"/>); else <c>index + 8</c>.
     /// </returns>
-    public int EngineChannel(int channel) =>
-        (_init is { } init && (IsSpeex(init) || IsOldClient(init)) ? SpeexChannelBase : ChannelBase) + channel;
+    public int EngineChannel(int channel) => (FollowsOldClient ? SpeexChannelBase : ChannelBase) + channel;
+
+    /// <summary>
+    /// Whether the init in force plays as the 2011 client played it: `vaudio_speex` at any protocol (D288), or any codec
+    /// the old client loaded (<see cref="IsOldClient"/>). Its entchannel and its mixer's paints are the 2011 client's.
+    /// </summary>
+    public bool FollowsOldClient => _init is { } init && (IsSpeex(init) || IsOldClient(init));
 
     /// <summary>The jitter pad, <c>clamp(voice_buffer_ms, 1, 5000) × 0.001</c> seconds (FUN_180057350).</summary>
     public static float PadSeconds => Math.Clamp(EngineConVars.ByName("voice_buffer_ms").Number, 1f, 5000f) * 0.001f;
@@ -446,7 +451,8 @@ public sealed class VoiceChannels : IDisposable
     /// <returns>
     /// As the engine's: for a started channel all that was asked, read or padded, up to <see cref="MostReadSamples"/>;
     /// 0 for any other. Past that, `0x18005a4a0` zeroes from a byte offset of the count, which no voice reaches: one
-    /// paint asks at most <see cref="VoiceMixer.MostPerChunk"/> + 2 samples at a step of 1 or less.
+    /// pass asks at most 1021 samples, a 2011 chunk of <see cref="SoundPaint.OldMostChunk"/> at 44100 plus the first read's
+    /// one.
     /// </returns>
     public int Read(int channel, Span<short> into, float fadeSeconds)
     {
@@ -494,15 +500,6 @@ public sealed class VoiceChannels : IDisposable
 
     /// <summary>The samples a voice source's buffer holds: <c>0x1000 / 2</c> (`0x18005a4a0`).</summary>
     public const int MostReadSamples = 0x1000 / 2;
-
-    /// <summary>
-    /// Gives back a start's first read, which the engine never made: `S_StartDynamicSound` (`0x18002dd10`) refused the
-    /// sound before it made a mixer, so nothing read the ring or starved it. The read faded only its copy, so the ring
-    /// still holds those samples.
-    /// </summary>
-    /// <param name="channel">The channel.</param>
-    /// <param name="count">What the reads took from the ring: <see cref="Buffered"/> before them less after.</param>
-    public void Unread(int channel, int count) => _records[channel].Unread(count);
 
     /// <summary>`Voice_Idle`, once a frame after the frame's packets: counts the pads, starts sounds, frees starved channels.</summary>
     /// <param name="frameTime">`host_frametime`, seconds.</param>
@@ -606,6 +603,7 @@ public sealed class VoiceChannels : IDisposable
         public bool Started { get; set; }
 
         public bool Starved { get; set; }
+
         /// <summary>Unread samples in the ring.</summary>
         public int Count { get; private set; }
 
@@ -736,18 +734,6 @@ public sealed class VoiceChannels : IDisposable
             _ring.AsSpan(0, into.Length - first).CopyTo(into[first..]);
             _readAt = (_readAt + into.Length) % _ring.Length;
             Count -= into.Length;
-        }
-
-        /// <summary>Moves the read point back over the last <paramref name="count"/> read, and clears the starve the read set.</summary>
-        public void Unread(int count)
-        {
-            if (count > 0)
-            {
-                _readAt = (_readAt - count + _ring.Length) % _ring.Length;
-                Count += count;
-            }
-
-            Starved = false;
         }
 
         /// <summary>The next unread sample.</summary>

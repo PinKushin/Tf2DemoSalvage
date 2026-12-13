@@ -17,27 +17,41 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// else                   { params.soundlevel = 0x3c; params.soundsource = view entity;    }   // SNDLVL_60dB
 /// </code>
 ///
-/// **The order is `_Host_RunFrame_Client`'s** (finding 118, "Group C, voice: step 3, the ring"): the mixer's read since
-/// the last pass (`Voice_GetOutputData`, <c>0x180057dc0</c>), then each packet heard (`ProcessVoiceData`,
+/// **The order is `_Host_RunFrame_Client`'s** (finding 118, "Group C, voice: step 3, the ring"): the mixer's paints of the
+/// frame, each reading `Voice_GetOutputData` (<c>0x180057dc0</c>), then each packet heard (`ProcessVoiceData`,
 /// <c>0x1801fa0d0</c>) decoded into its ring, then `Voice_Idle` (<c>0x180058090</c>) on the host frame time, demo time.
 ///
-/// **The clock is exact here:** the fixture's init is `vaudio_celt` carrying 8000, so the x64 engine's ring is at 8 kHz
-/// (`Voice_Init` sets `DAT_1804611bc` to the init's rate) and its pad is `voice_buffer_ms`'s 0.1 s. Ticks of 1/64 s are
-/// 125 samples, and the pad crosses zero on the seventh countdown, so a channel assigned at tick 10 starts at 16 and its
-/// first read, <c>snd_mixahead</c> ahead, is 801 samples (<see cref="FirstRead"/>). A CELT frame decodes to 512 and the engine's write keeps 511
-/// (<c>p &lt; n - 1</c>). Not `vaudio_speex`, which follows the 2011 client's ring and pad (D288).
+/// **The clock is exact here** (finding 118, "the mixer's bottom layer"): the fixture's init is `vaudio_celt` carrying
+/// 22050, a rate the 22050 pass paints, so each 512-sample buffer `S_Update` paints reads 256 of the ring. Frames of
+/// 1/64 s from tick 9 paint 9 buffers, then 1, 1, 2, 2, 1, 2, 1 to tick 16, and 1, 2, 1, 1, 2, 1, 1, 2 from 17 to 24
+/// (<see cref="SoundPaint"/>; the queue holds 0.1 s ahead). The pad is `voice_buffer_ms`'s 0.1 s and crosses zero on the
+/// seventh countdown, so a channel assigned at tick 10 starts at 16, on nothing, and its first read is the next frame's
+/// paint, one sample ahead (<see cref="FirstRead"/>). A CELT frame decodes to 512 and the engine's write keeps 511
+/// (<c>p &lt; n - 1</c>). Not `vaudio_speex`, which follows the 2011 client's ring, pad and paints (D288).
 /// </remarks>
 public sealed class VoicePresenterConformanceTests
 {
     private const int View = 1;
     private const int Speaker = 3;
     private const float Tick = 1f / 64f;
-    private const int PerTick = 125;
+
+    /// <summary>The fixture's ring rate: the 22050 pass paints it, 256 samples a 512-sample buffer.</summary>
+    private const int Rate = 22050;
+
+    /// <summary>What a paint after the first reads: a 512-sample buffer at 22050.</summary>
+    private const int PerPaint = 256;
+
     /// <summary>
-    /// The first paint's 4410 output samples at the step 8000 / 44100 read <c>floor(4409 × step) + 1 - (-1)</c> = 801
-    /// (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`): the mixer reads one sample ahead of its position.
+    /// The first paint's 256 read to <c>256 - 1 + 1 - (-1)</c> = 257 (`CAudioMixerWave::MixDataToDevice_`,
+    /// `0x18004ddd0`): the mixer reads one sample ahead of its position.
     /// </summary>
-    private const int FirstRead = 801;
+    private const int FirstRead = PerPaint + 1;
+
+    /// <summary>
+    /// The frame a landing's replay starts from for a packet at 10: it paints the 200 frames before it (`IdlePaints`), so
+    /// a playthrough from here has the replay's clock.
+    /// </summary>
+    private const int FromTheReplaysStart = 10 - 200;
 
     /// <summary>What a packet of <see cref="ThreeFrames"/> decodes to.</summary>
     private const int Decoded = 3 * 512;
@@ -70,24 +84,27 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// The pad: assigned on tick 10's frame, whose `Voice_Idle` counts it down first, the sound starts on the seventh
-    /// countdown, tick 16, and its first read is <c>snd_mixahead</c>'s 0.1 s, 801 samples (<see cref="FirstRead"/>).
+    /// countdown, tick 16, on nothing (`Voice_Idle` starts it after the frame's paints), and the next frame's one paint
+    /// reads <see cref="FirstRead"/>.
     /// </summary>
     [Test]
-    public void Update_APacketHeard_StartsItsSoundSixTicksLateWithTheMixaheadsRead()
+    public void Update_APacketHeard_StartsItsSoundSixTicksLateOnNothing()
     {
         Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        HudHeard heard = Speech(proximity: false);
 
-        int started = RunUntil(Presenter(), sink, Speech(proximity: false), 9, 30, () => sink.Played.Count > 0);
+        int started = RunUntil(presenter, sink, heard, 9, 30, () => sink.Played.Count > 0);
+        Run(presenter, sink, heard, 17, 17, from: 8 * Tick);
 
-        (started, sink.Played[0].Sample.FrameCount).ShouldBe((16, FirstRead));
+        (started, sink.Played[0].Sample.FrameCount, sink.Fed.Single().Samples.Length).ShouldBe((16, 0, FirstRead));
     }
 
     /// <summary>
     /// A `vaudio_speex` voice plays as the 2011 client played it (D288): its pad a fixed 0.2 s (`FUN_101aa3f0`), which at
-    /// 1/64 s crosses zero on the 13th countdown, so assigned at 10 it starts at 22; and its sound at 11025 Hz (`0x10387e30`),
-    /// the one 28-byte frame's 160 samples written as 159, inside the first paint of 0.1 s, chunks asking 256, 255, 255,
-    /// 255 and 83 at the step 0.25, 1104 in all, the first padded by `Voice_GetOutputData` with a copy of those 159's
-    /// last 97 and the rest silence.
+    /// 1/64 s crosses zero on the 13th countdown, so assigned at 10 it starts at 22, on nothing, at 11025 Hz (`0x10387e30`).
+    /// The 2011 `S_Update` paints to <c>soundtime + 44100 × (estimate + snd_mixahead)</c>, rounded to 4 (`0x1017afa0`):
+    /// tick 23's paint is 708 output samples, which the 11025 pass reads as 708 / 4 = 177, and one ahead, 178.
     /// </summary>
     [Test]
     public void Update_ASpeexPacketHeard_StartsAfterTheOldClientsPadAt11025()
@@ -96,13 +113,16 @@ public sealed class VoicePresenterConformanceTests
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "vaudio_speex", 4, null));
         heard.Add(new SceneVoice(10, Speaker - 1, false, new byte[28], Init: 0));
+        VoicePresenter presenter = Presenter();
 
-        int started = RunUntil(Presenter(), sink, heard, 9, 40, () => sink.Played.Count > 0);
+        int started = RunUntil(presenter, sink, heard, 9, 40, () => sink.Played.Count > 0);
+        Run(presenter, sink, heard, 23, 23, from: 14 * Tick);
 
         Recording.Play played = sink.Played.ShouldHaveSingleItem();
 
         // On channel 0's `index + 7`, as the 2011 `VoiceSE_StartChannel` (`FUN_101adc50`) starts it.
-        (started, played.Sample.SampleRate, played.Sample.FrameCount, played.Channel).ShouldBe((22, 11025, 1104, 7));
+        (started, played.Sample.SampleRate, played.Sample.FrameCount, played.Channel, sink.Fed.Single().Samples.Length).ShouldBe(
+            (22, 11025, 0, 7, 178));
     }
 
     /// <summary>
@@ -130,40 +150,25 @@ public sealed class VoicePresenterConformanceTests
             presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: Speech(proximity: false)));
     }
 
-    /// <summary>Each pass after the start hands the sound what the mixer read since the last: a tick's 125 samples.</summary>
+    /// <summary>
+    /// Each paint after the start hands the sound what it read: a buffer's 256, the first one ahead. Ticks 17, 18 and 19
+    /// paint 1, 2 and 1 buffers.
+    /// </summary>
     [Test]
-    public void Update_EachPassAfterTheStart_FeedsTheMixersAdvance()
+    public void Update_EachPaintAfterTheStart_FeedsWhatItRead()
     {
         Recording sink = new();
 
         Run(Presenter(), sink, Speech(proximity: false), 9, 19);
 
-        sink.Fed.Select(fed => (fed.Voice, fed.Samples.Length)).ShouldBe([(7, PerTick), (7, PerTick), (7, PerTick)]);
-    }
-
-    /// <summary>
-    /// A pass paints the output samples the clock crossed, and the mixer reads the source to <c>floor((M - 1) × step) + 2</c>
-    /// after <c>M</c> painted (`0x18004ddd0`), so no pass drifts: passes of 3/256 s are 93.75 samples at 8 kHz, and from the
-    /// first paint's 801 the reads end at 895, 989, 1082, 1176, 1270, 1364, 1458 and 1551, 750 in all.
-    /// </summary>
-    [Test]
-    public void Update_PassesOfAFractionalSampleCount_ReadTheSamplesTheClockCrossed()
-    {
-        Recording sink = new();
-        VoicePresenter presenter = Presenter();
-        HudHeard heard = Speech(proximity: false);
-        Run(presenter, sink, heard, 9, 16);
-
-        Run(presenter, sink, heard, 17, 24, from: (7 * Tick) + (3d / 256d), perTick: 3d / 256d);
-
-        sink.Fed.Select(fed => fed.Samples.Length).ShouldBe([94, 94, 93, 94, 94, 94, 94, 93]);
+        sink.Fed.Select(fed => (fed.Voice, fed.Samples.Length)).ShouldBe([(7, FirstRead), (7, PerPaint), (7, PerPaint), (7, PerPaint)]);
     }
 
     /// <summary>
     /// What plays is the ring read in order: the decoded samples through the channel's `CAutoGain` and the engine's write,
-    /// the first read and every feed after it end to end. The control is the gain run alone over the same decoded samples,
-    /// then the write's blend from the carry 0.999, <c>(int)(0.999 × (s[k+1] - s[k]) + s[k])</c>; the 1301 read are all
-    /// the first packet's.
+    /// every feed end to end. The control is the gain run alone over the same decoded samples, then the write's blend from
+    /// the carry 0.999, <c>(int)(0.999 × (s[k+1] - s[k]) + s[k])</c>; the five paints of 17 to 20 read 1281, all the first
+    /// packet's. Four packets keep the ring past `voice_fadeouttime`'s 2,205 samples, which would fade the read.
     /// </summary>
     [Test]
     public void Update_WhatPlays_IsTheRingReadInOrder()
@@ -171,19 +176,20 @@ public sealed class VoicePresenterConformanceTests
         Recording sink = new();
         VoicePresenter presenter = Presenter(index => (short)(index % 1000));
 
-        Run(presenter, sink, Speech(proximity: false), 9, 20);
+        Run(presenter, sink, Heard([.. Enumerable.Range(10, 4).Select(at => new SceneVoice(at, Speaker - 1, false, ThreeFrames, Init: 0))]), 9, 20);
 
-        short[] gained = [.. Enumerable.Range(0, 2 * Decoded).Select(index => (short)(index % 1000))];
+        short[] gained = [.. Enumerable.Range(0, 4 * Decoded).Select(index => (short)(index % 1000))];
         new VoiceAutoGain(presenter.Scale).Process(gained);
         short[] written = [.. Enumerable.Range(0, Written).Select(k => (short)(int)((0.999 * (gained[k + 1] - gained[k])) + gained[k]))];
         short[] played = [.. sink.Played.Single().Sample.Pcm16.ToArray(), .. sink.Fed.SelectMany(fed => fed.Samples.ToArray())];
 
-        played.ShouldBe(written[..(FirstRead + (4 * PerTick))]);
+        played.ShouldBe(written[..(FirstRead + (4 * PerPaint))]);
     }
 
     /// <summary>
     /// A ring the mixer reads empty starves its channel, and the next `Voice_Idle` frees it, which ends its sound: one frame
-    /// of 511 samples is read whole by the start at 16, so tick 17 silences it and nobody speaks.
+    /// of 511 samples, 257 read by tick 17's paint, and tick 18's first paint asks 256 of the 254 left, so tick 18 silences
+    /// it and nobody speaks.
     /// </summary>
     [Test]
     public void Update_AChannelReadEmpty_IsFreedAndItsSoundSilenced()
@@ -194,12 +200,13 @@ public sealed class VoicePresenterConformanceTests
 
         int silenced = RunUntil(presenter, sink, heard, 9, 30, () => sink.Silenced.Count > 0);
 
-        (silenced, sink.Silenced.Single(), presenter.Speaking.Count, presenter.Channels.InUse).ShouldBe((17, (View, 8), 0, 0));
+        (silenced, sink.Silenced.Single(), presenter.Speaking.Count, presenter.Channels.InUse).ShouldBe((18, (View, 8), 0, 0));
     }
 
     /// <summary>
-    /// Paused at 16, nothing arrives and the mixer reads on: 3,070 samples arrived, 800 by the start, and frames of 1/16 s
-    /// read 500 each, so the fifth frame empties the ring and its `Voice_Idle` frees the channel; the fourth does not.
+    /// Paused at 16, nothing arrives and the mixer paints on: 3,070 samples arrived, and frames of 1/16 s paint 5 buffers,
+    /// then 7, so the second frame's last paint asks to 3,073 and empties the ring, and its `Voice_Idle` frees the
+    /// channel; the first does not.
     /// </summary>
     [Test]
     public void Update_APause_StarvesTheVoiceOnceWhatArrivedIsRead()
@@ -217,15 +224,16 @@ public sealed class VoicePresenterConformanceTests
             presenter.Update(sink, 16, jumped: false, Origin, Ears, at + (frames / 16d), View, Nowhere, heard: heard);
         }
 
-        frames.ShouldBe(5);
+        frames.ShouldBe(2);
     }
 
     /// <summary>
-    /// One long hitch paints no more than <c>snd_mixahead</c>, 0.1 s, so the ring is not drained at once: 4410 more output
-    /// samples read to <c>floor(8819 × step) + 2</c> = 1601, 800 past the first paint's 801.
+    /// One long hitch plays the whole XAudio2 queue, so the frame after it paints the 13 buffers the queue holds (x64
+    /// `0x1800306c0`, capped by the device's free count), not <c>snd_mixahead</c>: 257 and twelve of 256 asked of a ring of
+    /// 3,070, so the twelfth starves it and the frame's `Voice_Idle` frees it.
     /// </summary>
     [Test]
-    public void Update_OneLongHitch_ReadsAtMostTheMixahead()
+    public void Update_OneLongHitch_PaintsTheThirteenBuffersTheQueueHolds()
     {
         Recording sink = new();
         VoicePresenter presenter = Presenter();
@@ -234,19 +242,18 @@ public sealed class VoicePresenterConformanceTests
 
         presenter.Update(sink, 17, jumped: false, Origin, Ears, (7 * Tick) + 5d, View, Nowhere, heard: heard);
 
-        (sink.Fed.Single().Samples.Length, sink.Silenced.Count).ShouldBe((800, 0));
+        (sink.Fed.Count, sink.Fed.Sum(fed => fed.Samples.Length), sink.Silenced.Count).ShouldBe((13, FirstRead + (12 * PerPaint), 1));
     }
 
     /// <summary>
-    /// The mixer reads in real time and packets arrive in demo time: 511 samples a tick against 125 read never runs dry at
-    /// full speed, and at 6.4 times slower the read is the mixahead's 800 a tick, so the 2,777 left after the start are gone
-    /// by about the tenth pass, and from then it runs dry every tick and plays silence for the rest
-    /// (`Voice_GetOutputData`) — a stutter. The next packet clears the starve before `Voice_Idle` (`Voice_AddIncomingData`),
-    /// so the channel is kept, as the engine's is.
+    /// The mixer reads in real time and packets arrive in demo time: 511 samples a tick against about 345 read never runs
+    /// dry at full speed, and at 6.4 times slower a frame of 0.1 s reads about 2,200 a tick, so it runs dry and plays
+    /// silence (`Voice_GetOutputData`) — a stutter. The next packet clears the starve before `Voice_Idle`
+    /// (`Voice_AddIncomingData`), so the channel is kept, as the engine's is.
     /// </summary>
-    [TestCase(1d, false)]
-    [TestCase(6.4d, true)]
-    public void Update_PlayingBelowFullSpeed_UnderrunsIntoSilence(double slowdown, bool underruns)
+    [TestCase(1d, false, 32)]
+    [TestCase(6.4d, true, 207)]
+    public void Update_PlayingBelowFullSpeed_UnderrunsIntoSilence(double slowdown, bool underruns, int paints)
     {
         Recording sink = new();
         HudHeard heard = Heard([.. Enumerable.Range(10, 61).Select(tick => new SceneVoice(tick, Speaker - 1, false, OneFrame, Init: 0))]);
@@ -254,21 +261,25 @@ public sealed class VoicePresenterConformanceTests
         Run(Presenter(), sink, heard, 9, 40, perTick: slowdown * Tick);
 
         sink.Fed.Exists(fed => fed.Samples.Span.Contains((short)0)).ShouldBe(underruns);
-        (sink.Silenced.Count, sink.Fed.Count).ShouldBe((0, 24), "the channel is kept either way");
+        (sink.Silenced.Count, sink.Fed.Count).ShouldBe((0, paints), "the channel is kept either way");
     }
 
     /// <summary>
     /// **A jump lands on what the playthrough's device holds, sample for sample** (D270: the oracle is the playthrough). The
-    /// device has played what the mixer read since the start, so it still holds everything it was handed after that; the
-    /// jumped sound starts with exactly those samples, and the ring and the next read are the playthrough's. A counting
-    /// decoder makes every sample distinct, and `voice_fadeouttime` is the engine's 0.1 s. The ticks: mid-speech (20);
-    /// within the fade and the mixahead of the spurt's end, where the ring of 3,070 empties at about 34 (33); a stream
-    /// that overflows its ring, thirty packets of 1,535 against 125 read a tick (40).
+    /// device holds what it was handed in the paints it has not played, the queue <c>snd_mixahead</c> deep, so the jumped
+    /// sound starts with the tail of what the playthrough handed, and the ring and the next reads are the playthrough's.
+    /// Both presenters run the same device clock from the replay's start, the jumped one hearing nothing until it jumps. A
+    /// counting decoder makes every sample distinct. From the replay's start the paints after the start at 16 begin at
+    /// output sample 146,944 and come 1, 1, 2, 1, 1, 2, 1, 2 to tick 24. The ticks: mid-speech (20), where the device,
+    /// at 144,703, has played none of the 1,281 read since the start; the last frame before the ring of 3,070 empties
+    /// (24), where it has played the first paint's 257 and 1 of the second's 256, 3 output samples in (2,817 - 258); a
+    /// stream that overflows its ring, thirty packets of 1,535 against about 345 read a tick (40), where of 32 paints 22
+    /// are played and 138 of the 23rd (10 × 256 - 138).
     /// </summary>
-    [TestCase(20, false)]
-    [TestCase(33, false)]
-    [TestCase(40, true)]
-    public void Update_AJump_StartsWithWhatThePlaythroughsDeviceHolds(int tick, bool overflowing)
+    [TestCase(20, false, 1281)]
+    [TestCase(24, false, 2559)]
+    [TestCase(40, true, 2422)]
+    public void Update_AJump_StartsWithWhatThePlaythroughsDeviceHolds(int tick, bool overflowing, int held)
     {
         HudHeard heard = overflowing
             ? Heard([.. Enumerable.Range(10, 30).Select(at => new SceneVoice(at, Speaker - 1, false, ThreeFrames, Init: 0))])
@@ -276,30 +287,58 @@ public sealed class VoicePresenterConformanceTests
         Func<int, short> counting = index => (short)((index % 30000) + 1);
         Recording playthrough = new();
         VoicePresenter playing = Presenter(counting);
-        Run(playing, playthrough, heard, 9, tick);
+        Run(playing, playthrough, heard, FromTheReplaysStart, tick);
+        int handedBefore = playthrough.Fed.Count;
         Recording sink = new();
         VoicePresenter jumped = Presenter(counting);
+        Run(jumped, sink, heard: null, FromTheReplaysStart, tick - 1);
 
-        jumped.Update(sink, tick, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
-        playing.Update(playthrough, tick + 1, jumped: false, Origin, Ears, (tick + 1 - 9) * Tick, View, Nowhere, heard: heard);
-        jumped.Update(sink, tick + 1, jumped: false, Origin, Ears, Tick, View, Nowhere, heard: heard);
+        jumped.Update(sink, tick, jumped: true, Origin, Ears, (tick - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
+        playing.Update(playthrough, tick + 1, jumped: false, Origin, Ears, (tick + 1 - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
+        jumped.Update(sink, tick + 1, jumped: false, Origin, Ears, (tick + 1 - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
 
-        short[] held = Unplayed(playthrough, before: 1);
-        held.Length.ShouldBeGreaterThan(0, "the control: the playthrough's device holds speech at the tick");
-        sink.Played.ShouldHaveSingleItem().Sample.Pcm16.ToArray().ShouldBe(held);
-        sink.Fed.Single().Samples.ToArray().ShouldBe(playthrough.Fed[^1].Samples.ToArray());
+        short[] handed = [.. playthrough.Fed.Take(handedBefore).SelectMany(fed => fed.Samples.ToArray())];
+        short[] start = sink.Played.ShouldHaveSingleItem().Sample.Pcm16.ToArray();
+        start.Length.ShouldBe(held);
+        start.ShouldBe(handed[^held..]);
+        sink.Fed.Select(fed => fed.Samples.ToArray()).ShouldBe(playthrough.Fed.Skip(handedBefore).Select(fed => fed.Samples.ToArray()));
         jumped.Channels.Buffered(0).ShouldBe(playing.Channels.Buffered(0));
     }
 
     /// <summary>
-    /// What a recording's single voice was handed after what its device has played: the start and every feed but the last
-    /// <paramref name="before"/>, less the feeds' own count, which the device plays as the mixer reads them.
+    /// A jump lands on the playthrough's device under the old client too (D288), whose `S_Update` paints from
+    /// <c>soundtime</c> to <c>44100 × (estimate + snd_mixahead)</c> ahead (`0x1017afa0`) in chunks. Thirty Speex packets of
+    /// ten frames, 1,599 written each at 11025; the start at 22 is read by the chunks of 23 to 30, 692, 688, 688, 688, 692,
+    /// 688, 688 and 688, at 11025 a quarter each and the first one ahead: 174, 172, 172, 172, 173, 172, 172, 172. The
+    /// device has played 413 of the first chunk's 692 output samples, so it holds 174 - 103 = 71 of it and all the rest,
+    /// 1,276.
     /// </summary>
-    private static short[] Unplayed(Recording sink, int before)
+    [Test]
+    public void Update_ASpeexJump_StartsWithWhatThePlaythroughsDeviceHolds()
     {
-        List<ReadOnlyMemory<short>> feeds = [.. sink.Fed.Take(sink.Fed.Count - before).Select(fed => fed.Samples)];
-        short[] handed = [.. sink.Played.Single().Sample.Pcm16.ToArray(), .. feeds.SelectMany(fed => fed.ToArray())];
-        return handed[feeds.Sum(fed => fed.Length)..];
+        const int tick = 30;
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_speex", 4, null));
+        foreach (int at in Enumerable.Range(10, 30))
+        {
+            heard.Add(new SceneVoice(at, Speaker - 1, false, new byte[28 * 10], Init: 0));
+        }
+
+        Func<int, short> counting = index => (short)((index % 30000) + 1);
+        Recording playthrough = new();
+        VoicePresenter playing = Presenter(counting);
+        Run(playing, playthrough, heard, FromTheReplaysStart, tick);
+        Recording sink = new();
+        VoicePresenter jumped = Presenter(counting);
+        Run(jumped, sink, heard: null, FromTheReplaysStart, tick - 1);
+
+        jumped.Update(sink, tick, jumped: true, Origin, Ears, (tick - FromTheReplaysStart) * Tick, View, Nowhere, heard: heard);
+
+        short[] handed = [.. playthrough.Fed.SelectMany(fed => fed.Samples.ToArray())];
+        short[] start = sink.Played.ShouldHaveSingleItem().Sample.Pcm16.ToArray();
+        start.Length.ShouldBe(1276);
+        start.ShouldBe(handed[^start.Length..]);
+        jumped.Channels.Buffered(0).ShouldBe(playing.Channels.Buffered(0));
     }
 
     /// <summary>
@@ -348,7 +387,8 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// A frame the host does not cover hears nothing, and the next one it does is a landing: the packet the uncovered frame
-    /// missed is played in, so the channel matches the playthrough's (4,605 arrived, 1,301 read by 20).
+    /// missed is played in, so the channel matches the playthrough's (4,605 arrived, 1,281 read by the paints of 17 to 20).
+    /// The device paints on through the uncovered frame and the landing's, so the paints are the playthrough's.
     /// </summary>
     [Test]
     public void Update_AFrameTheHostDoesNotCover_IsCaughtUpByTheNextThatIs()
@@ -365,7 +405,7 @@ public sealed class VoicePresenterConformanceTests
         int missed = presenter.Channels.Buffered(0);
         Run(presenter, sink, heard, 13, 20, from: 4 * Tick);
 
-        (missed, presenter.Channels.Buffered(0)).ShouldBe((2 * Written, (3 * Written) - (FirstRead + (4 * PerTick))));
+        (missed, presenter.Channels.Buffered(0)).ShouldBe((2 * Written, (3 * Written) - (FirstRead + (4 * PerPaint))));
     }
 
     [Test]
@@ -383,7 +423,7 @@ public sealed class VoicePresenterConformanceTests
     /// <summary>
     /// `voice_scale` is read by `CAutoGain::Reset` at the assignment: the first 128 samples pass at the reset's 1.0, and the
     /// second block's gain is <c>scale × 1.0</c>, so at 0 everything from sample 128 is silence. The write blends the
-    /// edge: the 128th written is <c>(int)(0.999 × (0 - 1000) + 1000) = 1</c>.
+    /// edge: the 128th written is <c>(int)(0.999 × (0 - 1000) + 1000) = 1</c>. Tick 17's paint reads the first 257.
     /// </summary>
     [Test]
     public void Update_AtVoiceScaleZero_SilencesFromTheSecondBlock()
@@ -392,16 +432,16 @@ public sealed class VoicePresenterConformanceTests
         VoicePresenter presenter = Presenter();
         presenter.Scale = 0f;
 
-        Run(presenter, sink, Speech(proximity: false), 9, 16);
+        Run(presenter, sink, Speech(proximity: false), 9, 17);
 
-        short[] first = sink.Played.Single().Sample.Pcm16.ToArray();
+        short[] first = sink.Fed.Single().Samples.ToArray();
         (first[0], first[126], first[127]).ShouldBe(((short)1000, (short)1000, (short)1));
         first[128..].ShouldAllBe(sample => sample == 0);
     }
 
     /// <summary>
     /// The overdrive counts the channels in use (B549): from the assigning packet, through the pad, to the free, on the
-    /// host frame time.
+    /// host frame time. One frame's 511, started at 16, is read empty at 18.
     /// </summary>
     [Test]
     public void Update_AChannelFromArrivalToItsFree_IsCountedInUseOnDemoTime()
@@ -409,13 +449,13 @@ public sealed class VoicePresenterConformanceTests
         Recording sink = new();
         HudHeard heard = Heard(new SceneVoice(10, Speaker - 1, false, OneFrame, Init: 0));
 
-        Run(Presenter(), sink, heard, 9, 18);
+        Run(Presenter(), sink, heard, 9, 19);
 
-        sink.Idles.Select(idle => idle.Assigned).ShouldBe([0, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+        sink.Idles.Select(idle => idle.Assigned).ShouldBe([0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
         sink.Idles[1].FrameTime.ShouldBe(Tick);
     }
 
-    /// <summary>`IsPlayerSpeaking` follows `VoiceStatus`: from the start, not the pad, to the free (B549).</summary>
+    /// <summary>`IsPlayerSpeaking` follows `VoiceStatus`: from the start, not the pad, to the free (B549), 16 to 18.</summary>
     [Test]
     public void Update_ASpeaker_SpeaksFromTheStartToTheFree()
     {
@@ -423,13 +463,13 @@ public sealed class VoicePresenterConformanceTests
         HudHeard heard = Heard(new SceneVoice(10, Speaker - 1, false, OneFrame, Init: 0));
         List<bool> speaking = [];
 
-        for (int tick = 9; tick <= 18; tick++)
+        for (int tick = 9; tick <= 19; tick++)
         {
             presenter.Update(new Recording(), tick, jumped: false, Origin, Ears, (tick - 9) * Tick, View, Nowhere, heard: heard);
             speaking.Add(presenter.Speaking.Contains(Speaker));
         }
 
-        speaking.ShouldBe([false, false, false, false, false, false, false, true, false, false]);
+        speaking.ShouldBe([false, false, false, false, false, false, false, true, true, false, false]);
     }
 
     /// <summary>`cl_voice_filter` drops a packet whose speaker's name does not contain it before any channel is assigned.</summary>
@@ -496,39 +536,38 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// **A landing replays the mixer on the playthrough's clock** (D270): at 22050 Hz a tick of 0.015 s is 330.75 samples,
-    /// so a replay reading a whole 330 a frame would leave the ring 18 fuller after 24 frames. The playthrough is the oracle;
-    /// the two mixer clocks start on different samples, so they may differ by the one sample a floor can move.
+    /// **A landing replays the mixer on the playthrough's clock** (D270): frames of 0.015 s, 661.5 output samples, paint
+    /// whole 512-sample buffers as the queue drains, and the replay paints the same buffers as a playthrough from its start.
     /// </summary>
     [Test]
-    public void Update_AJumpAt22050Hz_LandsThePlaythroughsRing()
+    public void Update_AJumpOnFramesOf15Milliseconds_LandsThePlaythroughsRing()
     {
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, null));
         heard.Add(new SceneVoice(10, Speaker - 1, false, new byte[64 * 20], Init: 0));
         heard.Add(new SceneVoice(11, Speaker - 1, false, new byte[64 * 20], Init: 0));
         VoicePresenter playing = Presenter(interval: 0.015f);
-        Run(playing, new Recording(), heard, 9, 40, perTick: 0.015d);
+        Run(playing, new Recording(), heard, FromTheReplaysStart, 40, perTick: 0.015d);
         VoicePresenter jumped = Presenter(interval: 0.015f);
 
         jumped.Update(new Recording(), 40, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
 
-        Math.Abs(jumped.Channels.Buffered(0) - playing.Channels.Buffered(0)).ShouldBeLessThanOrEqualTo(1);
+        (jumped.Channels.Buffered(0), playing.Channels.Buffered(0) > 0).ShouldBe((playing.Channels.Buffered(0), true));
     }
 
     /// <summary>
-    /// A landing takes the start's <c>snd_mixahead</c> read on the start's frame, as the playthrough does: one frame of 511
-    /// samples is read whole at 16 and freed at 17, so a jump to 17 lands with nobody speaking, as playing to 17 does.
+    /// A landing replays the start's frame and the paints after it as the playthrough does: one frame of 511 samples is read
+    /// empty at 18 and freed there, so a jump to 18 lands with nobody speaking, as playing to 18 does.
     /// </summary>
     [Test]
     public void Update_AJumpPastAShortSpurtsStart_LandsItFreed()
     {
         HudHeard heard = Heard(new SceneVoice(10, Speaker - 1, false, OneFrame, Init: 0));
         VoicePresenter playing = Presenter();
-        Run(playing, new Recording(), heard, 9, 17);
+        Run(playing, new Recording(), heard, FromTheReplaysStart, 18);
         VoicePresenter jumped = Presenter();
 
-        jumped.Update(new Recording(), 17, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
+        jumped.Update(new Recording(), 18, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
 
         (playing.Channels.InUse, jumped.Channels.InUse, jumped.Speaking.Count).ShouldBe((0, 0, 0));
     }
@@ -591,9 +630,9 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// A known codec's packet that frames as nothing (Steam Voice that is not a voice record) still assigns, holds its pad,
-    /// starts and speaks. `Voice_Idle` (`0x180058090`) starts the sound whatever the ring holds, so it starts on nothing:
-    /// the first paint's 0.1 s at the step 1, <c>4409 + 2</c> = 4411 samples, all silence (`Voice_GetOutputData` pads what it does not hold). That
-    /// read of the empty ring starves it, and the `Voice_Idle` after frees it, at 17.
+    /// starts and speaks. `Voice_Idle` (`0x180058090`) starts the sound whatever the ring holds, so it starts on nothing,
+    /// at 16. Tick 17's paint at 44100 asks 513, all silence (`Voice_GetOutputData` pads what it does not hold); that read
+    /// of the empty ring starves it, and the frame's `Voice_Idle` frees it, at 17.
     /// </summary>
     [Test]
     public void Update_APacketAKnownCodecFramesAsNothing_StartsOnNothingAndIsFreedAfter()
@@ -608,63 +647,47 @@ public sealed class VoicePresenterConformanceTests
         int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => sink.Silenced.Count > 0, from: (started + 1 - 9) * Tick);
 
         Recording.Play played = sink.Played.ShouldHaveSingleItem("it started on nothing");
-        (presenter.Channels.Assignments, started, played.Sample.FrameCount, played.Sample.SampleRate, freed, presenter.Speaking.Count, played.Channel).ShouldBe(
-            (1, 16, 4411, 44100, 17, 0, 8), "the control: today's client starts channel 0 on index + 8");
-        played.Sample.Pcm16.ToArray().ShouldAllBe(sample => sample == 0);
+        (presenter.Channels.Assignments, started, played.Sample.SampleRate, freed, presenter.Speaking.Count, played.Channel).ShouldBe(
+            (1, 16, 44100, 17, 0, 8), "the control: today's client starts channel 0 on index + 8");
+        (played.Sample.FrameCount, sink.Fed.Single().Samples.Length).ShouldBe((0, 513));
+        sink.Fed.Single().Samples.ToArray().ShouldAllBe(sample => sample == 0);
     }
 
     /// <summary>
-    /// A CELT init carrying a rate of 0 sets the ring's rate to 0, so one sample is written. `S_StartDynamicSound`
-    /// (`0x18002dd10`) still gives the sound a channel, the rate being only a warning, and its mixer makes its first paint
-    /// (`0x18004ddd0`): a step of 0, asking `Voice_GetOutputData` for 2 samples. That read empties the ring at the start,
-    /// 16, and the `Voice_Idle` after it frees the channel, at 17, which silences the sound. Without the read the ring
-    /// would keep its sample and the channel would never be freed.
+    /// `MIX_MixChannelsToPaintbuffer` (x64 `0x18003f7f0`, 2011 `FUN_10199f30`) runs passes at 11025, 22050 and 44100 only
+    /// and mixes a channel only in the pass at its source's rate (`CAudioSourceVoice`, `Voice_SamplesPerSec`,
+    /// `0x180058e80`). A ring at any other rate, 0 among them, is never read, so never starved: the channel speaks from its
+    /// start until the next `Voice_Deinit`, here an init at 40. The control is 22050, which the pass reads empty and
+    /// `Voice_Idle` frees at 18.
     /// </summary>
-    [Test]
-    public void Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart()
+    [TestCase(0, 0, 1, 1)]
+    [TestCase(8000, 0, 1, 1)]
+    [TestCase(16000, 0, 1, 1)]
+    [TestCase(24000, 0, 1, 1)]
+    [TestCase(22050, 3, 0, 1)]
+    public void Update_AChannelAtARateNoPassPaints_IsHeldUntilADeinit(int rate, int fed, int inUseBeforeTheDeinit, int silenced)
     {
         HudHeard heard = new();
-        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 0));
-        heard.Add(new SceneVoice(10, 4, false, new byte[64], Init: 0));
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, rate));
+        heard.Add(new SceneVoice(10, 4, false, OneFrame, Init: 0));
+        heard.Add(new SceneVoiceInit(40, "vaudio_celt", 4, rate));
         Recording sink = new();
         VoicePresenter presenter = Presenter();
 
         int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
-        int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => presenter.Channels.InUse == 0, from: (started + 1 - 9) * Tick);
+        Run(presenter, sink, heard, started + 1, 39, from: (started + 1 - 9) * Tick);
+        (int, int, int) before = (sink.Fed.Count, presenter.Channels.InUse, sink.Silenced.Count);
+        Run(presenter, sink, heard, 40, 40, from: 31 * Tick);
 
-        Recording.Play played = sink.Played.ShouldHaveSingleItem("the device holds a rate-0 voice, as the engine's channel");
-        // The 2 asked for find the ring's one sample, and its copy pads the second (`0x180057dc0`).
-        (started, freed, played.Sample.SampleRate, played.Sample.FrameCount, sink.Silenced.Count).ShouldBe((16, 17, 0, 2, 1));
-    }
-
-    /// <summary>
-    /// At a ring rate of 0 every paint after the first asks for nothing (`LoadMixBuffer`, `0x18004d900`, calls the source
-    /// unguarded), and `Voice_GetOutputData` (`0x180057dc0`) starves the empty ring each time. Packets at 17 and 18, after
-    /// the start at 16, each clear the starve and write nothing (the carry is a NaN), so the channel lives to the first
-    /// frame with no packet, 19. Without the re-starve it is never freed.
-    /// </summary>
-    [Test]
-    public void Update_PacketsAfterTheStartAtARingRateOfZero_AreFreedTheFrameAfterTheLast()
-    {
-        HudHeard heard = new();
-        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 0));
-        heard.Add(new SceneVoice(10, 4, false, new byte[64], Init: 0));
-        heard.Add(new SceneVoice(17, 4, false, new byte[64], Init: 0));
-        heard.Add(new SceneVoice(18, 4, false, new byte[64], Init: 0));
-        Recording sink = new();
-        VoicePresenter presenter = Presenter();
-
-        int started = RunUntil(presenter, sink, heard, 9, 30, () => presenter.Speaking.Contains(5));
-        int freed = RunUntil(presenter, sink, heard, started + 1, 30, () => presenter.Channels.InUse == 0, from: (started + 1 - 9) * Tick);
-
-        (started, freed, presenter.Channels.Assignments).ShouldBe((16, 19, 1));
+        (started, before, presenter.Channels.InUse, sink.Silenced.Count).ShouldBe(
+            (16, (fed, inUseBeforeTheDeinit, 1 - inUseBeforeTheDeinit), 0, silenced));
     }
 
     /// <summary>
     /// `S_StartDynamicSound` (`0x18002dd10`) picks the channel before it makes a mixer, and with none returns with neither.
     /// So a start refused for want of a channel is never painted or starved, and is held until a `Voice_Deinit`, at any
-    /// rate: the start's own first read, which would starve a ring this short, is given back. With a channel, a rate-0
-    /// start is painted and freed at 17 (<see cref="Update_AChannelAtARingRateOfZero_IsFreedAfterItsStart"/>, the control).
+    /// rate. With a channel, a 22050 start is painted and freed at 18
+    /// (<see cref="Update_AChannelReadEmpty_IsFreedAndItsSoundSilenced"/>, the control).
     /// </summary>
     [TestCase(0)]
     [TestCase(22050)]
@@ -860,7 +883,7 @@ public sealed class VoicePresenterConformanceTests
     public void LaySpeakers_SixSpeakersAndASecondInit_IsThePlaythroughsSpeakingAtEveryTick()
     {
         HudHeard heard = new();
-        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 8000));
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
         foreach (int client in Enumerable.Range(0, 6))
         {
             heard.Add(new SceneVoice(10, client, false, ThreeFrames, Init: 0));
@@ -869,7 +892,7 @@ public sealed class VoicePresenterConformanceTests
         heard.Add(new SceneVoice(60, 1, false, OneFrame, Init: 0));
         heard.Add(new SceneVoice(61, 1, false, OneFrame, Init: 0));
         heard.Add(new SceneVoice(100, 5, false, ThreeFrames, Init: 0));
-        heard.Add(new SceneVoiceInit(110, "vaudio_celt", 4, 8000));
+        heard.Add(new SceneVoiceInit(110, "vaudio_celt", 4, Rate));
         heard.Add(new SceneVoice(140, 2, false, ThreeFrames, Init: 1));
         VoicePresenter presenter = Presenter();
         presenter.Plan = VoicePresenter.LaySpeakers(heard.VoiceInits, heard.Voice, Tick, decoders: _ => new Writing(_ => 1000)).Speech;
@@ -899,7 +922,7 @@ public sealed class VoicePresenterConformanceTests
     private static HudHeard Heard(params SceneVoice[] voice)
     {
         HudHeard heard = new();
-        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, 8000));
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
         foreach (SceneVoice packet in voice)
         {
             heard.Add(packet);

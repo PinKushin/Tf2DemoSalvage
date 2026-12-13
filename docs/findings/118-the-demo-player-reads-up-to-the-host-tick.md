@@ -2659,7 +2659,8 @@ instrument recovered both, so the CELT control was not run.
 - **The plan counts as the ring is written.** `VoicePlan` runs the channel's own writer (`VoiceRingWrite`) over silence
   for each packet under a non-Speex init, at the ring's rate and into a `BufferSamples` ring. So `Remaining`, the
   close and the cuts follow the channel. `vaudio_speex` keeps the old arithmetic in both, pending the owner (D288).
-- **A ring rate of 0 is freed after its start.** *Read from the binary.*
+- **A ring rate of 0 is freed after its start.** *Read from the binary.* *Superseded in round 9 (2026-12-13), "the
+  mixer's bottom layer" below: no pass paints a rate-0 source, so it is never read and is held until a deinit.*
   - `CAudioSourceVoice` stores the rate unchecked (`FUN_18005a750`, `FUN_180052130`).
   - The mixer's step is then 0 (`CAudioMixerWave::MixDataToDevice_`, `0x18004ddd0`, which clamps the rate only above
     2 in `FUN_18003f6e0`).
@@ -2706,12 +2707,14 @@ Each item was checked against TF2's x64 `engine.dll` before it was fixed.
   then the write loop. The channels gained before the interpolated resample, so the gain's 128-sample blocks fell on
   the 24 or 16 kHz stream. Now the order is resample, gain, write. A constant tone now ramps from the 129th ring sample,
   where it ramped from about the 234th before.
-- **A rate-0 channel is starved by every paint** (*read*). `LoadMixBuffer` (`0x18004d900`) calls the source's +0x80
+- **A rate-0 channel is starved by every paint** (*read*; *superseded in round 9*, as the item above: the rate gate in
+  `MIX_MixChannelsToPaintbuffer` runs before `LoadMixBuffer` is reached). `LoadMixBuffer` (`0x18004d900`) calls the source's +0x80
   unguarded on every paint, and a step of 0 asks for no samples. `Voice_GetOutputData` (`0x180057dc0`) sets the
   starved flag whenever the ring is empty after a read, whatever was asked. No device here plays rate 0, so the
   presenter now makes that empty read itself for a started rate-0 channel with no sound. Before, a packet after the
   start cleared the starve and nothing set it again, so the channel was never freed.
-- **The plan's rate-0 spurt matches the channel** (*arithmetic*, from the two items above). Each packet clears the
+- **The plan's rate-0 spurt matches the channel** (*arithmetic*, from the two items above; *superseded in round 9* with
+  them, and `VoicePlan` is gone: the plan is the presenter's own passes). Each packet clears the
   starve and writes nothing, because the carry is a NaN. So at one frame a tick, the channel is freed by the first
   frame after both its start and its last packet: `VoicePlan.RateZeroFreed`. `PlaysOutBy` now reads that tick, where
   it used to end the spurt at its start.
@@ -2804,7 +2807,7 @@ Each was re-read in the binary before the fix. The rows they add are in the roun
   rounding of the step is not modelled; it differs from the truncation only in the last of 28 bits.
 - **The era comes from the demo, not the init in force** (*measured*; replaces round 9's rule). Which `Voice_Init` an
   init meets is now decided by the demo's network protocol, carried on `SceneVoiceInit.Protocol`. Engines read:
-  - 2007, 2011 (protocol 16) and March 2013 (build 1729296, protocol 24, `F:/tf2-builds/tf2-2013`): no
+  - 2007, 2011 (protocol 16) and March 2013 (build 1729296, protocol 24, `F:/tf2-builds/tf2-2013/TF2/bin`): no
     "invalid voice codec" string, only "Unable to load voice codec '%s'.", and `bin` ships only `vaudio_speex.dll`
     and `vaudio_miles.dll`.
   - Today's x86 and x64: the list of four names.
