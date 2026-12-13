@@ -2493,6 +2493,31 @@ feeds it, not on a capture clock. The numbers say so themselves: they scatter fr
 sides of both candidates. The 11025 claim therefore rests on the binary read above, with no measurement behind it. A
 Speex demo with a real microphone on an old client would settle it with this probe.
 
+**The same question by pitch, and why the specimens cannot answer that either** (*measured*, the `voice-pitch` probe).
+`voice_inputfromfile` breaks timing but not pitch. The specimens' file is a known tone
+(`tools/specimen/voice_input.wav`: 11025 Hz header, 440 and 660 Hz alternating each half second, amplitude 16383). If
+the engine hands the codec 11025 samples a second, the decoded period is 25.06 samples (440 Hz) and 16.70 (660 Hz). If
+it hands it 8000, the period is 18.18 and 12.12. The probe decodes each speaker's packets, without gain, joins them,
+and finds the period two ways: the gap between upward zero crossings, and the peak of a normalised autocorrelation
+over each 1024-sample window.
+
+| demo | codec | decoded samples | RMS per window (median, max) | period found |
+|---|---|---|---|---|
+| `tf2-2011-build4604-spec-pov` | `vaudio_speex` | 32,480 | 97, 118 | none. Zero-crossing gaps spread flat from 5 to 16 samples. Autocorrelation peaks scatter from 25 to 114, and no peak holds more than 6 of 31 windows. |
+| `tf2-2011-build4604-spec-stv` | `vaudio_speex` | 32,480 | not run | zero-crossing histogram identical to the POV |
+| `tf2-2007-build3258-spec-pov` | `vaudio_speex` | 45,120 | 114, 186 | none. Zero-crossing bins at 9.0, 8.0, 35.5, 7.5, 16.0, 13.0, each with 30 or fewer |
+| `tf2-2010-build4231-spec-pov` | `vaudio_speex` | 15,520 | not run | none. Zero-crossing bins at 5.5, 7.5, 23.0, 6.5, 9.5, 12.0 |
+| `tf2-live-build11138802-spec-pov` (control) | `vaudio_celt` 22050 | 54,272 | 96, 140 | none. 22 zero-crossing periods in 54,272 samples, and no autocorrelation peak above 0.3 |
+
+**No specimen carries the tone, and the CELT control fails the same way.** A sine of amplitude 16383 has an RMS of
+11,585. Every decoded window is about 100, which is under 1% of that, in both codecs. Two independent decoders that
+agree on the level point at the input, not the decoder. Either `voice_inputfromfile` did not reach the encoder on
+these recordings, or what it sent was near silence. So the experiment needs a new recording, not a better estimator.
+The lead's plan: a 1000 Hz tone at an 11025 header and at an 8000 header, each fed through the 2011 client, then this
+probe, with a CELT recording on a current client as the control (period 22.05 expected). Before trusting that
+result, check that the decoded RMS is near the tone's own. A run that comes back at about 100 again has not fed the
+file.
+
 ### Group C, voice: step 3 review, round 5 fixes (2026-12-12)
 
 - **The carry starts at 0.999.** *Read from the binary.* The double `0x3feff7ced916872b` is stored at `+0xac60` in
