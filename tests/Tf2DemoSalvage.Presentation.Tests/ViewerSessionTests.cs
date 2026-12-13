@@ -4018,6 +4018,7 @@ public sealed class ViewerSessionTests
     [TestCase(117, 118, 1, TestName = "PlaySoundsOver_ADecapitationTheHostNeverMadeInTheFrameAcrossTheHeadersEnd_IsNotPlayed")]
     [TestCase(117, 125, 2, TestName = "PlaySoundsOver_ADecapitationTheHostMadeInTheFrameAcrossTheHeadersEnd_IsPlayed")]
     [TestCase(120, 125, 2, TestName = "PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed")]
+    [TestCase(124, 128, 2, TestName = "PlaySoundsOver_ADecapitationPastTheHeadersLastTick_IsPlayed")]
     public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int made, int deleted, int expected)
     {
         string tf = Path.Combine(_folder, "tf");
@@ -4048,6 +4049,7 @@ public sealed class ViewerSessionTests
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
+        rig.Transport.DemoLength.ShouldBe(130, "the last packet's tick, past the header's 120 (B937)");
         rig.Transport.PressPlayPause(true);
         AskedSink sink = new();
         FreeCamera ears = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
@@ -4057,8 +4059,8 @@ public sealed class ViewerSessionTests
         for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > deleted); frame++)
         {
             rig.Session.RenderFrame();
-            asked.Add((rig.Transport.LastShownTick, moments.Playback?.Host.PlaybackTick ?? -1));
-            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.LastShownTick);
+            asked.Add((rig.Transport.CurrentTick, moments.Playback?.Host.PlaybackTick ?? -1));
+            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, rig.Transport.CurrentTick);
         }
 
         rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds
@@ -4069,6 +4071,37 @@ public sealed class ViewerSessionTests
         sink.Started.Count(entity => entity == corpse).ShouldBe(
             expected,
             $"started {string.Join(",", sink.Started)}; asked (shown, host) {string.Join(" ", asked)}");
+    }
+
+    /// <summary>
+    /// **A demo plays until the host reads `dem_stop`, then stops** (B937; `CDemoPlayer::ReadPacket`'s stop case calls
+    /// `StopPlayback`, engine-2011 `0x100c88c1`): past a header that says 120, to the last packet at 130, through the
+    /// session's own frames and the real host's stop.
+    /// </summary>
+    [Test]
+    public async Task RenderFrame_PlayedPastTheHeadersCount_PlaysToDemStopAndStops()
+    {
+        using Rig rig = Build();
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfACorpse(3, string.Empty, turnsLater: [(130, 0f)]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("stopped", synced, 120).ConfigureAwait(false);
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+
+        int frames = 0;
+        for (; frames < 60 && rig.Transport.Playing; frames++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        rig.Transport.Playing.ShouldBeFalse($"stopped within {frames} frames");
+        Core.Scene.DemoHost host = moments.Playback.ShouldNotBeNull().Host;
+        host.Stopped.ShouldBeTrue();
+        host.PlaybackTick.ShouldBe(130);
+        rig.Transport.CurrentTick.ShouldBe(130);
     }
 
     /// <summary>A one-sample 16-bit mono PCM wave.</summary>

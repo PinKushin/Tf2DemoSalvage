@@ -125,15 +125,33 @@ public sealed class PlaybackClockTests
         bool stopped = false;
         PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => stopped);
 
-        clock.Advance(1.65);
+        clock.Advance(1.5075);
 
-        clock.Tick.ShouldBe(110, "playing on past the last tick");
+        clock.Position.ShouldBe(100.5, 1e-4, "playing on past the last tick");
         clock.AtEnd.ShouldBeFalse();
         clock.SecondsToNextTick(1.0).ShouldBeLessThan(double.PositiveInfinity);
+        clock.Advance(1.0);
+        clock.Position.ShouldBe(101, "at most one tick past it, while the host has yet to stop");
 
         stopped = true;
 
         clock.AtEnd.ShouldBeTrue();
+    }
+
+    [Test]
+    public void Advance_ForwardAfterTheHostStopped_StaysPut()
+    {
+        bool stopped = false;
+        PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => stopped);
+        clock.Advance(1.5075);
+        stopped = true;
+        double end = clock.Position;
+
+        clock.Advance(0.1);
+
+        clock.Position.ShouldBe(end);
+        clock.Advance(0.015, -1.0);
+        clock.Position.ShouldBe(end - 1, 1e-6, "the control: reverse still moves");
     }
 
     [Test]

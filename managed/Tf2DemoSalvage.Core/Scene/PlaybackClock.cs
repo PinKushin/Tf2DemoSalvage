@@ -97,8 +97,11 @@ public sealed class PlaybackClock
     /// </remarks>
     public bool AtEnd => _position >= _lastTick && (_stopped?.Invoke() ?? true);
 
-    /// <summary>The farthest forward playback may run: unbounded until the host stops, when it ends playback.</summary>
-    private double ForwardEnd => _stopped is null ? _lastTick : double.MaxValue;
+    /// <summary>
+    /// The farthest forward playback may run: one tick past the last, which a frame needs only when float rounding left the
+    /// host short of the last tick (B937), and no farther while a jump waits on the walk (review 1, Fable).
+    /// </summary>
+    private double ForwardEnd => _stopped is null ? _lastTick : _lastTick + 1;
 
     /// <summary>Whether reverse playback has reached the start.</summary>
     public bool AtStart => _position <= 0;
@@ -117,7 +120,8 @@ public sealed class PlaybackClock
     /// <param name="scale">The speed: a frame's own, which a command inside it may have changed since (B832 review 2).</param>
     public void Advance(double seconds, double scale)
     {
-        if (seconds <= 0 || scale == 0)
+        // At the end, forward time moves nothing: past the last tick only the host's stop ends it (B937, review 1, Gemini).
+        if (seconds <= 0 || scale == 0 || (scale > 0 && AtEnd))
         {
             return;
         }

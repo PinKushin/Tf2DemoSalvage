@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `PlaybackClockTests` 15/15, Presentation 285/285; gates at the D283 merge)
+## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `PlaybackClockTests` 16/16, Presentation 287/287; gates at the D283 merge)
 
 **Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
 header's `PlaybackTicks`, while the host stands on 119 and the demo's content runs to 130. The transport's length is the
@@ -50218,9 +50218,19 @@ the last packet.
 `DemoSystems.OpenPlayback` from `DemoPlayback.Host.Stopped`). With a stop given, forward playback is not clamped at the
 last tick, and playback ends only when the clock is past the last tick and the host has stopped. The last frame runs its
 whole time instead of a time aimed at 120, the host reads 120 and on, and the corpse made at 120 is built with its sound
-(`PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed`, which expected 1 before). The transport bar's length is
-still the header's, and it clamps the shown tick, so the bar holds at its end while the host plays on. *Not read:* where
-TF2's own demo UI takes its total tick count, so the bar's length makes no parity claim.
+(`PlaySoundsOver_ADecapitationAtTheHeadersLastTick_IsPlayed`, which expected 1 before).
+
+**Review 1 (Sonnet, Fable, Gemini, the same finding):** the session reads the transport's tick for sounds, the console,
+the HUD and the camera (`ViewerSession.Frame.cs`, `_transport.CurrentTick`), and the bar clamps it to its length
+(`TransportBar.ShowTick`). With the bar at the header's 120, ticks 121 to 130 would all be asked at 120: a sound at 125
+never plays. So the bar's length is now the larger of the header's count and the last packet's tick
+(`ViewerPresenter`, `DemoTimeline.LastTick`). Packets only: a later console or user command, which also waits, is not
+counted. The test fake now clamps its tick as the bar does, and the decapitation cases read it, with a case past 120
+(`PlaySoundsOver_ADecapitationPastTheHeadersLastTick_IsPlayed`) and a session test that plays to `dem_stop` and stops
+(`RenderFrame_PlayedPastTheHeadersCount_PlaysToDemStopAndStops`). Also from that round: forward time at the end moves
+nothing (`Advance_ForwardAfterTheHostStopped_StaysPut`), and forward playback runs at most one tick past the last, so a
+jump waiting on the walk cannot run the clock on without bound (Fable). *Not read:* where TF2's own demo UI takes its
+total tick count, so the bar's length makes no parity claim.
 
 **Measured** (a temporary scan, deleted): no frame length of 0.015, 0.03, 0.045, 0.06, 0.075 or 0.09 seconds left a played
 frame off the host's tick on the rig. The off-tick frame the two 117 cases were built on came from the stop's aimed frame,

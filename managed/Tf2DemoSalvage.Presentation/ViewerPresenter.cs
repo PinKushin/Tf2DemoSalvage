@@ -1783,9 +1783,13 @@ public sealed partial class ViewerPresenter : IDisposable
                 TaskScheduler.Default);
         }
 
+        // **The transport's length reaches the last packet's tick, past the header's count** (B937): the engine reads every
+        // packet to `dem_stop` and no count, and every reader of the transport's tick (sounds, console, camera) is clamped
+        // to it. ponytail: the larger of the two, so a header past `dem_stop` still plays on to its count (the ceiling on
+        // `PlaybackClock.AtEnd`); packets only, so a later console or user command, which also waits, is not counted.
         _demoSystems.Open(
             _timeline,
-            _demo.LastTick,
+            Math.Max(_demo.LastTick, _timeline?.LastTick ?? 0),
             _audio,
             autoPlay,
             autoPlayReason,
