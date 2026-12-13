@@ -390,8 +390,8 @@ public sealed partial class SoundPresenter
         // **The waiting decapitations are the landing frame's** (round 11): one whose corpse the drawn list has not read
         // waits for the frame that builds it, as the playthrough's frame at this tick queues it, and is played and dealt then.
         // Anything queued before the landing is forgotten: at or before the pre-roll's last tick the pre-roll dealt it, and
-        // past it the landing queues it again here, or play crosses it again. A seek back is also forgotten by its skip's
-        // frame (`DecapitationSounds.Kept`), so the two overlap there: the clear is the simpler rule, not the only guard
+        // past it the landing queues it again here, or play crosses it again. This frame also took the seek's skip, and
+        // `DecapitationSounds.Kept` forgot the list then, so the two overlap: the clear is the simpler rule, not the only guard
         // (round 12; with both removed, `Update_ADecapitationQueuedPastASeekBack_PlaysOnceWithThePlaythroughsDeck` plays twice).
         _unreadDecapitations.Clear();
         List<SceneSound> scheduled = [];

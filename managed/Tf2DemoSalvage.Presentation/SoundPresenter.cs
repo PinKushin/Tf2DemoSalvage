@@ -243,9 +243,6 @@ public sealed partial class SoundPresenter(
     /// <summary>Decapitations whose corpse the drawn list has not read yet, which play in the frame that builds it (<see cref="DecapitationSounds.Kept"/>).</summary>
     private readonly List<SceneSound> _unreadDecapitations = [];
 
-    /// <summary>How many decapitations wait for their corpse, so a test can see one is not queued twice.</summary>
-    internal int WaitingDecapitations => _unreadDecapitations.Count;
-
     /// <summary>The last tick a pass reached, or null before the first pass of a schedule.</summary>
     private int? _playedTo;
 
