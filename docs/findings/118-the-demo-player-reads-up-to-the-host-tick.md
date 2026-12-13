@@ -2492,6 +2492,16 @@ and ported:
   at the same point, so a dynamic model whose file is missing draws as `error.mdl` from the frame its load finishes.
   *Read from the binary.*
 
+**A regression the late load brought, and its fix (measured).** The f12 viewer's peak working set was 12.25 GB at
+`d01214529` and 13.83 GB after the loader port, over the same 20-minute `--shot` at tick 3000. The released texture
+pixels (B407) were still reachable through the late model read: its lambda was written inside `MapAssets.Load`, so it
+shared that method's closure class with the material resolve's `found` array and every image in it, and the material
+table it appends to kept the same images. The late read is now built by a static method that captures only the table and
+readers, and `ReleaseUploaded` releases the table's images and the animated frames too
+(`MapAssetsLateModelTests.ReleaseUploaded_TheLevelsDecodedImage_IsCollectedOnlyAfterTheRelease`: a released image is
+collected, the control before the release survives). The 20-minute `--shot` itself does not finish at the parent either:
+the seek on f12 pages at about 12 GB, which predates this work.
+
 One part is still not the engine's: an unloaded model's vertices stay in the set's buffers until the level changes,
 because the set packs once and only appends. The model draws and loads as the engine's does; only the memory is not
 given back.

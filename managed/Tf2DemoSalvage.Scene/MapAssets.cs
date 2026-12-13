@@ -1135,7 +1135,7 @@ public sealed class MapAssets
     private MaterialTable? Table { get; init; }
 
     /// <summary>The animated detail frames by file, which a late model's materials add to.</summary>
-    private IReadOnlyDictionary<string, IReadOnlyList<MapTexture>>? LiveAnimatedDetails { get; init; }
+    private ConcurrentDictionary<string, IReadOnlyList<MapTexture>>? LiveAnimatedDetails { get; init; }
 
     private PropModels.ModelFrames? _lateError;
     private bool _triedLateError;
@@ -1169,6 +1169,29 @@ public sealed class MapAssets
         {
             return LoadUnderGate(path, mustSkin);
         }
+    }
+
+    /// <summary>The late model read: the level's own table and readers, and nothing else of the level load.</summary>
+    /// <remarks>
+    /// **A static method, so its closure holds only these.** A lambda written inside <see cref="Load"/> shares that method's
+    /// closure class with every other lambda there, the material resolve's <c>found</c> array included, so it kept every
+    /// image the level load decoded reachable after the upload released it: about 1.6 GB of peak working set on f12 (B407).
+    /// A late material decodes its own textures rather than through the level load's shared cache, which went with it.
+    /// </remarks>
+    private static Func<string, bool, PropModels.ModelFrames?> LateLoader(
+        ILoggerFactory factory,
+        ILogger assets,
+        PakFile pak,
+        GameArchives archives,
+        MaterialTable table,
+        int maximumTextureSize,
+        ConcurrentDictionary<string, IReadOnlyList<MapTexture>> animatedDetails)
+    {
+        ResolvedMaterial? ResolveLate(string path) =>
+            Resolve(assets, path, pak, archives, maximumTextureSize, report: false, animatedDetails, model: true);
+
+        return (path, mustSkin) => PropModels.LoadFrames(
+            factory.CreateLogger("props"), path, pak, archives, table, ResolveLate, mustSkin);
     }
 
     /// <summary><see cref="LoadModel"/>'s read, one thread at a time.</summary>
@@ -1310,6 +1333,18 @@ public sealed class MapAssets
         Cubemaps = [.. Cubemaps.Select(cubemap => cubemap is { } present
             ? present with { Faces = [.. present.Faces.Select(face => Bare(face)!.Value)] }
             : (MapCubemap?)null)];
+
+        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
+        // them too, and a later load uploads only a file not already in AnimatedDetails.
+        Table?.ReleaseImages();
+
+        if (LiveAnimatedDetails is { } live)
+        {
+            foreach (string key in live.Keys)
+            {
+                live[key] = [.. live[key].Select(frame => Bare(frame)!.Value)];
+            }
+        }
         Released = true;
     }
 
@@ -2367,8 +2402,7 @@ public sealed class MapAssets
 
             // **A model asked for after the level loaded reads through the level's own table and readers** (D283 group
             // D): the engine's `GetModelForName` runs whenever a precache slot or a dynamic model first needs one.
-            LateModel = (path, mustSkin) => PropModels.LoadFrames(
-                factory.CreateLogger("props"), path, pak, archives, table, ResolveProp, mustSkin),
+            LateModel = LateLoader(factory, assets, pak, archives, table, maximumTextureSize, animatedDetails),
             Table = table,
             LiveAnimatedDetails = animatedDetails,
             DynamicModelNames = new HashSet<string>(dynamicModels ?? [], StringComparer.OrdinalIgnoreCase),

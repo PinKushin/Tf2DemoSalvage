@@ -1,4 +1,6 @@
+using System;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.SdkReference;
 
@@ -39,6 +41,42 @@ public sealed class MapAssetsLateModelTests
             () => late.Shaders.Count.ShouldBe(late.Textures.Count, "every per-material list grew together"),
             () => late.LoadModel(Model, mustSkin: true).ShouldBeSameAs(frames, "a second ask reads nothing"));
     }
+
+    /// <summary>
+    /// **The released pixels are unreachable** (B407): the table a later model appends to outlives the level load, and held
+    /// every image the load decoded, about 1.6 GB of peak working set on f12. The control: before the release the same
+    /// image survives a full collection.
+    /// </summary>
+    [TestCase(false, true, TestName = "ReleaseUploaded_NotYetTaken_KeepsTheImageReachable")]
+    [TestCase(true, false, TestName = "ReleaseUploaded_Taken_LeavesNoImageReachable")]
+    [Category(TestCategories.MutationHeavy)]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Major Code Smell",
+        "S1215:\"GC.Collect\" should not be called",
+        Justification = "The measurement is whether the image is reachable: a full collection before reading the weak reference.")]
+    public void ReleaseUploaded_TheLevelsDecodedImage_IsCollectedOnlyAfterTheRelease(bool release, bool alive)
+    {
+        MapAssets assets = MapAssets.Load(
+            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")), SharedGame.Archives, maximumTextureSize: 64);
+        WeakReference image = Levels(assets);
+
+        if (release)
+        {
+            assets.ReleaseUploaded();
+        }
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        image.IsAlive.ShouldBe(alive);
+        GC.KeepAlive(assets);
+    }
+
+    /// <summary>The first decoded base texture's mip list, weakly, from a frame that does not keep it.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference Levels(MapAssets assets) =>
+        new(assets.Textures.First(texture => texture is { } present && present.Image.Levels.Count > 0)!.Value.Image.Levels);
 
     [Test]
     [Category(TestCategories.MutationHeavy)]
