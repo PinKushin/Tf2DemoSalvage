@@ -2186,11 +2186,23 @@ it went. Round 17 (Sonnet, Fable) found two more of the old demo's leftovers the
 seek adopted and no sound past its tick had taken yet, which would replace the new demo's deck at its first sound past
 that tick, and the view's logged deals, which the new demo's first adoption under another camera would deal again. The
 setter forgets both (`Schedule_SetWhileACheckpointDeckWaits_PlaysTheNewDemoAsIfNoneWere`,
-`Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption`). *Evidence class:* the engine side is read from the
-decompiled engine, not the SDK, which ships no engine source: a demo opens through `StartPlayback`, whose
-`SCR_BeginLoadingPlaque` (engine.dll FUN_1800e9ba0) calls `S_StopAllSounds( true )` (FUN_18002ffb0), the citation
-already in `SoundPresenter.Update`. That nothing else of the old demo's sound state survives is interpolated from it;
-the deck's flags do survive, in soundemittersystem.dll (B504).
+`Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption`). Those two are our own seek bookkeeping, which the engine
+has no copy of: they go because a new demo has had no seek, not on any engine citation.
+
+Round 18 (Sonnet, Fable, Gemini, GLM between them) swept every field of the presenter and found two pieces of the
+client's own state the setter kept. The whiz timer: `CBulletWhizTimer` is a `CAutoGameSystem` whose `LevelInitPreEntity`
+sets `m_nextWhizTime = 0` (`src/game/client/clientsideeffects_test.cpp:192-195`, read from the SDK). Ours reset only when
+the run time went back, so a new demo whose ticks started past the old one's last whiz heard nothing until its clock
+passed the old timer, which could be never. Each player's foot and step cache: `m_nStepside` and `m_StepSoundCache` are
+`C_BasePlayer` members, gone with the entities a level load releases. Ours kept them, so player 3's first step in the
+new demo took the foot the old demo's player 3 had left. `UpdateStepSound`'s `iSkipStep` is a function static and
+lives for the process, so it stays (`Schedule_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip`,
+`Schedule_SetAfterAWhiz_StartsTheWaitAtZero`). *Evidence class:*
+- The whiz reset and the step fields' owners are read from the SDK.
+- The channels a demo open stops are read from the decompiled engine: `StartPlayback` reaches
+  `SCR_BeginLoadingPlaque` (engine.dll FUN_1800e9ba0), which calls `S_StopAllSounds( true )` (FUN_18002ffb0). That
+  citation is the one already in `SoundPresenter.Update`.
+- What stays across a demo is the deck's flags, in soundemittersystem.dll (B504), and `iSkipStep`.
 
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's

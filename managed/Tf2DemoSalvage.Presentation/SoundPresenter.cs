@@ -237,12 +237,17 @@ public sealed partial class SoundPresenter(
             // checkpoint's deck not yet taken and the view's logged deals (round 17, Sonnet, Fable): the first would replace
             // the new demo's deck at its first sound past the old checkpoint's tick, the second merge the old demo's view deals
             // into the new demo's first adoption under another camera.
+            // And the client state a level start resets (round 18, all four seats): the whiz timer, which
+            // `CBulletWhizTimer::LevelInitPreEntity` zeroes (clientsideeffects_test.cpp:192-195), and each player's foot and
+            // step cache, `C_BasePlayer` members gone with the entities; `iSkipStep`, a function static, stays.
             _schedule = value;
             _playedTo = null;
             _unreadDecapitations.Clear();
             _rebuiltTo = null;
             _checkpointDeck = null;
             _dealtLog.Clear();
+            Whizzes.Restore(null);
+            _footsteps.ForgetPlayers();
         }
     }
 

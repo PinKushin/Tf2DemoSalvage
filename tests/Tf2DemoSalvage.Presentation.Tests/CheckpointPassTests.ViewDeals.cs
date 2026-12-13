@@ -569,6 +569,8 @@ public sealed partial class CheckpointPassTests
     public void Schedule_SetAfterAViewDeal_LeavesItOutOfTheNewDemosAdoption()
     {
         SavedDeals checkpoint = ImpactsCheckpoint();
+        string before = string.Empty;
+        string dealt = string.Empty;
 
         Dictionary<int, string> Adopted(bool viewDealtBefore)
         {
@@ -580,6 +582,15 @@ public sealed partial class CheckpointPassTests
                 for (int tick = 450; tick <= 620; tick++)
                 {
                     PlayFrame(sound, tick, tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex, TiedScript)] : []);
+
+                    if (tick == EventTick - 1)
+                    {
+                        before = sound.SaveDeck().Waves.Fingerprint();
+                    }
+                    else if (tick == EventTick)
+                    {
+                        dealt = sound.SaveDeck().Waves.Fingerprint();
+                    }
                 }
 
                 sound.Schedule = new SoundSchedule(Impacts);
@@ -603,7 +614,62 @@ public sealed partial class CheckpointPassTests
             return decks;
         }
 
-        (665 - EventTick).ShouldBeLessThan(SceneCheckpoints.SpacingTicks, "the control: the old view deal is in the window");
-        Adopted(viewDealtBefore: true).ShouldBe(Adopted(viewDealtBefore: false));
+        Dictionary<int, string> fresh = Adopted(viewDealtBefore: false);
+        Dictionary<int, string> reopened = Adopted(viewDealtBefore: true);
+
+        (665 - EventTick).ShouldBeLessThan(SceneCheckpoints.SpacingTicks, "the old view deal is in the window");
+        dealt.ShouldNotBe(before, "the control: the old demo's view dealt at 600, between the schedule's impacts");
+        reopened.ShouldBe(fresh);
+    }
+
+    /// <summary>
+    /// **A new demo forgets each player's foot and keeps the skip counter** (review round 18, all four seats): an approximate
+    /// seek in the old demo put a checkpoint's feet back, player 3 on his left foot with a cached step. The setter forgets
+    /// the side and the cache, `C_BasePlayer` members gone with the entities, and keeps `UpdateStepSound`'s static
+    /// `iSkipStep`. The control: the adoption put the feet there.
+    /// </summary>
+    /// <param name="replaced">Whether a new demo's schedule is set after the adoption.</param>
+    /// <param name="expected">The feet's fingerprint after.</param>
+    [TestCase(false, "steps skip 5 sides 3=1 cache 3/1=step", TestName = "Schedule_KeptAfterAdoptedFeet_KeepsThem")]
+    [TestCase(true, "steps skip 5 sides  cache ", TestName = "Schedule_SetAfterAdoptedFeet_ForgetsEachPlayersFootAndKeepsTheSkip")]
+    public void Schedule_AfterAdoptedFeet_ForgetsOnlyThePlayers(bool replaced, string expected)
+    {
+        SavedDeals checkpoint = ImpactsCheckpoint() with
+        {
+            Feet = new SavedFootsteps(new Dictionary<int, int> { [3] = 1 }, new Dictionary<(int, int), (string, SceneSound)> { [(3, 1)] = ("step", Impacts[0]) }, 5),
+        };
+        SoundPresenter sound = SharedPresenter();
+
+        sound.AdoptCheckpointDeck(checkpoint, 665, demoCamera: true);
+
+        if (replaced)
+        {
+            sound.Schedule = new SoundSchedule(Impacts);
+        }
+
+        sound.SaveDeck().Feet.Fingerprint().ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A new demo's whiz timer starts at zero** (review round 18, all four seats): `CBulletWhizTimer::LevelInitPreEntity`
+    /// sets `m_nextWhizTime = 0` (clientsideeffects_test.cpp:192-195). An old demo's whiz left the wait set far ahead; a new
+    /// demo hears its first near-miss whenever it comes. The control: kept, the old wait stands.
+    /// </summary>
+    /// <param name="replaced">Whether a new demo's schedule is set after the whiz.</param>
+    /// <param name="nextSeconds">`m_nextWhizTime` after.</param>
+    /// <param name="lastAsked">The run time last asked about, after.</param>
+    [TestCase(false, 100d, 200d, TestName = "Schedule_KeptAfterAWhiz_KeepsItsWait")]
+    [TestCase(true, 0d, 0d, TestName = "Schedule_SetAfterAWhiz_StartsTheWaitAtZero")]
+    public void Schedule_AfterAWhiz_ResetsTheWaitOnlyForANewDemo(bool replaced, double nextSeconds, double lastAsked)
+    {
+        SoundPresenter sound = SharedPresenter();
+        sound.Whizzes.Restore(new SavedWhiz(100d, 200d));
+
+        if (replaced)
+        {
+            sound.Schedule = new SoundSchedule(Impacts);
+        }
+
+        sound.Whizzes.Save().ShouldBe(new SavedWhiz(nextSeconds, lastAsked));
     }
 }
