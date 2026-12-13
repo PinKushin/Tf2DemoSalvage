@@ -50181,6 +50181,28 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — OPEN, D283 follow-up
+
+**Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
+header's `PlaybackTicks`, while the host stands on 119 and the demo's content runs to 130. The transport's length is the
+header's whenever it states one (`DemoSurvey.Measure`, `managed/Tf2DemoSalvage.Core/Container/DemoSurvey.cs:55-57`), and
+the transport stops there.
+
+**Read** (decompiled, then arithmetic): `Host_FilterTime` (engine.dll `0x1801a1920`) keeps `host_frametime` as a float,
+and `_Host_RunFrame` (`0x1801a5eb0`) widens it into the double remainder it divides by the tick interval, so a frame of
+0.1 s runs six ticks where a double would run seven. The engine's host, given the same frame times, also stands on 119
+on that frame, so the host is not the divergence. The engine has no stop at the header's tick count: its demo player reads
+until the `dem_stop` command (`CDemoPlayer::ReadPacket`), so a later frame that adds time reads 120 and on to the file's
+end. The viewer's transport is the divergence: it stops at a count the engine never reads, and its clock is a double
+where the engine's frame time is a float.
+
+**What it cost, and what is left:** a decapitation crossed on the transport's 120 played before the host had read its
+corpse; round 9 made the sound wait for the frame that builds its corpse (`DecapitationSounds.BuildOf`), so that
+consequence is gone. Left: anything else read at the transport's tick past the host's, and the ticks between the
+header's count and `dem_stop` (121 to 130 on the rig), which the transport never plays. Not fixed on the D283 group F
+branch. Next step: read `CDemoPlayer`'s end-of-file path for what it shows after `dem_stop`, then end the transport at
+`dem_stop` on the host's clock.
+
 ## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
 
 **Read** (published source): `GetFogColor` and `GetSkyboxFogColor` take `forward` from `pbp->EyeVectors`
