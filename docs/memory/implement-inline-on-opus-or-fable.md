@@ -44,4 +44,8 @@ the lead cancelled it and wrote a stricter rule here. The owner then: *"I did no
 about what it was doing, and I still am because I didn't get to read your response"*. Lesson: a "wtf" about a sub may be
 confusion. Explain what it is doing in plain words before cancelling anything. The 2026-12-06 rule stands unchanged.
 
+**Ended a third time 2026-12-13:** the lead had drifted to three implementers (D283 groups D, F, voice G) and acted only
+as dispatcher. Owner: *"back to no or one subagent,"* then *"after these agents are done"*. Running agents finish their
+current work; after that the lead implements inline, with at most one implementer beside it. D263's review seats unchanged.
+
 **How to apply:** a lead on Sonnet or below still delegates implementation to Opus (D196). Bounded doc and mechanical work may still go to cheap or free models. Decision record: D245. Spend rule: [[one-subagent-and-prefer-cheap-models]] is superseded on this point.
