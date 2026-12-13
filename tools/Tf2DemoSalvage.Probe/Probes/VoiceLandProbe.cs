@@ -80,7 +80,7 @@ public sealed class VoiceLandProbe : IProbe
     /// <summary>One fresh presenter's landing: the packets its replay handed on and its replay's time, both as it reports them.</summary>
     private static (int Replayed, double Milliseconds, double Replay) Land(HudHeard heard, int tick, float interval, int first, int protocol, int view)
     {
-        using VoicePresenter voice = new() { Interval = interval, FirstTick = first, Protocol = protocol };
+        using VoicePresenter voice = new() { Interval = interval, FirstTick = first, OldClient = VoicePresenter.IsOldClientsDemo(protocol, heard.VoiceInits) };
         long start = Stopwatch.GetTimestamp();
         voice.Update(Quiet.Instance, tick, jumped: true, (0f, 0f, 0f), (0f, -1f, 0f), 0d, view, _ => null, heard);
         double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;

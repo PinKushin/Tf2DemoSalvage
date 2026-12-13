@@ -2994,22 +2994,31 @@ replay's state (`SoundPaint.CopyFrom`). A pass before `FirstTick` is set throws,
 conformance tests compare a playthrough and a jump to the same tick, at 0.015 s frames (661.5 output samples, which
 512 does not divide): the same queue, the same paint state, the same voice samples.
 
-**The limit of "exact"** (review round 12, item 6). The landing is exact against the *one-pass-per-tick ideal at 1x*:
-a playthrough that ran one host frame a tick, each a tick's interval of wall time. The viewer's real playthrough runs
-on the wall clock. It may run several passes in one tick, or stall, and `S_Update` paints on that clock (`frametime`
-is `CEngine::GetFrameTime`, above). So at a landing the device's queue can differ from what this viewer actually played
-by up to one 512-sample buffer. That is not a defect under D270. D270 makes a seek reproducible: the same tick gives the
-same state on every seek. A record of the wall clock of each pass actually played would make it depend on how the
-viewer happened to run, and a seek before any play would have no record to replay. The played path keeps the wall
-clock, because that is `S_Update`'s parity.
+**The limit of "exact"** (review rounds 12 and 13). D270's oracle is settled: a playthrough from the demo's start at
+1x, one pass a tick, each a tick's interval of wall time. The landing is exact against that. The viewer's real
+playthrough runs on the wall clock: it may run several passes in one tick, or stall, and `S_Update` paints on that
+clock (`frametime` is `CEngine::GetFrameTime`, above). The played path keeps the wall clock, because that is
+`S_Update`'s parity. So at a landing the device can differ from what this viewer actually played, by these amounts
+(*arithmetic*):
+- **Today's client, at 1x:** up to one 512-sample buffer, since it paints whole buffers toward the same time ahead.
+- **The 2011 client, at 1x:** it paints to `soundtime + 44100 × (est + snd_mixahead)`, so the gap is the difference
+  in `est` times 44100. `est` settles on the frame time, so a 30 fps viewer on a 64-tick demo is ahead by about
+  (1/30 − 1/64) × 44100 ≈ 780 output samples.
+- **A pause:** the voice plays on and drains on the wall clock while the playthrough's tick does not move, so the gap
+  grows with the pause, up to the whole queue and the ring.
+- **Any speed but 1x:** the device runs on wall time and the packets on demo time. Slower, the ring starves and
+  underruns into silence; faster, it overflows. The gap is then as large as those differences.
+
+These are not defects under D270, which makes a seek reproducible: the same tick gives the same state on every seek.
 
 #### Review round 12 (2026-12-13)
 
 - **The mixer is the demo's client from the first pass** (*read*: `0x1017afa0` against `0x1800306c0`, above). The
-  paint algorithm belongs to the client build, so it follows the demo's protocol (`VoicePresenter.Protocol`, the
-  same 1-to-23 rule as the entchannel), not the init in force. Before the first init, after a deinit and under a
-  refused init, a protocol 16 demo now paints the 2011 way: its first pass of nothing paints 4412, where today's
-  client paints 9 buffers, 4608. `vaudio_speex` still makes the old client paint at any protocol (D288).
+  paint algorithm belongs to the client build, so it follows the demo's protocol (the same 1-to-23 rule as the
+  entchannel), not the init in force. Before the first init, after a deinit and under a refused init, a protocol 16
+  demo now paints the 2011 way: its first pass of nothing paints 4412, where today's client paints 9 buffers, 4608.
+  *Corrected in round 13:* this round still ORed in the init in force, so a `vaudio_speex` init or a deinit flipped
+  the paint mid-demo. See round 13.
 - **The 2011 client paints from where it left off after a hitch** (*read*, `engine-2011.dll`). `S_Update_Guts`
   (`FUN_10185570`) calls `GetSoundTime` (`FUN_10183050`), then the device's end function (`0x1017afa0`).
   `0x1017afa0` matches the port instruction by instruction:
@@ -3024,21 +3033,58 @@ clock, because that is `S_Update`'s parity.
   `soundtime`. `SoundPaint.PaintOld` already did this. A test now pins it, with tests for each no-paint branch and the
   round-up.
 - **What a landing's device still holds is cut at a whole source sample.** `Tape.Unplayed` used to keep the part of a
-  paint after the play position in proportion. It now skips `(played - from) / (44100 / rate)` source samples, which is
-  the pass's own mapping: a pass at `rate` paints each source sample over `44100 / rate` output samples, in order.
-  *Arithmetic, with one known inexactness:* the first read after a start is one sample ahead (`FirstRead`), so its last
-  sample belongs to the next paint's span. A landing within that one sample's span drops it.
+  paint after the play position in proportion. This round it skipped `(played - from) / (44100 / rate)` source
+  samples of each paint. *Corrected in round 13:* that is one sample short in every paint after the first, as the
+  round 13 note below explains.
 - **A paused frame holds who is drawn speaking** (D279). While the viewer is paused the voice plays on, as round 2
   ruled, so its ring drains and `Voice_Idle` frees the channel. The HUD's list and the head labels read
   `VoicePresenter.Speaking`, and that set used to drop the speaker on a paused frame. Round 2's point covers only
   the icon's own animation, which steps on `gpGlobals->frametime`. `VoicePresenter.Frozen`, set from the viewer's pause,
-  now holds the set. A landing, which is a seek while paused, still shows its own tick's speakers.
+  now holds the set. A landing, which is a seek while paused, still shows its own tick's speakers. *Narrowed in
+  round 13* to the same frame only.
 - **A landing past a forgotten init is the playthrough's** (review item 5, *rejected as a defect*). A landing replays
   every init over the span the host no longer holds, while a played pass over that span would run none. That is right:
   the oracle is a playthrough that heard everything (D270), and `HudHeard` keeps every init. A played pass over an
-  uncovered span is never the state that stays, because the first covered pass after it is a landing. A test lands one
-  frame after a forgotten `vaudio_speex` init and matches the playthrough's channels and paint clock. Removing the
-  replayed init turns it red.
+  uncovered span is never the state that stays, because the first covered pass after it is a landing. What *is*
+  heard during such a span differs. Audio already buffered plays on, and the mixer paints it under the init in force
+  when the span began, without that span's inits: an init read in the span does not end those channels until the
+  landing. Only the state after the landing is the playthrough's. The test lands on a tick whose whole span is
+  forgotten, a `vaudio_speex` init read inside it and no packet after it, and matches the playthrough's channels and
+  paint clock. Removing the replayed init turns it red.
+
+#### Review round 13 (2026-12-13)
+
+- **The paint is decided once a demo.** The client build paints, and a build never switches. Round 12 still ORed in
+  the init in force, so at protocol 0 or 24 a `vaudio_speex` init, a deinit, a codec change or a landing's reset
+  flipped the algorithm mid-demo. Now `VoicePresenter.OldClient` is set once a demo from
+  `VoicePresenter.IsOldClientsDemo`. That is true for protocol 1 to 23, or for a demo that carries any `vaudio_speex`
+  init: today's client cannot play Speex, and D288 has Speex follow the old client, so the whole demo is the old
+  client's. `HudHeard` and the timeline keep every init, so the answer is known before the first pass. A test crosses
+  a `vaudio_celt` init, a Speex init and a deinit at protocol 24 and matches a clock that paints the 2011 way on every
+  frame. The entchannel still follows the init in force (`VoiceChannels.FollowsOldClient`); this round's ruling
+  covered the paint only.
+- **The tape is cut as one stream** (*arithmetic*, `VoiceMixer`'s read). The first read after a start is one sample
+  ahead (257 for a 512-sample paint at 22050). So every later paint's array starts one source sample past its own
+  span, and the sample before it is played in the paint before. Cutting each paint by its own start therefore kept one
+  sample too few: 2,559 at tick 24 where the device holds 2,560, and 2,422 at tick 40 where it holds 2,423.
+  - `Tape` now keeps each voice's stream from its first paint's first output sample and cuts it at
+    `(played − first) / (44100 / rate)`.
+  - A proportional cut gives the same wrong answer as the per-paint one on both cases, so both cases tell either
+    apart from the stream cut.
+  - Landing in the first `step` samples of a paint no longer loses the previous paint's last sample.
+- **Frozen holds only the same frame.** Round 12 held the set whenever no landing ran. A paused step on by a few ticks
+  is not a jump (a skip is more than 133 ticks), so it showed the old tick's speakers. The host catching up on the
+  paused tick (`covered && !_covered`) also left the set empty all pause. And `voice_enable 0` kept stale speakers on
+  a move. Now the set holds only when the pass is on the same tick, with no jump and no landing. Tests cover a step
+  on, a seek forward and back into the speech, a step back, the host landing while paused, and voice off on and off
+  the frame. A test also covers the hop from the window's pause to the presenter.
+  - *A defect found on the way:* round 12 read the window's pause from `Window.Frame()`, which throws for a
+    sound-only caller with no window. Four existing `ViewerPresenter` tests failed on it. A missing window now reads
+    as not paused.
+- **The speaker walk starts at the demo's first tick.** Its first pass is a landing, and a landing replays the paint
+  clock from `FirstTick`, so starting at the tick before the first packet never left the clock out of phase (Sonnet's
+  concern is false). But it left a guard that no test could fail. The walk now starts at the playthrough's own first
+  pass. Before the first packet it only paints, as every later idle tick already did.
 
 #### Where the round 11 text above was right
 

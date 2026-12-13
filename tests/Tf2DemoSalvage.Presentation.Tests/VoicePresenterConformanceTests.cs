@@ -110,7 +110,7 @@ public sealed class VoicePresenterConformanceTests
         HudHeard heard = new();
         heard.Add(new SceneVoiceInit(0, "vaudio_speex", 4, null));
         heard.Add(new SceneVoice(10, Speaker - 1, false, new byte[28], Init: 0));
-        VoicePresenter presenter = Presenter();
+        VoicePresenter presenter = Presenter(oldClient: true);
 
         int started = RunUntil(presenter, sink, heard, 9, 40, () => sink.Played.Count > 0);
         Run(presenter, sink, heard, 23, 23, from: 14 * Tick);
@@ -138,21 +138,21 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// No default interval, first tick or protocol stands in for the demo's: a pass before all three are set is refused,
+    /// No default interval, first tick or client stands in for the demo's: a pass before all three are set is refused,
     /// not padded, clocked or painted at a guess. The control sets all three.
     /// </summary>
-    [TestCase(0f, 9, 24, true)]
-    [TestCase(Tick, null, 24, true)]
+    [TestCase(0f, 9, false, true)]
+    [TestCase(Tick, null, false, true)]
     [TestCase(Tick, 9, null, true)]
-    [TestCase(Tick, 9, 24, false)]
-    public void Update_BeforeIntervalFirstTickOrProtocolIsSet_ThrowsOnlyWhenOneIsUnset(float interval, int? firstTick, int? protocol, bool throws)
+    [TestCase(Tick, 9, false, false)]
+    public void Update_BeforeIntervalFirstTickOrClientIsSet_ThrowsOnlyWhenOneIsUnset(float interval, int? firstTick, bool? oldClient, bool throws)
     {
         VoicePresenter presenter = new()
         {
             Decoders = _ => new Writing(_ => 1000),
             Interval = interval,
             FirstTick = firstTick,
-            Protocol = protocol,
+            OldClient = oldClient,
         };
 
         Action pass = () => presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: Speech(proximity: false));
@@ -286,18 +286,21 @@ public sealed class VoicePresenterConformanceTests
     /// device holds what it was handed in the paints it has not played, the queue <c>snd_mixahead</c> deep, so the jumped
     /// sound starts with the tail of what the playthrough handed, and the ring and the next reads are the playthrough's.
     /// The jump replays the mixer's clock from <see cref="VoicePresenter.FirstTick"/>, so the jumped device's queue is the
-    /// playthrough's to the sample: estimate, position and painted, at frames of 689.0625 output samples, which no number of
+    /// playthrough's to the sample: estimate, position and painted, at frames of 689.0625 output samples (1/64 s), which no number of
     /// 512-sample buffers divides. A counting decoder makes every sample distinct. From the first tick the paints after the
     /// start at 16 begin at
     /// output sample 146,944 and come 1, 1, 2, 1, 1, 2, 1, 2 to tick 24. The ticks: mid-speech (20), where the device,
     /// at 144,703, has played none of the 1,281 read since the start; the last frame before the ring of 3,070 empties
-    /// (24), where it has played the first paint's 257 and 1 of the second's 256, 3 output samples in (2,817 - 258); a
-    /// stream that overflows its ring, thirty packets of 1,535 against about 345 read a tick (40), where of 32 paints 22
-    /// are played and 138 of the 23rd (10 × 256 - 138).
+    /// (24), 515 output samples past the first paint's start, where it has wholly played floor(515 / 2) = 257 source
+    /// samples of the stream (2,817 - 257); a stream that overflows its ring, thirty packets of 1,535 against about 345
+    /// read a tick (40), 22 paints and 138 output samples in, so 22 × 256 + 69 = 5,701 of the stream are played. The
+    /// stream is cut, not each paint: every read after the first starts one sample ahead of its own paint (the first
+    /// read's one ahead), so cutting a paint by its own start keeps one sample too few — 2,559 and 2,422 — and so does
+    /// cutting it in proportion.
     /// </summary>
     [TestCase(20, false, 1281)]
-    [TestCase(24, false, 2559)]
-    [TestCase(40, true, 2422)]
+    [TestCase(24, false, 2560)]
+    [TestCase(40, true, 2423)]
     public void Update_AJump_StartsWithWhatThePlaythroughsDeviceHolds(int tick, bool overflowing, int held)
     {
         HudHeard heard = overflowing
@@ -347,10 +350,10 @@ public sealed class VoicePresenterConformanceTests
 
         Func<int, short> counting = index => (short)((index % 30000) + 1);
         Recording playthrough = new();
-        VoicePresenter playing = Presenter(counting, firstTick: FromTheReplaysStart);
+        VoicePresenter playing = Presenter(counting, firstTick: FromTheReplaysStart, oldClient: true);
         Run(playing, playthrough, heard, FromTheReplaysStart, tick);
         Recording sink = new();
-        VoicePresenter jumped = Presenter(counting, firstTick: FromTheReplaysStart);
+        VoicePresenter jumped = Presenter(counting, firstTick: FromTheReplaysStart, oldClient: true);
 
         jumped.Update(sink, tick, jumped: true, Origin, Ears, 0d, View, Nowhere, heard: heard);
 
@@ -517,7 +520,7 @@ public sealed class VoicePresenterConformanceTests
         HudHeard heard = Speech(proximity: false);
         heard.Add(new SceneVoiceInit(18, codec, 4, null));
         Recording sink = new();
-        VoicePresenter presenter = Presenter();
+        VoicePresenter presenter = Presenter(oldClient: VoicePresenter.IsOldClientsDemo(0, heard.VoiceInits));
 
         Run(presenter, sink, heard, 9, 18);
 
@@ -955,9 +958,7 @@ public sealed class VoicePresenterConformanceTests
 
     /// <summary>
     /// A packet on the demo's first tick: the walk's first pass is the playthrough's own first, a landing that plays that
-    /// one frame with no frame time before it (D270), so the plan is the playthrough's at every tick. Not proved here: a
-    /// walk that began a tick early, painting the first frame on a whole interval, leaves the same speakers on this and
-    /// seven other fixtures tried, so the start's guard is held by reading, not by this test.
+    /// one frame with no frame time before it (D270), so the plan is the playthrough's at every tick, from its first.
     /// </summary>
     [Test]
     public void LaySpeakers_APacketOnTheFirstTick_IsThePlaythroughsSpeakingAtEveryTick()
@@ -985,16 +986,20 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// The mixer's paints are the client's that recorded the demo, before any init too: the first pass's frame of nothing
-    /// paints toward 0.1 s ahead, which the 2011 client (protocol 16) rounds to 4412 and today's (0, 24) paints as 9
-    /// buffers, 4608.
+    /// The mixer's paints are the client build's, decided once a demo: the 2011 client's for protocols 1 to 23 and for any
+    /// demo carrying a `vaudio_speex` init (D288), today's otherwise. The first pass's frame of nothing paints toward
+    /// 0.1 s ahead, which the 2011 client rounds to 4412 and today's paints as 9 buffers, 4608 — before any init is read.
     /// </summary>
-    [TestCase(16, 4412L)]
-    [TestCase(24, 4608L)]
-    [TestCase(0, 4608L)]
-    public void Update_BeforeAnyInit_PaintsAsTheDemosClient(int protocol, long painted)
+    [TestCase(16, null, 4412L)]
+    [TestCase(24, null, 4608L)]
+    [TestCase(0, null, 4608L)]
+    [TestCase(24, "vaudio_celt", 4608L)]
+    [TestCase(24, "vaudio_speex", 4412L)]
+    [TestCase(0, "VAUDIO_SPEEX", 4412L)]
+    public void IsOldClientsDemo_ByProtocolAndInits_PaintsTheFirstPassAsThatClient(int protocol, string? laterInit, long painted)
     {
-        VoicePresenter presenter = Presenter(protocol: protocol);
+        SceneVoiceInit[] inits = laterInit is null ? [] : [new SceneVoiceInit(500, laterInit, 4, null)];
+        VoicePresenter presenter = Presenter(oldClient: VoicePresenter.IsOldClientsDemo(protocol, inits));
 
         presenter.Update(new Recording(), 9, jumped: false, Origin, Ears, 0d, View, Nowhere);
 
@@ -1002,10 +1007,40 @@ public sealed class VoicePresenterConformanceTests
     }
 
     /// <summary>
-    /// A landing whose host no longer holds the span an init was read in is the playthrough's: the init is replayed on its
-    /// own frame, so a `vaudio_speex` init read at 55 paints as the 2011 client from 56, as the playthrough did, and the
-    /// channel its packet at 56 is given matches the playthrough's in every part. The landing is at 56: one frame of the
-    /// other client's paints is the difference, which a frame more of the 2011 client's would erase.
+    /// The paint never switches mid-demo: at protocol 24 a demo with a `vaudio_speex` init paints as the 2011 client every
+    /// frame, across a `vaudio_celt` init, the speex init, a speech and a deinit back to `vaudio_celt`. The control is a
+    /// clock alone painting the 2011 way on the same frames.
+    /// </summary>
+    [Test]
+    public void Update_AcrossASpeexInitAndADeinit_PaintsOneWayAllDemo()
+    {
+        HudHeard heard = new();
+        heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
+        heard.Add(new SceneVoice(5, Speaker - 1, false, ThreeFrames, Init: 0));
+        heard.Add(new SceneVoiceInit(20, "vaudio_speex", 4, null));
+        heard.Add(new SceneVoice(22, Speaker - 1, false, new byte[28 * 10], Init: 1));
+        heard.Add(new SceneVoiceInit(40, "vaudio_celt", 4, Rate));
+        VoicePresenter presenter = Presenter(firstTick: 0, oldClient: VoicePresenter.IsOldClientsDemo(24, heard.VoiceInits));
+        SoundPaint alone = new();
+        List<int> paints = [];
+        List<string> states = [];
+        List<string> expected = [];
+
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            presenter.Update(new Recording(), tick, jumped: false, Origin, Ears, tick * (double)Tick, View, Nowhere, heard: heard);
+            alone.Update(tick == 0 ? 0f : Tick, tick == 0 ? 0d : Tick, 0.1f, oldClient: true, paints);
+            states.Add(tick + ": " + presenter.Paint.State);
+            expected.Add(tick + ": " + alone.State);
+        }
+
+        states.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// A landing on a tick whose whole span the host no longer holds is the playthrough's: the inits read in it are replayed
+    /// on their frames (`HudHeard` keeps every init), so a `vaudio_speex` init read at 55 is in force at 56, as in the
+    /// playthrough, with no packet after it to run it. The control: the playthrough's init in force is the 2011 client's.
     /// </summary>
     [Test]
     public void Update_ALandingPastAForgottenInit_LeavesThePlaythroughsChannels()
@@ -1017,19 +1052,18 @@ public sealed class VoicePresenterConformanceTests
             heard.Add(new SceneVoiceInit(0, "vaudio_celt", 4, Rate));
             heard.Add(new SceneVoice(10, Speaker - 1, false, ThreeFrames, Init: 0));
             heard.Add(new SceneVoiceInit(55, "vaudio_speex", 4, null));
-            heard.Add(new SceneVoice(56, Speaker - 1, false, new byte[28], Init: 1));
         }
 
-        held.Forget(55);
-        VoicePresenter playthrough = Presenter(firstTick: 0);
-        VoicePresenter landed = Presenter(firstTick: 0);
+        held.Forget(56);
+        VoicePresenter playthrough = Presenter(firstTick: 0, oldClient: true);
+        VoicePresenter landed = Presenter(firstTick: 0, oldClient: true);
 
         Run(playthrough, new Recording(), all, 0, 56);
         landed.Update(new Recording(), 56, jumped: false, Origin, Ears, 0d, View, Nowhere, heard: held);
 
         ChannelState(landed).ShouldBe(ChannelState(playthrough));
         landed.Paint.State.ShouldBe(playthrough.Paint.State);
-        landed.Channels.InUse.ShouldBe(1, "the control: the packet at 56 holds a channel");
+        playthrough.Channels.FollowsOldClient.ShouldBeTrue("the control: the speex init is in force");
     }
 
     /// <summary>
@@ -1057,6 +1091,72 @@ public sealed class VoicePresenterConformanceTests
         presenter.Update(sink, 20, jumped: false, Origin, Ears, 72 * (double)Tick, View, Nowhere, heard: heard);
 
         (before, frozen, inUse, presenter.Speaking.Count).ShouldBe(("3", "3", 0, 0));
+    }
+
+    /// <summary>
+    /// Frozen holds only the paused frame itself (D279): played to 20 and paused there until the channel is freed, a pass
+    /// on 20 still shows speaker 3; a step on to 21, a seek to 40 or back into the speech at 18, and a step back to 15
+    /// before its start show their own tick's speakers.
+    /// </summary>
+    [TestCase(20, false, "3")]
+    [TestCase(21, false, "")]
+    [TestCase(40, true, "")]
+    [TestCase(18, true, "3")]
+    [TestCase(15, false, "")]
+    public void Update_WhileFrozen_HoldsOnlyTheSameFrame(int tick, bool jumped, string speaking)
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        HudHeard heard = Speech(proximity: false);
+        Run(presenter, sink, heard, 9, 20);
+        presenter.Frozen = true;
+        for (int pass = 1; pass <= 60; pass++)
+        {
+            presenter.Update(sink, 20, jumped: false, Origin, Ears, (11 + pass) * (double)Tick, View, Nowhere, heard: heard);
+        }
+
+        int freed = presenter.Channels.InUse;
+
+        presenter.Update(sink, tick, jumped, Origin, Ears, 72 * (double)Tick, View, Nowhere, heard: heard);
+
+        (freed, string.Join(",", presenter.Speaking)).ShouldBe((0, speaking));
+    }
+
+    /// <summary>
+    /// A paused frame the host had not landed on shows nobody; when the host lands on it, still paused and with no move,
+    /// the landing's speakers show: the playthrough's at 20, speaker 3.
+    /// </summary>
+    [Test]
+    public void Update_WhileFrozen_TheHostLandingShowsItsSpeakers()
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        HudHeard heard = Speech(proximity: false);
+        Run(presenter, sink, null, 9, 20);
+        presenter.Frozen = true;
+
+        presenter.Update(sink, 20, jumped: false, Origin, Ears, 12 * (double)Tick, View, Nowhere, heard: heard);
+
+        string.Join(",", presenter.Speaking).ShouldBe("3");
+    }
+
+    /// <summary>
+    /// `voice_enable 0` ends every channel; while paused on the same frame the drawn speakers hold, and a move shows the
+    /// nobody that voice off leaves.
+    /// </summary>
+    [TestCase(20, "3")]
+    [TestCase(21, "")]
+    public void Update_VoiceOffWhileFrozen_HoldsOnlyTheSameFrame(int tick, string speaking)
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        Run(presenter, sink, Speech(proximity: false), 9, 20);
+        presenter.Frozen = true;
+        presenter.Enabled = false;
+
+        presenter.Update(sink, tick, jumped: false, Origin, Ears, 12 * (double)Tick, View, Nowhere, heard: Speech(proximity: false));
+
+        (presenter.Channels.InUse, string.Join(",", presenter.Speaking)).ShouldBe((0, speaking));
     }
 
     /// <summary>Every channel's part of the state the next pass reads, and the client its init follows.</summary>
@@ -1127,13 +1227,13 @@ public sealed class VoicePresenterConformanceTests
     private static (float X, float Y, float Z, float Radius)? Nowhere(int entity) => null;
 
     /// <summary>A presenter on 1/64 s ticks whose decoders write <paramref name="value"/> of a running sample index, 1000 by default.</summary>
-    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0, int firstTick = 9, int protocol = 0) =>
+    private static VoicePresenter Presenter(Func<int, short>? value = null, float interval = Tick, int rejects = 0, int firstTick = 9, bool oldClient = false) =>
         new()
         {
             Decoders = _ => new Writing(value ?? (_ => 1000), rejects),
             Interval = interval,
             FirstTick = firstTick,
-            Protocol = protocol,
+            OldClient = oldClient,
             Scale = 1f,
         };
 

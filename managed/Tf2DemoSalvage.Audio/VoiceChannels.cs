@@ -89,7 +89,8 @@ public sealed class VoiceChannels : IDisposable
 
     /// <summary>
     /// Whether the init in force plays as the 2011 client played it: `vaudio_speex` at any protocol (D288), or any codec
-    /// the old client loaded (<see cref="IsOldClient(int)"/>). Its entchannel and its mixer's paints are the 2011 client's.
+    /// the old client loaded (<see cref="IsOldClient(int)"/>). Its entchannel is the 2011 client's; the mixer's paints are
+    /// the demo's client's, decided once a demo (`VoicePresenter.OldClient`).
     /// </summary>
     public bool FollowsOldClient => _init is { } init && (IsSpeex(init) || IsOldClient(init));
 
@@ -426,7 +427,10 @@ public sealed class VoiceChannels : IDisposable
         return buffer.AsSpan(0, length);
     }
 
-    internal static bool IsSpeex(SceneVoiceInit? init) => string.Equals(init?.Codec, "vaudio_speex", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether an init names `vaudio_speex`, as `Voice_Init` matches a codec: case-insensitively.</summary>
+    /// <param name="init">The init, or null for none.</param>
+    /// <returns>True for `vaudio_speex`.</returns>
+    public static bool IsSpeex(SceneVoiceInit? init) => string.Equals(init?.Codec, "vaudio_speex", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The ring's rate, `DAT_1804611bc` as `Voice_Init` (`0x180058700`) sets it: 44100 for `steam` with no rate, else the

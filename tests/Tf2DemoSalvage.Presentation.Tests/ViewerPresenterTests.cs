@@ -1368,6 +1368,30 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>
+    /// The hop from the window and the demo to the voice presenter: the viewer's pause freezes who is drawn speaking
+    /// (D279), and the demo's client is decided once, at its first pass: a demo with no `svc_ServerInfo` reads as protocol
+    /// 0, today's client, and has no voice init.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PlaySoundsOver_APausedOrPlayedDemo_HandsTheVoiceItsFreezeAndItsClient(bool paused)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new() { Paused = paused };
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("voiced")).Loaded.ShouldBeTrue();
+
+            loader.PlaySoundsOver(new CountingSink(), () => Ears, static () => null, tick: 100);
+
+            (loader.Voice.Frozen, loader.Voice.OldClient).ShouldBe((paused, (bool?)false));
+        }
+    }
+
     [Test]
     public void InvalidateWorld_ThenProjected_AsksForOneProjection()
     {

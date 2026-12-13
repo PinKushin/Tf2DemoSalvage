@@ -175,6 +175,9 @@ public sealed partial class ViewerPresenter
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice = new();
 
+    /// <summary>The voice presenter, for a test of what each pass hands it.</summary>
+    internal VoicePresenter Voice => _voice;
+
     /// <summary>Nobody speaking: the answer for a demo whose voice plan is not laid out yet.</summary>
     private static readonly System.Collections.Generic.IReadOnlySet<int> NoSpeakers = new System.Collections.Generic.HashSet<int>();
 
@@ -233,6 +236,8 @@ public sealed partial class ViewerPresenter
 
             if (_timeline is { } demo)
             {
+                // The paint is the client build's, so it is decided once a demo.
+                _voice.OldClient = VoicePresenter.IsOldClientsDemo(demo.NetworkProtocol, demo.VoiceInits);
                 _voicePlanCancel = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
                 System.Threading.CancellationToken token = _voicePlanCancel.Token;
                 _voicePlan = System.Threading.Tasks.Task.Run(
@@ -268,10 +273,10 @@ public sealed partial class ViewerPresenter
         // The demo's own tick, on the played path: the pads and a landing's replay step by it, the plan landed or not.
         _voice.Interval = VoiceInterval(timeline);
         _voice.FirstTick = timeline.FirstTick;
-        _voice.Protocol = timeline.NetworkProtocol;
 
         // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
-        _voice.Frozen = Window.Frame().ViewerPaused;
+        // A sound-only caller has no window, and so no pause.
+        _voice.Frozen = _viewerWindow is { } window && window.Frame().ViewerPaused;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = _timeline?.RecorderEntityIndex;
