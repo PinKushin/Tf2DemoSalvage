@@ -397,7 +397,7 @@ public sealed partial class FramePresenter
         }
 
         HudState asked = state;
-        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = frame.Timeline?.Corpses;
+        IReadOnlyList<Core.Scene.SceneRagdoll>? corpses = (_moments.Source as TimelineMoments)?.CorpsesAt() ?? frame.Timeline?.Corpses;
         MapLevel? level = frame.Loaded?.Level;
         SolidBrushEntities? doors = frame.Loaded?.Doors;
 

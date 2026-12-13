@@ -1844,7 +1844,8 @@ packet older than the frame, and took the frame before's draw; the engine ran th
 frame, before every `OnDataChanged`. "Validated in the corpse's frame" is now an update after the packets read before
 the frame (`GearValidation.PacketsBefore`: the host's last `DataChanged`, the timeline's last command). And a pack so
 validated takes the condition as ITS packet left the owner, recorded as each packet is applied, not as the frame's last
-packet left him: the case round 3 filed as not modelled. The timeline reads a command a frame and the host a host frame,
+packet left him: the case round 3 filed as not modelled. The timeline's frame is a read tick (a command until round 5) and
+the host's a host frame,
 and the two agree on both cases (`RunFrame_ACorpseUpdatedLaterInItsFrame_TakesThePackItsFrameValidated`,
 `RunFrame_APackValidatedBeforeTheDeathInOneFrame_TakesThatPacketsCondition`, each the other's control).
 
@@ -1854,8 +1855,9 @@ read it as validated — the engine's answer, since every `PostDataUpdate` of th
 (`c_baseentity.cpp:2609`, `cdll_client_int.cpp:2194`). The timeline now describes a corpse made in a command again after
 the command's last packet, the same boundary as the host's frame when a host frame is one command. Held by
 `RunFrame_APackUpdatedAfterTheCorpseInItsFrame_IsClosedOnBothPaths`, the pack sent in a second packet of the corpse's
-command. A host frame spanning several commands still differs from the timeline's command a frame, as the corpse's yaw
-does (`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond`): the timeline cannot know the frame rate.
+command. A host frame spanning several ticks still differs from the timeline's tick a frame, as the corpse's yaw does
+(`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond`): the timeline cannot know the frame rate, which
+is why every per-frame reader takes the host's list once it has a frame (round 6, below).
 The re-describe pass was replaced in round 5 by one state machine on both paths, its frame a read tick (below).
 
 **A spy whose death ends his disguise validates his gear again in the corpse's own frame** (review round 4, item 4;
@@ -1934,6 +1936,19 @@ placeholder before its successor (`RunFrame_ACorpseMadeAndRemadeInOneFrame_Lists
 checkpoint taken between a corpse's packet and its frame's events carries the pending build, so a window from every tick
 lists the whole build's corpses (`Window_FromACheckpointAtEveryTick_ListsTheWholeBuildsCorpses`, D270).
 
+*Corrected in review round 6 (Sonnet):* the drawn bodies took the host's list, but the death camera
+(`ObserverRagdolls.Of`), the freeze cam's callouts (`FreezeCalloutSources`) and the decapitation sound still read the
+timeline's during play. Below the tick rate a host frame reads several ticks, and a corpse made and deleted inside one is
+never made on the host — `OnDataChanged` runs once a frame (`cdll_client_int.cpp:2020-2041`) — while the timeline,
+reading one tick a frame, makes it, aims the death camera at it and schedules its `TFPlayer.Decapitated`. Every per-frame
+reader now takes `TimelineMoments.CorpsesAt`, and a scheduled client-made sound from a corpse the host holds only as a
+placeholder does not play (`DecapitationSounds.Made`, in `SoundPresenter.FromHost`). The placeholder has no player, so
+the camera's `Latest` and the callouts' gibs pass it by. Blood was already held: it is drawn only at a drawn body's head
+attachment. Held by `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, the timeline's list
+its control. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
+so whatever next enters it is `JustCreated` and released by that arm alone; the one set read across a delete, the last
+draw's parachute, is now pruned at the frame's end, when this frame's draw no longer saw the player.
+
 The corpus comparison (`CorpusHostCorpseTests`) now also compares `GearRevalidated` and each worn item's parachute and
 vision choices on `z1800`, and the host's revalidated corpse is drawn under `tf_spectate_pyrovision` through
 `host.Corpses.All` (`PropsAt_AHostCorpseWhoseDeathEndedADisguise_TakesItsOwnFramesCvar`).
@@ -1974,7 +1989,8 @@ corpses of one slot whose pieces were both in the world drew under the same indi
 new entity list, and a new `CorpseFeed` with it.
 
 `TimelineMoments.CorpsesAt` draws the last host's corpses once it has read anything, wherever the drawn tick stands:
-past `dem_stop`, inside a tick, on a fractional step back. Only before any host frame is the timeline's list drawn.
+past `dem_stop`, inside a tick, on a fractional step back. Only before any host frame is the timeline's list drawn, and
+every other per-frame reader takes the same list (round 6).
 
 **The control found a timeline bug** (measured on `z1800`, `CorpusHostCorpseTests`). With the creation fields equal and
 in the same order for every corpse, 1,600 corpses still ended at a different tick: a corpse at index 746, born at 926,
@@ -1993,13 +2009,13 @@ round 5's one state machine): both describe at the frame's data-change events, w
 (`PlayerChild.Describe`, round 6), but the timeline's frame is a read tick and the host's a host frame, which may read
 several ticks. So only state that changes between two ticks of one host frame differs
 (`RunFrame_AFrameOfTwoPacketsWithATurn_DescribesTheCorpseFromTheSecond` asserts both), and a corpse made and released
-inside such a frame is a placeholder on the host and a corpse on the timeline. At a tick a frame, which the corpus test
-plays, the two are the same.
+inside such a frame is a placeholder on the host and a corpse on the timeline. That is why no per-frame reader takes the
+timeline's list once a host has a frame (round 6). At a tick a frame, which the corpus test plays, the two are the same.
 
 **Not moved, and why.** The whole-demo readers stay on the timeline until their own groups: the corpse physics record
-(D181, above Valve, simulated ahead in the background), the blood and decapitation-sound schedules (`BurstEffects`,
-`DecapitationSounds`, group C's client-made sounds), the freeze-cam callouts and the observer's ragdoll target
-(`FreezeCalloutSources`, `ObserverRagdolls`), and the probes (group H). *Corrected in review round 1:* this said they
+(D181, above Valve, simulated ahead in the background, and the death camera's record of it), the blood and
+decapitation-sound schedules (`BurstEffects`, `DecapitationSounds.For`, group C's client-made sounds; each is held to the
+host's list as it plays, above), and the probes (group H). *Corrected in review round 1:* this said they
 "agree with what is drawn". The D181 record cannot be fed from the host, because it is built over the whole demo before
 play reaches a corpse; it reads the timeline's list, which matches the host's except for the multi-packet-frame cases
 above. Those cases are group G's, where a seek's host rebuilds the list it draws.

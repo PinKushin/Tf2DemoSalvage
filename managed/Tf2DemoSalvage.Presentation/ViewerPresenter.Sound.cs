@@ -163,7 +163,8 @@ public sealed partial class ViewerPresenter
             _audioClock.Elapsed.TotalSeconds,
             recorded,
             _effects.Skip,
-            landed?.HudHeard);
+            landed?.HudHeard,
+            landed?.Corpses.All);
 
         long voiceAt = Stopwatch.GetTimestamp();
         PlayVoice(output, tick, ears.Origin, ears.Right);

@@ -50,4 +50,16 @@ public static class DecapitationSounds
 
         return [.. sounds.OrderBy(static sound => sound.Tick)];
     }
+
+    /// <summary>Whether a scheduled client-made sound comes from anything but a corpse this list never built.</summary>
+    /// <param name="corpses">The corpses an entity list built (<see cref="DemoHost.Corpses"/>).</param>
+    /// <param name="sound">A scheduled sound.</param>
+    /// <returns>Whether it plays.</returns>
+    /// <remarks>
+    /// The schedule's decapitations come from the timeline's corpses, built one read tick at a time. A host frame that spans
+    /// ticks builds only what its entity list holds at its end (`OnDataChanged` runs once a frame), so a corpse made and
+    /// deleted inside one is a placeholder there, ending before it starts, and the sound it would emit is never made.
+    /// </remarks>
+    public static bool Made(IReadOnlyList<SceneRagdoll> corpses, SceneSound sound) =>
+        !corpses.Any(corpse => corpse.EntityIndex == sound.EntityIndex && corpse.FirstTick == sound.Tick && corpse.LastTick < corpse.FirstTick);
 }

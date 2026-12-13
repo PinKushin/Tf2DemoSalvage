@@ -4409,7 +4409,8 @@ public sealed class DemoTimeline
         /// </summary>
         /// <remarks>
         /// What starts fresh with the object: its animation state (feet yaw, gesture slots, jump, air walk, deployed pose),
-        /// the burn effect's start time (<c>m_flBurnEffectStartTime</c>, zero in the constructor), the position history its velocity is estimated from, and the weapon last seen in its hand.
+        /// the burn effect's start time (<c>m_flBurnEffectStartTime</c>, zero in the constructor), the position history its velocity is estimated from. The weapon last
+        /// seen in its hand is the corpse feed's, cleared for a new object as it reads the packet (<c>CorpseFeed.Observe</c>).
         /// The share-when-unchanged caches (<c>carriedBefore</c> and the rest) compare by value and need nothing.
         /// </remarks>
         private void SettlePlayerOccupants()

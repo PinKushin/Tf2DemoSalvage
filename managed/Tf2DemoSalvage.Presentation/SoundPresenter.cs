@@ -467,6 +467,7 @@ public sealed partial class SoundPresenter(
     /// <param name="recorded">The recorder's networked soundscape when the ears are its own — <see cref="RecordedSoundscape"/>.</param>
     /// <param name="move">The frame's skip decision, or null to let the schedule decide.</param>
     /// <param name="heard">What the host landed on <paramref name="tick"/> has read (<see cref="DemoHost.HudHeard"/>), or null to play the schedule's.</param>
+    /// <param name="corpses">That host's corpses (<see cref="DemoHost.Corpses"/>): a scheduled sound from a corpse it never built does not play.</param>
     /// <returns>What each phase cost, for the caller's own ledger.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
     public SoundPhases Update(
@@ -477,7 +478,8 @@ public sealed partial class SoundPresenter(
         double now,
         SceneSoundscape? recorded = null,
         FrameSkip? move = null,
-        HudHeard? heard = null)
+        HudHeard? heard = null,
+        IReadOnlyList<SceneRagdoll>? corpses = null)
     {
         ArgumentNullException.ThrowIfNull(output);
 
@@ -512,7 +514,7 @@ public sealed partial class SoundPresenter(
             Pass(move);
         }
 
-        IReadOnlyList<SceneSound> starting = FromHost(schedule.Advance(tick, skipped), schedule.Repositioned, heard, tick);
+        IReadOnlyList<SceneSound> starting = FromHost(schedule.Advance(tick, skipped), schedule.Repositioned, heard, corpses, tick);
 
         // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
         // batch deals on top of the playthrough's deck.
@@ -693,6 +695,7 @@ public sealed partial class SoundPresenter(
     /// <param name="scheduled">The schedule's sounds this frame crossed.</param>
     /// <param name="repositioned">Whether the schedule took the move for a skip (<see cref="SoundSchedule.Repositioned"/>).</param>
     /// <param name="heard">What the host landed on <paramref name="tick"/> has read, or null for none.</param>
+    /// <param name="corpses">That host's corpses, or null for none (<see cref="DecapitationSounds.Made"/>).</param>
     /// <param name="tick">The tick now played.</param>
     /// <remarks>
     /// `CClientState::ProcessSounds` (engine.dll x64 `0x1801f98b0`) queues each sound as it is read and `CL_DispatchSounds`
@@ -700,7 +703,8 @@ public sealed partial class SoundPresenter(
     /// schedule: the static sounds and stops it starts can be older than anything the host still holds. The client-made
     /// sounds stay on the schedule and are merged as it merges them (<see cref="ExplosionSounds.Merged"/>).
     /// </remarks>
-    private IReadOnlyList<SceneSound> FromHost(IReadOnlyList<SceneSound> scheduled, bool repositioned, HudHeard? heard, int tick)
+    private IReadOnlyList<SceneSound> FromHost(
+        IReadOnlyList<SceneSound> scheduled, bool repositioned, HudHeard? heard, IReadOnlyList<SceneRagdoll>? corpses, int tick)
     {
         if (repositioned || heard is null || _playedTo is not { } after || after < heard.CoveredAfter)
         {
@@ -730,7 +734,7 @@ public sealed partial class SoundPresenter(
         List<SceneSound> clientMade = [];
         foreach (SceneSound sound in scheduled)
         {
-            if (!sound.FromServer)
+            if (!sound.FromServer && (corpses is null || DecapitationSounds.Made(corpses, sound)))
             {
                 clientMade.Add(sound);
             }

@@ -752,11 +752,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>
     /// The corpses drawn (D283 group F): those the host's entity list has created (<see cref="DemoHost.Corpses"/>) once it has
     /// read anything, whether or not it stands on the drawn tick — past `dem_stop`, a frame held across a tick, a step back
-    /// inside one; the timeline's only before any host has (a seek's own host is group G's). Both are in creation order, so
-    /// the host's is the start of the timeline's and a corpse keeps its drawn index.
+    /// inside one; the timeline's only before any host has (a seek's own host is group G's). Every per-frame reader takes
+    /// this one list — the drawn bodies, the death camera, the freeze cam's callouts — and the decapitation sound is held to
+    /// it (`DecapitationSounds.Made`), because a host frame spanning ticks builds only what its entity list holds at its end:
+    /// a corpse made and deleted inside one is a placeholder there, with no player, which the timeline built in full. Only
+    /// the whole-demo corpse record stays on the timeline (<see cref="RecordedCorpses"/>, D181), which is above Valve.
     /// </summary>
     /// <returns>The corpses.</returns>
-    internal IReadOnlyList<SceneRagdoll> CorpsesAt() =>
+    public IReadOnlyList<SceneRagdoll> CorpsesAt() =>
         Playback is { Host: { Frame: not null } host } ? host.Corpses.All : timeline.Corpses;
 
     /// <summary>Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsAt"/> draws them with (D181).</summary>

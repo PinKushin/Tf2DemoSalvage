@@ -101,12 +101,13 @@ internal sealed class GearValidation
         {
             int index = entity.EntityIndex;
 
-            // A released client object takes its queued event (`~C_BaseEntity`, `c_baseentity.cpp:986`) and its state with it:
-            // a `Delete`, or a new object made in the slot — a new serial or any `Enter` of a full packet (B877) — whose
-            // `m_bDisguised` starts false and which has drawn nothing.
-            bool released = entity.UpdateType == EntityUpdateType.Delete
-                || (table.TryGet(index, out EntityState? made) && made.JustCreated);
-            if (released)
+            // A released client object takes its queued event (`~C_BaseEntity`, `c_baseentity.cpp:986`) and its state with it,
+            // and a new object made in the slot — a new serial or any `Enter` of a full packet (B877) — starts with
+            // `m_bDisguised` false, having drawn nothing. Its first update is where both are forgotten. A `Delete` needs no
+            // arm of its own: the table drops the slot (`EntityStateTable.Apply`), so whatever enters it next, in this frame or
+            // a later one, is `JustCreated`. Until then only the last draw's parachute is read for it, which is what that draw saw, and the
+            // frame's end drops it (`EndFrame`).
+            if (table.TryGet(index, out EntityState? made) && made.JustCreated)
             {
                 _queued.Remove(index);
                 _created.Remove(index);
@@ -166,6 +167,12 @@ internal sealed class GearValidation
         foreach (EntityState player in table.OfClass(DemoTimeline.PlayerClassName))
         {
             TfWeaponModels.NoteParachute(_parachuting, player);
+        }
+
+        // A player deleted this frame was not drawn holding anything; until this frame's draw, the last one's still stands.
+        if (_parachuting.Count > 0)
+        {
+            _parachuting.RemoveWhere(player => !table.TryGet(player, out _));
         }
 
         _queued.Clear();

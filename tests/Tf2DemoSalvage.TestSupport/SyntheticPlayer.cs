@@ -1222,6 +1222,7 @@ internal static class SyntheticPlayer
     /// <param name="madeTwiceAt">
     /// A tick whose command makes a corpse in the first's slot, then, in a second packet, another with a new serial there.
     /// </param>
+    /// <param name="damageCustom">Each corpse's <c>m_iDamageCustom</c>, in the schema only when given.</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1239,7 +1240,7 @@ internal static class SyntheticPlayer
         bool undisguisedLater = false, bool gearAfterCorpse = false, bool gearCommandAfterCorpse = false,
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
-        (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null)
+        (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1327,6 +1328,7 @@ internal static class SyntheticPlayer
                     UnsignedInt("m_iClass", bits: 4),
                     UnsignedInt("m_iTeam", bits: 3),
                     UnsignedInt("m_iPlayerIndex", bits: 7),
+                    .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
                 ]),
                 ArrayTable("m_iTeam"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iTeam", "m_iTeam")]),
@@ -1406,16 +1408,21 @@ internal static class SyntheticPlayer
             ]
             : [];
 
-        DecodedEntity Corpse(EntityUpdateType update) =>
-            Entity(decoder, RagdollClassId, RagdollEntityIndex, new Dictionary<string, PropertyValue>
+        DecodedEntity Corpse(EntityUpdateType update)
+        {
+            Dictionary<string, PropertyValue> sent = new()
             {
                 ["m_iClass"] = PropertyValue.FromInt(playerClass),
                 ["m_iTeam"] = PropertyValue.FromInt(deadTeam),
                 ["m_iPlayerIndex"] = PropertyValue.FromInt(Dead),
-            }) with
-            {
-                UpdateType = update,
             };
+            if (damageCustom is { } how)
+            {
+                sent["m_iDamageCustom"] = PropertyValue.FromInt(how);
+            }
+
+            return Entity(decoder, RagdollClassId, RagdollEntityIndex, sent) with { UpdateType = update };
+        }
 
         // `TF_COND_PARACHUTE_ACTIVE` is condition 80, bit 16 of `m_nPlayerCondEx2`.
         List<DecodedEntity> Entities(
