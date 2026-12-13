@@ -40673,7 +40673,7 @@ sync on open), and the open item above about the menu is closed by it.
 
 **Wired 2026-10-15 (`fix/demo-voice`).** `svc_VoiceData` and `svc_VoiceInit` now reach playback: the timeline keeps
 them (`DemoTimeline.Voice`, `VoiceInits`), `VoicePlan` lays them out as the engine's five voice channels would play
-them, and `VoicePresenter` starts each run on `CHAN_VOICE_BASE + index`. Every behaviour and its engine.dll address:
+them (`VoicePlan` was deleted in D283 group C: the presenter now runs the engine's voice channels itself, finding 118), and `VoicePresenter` starts each run on `CHAN_VOICE_BASE + index`. Every behaviour and its engine.dll address:
 `docs/findings/31-game-audio.md`, "Demo voice". Not ported, each a divergence a listener can hear:
 
 1. **The voice duck — FIXED 2026-11-14 (`fix/b549-voice-duck`).** While any voice channel is ASSIGNED (from the first
@@ -40728,7 +40728,7 @@ them, and `VoicePresenter` starts each run on `CHAN_VOICE_BASE + index`. Every b
    packet whose speaker's name (`GetPlayerInfo(m_nFromClient + 1)`) does not contain the filter, by CRT `strstr`
    (`FUN_18031b9dc`), so case-sensitive; default "" (`FUN_180011c50`) keeps everyone. `SceneVoice.Speaker` carries the
    name at the packet's tick, so a rename mid-demo filters each packet by the name it was spoken under; `VoicePlan.From`
-   skips the rest, and the presenter re-plans when the ConVar changes. Tests:
+   skips the rest (deleted in D283; `VoicePresenter.Filter` now drops them as `ProcessVoiceData` hands them on), and the presenter re-plans when the ConVar changes. Tests:
    `VoiceConformanceTests.From_AVoiceFilter_KeepsOnlySpeakersWhoseNameContainsIt`,
    `SceneVoiceConformanceTests.Voice_APacketBeforeAndAfterARename_CarriesEachTimesName`.
 5. **A `Voice_Init` mid-speech — FIXED 2026-11-14 (`fix/b549-voice-duck`).** The plan ended the channel, but the sound
@@ -45656,7 +45656,7 @@ restored by its inverse edit.
    `ServerConVars`), `nan` failed. A full `MotionAt` run is not needed for this: it would add a map and user commands, and
    neither touches the loser flag.
 6. *Callers of `EngineConVar.Number` and `FormatException` (Sonnet)* — checked with the C# LSP's `find_references`:
-   `ServerSoundClock`, `AudioOutput`, `VoiceOverdrive`, `SpeechDucker`, `SoundGain`, `VoiceAutoGain`, `VoicePlan`,
+   `ServerSoundClock`, `AudioOutput`, `VoiceOverdrive`, `SpeechDucker`, `SoundGain`, `VoiceAutoGain`, `VoicePlan` (since deleted, D283),
    `VoicePresenter`, `ServerConVars.Number`, `DemoViewConVars`, `ViewerSettings`' defaults, and the tests
    `MovementConVarConformanceTests` and `EngineConVarsLookupTests`. None is inside a `catch`; the solution's
    `FormatException` handlers are `SoundSample`'s file decode, `AssemblyText`, `DemoAssembly` and `ShotSidecar.Read`, none
@@ -55414,7 +55414,7 @@ playthrough. Round 10's brief asked each seat for that family by name; the fixes
   sound is asked by the frame reaching 610, which a 3-tick frame never showed exactly — a test fault found on the way).
 - **Fable M3**: the streak banner survived a seek; `TfStreakNotice.Forget` at the reset frame (`65624e562`).
 - **GLM F1**: a jump re-queued each voice spurt at its next packet (the engine's reload); it lands the playthrough's
-  channel — `VoicePlan.Build` closes a channel where it drains, so a spurt is one channel played out at normal speed
+  channel — `VoicePlan.Build` (since deleted, D283) closes a channel where it drains, so a spurt is one channel played out at normal speed
   (`d025ef824`); and the HUD speaker list is replayed from where it was last empty, the window's thinks hearing the
   playthrough's speakers (`7e0ce2302`). *Interpolated*: every replayed think counts as drawn.
 - **Fable L4** (`_hudLanding` forgotten by `DropRebuild`) and **L3** (a memory claim marked interpolated): `bf58d5885`;

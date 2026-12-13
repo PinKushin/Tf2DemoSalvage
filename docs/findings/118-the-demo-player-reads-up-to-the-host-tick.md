@@ -2846,7 +2846,8 @@ The review of `5386cebd3`.
   paint's read-ahead and the free time after a pad that starves, so it could differ from playback by a tick.
   `VoicePlan` is deleted. `VoicePresenter.LaySpeakers` runs the presenter's own `Update` once a tick over every packet,
   with decoders that write silence (`VoiceChannels.Counting`). Who speaks depends only on how many samples each packet
-  writes, never on their values. Ticks with no channel in use skip to the tick before the next packet. A test runs
+  writes, never on their values. Every tick from the one before the first packet is a pass, idle ones too, so the
+  mixer's paints keep the playthrough's pace. A test runs
   six speakers and a second init through both and compares the speaking set at every tick from 0 to 260.
 - **The 0x5800 cap holds for CELT too** (*read*). x64 `Voice_AddIncomingData` (`0x180056eb0`) passes 0x5800 as the
   output size to the codec's `Decompress` (`[codec+0x20]`). The CELT plugin's `VoiceCodec_Frame::Decompress` (x64
@@ -2990,8 +2991,54 @@ with the playthrough, which D270 makes a divergence. The landing now replays the
 first tick (`VoicePresenter.FirstTick`, set from the demo's first tick), at 1x, with the first frame's wall time 0 as a
 playthrough's first pass has. Frames with no voice are only painted, with no decode. The live device then takes the
 replay's state (`SoundPaint.CopyFrom`). A pass before `FirstTick` is set throws, since no default is right. The
-conformance tests compare a playthrough and a jump to the same tick, at 0.015 s frames (689.0625 output samples, which
+conformance tests compare a playthrough and a jump to the same tick, at 0.015 s frames (661.5 output samples, which
 512 does not divide): the same queue, the same paint state, the same voice samples.
+
+**The limit of "exact"** (review round 12, item 6). The landing is exact against the *one-pass-per-tick ideal at 1x*:
+a playthrough that ran one host frame a tick, each a tick's interval of wall time. The viewer's real playthrough runs
+on the wall clock. It may run several passes in one tick, or stall, and `S_Update` paints on that clock (`frametime`
+is `CEngine::GetFrameTime`, above). So at a landing the device's queue can differ from what this viewer actually played
+by up to one 512-sample buffer. That is not a defect under D270. D270 makes a seek reproducible: the same tick gives the
+same state on every seek. A record of the wall clock of each pass actually played would make it depend on how the
+viewer happened to run, and a seek before any play would have no record to replay. The played path keeps the wall
+clock, because that is `S_Update`'s parity.
+
+#### Review round 12 (2026-12-13)
+
+- **The mixer is the demo's client from the first pass** (*read*: `0x1017afa0` against `0x1800306c0`, above). The
+  paint algorithm belongs to the client build, so it follows the demo's protocol (`VoicePresenter.Protocol`, the
+  same 1-to-23 rule as the entchannel), not the init in force. Before the first init, after a deinit and under a
+  refused init, a protocol 16 demo now paints the 2011 way: its first pass of nothing paints 4412, where today's
+  client paints 9 buffers, 4608. `vaudio_speex` still makes the old client paint at any protocol (D288).
+- **The 2011 client paints from where it left off after a hitch** (*read*, `engine-2011.dll`). `S_Update_Guts`
+  (`FUN_10185570`) calls `GetSoundTime` (`FUN_10183050`), then the device's end function (`0x1017afa0`).
+  `0x1017afa0` matches the port instruction by instruction:
+  - `cvtsi2ss` of the rate, times `mixahead`, plus `soundtime`, then a `jle` against `paintedtime`;
+  - `& 3`, then `+ 4 - (n & 3)`;
+  - `n - 1` against `0x1fe` with an unsigned `ja`, else `0x200`;
+  - the buffer from `+0x70` / `+0x60`, and the same `+ 4 - (end & 3)` clamp.
+
+  `MIX_PaintChannels` (`FUN_1019a8b0`) loops `while paintedtime < end` in chunks of at most 0x3fc. No
+  `paintedtime < soundtime` clamp exists on either path. So when the device overruns the mixer (a 1 s hitch), the next
+  paint runs from the old `paintedtime` up to the new end: 48508 samples in 48 chunks, not just the 8820 ahead of
+  `soundtime`. `SoundPaint.PaintOld` already did this. A test now pins it, with tests for each no-paint branch and the
+  round-up.
+- **What a landing's device still holds is cut at a whole source sample.** `Tape.Unplayed` used to keep the part of a
+  paint after the play position in proportion. It now skips `(played - from) / (44100 / rate)` source samples, which is
+  the pass's own mapping: a pass at `rate` paints each source sample over `44100 / rate` output samples, in order.
+  *Arithmetic, with one known inexactness:* the first read after a start is one sample ahead (`FirstRead`), so its last
+  sample belongs to the next paint's span. A landing within that one sample's span drops it.
+- **A paused frame holds who is drawn speaking** (D279). While the viewer is paused the voice plays on, as round 2
+  ruled, so its ring drains and `Voice_Idle` frees the channel. The HUD's list and the head labels read
+  `VoicePresenter.Speaking`, and that set used to drop the speaker on a paused frame. Round 2's point covers only
+  the icon's own animation, which steps on `gpGlobals->frametime`. `VoicePresenter.Frozen`, set from the viewer's pause,
+  now holds the set. A landing, which is a seek while paused, still shows its own tick's speakers.
+- **A landing past a forgotten init is the playthrough's** (review item 5, *rejected as a defect*). A landing replays
+  every init over the span the host no longer holds, while a played pass over that span would run none. That is right:
+  the oracle is a playthrough that heard everything (D270), and `HudHeard` keeps every init. A played pass over an
+  uncovered span is never the state that stays, because the first covered pass after it is a landing. A test lands one
+  frame after a forgotten `vaudio_speex` init and matches the playthrough's channels and paint clock. Removing the
+  replayed init turns it red.
 
 #### Where the round 11 text above was right
 

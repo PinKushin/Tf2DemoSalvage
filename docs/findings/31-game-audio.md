@@ -1295,7 +1295,9 @@ packet that arrives, behind a fresh pad, a fresh gain and a fresh decoder.
 
 **The choices that are ours, not the engine's** — each is a place a listener could tell the difference:
 
-1. **The channel layout assumes playback at the recording's own speed.** `VoicePlan` decides channel assignment, the
+1. **The channel layout assumes playback at the recording's own speed.** *Superseded:* `VoicePlan` was deleted in
+   D283 group C, and the presenter now runs the engine's voice channels on the played path (finding 118). As written
+   then: `VoicePlan` decides channel assignment, the
    plan's starves and buffer overflow once, in demo time. At another speed the presenter starves and resumes on the
    real transport — the mixer reads on the wall clock, packets arrive on demo time — so slow playback stutters as the
    engine's does, but which of five channels a resume lands on, and overflow at speed, are the 1x plan's.
