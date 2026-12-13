@@ -86,15 +86,20 @@ public sealed class SoundPresenterDecapitationDealsTests
     /// and the corpse is built at 51. A sound at or before the pre-roll's last tick is dealt by the pre-roll, against its
     /// timeline, which built the corpse, and is forgotten (49); one after it is the landing frame's, which the playthrough's
     /// frame at 50 queues as well, and plays once when its corpse is built (50). Each lands with the deck of a playthrough,
-    /// played one frame a tick, that read the corpse at 51. The control: with no landing, it plays once.
+    /// played one frame a tick, that read the corpse at 51. The control: with no landing, it plays once. A paused snap lands
+    /// with no skip (`CritPowerSounds`, B903 review 14), so nothing but the landing's own clear forgets what waited before
+    /// it (round 14, Sonnet).
     /// </summary>
     /// <param name="made">The decapitation's tick.</param>
     /// <param name="lands">Whether a seek lands between the queueing frame and the one that builds the corpse.</param>
+    /// <param name="skips">Whether the landing's frame takes a skip: a seek's does, a paused snap's does not.</param>
     /// <param name="expected">How many waves were opened.</param>
-    [TestCase(50, false, 1, TestName = "Update_ADecapitationWaitingWithNoLanding_PlaysWhenItsCorpseIsBuilt")]
-    [TestCase(49, true, 0, TestName = "Update_ADecapitationTheLandingsPreRollDealt_IsNotPlayed")]
-    [TestCase(50, true, 1, TestName = "Update_ADecapitationWaitingAtTheLandingsOwnTick_PlaysOnceWithThePlaythroughsDeck")]
-    public void Update_ADecapitationWaitingAcrossALanding_PlaysAsThePlaythroughDoes(int made, bool lands, int expected)
+    [TestCase(50, false, true, 1, TestName = "Update_ADecapitationWaitingWithNoLanding_PlaysWhenItsCorpseIsBuilt")]
+    [TestCase(49, true, true, 0, TestName = "Update_ADecapitationTheLandingsPreRollDealt_IsNotPlayed")]
+    [TestCase(50, true, true, 1, TestName = "Update_ADecapitationWaitingAtTheLandingsOwnTick_PlaysOnceWithThePlaythroughsDeck")]
+    [TestCase(49, true, false, 0, TestName = "Update_ADecapitationAPausedSnapsPreRollDealt_IsNotPlayed")]
+    [TestCase(50, true, false, 1, TestName = "Update_ADecapitationWaitingAtAPausedSnapsOwnTick_PlaysOnceWithThePlaythroughsDeck")]
+    public void Update_ADecapitationWaitingAcrossALanding_PlaysAsThePlaythroughDoes(int made, bool lands, bool skips, int expected)
     {
         SceneSound[] sounds = [Decapitation(made, 0, 7)];
         SceneRagdoll[] built = [Corpse(7, made, built: true)];
@@ -109,7 +114,7 @@ public sealed class SoundPresenterDecapitationDealsTests
 
         if (lands)
         {
-            Land(presenter, sounds, built, 50);
+            Land(presenter, sounds, built, 50, skips);
         }
 
         Play(presenter, 51, 51, built);
@@ -149,8 +154,8 @@ public sealed class SoundPresenterDecapitationDealsTests
         presenter.SaveDeck().Fingerprint().ShouldBe(played.SaveDeck().Fingerprint());
     }
 
-    /// <summary>A seek landing at <paramref name="at"/>: a pre-roll from 40 dealt through the tick before over a timeline of <paramref name="timelines"/>, adopted, then the landing's frame, which takes the seek's skip.</summary>
-    private static void Land(SoundPresenter presenter, IReadOnlyList<SceneSound> sounds, IReadOnlyList<SceneRagdoll> timelines, int at)
+    /// <summary>A landing at <paramref name="at"/>: a pre-roll from 40 dealt through the tick before over a timeline of <paramref name="timelines"/>, adopted, then the landing's frame, which takes the seek's skip when <paramref name="skips"/> (a paused snap takes none).</summary>
+    private static void Land(SoundPresenter presenter, IReadOnlyList<SceneSound> sounds, IReadOnlyList<SceneRagdoll> timelines, int at, bool skips = true)
     {
         SoundPresenter deals = SoundPresenter.DealsOnly(presenter.Scripts!, sounds, timeline: DemoTimeline.ForTracks([], corpses: timelines));
         for (int tick = 40; tick < at; tick++)
@@ -161,7 +166,8 @@ public sealed class SoundPresenterDecapitationDealsTests
         // As production runs it: no sound step runs while the pre-roll is skipping (`ViewerPresenter.StepSounds` returns at
         // `FollowListener`), so the landing's own frame is the first `Update` after the jump and takes its skip.
         presenter.AdoptDeck(deals, at - 1);
-        presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), at, Ears, EarsRight, now: 0d, move: new FrameSkip(at, 1, 1) { Skipped = true }, corpses: []);
+        FrameSkip? move = skips ? new FrameSkip(at, 1, 1) { Skipped = true } : null;
+        presenter.Update(new ScriptWaveDeckConformanceTests.Silent(), at, Ears, EarsRight, now: 0d, move: move, corpses: []);
     }
 
     /// <summary>

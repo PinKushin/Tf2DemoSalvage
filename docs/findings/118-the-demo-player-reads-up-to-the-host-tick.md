@@ -2144,6 +2144,12 @@ comment "A seek's move is its landing's to take"), so the landing's own `Update`
 the skip in the same call as `DealRebuiltLanding`. The tests now land that way. `SoundPresenter.WaitingDecapitations`,
 read only by a test whose play count already caught the same failure, is deleted (D180).
 
+*Corrected in review round 14 (Sonnet, Fable):* a paused snap is the exception. `Snap` calls `BeginRebuild` with no
+`ReplaySkip` (`FramePresenter.Seek.cs`), so its landing takes no skip, `Kept` forgets nothing, and `DealRebuiltLanding`'s
+clear is the only guard there. Two snap cases now land with no skip
+(`Update_ADecapitationAPausedSnapsPreRollDealt_IsNotPlayed`,
+`Update_ADecapitationWaitingAtAPausedSnapsOwnTick_PlaysOnceWithThePlaythroughsDeck`), red with that clear removed.
+
 And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
 children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
