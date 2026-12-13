@@ -2389,3 +2389,55 @@ with a test. *Read from the disassembly.*
 `RES_PRELOAD` is on no list and never loads here; a `RES_PRELOAD` entry arriving mid-match loads at level load rather
 than in the frame that reads it. No demo measured has either (the counts above). Both are the loader port's, and
 `HudHeard.Precaches` is its input: the host already hands each arrival over in the frame that reads it.
+
+### Group D, the loader port: every branch of the engine's model lookup (2026-12-13, read)
+
+Read before the loader port, from TF2's x64 engine.dll as installed, to fill what the sections above left open. The
+dynamic loader's queue, `AddRef`, callbacks and unload pass are in "the worn items" above and are not repeated here.
+*Read from the binary* unless marked.
+
+**`CModelInfoClient::GetModel( int index )`** (`IVModelInfo` slot 1, `0x1801c9d90`) has three routes, chosen by the index
+(`ivmodelinfo.h:90-99`):
+
+1. **`index >= -1`, a precache index.** Forwarded to `CClientState::GetModel` (`0x1800a2da0`), below.
+2. **Odd and below −1, a client-only dynamic model.** Returns the `model_t` of local record `(-2 - index) >> 1`, or
+   null when there is none. The record exists once `RegisterDynamicModel( name, true )` made it, loaded or not.
+3. **Even and below −1, a networked dynamic model.** Returns the cached `model_t` of `DynamicModels` entry
+   `(-2 - index) >> 1`. On a miss it reads the entry's name, prefixes `models/` for a demo whose protocol is below
+   `0x14`, asks the model loader's `GetDynamicModel` (vtable `+0xe8`, `0x1800faf30`, which makes the record and loads
+   nothing), caches the record and returns it.
+
+So a dynamic index always answers a record. Whether its data is loaded is `IsDynamicModelLoading`, and the entity draws
+nothing until it is not (`c_baseanimating.cpp:3158`).
+
+**`CClientState::GetModel( int index )`** (`0x1800a2da0`):
+
+- No `modelprecache` table, an index outside `1..4095`, or an index past the table's count: null.
+- A slot already holding a model: that model.
+- **An empty slot loads now, synchronously, inside the call.** It reads the entry's name, prints `client model cache
+  miss on %s` when `host_showcachemiss` is set, and loads through `GetModelForName( name, FMODELLOADER_CLIENT )`. A
+  failed load on an entry whose user data has flag 1 (`RES_FATALIFMISSING`) disconnects (`Cannot continue without
+  model %s`). The result, null or not, is stored in the slot.
+- Index 1, the world, never loads here: `Attempting to get world model before it was loaded`.
+
+**`SetModel( int index )`** (`0x1800a3d10`), the `modelprecache` callback, stores a model in the slot only when it
+preloads, and stores NULL otherwise. It preloads when flag 2 (`RES_PRELOAD`) is set or the command line has
+`-preload`, and never under `-nopreload` or `-nopreloadmodels`. So a callback fired again for an entry without the
+flag empties its slot, and the next `GetModel` loads it again.
+
+**What asks.** `C_BaseEntity::ValidateModelIndex` ends in `SetModelByIndex( m_nModelIndex )`, which reads
+`modelinfo->GetModel( index )` (`c_baseentity.cpp:2494-2532`); it runs in `PostDataUpdate` and again in `DrawModel`. So a precache entry without `RES_PRELOAD`
+loads in the frame whose entity update first names it, and that frame takes the load's time. The level's own model
+is asked for by `CL_RegisterResources` (`0x18008d610`), which reads `GetModel( 1 )` at signon.
+
+**`GetModelIndex( const char *name )`** (`IVModelInfo` slot 2, `0x1801ca310`) answers, in order: the `modelprecache`
+index; else the `DynamicModels` entry's dynamic index `(-1 - entry) * 2` (with the same `models/` retry for old
+protocols); else `GetModelClientSideIndex` (slot `+0x198`); else −1. A model named only by the client's own
+registrations still has an index. *The slot name is interpolated from the header's order.*
+
+**What that leaves for the port.**
+
+- A `modelprecache` entry loads in its `SetModel` when it preloads, else on the first entity that names it.
+- A `DynamicModels` entry, and any client-registered model, loads through the dynamic loader when an entity
+  references it: queued, one at a time, at least two frames, the entity undrawn meanwhile.
+- D287's one step on top references every dynamic model the recording will register, at level load, and holds it.
