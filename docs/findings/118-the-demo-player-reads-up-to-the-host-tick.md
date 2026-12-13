@@ -2496,8 +2496,10 @@ One part is still not the engine's: an unloaded model's vertices stay in the set
 because the set packs once and only appends. The model draws and loads as the engine's does; only the memory is not
 given back.
 
-**D287 is now one step on top of that loader** (`DemoModels.LookAhead`). It holds every `DynamicModels` entry the
-recording registers, from any entity, plus the items' schema, attachment and wire models, from the level load. So
+**D287 is now one step on top of that loader** (`DemoModels.LookAhead`). It holds every `DynamicModels` entry that an
+entity of the recording names, plus the items' schema, attachment and wire models, from the level load. An entry the
+server registers but no entity names is not held: the engine reads one only when an entity references it, so holding it
+spends heap the engine does not (z1800 registers 20 such entries, f12 3; measured with `level-load` below). So
 `ModelLoader` finds each one already held. `DemoModels.Needed(..., lookAhead: false)` is the engine's own list. The frame
 test shows the difference and nothing else: without the step, a dynamic model's entity draws nothing in the frame that
 names it and draws from the next frame on. With the step, it draws from the first frame

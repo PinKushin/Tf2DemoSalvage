@@ -120,19 +120,24 @@ public sealed class DemoModelsTests
 
     /// <remarks>
     /// **D287 is one step on top, and nothing else differs** (D283 group D): the list with the look-ahead is the list
-    /// without it plus <see cref="DemoModels.LookAhead"/>, which holds every <c>DynamicModels</c> entry (an item's and any
-    /// other entity's) and the items' wire models. Without it the engine's own list keeps the signon's table entry and
-    /// none of the dynamic ones.
+    /// without it plus <see cref="DemoModels.LookAhead"/>, which holds every <c>DynamicModels</c> entry an entity names (an
+    /// item's and any other entity's) and the items' wire models. An entry no entity names stays off: the engine never
+    /// reads it, so holding it would be heap the engine does not spend. Without the look-ahead the engine's own list keeps
+    /// the signon's table entry and none of the dynamic ones.
     /// </remarks>
     [Test]
     public void Needed_WithAndWithoutTheLookAhead_DifferByTheLookAheadAlone()
     {
         GameContent game = Empty();
+        Core.Scene.ScenePropTrack prop = new(5, "models/props/dynamic_prop.mdl");
+        prop.Add(1, new Core.Scene.ScenePose());
         Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
         [
             Arrival(2, "models/props/static.mdl"),
             Arrival(0, "models/props/dynamic_prop.mdl", Core.Scene.ModelPrecache.DynamicTableName),
-        ]);
+            Arrival(1, "models/props/dynamic_unnamed.mdl", Core.Scene.ModelPrecache.DynamicTableName),
+        ],
+        [prop]);
         Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
         carried.WireModels.Add(StyledHat);
 
