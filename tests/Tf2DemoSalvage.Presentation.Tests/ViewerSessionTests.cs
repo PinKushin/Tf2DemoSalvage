@@ -3536,7 +3536,15 @@ public sealed class ViewerSessionTests
 
         public int Silences { get; private set; }
 
-        public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel) => 0;
+        /// <summary>The entity of each sound started, in order.</summary>
+        public List<int> Started { get; } = [];
+
+        public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
+        {
+            Started.Add(entity);
+
+            return 0;
+        }
 
         public bool SetVoiceGain(int voice, float gain) => false;
 
@@ -3983,6 +3991,91 @@ public sealed class ViewerSessionTests
         ObserverRagdolls.Of(timeline.Corpses, new Dictionary<int, System.Numerics.Vector3>(), DeadPlayer, Made)
             .ShouldNotBeNull("the control: the timeline made it");
         rig.Session.Presenter.CorpseOf(DeadPlayer, Made).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// **The session plays a decapitation only for a corpse the host built** (D283 group F, round 7): the install carries a
+    /// `TFPlayer.Decapitated` script, so the schedule holds the second corpse's sound at 105. One played frame reads 105
+    /// and 106, so the host never makes a corpse deleted at 106 and its sound is not played; one deleted at 115 is made,
+    /// and its sound is (`c_tf_player.cpp:1239-1245`, `OnDataChanged` once a frame, `cdll_client_int.cpp:2020-2041`).
+    /// Through `ViewerSession.RenderFrame` and `PlaySoundsOver` at the host's tick, which the rig's transport does not
+    /// carry and the session's own frame asks at.
+    /// </summary>
+    /// <param name="deleted">The tick the second corpse is deleted at.</param>
+    /// <param name="expected">How many decapitations the corpse's entity started.</param>
+    [TestCase(106, 1, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed")]
+    [TestCase(115, 2, TestName = "PlaySoundsOver_ADecapitationOfACorpseTheHostMade_IsPlayed")]
+    public async Task PlaySoundsOver_ADecapitation_PlaysOnlyForACorpseTheHostMade(int deleted, int expected)
+    {
+        const int Made = 105;
+        string tf = Path.Combine(_folder, "tf");
+        Directory.CreateDirectory(Path.Combine(tf, "scripts"));
+        Directory.CreateDirectory(Path.Combine(tf, "sound", "player"));
+        await File.WriteAllTextAsync(
+            Path.Combine(tf, "scripts", "game_sounds_manifest.txt"),
+            "game_sounds_manifest\n{\n\t\"precache_file\"\t\"scripts/game_sounds_test.txt\"\n}\n").ConfigureAwait(false);
+        await File.WriteAllTextAsync(
+            Path.Combine(tf, "scripts", "game_sounds_test.txt"),
+            $"\"{DecapitationSounds.Name}\"\n{{\n\t\"channel\"\t\"CHAN_STATIC\"\n\t\"volume\"\t\"1\"\n\t\"soundlevel\"\t\"SNDLVL_75dB\"\n\t\"wave\"\t\"player/flow.wav\"\n}}\n")
+            .ConfigureAwait(false);
+        await File.WriteAllBytesAsync(Path.Combine(tf, "sound", "player", "flow.wav"), Wave16Mono()).ConfigureAwait(false);
+        _gameFolder = tf;
+        using Rig rig = Build().WithDevice();
+
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfACorpse(
+            3, string.Empty, damageCustom: 20,
+            corpseLater:
+            [
+                (104, Core.Schema.EntityUpdateType.Delete), (Made, Core.Schema.EntityUpdateType.Enter),
+                (deleted, Core.Schema.EntityUpdateType.Delete),
+            ],
+            turnsLater: [(130, 0f)]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("decapitated", synced, 120).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+        AskedSink sink = new();
+        FreeCamera ears = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
+        TimelineMoments moments = (rig.Session.Presenter.Moments.Source as TimelineMoments).ShouldNotBeNull();
+
+        for (int frame = 0; frame < 40 && !(moments.Playback?.Host.Frame?.Tick > deleted); frame++)
+        {
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, static () => null, moments.Playback?.Host.PlaybackTick ?? 0);
+        }
+
+        rig.Session.Presenter.SoundSchedule.ShouldNotBeNull().Sounds
+            .Count(static sound => sound.Script == DecapitationSounds.Name).ShouldBe(2, "the control: both corpses' sounds scheduled");
+        int corpse = rig.Session.Presenter.Timeline.ShouldNotBeNull().Corpses[^1].EntityIndex;
+        sink.Started.Count(entity => entity == corpse).ShouldBe(
+            expected,
+            $"started {string.Join(",", sink.Started)}; host at {moments.Playback?.Host.PlaybackTick}");
+    }
+
+    /// <summary>A one-sample 16-bit mono PCM wave.</summary>
+    private static byte[] Wave16Mono()
+    {
+        using MemoryStream bytes = new();
+        using BinaryWriter writer = new(bytes);
+        writer.Write("RIFF"u8);
+        writer.Write(38);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(22050);
+        writer.Write(44100);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(2);
+        writer.Write((short)1000);
+        writer.Flush();
+
+        return bytes.ToArray();
     }
 
     /// <summary>The in-eye camera's x at the frame's moment: `SpectatorView.Eye`, which the first-person view draws through.</summary>

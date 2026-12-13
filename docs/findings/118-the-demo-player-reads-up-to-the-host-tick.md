@@ -1970,10 +1970,33 @@ holds its slot and tick and no built corpse does (`Made_ACorpseRemadeInOneFrame_
 made-twice specimen). And a jump the host had yet to land (D284) kept the props on the timeline's but the corpses on the
 stale host list it jumped from, so the death camera and the drawn bodies showed the old moment until the landing (D270).
 `CorpsesAt` now takes the host's only when no jump is pending, as the props do
-(`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`). *Not held by a test:* the
-freeze-cam callouts' wiring (`FramePresenter.WithFreezeCallouts`), whose sources are simulated roots and gib mass centres —
-both keyed by the host's drawn bodies, so without corpse physics the two lists give the same answer — and the sound's
-wiring in `ViewerPresenter.Sound`, since the session rig has no sound scripts and so schedules no decapitation. And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
+(`CorpsesAt_AJumpNotYetLanded_IsTheTimelinesAndFindsTheDeathCamera`).
+
+*The sound's wiring in `ViewerPresenter.Sound` is now held through the session* (review round 7 follow-up): the rig's
+install carries a `TFPlayer.Decapitated` script and a wave, so the schedule holds both corpses' sounds, and
+`PlaySoundsOver` at the host's tick plays the second only when the host made it
+(`PlaySoundsOver_ADecapitationOfACorpseTheHostNeverMade_IsNotPlayed`, `…TheHostMade_IsPlayed`; red with the corpses not
+passed).
+
+*Corrected in the same follow-up, the freeze callouts:* this note said the two lists give the callouts the same answer.
+They did not. A placeholder had no player, so every walk of a player's corpses passed it by: the host found the death
+before it, and a gibbed or decapitated first death's pieces, still simulated, were offered as the callouts' gibs. The
+engine killed the player all the same, so his respawn purged them (`ClientPlayerRespawn`, `c_tf_player.cpp:7994`). The
+placeholder now keeps the ragdoll's networked player and `m_bFeignDeath`, as its creating packet carried them
+(`CorpseFeed._madeAs`), and threw nothing, which it did not
+(`SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone`, red with the player dropped). *Arithmetic, from the
+readers' code:* with that, `Latest`, `Before` and `Thrower` choose the same place on both lists, because the places
+align (the assertion in `CorpsesAt_ACorpseMadeAndDeletedInsideOneHostFrame_GetsNoDeathCameraAndNoSound`, red when the
+placeholder's slot is moved) and the fields they read (player, first tick, feign death) are the ragdoll's own networked
+ones on both. The callouts' two sources are then `roots` and `massCentres`, keyed by place and filled only for drawn
+bodies, which are the host's, so a placeholder's place has neither on either list. One case still differs: a
+placeholder that was a feign death that threw. The timeline built it, so its walk stops there. The host's does not, and
+walks on to an earlier feign death's pieces, which is the engine's answer, since that `CreatePlayerGibs` never ran. The
+wiring takes the host's list. *Not held by a test:* that wiring (`FramePresenter.WithFreezeCallouts`). Its sources are
+non-empty only under corpse physics, which no frame-level rig runs. *Not modelled:* a placeholder whose player arrives
+later in its frame resolves no player (`ownerLate`).
+
+And `GearValidation.Packet` lost its `Delete` arm: the table drops a deleted slot (`EntityStateTable.Apply`),
 so whatever next enters it is `JustCreated` and released by that arm alone. Nothing reads the slot in between: a corpse's
 children hang off a player the table holds, and a pack's parachute owner is its wearer, which the server removes with
 him. *Read from published source:* a disconnect runs `CTFGameRules::ClientDisconnected` → `TeamFortress_ClientDisconnected`

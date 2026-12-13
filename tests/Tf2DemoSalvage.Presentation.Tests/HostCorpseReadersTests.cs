@@ -75,6 +75,41 @@ public sealed class HostCorpseReadersTests
     }
 
     /// <summary>
+    /// **A corpse the host never built is still the player's death** (D283 group F, round 7 review, freeze callouts): the
+    /// server killed him, so his respawn purged the first death's spawned gibs (`ClientPlayerRespawn`,
+    /// `c_tf_player.cpp:7994`), and the freeze cam's callouts point at none (`tf_hud_freezepanel.cpp:757-758`). The placeholder
+    /// carries the ragdoll's networked player and feign death, so the host's walk finds that death as the timeline's does.
+    /// The control: the first corpse's head is still simulated, which a walk that skipped the second death would find.
+    /// </summary>
+    [Test]
+    public void SpawnedGibs_AfterADeathTheHostNeverBuilt_AreTheTimelinesNone()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Soldier, string.Empty, damageCustom: Decapitation,
+            corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter), (MadeTick + 1, EntityUpdateType.Delete)]);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments moments = new(timeline) { Playback = playback };
+        List<SceneProp> props = [];
+        moments.VisionFrameAt(double.NegativeInfinity, MadeTick - 1);
+        moments.PropsAt(MadeTick - 1, props);
+        moments.VisionFrameAt(MadeTick - 1, MadeTick + 1);
+        moments.PropsAt(MadeTick + 1, props);
+        IReadOnlyList<SceneRagdoll> hosted = moments.CorpsesAt();
+        Dictionary<int, Vector3> heads = new() { [RagdollProps.GibEntityIndex(0, 0)] = Vector3.One };
+
+        static string Gibs(IReadOnlyList<SceneRagdoll> corpses, IReadOnlyDictionary<int, Vector3> centres) =>
+            string.Join(",", ObserverRagdolls.SpawnedGibs(corpses, DeadPlayer, MadeTick + 2, centres).Select(static gib => gib.Index));
+
+        Gibs([hosted[0]], heads).ShouldBe("0", "the control: the first death's head is found alone");
+        (Gibs(timeline.Corpses, heads), Gibs(hosted, heads)).ShouldBe((string.Empty, string.Empty));
+        (hosted[^1].LastTick < hosted[^1].FirstTick, hosted[^1].PlayerIndex, hosted[^1].FeignDeath)
+            .ShouldBe((true, timeline.Corpses[^1].PlayerIndex, timeline.Corpses[^1].FeignDeath), "the placeholder, as the packet made it");
+    }
+
+    /// <summary>
     /// **A jump the host has yet to land keeps the timeline's corpses** (D283 group F, round 7, Fable; D270, D284): the host
     /// stands at 104, where the first corpse is gone, and the viewer jumps to 105, where the second is made. Until the host
     /// lands, the props are the timeline's, so the corpses are too, and the death camera finds the second. The control: the

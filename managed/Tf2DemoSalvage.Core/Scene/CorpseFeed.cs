@@ -265,6 +265,12 @@ public sealed class CorpseFeed
     private readonly List<(int Key, int Serial, int FirstTick, int LastTick, bool Unbuilt)> _unbuilt = [];
 
     /// <summary>
+    /// Each corpse created this frame, by slot and serial: its networked player (`m_iPlayerIndex`, resolved when it arrived)
+    /// and `m_bFeignDeath`, for a placeholder if it is released before it is built.
+    /// </summary>
+    private readonly Dictionary<(int Index, int Serial), (int? Player, bool Feign)> _madeAs = [];
+
+    /// <summary>
     /// Each player's last held weapon while alive, for a corpse's bodygroups (B395): measured on
     /// `demostf-cp_process_f12-2026-08-07`, `m_hActiveWeapon` is readable at the death tick for only 15 of 204 corpses, and
     /// matches one of his own children 15 times of 15 — a dying player holds nothing, and the engine's `m_nBody` is copied off
@@ -331,6 +337,7 @@ public sealed class CorpseFeed
             if (state.JustCreated)
             {
                 _created[index] = (state.SerialNumber, tick, last);
+                _madeAs[(index, state.SerialNumber)] = (DemoTimeline.DeadPlayer(state, table), state.Ragdoll().FeignDeath);
             }
             else if (_created.TryGetValue(index, out (int Serial, int FirstTick, int LastTick) queued))
             {
@@ -386,8 +393,13 @@ public sealed class CorpseFeed
             if (unbuilt || !table.TryGet(index, out EntityState? state) || state.SerialNumber != serial)
             {
                 // Never built and never drawn: no class, and gone before it began. Kept so each later corpse keeps the place,
-                // and so the drawn index, the timeline gives it (`RagdollProps`, D181).
-                _all.Add(new SceneRagdoll(index, serial, null, null, 0f, 0f, 0f, false, false, false, false, first, first - 1));
+                // and so the drawn index, the timeline gives it (`RagdollProps`, D181). **But the death happened**: the server
+                // killed the player, so his respawn purged his spawned gibs (`ClientPlayerRespawn`, `c_tf_player.cpp:7994`)
+                // and a feign death left his handles, whether or not the client built the ragdoll. So it keeps the ragdoll's
+                // own networked player and feign death, as its packet carried them, and every walk of a player's corpses
+                // (`ObserverRagdolls`, `RagdollProps.Before`) finds it; it threw nothing, which is what it made.
+                (int? player, bool feign) = _madeAs.GetValueOrDefault((index, serial));
+                _all.Add(new SceneRagdoll(index, serial, null, null, 0f, 0f, 0f, false, false, feign, false, first, first - 1, PlayerIndex: player));
                 continue;
             }
 
@@ -401,6 +413,7 @@ public sealed class CorpseFeed
 
         _created.Clear();
         _unbuilt.Clear();
+        _madeAs.Clear();
 
         // The players as this frame's draws validate their packs, for the next frame's corpses (D283 group F).
         _gear.EndFrame(table);
