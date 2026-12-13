@@ -93,6 +93,30 @@ public sealed class DemoModelsTests
         DemoModels.Sprites(none).ShouldBe(HeadLabelMaterials, ignoreOrder: true, "the control: no arrivals, only the client's own");
     }
 
+    /// <remarks>
+    /// **The look-ahead's wire models are on the list and the worn list** (D283 group D): a wearable draws the model the
+    /// server networked, its backpack style included (`CTFWearable::GetWorldModelIndex`, tf_item_wearable.cpp:453-509),
+    /// and that is the `DynamicModels` entry the engine loads when the entity names it. A sprite the wire named is not a
+    /// studio model and stays off. The control: the same pairs in a plain set carry no wire models and list none.
+    /// </remarks>
+    [Test]
+    public void NeededAndWorn_TheLookAheadsWireModels_AreListed()
+    {
+        GameContent game = Empty();
+        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches([]);
+        Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
+        carried.WireModels.Add(StyledHat);
+        carried.WireModels.Add("sprites/glow.vmt");
+        HashSet<(string ClassName, int Item)> plain = [("CTFWearable", 30168)];
+
+        (DemoModels.Needed(timeline, carried, game).Contains(StyledHat), DemoModels.Worn(timeline, carried, game).Contains(StyledHat))
+            .ShouldBe((true, true));
+        DemoModels.Needed(timeline, carried, game).ShouldNotContain("sprites/glow.vmt");
+        DemoModels.Needed(timeline, plain, game).ShouldNotContain(StyledHat, "the control: no wire models");
+    }
+
+    private const string StyledHat = "models/workshop/player/items/all_class/fall2013_the_special_eyes_style1/fall2013_the_special_eyes_style1_pyro.mdl";
+
     /// <summary>The two speaking head labels, which every demo loads (<c>SetupHeadLabelMaterials</c>).</summary>
     private static readonly string[] HeadLabelMaterials = [HeadLabels.RedMaterial, HeadLabels.BlueMaterial];
 

@@ -366,8 +366,19 @@ public static class DemoModels
             paths.Add(worn);
         }
 
+        // **And every model an item entity's wire named** (D283 group D): what the client draws for a wearable, the style the
+        // server chose included (<see cref="CarriedItems"/>). These are the `DynamicModels` entries the engine loads when an
+        // entity names one; D287 holds them from level load.
+        paths.UnionWith(WireModels(items));
+
         return paths;
     }
+
+    /// <summary>The studio models the look-ahead saw on an item entity's wire; none for pairs that came from elsewhere.</summary>
+    private static IEnumerable<string> WireModels(IEnumerable<(string ClassName, int Item)> items) =>
+        items is CarriedItems carried
+            ? carried.WireModels.Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio)
+            : [];
 
     /// <summary>The models of one kind the engine loads as they arrive: <c>modelprecache</c> entries with <c>RES_PRELOAD</c>.</summary>
     /// <param name="demo">The demo, for its arrivals.</param>
@@ -481,6 +492,9 @@ public static class DemoModels
         {
             worn.Add(item);
         }
+
+        // The wire's models too: a wearable draws its wire's (`WeaponPropModels.Resolve`, D283 group D).
+        worn.UnionWith(WireModels(items));
 
         // **An attachment is skinned for the same reason a worn item is: it has no transform of its
         // own.** `DrawEconEntityAttachedModels` poses it with the ITEM's bone-to-world array

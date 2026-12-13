@@ -43,7 +43,7 @@ public sealed class ItemPassProbe : IProbe
         // Twice, so the second is not the first-call JIT.
         _ = Pass(file);
         Stopwatch watch = Stopwatch.StartNew();
-        IReadOnlySet<(string ClassName, int Item)> passed = Pass(file);
+        CarriedItems passed = Pass(file);
         double passMs = watch.Elapsed.TotalMilliseconds;
 
         watch.Restart();
@@ -73,5 +73,5 @@ public sealed class ItemPassProbe : IProbe
         }
     }
 
-    private static IReadOnlySet<(string ClassName, int Item)> Pass(byte[] file) => ItemLookAhead.Collect(file);
+    private static CarriedItems Pass(byte[] file) => ItemLookAhead.Collect(file);
 }

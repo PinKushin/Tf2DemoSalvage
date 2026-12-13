@@ -2242,7 +2242,76 @@ names any of the 18, so the engine never loads them either, and nothing drawn is
 | f12, tables + items (previous) | 1204 | 73 | 1484 | 1342 | 11,464,890 | 32.0 s | 5602 MB |
 | f12, preload + items with styles | 1317 | 75 | 1597 | 1455 | 11,960,325 | 40.9 s | 5744 MB |
 
+*Superseded by the next section: preloading every style was more than D287 asked for, and reading why led to a draw fix.*
 The list grew, because every style of every worn item now loads, and that is more than the `DynamicModels` entries
 taken off. The style models are D287's above-Valve preload, so the extra 123 MB (z1800) and 142 MB (f12) is the price
 of that decision, not the engine's. f12 gained two sprites, the head labels, because it carries no voice. The load times
 are single samples taken while other jobs shared the machine. They are not a measured slowdown.
+
+### Group D, a worn item draws the model the server sent (2026-12-12, landed)
+
+**What the engine does.** The style choice is made on the server. `CEconEntity::UpdateModelToClass`
+(`econ_entity.cpp:382-420`) is compiled under `TF_DLL` only, and its callers are `ReapplyProvision` under `GAME_DLL`
+(`:287`) and `OnOwnerClassChange` under `!CLIENT_DLL` (`:348`). `CEconWearable::InternalSetPlayerDisplayModel`
+(`econ_wearable.cpp:66-99`) runs from `Spawn` (`:105-111`), and a networked entity does not run `Spawn` on the client.
+The client draws what arrives: `CTFWearable::GetWorldModelIndex` (`tf_item_wearable.cpp:453-509`) returns the
+networked `m_nWorldModelIndex`, or `m_nModelIndex` when that is 0. Its only exceptions are the VR headset, the
+B.A.S.E. Jumper's open and closed packs under `TF_COND_PARACHUTE_ACTIVE`, and the vision filter's
+`TranslateEffectForVisionFilter`. The style itself comes from `CEconItemView::GetItemStyle` (`econ_item_view.cpp:731-783`):
+a client override, then the "item style override" attribute, then "style changes on strange level", then the SOC style,
+which a demo does not carry. That code is shared by client and server, so the model the server sends already includes
+the attribute style. *Read from published source.*
+
+**What we did instead.** `WeaponPropModels.Resolve` replaced a wearable's networked model with the item schema's base
+model whenever the two differed. Probe `wearable-wire`, before the fix:
+
+| demo | wearables whose model matches the resolve | differ | of which the resolve names another model |
+|---|---|---|---|
+| z1800 | 81 (control) | 20 | 5 |
+| f12 | 27 (control) | 6 | 3 |
+
+Examples of the overdrawn ones: item 30168, the Special Eyes, carries `fall2013_the_special_eyes_style1_Pyro.mdl` and
+was drawn as `fall2013_the_special_eyes_scout.mdl`; item 30309 carries `xmas2013_jacket_s2_Scout.mdl` and was drawn as
+the base jacket; on f12 item 31018 carries the bamboo Polar Pal and was drawn as the plain one. Most of the other
+differences are item 65535 entities (MvM loot, the spellbook), which the schema does not resolve at all. *Measured on
+the corpus.*
+
+**The fix, three parts.**
+
+- **(a) A wearable keeps its networked model.** The item resolve is used only when the networked model names nothing.
+  Weapons are unchanged: a TF weapon's world model is chosen on the client from the item, which is a separate,
+  pre-existing difference not touched here. **Visible effect:** styled cosmetics now draw in the style the server sent
+  (Special Eyes style 1, the jacket's second style, the bamboo Polar Pal, and so on) instead of the base style.
+- **(b) The look-ahead reads the model each item entity carries** (`CarriedItems.WireModels`): the world-model index,
+  else the model index, resolved through `modelprecache` and `DynamicModels` as the timeline does. `DemoModels.Needed`
+  and `Worn` preload exactly those studio models. No attribute collection is needed, because the networked model
+  already reflects the attributes. z1800 carries 198 such models, f12 69.
+- **(c) `ItemSchema.StyleModels` is removed**, with its conformance test, so the look-ahead no longer preloads every
+  style of every worn item.
+
+**Not implemented, and not new:** the VR headset and the B.A.S.E. Jumper pack swap. **For the merge with group F:**
+the vision filter models on `fix/d283-group-f` (`VisionModels`, `RagdollProps`) must apply on top of the networked
+model, as `GetWorldModelIndex` does. Check that resolve after merging both branches.
+
+**Re-measured.** `precache-vs-needed`:
+
+| demo | first-use entries | covered by the items | uncovered | uncovered that a track names |
+|---|---|---|---|---|
+| z1800 | 123 | 103 | 20 | **0** (control: tracks name 75 covered ones) |
+| f12 | 41 | 38 | 3 | **0** (control: 28) |
+
+The uncovered entries rose from 18 to 20 on z1800 and from 0 to 3 on f12. The extra entries are styles of items that
+the recording registers but no entity draws, which the all-styles list used to cover. No track names any of them, so
+nothing drawn is missing. *Measured on the corpus.*
+
+`level-load` (one run each, other jobs sharing the machine):
+
+| demo | listed models | sprites | entity models loaded | packed | vertices | load | managed heap |
+|---|---|---|---|---|---|---|---|
+| z1800, preload + items with styles (previous) | 1406 | 74 | 1515 | 1495 | 11,672,034 | 46.5 s | 5132 MB |
+| z1800, preload + networked item models | 1283 | 74 | 1392 | 1372 | 11,068,275 | 38.5 s | 4975 MB |
+| f12, preload + items with styles (previous) | 1317 | 75 | 1597 | 1455 | 11,960,325 | 40.9 s | 5744 MB |
+| f12, preload + networked item models | 1201 | 75 | 1481 | 1339 | 11,453,682 | 31.7 s | 5599 MB |
+
+The 123 MB (z1800) and 142 MB (f12) that the all-styles list cost is gone. Both demos now sit slightly below the list
+from before the style resolve.

@@ -79,7 +79,7 @@ public sealed class AttachmentProbe : IProbe
 
             GameContent game = ProbeInstall.Game(output);
             // The production source (D287): the look-ahead's pairs, as `DemoModels` reads them.
-            IReadOnlySet<(string ClassName, int Item)> pairs = ItemLookAhead.Collect(File.ReadAllBytes(demo));
+            CarriedItems pairs = ItemLookAhead.Collect(File.ReadAllBytes(demo));
 
             List<string> attachments = [.. game.Weapons.AllAttachmentsIn(pairs)];
 

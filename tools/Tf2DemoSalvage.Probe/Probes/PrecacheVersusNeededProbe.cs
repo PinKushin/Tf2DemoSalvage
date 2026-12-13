@@ -44,9 +44,13 @@ public sealed class PrecacheVersusNeededProbe : IProbe
         byte[] file = File.ReadAllBytes(path);
         GameContent game = ProbeInstall.Game(output);
         DemoTimeline timeline = ProbeInstall.Timeline(file, game);
-        IReadOnlySet<(string ClassName, int Item)> items = ItemLookAhead.Collect(file);
+        CarriedItems items = ItemLookAhead.Collect(file);
         HashSet<string> fromPairs = DemoModels.Needed(timeline, items, game);
-        ComparePairsWithTimeline(output, timeline, items, game, fromPairs);
+
+        // The pairs alone against the timeline's tracks: the wire models are the look-ahead's, which no track pair carries.
+        HashSet<(string ClassName, int Item)> plainPairs = [.. items];
+        ComparePairsWithTimeline(output, timeline, plainPairs, game, DemoModels.Needed(timeline, plainPairs, game));
+        output.WriteLine($"  wire models the look-ahead saw on item entities: {items.WireModels.Count}");
 
         // Slashes normalised on both sides: the engine's model names keep whatever the map or server wrote.
         HashSet<string> needed = new(fromPairs.Select(Slashed), StringComparer.OrdinalIgnoreCase);
@@ -70,7 +74,8 @@ public sealed class PrecacheVersusNeededProbe : IProbe
             arrivals.Where(arrival => arrival.Table == ModelPrecache.TableName && arrival.Preload).Select(arrival => Slashed(arrival.Name)),
             StringComparer.OrdinalIgnoreCase);
         HashSet<string> itemModels = new(
-            game.Weapons.AllWornIn(items).Concat(game.Weapons.AllAttachmentsIn(items)).Select(Slashed), StringComparer.OrdinalIgnoreCase);
+            game.Weapons.AllWornIn(items).Concat(game.Weapons.AllAttachmentsIn(items)).Concat(items.WireModels).Select(Slashed),
+            StringComparer.OrdinalIgnoreCase);
         List<string> onFirstUse = [.. arrivals.Where(arrival => !(arrival.Table == ModelPrecache.TableName && arrival.Preload))
             .Select(arrival => Slashed(arrival.Name))
             .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Studio)
@@ -101,7 +106,7 @@ public sealed class PrecacheVersusNeededProbe : IProbe
     /// difference is the pairs'. Control: the lists hold a worn model at all, or an equality would say nothing.
     /// </summary>
     private static void ComparePairsWithTimeline(
-        TextWriter output, DemoTimeline timeline, IReadOnlySet<(string ClassName, int Item)> items, GameContent game, HashSet<string> fromPairs)
+        TextWriter output, DemoTimeline timeline, HashSet<(string ClassName, int Item)> items, GameContent game, HashSet<string> fromPairs)
     {
         List<(string ClassName, int Item)> tracked = [.. WeaponModels.ItemsOf(timeline)];
         HashSet<string> fromTimeline = DemoModels.Needed(timeline, tracked, game);

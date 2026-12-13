@@ -65,6 +65,60 @@ public sealed class ItemLookAheadTests
         pairs.OrderBy(pair => pair.Item).ShouldBe([("CTFWearable", 133), ("CTFWrench", 329), ("CTFWearable", 5869)]);
     }
 
+    /// <remarks>
+    /// **The model an item entity's wire names is what the client draws for a wearable** (D283 group D): the server set it
+    /// with the wearer's backpack style (`CEconWearable::InternalSetPlayerDisplayModel`, econ_wearable.cpp:66-99) and the
+    /// client draws that index (`CTFWearable::GetWorldModelIndex`, tf_item_wearable.cpp:453-509), loading the
+    /// `DynamicModels` entry it names. A negative index is dynamic: `-2 - index` halved is the table slot
+    /// (ivmodelinfo.h:90), so -4 is slot 1. The control: a prop that carries no item names slot 0 and is not collected.
+    /// </remarks>
+    [Test]
+    public void Collect_AnItemEntitysModelIndex_NamesItsDynamicModel()
+    {
+        // `m_nModelIndex` is read as `DT_BaseEntity`'s, the table that declares it.
+        SendProperty baseEntity = new(SendPropType.DataTable, "baseclass", 1, "DT_BaseEntity", 0f, 0f, 0, 0);
+        DemoSchema schema = new(
+            [
+                new SendTable("DT_BaseEntity", NeedsDecoder: false, [new SendProperty(SendPropType.Int, "m_nModelIndex", 0, string.Empty, 0f, 0f, 13, 0)]),
+                new SendTable("DT_ScriptCreatedItem", NeedsDecoder: false, [SyntheticFog.Int("m_iItemDefinitionIndex", 16)]),
+                new SendTable(
+                    "DT_Wearable",
+                    NeedsDecoder: true,
+                    [baseEntity, new SendProperty(SendPropType.DataTable, "m_Item", 1, "DT_ScriptCreatedItem", 0f, 0f, 0, 0)]),
+                new SendTable("DT_Plain", NeedsDecoder: true, [baseEntity]),
+            ],
+            [
+                new ServerClass(WearableClass, "CTFWearable", "DT_Wearable"),
+                new ServerClass(WrenchClass, "CTFWrench", "DT_Wearable"),
+                new ServerClass(PropClass, "CDynamicProp", "DT_Plain"),
+            ]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        IReadOnlyList<FlatProperty> item = decoder.FlattenedFor(WearableClass);
+        IReadOnlyList<FlatProperty> plain = decoder.FlattenedFor(PropClass);
+
+        byte[] demo = SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(schema),
+            SyntheticFog.Entities(
+                decoder,
+                1,
+                null,
+                [
+                    new DecodedEntity(10, WearableClass, Serial, EntityUpdateType.Enter,
+                        [Item(item, 30168), SyntheticFog.Property(item, "m_nModelIndex", PropertyValue.FromInt(-4))]),
+                    new DecodedEntity(12, PropClass, Serial, EntityUpdateType.Enter,
+                        [SyntheticFog.Property(plain, "m_nModelIndex", PropertyValue.FromInt(-2))]),
+                ],
+                SyntheticDemo.StringTable(ModelPrecache.DynamicTableName, ["models/props/other.mdl", "models/hat/style1.mdl"])),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 2));
+
+        ReadOnlyMemory<byte> file = demo;
+        CarriedItems carried = ItemLookAhead.Collect(DemoCommandReader.Read(file[DemoHeader.SizeBytes..]), SyntheticDemo.DefaultProtocol);
+
+        carried.ShouldBe([("CTFWearable", 30168)], "the condition: the wearable's pair");
+        carried.WireModels.ShouldBe(["models/hat/style1.mdl"]);
+    }
+
     private static DecodedProperty Item(IReadOnlyList<FlatProperty> flat, int definition) =>
         SyntheticFog.Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition));
 }

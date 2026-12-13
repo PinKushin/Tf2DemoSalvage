@@ -8,6 +8,23 @@ using Tf2DemoSalvage.Core.Schema;
 namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
+/// The look-ahead's answer: each <c>(class name, item)</c> pair, and every model an item entity's wire named.
+/// </summary>
+/// <remarks>
+/// **The wire models are what the client draws for a wearable** (D283 group D): the server resolves a worn item with the
+/// wearer's backpack style and networks the model (`CEconWearable::InternalSetPlayerDisplayModel`, econ_wearable.cpp:66-99;
+/// `UpdateModelToClass`, econ_entity.cpp:382-420, server only), and `CTFWearable::GetWorldModelIndex` draws that index
+/// (tf_item_wearable.cpp:453-509). An attribute style (`item style override`, `style changes on strange level`) needs no
+/// list of its own: `GetItemStyle` (econ_item_view.cpp:731-783) is shared code that asks those attributes before the
+/// backpack, so the server's networked model already carries it.
+/// </remarks>
+public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
+{
+    /// <summary>Every model an item entity's <c>m_iWorldModelIndex</c> or <c>m_nModelIndex</c> named, through the precache tables.</summary>
+    public HashSet<string> WireModels { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>
 /// Every <c>(class name, m_iItemDefinitionIndex)</c> a recording's entities ever carry: D287's look-ahead, the one step
 /// above Valve that holds each worn item's models from level load (finding 118, "Group D, the plan after the measurements").
 /// </summary>
@@ -25,7 +42,7 @@ public static class ItemLookAhead
     /// <returns>Each distinct pair.</returns>
     /// <exception cref="System.IO.InvalidDataException">The file is not a demo.</exception>
     /// <exception cref="System.IO.EndOfStreamException">The file is shorter than a header.</exception>
-    public static IReadOnlySet<(string ClassName, int Item)> Collect(ReadOnlyMemory<byte> file)
+    public static CarriedItems Collect(ReadOnlyMemory<byte> file)
     {
         // The header first, so a short file throws the header's own exception rather than the slice's.
         ushort protocol = (ushort)DemoHeader.Parse(file.Span).NetworkProtocol;
@@ -38,7 +55,7 @@ public static class ItemLookAhead
     /// <param name="protocol">The demo's network protocol.</param>
     /// <returns>Each distinct pair.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="commands"/> is null.</exception>
-    public static IReadOnlySet<(string ClassName, int Item)> Collect(IEnumerable<DemoCommand> commands, ushort protocol)
+    public static CarriedItems Collect(IEnumerable<DemoCommand> commands, ushort protocol)
     {
         ArgumentNullException.ThrowIfNull(commands);
 
@@ -46,7 +63,8 @@ public static class ItemLookAhead
         EntityDecoder? decoder = null;
         EntityStateTable? table = null;
         List<INetMessage> early = [];
-        HashSet<(string ClassName, int Item)> pairs = [];
+        CarriedItems pairs = [];
+        ModelPrecache precache = new();
 
         foreach (DemoCommand command in commands)
         {
@@ -71,6 +89,25 @@ public static class ItemLookAhead
 
             foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
+                // The two model tables, as the timeline build keeps them, so an index resolves to the name it had then.
+                switch (message)
+                {
+                    case CreateStringTableMessage { Name: ModelPrecache.TableName } created:
+                        precache.Replace(created.Entries);
+                        break;
+                    case CreateStringTableMessage { Name: ModelPrecache.DynamicTableName } created:
+                        precache.ReplaceDynamic(created.Entries);
+                        break;
+                    case UpdateStringTableMessage updated when state.StringTableName(updated.TableId) == ModelPrecache.TableName:
+                        precache.Apply(updated.Entries);
+                        break;
+                    case UpdateStringTableMessage updated when state.StringTableName(updated.TableId) == ModelPrecache.DynamicTableName:
+                        precache.ApplyDynamic(updated.Entries);
+                        break;
+                    default:
+                        break;
+                }
+
                 if (decoder is null || table is null)
                 {
                     if (message is CreateStringTableMessage or UpdateStringTableMessage)
@@ -100,6 +137,14 @@ public static class ItemLookAhead
                         entity.ClassName is { } name)
                     {
                         pairs.Add((name, item));
+
+                        // The model the wire names, the index the timeline's `ModelFor` reads for a track (an item entity
+                        // is never a rope, its third choice).
+                        if ((entity.WorldModelIndex() ?? entity.ModelIndex()) is { } index &&
+                            precache.Path(ModelPrecache.Unpack(index, protocol)) is { Length: > 0 } model)
+                        {
+                            pairs.WireModels.Add(model);
+                        }
                     }
                 }
             }

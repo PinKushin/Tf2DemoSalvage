@@ -51,7 +51,7 @@ public sealed class WeaponPropModelsTests
         // The first version resolved only when the wire carried nothing, which agreed with Valve on
         // every weapon measured and diverges when an owner's CLASS changes — the engine re-resolves
         // per class and the narrow rule keeps the stale value.
-        List<SceneProp> drawn = [Weapon(model: "models/weapons/w_rocket.mdl", item: 513, owner: 3)];
+        List<SceneProp> drawn = [Weapon(model: "models/weapons/w_rocket.mdl", item: 513, owner: 3, state: EntityState.WeaponActive)];
 
         new WeaponPropModels().Resolve(drawn, [], (_, _, _) => MedigunModel, NoModelWorld);
 
@@ -308,15 +308,32 @@ public sealed class WeaponPropModelsTests
     }
 
     /// <remarks>
-    /// **The control on the entity: a WEARABLE never asks `model_world`.** Only `CTFWeaponBase::GetWorldModel` reads it; a
-    /// wearable draws its networked index (`C_TFWearable::GetWorldModelIndex`, tf_item_wearable.cpp:453-509), which the
-    /// server set from `GetPlayerDisplayModel` (`UpdateModelToClass`, econ_entity.cpp:412). No shipped wearable declares one,
-    /// so what this separates is the rule's reach: the item's `model_player` wins here, as it did before.
+    /// **A WEARABLE draws the model the server networked, not the client's item resolve** (D283 group D). The client's
+    /// `CTFWearable::GetWorldModelIndex` returns `m_nWorldModelIndex`, or `m_nModelIndex` when that is zero
+    /// (tf_item_wearable.cpp:453-509), and `ValidateModelIndex` sets the drawn index from it (:511-513). The server chose
+    /// that model: `CEconWearable::InternalSetPlayerDisplayModel` (econ_wearable.cpp:66-99) and `UpdateModelToClass`
+    /// (econ_entity.cpp:382-420, `#ifdef TF_DLL`, the server only) ask `GetPlayerDisplayModel` with the wearer's backpack
+    /// style, which no client in a demo can see. So a styled hat's wire model is its style, and the client draws it. Neither
+    /// the item's `model_player` nor its `model_world` is asked.
     /// </remarks>
     [Test]
-    public void Resolve_AWearableWhoseItemNamesAModelWorld_DrawsTheModelPlayer()
+    public void Resolve_AWearableWhoseItemNamesAnotherModel_KeepsTheWiresModel()
     {
         List<SceneProp> drawn = [Weapon(model: AWearable, item: HotHand, owner: 3, state: null, className: "CTFWearable")];
+
+        new WeaponPropModels().Resolve(drawn, [], (_, _, _) => GlovePlayer, _ => GloveWorld);
+
+        drawn[0].ModelPath.ShouldBe(AWearable, "the server's networked model, its style included");
+    }
+
+    /// <remarks>
+    /// **The control: a wearable whose wire names nothing still takes the item's model**, so a recording without the
+    /// index keeps drawing the cosmetic as before.
+    /// </remarks>
+    [Test]
+    public void Resolve_AWearableWithNoWireModel_TakesTheItemsModel()
+    {
+        List<SceneProp> drawn = [Weapon(model: string.Empty, item: HotHand, owner: 3, state: null, className: "CTFWearable")];
 
         new WeaponPropModels().Resolve(drawn, [], (_, _, _) => GlovePlayer, _ => GloveWorld);
 

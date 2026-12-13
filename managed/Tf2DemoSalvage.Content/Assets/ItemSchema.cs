@@ -3098,43 +3098,6 @@ public sealed class ItemSchema
     public (string Name, int Submodel)? StyleBodygroup(int definitionIndex, int? style) =>
         StyleAt(definitionIndex, style) is { BodygroupName: { } name } picked ? (name, picked.BodygroupSubmodelIndex) : null;
 
-    /// <summary>Every model the item's styles name: each style's <c>GeneratePrecacheModelStringsForStyle</c> (D283 group D).</summary>
-    /// <param name="definitionIndex">The item.</param>
-    /// <returns>The models, distinct, in style order; empty for an item with no styles.</returns>
-    /// <remarks>
-    /// `CEconItemDefinition::GeneratePrecacheModelStrings` walks every style (`econ_item_schema.cpp:2721-2728`), and TF's
-    /// `CTFStyleInfo::GeneratePrecacheModelStringsForStyle` (`tf_item_schema.cpp:1230-1247`) adds every non-empty
-    /// `m_pszPlayerDisplayModel[team][class]` slot, then the style's `model_player`. `BInitFromKV` (`:1150-1175`) fills the
-    /// slots: `model_player` sets every class of slot 0, otherwise the per-class blocks (`_red` replacing the plain one in
-    /// slot 0, `_blue` in slot 1).
-    /// </remarks>
-    public IReadOnlyList<string> StyleModels(int definitionIndex)
-    {
-        List<string> models = [];
-
-        foreach (ItemStyle style in StylesOf(definitionIndex) ?? [])
-        {
-            if (style.ModelPlayer is { Length: > 0 } common)
-            {
-                models.Add(common);
-                continue;
-            }
-
-            foreach (PerClassBlock block in new[] { style.Red, style.Blue }.OfType<PerClassBlock>())
-            {
-                for (int playerClass = 1; playerClass < ClassNames.Length; playerClass++)
-                {
-                    if (ExpandPerClass(block, playerClass) is { Length: > 0 } model)
-                    {
-                        models.Add(model);
-                    }
-                }
-            }
-        }
-
-        return [.. models.Distinct(StringComparer.OrdinalIgnoreCase)];
-    }
-
     /// <summary>`GetStyleInfo( unStyle )` (econ_item_schema.h:1722): null for an invalid index.</summary>
     private ItemStyle? StyleAt(int definitionIndex, int? style) =>
         style is { } index && StylesOf(definitionIndex) is { } styles && index >= 0 && index < styles.Count ? styles[index] : null;
