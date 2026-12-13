@@ -3852,8 +3852,8 @@ public sealed class ViewerSessionTests
     /// recording of one player moving a unit in x a tick, sent every third tick (2, 5, … 218, 221, …), watched in his eyes
     /// through the session's own camera (`SpectatorView` → `PlayersAt( tick, into, interpolating )`). Played from 200 three
     /// frames to 220.001 and paused, against a paused seek to 220: both eyes are 218, the newest packet's — the network
-    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, seven ticks behind and between
-    /// packets. So the lead's shots (a paused seek against a played frame) differed by pause, not by the seek.
+    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, seven ticks behind the drawn tick
+    /// (eight behind the client tick, which runs one ahead of it) and between packets. So the lead's shots (a paused seek against a played frame) differed by pause, not by the seek.
     /// </summary>
     [Test]
     public async Task RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye()
@@ -3920,8 +3920,18 @@ public sealed class ViewerSessionTests
         pausedAt.ShouldBe(220d, 0.01d, "the control: the frames played to 220");
         rig.Session.PlaybackPosition.ShouldBe(220d, "the control: the seek landed");
 
-        // Playing, the host's eye is interpolated seven ticks behind (`cl_interp` 0.1 s, at the host's own clock): 206.667
-        // draws 199.667, between packets. Measured on the host, not derived: the timeline's eye drew 198.667.
+        // Playing, the eye is the interpolated origin at curtime minus the interpolation amount. Derived by hand:
+        // - amount: `TICKS_TO_TIME( TIME_TO_TICKS( 0.1 ) + 1 )` (`c_baseentity.cpp:5916-5938`), cl_interp 0.1 s over
+        //   0.015 s ticks rounding 6.667 to 7, plus one: 8 ticks;
+        // - stamps: no `m_flSimulationTime`, so each sample is stamped at the read's curtime (`GetLastChangeTime`,
+        //   `:5982`), its `net_Tick`: packet N at N, where his x is N;
+        // - curtime: `ClientTick + remainder`. `++host_tickcount` starts each host tick and the client tick counts with
+        //   it; `dem_synctick` is read in host tick 1, so the playback tick is `host_tickcount - 1` and the client tick one
+        //   ahead of it. No `net_Tick` here is more than `cl_clockdrift_max_ms` 150 (10 ticks) off it, so
+        //   `SetServerTick` never slams it.
+        // So drawn at 206.667, curtime is 207.667, the sample time 199.667: between packets 197 and 200, x 199.667 — seven
+        // ticks behind the drawn tick. (The same fixture without `dem_synctick` has the client tick on the playback tick,
+        // and draws eight behind.)
         played[0].Eye.ShouldBe(199.667f, 0.001f, "the control: a played frame interpolates");
 
         // Paused, both draw the newest packet at or before 220, the one at 218: the network sample, not interpolated.
