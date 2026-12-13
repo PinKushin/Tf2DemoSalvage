@@ -102,7 +102,7 @@ public sealed class SpeexVoiceStreamTests
     /// 71st never reaches the decoder, so the next packet decodes as after a packet of exactly 70.
     /// </summary>
     [Test]
-    public void Decode_SeventyOneFrames_LeavesTheDecoderAsSeventyDo()
+    public void Decode_SeventyOneFrames_LeavesTheDecoderAsAfterSeventy()
     {
         byte[] packet = SpeexVoiceDecoderTests.Frames(11025, 71);
         byte[] next = SpeexVoiceDecoderTests.Frames(8000, 1);

@@ -2738,12 +2738,6 @@ public sealed class DemoTimeline
     /// <summary>Every <c>svc_VoiceInit</c>, in stream order — which codec <see cref="Voice"/> is in.</summary>
     public IReadOnlyList<SceneVoiceInit> VoiceInits { get; private init; } = [];
 
-    /// <summary>The voice codec a packet arrived under, or null when no <c>svc_VoiceInit</c> preceded it.</summary>
-    /// <param name="voice">One of <see cref="Voice"/>.</param>
-    /// <returns>The codec of the init in force, by stream order.</returns>
-    public string? VoiceCodecOf(SceneVoice voice) =>
-        voice is { Init: >= 0 } && voice.Init < VoiceInits.Count ? VoiceInits[voice.Init].Codec : null;
-
     /// <summary>Which entity a person named on the command line is.</summary>
     /// <param name="who">A player name, a user id, or an entity index.</param>
     /// <returns>The entity index to spectate, or null when nobody matches.</returns>

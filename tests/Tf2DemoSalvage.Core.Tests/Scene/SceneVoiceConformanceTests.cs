@@ -61,18 +61,6 @@ public sealed class SceneVoiceConformanceTests
         (init.Tick, init.Codec, init.Quality, init.SampleRate).ShouldBe((7, "vaudio_celt", 22050, (int?)22050));
     }
 
-    /// <summary>By stream order: the engine applies each message as it reads it, whatever the tick says.</summary>
-    [Test]
-    public void VoiceCodecOf_PacketsBeforeAndAfterAnInit_AreNullThenTheInitsCodec()
-    {
-        DemoTimeline timeline = Watching(
-            new VoiceDataMessage(1, 0, 8, new byte[1]),
-            new VoiceInitMessage("steam", 5),
-            new VoiceDataMessage(1, 0, 8, new byte[1]));
-
-        timeline.Voice.Select(timeline.VoiceCodecOf).ShouldBe([null, "steam"]);
-    }
-
     private static DemoTimeline Watching(params INetMessage[] messages) =>
         DemoTimeline.Build(SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
