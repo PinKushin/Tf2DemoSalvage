@@ -12230,7 +12230,8 @@ caps it"**, offered as: the spacing is the shortest the memory budget allows (a 
 size of one snapshot, across the demo's length), never under a second; and if replaying one spacing is fast enough for an
 instant seek, it may space wider to save memory. A menu pick with no reasoning of the owner's own (D183). Built as
 `SnapshotSpacing`: `max(1 s, 2 × demo length × largest copy / (a quarter of free memory), a tenth of a second × the
-recorder's replay rate)`, the recorder replaying the very frames a seek back replays. The quarter, the tenth of a second and the 2 (the walk's snapshots and the record's each span the
+recorder's replay rate)`, the recorder replaying the very frames a seek back replays; with no free memory, no snapshot
+after the first; and the widest spacing yet kept for the gaps already left. The quarter, the tenth of a second and the 2 (the walk's snapshots and the record's each span the
 demo) are the lead's judgements, not the owner's, and are the numbers to change if he disagrees. What it picks on z1800:
 B940.
 

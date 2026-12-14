@@ -50268,18 +50268,19 @@ Whether the seek tests' `Digest` can tell a state played from a walk snapshot fr
 
 **The spacing, picked from the machine** (D283 Q6, the owner's menu pick "memory sets it, speed caps it", D183).
 `SnapshotSpacing` replaces the fixed 5 s: the walk and the recorder report each copy's size (what `Checkpoint` allocated
-on their thread) and the recorder each synced frame it replays, the very frames a seek back replays; `Due` and `Near`
-read the spacing those give, never under a second, and with no memory free no snapshot after the first. *Measured* on
-z1800: 74.6 to 85.2 s, from copies of 51 to 59 MB against 4.4 to 5.5 GB free, with the speed term about 1 s
-(measurements/2026-12-13-b933-opening-stall.md). A jump forward past a walk snapshot lands from it once it is more than a
-quarter second off, rather than replaying up to a whole spacing on the drawing thread (review 21, Fable). *Tested*:
-`SnapshotSpacingTests`, 19, exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken
-as the closest spacing: two; with the spacing allowed to narrow again, which would leave a gap wider than `Near` spans
-(review 21, Grok): one); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
+on their thread) and the recorder each synced frame it replays, the very frames a seek back replays; `Due` reads the
+spacing those give, never under a second, and with no memory free no snapshot after the first. A slower replay narrows
+the next spacing but not the gaps already left, so `Near` reads the widest the spacing has been (review 21, Grok; review
+22, Fable). *Measured* on z1800: 64.6 s at the first snapshot from a 51 MB copy, then 74.6 to 85.2 s from copies of 55 to
+59 MB, against 4.4 to 5.5 GB free, with the speed term about 1 s (measurements/2026-12-13-b933-opening-stall.md). A jump
+forward lands from a walk snapshot past the host when that snapshot saves more than a quarter second, rather than
+replaying up to a whole spacing on the drawing thread (reviews 21 and 22, Fable). *Tested*: `SnapshotSpacingTests`, 19,
+exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken as the closest spacing:
+two); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
 `RunFrame_ARecordedSnapshotWithNoMemoryToSpare_WidensTheSpacing` (red with the copy's size not reported, each at its own
 site); `RunFrame_TheRecordersReplayFasterThanASeekNeeds_WidensTheSpacing` (red with the replay not timed);
-`AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red, with one more, with the walk snapshot's priority
-inverted).
+`AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red with the walk snapshot's test inverted);
+`AdvanceTo_AfterTheSpacingNarrowed_PlaysHereWithinTheWidest` (red with `Near` reading the current spacing).
 
 **The cost of that spacing, for the owner to weigh:** a seek back replays from the snapshot before it, up to one spacing:
 at the recorder's 10.7 demo seconds a wall second, up to about 7 s on z1800, and 8.5 s at the slowest rate and widest

@@ -729,6 +729,33 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// B940: after the spacing widened and narrowed again, a jump the widest spacing spans still plays here, as a seek
+    /// across a gap already left would replay that far; with the walk trailing it would otherwise wait. A second and a half
+    /// ahead, spacing now a second, widest far more.
+    /// </summary>
+    [Test]
+    public void AdvanceTo_AfterTheSpacingNarrowed_PlaysHereWithinTheWidest()
+    {
+        byte[] demo = Demo(2);
+        SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes: long.MaxValue);
+        using DemoPlayback walked = new(
+            SyntheticDemo.Synced(demo),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            spacing);
+        Opening(walked, new Random(2));
+        walked.WalkFrame().ShouldBeTrue();
+        spacing.Replayed(demoSeconds: 1_000_000d, wallSeconds: 1d);
+        spacing.Replayed(demoSeconds: 0d, wallSeconds: 1_000_000_000d);
+        spacing.Seconds.ShouldBe(SnapshotSpacing.ShortestSeconds, "the control: the spacing narrowed again");
+        double target = walked.Host.DrawnTick + (1.5 / walked.Host.IntervalPerTick);
+        target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
+
+        walked.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+    }
+
+    /// <summary>
     /// D284: at a spacing shorter than a quarter second, a seek that far ahead still plays here rather than waiting: a
     /// tenth of a second apart, a fifth ahead plays.
     /// </summary>
@@ -975,7 +1002,7 @@ public sealed class DemoPlaybackConformanceTests
     /// <summary>
     /// B940: the recorder's replay of the frames played is timed into the spacing, memory left out (all of it free).
     /// Quarter-second frames replay far faster than ten demo seconds a wall second, so a tenth of a second of seek spans
-    /// more than the one-second floor.
+    /// more than the one-second floor: for the 50 demo seconds played, unless their replay took over five wall seconds.
     /// </summary>
     [Test]
     public void RunFrame_TheRecordersReplayFasterThanASeekNeeds_WidensTheSpacing()
@@ -992,8 +1019,9 @@ public sealed class DemoPlaybackConformanceTests
             playback.RunFrame(0.25, Drawn);
         }
 
+        // The spacing follows the rate read with it, the memory term negligible; untimed, it stays at the second exactly.
         (double seconds, _, _, double rate) = playback.SpacingInputs;
-        rate.ShouldBeGreaterThan(10d);
+        seconds.ShouldBeGreaterThan(SnapshotSpacing.ShortestSeconds);
         seconds.ShouldBe(SnapshotSpacing.SeekSeconds * rate, 0.000001d);
     }
 

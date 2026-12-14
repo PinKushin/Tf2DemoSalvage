@@ -127,18 +127,20 @@ public sealed class SnapshotSpacingTests
     }
 
     /// <remarks>
-    /// A replay that slows after widening the spacing leaves it wide: 50 demo seconds in 1 s gave 5 s, and nothing more in
-    /// 10 s would bring the rate to 50 in 11, about 0.45 s, under the floor; the gaps already left are 5 s.
+    /// A replay that slows after widening the spacing: 50 demo seconds in 1 s gave 5 s, and nothing more in 10 s brings the
+    /// rate to 50 in 11, a speed term of about 0.45 s, under the floor. The next snapshot follows that, a second; the
+    /// widest stays 5 s, the gap already left.
     /// </remarks>
     [Test]
-    public void Replayed_SlowerAfterWidening_KeepsTheWiderSpacing()
+    public void Replayed_SlowerAfterWidening_NarrowsTheNextButKeepsTheWidest()
     {
         SnapshotSpacing spacing = new(demoSeconds: 100d, freeBytes: 8_000 * Megabyte);
         spacing.Replayed(demoSeconds: 50d, wallSeconds: 1d);
 
         spacing.Replayed(demoSeconds: 0d, wallSeconds: 10d);
 
-        spacing.Seconds.ShouldBe(5d, 0.000001d);
+        spacing.Seconds.ShouldBe(1d);
+        spacing.Widest.ShouldBe(5d, 0.000001d);
     }
 
     /// <remarks>A replay timed at no wall time at all says nothing about speed, so the second stands.</remarks>

@@ -286,11 +286,11 @@ public sealed class DemoPlayback : IDisposable
         }
     }
 
-    /// <summary>Demo seconds between snapshots now, as <see cref="Due"/> reads it (B940).</summary>
-    public double SnapshotSeconds => _spacing.Seconds;
+    /// <summary>Demo seconds between snapshots now, as <see cref="Due"/> reads it (B940): for tests.</summary>
+    internal double SnapshotSeconds => _spacing.Seconds;
 
-    /// <summary>What <see cref="SnapshotSeconds"/> was picked from (<see cref="SnapshotSpacing.Inputs"/>).</summary>
-    public (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
+    /// <summary>What <see cref="SnapshotSeconds"/> was picked from (<see cref="SnapshotSpacing.Inputs"/>): for tests.</summary>
+    internal (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
 
     /// <summary>
     /// The snapshots taken while playing, and the last one's playback tick, time, generation 0 collections and the thread
@@ -543,7 +543,7 @@ public sealed class DemoPlayback : IDisposable
     /// <see cref="NearJumpSeconds"/> when snapshots are closer than that.
     /// </summary>
     private bool Near(double from, double target) =>
-        (target - from) * Host.IntervalPerTick <= Math.Max(_spacing.Seconds, NearJumpSeconds);
+        (target - from) * Host.IntervalPerTick <= Math.Max(_spacing.Widest, NearJumpSeconds);
 
     /// <summary>
     /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a played frame of the time to it, or,
@@ -665,10 +665,10 @@ public sealed class DemoPlayback : IDisposable
         // A target within a spacing of the host now drawn is played to here, as a short skip is (a hitch is a played frame
         // and never reaches this, B931): a jump
         // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does. A walk snapshot
-        // past the host is nearer the target, so beyond a quarter second it wins: a spacing picked from memory can be a
-        // minute or more (B940), and the host would replay all of it here.
+        // past the host is nearer the target, so when it saves more than a quarter second it wins: a spacing picked from
+        // memory can be a minute or more (B940), and the host would replay all of it here.
         bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target) &&
-            (ahead is null || (target - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
+            (ahead is null || (ahead.Drawn - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
 
         // The walk will get nearer: the owner's choice is to wait for it, drawn from the timeline meanwhile, rather than
         // replay the rest here (D284).
