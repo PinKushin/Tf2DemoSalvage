@@ -50228,7 +50228,8 @@ thread: `SnapshotCost_WithTheRecorderBehind_IsCopiedOffThePlayingThread` and thr
 **Review 9** (Fable; Gemini and Grok found the wait and log faults fixed with it) found that `Land` restarted the
 recorder at the landing, so a recorder still behind lost the snapshots of the ground before it. Now 407 in those suites; red with the recorder not starting again at a landing's
 frame: 7; red with `Land` restarting it as before: the new `RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`;
-red with `Dispose` not waking it: the new `RecordBehind_DisposedAfterPlaying_Ends`. Left as the walk does, *not changed*:
+red with `Dispose` not waking it: the new `RecordBehind_DisposedAfterPlaying_Ends`. Left as the walk does, *read from
+our code, not measured, not changed*:
 the recorder's host calls the presenter's per-player callbacks from its own thread as the walk's already does (the
 prediction is locked for that, `RecorderPrediction.FrameThrough`), and `Dispose` does not wait for a frame in flight.
 
