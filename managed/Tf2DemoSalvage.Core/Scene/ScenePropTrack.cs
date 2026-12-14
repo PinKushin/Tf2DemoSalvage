@@ -6259,6 +6259,34 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         return tick >= _endTick ? Math.Max(since, _endTick) : since;
     }
 
+    /// <summary>
+    /// The lowest and highest tick <see cref="OwnStateChangesAfter"/> reads: below the first it answers one constant, and at
+    /// or past the last it answers null (B933 round 8, `TrackSlots`' index). The keyframes' raw stamps may regress, so
+    /// both are the extremes of every held stamp, not its ends: a search answers the first held keyframe below every
+    /// stamp and the last above every stamp. <see cref="int.MaxValue"/> for the last while the entity never ended.
+    /// </summary>
+    internal (int First, int Last) OwnStateSpan()
+    {
+        int first = _endTick;
+        int last = _endTick;
+        IReadOnlyList<int> facts = _facts.Ticks;
+
+        if (facts.Count > 0)
+        {
+            first = Math.Min(first, facts[0]);
+            last = Math.Max(last, facts[^1]);
+        }
+
+        for (int index = _keyframes.Dropped; index < _keyframes.Count; index++)
+        {
+            int stamp = _keyframes.TickAt(index);
+            first = Math.Min(first, stamp);
+            last = Math.Max(last, stamp);
+        }
+
+        return (first, last);
+    }
+
     /// <summary>The first tick after this one the entity's own stated pose, facts or life change at, or null.</summary>
     internal int? OwnStateChangesAfter(int tick)
     {

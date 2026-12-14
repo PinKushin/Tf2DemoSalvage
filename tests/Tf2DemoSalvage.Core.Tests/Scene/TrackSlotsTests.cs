@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -48,6 +50,70 @@ public sealed class TrackSlotsTests
         child.Stamp(10);
 
         return new TrackSlots([ancestor, root, child]);
+    }
+
+    /// <summary>
+    /// A finished set's index answers as the walk over every occupant does, at every tick (B933 round 8: the walk over a
+    /// player slot's thousands of occupants held the classifier 1.1 s a chunk). The occupants cover what the index
+    /// treats apart: ended before the tick, born after it, alive across it, never ended, a keyframe stamped behind the one
+    /// before it, a lone far keyframe spanning buckets, and facts changing on their own.
+    /// </summary>
+    [Test]
+    public void DescendantsStateChangesAfter_AFinishedSet_AnswersAsTheWalkAtEveryTick()
+    {
+        List<ScenePropTrack> tracks = [];
+        ScenePropTrack root = new(entityIndex: 2, "models/props_gameplay/door.mdl") { AttachedTo = 1 };
+        root.Add(10, new ScenePose { X = 1f }, appliedAt: 10);
+        root.Stamp(10);
+        tracks.Add(root);
+
+        for (int life = 0; life < 40; life++)
+        {
+            int born = life * 70;
+            ScenePropTrack child = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+            child.Add(born, new ScenePose { X = life }, appliedAt: born);
+            child.Stamp(born);
+            child.Add(born + 30, new ScenePose { X = life + 0.5f }, appliedAt: born + 30);
+            child.AttachedTo = life % 2 == 0 ? 2 : 4;
+            child.Stamp(born + 45);
+
+            if (life % 5 != 4)
+            {
+                child.End(born + 60);
+            }
+
+            tracks.Add(child);
+        }
+
+        ScenePropTrack regressing = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+        regressing.Add(1500, new ScenePose { X = 7f }, appliedAt: 1500);
+        regressing.Add(1400, new ScenePose { X = 8f }, appliedAt: 1500);
+        regressing.Add(1600, new ScenePose { X = 9f }, appliedAt: 1600);
+        regressing.Stamp(1500);
+        regressing.End(1700);
+        tracks.Add(regressing);
+
+        ScenePropTrack far = new(entityIndex: 3, "models/props_gameplay/door.mdl") { AttachedTo = 2 };
+        far.Add(100, new ScenePose { X = 5f }, appliedAt: 100);
+        far.Stamp(100);
+        far.Add(5000, new ScenePose { X = 6f }, appliedAt: 5000);
+        far.End(5100);
+        tracks.Add(far);
+
+        TrackSlots walked = new(tracks);
+        TrackSlots indexed = new(tracks) { Finished = true };
+
+        HashSet<int?> answers = [];
+
+        for (int tick = -5; tick < 5200; tick++)
+        {
+            int? expected = walked.DescendantsStateChangesAfter(2, tick);
+            answers.Add(expected);
+            indexed.DescendantsStateChangesAfter(2, tick).ShouldBe(expected, $"at {tick}");
+        }
+
+        // The control: the walk answers many different ticks, so agreeing is not agreeing on one answer.
+        answers.Count.ShouldBeGreaterThan(100);
     }
 
     /// <summary>

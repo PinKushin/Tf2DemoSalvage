@@ -126,6 +126,31 @@ Viewer, review 2's build: the 1 ms gap deleted, the first tick asked of the sess
 measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick 23790; 3747 frames, mean 16.02 ms
 ```
 
+Viewer, round 8: the longest classifier hold logged (`viewer-20261213-191535-23288.log`, then with the track named,
+`viewer-20261213-192418-35168.log`):
+
+```
+19:17:17.039      [demo] timeline listings classified in 25788 ms, longest hold 1109.5 ms
+19:26:03.499      [demo] timeline listings classified in 29647 ms, longest hold 1378.3 ms (entity 9 frames 18283 to 18315)
+```
+
+Probe trace (`dotnet-trace collect` over `classify-contention z1800 6 20000`, Release, `dotnet-trace report topN
+--inclusive`): classification 18.98% of the run, of it `ScenePropTrack.ClassifyListingsThrough` 14.74%, and
+`TrackSlots.DescendantsStateChangesAfter` 7.54% inclusive, 7.42% exclusive.
+
+Viewer, round 8 with the hierarchy's change index (`viewer-20261213-194915-29804.log`, `--measure 60`):
+
+```
+19:50:29.920      [demo] timeline listings classified through tick 20000 first
+19:50:35.120      [demo] timeline listings classified in 5200 ms, longest hold 18.7 ms (entity 168 frames -2147483647 to 1)
+19:50:35.972 WARN [render] STALL (moment) uploading 11068755 vertices took 1158 ms because the model set grew to 1390
+19:50:36.511 WARN [render] SLOW MOMENT 2141 ms: sample 72.2, drawlist 61.5 (prepare 14.3, players 14.6, place 0.3, filters 32.3), models 1450.8, pose 527 ...
+19:50:37.098 WARN [render] SLOW MOMENT 1107 ms: sample 549.4, drawlist 3 (prepare 0.6, players 1.1, place 0, filters 1.3), models 2.8, pose 11.7 ...
+19:50:37.140      [render] rewind rebuilt entities from 6 ticks before 6 in 4061.4 ms over 0 frames
+19:50:41.319      [render] rewind rebuilt entities from 133 ticks before 20000 in 1498.0 ms over 25 frames
+measured 60 seconds of playback, 57 samples (37 rebuild reports), ending at tick 23785; 3688 frames, mean 16.27 ms
+```
+
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):
 

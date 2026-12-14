@@ -2206,7 +2206,11 @@ public sealed class DemoTimeline
         // Lazily, because its move-child clause reads every track. The base's view-entity clause (`:3031`) is not
         // modelled apart: the view entity starts as the local player's slot, which `AlwaysInterpolates` answers for a
         // player track; an `svc_SetView` moving it elsewhere is not followed (RISKS, B891).
-        _slots = new TrackSlots(_props.Concat(_playerTracks)) { IsLocalPlayer = index => index == RecorderEntityIndex };
+        _slots = new TrackSlots(_props.Concat(_playerTracks))
+        {
+            IsLocalPlayer = index => index == RecorderEntityIndex,
+            Finished = true,
+        };
         BindShouldInterpolate(_props.Concat(_playerTracks), _slots);
 
         // Finished and bound: nothing adds to these tracks again (the builder's lease, D217); each keeps its listings.
@@ -9599,13 +9603,30 @@ public sealed class DemoTimeline
 
                 lock (_sampling)
                 {
-                    reached = track.ListingsUnclassifiedFrom > through || track.ClassifyListingsFor(ListingChunk);
+                    long held = Stopwatch.GetTimestamp();
+                    int from = track.ListingsUnclassifiedFrom;
+                    reached = from > through || track.ClassifyListingsFor(ListingChunk);
+                    double heldMs = Stopwatch.GetElapsedTime(held).TotalMilliseconds;
+                    if (heldMs > LongestListingHoldMs)
+                    {
+                        LongestListingHoldMs = heldMs;
+                        LongestListingHold = $"entity {track.EntityIndex} frames {from} to {track.ListingsUnclassifiedFrom}";
+                    }
                 }
             }
         }
 
         return true;
     }
+
+    /// <summary>
+    /// The longest the classifier held the sampling lock for one chunk, in milliseconds, which bounds how long one frame call
+    /// waited behind it (B933 round 8: `sample` left in the opening rewind). Written under the lock, read after the classifier ends.
+    /// </summary>
+    public double LongestListingHoldMs { get; private set; }
+
+    /// <summary>Which track and frames <see cref="LongestListingHoldMs"/> classified.</summary>
+    public string LongestListingHold { get; private set; } = "none";
 
     /// <summary>
     /// Frames <see cref="ClassifyListings"/> asks a track to classify per hold of the sampling lock (B933): a whole track

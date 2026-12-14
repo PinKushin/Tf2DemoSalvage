@@ -1802,7 +1802,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     "{Message}",
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"timeline listings {(ended.Result ? "classified in" : "classification cancelled after")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms")),
+                        $"timeline listings {(ended.Result ? "classified in" : "classification cancelled after")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms, longest hold {classified.LongestListingHoldMs:0.0} ms ({classified.LongestListingHold})")),
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnRanToCompletion,
                 TaskScheduler.Default);

@@ -258,15 +258,9 @@ internal sealed class TrackSlots
     /// <returns>That tick, or null.</returns>
     public int? DescendantsStateChangesAfter(int entityIndex, int tick)
     {
-        int? next = null;
-
-        foreach (ScenePropTrack occupant in Hierarchy(entityIndex))
-        {
-            if (occupant.OwnStateChangesAfter(tick) is { } change && (next is not { } so || change < so))
-            {
-                next = change;
-            }
-        }
+        int? next = Finished
+            ? _changes.GetOrAdd(entityIndex, slot => new HierarchyChanges(Hierarchy(slot))).After(tick)
+            : HierarchyChanges.Earliest(Hierarchy(entityIndex), tick);
 
         (_, int? relink, int? nextLeave) = HierarchyLeaves(entityIndex, tick);
 
@@ -303,6 +297,120 @@ internal sealed class TrackSlots
     }
 
     private readonly ConcurrentDictionary<int, ScenePropTrack[]> _hierarchy = new();
+
+    private readonly ConcurrentDictionary<int, HierarchyChanges> _changes = new();
+
+    /// <summary>
+    /// Set over the timeline's finished tracks, which nothing adds to or trims again, so each hierarchy's change index
+    /// is built once (B933 round 8); a checkpoint's trim builds its slots over tracks still growing, and walks them.
+    /// </summary>
+    public bool Finished { get; init; }
+
+    /// <summary>
+    /// The earliest of a hierarchy's <see cref="ScenePropTrack.OwnStateChangesAfter"/> answers, without asking every
+    /// occupant (B933 round 8): a player slot's hierarchy is every weapon and wearable that ever hung from it, thousands
+    /// on z1800, and the listing walk asks it at every frame, which held the classifier 1.1 s a 32-frame chunk.
+    /// </summary>
+    /// <remarks>
+    /// **Exact, not a bound**: an occupant answers null at or past its span's last tick, and one constant below its
+    /// first (<see cref="ScenePropTrack.OwnStateSpan"/>). So the answer is the earliest of the occupants alive at the tick,
+    /// asked as before, and of the constants of those born after it, a suffix minimum over the occupants by first tick.
+    /// The alive are found by bucket: each occupant is filed in every bucket its span covers, and one that never ended
+    /// is asked always.
+    /// </remarks>
+    private sealed class HierarchyChanges
+    {
+        private const int BucketShift = 10;
+
+        private readonly int[] _firsts;
+
+        private readonly int?[] _laterEarliest;
+
+        private readonly Dictionary<int, List<ScenePropTrack>> _alive = [];
+
+        private readonly List<ScenePropTrack> _neverEnded = [];
+
+        public HierarchyChanges(ScenePropTrack[] occupants)
+        {
+            (int First, int? Constant)[] born = new (int, int?)[occupants.Length];
+
+            for (int index = 0; index < occupants.Length; index++)
+            {
+                ScenePropTrack occupant = occupants[index];
+                (int first, int last) = occupant.OwnStateSpan();
+                born[index] = (first, first == int.MinValue ? null : occupant.OwnStateChangesAfter(first - 1));
+
+                if (last == int.MaxValue)
+                {
+                    _neverEnded.Add(occupant);
+                    continue;
+                }
+
+                for (int bucket = first >> BucketShift; bucket <= (last - 1) >> BucketShift; bucket++)
+                {
+                    if (!_alive.TryGetValue(bucket, out List<ScenePropTrack>? filed))
+                    {
+                        _alive[bucket] = filed = [];
+                    }
+
+                    filed.Add(occupant);
+                }
+            }
+
+            Array.Sort(born, (a, b) => a.First.CompareTo(b.First));
+            _firsts = new int[born.Length];
+            _laterEarliest = new int?[born.Length + 1];
+
+            for (int index = born.Length - 1; index >= 0; index--)
+            {
+                _firsts[index] = born[index].First;
+                _laterEarliest[index] = Min(born[index].Constant, _laterEarliest[index + 1]);
+            }
+        }
+
+        public int? After(int tick)
+        {
+            // The first occupant born after the tick, by binary search: every one from there answers its constant.
+            int low = 0;
+            int high = _firsts.Length;
+
+            while (low < high)
+            {
+                int middle = (low + high) >>> 1;
+
+                if (_firsts[middle] > tick)
+                {
+                    high = middle;
+                }
+                else
+                {
+                    low = middle + 1;
+                }
+            }
+
+            int? next = Min(_laterEarliest[low], Earliest(_neverEnded, tick));
+
+            return _alive.TryGetValue(tick >> BucketShift, out List<ScenePropTrack>? filed)
+                ? Min(next, Earliest(filed, tick))
+                : next;
+        }
+
+        /// <summary>The earliest answer of every occupant asked: the walk the index stands in for.</summary>
+        public static int? Earliest(IReadOnlyList<ScenePropTrack> occupants, int tick)
+        {
+            int? next = null;
+
+            // By index: a `foreach` over the interface boxes the list's enumerator every step.
+            for (int index = 0; index < occupants.Count; index++)
+            {
+                next = Min(next, occupants[index].OwnStateChangesAfter(tick));
+            }
+
+            return next;
+        }
+
+        private static int? Min(int? a, int? b) => a is { } x && b is { } y ? Math.Min(x, y) : a ?? b;
+    }
 
     /// <summary>Every occupant of every slot that ever hung below a slot, each slot once (a demo may state a cycle).</summary>
     private IEnumerable<ScenePropTrack> DescendantsOf(int entityIndex)

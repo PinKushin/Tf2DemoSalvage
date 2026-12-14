@@ -50443,6 +50443,21 @@ in a moment whose `models` is 1,218.5 to 1,890.2 ms (measurements/2026-12-13-b93
 (2) `sample` left in the rewind's other moments (round 8, Fable), 732.7 ms on the control (measurements/2026-12-13-b933-opening-stall.md),
 510.7 ms on the first-pass build and 867.8, 196.3 and 103.2 ms on review 2's (measurements/2026-12-13-b933-opening-stall.md).
 *Not established*: what either cost waits on, and whether the engine pays it.
+**Round 8, part (2) traced and fixed:** the classifier's longest single hold was 1,109.5 and 1,378.3 ms (measurements/2026-12-13-b933-opening-stall.md),
+the second on entity 9, a player, over frames 18283 to 18315 (measurements/2026-12-13-b933-opening-stall.md), about 43 ms a frame
+(arithmetic). A probe trace put `TrackSlots.DescendantsStateChangesAfter` at 7.42% exclusive of the run
+(measurements/2026-12-13-b933-opening-stall.md): each frame asked every track that ever hung from or below the slot.
+**Fixed**: over the timeline's finished tracks (`TrackSlots.Finished`) an index answers it exactly, not as a bound: a
+track answers null at or past its span's last tick and one constant below its first (`ScenePropTrack.OwnStateSpan`),
+so the answer is the earliest of the tracks alive at the tick, found by bucket and asked as before, and a suffix
+minimum of the constants of those born after it. A checkpoint's trim, over tracks still growing, keeps the walk.
+*Tested*: `DescendantsStateChangesAfter_AFinishedSet_AnswersAsTheWalkAtEveryTick` (the index against the walk at every
+tick of a fixture with ended, unborn, never-ended and regressing tracks; red with the alive bucket missed, and with
+`>=` for `>` in the born-after search).
+*Measured*, one run: classification 5,200 ms against 25,788 to 29,647 (measurements/2026-12-13-b933-opening-stall.md),
+the longest hold 18.7 ms (measurements/2026-12-13-b933-opening-stall.md). One `sample` of 549.4 ms is left in the rewind
+(measurements/2026-12-13-b933-opening-stall.md), after classification ended, so it is not lock waiting; what it is,
+is the next step.
 
 **Seen** (the first report, kept as history; its "no reading" and "not traced" are superseded by **Traced** above)
 in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
