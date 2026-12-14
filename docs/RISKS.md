@@ -50898,12 +50898,14 @@ keep floors warm as playback advances so a first ask finds a recent start.
 
 **The first candidate, tried and falsified 2026-12-14** (`docs/measurements/2026-12-14-b929-quiet-stretch-skip.md`, branch
 `fix/b929-pruned-floor-cost` at `53c087fa0`, not merged): a stretch with no arrival, from the frame after the variable
-settled, skipped whole. Exact by four reviews and three property tests, it replayed 656,250 frames where the base
-replayed 975,982 (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md), and the range cost no less: 328-398 ms against 304-356 ms, slowest sample
-19.4-29.8 ms against 19.0-20.9 ms (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md). So the replayed frames are not where the time goes now. The same day's base already has
-its slowest sample inside main's 2026-12-07 spread of 15-23 ms (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md);
-its total is still above main's 210-281 ms (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md). **Open** for that total: where the range's time goes now is not traced; the next step is a profile of the
-range, not another guess at the replay.
+settled, skipped whole. Its floors equal the frame-by-frame replay's in three property tests. *Measured*, all figures
+from that record: it replayed 656,250 frames where the base replayed 975,982, but no fall in time was resolved: the
+branch's two runs span totals of 229.5-399.7 ms against one base run's 303.6-337.0 ms (rounds 1-3; measurements/2026-12-14-b929-quiet-stretch-skip.md),
+so a gain or a loss is inside the run-to-run spread, and code that cannot be shown to pay is not merged. The same day's
+base has its slowest sample, 19.0-20.9 ms, inside main's 2026-12-07 spread of 15.0-23.2 ms (measurements/2026-12-14-b929-quiet-stretch-skip.md),
+and its total still above main's 210-281 ms (measurements/2026-12-14-b929-quiet-stretch-skip.md); the probe and its catch-up differ between the two days, so that comparison crosses a changed workload. **Open**
+for the total: where the range's time goes is not traced; the next step is a profile of the range, not another guess
+at the replay.
 
 ## B927 — a trimmed track's floor after a clock slam differs from the untrimmed one (2026-12-07) — FIXED 2026-12-07
 

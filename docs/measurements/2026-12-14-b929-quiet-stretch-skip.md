@@ -4,8 +4,9 @@
 
 B929 (`docs/RISKS.md`) filed the cost of a cold pruned-floor memo key: it replays every frame forward from its seed,
 up to about 23,000 frames back on `rgl-pug-2026-08-10-pov`, and a settled variable at rest asked `Listed` on each
-(`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`). On 2026-12-07 the range below cost 355-369 ms with a
-slowest sample of 26-31 ms, against main's 210-281 ms and 15-23 ms.
+(`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`). That record's last table ("After the merge review's
+fixes", rounds 1-3) has the range below at 354.6-369.3 ms with a slowest sample of 25.7-26.2 ms; its first table had
+main at 210-281 ms and 15.0-23.2 ms.
 
 ## Change tried
 
@@ -14,8 +15,8 @@ stretch of frames the history receives nothing in, no latch prunes, no flush mov
 the list never runs `Interpolate`'s prune (`interpolatedvar.h:1057`), so those frames replay nothing.
 `IPruneCuts.UnlistedFrom` named the first frame from which no frame to the stretch's end is listed (the frame after
 `SettleFrame` from the arming latch; never the cycle), and `LinearStart` skipped from there to the stretch's end on
-stretches of nine frames or more. Four review seats found it exact; the tests compared every floor with the
-frame-by-frame replay.
+stretches of nine frames or more. Three property tests compare every floor with the frame-by-frame replay, and the
+four review seats of its first round found no inexact floor.
 
 ## Question
 
@@ -36,8 +37,12 @@ dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- latch-lead <lcor>/
 ```
 
 Base `36d702238` (the D283 merge branch after B935) and the branch, each four rounds of 1000 samples on a freshly built
-timeline. The branch's first run (`7a1244f6b`) shared the machine with test builds and is not used for time; it was
-re-run alone on `53c087fa0`, whose production code differs only in the overflow guard.
+timeline, one run after the other, not interleaved. The branch ran twice: first on `7a1244f6b` while test builds ran
+beside it, then alone on `53c087fa0`, whose production code differs only in the overflow guard. Both are reported.
+
+**The instrument is not 2026-12-07's**: the restored probe drops the lead report, and the catch-up (the first sample,
+a seek from the start) took 104-138 s today against 634-645 s then, so a figure compared across the two days is
+compared across a changed workload as well as a changed tree.
 
 ## Control
 
@@ -60,14 +65,24 @@ The owner's Windows 11 workstation, 2026-12-14, Release.
 | | 1 | 84.3 / 216.6 / 10,355.3 / 20,332.8 us | 344.2 ms | 656,250 |
 | | 2 | 88.5 / 248.2 / 9,677.3 / 19,386.7 us | 328.4 ms | 656,250 |
 | | 3 | 101.0 / 294.2 / 11,067.9 / 29,761.1 us | 397.5 ms | 656,250 |
+| branch `7a1244f6b`, beside builds | warm | 106.0 / 241.4 / 5,531.2 / 20,674.4 us | 268.6 ms | 656,250 |
+| | 1 | 83.2 / 199.0 / 5,051.7 / 19,907.4 us | 229.5 ms | 656,250 |
+| | 2 | 82.5 / 207.7 / 10,219.0 / 21,853.3 us | 318.8 ms | 656,250 |
+| | 3 | 91.3 / 302.4 / 9,944.5 / 40,548.7 us | 399.7 ms | 656,250 |
 
 ## Verdict
 
-**Falsified.** The skip removes 319,732 of 975,982 frames replayed (a third, arithmetic), and the time does not fall:
-the branch's totals are 328-398 ms against the base's 304-356, its medians 84-101 us against 78-84, its slowest samples
-19.4-29.8 ms against 19.0-20.9. So the replayed frames are no longer where the range's time goes. The asks the skip adds
-(`SettleFrame` through the stretch's end, once a stretch) may cost about what they save; not separated.
+**Falsified** by the prediction's own test, since the totals and slowest samples are not below the base's, and
+**inconclusive** on whether the skip saves time at all (*measured*, rounds 1-3 unless said). The skip removes 319,732 of 975,982 frames
+replayed (a third; *arithmetic*), but no fall in time is resolved. The run alone has totals of 328.4-397.5 ms against
+the base's 303.6-337.0, medians of 84.3-101.0 us against 78.2-84.3, and slowest samples of 19.4-29.8 ms against
+19.0-20.9. The run beside builds has totals of 229.5-399.7 ms, two of them below every base round: a run with
+contention would be expected to read slower, and why it read faster is not known. So the branch's two runs span
+229.5-399.7 ms, and one base run spans 303.6-337.0. A difference of the size a third fewer replayed frames could make
+is inside that run-to-run spread, so this measurement cannot say whether the skip saves time or costs it. The asks the
+skip adds (`SettleFrame` through the stretch's end, once a stretch) may cost about what they save (*interpolated*, not
+separated). A code change that cannot be shown to pay is not merged.
 
-Also measured: the base's slowest sample, 19.0-20.9 ms, is inside main's 2026-12-07 spread of 15-23 ms, where B929's
-record had 26-31 ms on that day's branch; its total, 304-356 ms, is still above main's 210-281. What made the slowest
-sample fall between 2026-12-07 and today is not identified.
+Also *measured*: the base's slowest sample, 19.0-20.9 ms, is inside main's 2026-12-07 spread of 15.0-23.2 ms, and its
+total, 303.6-337.0 ms, is still above main's 210-281. The two days differ in tree and in workload (Method), so what
+made the slowest sample fall is not identified.
