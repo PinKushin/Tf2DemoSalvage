@@ -312,6 +312,72 @@ public sealed class VguiHud
     /// <summary>The frame's own ConVars again, after an item heard with its tick's (<see cref="HeardAt"/>).</summary>
     private void HeardNow(in HudState state) => Viewport.SetConVars(state.ConVars);
 
+    /// <summary>
+    /// Loads the scheme and lays the HUD out before any frame, as `CHud::Init` does at the client DLL's load (hud.cpp:395-475):
+    /// the icons' textures (`SetupNewHudTexture`, hud.cpp:723) and the elements' scheme settings are loaded then, long before
+    /// a level's first frame, which draws with them (B941). A later frame on the same surface and `cl_hud_minmode` reads the
+    /// scheme no more.
+    /// </summary>
+    /// <param name="conVars">The ConVars in force, which the `.res` conditions read.</param>
+    /// <returns>Whether there was a `ClientScheme.res` to load; with none there is no HUD (<see cref="Think"/>).</returns>
+    public bool LoadScheme(HudConVars conVars)
+    {
+        if (_host.Read(SchemePath) is null)
+        {
+            return false;
+        }
+
+        Viewport.SetConVars(conVars);
+        bool minMode = conVars.GetBool(MinModeConVar);
+
+        if (Stale(minMode))
+        {
+            Reload(minMode);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the scheme must load again: none loaded, a new surface (a new screen size, `ClientModeShared::Layout`), or
+    /// `cl_hud_minmode` changed (`hud_reloadscheme`, clientmode_tf.cpp:284-287). A level's load on the same screen is none of
+    /// these, as `CHud::Init` runs once.
+    /// </summary>
+    private bool Stale(bool minMode) => _context is null || !ReferenceEquals(_context.Surface, _host.List) || minMode != _minMode;
+
+    /// <summary>`CBaseViewport::ReloadScheme` (baseviewport.cpp:717) on the host's surface, with `cl_hud_minmode` as given.</summary>
+    private void Reload(bool minMode)
+    {
+        _minMode = minMode;
+        VguiContext context = _host.LoadScheme(SchemePath);
+        _context = context;
+        (Viewport.Wide, Viewport.Tall) = (_host.Wide, _host.Tall);
+        Viewport.Context = context;
+
+        // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
+        Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
+
+        // `CHud::Init` loads the icons once, so a font icon keeps the size it measured at the first screen.
+        Viewport.Icons ??= HudTextures.Load(context);
+
+        // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
+        Viewport.LoadHudAnimations(context);
+        Viewport.LoadControlSettings(LayoutPath, context);
+        // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
+        Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, context);
+
+        // The scheme applied now, as the game applies it at `CHud::Init` long before any packet: an element caches
+        // icons and fonts there, and the events below may be the first thing it handles.
+        //
+        // **Forced, so a hidden panel and its children both apply, children first (0x1800109e0).** The scoreboard and the
+        // spectator GUI start hidden. Calling their `ApplySchemeSettings` directly left their children's first pass
+        // pending, and the bar's own pass then ran after the panel had painted it, leaving it transparent (B709).
+        VguiLayout.SolveTraverse(Viewport, context, forceApplySchemeSettings: true);
+    }
+
+    /// <summary>`cl_hud_minmode`, whose change reloads the scheme (clientmode_tf.cpp:284-287).</summary>
+    private const string MinModeConVar = "cl_hud_minmode";
+
     /// <summary>The serial half of <see cref="Frame"/>: scheme, think, events, lifecycle, updates — every side effect (finding 105 B4).</summary>
     /// <returns>Whether <see cref="Paint"/> should follow: false with no scheme, or for a frame that is not painted.</returns>
     /// <remarks>Parameters as <see cref="Frame"/>'s.</remarks>
@@ -359,34 +425,11 @@ public sealed class VguiHud
         // `cl_hud_minmode`'s change callback runs `hud_reloadscheme` (clientmode_tf.cpp:284-287), which this reload is; the
         // ConVars are in place first, as the engine's are before any `.res` loads.
         Viewport.SetConVars(state.ConVars);
-        bool minMode = state.ConVars.GetBool("cl_hud_minmode");
+        bool minMode = state.ConVars.GetBool(MinModeConVar);
 
-        if (_context is null || !ReferenceEquals(_context.Surface, _host.List) || minMode != _minMode)
+        if (Stale(minMode))
         {
-            _minMode = minMode;
-            _context = _host.LoadScheme(SchemePath);
-            (Viewport.Wide, Viewport.Tall) = (_host.Wide, _host.Tall);
-            Viewport.Context = _context;
-
-            // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
-            Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
-
-            // `CHud::Init` loads the icons once, so a font icon keeps the size it measured at the first screen.
-            Viewport.Icons ??= HudTextures.Load(_context);
-
-            // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
-            Viewport.LoadHudAnimations(_context);
-            Viewport.LoadControlSettings(LayoutPath, _context);
-            // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
-            Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, _context);
-
-            // The scheme applied now, as the game applies it at `CHud::Init` long before any packet: an element caches
-            // icons and fonts there, and the events below may be the first thing it handles.
-            //
-            // **Forced, so a hidden panel and its children both apply, children first (0x1800109e0).** The scoreboard and the
-            // spectator GUI start hidden. Calling their `ApplySchemeSettings` directly left their children's first pass
-            // pending, and the bar's own pass then ran after the panel had painted it, leaving it transparent (B709).
-            VguiLayout.SolveTraverse(Viewport, _context, forceApplySchemeSettings: true);
+            Reload(minMode);
         }
 
         if (reset)

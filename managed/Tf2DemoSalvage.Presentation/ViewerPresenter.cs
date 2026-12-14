@@ -1490,6 +1490,10 @@ public sealed partial class ViewerPresenter : IDisposable
                 // behind the barrier, rather than in `Apply` on the UI thread (finding 84).
                 DemoSounds.Precache(_sounds, decoded.Timeline, game, _soundscape, _audioLog, emitted: [], _sound.Scripts?.Entries, _models.AnimationEvents());
 
+                // **The HUD's scheme and layout too, behind the same barrier** (B941): `CHud::Init` loads its icons and lays
+                // its elements out at the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture.
+                _effects.LoadHud(new Tf2DemoSalvage.Scene.Hud.HudConVars(null, _demoSystems.ClientConVars));
+
                 return (drawn, said);
             }, _shutdown).ConfigureAwait(false);
         }

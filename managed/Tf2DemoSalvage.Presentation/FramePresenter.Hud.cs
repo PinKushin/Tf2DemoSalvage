@@ -719,6 +719,55 @@ public sealed partial class FramePresenter
     /// </summary>
     private GameArchives? HudArchives() => _game?.HudArchives;
 
+    /// <summary>The HUD, its host and its material loads, made once per window.</summary>
+    private (VguiMaterialLoads<MapTexture> Loads, VguiSurfaceHost Host, VguiHud Hud) HudOf(HudWindow window)
+    {
+        // TF2's stock HUD by default (D193): a HUD in `custom/` is the user's to choose, not one the viewer picks up.
+        // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
+        VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, HudArchives);
+        VguiSurfaceHost host = _vguiHost ?? new VguiSurfaceHost(
+            path => HudArchives()?.Read(path),
+            path => HudArchives()?.FullPathOnDisk(path),
+            window.Gdi,
+            new VguiTextureSizes(
+                material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
+                HudArchives).Size);
+        VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
+
+        return (loads, host, hud);
+    }
+
+    /// <summary>
+    /// Loads the HUD's scheme and lays it out at a level's load, before the first frame draws it (B941): `CHud::Init` does so at
+    /// the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture, where ours loaded 127 of them in it.
+    /// Run behind the map read's barrier, which holds the render loop off (`ViewerPresenter._readingMap`), on the screen the
+    /// last frame drew; with no frame drawn yet, or no install, the first frame loads it as before.
+    /// </summary>
+    /// <param name="conVars">The watcher's ConVars, which `cl_hud_minmode` and the `.res` conditions read.</param>
+    /// <returns>Whether the scheme was loaded.</returns>
+    public bool LoadHud(HudConVars conVars)
+    {
+        (int wide, int tall) = (_overlay.ViewportWidth, _overlay.ViewportHeight);
+
+        if (_window is not { } window || window.Game() is null || wide <= 0 || tall <= 0)
+        {
+            _renderLog.LogInformation("{Message}", $"hud scheme left to the first frame: no screen drawn yet ({wide}x{tall}) or no install");
+
+            return false;
+        }
+
+        (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
+        _vguiHost.BeginFrame(wide, tall);
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool loaded = _vguiHud.LoadScheme(conVars);
+
+        _renderLog.LogInformation(
+            "{Message}",
+            $"hud scheme loaded at the level's load: {loaded}, {wide}x{tall}, in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
+
+        return loaded;
+    }
+
     /// <summary>This frame's VGUI: the client's HUD, then the tools panel and `CFPSPanel` on it above.</summary>
     /// <returns>The draw list.</returns>
     /// <remarks>
@@ -765,17 +814,7 @@ public sealed partial class FramePresenter
             return null;
         }
 
-        // TF2's stock HUD by default (D193): a HUD in `custom/` is the user's to choose, not one the viewer picks up.
-        // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
-        _vguiLoads ??= new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, HudArchives);
-        _vguiHost ??= new VguiSurfaceHost(
-            path => HudArchives()?.Read(path),
-            path => HudArchives()?.FullPathOnDisk(path),
-            window.Gdi,
-            new VguiTextureSizes(
-                material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
-                HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
+        (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;

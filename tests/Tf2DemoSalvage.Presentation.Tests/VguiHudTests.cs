@@ -23,6 +23,88 @@ public sealed class VguiHudTests
         host.List.Models.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// B941: `CHud::Init` loads the HUD's icons and lays its elements out at the client DLL's load (hud.cpp:395-475), long
+    /// before a level's first frame, so the scheme loaded at the level's load is the one the first frame draws with; it is
+    /// read once, and the first frame reads it no more.
+    /// </summary>
+    [Test]
+    public void LoadScheme_BeforeTheFirstFrame_IsTheSchemeTheFrameUses()
+    {
+        int schemeReads = 0;
+        VguiSurfaceHost host = new(
+            path =>
+            {
+                if (path == "resource/ClientScheme.res")
+                {
+                    schemeReads++;
+                    return [];
+                }
+
+                return null;
+            },
+            _ => null,
+            new FpsPanelTests.SolidGdi(),
+            _ => (0, 0));
+        host.BeginFrame(640, 480);
+        VguiHud hud = new(host, new EntityModelSet());
+
+        hud.LoadScheme(Local.ConVars).ShouldBeTrue();
+        int loaded = schemeReads;
+        loaded.ShouldBeGreaterThan(0, "the control: the scheme was read at the load");
+        host.BeginFrame(640, 480);
+        hud.Frame(Local);
+
+        schemeReads.ShouldBe(loaded);
+    }
+
+    /// <summary>
+    /// B941: a second level's load on the same screen loads nothing again, as `CHud::Init` runs once; a new screen size
+    /// does (`ClientModeShared::Layout`), the control.
+    /// </summary>
+    [Test]
+    public void LoadScheme_ASecondLoadOnTheSameScreen_ReadsTheSchemeOnlyForANewSize()
+    {
+        int schemeReads = 0;
+        VguiSurfaceHost host = new(
+            path =>
+            {
+                if (path == "resource/ClientScheme.res")
+                {
+                    schemeReads++;
+                    return [];
+                }
+
+                return null;
+            },
+            _ => null,
+            new FpsPanelTests.SolidGdi(),
+            _ => (0, 0));
+        host.BeginFrame(640, 480);
+        VguiHud hud = new(host, new EntityModelSet());
+        hud.LoadScheme(Local.ConVars);
+        int first = schemeReads;
+
+        host.BeginFrame(640, 480);
+        hud.LoadScheme(Local.ConVars);
+        int same = schemeReads - first;
+        host.BeginFrame(800, 600);
+        hud.LoadScheme(Local.ConVars);
+
+        (same, schemeReads - first - same).ShouldBe((1, first));
+    }
+
+    /// <summary>B941: with no `ClientScheme.res` there is no HUD to load, as <see cref="Frame_WithNoClientScheme_PaintsNothing"/>.</summary>
+    [Test]
+    public void LoadScheme_WithNoClientScheme_LoadsNothing()
+    {
+        VguiSurfaceHost host = new(_ => null, _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
+        host.BeginFrame(640, 480);
+        VguiHud hud = new(host, new EntityModelSet());
+
+        hud.LoadScheme(Local.ConVars).ShouldBeFalse();
+    }
+
     /// <summary>`restart_timer_time` reaches the crosshair, which `ListenForGameEvent`s it (tf_hud_crosshair.cpp:46).</summary>
     [Test]
     public void Frame_ACasualRestartTimerTime_ReachesTheCrosshair()

@@ -102,7 +102,8 @@ public sealed class FramePresenterHudTests
                 tick => FollowedAt(tick)));
         }
 
-        public GameContent? Game { get; }
+        /// <summary>The install the window hands the HUD: one with no archives, or none once a test clears it.</summary>
+        public GameContent? Game { get; set; }
 
         /// <summary>The watcher's own ConVars the window hands the HUD: none set by default.</summary>
         public Func<string, string?>? ClientConVars { get; set; }
@@ -199,6 +200,31 @@ public sealed class FramePresenterHudTests
 
         private ViewFrame Frame(double shown) =>
             new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50) { ViewerPaused = ViewerPaused };
+    }
+
+    /// <remarks>
+    /// **The HUD's scheme loads with the level, on the screen the loading frame drew** (B941): `CHud::Init` loads it at the
+    /// client DLL's load (hud.cpp:395-475). The loading frame here has no install, so it builds no HUD and only states the
+    /// screen; the install then opens, as a demo's load opens it, and the load builds the HUD before any frame does. The
+    /// control: before any frame there is no screen, so the load leaves the HUD to the first frame, as it did before.
+    /// </remarks>
+    [Test]
+    public void LoadHud_AfterALoadingFrameWithNoInstall_BuildsTheHudBeforeAnyFrameDoes()
+    {
+        Window window = new(hud: SchemeHud());
+        GameContent game = window.Game.ShouldNotBeNull();
+        HudConVars conVars = new(null, null);
+
+        window.Frames.LoadHud(conVars).ShouldBeFalse("the control: no frame has stated the screen");
+        window.Game = null;
+        window.Overlay(100).ShouldBeNull("the loading frame, with no install, builds no HUD");
+        window.Frames.HasHud.ShouldBeFalse();
+        window.Game = game;
+
+        window.Frames.LoadHud(conVars).ShouldBeTrue();
+
+        window.Frames.HasHud.ShouldBeTrue();
+        window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
     }
 
     [Test]

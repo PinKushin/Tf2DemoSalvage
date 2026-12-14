@@ -50192,6 +50192,25 @@ level's loading screen is the question. *Not traced*: how much of the 1.1 s is t
 collections (`gc 312/74/0 paused 1141 ms` in that frame, measurements/2026-12-13-b933-opening-stall.md; a pause spreads across phases). Not B933's: that bug is
 the rewind's `sample` and `drawlist`.
 
+**Read** (2026-12-14): `CHud::Init` (hud.cpp:395-475) runs at the client DLL's load and loads the HUD's icons through
+`SetupNewHudTexture`, which calls `DrawSetTextureFile` (hud.cpp:723); the HUD's panels are built then, and
+`ImagePanel::ApplySchemeSettings` (ImagePanel.cpp:369-379) takes its image from `scheme()->GetImage`. So TF2's first frame
+loads the scheme's images not at all. Ours built the HUD and loaded its scheme in the first frame (`BuildOverlay`, then
+`VguiHud.Think`). **Fixed for the scheme:** `FramePresenter.LoadHud` loads the scheme and lays the HUD out inside the
+load's `Task.Run`, behind the map read's barrier, on the screen the loading frame drew (`VguiHud.LoadScheme`); the first
+frame then finds the scheme current and loads it again only for a new size or `cl_hud_minmode`. *Measured* on z1800 from
+tick 20000: the opening frame's `hud` is 102 and 92.5 ms in two runs (measurements/2026-12-14-b941-hud-scheme-at-load.md),
+the scheme load 489 and 491 ms behind the barrier (measurements/2026-12-14-b941-hud-scheme-at-load.md). *Tested*: `VguiHudTests.LoadScheme_*`,
+`FramePresenterHudTests.LoadHud_AfterALoadingFrameWithNoInstall_BuildsTheHudBeforeAnyFrameDoes` (red with the screen
+guard removed) and `ViewerPresenterTests.LoadDemoAsync_AfterALoadingFrame_BuildsTheHudBeforeAnyFrame` (red with the
+load's call removed). *Not verified by looking.*
+
+**Still open in this paragraph:** 18 HUD materials still load in the opening frame — class portraits,
+`color_panel_red`/`color_panel_blu`, `comp_round_timer` — images panels set at runtime from game state
+(measurements/2026-12-14-b941-hud-scheme-at-load.md). Whether TF2's `vgui::Bitmap` uploads at `SetImage` or at first
+paint is not read: `Bitmap` is in `vgui2.dll`, not the SDK, and the headless Ghidra cannot import it. With no LoadHud
+before a first frame (no frame drawn before the load), the first frame loads the scheme as before.
+
 **The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md). In the two
 runs with its `SLOW CAMERA` line it is particles 316 and 322 ms and `device` 118 and 112 ms (measurements/2026-12-13-b933-opening-stall.md):
 the particles' first simulation and a model's first draw (*interpolated* from the phase names; the `SLOW CAMERA` line

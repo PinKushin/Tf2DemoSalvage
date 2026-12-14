@@ -229,6 +229,34 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The HUD's scheme is built with the level, not in the first frame** (B941): `CHud::Init` loads it at the client DLL's
+    /// load (hud.cpp:395-475), and ours loaded 127 HUD materials in the opening frame. A loading frame states the screen
+    /// before the install opens, as a command-line open's does. The control: that frame built no HUD.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_AfterALoadingFrame_BuildsTheHudBeforeAnyFrame()
+    {
+        WriteMap();
+        string hud = Path.Combine(_folder, "hud");
+        Directory.CreateDirectory(Path.Combine(hud, "resource"));
+        await File.WriteAllBytesAsync(Path.Combine(hud, "resource", "ClientScheme.res"), []).ConfigureAwait(false);
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.SetChosenHud(hud);
+            loader.BuildOverlay();
+            loader.Effects.HasHud.ShouldBeFalse("the control: the loading frame, with no install, built no HUD");
+
+            (await loader.LoadDemoAsync(WriteDemo("hudload")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+            loader.Effects.HasHud.ShouldBeTrue();
+        }
+    }
+
     [Test]
     public void LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing()
     {
