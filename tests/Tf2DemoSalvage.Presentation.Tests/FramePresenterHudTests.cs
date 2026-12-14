@@ -215,18 +215,22 @@ public sealed class FramePresenterHudTests
         GameContent game = window.Game.ShouldNotBeNull();
         HudConVars conVars = new(null, null);
 
-        window.Frames.LoadHud(conVars).ShouldBeFalse("the control: no frame has stated the screen");
+        window.Frames.LoadHud(conVars, default).ShouldBeFalse("the control: no frame has stated the screen");
         window.Game = null;
         window.Overlay(100).ShouldBeNull("the loading frame, with no install, builds no HUD");
         window.Frames.HasHud.ShouldBeFalse();
         window.Game = game;
 
-        window.Frames.LoadHud(conVars).ShouldBeTrue();
+        Dictionary<string, ParticleSystem> systems = new(StringComparer.Ordinal);
+
+        window.Frames.LoadHud(conVars, (systems, null)).ShouldBeTrue();
 
         window.Frames.HasHud.ShouldBeTrue();
         VguiHud hud = window.Frames.Hud.ShouldNotBeNull();
+        hud.Viewport.ParticleSystems.ShouldBeSameAs(systems, "the level's systems, which a particle panel resolves at layout");
         object loaded = hud.Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
         hud.Viewport.Scripts.ShouldNotBeNull("wired as an overlay wires it, for a seek heard before any overlay");
+        hud.DeathNotice.SoundEmitter.ShouldNotBeNull("a kill heard by the opening seek has a sound to play");
         window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
 
         window.Overlay(101);
@@ -242,23 +246,32 @@ public sealed class FramePresenterHudTests
     [Test]
     public void LoadHud_WithTheSchemeUnreadable_LeavesTheHudToTheFirstFrame()
     {
-        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", "locked-hud");
+        // Its own folder per run: the temp folder is shared by every worktree's run, and the lock below is exclusive.
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", System.IO.Path.GetRandomFileName());
         System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource"));
-        string scheme = System.IO.Path.Combine(folder, "resource", "ClientScheme.res");
-        System.IO.File.WriteAllBytes(scheme, []);
-        Window window = new(hud: folder);
-        GameContent game = window.Game.ShouldNotBeNull();
-        HudConVars conVars = new(null, null);
-        window.Game = null;
-        window.Overlay(100);
-        window.Game = game;
 
-        using (new System.IO.FileStream(scheme, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+        try
         {
-            window.Frames.LoadHud(conVars).ShouldBeFalse();
-        }
+            string scheme = System.IO.Path.Combine(folder, "resource", "ClientScheme.res");
+            System.IO.File.WriteAllBytes(scheme, []);
+            Window window = new(hud: folder);
+            GameContent game = window.Game.ShouldNotBeNull();
+            HudConVars conVars = new(null, null);
+            window.Game = null;
+            window.Overlay(100);
+            window.Game = game;
 
-        window.Frames.LoadHud(conVars).ShouldBeTrue("the control: unlocked, the same HUD loads");
+            using (new System.IO.FileStream(scheme, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+            {
+                window.Frames.LoadHud(conVars, default).ShouldBeFalse();
+            }
+
+            window.Frames.LoadHud(conVars, default).ShouldBeTrue("the control: unlocked, the same HUD loads");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Test]

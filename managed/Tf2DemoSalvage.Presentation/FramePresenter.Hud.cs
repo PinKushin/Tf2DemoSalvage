@@ -744,8 +744,12 @@ public sealed partial class FramePresenter
     /// last frame drew; with no frame drawn yet, or no install, the first frame loads it as before.
     /// </summary>
     /// <param name="conVars">The watcher's ConVars, which `cl_hud_minmode` and the `.res` conditions read.</param>
+    /// <param name="particles">The level just read's particle systems and materials by name, which a `.res` `ParticleEffects`
+    /// entry resolves at layout; null for none.</param>
     /// <returns>Whether the scheme was loaded.</returns>
-    public bool LoadHud(HudConVars conVars)
+    public bool LoadHud(
+        HudConVars conVars,
+        (IReadOnlyDictionary<string, ParticleSystem>? Systems, IReadOnlyDictionary<string, ParticleMaterial>? Materials) particles)
     {
         (int wide, int tall) = (_overlay.ViewportWidth, _overlay.ViewportHeight);
 
@@ -762,6 +766,10 @@ public sealed partial class FramePresenter
         // Wired as the overlay wires it (B941 review 2): `CHud::Init` builds the elements whole, and a seek may hear this HUD
         // before any overlay has run.
         WireHud(_vguiHud, game);
+
+        // **Before the layout** (B941 review 2): `CTFParticlePanel::ApplySettings` resolves each effect's system as it reads
+        // it (TfParticlePanel.cs:254), and only a `start` command retries one left without.
+        (_vguiHud.Viewport.ParticleSystems, _vguiHud.Viewport.ParticleMaterials) = particles;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         bool loaded = _vguiHud.LoadScheme(conVars);
 

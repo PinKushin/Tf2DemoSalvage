@@ -1419,7 +1419,7 @@ public sealed partial class ViewerPresenter : IDisposable
         }
     }
 
-    /// <summary>Every declared client ConVar the watcher has set, copied on the UI thread for a reader on another (B941).</summary>
+    /// <summary>Every declared ConVar the watcher has set, copied on the UI thread for a reader on another (B941).</summary>
     /// <returns>The values by engine name; one never set is absent, so it reads its default.</returns>
     private Dictionary<string, string> ClientConVarsNow()
     {
@@ -1427,7 +1427,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         foreach (Core.Net.EngineConVar declared in Core.Net.EngineConVars.All)
         {
-            if (!declared.Replicated && _demoSystems.ClientConVars?.Invoke(declared.Name) is { } value)
+            if (_demoSystems.ClientConVars?.Invoke(declared.Name) is { } value)
             {
                 values[declared.Name] = value;
             }
@@ -1464,16 +1464,14 @@ public sealed partial class ViewerPresenter : IDisposable
             // The flag holds the loop off until the marshal back, which is also the barrier that
             // publishes the writes. **Raised inside the region that lowers it** (review 23 item 4): a skip or a
             // clear that throws here must not leave the view dark.
-            // **The watcher's ConVars copied here, on the UI thread** (B941 review 2): the console that holds them runs its
-            // lines on the UI thread every frame, the barrier's too, so the HUD's load on the worker reads this copy.
-            IReadOnlyDictionary<string, string> hudConVars = _view.OnUi(() =>
+            _view.OnUi(() =>
             {
                 _readingMap = true;
 
                 // RenderFrame returns early from here, so nothing would step a skip under way, and `Skipping` would hold through the load.
                 _effects.DropSkip();
                 ClearMap();
-                return ClientConVarsNow();
+                return 0;
             });
 
             read = await Task.Run(() =>
@@ -1485,10 +1483,13 @@ public sealed partial class ViewerPresenter : IDisposable
                 (bool drawn, GameContent? game, IReadOnlyList<string> said) =
                     ReadMapNamed(decoded.Demo.MapName, decoded.Timeline, decoded.Items, prepared);
 
-                _view.OnUi(() =>
+                // **The watcher's ConVars copied here, on the UI thread** (B941 review 2): the console that holds them runs its
+                // lines on the UI thread every frame, the barrier's too, so the HUD's load below reads this copy — taken after
+                // the read, so a line run during it is in.
+                IReadOnlyDictionary<string, string> hudConVars = _view.OnUi(() =>
                 {
                     _view.ReportLoading(LoadingAssets, fraction: null);
-                    return 0;
+                    return ClientConVarsNow();
                 });
 
                 // **Packed here rather than when a prop first appears, which is what Valve
@@ -1512,7 +1513,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
                 // **The HUD's scheme and layout too, behind the same barrier** (B941): `CHud::Init` loads its icons and lays
                 // its elements out at the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture.
-                _effects.LoadHud(new HudConVars(null, name => hudConVars.GetValueOrDefault(name)));
+                _effects.LoadHud(new HudConVars(null, name => hudConVars.GetValueOrDefault(name)), (_loaded?.Assets?.ParticleSystemsByName, _loaded?.Assets?.ParticleMaterials));
 
                 return (drawn, said);
             }, _shutdown).ConfigureAwait(false);
