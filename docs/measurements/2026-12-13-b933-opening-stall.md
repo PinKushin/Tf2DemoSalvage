@@ -513,6 +513,7 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 
   ```
   PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.7 s at 3.3 ms a sample, arithmetic)
+  (each line below is an inclusive share of the 528; they nest, so they do not add)
     GameArchives.ReadUntimed   80.5%
     VpkArchive.ReadFile        38.8%
     DemoAppearance.Sentences   30.5%
