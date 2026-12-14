@@ -114,14 +114,51 @@ public sealed class SnapshotSpacingTests
     public void Fixed_NotASpacing_Refuses(double seconds) =>
         Should.Throw<ArgumentOutOfRangeException>(() => SnapshotSpacing.Fixed(seconds));
 
-    /// <remarks>No reading of the free memory leaves memory out of it, rather than dividing by nothing.</remarks>
-    [Test]
-    public void Copied_WithNoFreeMemoryRead_StaysOneSecond()
+    /// <remarks>No memory to spare takes no more snapshots, rather than the closest spacing there is.</remarks>
+    [TestCase(0L)]
+    [TestCase(-1L)]
+    public void Copied_WithNoFreeMemory_TakesNoMore(long freeBytes)
     {
-        SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes: 0L);
+        SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes);
 
         spacing.Copied(50 * Megabyte);
 
+        spacing.Seconds.ShouldBe(double.PositiveInfinity);
+    }
+
+    /// <remarks>A replay timed at no wall time at all says nothing about speed, so the second stands.</remarks>
+    [Test]
+    public void Replayed_InNoWallTime_StaysOneSecond()
+    {
+        SnapshotSpacing spacing = new(demoSeconds: 100d, freeBytes: 8_000 * Megabyte);
+
+        spacing.Replayed(demoSeconds: 50d, wallSeconds: 0d);
+
         spacing.Seconds.ShouldBe(1d);
     }
+
+    [TestCase(double.NaN)]
+    [TestCase(-1d)]
+    public void Construct_NotADemoLength_Refuses(double demoSeconds) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => new SnapshotSpacing(demoSeconds, 8_000 * Megabyte));
+
+    /// <remarks>The inputs read back together with the spacing they gave: 100 s from the memory term, 50 a second.</remarks>
+    [Test]
+    public void Inputs_AfterBothMeasurements_AreWhatThePickUsed()
+    {
+        SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes: 4_000 * Megabyte);
+
+        spacing.Copied(50 * Megabyte);
+        spacing.Replayed(demoSeconds: 50d, wallSeconds: 1d);
+
+        spacing.Inputs.ShouldBe((100d, 4_000 * Megabyte, 50 * Megabyte, 50d));
+    }
+
+    /// <remarks>
+    /// A machine running this test has memory free, so the spacing is picked from a reading rather than from none. Not
+    /// compared with a second reading: a collection between the two would move it.
+    /// </remarks>
+    [Test]
+    public void ForMachine_ThisMachine_ReadsSomeFreeMemory() =>
+        SnapshotSpacing.ForMachine(1000d).Inputs.FreeBytes.ShouldBeGreaterThan(0L);
 }

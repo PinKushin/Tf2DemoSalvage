@@ -571,3 +571,16 @@ only overstate a snapshot (*read from the runtime's contract*, not measured agai
 snapshots the slowest frames were 30 and 99 ms, against B940's 176.5 to 205.5 ms before the recorder; whether the 99 ms
 frame (its own collections paused 39 ms, the copy's 107.9 ms across its 275.7 ms) is the copy or the scene is *not
 separable* on this loaded machine: the camera's particles ran 30 to 34 ms a frame through that second either side.
+
+**The replay rate from the recorder (review 21).** The runs above timed the walk's tick-long frames, which overstates a
+seek's replay of the frames played (Sonnet, Fable). Timed on the recorder instead, which replays those frames, Release,
+`--measure 120` (`viewer-20261214-082722-33764.log`, 372 `SLOW FRAME` lines in the run):
+
+```
+08:28:38.357 playback snapshot at tick 0 took 176.5 ms, 15 generation 0 collections paused 61.0 ms; spacing 64.6 s from 5474899067 bytes free, largest copy 51230376 bytes, replay 0.1 demo seconds a second
+08:29:56.138 playback snapshot at tick 4973 took 184.5 ms, 11 generation 0 collections paused 64.7 ms; spacing 74.6 s from 5474899067 bytes free, largest copy 59131688 bytes, replay 10.7 demo seconds a second
+```
+
+The first line's rate is the opening's first frames alone; by the second the recorder replays 10.7 demo seconds a
+second, close to the walk's 10.0 to 12.7, and memory still decides. 4,973 ticks is 74.6 s (*arithmetic*), the spacing
+picked, with 5.5 GB free this time.

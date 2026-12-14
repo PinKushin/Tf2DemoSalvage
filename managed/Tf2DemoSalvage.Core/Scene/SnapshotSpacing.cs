@@ -36,10 +36,19 @@ public sealed class SnapshotSpacing
 
     /// <summary>A spacing picked from the machine.</summary>
     /// <param name="demoSeconds">The demo's length.</param>
-    /// <param name="freeBytes">The free memory at load; 0 or less when it could not be read, which leaves memory out.</param>
+    /// <param name="freeBytes">
+    /// The free memory at load. 0 or less is none to spare: once a copy is measured, no snapshot after the first synced
+    /// frame's.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="demoSeconds"/> is NaN or negative.</exception>
     public SnapshotSpacing(double demoSeconds, long freeBytes)
         : this(ShortestSeconds, demoSeconds, freeBytes, isFixed: false)
     {
+        // Not a length: a NaN spacing compares false in `Due`, so it would never snapshot and never say so.
+        if (double.IsNaN(demoSeconds) || demoSeconds < 0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(demoSeconds), demoSeconds, "A demo's length is a number, not negative.");
+        }
     }
 
     private SnapshotSpacing(double seconds, double demoSeconds, long freeBytes, bool isFixed)
@@ -53,14 +62,17 @@ public sealed class SnapshotSpacing
     /// <summary>Demo seconds between snapshots now.</summary>
     public double Seconds => Volatile.Read(ref _seconds);
 
-    /// <summary>What the spacing was picked from: the free memory read, the largest copy, and demo seconds a wall second.</summary>
-    public (long FreeBytes, long LargestCopyBytes, double ReplayRate) Inputs
+    /// <summary>
+    /// The spacing with what it was picked from, read together: the free memory read, the largest copy, and demo seconds
+    /// replayed a wall second.
+    /// </summary>
+    public (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) Inputs
     {
         get
         {
             lock (_lock)
             {
-                return (_freeBytes, _largestCopy, _replayedWall > 0d ? _replayedDemo / _replayedWall : 0d);
+                return (_seconds, _freeBytes, _largestCopy, _replayedWall > 0d ? _replayedDemo / _replayedWall : 0d);
             }
         }
     }
@@ -121,9 +133,11 @@ public sealed class SnapshotSpacing
             return;
         }
 
-        double memory = _freeBytes > 0 && _largestCopy > 0
-            ? 2d * _demoSeconds * _largestCopy / (MemoryShare * _freeBytes)
-            : ShortestSeconds;
+        double memory = ShortestSeconds;
+        if (_largestCopy > 0)
+        {
+            memory = _freeBytes > 0 ? 2d * _demoSeconds * _largestCopy / (MemoryShare * _freeBytes) : double.PositiveInfinity;
+        }
         double speed = _replayedWall > 0d ? SeekSeconds * (_replayedDemo / _replayedWall) : ShortestSeconds;
         Volatile.Write(ref _seconds, Math.Max(ShortestSeconds, Math.Max(memory, speed)));
     }

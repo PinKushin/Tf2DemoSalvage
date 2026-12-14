@@ -390,9 +390,9 @@ public sealed partial class ViewerPresenter
         }
 
         _snapshotsLogged = cost.Taken;
-        (long free, long largest, double rate) = playback.SpacingInputs;
+        (double spacing, long free, long largest, double rate) = cost.Spacing;
         _renderLog.LogInformation(
             "{Line} {Tick} took {Milliseconds:0.0} ms, {Collections} generation 0 collections paused {Paused:0.0} ms; spacing {Spacing:0.0} s from {Free} bytes free, largest copy {Largest} bytes, replay {Rate:0.0} demo seconds a second",
-            SnapshotLine, cost.Tick, cost.Milliseconds, cost.Collections, cost.PausedMilliseconds, playback.SnapshotSeconds, free, largest, rate);
+            SnapshotLine, cost.Tick, cost.Milliseconds, cost.Collections, cost.PausedMilliseconds, spacing, free, largest, rate);
     }
 }

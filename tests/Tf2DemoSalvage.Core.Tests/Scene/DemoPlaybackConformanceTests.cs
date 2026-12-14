@@ -697,6 +697,38 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// B940: with the spacing widened past the jump by a large copy, a walk snapshot between the host and the target still
+    /// lands it, rather than the host replaying the whole second and a half here. The control plays it here.
+    /// </summary>
+    [Test]
+    public async Task AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk()
+    {
+        byte[] demo = Demo(2);
+        SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes: long.MaxValue);
+        using DemoPlayback walked = new(
+            SyntheticDemo.Synced(demo),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            spacing);
+        using DemoPlayback alone = Playback(demo, snapshotSeconds: 1000);
+        await walked.WalkAhead().ConfigureAwait(false);
+        Opening(walked, new Random(2));
+        Opening(alone, new Random(2));
+        spacing.Copied(long.MaxValue / 100);
+        walked.SnapshotSeconds.ShouldBeGreaterThan(10d, "the spacing now spans the jump");
+        double target = walked.Host.DrawnTick + (1.5 / walked.Host.IntervalPerTick);
+        target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
+
+        walked.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+        alone.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+
+        // Landed from the walk's ground, which is drawn by tick-long frames, so not the control's state (D284).
+        Digest(walked).ShouldNotBe(Digest(alone));
+        walked.RecordedFrames.ShouldBeLessThan(alone.RecordedFrames);
+    }
+
+    /// <summary>
     /// D284: at a spacing shorter than a quarter second, a seek that far ahead still plays here rather than waiting: a
     /// tenth of a second apart, a fifth ahead plays.
     /// </summary>
@@ -914,6 +946,55 @@ public sealed class DemoPlaybackConformanceTests
         playback.WalkFrame().ShouldBeTrue();
 
         playback.SnapshotSeconds.ShouldBeGreaterThanOrEqualTo(8000d);
+    }
+
+    /// <summary>
+    /// B940: the recorder's snapshot is measured into the spacing, and its cost carries the spacing the copy left. With one
+    /// free byte, a 1,000 s demo and a copy of at least a byte, at least 8,000 s.
+    /// </summary>
+    [Test]
+    public void RunFrame_ARecordedSnapshotWithNoMemoryToSpare_WidensTheSpacing()
+    {
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Demo(2)),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            new SnapshotSpacing(demoSeconds: 1000d, freeBytes: 1L));
+
+        for (int frame = 0; frame < 200 && playback.SnapshotCost.Taken == 0; frame++)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        }
+
+        playback.SnapshotCost.Taken.ShouldBe(1);
+        playback.SnapshotCost.Spacing.Seconds.ShouldBeGreaterThanOrEqualTo(8000d);
+        playback.SnapshotSeconds.ShouldBe(playback.SnapshotCost.Spacing.Seconds);
+    }
+
+    /// <summary>
+    /// B940: the recorder's replay of the frames played is timed into the spacing, memory left out (all of it free).
+    /// Quarter-second frames replay far faster than ten demo seconds a wall second, so a tenth of a second of seek spans
+    /// more than the one-second floor.
+    /// </summary>
+    [Test]
+    public void RunFrame_TheRecordersReplayFasterThanASeekNeeds_WidensTheSpacing()
+    {
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Demo(2)),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            new SnapshotSpacing(demoSeconds: 1000d, freeBytes: long.MaxValue));
+
+        for (int frame = 0; frame < 200 && !playback.Host.Stopped; frame++)
+        {
+            playback.RunFrame(0.25, Drawn);
+        }
+
+        (double seconds, _, _, double rate) = playback.SpacingInputs;
+        rate.ShouldBeGreaterThan(10d);
+        seconds.ShouldBe(SnapshotSpacing.SeekSeconds * rate, 0.000001d);
     }
 
     /// <summary>D284: a walk that failed has ended, so it never makes a jump wait: the jump replays here, as with no walk.</summary>

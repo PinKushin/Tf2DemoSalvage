@@ -290,7 +290,7 @@ public sealed class DemoPlayback : IDisposable
     public double SnapshotSeconds => _spacing.Seconds;
 
     /// <summary>What <see cref="SnapshotSeconds"/> was picked from (<see cref="SnapshotSpacing.Inputs"/>).</summary>
-    public (long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
+    public (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
 
     /// <summary>
     /// The snapshots taken while playing, and the last one's playback tick, time, generation 0 collections and the thread
@@ -342,8 +342,7 @@ public sealed class DemoPlayback : IDisposable
     /// </summary>
     /// <returns>The recorder, done once this playback is disposed; faulted if a frame fails to replay.</returns>
     /// <remarks>
-    /// ponytail: the spacing is fixed; the owner wants it picked from memory and speed (D283 Q6), which changes
-    /// <see cref="Due"/> alone. Below-normal priority, as the walk: a snapshot late only makes a seek replay farther.
+    /// Below-normal priority, as the walk: a snapshot late only makes a seek replay farther.
     /// </remarks>
     public Task RecordBehind() =>
         _record ??= Task.Factory.StartNew(RecordLoop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -448,8 +447,15 @@ public sealed class DemoPlayback : IDisposable
 
         Snapshot last = _recorderLast!;
         DemoHost host = _recorder ??= DemoHost.FromCheckpoint(last.Host);
+        long replayed = System.Diagnostics.Stopwatch.GetTimestamp();
         host.RunFrame(frame.Time);
         host.RenderView(frame.Gates);
+        if (host.Synced)
+        {
+            // A seek back replays these very frames from a snapshot, so their rate is the seek's (B940).
+            _spacing.Replayed(frame.Time, System.Diagnostics.Stopwatch.GetElapsedTime(replayed).TotalSeconds);
+        }
+
         if (!host.Synced || !Due(last, host))
         {
             return true;
@@ -460,7 +466,8 @@ public sealed class DemoPlayback : IDisposable
         TimeSpan paused = GC.GetTotalPauseDuration();
         Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, Copy(host));
         SnapshotTiming cost = new(0, host.PlaybackTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
-            GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId);
+            GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId,
+            _spacing.Inputs);
         lock (_recordLock)
         {
             // A record changed meanwhile starts the recorder again, and this snapshot is of a playthrough no longer drawn.
@@ -657,8 +664,11 @@ public sealed class DemoPlayback : IDisposable
 
         // A target within a spacing of the host now drawn is played to here, as a short skip is (a hitch is a played frame
         // and never reaches this, B931): a jump
-        // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does.
-        bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target);
+        // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does. A walk snapshot
+        // past the host is nearer the target, so beyond a quarter second it wins: a spacing picked from memory can be a
+        // minute or more (B940), and the host would replay all of it here.
+        bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target) &&
+            (ahead is null || (target - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
 
         // The walk will get nearer: the owner's choice is to wait for it, drawn from the timeline meanwhile, rather than
         // replay the rest here (D284).
@@ -826,15 +836,8 @@ public sealed class DemoPlayback : IDisposable
 
         // Ground never drawn, so no frame's gates to replay: rendered whole, so a snapshot does not depend on when the walk's
         // thread ran. A playthrough's frames with closed gates write back otherwise (finding 118, D270 divergence).
-        long at = System.Diagnostics.Stopwatch.GetTimestamp();
         _walker.RunFrame(_walker.IntervalPerTick);
         _walker.RenderView(ViewGates.Drawn);
-        if (_walker.Synced)
-        {
-            // A seek replays these frames, so the walk's rate is the replay's (B940).
-            _spacing.Replayed(_walker.IntervalPerTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalSeconds);
-        }
-
         _walkFrames++;
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))
@@ -950,4 +953,12 @@ public sealed class DemoPlayback : IDisposable
 /// <param name="Collections">Generation 0 collections during that copy.</param>
 /// <param name="PausedMilliseconds">The runtime's pause for collections during that copy, any thread's.</param>
 /// <param name="CopiedOn">The managed thread that copied it.</param>
-public readonly record struct SnapshotTiming(int Taken, int Tick, double Milliseconds, int Collections, double PausedMilliseconds, int CopiedOn);
+/// <param name="Spacing">The spacing just after that copy, with what it was picked from (<see cref="SnapshotSpacing.Inputs"/>).</param>
+public readonly record struct SnapshotTiming(
+    int Taken,
+    int Tick,
+    double Milliseconds,
+    int Collections,
+    double PausedMilliseconds,
+    int CopiedOn,
+    (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) Spacing);
