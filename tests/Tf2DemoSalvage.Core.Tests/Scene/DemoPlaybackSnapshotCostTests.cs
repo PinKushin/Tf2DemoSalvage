@@ -7,19 +7,22 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
 /// <see cref="DemoPlayback.SnapshotCost"/>, the instrument for what a playback snapshot costs (B933): it is carried from
-/// the snapshot itself, so it names the frame that took one and no other.
+/// the snapshot itself, so it names the frame that took one and the thread that copied it.
 /// </summary>
 public sealed class DemoPlaybackSnapshotCostTests
 {
-    [Test]
-    public void SnapshotCost_PlayingToTheEnd_NamesEachSnapshotOnTheFrameThatTookIt()
-    {
-        using DemoPlayback playback = new(
+    private static DemoPlayback Playback() =>
+        new(
             SyntheticDemo.Synced(CheckpointWindowSweepConformanceTests.Generate(new Random(0), extended: false, out _, out _)),
             SyntheticDemo.DefaultProtocol,
             new ClientInterp(),
             _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
             snapshotSeconds: 0.25);
+
+    [Test]
+    public void SnapshotCost_PlayingToTheEnd_NamesEachSnapshotOnTheFrameThatTookIt()
+    {
+        using DemoPlayback playback = Playback();
         int taken = playback.SnapshotCost.Taken;
 
         while (!playback.Host.Stopped)
@@ -39,5 +42,23 @@ public sealed class DemoPlaybackSnapshotCostTests
 
         // The control: the demo is long enough for several snapshots a quarter second apart.
         taken.ShouldBeGreaterThan(2);
+    }
+
+    /// <summary>B940: with the recorder behind, the thread playing copies no snapshot: the recorder's own thread does.</summary>
+    [Test]
+    public void SnapshotCost_WithTheRecorderBehind_IsCopiedOffThePlayingThread()
+    {
+        using DemoPlayback playback = Playback();
+        _ = playback.RecordBehind();
+
+        while (!playback.Host.Stopped)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+        }
+
+        playback.WaitForRecorder();
+
+        playback.SnapshotCost.Taken.ShouldBeGreaterThan(2);
+        playback.SnapshotCost.CopiedOn.ShouldNotBe(Environment.CurrentManagedThreadId);
     }
 }

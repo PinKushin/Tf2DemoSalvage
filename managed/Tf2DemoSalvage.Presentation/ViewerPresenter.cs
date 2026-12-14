@@ -1775,6 +1775,14 @@ public sealed partial class ViewerPresenter : IDisposable
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);
 
+        // The snapshots a seek lands from, copied off this thread (B940): a copy here was a hitch every spacing. A failure
+        // is logged; a seek then replays from the snapshots taken before it.
+        _playback?.RecordBehind().ContinueWith(
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "The recorder behind playback failed; a seek replays from its last snapshot"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
         // The timeline's listings classified off this thread (B932), map or none: left lazy, the first jump far ahead
         // classified every track here, 3 to 7 s on z1800. A failure is logged; a frame then classifies what it asks.
         if (_timeline is { } classified)

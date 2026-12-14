@@ -23,6 +23,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **A jump into ground never drawn lands from the walk** (D284): a second host, on its own thread, plays the demo one
 /// tick a frame from the start and snapshots at the same spacing, so a jump replays at most one spacing rather than every
 /// frame up to it.
+///
+/// **The snapshots of the record are the recorder's** (B940): a third host replays the frames rendered and copies itself
+/// when one is due, on its own thread once <see cref="RecordBehind"/> started it, so the frame drawing copies nothing.
 /// </remarks>
 public sealed class DemoPlayback : IDisposable
 {
@@ -62,6 +65,20 @@ public sealed class DemoPlayback : IDisposable
     // playthrough from there.
     private readonly Dictionary<int, Landing> _landings = [];
     private Snapshot? _restoredFrom;
+
+    // The recorder (B940): a host of its own replays the frames rendered, from the record's last snapshot, and takes the
+    // snapshots due, so the thread drawing copies nothing. `_recordLock` guards writes to `_frames`, the snapshots, and the
+    // fields below that both sides touch; a change to the record past its last snapshot bumps `_recordGeneration`, which
+    // starts the recorder again from the new last one. `_recorder` and `_recorderLast` are the recorder's alone.
+    private readonly object _recordLock = new();
+    private Task? _record;
+    private DemoHost? _recorder;
+    private Snapshot? _recorderLast;
+    private int _recorderFrame;
+    private int _recordGeneration;
+    private int _recorderGeneration = -1;
+    private bool _recording;
+    private SnapshotTiming _snapshotCost;
 
     // The playback and drawn ticks after the last frame recorded.
     private (int Tick, double Drawn) _recordEnd;
@@ -147,14 +164,17 @@ public sealed class DemoPlayback : IDisposable
         // The frame recorded with other gates rendered the host to another state, so the record after it goes too.
         int played = _frame - 1;
         double time = _frames[played].Time;
-        if (_frames[played].Gates is { } recorded && recorded != gates)
+        lock (_recordLock)
         {
-            Forget(played, landing: null);
-            _frames.Add((time, gates));
-        }
-        else
-        {
-            _frames[played] = (time, gates);
+            if (_frames[played].Gates is { } recorded && recorded != gates)
+            {
+                Forget(played, landing: null);
+                _frames.Add((time, gates));
+            }
+            else
+            {
+                _frames[played] = (time, gates);
+            }
         }
 
         Host.RenderView(gates);
@@ -206,7 +226,10 @@ public sealed class DemoPlayback : IDisposable
 
         if (_frame == _frames.Count)
         {
-            _frames.Add((frameTime, drawn));
+            lock (_recordLock)
+            {
+                _frames.Add((frameTime, drawn));
+            }
         }
 
         Host.RunFrame(frameTime);
@@ -221,7 +244,10 @@ public sealed class DemoPlayback : IDisposable
         Recorded();
     }
 
-    /// <summary>After a frame's render: the record's end, and a snapshot when one is due, which holds the render's state.</summary>
+    /// <summary>
+    /// After a frame's render: the record's end, and the recorder told of the frame (B940): on its own thread once
+    /// <see cref="RecordBehind"/> started it, else here, before this returns.
+    /// </summary>
     private void Recorded()
     {
         if (_frame == _frames.Count)
@@ -229,38 +255,184 @@ public sealed class DemoPlayback : IDisposable
             _recordEnd = (Host.PlaybackTick, Host.DrawnTick);
         }
 
-        Snapshot last = _snapshots[^1];
-        if (Host.Synced && _frame > last.Frame && Due(last, Host))
+        if (_record is null)
         {
-            long at = System.Diagnostics.Stopwatch.GetTimestamp();
-            int collections = GC.CollectionCount(0);
-            TimeSpan paused = GC.GetTotalPauseDuration();
-            DemoHost copy = Host.Checkpoint();
-            SnapshotCost = new(SnapshotCost.Taken + 1, Host.PlaybackTick,
-                System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds, GC.CollectionCount(0) - collections,
-                (GC.GetTotalPauseDuration() - paused).TotalMilliseconds);
-            _snapshots.Add(new Snapshot(_frame, Host.PlaybackTick, Host.DrawnTick, Synced: true, copy));
+            while (RecordFrame())
+            {
+                // Each call replays one frame of the record.
+            }
+
+            return;
+        }
+
+        lock (_recordLock)
+        {
+            Monitor.PulseAll(_recordLock);
         }
     }
 
     /// <summary>
-    /// The snapshots taken while playing, and the last one's playback tick, time and generation 0 collections: an
-    /// instrument, carried from the copy itself (B933).
+    /// The snapshots taken while playing, and the last one's playback tick, time, generation 0 collections and the thread
+    /// that copied it: an instrument, carried from the copy itself (B933, B940).
     /// </summary>
-    public SnapshotTiming SnapshotCost { get; private set; }
+    public SnapshotTiming SnapshotCost
+    {
+        get
+        {
+            lock (_recordLock)
+            {
+                return _snapshotCost;
+            }
+        }
+    }
 
     /// <summary>
     /// Drops the record from a frame on: its frames, the snapshots after it and the landing there, which belonged to a
-    /// playthrough no longer drawn.
+    /// playthrough no longer drawn. The recorder starts again from the last snapshot left.
     /// </summary>
     private void Forget(int frame, Snapshot? landing)
     {
-        _frames.RemoveRange(frame, _frames.Count - frame);
-        _snapshots.RemoveAll(snapshot => snapshot.Frame > frame || ReferenceEquals(snapshot, landing));
+        lock (_recordLock)
+        {
+            _frames.RemoveRange(frame, _frames.Count - frame);
+            _snapshots.RemoveAll(snapshot => snapshot.Frame > frame || ReferenceEquals(snapshot, landing));
+            _recordGeneration++;
+        }
+
         foreach (int later in _landings.Keys.Where(key => key > frame || (key == frame && landing is not null)).ToList())
         {
             _landings.Remove(later);
         }
+    }
+
+    /// <summary>
+    /// Starts the recorder (B940) on its own thread, once: from then on a frame's render copies nothing, and the snapshots
+    /// due arrive from the recorder's host as it catches up. Until then each render replays its frame on that host here.
+    /// </summary>
+    /// <returns>The recorder, done once this playback is disposed; faulted if a frame fails to replay.</returns>
+    /// <remarks>
+    /// ponytail: the spacing is fixed; the owner wants it picked from memory and speed (D283 Q6), which changes
+    /// <see cref="Due"/> alone. Below-normal priority, as the walk: a snapshot late only makes a seek replay farther.
+    /// </remarks>
+    public Task RecordBehind() =>
+        _record ??= Task.Factory.StartNew(RecordLoop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private void RecordLoop()
+    {
+        Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+        try
+        {
+            while (true)
+            {
+                if (RecordFrame())
+                {
+                    continue;
+                }
+
+                lock (_recordLock)
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    if (!RecordWaiting())
+                    {
+                        Monitor.Wait(_recordLock);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            lock (_recordLock)
+            {
+                _recording = false;
+                Monitor.PulseAll(_recordLock);
+            }
+
+            _recorder?.Dispose();
+        }
+    }
+
+    /// <summary>Whether the recorder has a frame to replay or a new start to take; under <c>_recordLock</c>.</summary>
+    private bool RecordWaiting() =>
+        _recorderGeneration != _recordGeneration || (_recorderFrame < _frames.Count && _frames[_recorderFrame].Gates is not null);
+
+    /// <summary>
+    /// Replays one rendered frame of the record on the recorder's host and takes the snapshot due after it: the recorder's
+    /// thread calls it in a loop, and a render does before <see cref="RecordBehind"/>.
+    /// </summary>
+    /// <returns>Whether it replayed a frame; false once caught up with the frames rendered, or disposed.</returns>
+    internal bool RecordFrame()
+    {
+        DemoHost? replaced = null;
+        (double Time, ViewGates Gates) frame = default;
+        bool replaying;
+        int ran;
+        int generation;
+        lock (_recordLock)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            if (_recorderGeneration != _recordGeneration)
+            {
+                _recorderGeneration = _recordGeneration;
+                _recorderLast = _snapshots[^1];
+                _recorderFrame = _recorderLast.Frame;
+                replaced = _recorder;
+                _recorder = null;
+            }
+
+            replaying = _recorderFrame < _frames.Count && _frames[_recorderFrame].Gates is not null;
+            if (replaying)
+            {
+                frame = (_frames[_recorderFrame].Time, _frames[_recorderFrame].Gates!.Value);
+                _recorderFrame++;
+            }
+
+            _recording = replaying;
+            ran = _recorderFrame;
+            generation = _recorderGeneration;
+            Monitor.PulseAll(_recordLock);
+        }
+
+        replaced?.Dispose();
+        if (!replaying)
+        {
+            return false;
+        }
+
+        Snapshot last = _recorderLast!;
+        DemoHost host = _recorder ??= DemoHost.FromCheckpoint(last.Host);
+        host.RunFrame(frame.Time);
+        host.RenderView(frame.Gates);
+        if (!host.Synced || !Due(last, host))
+        {
+            return true;
+        }
+
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
+        int collections = GC.CollectionCount(0);
+        TimeSpan paused = GC.GetTotalPauseDuration();
+        Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, host.Checkpoint());
+        SnapshotTiming cost = new(0, host.PlaybackTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
+            GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId);
+        _recorderLast = taken;
+        lock (_recordLock)
+        {
+            // A record changed meanwhile starts the recorder again, and this snapshot is of a playthrough no longer drawn.
+            if (generation == _recordGeneration)
+            {
+                _snapshots.Add(taken);
+                _snapshotCost = cost with { Taken = _snapshotCost.Taken + 1 };
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Whether a host has played far enough past the last snapshot to take another.</summary>
@@ -392,7 +564,12 @@ public sealed class DemoPlayback : IDisposable
 
         // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
         // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
-        Snapshot start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
+        Snapshot start;
+        lock (_recordLock)
+        {
+            start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
+        }
+
         int? skipped = NextLanding(start);
 
         // A target the next landing does not pass is the landing's frame, and the record goes on from it: before is
@@ -488,14 +665,20 @@ public sealed class DemoPlayback : IDisposable
         // A landing already at that frame ran no frame of its own, so this one replaces it, after the same drawn ground.
         _frame = _frames.Count;
         (int Tick, double Drawn) drawnBefore = _recordEnd;
-        if (_landings.Remove(_frame, out Landing? replaced))
+        Snapshot landing = ahead with { Frame = _frame };
+        lock (_recordLock)
         {
-            _snapshots.RemoveAll(snapshot => ReferenceEquals(snapshot, replaced.Snapshot));
-            drawnBefore = replaced.DrawnBefore;
+            if (_landings.Remove(_frame, out Landing? replaced))
+            {
+                _snapshots.RemoveAll(snapshot => ReferenceEquals(snapshot, replaced.Snapshot));
+                drawnBefore = replaced.DrawnBefore;
+            }
+
+            // The recorder starts again from the landing: the frames after it are this segment's.
+            _snapshots.Add(landing);
+            _recordGeneration++;
         }
 
-        Snapshot landing = ahead with { Frame = _frame };
-        _snapshots.Add(landing);
         _landings[_frame] = new Landing(landing, drawnBefore);
         _recordEnd = (landing.Tick, landing.Drawn);
         Restore(landing);
@@ -609,14 +792,38 @@ public sealed class DemoPlayback : IDisposable
     }
 
     /// <inheritdoc/>
-    /// <remarks>A walk on its thread stops at its next frame and disposes its own host; a stepped one is disposed here.</remarks>
+    /// <remarks>
+    /// A walk or recorder on its thread stops at its next frame and disposes its own host; a stepped one is disposed here.
+    /// </remarks>
     public void Dispose()
     {
-        _disposed = true;
+        lock (_recordLock)
+        {
+            _disposed = true;
+            Monitor.PulseAll(_recordLock);
+        }
+
         Host.Dispose();
         if (_walk is null)
         {
             _walker?.Dispose();
+        }
+
+        if (_record is null)
+        {
+            _recorder?.Dispose();
+        }
+    }
+
+    /// <summary>Blocks until the recorder has caught up with the frames rendered, or the playback is disposed: for tests.</summary>
+    internal void WaitForRecorder()
+    {
+        lock (_recordLock)
+        {
+            while (_record is not null && !_disposed && !_record.IsCompleted && (_recording || RecordWaiting()))
+            {
+                Monitor.Wait(_recordLock);
+            }
         }
     }
 
@@ -640,4 +847,5 @@ public sealed class DemoPlayback : IDisposable
 /// <param name="Milliseconds">The last one's copy, timed.</param>
 /// <param name="Collections">Generation 0 collections during that copy.</param>
 /// <param name="PausedMilliseconds">The runtime's pause for collections during that copy, any thread's.</param>
-public readonly record struct SnapshotTiming(int Taken, int Tick, double Milliseconds, int Collections, double PausedMilliseconds);
+/// <param name="CopiedOn">The managed thread that copied it.</param>
+public readonly record struct SnapshotTiming(int Taken, int Tick, double Milliseconds, int Collections, double PausedMilliseconds, int CopiedOn);

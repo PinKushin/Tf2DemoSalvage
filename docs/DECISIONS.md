@@ -12219,6 +12219,12 @@ chosen at run time from the machine's available memory, and a seek skipping forw
 `demo_gototick` skips from the start. The details (what a snapshot holds, how memory is measured, how spacing adapts)
 are still being brainstormed with the owner.
 
+**Q6, speed added (2026-12-13).** Picking option 1 for B940 (snapshots copied off the render thread by a recorder that
+replays the frames recorded), the owner wrote: *"1 i guess, the whole checkpoint system was suppose to be dynamic based
+on memory and speed"*. So the spacing is to be picked from the machine's speed as well as its memory. How speed is
+measured is not stated. The pick of option 1 itself came from a menu with "i guess", so it is recorded as a pick (D183),
+in `docs/RISKS.md` B940.
+
 ## D284 — a jump forward lands from snapshots a background walk builds ahead of playback (2026-12-09)
 
 **What happened.** Gate phase 2 for D283 failed the transport tests (B930): step 5 runs `DemoPlayback.AdvanceTo` on the

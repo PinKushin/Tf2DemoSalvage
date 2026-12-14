@@ -230,17 +230,30 @@ public sealed class DemoPlaybackConformanceTests
     /// Snapshots every synced frame, every quarter second, and never past the first synced frame (so mostly the start,
     /// `demo_gototick`'s reload): whichever snapshot a seek starts from, it lands on what playing drew.
     /// </summary>
-    [TestCase(0.0)]
-    [TestCase(0.25)]
-    [TestCase(double.PositiveInfinity)]
-    public void Seek_ToAPlayedTick_LandsOnWhatPlayingThereReached(double snapshotSeconds)
+    /// <remarks>
+    /// With the recorder behind (B940), the snapshots are its own host's, replayed from the frames recorded on its thread;
+    /// the first seek runs while it may still be recording, the rest once it has caught up.
+    /// </remarks>
+    [TestCase(0.0, false)]
+    [TestCase(0.25, false)]
+    [TestCase(double.PositiveInfinity, false)]
+    [TestCase(0.0, true)]
+    [TestCase(0.25, true)]
+    public void Seek_ToAPlayedTick_LandsOnWhatPlayingThereReached(double snapshotSeconds, bool recorderBehind)
     {
         int compared = 0;
         for (int seed = 0; seed < 4; seed++)
         {
             using DemoPlayback playback = Playback(Demo(seed), snapshotSeconds);
+            if (recorderBehind)
+            {
+                _ = playback.RecordBehind();
+            }
+
             List<(int Tick, bool Synced, string Digest)> played = PlayToTheEnd(playback, new Random(seed));
             int last = played.Where(frame => frame.Synced).Max(frame => frame.Tick);
+            playback.Seek(last / 2, ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.WaitForRecorder();
 
             // Backward, forward past the current frame, the start, and the same tick twice.
             foreach (int target in (int[])[last / 2, last / 4, (3 * last) / 4, 0, last, last / 3, last / 3])
@@ -260,22 +273,75 @@ public sealed class DemoPlaybackConformanceTests
     /// D282: a seek replays the latest playthrough. Played at one rate, sought back, played on at another: a seek after
     /// the turn lands on the second playthrough, one before it on the first.
     /// </summary>
-    [Test]
-    public void Seek_AfterPlayingOnAtANewRate_LandsOnTheLatestPlaythrough()
+    /// <remarks>With the recorder behind (B940), the turn drops the snapshots it took past it, and it records the second.</remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Seek_AfterPlayingOnAtANewRate_LandsOnTheLatestPlaythrough(bool recorderBehind)
     {
         using DemoPlayback playback = Playback(Demo(1), snapshotSeconds: 0.25);
+        if (recorderBehind)
+        {
+            _ = playback.RecordBehind();
+        }
+
         List<(int Tick, bool Synced, string Digest)> first = PlayToTheEnd(playback, new Random(1));
         int last = first.Where(frame => frame.Synced).Max(frame => frame.Tick);
 
         playback.Seek(last / 3, ScenePropTrack.Tf2TickInterval, Drawn);
         int turn = playback.Host.PlaybackTick;
         List<(int Tick, bool Synced, string Digest)> second = PlayToTheEnd(playback, new Random(99));
+        playback.WaitForRecorder();
 
         playback.Seek((2 * last) / 3, ScenePropTrack.Tf2TickInterval, Drawn);
         Digest(playback).ShouldBe(Landing(second, (2 * last) / 3).Digest);
 
         playback.Seek(turn - 5, ScenePropTrack.Tf2TickInterval, Drawn);
         Digest(playback).ShouldBe(Landing(first, turn - 5).Digest);
+    }
+
+    /// <summary>
+    /// B940: a turn drops the record past it, and the recorder starts again from the last snapshot left. The first
+    /// playthrough stops halfway; played on from a sixth at a third of a tick a frame, the second runs past the first's
+    /// frames, where a recorder still on the first would snapshot a state no frame drew.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Seek_AfterATurnPlayedPastTheFirstPlaythroughsFrames_LandsOnTheSecond(bool recorderBehind)
+    {
+        byte[] demo = Demo(1);
+        using DemoPlayback playback = Playback(demo, snapshotSeconds: 0.25);
+        if (recorderBehind)
+        {
+            _ = playback.RecordBehind();
+        }
+
+        int last = LastTick(demo);
+        Random rate = new(1);
+        int firstFrames = 0;
+        while (!(playback.Host.Synced && playback.Host.PlaybackTick >= last / 2))
+        {
+            playback.RunFrame(FrameTime(rate), Drawn);
+            firstFrames++;
+        }
+
+        playback.WaitForRecorder();
+        playback.Seek(last / 6, ScenePropTrack.Tf2TickInterval, Drawn);
+        List<(int Tick, bool Synced, string Digest)> second = [];
+        while (!playback.Host.Stopped)
+        {
+            playback.RunFrame(0.3 * ScenePropTrack.Tf2TickInterval, Drawn);
+            second.Add((playback.Host.PlaybackTick, playback.Host.Synced, Digest(playback)));
+        }
+
+        second.Count.ShouldBeGreaterThan(firstFrames, "the control: the second playthrough runs past the first's frames");
+        playback.WaitForRecorder();
+
+        foreach (int target in (int[])[(3 * last) / 4, (9 * last) / 10])
+        {
+            playback.Seek(target, ScenePropTrack.Tf2TickInterval, Drawn);
+
+            Digest(playback).ShouldBe(Landing(second, target).Digest, $"target {target}");
+        }
     }
 
     /// <summary>D282: past the frames played, a seek runs frames of the viewer's frame time.</summary>
@@ -634,6 +700,32 @@ public sealed class DemoPlaybackConformanceTests
         alone.Seek(target, viewer, Drawn);
 
         Digest(walked).ShouldBe(Digest(alone));
+    }
+
+    /// <summary>
+    /// B940: the recorder behind playback starts again from a jump's landing, so its snapshots of the ground played on from
+    /// the landing are that playthrough's: a seek back into it lands on what playing there reached.
+    /// </summary>
+    [Test]
+    public async Task Seek_IntoTheGroundPlayedOnFromAWalkLanding_LandsOnWhatPlayingThereReached()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0.25);
+        await sought.WalkAhead().ConfigureAwait(false);
+        _ = sought.RecordBehind();
+        Opening(sought, new Random(2));
+        sought.Seek((sought.Host.PlaybackTick + LastTick(demo)) / 2, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        int landed = sought.Host.PlaybackTick;
+        List<(int Tick, bool Synced, string Digest)> played = PlayToTheEnd(sought, new Random(7));
+        sought.WaitForRecorder();
+        int last = played.Where(frame => frame.Synced).Max(frame => frame.Tick);
+
+        foreach (int target in (int[])[(landed + last) / 2, last, landed + 1])
+        {
+            sought.Seek(target, ScenePropTrack.Tf2TickInterval, Drawn);
+
+            Digest(sought).ShouldBe(Landing(played, target).Digest, $"target {target}");
+        }
     }
 
     /// <summary>

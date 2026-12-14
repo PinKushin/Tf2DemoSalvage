@@ -293,6 +293,46 @@ Under `DemoPlayback.Recorded` after the change (`cpu-trace <trace> 0 143 <render
 under:Tf2DemoSalvage.Core.Scene.DemoPlayback.Recorded`), leaves: `MemberwiseClone` 37.8%, the identity map's hashing
 16.5%, `FieldAccessor.SetValue` 15.2%, `Array.InternalGetValue` 14.6%. The pause is 57 to 80 ms of each.
 
+After the snapshots move off the render thread to the recorder behind playback (B940; working tree on `18ae36035`,
+Release, `TF2VIEW_AUTOPLAY=1 tf2demoview z1800.dem --tick 20000 --measure 60` under `run-exclusive.ps1`, nothing else
+holding the lock; `viewer-20261213-233055-30564.log`). The `playback snapshot` line is logged by the render thread when
+it sees a new snapshot, so its time is when the frame read it, not when the recorder copied it:
+
+```
+23:32:41.569      [render] playback snapshot at tick 20041 took 251.3 ms, 20 generation 0 collections paused 104.7 ms
+23:32:46.610      [render] playback snapshot at tick 20375 took 231.3 ms, 19 generation 0 collections paused 100.6 ms
+23:32:51.975      [render] playback snapshot at tick 20709 took 223.3 ms, 19 generation 0 collections paused 106.2 ms
+23:32:57.436      [render] playback snapshot at tick 21043 took 260.1 ms, 20 generation 0 collections paused 117.9 ms
+23:33:02.353      [render] playback snapshot at tick 21378 took 218.7 ms, 16 generation 0 collections paused 100.4 ms
+23:33:07.336      [render] playback snapshot at tick 21713 took 185.0 ms, 11 generation 0 collections paused 69.2 ms
+23:33:12.345      [render] playback snapshot at tick 22047 took 178.4 ms, 11 generation 0 collections paused 70.1 ms
+23:33:17.631      [render] playback snapshot at tick 22381 took 201.8 ms, 11 generation 0 collections paused 73.8 ms
+23:33:22.684      [render] playback snapshot at tick 22715 took 232.4 ms, 11 generation 0 collections paused 82.8 ms
+23:33:27.646      [render] playback snapshot at tick 23049 took 199.6 ms, 11 generation 0 collections paused 77.1 ms
+23:33:32.656      [render] playback snapshot at tick 23383 took 195.0 ms, 12 generation 0 collections paused 82.5 ms
+23:33:37.735      [render] playback snapshot at tick 23717 took 189.0 ms, 11 generation 0 collections paused 75.8 ms
+```
+
+Every slow frame of 100 ms or more after the jump's 46 s frame (B938), 23:32:41 to 23:33:40:
+
+```
+23:32:44.071 WARN [render] SLOW FRAME 143 ms: sound 0.6, camera 4.5, project 0, advance 137.3, capture 0, hud 0.5, draw 0; unaccounted 0 ms; gc 10/3/0 paused 37 ms
+23:32:49.510 WARN [render] SLOW CAMERA 445 ms: fly 0, view 0, device 440.8, particles 4.4
+23:32:49.520 WARN [render] SLOW FRAME 474 ms: sound 9.3, camera 445.2, project 0, advance 18.7, capture 0, hud 0.5, draw 0; unaccounted 0 ms; gc 16/5/0 paused 114 ms
+23:32:57.424 WARN [render] SLOW FRAME 442 ms: sound 2.6, camera 11, project 0, advance 19.7, capture 0, hud 408.4, draw 0; unaccounted 0 ms; gc 22/5/0 paused 117 ms
+23:33:14.450 WARN [render] SLOW FRAME 208 ms: sound 3, camera 22, project 0, advance 3.2, capture 0, hud 179.7, draw 0; unaccounted 0 ms; gc 4/3/0 paused 25 ms
+23:33:14.696 WARN [render] SLOW CAMERA 239 ms: fly 0, view 0, device 219.2, particles 19.7
+23:33:14.700 WARN [render] SLOW FRAME 250 ms: sound 3.9, camera 238.9, project 0, advance 6.5, capture 0, hud 0.5, draw 0; unaccounted 0 ms; gc 4/0/0 paused 23 ms
+23:33:33.362 WARN [render] SLOW FRAME 188 ms: sound 3.8, camera 3.8, project 0, advance 5.9, capture 0, hud 174.4, draw 0; unaccounted 0 ms; gc 3/1/0 paused 23 ms
+```
+
+The same window on the build before (`viewer-20261213-224112-34216.log`) had a slow frame with `camera` 176.5 to 205.5 ms
+at each snapshot (22:43:00.293, 05.404, 10.524, 15.652). Now 12 snapshots in that window and no camera over 100 ms at one:
+the two left are `device` (a model's first draw, the c_flamethrower's at 49.5 s), the three `hud` ones unexplained.
+One of those, 408.4 ms at 23:32:57.424, carries a 117 ms pause and comes 12 ms before the snapshot at tick 21043 is
+read, whose copy paused 117.9 ms: the copy's collections stop every thread, so that pause plausibly lands in the frame.
+That is *not established*; the other two `hud` frames fall at no snapshot.
+
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):
 

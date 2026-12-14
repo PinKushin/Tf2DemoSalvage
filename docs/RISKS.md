@@ -50205,11 +50205,32 @@ and reusing an earlier snapshot's unchanged objects (D217 step 3's `prior`): the
 tenth of the objects and took as long, 284.7 to 355.5 ms (measurements/2026-12-13-b933-opening-stall.md), because the
 comparison reads every field through reflection as the copy did.
 
-**Open:** a copy of the whole host still costs a frame of up to 236 ms (measurements/2026-12-13-b933-opening-stall.md), and nothing that walks the graph by reflection
-gets near a frame's budget. The two ways out, neither started and the choice not made: take the snapshot OFF the render
-thread, from a second host that replays the frames recorded (D282 already replays them exactly), at the cost of that
-host's processor time; or keep the host's large state where a snapshot can share it until written. B933's part (2)
-waits on this.
+**Then:** a copy of the whole host still cost a frame of up to 236 ms (measurements/2026-12-13-b933-opening-stall.md), and nothing that walks the graph by reflection
+gets near a frame's budget. Two ways out were offered: (1) take the snapshot OFF the render thread, from a second host
+that replays the frames recorded (D282 already replays them exactly), at the cost of that host's processor time; or (2)
+keep the host's large state where a snapshot can share it until written. The owner, 2026-12-13: *"1 i guess, the whole
+checkpoint system was suppose to be dynamic based on memory and speed"*. Recorded as a pick from the two offered (D183),
+not as a decision he settled; the second half is D283 Q6's target, with speed added.
+
+**Option 1, built.** `DemoPlayback.RecordBehind` starts a recorder on its own thread: a host of its own, restored from
+the record's last snapshot, replays each rendered frame (`RunFrame` with the frame's time, then `RenderView` with its
+gates) and takes the snapshot due after it, which is the copy playing took (a held frame's `RenderHeld` writes nothing a
+later frame reads: `RunFrame` resets `_rendered` and `_preRender`). Any change to the record past a frame (`Forget`) or a
+landing (`Land`) starts it again from the last snapshot left. Before `RecordBehind`, a render replays its frame on the
+recorder's host in place, so every existing seek test runs through the recorder's snapshots. *Measured*, z1800 from tick
+20000, Release, `--measure 60`: no slow `camera` frame at any of the 12 snapshots after the jump, where the build before
+had one of 176.5 to 205.5 ms at each (measurements/2026-12-13-b933-opening-stall.md). *Tested*: the snapshot and seek
+suites, 404 (red with `Land` not starting the recorder again: 6; with `Forget` not: the new
+`Seek_AfterATurnPlayedPastTheFirstPlaythroughsFrames_LandsOnTheSecond`, both cases; with the recorder never on its own
+thread: `SnapshotCost_WithTheRecorderBehind_IsCopiedOffThePlayingThread` and three more).
+
+**Open:**
+- The copy's collections stop every thread. One `hud` frame (measurements/2026-12-13-b933-opening-stall.md)
+  with its pause lands just before a snapshot whose copy paused as long (measurements/2026-12-13-b933-opening-stall.md);
+  whether that copy caused it is *not established*.
+- The recorder runs every frame's host work a second time, on another core. Its processor cost is *not measured*.
+- The spacing is still the fixed 5 s. Picking it from memory and speed (D283 Q6) is not built; only `Due` would change.
+- B933's part (2) is this; it closes with B940.
 
 ## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
 
