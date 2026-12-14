@@ -206,7 +206,9 @@ public static class SoundCacheFile
         }
 
         int samplesOfEmphasis = aligned ? reader.Int() : reader.Short();
-        List<(float, float)> emphasis = new(Math.Max(samplesOfEmphasis, 0));
+        // Not sized from the count, which is a full int in version 4: a corrupt one would ask for the memory before the
+        // first sample's read fails as malformed (B933 review 19).
+        List<(float, float)> emphasis = [];
 
         for (int index = 0; index < samplesOfEmphasis; index++)
         {

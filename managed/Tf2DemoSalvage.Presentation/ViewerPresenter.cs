@@ -654,8 +654,8 @@ public sealed partial class ViewerPresenter : IDisposable
                 }
                 catch (Exception failure) when (failure is IOException or InvalidDataException)
                 {
-                    // The load's own catch (`Apply`), here on the frame's path (B814 review 3, Sonnet): an archive that
-                    // fails to read ends the precache, not the frame. Not from the packing: the loader it binds looks up
+                    // The load's own catch (`Apply`), here on the frame's path (B814 review 3, Sonnet): a malformed file
+                    // ends the precache, not the frame; one the archives cannot read answers null per source (B933). Not from the packing: the loader it binds looks up
                     // models the map read and cannot throw one (B814 review 5, Fable). What the precache had not reached
                     // packs on sight; the sound precache and the corpse record after a throw are skipped, so sounds
                     // decode at first play and seeks replay corpses (D179) until the next load.
