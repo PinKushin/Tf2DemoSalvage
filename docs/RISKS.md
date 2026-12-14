@@ -50184,7 +50184,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 ## B941 — the HUD's first painted frame loads its materials, about a second (2026-12-14) — OPEN
 
 **Seen** while closing B933 (measurements/2026-12-13-b933-opening-stall.md): the frame that holds z1800's opening rewind
-spends `hud` 1,070.7 to 1,433.1 ms (measurements/2026-12-13-b933-opening-stall.md), and its log lines in that frame
+spends `hud` 1,058.1 to 1,433.1 ms in six runs (measurements/2026-12-13-b933-opening-stall.md), and its log lines in that frame
 are the HUD's materials reported as they load (`blended 'HUD/d_images' shader 'UnlitGeneric'`, `HUD\color_panel_red`
 and the rest), so the HUD reads its textures on its first paint, in a frame. *Not read*: when the engine loads them;
 VGUI's `DrawSetTextureFile` is called from the HUD elements' scheme and paint code, and whether that is during the
@@ -50595,14 +50595,14 @@ red with the last of a name kept). *Measured*, one trace each: the replay's samp
 32, `Inherits` 7% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
 run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
 flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read).
-**The rest of the rewind (2026-12-14, traced):** 528 render-thread samples of it, about 1.7 s (*arithmetic*, at 3.3 ms a sample; measurements/2026-12-13-b933-opening-stall.md),
+**The rest of the rewind (2026-12-14):** 528 render-thread samples of it (*traced*), 1.7 to 1.9 s (*arithmetic*, at 3.3 to 3.6 ms a sample; measurements/2026-12-13-b933-opening-stall.md),
 were the player appearance, built by the first moment: the weapon scripts, the sound caches' sentences and the
 face sounds' lengths, read from the archives. The engine reads the weapon scripts at level start (`W_Precache` calls
 `PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`). **Fixed**: the level's precache builds it
 (`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`, red before the call). An archive
 that fails to read there is logged and left for the first frame, which throws as it did before, so the load neither
 refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame`,
-review 16). *Measured*, two runs after: the rewind 1,122 and 831 ms, against 1,639 to 2,241 ms in five runs before (measurements/2026-12-13-b933-opening-stall.md). That the sentences and the face lengths load at level start too is
+review 16). *Measured*, two runs after: the rewind 1,122 and 831 ms, against 1,639 to 2,241 ms in six runs before (measurements/2026-12-13-b933-opening-stall.md). That the sentences and the face lengths load at level start too is
 *interpolated* from `S_PrecacheSound`, not read here. *Not measured*: the checkpoint pass builds its own appearance on its
 thread, as it did before (`StartCheckpointPass`), so a load still reads these files twice.
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
