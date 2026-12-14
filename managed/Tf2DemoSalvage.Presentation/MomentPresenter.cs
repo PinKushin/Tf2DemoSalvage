@@ -453,7 +453,8 @@ public sealed class MomentPresenter
     /// **A malformed `scenes.image` is logged and left for the first frame** (B933 reviews 16-18), which tries again and
     /// throws as it did before the build moved here: the load does not refuse the demo, nor skip what follows it. It is
     /// the one failure that reaches here: a file the archives cannot read answers null (`GameArchives.ReadUntimed` takes
-    /// the error per source), and `SceneImage.Read` throws on an image that is malformed.
+    /// the error per source), and `SceneImage.Read` or a scene's decode (`TauntFor`, `ValveLzma.Decode`) throws on an
+    /// image that is malformed.
     /// </remarks>
     public void PrecacheAppearance()
     {

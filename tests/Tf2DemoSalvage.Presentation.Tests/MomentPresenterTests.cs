@@ -1080,8 +1080,8 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **The level's precache builds the appearance, and an archive it cannot read does not fail the load** (B933 review
-    /// 16, Sonnet, Fable): `SceneImage.Read` throws on a malformed image, which used to escape the first frame; at the
+    /// **The level's precache builds the appearance, and a malformed scene image does not fail the load** (B933 review
+    /// 16, Sonnet, Fable): `SceneImage.Read` or a scene's decode throws on a malformed image, which used to escape the first frame; at the
     /// precache it would refuse the demo, or skip the sounds, corpses and checkpoints after it on a reload. Left unbuilt,
     /// the first frame tries again and throws as it did. The control: the build was asked. A read error never reaches here:
     /// `GameArchives.ReadUntimed` takes it per source and answers null (reviews 17-18).
