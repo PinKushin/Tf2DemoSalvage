@@ -50593,16 +50593,17 @@ thread 72% of the replay was `DemoHost.ReadDataTables` at the replayed `dem_data
 which asks `DemoSchema.FindTable`, a scan over every table, once per table it visits. **Fixed**: `FindTable` answers by
 a name index, the first of a name in wire order as the scan did (`DemoSchemaTests.FindTable_ANameCarriedTwice_AnswersTheFirstInWireOrder`,
 red with the last of a name kept). *Measured*, one trace each: the replay's samples 89 to 56, `ReadDataTables`' 64 to
-32, `Inherits` 7% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
+32, `Inherits` 7.1% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
 run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
 flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read).
 **The rest of the rewind (2026-12-14):** 528 render-thread samples of it (*traced*), about 1.9 s (*arithmetic*, at 3.6 ms a sample; measurements/2026-12-13-b933-opening-stall.md),
 were the player appearance, built by the first moment: the weapon scripts, the sound caches' sentences and the
 face sounds' lengths, read from the archives. The engine reads the weapon scripts at level start (`W_Precache` calls
 `PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`). **Fixed**: the level's precache builds it
-(`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`, red before the call). An archive
-that fails to read there is logged and left for the first frame, which throws as it did before, so the load neither
-refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame`,
+(`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`, red before the call). A file the
+archives cannot read answers null there (`GameArchives.ReadUntimed` takes the error per source), so the build finishes
+without it; a malformed `scenes.image`, which `SceneImage.Read` throws on, is logged and left for the first frame, which
+throws as it did before, so the load neither refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame`,
 review 16). *Measured*, two runs after: the rewind 1,122 and 831 ms, against 1,639 to 2,241 ms in six runs before (measurements/2026-12-13-b933-opening-stall.md). That the sentences and the face lengths load at level start too is
 *interpolated* from `S_PrecacheSound`, not read here. *Not measured*: the checkpoint pass builds its own appearance on its
 thread, as it did before (`StartCheckpointPass`), so a load still reads these files twice.
