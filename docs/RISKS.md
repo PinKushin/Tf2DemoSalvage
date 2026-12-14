@@ -50240,6 +50240,15 @@ rule: `Forget_WhileTheRecorderIsYetToStartAgain_StartsItNoLaterThanBefore` and t
 `RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`. *Untested*: a recorder that faults
 ending `WaitForRecorder` (no test faults it), and `StateCopy` resetting a `[NotCopied]` nullable (no such field).
 
+**Review 11** (Fable) found that `Land` replacing a landing that ran no frame left a recorder that had reached it on the
+removed one; once a frame played from the ground before dropped the new landing, the recorder copied its host from the
+old landing and filed snapshots of the walk's ground under the frames played. `Land` now moves such a recorder to the
+new landing. Red without that: `Land_ReplacingALandingTheRecorderReached_StartsTheRecorderFromTheNewOne`, on eight
+opening seeds. *Measured, not explained*: that test first compared digests after seeks into the snapshots' ticks and
+stayed green with the fix removed; it compares each snapshot's frame and tick with a recorder that kept up instead.
+Whether the seek tests' `Digest` can tell a state played from a walk snapshot from one played from the start on
+`Demo(2)` is *not established*.
+
 **Open:**
 - The copy's collections stop every thread. One `hud` frame (measurements/2026-12-13-b933-opening-stall.md)
   with its pause lands just before a snapshot whose copy paused as long (measurements/2026-12-13-b933-opening-stall.md);

@@ -710,6 +710,12 @@ public sealed class DemoPlayback : IDisposable
             {
                 _snapshots.RemoveAll(snapshot => ReferenceEquals(snapshot, replaced.Snapshot));
                 drawnBefore = replaced.DrawnBefore;
+
+                // A recorder that reached the landing replaced ran nothing from it (it ran no frame): it starts from this one.
+                if (ReferenceEquals(_recorderLast, replaced.Snapshot))
+                {
+                    _recorderLast = landing;
+                }
             }
 
             // The recorder starts again from the landing once it reaches the landing's frame: the frames after it are this
@@ -856,14 +862,23 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>Whether a render leaves the recorder behind, before <see cref="RecordBehind"/>: for tests of a lagging one.</summary>
     internal bool RecorderHeld { get; set; }
 
-    /// <summary>How many snapshots the record holds: for tests.</summary>
-    internal int SnapshotsHeld
+    /// <summary>The drawn tick of the walk's first snapshot at or after one, or null: for tests that land on one.</summary>
+    internal double? WalkSnapshotFrom(double drawn)
+    {
+        lock (_aheadLock)
+        {
+            return _ahead.Find(snapshot => snapshot.Drawn >= drawn)?.Drawn;
+        }
+    }
+
+    /// <summary>The frame and playback tick of each snapshot the record holds, in order: for tests.</summary>
+    internal IReadOnlyList<(int Frame, int Tick)> SnapshotsHeld
     {
         get
         {
             lock (_recordLock)
             {
-                return _snapshots.Count;
+                return [.. _snapshots.Select(snapshot => (snapshot.Frame, snapshot.Tick))];
             }
         }
     }

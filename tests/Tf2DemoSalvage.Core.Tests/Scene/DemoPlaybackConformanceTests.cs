@@ -560,6 +560,46 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// B940 review 11 (Fable): a jump that lands where an earlier landing ran no frame replaces it, and a recorder that had
+    /// reached the earlier one starts from the later; so when a frame played on from the ground before drops the later
+    /// landing, the recorder starts again, and the snapshots it takes on carry the ticks playing reached at their frames.
+    /// A digest cannot see a copy from the landing: the walk's state at a tick and the played one digest alike here.
+    /// </summary>
+    [Test]
+    public async Task Land_ReplacingALandingTheRecorderReached_StartsTheRecorderFromTheNewOne()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback behind = Playback(demo, snapshotSeconds: 0.25);
+        using DemoPlayback kept = Playback(demo, snapshotSeconds: 0.25);
+        foreach (DemoPlayback playback in (DemoPlayback[])[behind, kept])
+        {
+            await playback.WalkAhead().ConfigureAwait(false);
+            playback.RecorderHeld = ReferenceEquals(playback, behind);
+            Opening(playback, new Random(2));
+            double openingEnd = playback.Host.DrawnTick;
+            int frames = playback.RecordedFrames;
+
+            // A hundred-thousandth of a tick past a walk snapshot: under a millionth of a second, so it runs no frame.
+            double first = playback.WalkSnapshotFrom(WalkDrawn(demo, (playback.Host.PlaybackTick + LastTick(demo)) / 2))!.Value;
+            playback.AdvanceTo(first + 0.00001, jumped: true, Drawn).ShouldBeTrue();
+            playback.RecordedFrames.ShouldBe(frames, "the first landing ran no frame");
+            while (ReferenceEquals(playback, behind) && playback.RecordFrame())
+            {
+                // The held recorder replays the opening and reaches the first landing; the other never ran past it.
+            }
+
+            playback.AdvanceTo(playback.WalkSnapshotFrom(first + 40)!.Value + 0.00001, jumped: true, Drawn).ShouldBeTrue();
+            playback.RecordedFrames.ShouldBe(frames, "the second landing replaced the first, at the same frame");
+            playback.AdvanceTo(openingEnd, jumped: true, Drawn).ShouldBeTrue();
+            playback.RecorderHeld = false;
+            PlayToTheEnd(playback, new Random(3));
+        }
+
+        // A snapshot copied on from the first landing carries its ticks at the frames played from before the jumps.
+        behind.SnapshotsHeld.ShouldBe(kept.SnapshotsHeld);
+    }
+
+    /// <summary>
     /// D284: the ground a jump skipped was never drawn, so a seek into it lands from the walk as a seek past the frames
     /// recorded does, even after frames were played on from the jump; what was drawn after the jump is dropped. The
     /// control: replaying it here at the viewer's frame time lands elsewhere.
@@ -809,8 +849,8 @@ public sealed class DemoPlaybackConformanceTests
         behind.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
         kept.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
 
-        behind.SnapshotsHeld.ShouldBe(kept.SnapshotsHeld);
-        kept.SnapshotsHeld.ShouldBeGreaterThan(4, "the control: the ground before the landing is several spacings long");
+        behind.SnapshotsHeld.Count.ShouldBe(kept.SnapshotsHeld.Count);
+        kept.SnapshotsHeld.Count.ShouldBeGreaterThan(4, "the control: the ground before the landing is several spacings long");
 
         static void Frames(DemoPlayback playback, int count)
         {
