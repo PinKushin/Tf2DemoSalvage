@@ -27,9 +27,9 @@ namespace Tf2DemoSalvage.Scene;
 /// cannot benefit from without assigning it.
 ///
 /// **Lazy on purpose, and this is a constraint rather than an optimisation.** The archives open
-/// AFTER a demo is applied, so building at load time reads nothing — the first attempt did exactly
-/// that and produced an empty table in silence. The caller therefore calls this per moment, and it
-/// answers instantly once there is something to answer with.
+/// AFTER a demo is applied, so building as the demo opens reads nothing — the first attempt did exactly
+/// that and produced an empty table in silence. The level's precache calls this once the map read has
+/// opened the install (B933), and each moment calls it again, answering instantly once built.
 /// </remarks>
 public static class DemoAppearance
 {

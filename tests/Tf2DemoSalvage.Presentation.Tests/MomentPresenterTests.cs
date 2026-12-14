@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 
@@ -1078,6 +1079,30 @@ public sealed class MomentPresenterTests
         scene.Appearance.ShouldBeSameAs(appearances.Answer);
     }
 
+    /// <remarks>
+    /// **The level's precache builds the appearance, and an archive it cannot read does not fail the load** (B933 review
+    /// 16, Sonnet, Fable): `SceneImage.Read` throws on a malformed image, which used to escape the first frame; at the
+    /// precache it would refuse the demo, or skip the sounds, corpses and checkpoints after it on a reload. Left unbuilt,
+    /// the first frame tries again as it did. The control: the build was asked.
+    /// </remarks>
+    /// <param name="io">Whether the failure is a read error (else malformed data).</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame(bool io)
+    {
+        StubAppearances appearances = new()
+        {
+            Failure = io ? new IOException("unreadable") : new InvalidDataException("malformed"),
+        };
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
+        presenter.Appearances = appearances;
+
+        presenter.PrecacheAppearance();
+
+        appearances.Asked.ShouldBe(1, "the control: the build was asked");
+        scene.Appearance.ShouldBeSameAs(DemoAppearance.None);
+    }
+
     /// <summary>The view's two cvars reach the average a pose uses (B676).</summary>
     [Test]
     public void PoseNow_AViewWithTheLightAverageOff_HandsItToTheModelSet()
@@ -1361,11 +1386,14 @@ public sealed class MomentPresenterTests
 
         public int Asked { get; private set; }
 
+        /// <summary>What the build throws, as a malformed archive does; null for none.</summary>
+        public System.Exception? Failure { get; init; }
+
         public IPlayerAppearance Ensure(IPlayerAppearance current)
         {
             Asked++;
 
-            return Answer;
+            return Failure is { } failure ? throw failure : Answer;
         }
     }
 

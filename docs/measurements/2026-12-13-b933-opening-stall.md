@@ -512,7 +512,7 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 - Before, on the render thread under the rebuild (`FramePresenter.StepRebuild`, `MomentPresenter.ShowAs`):
 
   ```
-  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.7 s)
+  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.7 s at 3.3 ms a sample, arithmetic)
     GameArchives.ReadUntimed   80.5%
     VpkArchive.ReadFile        38.8%
     DemoAppearance.Sentences   30.5%
@@ -523,16 +523,16 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 
   The appearance (weapon scripts, the sound caches' sentences, the face sounds' lengths) was built by the first moment,
   which is the rewind.
-- After (`a36f56d56` plus the build at the level's precache), two untraced runs:
+- After (`a36f56d56` plus the build at the level's precache), two untraced runs on z1800:
 
   ```
   viewer-20261214-034849-34736.log  face sound lengths read before play in 138.8 ms at 03:49:52.028; rewind ... in 1122.0 ms at 03:49:54.626
   viewer-20261214-035100-23468.log  face sound lengths read before play in 146.5 ms at 03:51:53.976; rewind ... in 830.8 ms at 03:51:56.221
   viewer-20261214-034849-34736.log  SLOW FRAME 3127 ms: sound 67.5, camera 435.8, project 0, advance 1238.9, capture 0.2, hud 1384.9, draw 0; unaccounted 0.1 ms; gc 258/67/0 paused 952 ms
   viewer-20261214-035100-23468.log  SLOW FRAME 2504 ms: sound 62.5, camera 435.4, project 0, advance 947.6, capture 0.2, hud 1058.1, draw 0; unaccounted 0.1 ms; gc 215/55/0 paused 780 ms
-  viewer-20261214-034849-34736.log  SLOW FRAME 51 ms: sound 14.3, camera 11, project 3.2, advance 14.3, capture 0.5, hud 3.2, draw 4.4   (an ordinary slow frame, for the `camera` comparison)
   ```
 
-**Verdict:** the appearance is now logged about two seconds before the rewind, and the rewind takes 1,122 and 831 ms
-against 1,639 to 2,241 ms in the four runs above. Two runs after, one demo. The frame holding the rewind is still 2.5 to
-3.1 s: its `hud` is B941 and its `camera`, 435 ms in both runs, is not traced.
+**Verdict:** the appearance's last line is logged 1.5 and 1.4 s before the rewind starts (its end less its duration),
+and the rewind takes 1,122 and 831 ms after, against 1,639 to 2,241 ms in the five runs above before (two before
+FindTable, three after it). Two runs after, one demo. The frame holding the rewind is still 2.5 to 3.1 s: its `hud`
+is B941 and its `camera`, 435 ms in both runs, is not traced.

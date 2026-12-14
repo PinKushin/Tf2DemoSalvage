@@ -50192,8 +50192,9 @@ level's loading screen is the question. *Not traced*: how much of the 1.1 s is t
 collections (`gc 312/74/0 paused 1141 ms` in that frame, measurements/2026-12-13-b933-opening-stall.md; a pause spreads across phases). Not B933's: that bug is
 the rewind's `sample` and `drawlist`.
 
-**The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md), against
-about 11 ms in an ordinary slow frame (measurements/2026-12-13-b933-opening-stall.md). *Not traced*: what it spends. Filed here because it is the same first frame.
+**The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md). *Not
+traced*: what it spends, and whether it is this frame's alone; later frames in the same document reach 239 to 445 ms (measurements/2026-12-13-b933-opening-stall.md).
+Filed here because it is the same first frame.
 
 ## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — OPEN
 
@@ -50594,12 +50595,16 @@ red with the last of a name kept). *Measured*, one trace each: the replay's samp
 32, `Inherits` 7% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
 run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
 flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read).
-**The rest of the rewind (2026-12-14, traced):** about 1.7 s of it was the player appearance, built by the first moment:
-the weapon scripts, the sound caches' sentences and the face sounds' lengths, read from the archives. The engine reads
-the weapon scripts at level start (`W_Precache` calls `PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`).
-**Fixed**: the level's precache builds it (`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`,
-red before the call). *Measured*, two runs: the rewind 1,122 and 831 ms (measurements/2026-12-13-b933-opening-stall.md).
-That the sentences and the face lengths load at level start too is *interpolated* from `S_PrecacheSound`, not read here.
+**The rest of the rewind (2026-12-14, traced):** 528 render-thread samples of it, about 1.7 s (*arithmetic*, at 3.3 ms a sample; measurements/2026-12-13-b933-opening-stall.md),
+were the player appearance, built by the first moment: the weapon scripts, the sound caches' sentences and the
+face sounds' lengths, read from the archives. The engine reads the weapon scripts at level start (`W_Precache` calls
+`PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`). **Fixed**: the level's precache builds it
+(`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`, red before the call). An archive
+that fails to read there is logged and left for the first frame, which throws as it did before, so the load neither
+refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame`,
+review 16). *Measured*, two runs after: the rewind 1,122 and 831 ms, against 1,639 to 2,241 ms in five runs before (measurements/2026-12-13-b933-opening-stall.md). That the sentences and the face lengths load at level start too is
+*interpolated* from `S_PrecacheSound`, not read here. *Not measured*: the checkpoint pass builds its own appearance on its
+thread, as it did before (`StartCheckpointPass`), so a load still reads these files twice.
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.

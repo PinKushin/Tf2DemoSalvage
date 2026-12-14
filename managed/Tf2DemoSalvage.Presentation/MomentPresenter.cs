@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 
 using Microsoft.Extensions.Logging;
 
@@ -446,13 +447,26 @@ public sealed class MomentPresenter
         }
     }
 
-    /// <summary>Builds the players' appearance once both the demo and the install are there; free after that.</summary>
+    /// <summary>Builds the players' appearance at the level's precache, so the first frame finds it built.</summary>
     /// <remarks>
-    /// Called by the level's precache (B933), as `W_Precache` reads the weapon scripts at level start
-    /// (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`), so the first frame finds it built; and by every moment, for
-    /// an install that opens after the level.
+    /// As `W_Precache` reads the weapon scripts at level start (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`; B933).
+    /// **An archive that fails to read is logged and left for the first frame** (B933 review 16), which tries again and
+    /// throws as it did before the build moved here: the load does not refuse the demo, nor skip what follows it.
     /// </remarks>
-    public void EnsureAppearance()
+    public void PrecacheAppearance()
+    {
+        try
+        {
+            EnsureAppearance();
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            _render.LogWarning(failure, "{Message}", "the players' appearance could not be built at the precache; the first frame tries again");
+        }
+    }
+
+    /// <summary>Builds the players' appearance once both the demo and the install are there; free after that.</summary>
+    private void EnsureAppearance()
     {
         if (Appearances is { } appearances)
         {
