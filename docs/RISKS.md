@@ -50466,9 +50466,14 @@ on this fix; this heading says FIXED only after it passes.
 
 **Closed 2026-12-14.** The lock waiting (2026-12-13), the model upload (part 1: at the load, inline models with it) and
 the residual `sample` (part 2: the snapshot moved off the thread by B940's recorder, the schema lookup indexed) are each
-fixed below. What the rewind still spends is the replayed signon's parse and flattening (*interpolated* as the engine's
-own load-time work) and about 25 ms of its `sample` moment outside the replay, untraced (arithmetic: 229.6 ms against
-56 samples at about 3.6 ms; measurements/2026-12-13-b933-opening-stall.md). The same frame's `hud` is B941.
+fixed below. What the rewind still spends is the replayed signon's parse and flattening. *Read in part*: engine-2011.dll
+`0x10044c90`, a loop over a demo's commands to `dem_stop` that reports "Error parsing network data tables during demo
+playback.", parses the payload (`0x1002ee50`) each time it reads `dem_datatables`, so reading the command costs the
+engine a parse too. *Not read*: the per-frame playback reader, and what the engine does on a backward
+`demo_gototick`: its handler (`0x100c63f0`) calls the demo player's vtable `+0x38` through `0x103c86a8`, set at
+run time, so the static image does not name the target. So whether the engine pays the parse again where our rewind
+(this viewer's feature) replays from the start is not established. The rest of the
+`sample` moment outside the replay is not traced. The same frame's `hud` is B941.
 
 **Traced 2026-12-13** (`docs/measurements/2026-12-13-b933-opening-stall.md`): on `cdf5f42d4` the stall was 18.4 s, in
 the **opening rewind to tick 6**, not the seek to 20000 (1.5 s over 25 frames). It was lock waiting behind B932's

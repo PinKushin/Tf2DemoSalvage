@@ -499,6 +499,6 @@ precache, the first moment uploads nothing on this run. One run on one demo. The
 
 **Verdict:** on the render thread the replay's samples fell from 89 to 56 and `ReadDataTables`' from 64 to 32, one
 trace each. The wall-clock lines do not separate: 1,639 to 2,241 ms after against 2,019 and 2,093 before, so run to run
-noise is larger than the change. What is left in `ReadDataTables` is the parse, the flattening and the shared set, the
-signon work the engine also does once as a demo loads; *not read* in the engine, so that it costs it the same is
-*interpolated*.
+noise is larger than the change. What is left in `ReadDataTables` is the parse, the flattening and the shared set. The
+engine parses the payload each time a reader meets `dem_datatables` (engine-2011.dll `0x10044c90` calls `0x1002ee50`,
+*read*, one whole-file reader); whether its playback pays that again on a backward jump is *not read*.
