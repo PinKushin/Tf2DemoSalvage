@@ -550,7 +550,8 @@ public sealed class DemoPlayback : IDisposable
     /// The widest gap a seek can replay across, read from the snapshots held, so one dropped leaves nothing behind (B940,
     /// reviews 21 to 24): between consecutive snapshots of the record and of the walk. Not behind the unsynced start; behind
     /// a landing only up to the ground drawn before the jump, since the ground it skipped a seek lands in from the walk
-    /// (review 25, Sonnet).
+    /// (review 25, Sonnet). Drawing thread only, as every use of `_landings` is; the lock is for `_snapshots`, which the
+    /// recorder inserts into.
     /// </summary>
     internal double WidestGap()
     {

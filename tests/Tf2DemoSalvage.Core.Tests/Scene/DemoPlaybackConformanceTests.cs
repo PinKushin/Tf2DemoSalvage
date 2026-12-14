@@ -747,10 +747,13 @@ public sealed class DemoPlaybackConformanceTests
         playback.SnapshotCost.Taken.ShouldBeGreaterThan(1, "the control: the recorder took snapshots");
         double before = playback.WidestGap();
         double from = playback.Host.DrawnTick;
-        double target = WalkDrawn(demo, (playback.Host.PlaybackTick + LastTick(demo)) / 2) + 0.00001;
+        double target = playback.WalkSnapshotFrom(WalkDrawn(demo, (playback.Host.PlaybackTick + LastTick(demo)) / 2))!.Value
+            + 0.00001;
         ((target - from) * playback.Host.IntervalPerTick).ShouldBeGreaterThan(before, "the control: the jump is wider");
+        int frames = playback.RecordedFrames;
 
         playback.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+        playback.RecordedFrames.ShouldBe(frames, "the control: the jump landed from the walk, running no frame");
         playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
 
         playback.WidestGap().ShouldBe(before);
