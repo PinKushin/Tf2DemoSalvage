@@ -191,6 +191,40 @@ nullable array types are gone from the top types.
 20:26:41.289 WARN [render] SLOW FRAME 5450 ms: ... gc 400/88/0 paused 1467 ms
 ```
 
+After `PackModels` reserves `PackHeadroom` (65,536 vertices) past what it needs (window 54 to 60 s,
+`viewer-20261213-204737-28152.log`, commit 147f88ac7 plus the change): `WorldVertex[]` is gone from the top types, and
+`PackModels` allocates 30 MB per 20 s of `Int32[]`, where it allocated 3,011 MB per 20 s of `WorldVertex[]`.
+
+```
+24923 large ticks over 5.8 s; 2955 MB, 10275 MB per 20 s
+    2224 MB/20s  thread 3236 under Tf2DemoSalvage.Core.Scene.StateCopy.Of
+    1761 MB/20s  thread 19956 under Tf2DemoSalvage.Scene.EntityModelSet.AdvanceCorpses
+    1750 MB/20s  thread 28444 under Tf2DemoSalvage.Presentation.ViewerSession.RenderFrame
+    1510 MB/20s  thread 31144 under Tf2DemoSalvage.Core.Scene.DemoTimeline.BuildTimeline
+    1022 MB/20s  thread 19956 under Tf2DemoSalvage.Scene.EntityModelSet.Add
+     832 MB/20s  thread 3236 under Tf2DemoSalvage.Core.Scene.ClientEntityList.UpdateClientSideAnimations
+     708 MB/20s  thread 36580 under Tf2DemoSalvage.Core.Scene.DemoTimeline.InterpolatesAfterTheFrame
+    1093 MB/20s  System.Byte[]
+     514 MB/20s  System.ValueTuple`3[System.Int32,Tf2DemoSalvage.Core.Scene.ScenePropTrack,System.Nullable`1[System.ValueTuple`2[System.Int32,System.Int32]]][]
+              30 MB/20s  Tf2DemoSalvage.Scene.EntityModelSet.PackModels(...)
+20:48:34.541 WARN [render] STALL (moment) uploading 11068755 vertices took 1211 ms because the model set grew to 1390
+20:48:35.308 WARN [render] SLOW MOMENT 1144 ms: sample 565.7, drawlist 2.3 (prepare 0.5, players 0.8, place 0, filters 0.9), models 3.3, pose 13.5 ...
+20:48:37.142 WARN [render] SLOW FRAME 5376 ms: ... gc 396/90/0 paused 1398 ms
+```
+
+The same build untraced (`viewer-20261213-204139-12556.log`, `--measure 60`):
+
+```
+20:42:50.833 WARN [render] STALL (moment) uploading 11068755 vertices took 1321 ms because the model set grew to 1390
+20:42:51.556 WARN [render] SLOW MOMENT 1084 ms: sample 537, drawlist 2.1 (prepare 0.5, players 0.8, place 0, filters 0.8), models 2.1, pose 13.5 ...
+20:42:53.170 WARN [render] SLOW FRAME 5275 ms: ... gc 420/95/0 paused 1415 ms
+```
+
+The pause barely moved (1,467 to 1,398 and 1,415 ms) with about 1.35 GB less allocated in the frame (arithmetic, from
+the rates): the collections are paid for the rest of the list above, mostly `StateCopy.Of` and the corpse advance, and
+`sample` stays 537 to 566 ms. Every run today, the 17:19 control included, also holds the seek to 20000 for 46 to 58 s
+(`window thread dispatched nothing for 46377 ms`): that is B938, not this branch.
+
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):
 

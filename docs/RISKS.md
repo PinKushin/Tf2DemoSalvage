@@ -50466,10 +50466,15 @@ An allocation trace of the opening (measurements/2026-12-13-b933-opening-stall.m
 load copied all five per-material lists whole for every model once the level was released, about 2.8 GB per 20 s
 (measurements/2026-12-13-b933-opening-stall.md); **fixed**, appended behind fixed-count views (`Appended<T>`,
 `AppendedTests`, red with the republished check dropped and with a view's count taken as its array's), and those
-types left the top of the trace. The collections barely moved: 400/88 and 1,467 ms paused against 420/98 and 1,540
-(measurements/2026-12-13-b933-opening-stall.md). The other owner is `EntityModelSet.PackModels`' `WorldVertex[]`,
+types left the top of the trace.
+The collections barely moved: 400/88 and 1,467 ms paused against 420/98 and 1,540 (measurements/2026-12-13-b933-opening-stall.md). The other owner is `EntityModelSet.PackModels`' `WorldVertex[]`,
 3,353 MB per 20 s (measurements/2026-12-13-b933-opening-stall.md): each call reserves the list exactly to what it
-adds, so every call that adds models reallocates all of it. That is the next step, with the model upload (part 1).
+adds, so every call that adds models reallocates all of it. **Fixed**: it reserves `PackHeadroom` (65,536 vertices)
+past that (`EntityModelSetPackingTests`, red with the headroom dropped), and `PackModels` fell from 3,011 to 30 MB per
+20 s in the frame (measurements/2026-12-13-b933-opening-stall.md). The pause did not follow: 396/90 and 1,398 ms, and
+420/95 and 1,415 untraced, with `sample` 537 to 566 ms (measurements/2026-12-13-b933-opening-stall.md). What is left
+allocating in the frame is mostly `StateCopy.Of`, 2,224 MB per 20 s, and the corpse advance, 1,761
+(measurements/2026-12-13-b933-opening-stall.md). That is the next step, with the model upload (part 1).
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.

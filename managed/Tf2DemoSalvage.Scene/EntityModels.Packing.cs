@@ -267,6 +267,9 @@ public sealed partial class EntityModelSet
     /// <summary>Told the ticks each level's static-prop lighting took to build, as it loads, for the load log (B642).</summary>
     public Action<long>? StaticLightingPrecached { get; set; }
 
+    /// <summary>Vertices reserved past what a pack adds, so a few late models do not reallocate the whole list (B933).</summary>
+    internal const int PackHeadroom = 65_536;
+
     /// <summary><see cref="Add(IReadOnlyList{SceneProp}, Func{string, PropModels.ModelFrames?})"/>'s body, for one list.</summary>
     private bool PackModels(IReadOnlyList<SceneProp> props, Func<string, PropModels.ModelFrames?> load)
     {
@@ -333,9 +336,12 @@ public sealed partial class EntityModelSet
         // doubled its way up, and the arrays it outgrew were 1.45 GB of large-object garbage over f12's precache.
         // Exact, not `EnsureCapacity`: doubling measured worse on f12 (150 against 104 MB per 20 s), because several
         // precache calls each grow a list that is already large.
+        // **With a fixed headroom** (B933 round 8): reserved to the vertex, the moment's first pack after z1800's precache
+        // added 480 vertices to an 11-million-vertex list and reallocated all of it, 1.35 GB in the opening rewind's frame,
+        // whose collections paused it. A fixed margin, not a doubling, keeps the memory bound the measurement above chose.
         if (_vertices.Capacity < _vertices.Count + reserve)
         {
-            _vertices.Capacity = _vertices.Count + reserve;
+            _vertices.Capacity = _vertices.Count + reserve + PackHeadroom;
         }
 
         foreach ((SceneProp prop, PropModels.ModelFrames model, List<List<WorldBatch>> frames) in loaded)
