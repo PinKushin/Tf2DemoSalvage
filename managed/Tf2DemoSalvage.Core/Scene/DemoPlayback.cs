@@ -465,7 +465,6 @@ public sealed class DemoPlayback : IDisposable
         int collections = GC.CollectionCount(0);
         TimeSpan paused = GC.GetTotalPauseDuration();
         Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, Copy(host));
-        LeftGap(last, host);
         SnapshotTiming cost = new(0, host.PlaybackTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
             GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId,
             _spacing.Inputs);
@@ -477,6 +476,9 @@ public sealed class DemoPlayback : IDisposable
                 // Before a landing at or after its frame, which a recorder behind playback has yet to reach.
                 int index = _snapshots.FindIndex(snapshot => snapshot.Frame >= ran);
                 _snapshots.Insert(index < 0 ? _snapshots.Count : index, taken);
+
+                // Only a snapshot kept leaves a gap: one of a record since changed is dropped (review 24).
+                LeftGap(last, host);
                 _recorderLast = taken;
                 _snapshotCost = cost with { Taken = _snapshotCost.Taken + 1 };
             }
