@@ -563,7 +563,7 @@ public sealed class DemoPlaybackConformanceTests
     /// B940 review 11 (Fable): a jump that lands where an earlier landing ran no frame replaces it, and a recorder that had
     /// reached the earlier one starts from the later; so when a frame played on from the ground before drops the later
     /// landing, the recorder starts again, and the snapshots it takes on carry the ticks playing reached at their frames.
-    /// A digest cannot see a copy from the landing: the walk's state at a tick and the played one digest alike here.
+    /// Compared by frame and tick: digests after seeks there did not tell this apart, for a reason not established.
     /// </summary>
     [Test]
     public async Task Land_ReplacingALandingTheRecorderReached_StartsTheRecorderFromTheNewOne()
