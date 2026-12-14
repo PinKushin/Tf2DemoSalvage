@@ -50181,17 +50181,6 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B939 — the first model upload stalls the opening rewind by about 2 s (2026-12-13) — OPEN
-
-**Seen** in B933's measurements, on `cdf5f42d4` and on B933's branch alike, so it predates B933: `z1800.dem --tick 20000`
-logs `STALL (moment) uploading 11068755 vertices took 882 ms because the model set grew to 1390` (measurements/2026-12-13-b933-opening-stall.md)
-on the control and 1384 ms on review 2's build (measurements/2026-12-13-b933-opening-stall.md),
-inside a slow moment whose `models` is
-1,218.5 ms on the control and 1,554.9 to 1,890.2 ms on B933's builds (measurements/2026-12-13-b933-opening-stall.md).
-*Not read*: when the engine uploads a model's vertices (at precache or at first draw), which decides whether a stall at
-the first frame is parity. *Not established*: why B933's builds upload slower; one run each, and the upload now runs
-beside the classifier. Next step: read the engine's model load path, then trace the upload.
-
 ## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
 
 **Seen** in B933's measurements (measurements/2026-12-13-b933-opening-stall.md), on `cdf5f42d4` and on B933's branch
@@ -50386,7 +50375,7 @@ paint, per `MIX_MixChannelsToPaintbuffer`, FUN_180040ae0, or by an asynchronous 
 zero-sample static sound is still refused as unplayable before the channel check. The phase 2 UI test has not been run
 on this fix; this heading says FIXED only after it passes.
 
-## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — FIXED 2026-12-13 (lock waiting; the model upload moved to B939)
+## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — FIXED 2026-12-13 (lock waiting); the rest OPEN
 
 **Traced 2026-12-13** (`docs/measurements/2026-12-13-b933-opening-stall.md`): on `cdf5f42d4` the stall was 18.4 s, in
 the **opening rewind to tick 6**, not the seek to 20000 (1.5 s over 25 frames). It was lock waiting behind B932's
@@ -50446,11 +50435,17 @@ findings were wording in those sentences.
 the waiting frame. **Its cost**: a frame thread that never pauses starves the classifier (the probe, which samples back
 to back: 684 s; measurements/2026-12-13-b933-opening-stall.md). The viewer's frames pause, but a far jump to a tick other
 than the opening one, before classification ends, still classifies on the window thread, as B932 says. Not measured on
-a Release viewer with `+fps_max 0`. **Moved out**: of the opening rewind's remaining 3.7 to 5.1 s, one slow moment of
-about 2 s is mostly `models`, the first model upload, which the control has too (B939); the far jump before
-classification ends is B932's own "Still open". The rest of the rewind is not broken down.
+a Release viewer with `+fps_max 0`. The far jump before classification ends is B932's own "Still open".
+**Still open, finished on this branch (D261; round 8 first filed the upload as B939, withdrawn):** the opening rewind's
+remaining 3.7 to 5.1 s (measurements/2026-12-13-b933-opening-stall.md) has two parts.
+(1) The first model upload, 882 ms on the control and 1384 ms on review 2's build (measurements/2026-12-13-b933-opening-stall.md),
+in a moment whose `models` is 1,218.5 to 1,890.2 ms (measurements/2026-12-13-b933-opening-stall.md); it predates B933.
+(2) `sample` left in the rewind's other moments (round 8, Fable), 732.7 ms on the control (measurements/2026-12-13-b933-opening-stall.md),
+510.7 ms on the first-pass build and 867.8, 196.3 and 103.2 ms on review 2's (measurements/2026-12-13-b933-opening-stall.md).
+*Not established*: what either cost waits on, and whether the engine pays it.
 
-**Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
+**Seen** (the first report, kept as history; its "no reading" and "not traced" are superseded by **Traced** above)
+in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
 `Transport_JumpBackToTheStart_ShowsIt` before the test itself starts: one `SLOW MOMENT` of 2.3 to 2.8 s in `sample`, and
 on one log 12.6 s in `drawlist` after a 2.4 s `sample` (*measured*, from the logs; four runs, on B932's first fix
 `0acd06359`, where classification ran in the checkpoint pass at below-normal priority, so the numbers may not hold now). The `sample` part is
