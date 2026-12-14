@@ -50194,7 +50194,8 @@ the rewind's `sample` and `drawlist`.
 
 **The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md). In the two
 runs with its `SLOW CAMERA` line it is particles 316 and 322 ms and `device` 118 and 112 ms (measurements/2026-12-13-b933-opening-stall.md):
-the particles' first simulation and a model's first draw. Later `camera` spikes in the same document are `device`, a
+the particles' first simulation and a model's first draw (*interpolated* from the phase names; the `SLOW CAMERA` line
+reads 434 ms where the frame's line reads 435 to 436; measurements/2026-12-13-b933-opening-stall.md). Later `camera` spikes in the same document are `device`, a
 model's first draw. *Not traced*: inside the particles' share. Filed here because it is the same first frame.
 
 ## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — OPEN
