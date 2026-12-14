@@ -865,6 +865,7 @@ public sealed partial class EntityModelSet
         _propClocks.Remove(entity);
         _restartCycles.Remove(entity);
         _mainSequences.Remove(entity);
+        _replaySequences.Remove(entity);
 
         foreach (GestureSlot slot in Enum.GetValues<GestureSlot>())
         {
