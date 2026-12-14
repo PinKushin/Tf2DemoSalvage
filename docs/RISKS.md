@@ -50225,12 +50225,19 @@ suites, 404 (red with `Land` not starting the recorder again: 6; with `Forget` n
 `Seek_AfterATurnPlayedPastTheFirstPlaythroughsFrames_LandsOnTheSecond`, both cases; with the recorder never on its own
 thread: `SnapshotCost_WithTheRecorderBehind_IsCopiedOffThePlayingThread` and three more).
 
-**Review 9** (Fable) found that `Land` restarted the recorder at the landing, so a recorder still behind lost the
-snapshots of the ground before it. Now 407 in those suites; red with the recorder not starting again at a landing's
+**Review 9** (Fable; Gemini and Grok found the wait and log faults fixed with it) found that `Land` restarted the
+recorder at the landing, so a recorder still behind lost the snapshots of the ground before it. Now 407 in those suites; red with the recorder not starting again at a landing's
 frame: 7; red with `Land` restarting it as before: the new `RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`;
 red with `Dispose` not waking it: the new `RecordBehind_DisposedAfterPlaying_Ends`. Left as the walk does, *not changed*:
 the recorder's host calls the presenter's per-player callbacks from its own thread as the walk's already does (the
 prediction is locked for that, `RecorderPrediction.FrameThrough`), and `Dispose` does not wait for a frame in flight.
+
+**Review 10** (Sonnet, Fable) found two more ways `Forget` restarted the recorder at a landing: a recorder that had never
+run matched a null landing, and one yet to start again still showed the frame it had reached before. It now starts again
+from the last snapshot no later than what it has replayed: its start, if it is yet to start again. Red with the old
+rule: `Forget_WhileTheRecorderIsYetToStartAgain_StartsItNoLaterThanBefore` and the dropped-after case of
+`RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`. *Untested*: a recorder that faults
+ending `WaitForRecorder` (no test faults it), and `StateCopy` resetting a `[NotCopied]` nullable (no such field).
 
 **Open:**
 - The copy's collections stop every thread. One `hud` frame (measurements/2026-12-13-b933-opening-stall.md)

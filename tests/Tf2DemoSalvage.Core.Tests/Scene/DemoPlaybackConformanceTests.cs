@@ -731,10 +731,12 @@ public sealed class DemoPlaybackConformanceTests
     /// <summary>
     /// B940: a recorder still behind playback when a jump lands goes on to the landing's frame before starting again from
     /// it, so it takes the snapshots of the ground before the landing that a recorder keeping up took, and a seek back
-    /// there lands on what playing there reached.
+    /// there lands on what playing there reached. So too when the ground played on from the landing is then dropped by a
+    /// seek back into it at another rate, before the recorder ever ran (B940 review 10, Sonnet).
     /// </summary>
-    [Test]
-    public async Task RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding(bool droppedAfter)
     {
         byte[] demo = Demo(2);
         using DemoPlayback behind = Playback(demo, snapshotSeconds: 0.25);
@@ -747,6 +749,21 @@ public sealed class DemoPlaybackConformanceTests
         int target = (behind.Host.PlaybackTick + LastTick(demo)) / 2;
         behind.Seek(target, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
         kept.Seek(target, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        if (droppedAfter)
+        {
+            foreach (DemoPlayback playback in (DemoPlayback[])[behind, kept])
+            {
+                int landed = playback.Host.PlaybackTick;
+                for (int frame = 0; frame < 8; frame++)
+                {
+                    playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+                }
+
+                playback.Seek(landed + 2, ScenePropTrack.Tf2TickInterval, Drawn);
+                playback.RunFrame(0.5 * ScenePropTrack.Tf2TickInterval, Drawn);
+            }
+        }
+
         behind.SnapshotCost.Taken.ShouldBe(0, "the held recorder took nothing before the landing");
         behind.RecorderHeld = false;
 
@@ -758,6 +775,50 @@ public sealed class DemoPlaybackConformanceTests
         int before = opening.Where(frame => frame.Synced).Max(frame => frame.Tick);
         behind.Seek(before, ScenePropTrack.Tf2TickInterval, Drawn);
         Digest(behind).ShouldBe(Landing(opening, before).Digest);
+    }
+
+    /// <summary>
+    /// B940 review 10 (Fable): a recorder yet to start again after a seek back dropped what it had replayed has replayed
+    /// nothing since, so a later drop, past a jump's landing, starts it no later than before: it snapshots the ground up to
+    /// the landing as a recorder that kept up did.
+    /// </summary>
+    [Test]
+    public async Task Forget_WhileTheRecorderIsYetToStartAgain_StartsItNoLaterThanBefore()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback behind = Playback(demo, snapshotSeconds: 0.25);
+        using DemoPlayback kept = Playback(demo, snapshotSeconds: 0.25);
+        await behind.WalkAhead().ConfigureAwait(false);
+        await kept.WalkAhead().ConfigureAwait(false);
+        foreach (DemoPlayback playback in (DemoPlayback[])[behind, kept])
+        {
+            int start = playback.Host.PlaybackTick;
+            Frames(playback, 60);
+            playback.RecorderHeld = ReferenceEquals(playback, behind);
+            playback.Seek(start + 15, ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(0.5 * ScenePropTrack.Tf2TickInterval, Drawn);
+            Frames(playback, 30);
+            playback.Seek((playback.Host.PlaybackTick + LastTick(demo)) / 2, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+            int landed = playback.Host.PlaybackTick;
+            Frames(playback, 30);
+            playback.Seek(landed + 10, ScenePropTrack.Tf2TickInterval, Drawn);
+            playback.RunFrame(0.5 * ScenePropTrack.Tf2TickInterval, Drawn);
+        }
+
+        behind.RecorderHeld = false;
+        behind.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        kept.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+
+        behind.SnapshotsHeld.ShouldBe(kept.SnapshotsHeld);
+        kept.SnapshotsHeld.ShouldBeGreaterThan(4, "the control: the ground before the landing is several spacings long");
+
+        static void Frames(DemoPlayback playback, int count)
+        {
+            for (int frame = 0; frame < count; frame++)
+            {
+                playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+            }
+        }
     }
 
     /// <summary>

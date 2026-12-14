@@ -300,9 +300,13 @@ public sealed class DemoPlayback : IDisposable
         {
             _frames.RemoveRange(frame, _frames.Count - frame);
             _snapshots.RemoveAll(snapshot => snapshot.Frame > frame || ReferenceEquals(snapshot, landing));
-            if (_recorderFrame > frame || ReferenceEquals(_recorderLast, landing))
+            // A recorder yet to start again has replayed nothing past where it starts; the snapshots after that, landings
+            // included, it has yet to reach, so it starts again from no later than that.
+            bool restarting = _recorderGeneration != _recordGeneration;
+            if (restarting || _recorderFrame > frame || (landing is not null && ReferenceEquals(_recorderLast, landing)))
             {
-                _recorderRestart = _snapshots[^1];
+                int reached = Math.Min(frame, restarting ? _recorderRestart?.Frame ?? 0 : _recorderFrame);
+                _recorderRestart = _snapshots.FindLast(snapshot => snapshot.Frame <= reached);
                 _recordGeneration++;
                 Monitor.PulseAll(_recordLock);
             }
@@ -851,6 +855,18 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Whether a render leaves the recorder behind, before <see cref="RecordBehind"/>: for tests of a lagging one.</summary>
     internal bool RecorderHeld { get; set; }
+
+    /// <summary>How many snapshots the record holds: for tests.</summary>
+    internal int SnapshotsHeld
+    {
+        get
+        {
+            lock (_recordLock)
+            {
+                return _snapshots.Count;
+            }
+        }
+    }
 
     /// <summary>Blocks until the recorder has caught up with the frames rendered, or the playback is disposed: for tests.</summary>
     internal void WaitForRecorder()
