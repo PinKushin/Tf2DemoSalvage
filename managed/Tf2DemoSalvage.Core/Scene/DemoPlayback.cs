@@ -548,8 +548,9 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>
     /// The widest gap a seek can replay across, read from the snapshots held, so one dropped leaves nothing behind (B940,
-    /// reviews 21 to 24): between consecutive snapshots of the record and of the walk. Not behind the unsynced start, and
-    /// not behind a landing, whose ground a seek lands in from the walk.
+    /// reviews 21 to 24): between consecutive snapshots of the record and of the walk. Not behind the unsynced start; behind
+    /// a landing only up to the ground drawn before the jump, since the ground it skipped a seek lands in from the walk
+    /// (review 25, Sonnet).
     /// </summary>
     internal double WidestGap()
     {
@@ -559,10 +560,12 @@ public sealed class DemoPlayback : IDisposable
             for (int i = 1; i < _snapshots.Count; i++)
             {
                 Snapshot after = _snapshots[i];
-                bool landing = _landings.TryGetValue(after.Frame, out Landing? at) && ReferenceEquals(at.Snapshot, after);
-                if (_snapshots[i - 1].Synced && !landing)
+                int end = _landings.TryGetValue(after.Frame, out Landing? at) && ReferenceEquals(at.Snapshot, after)
+                    ? at.DrawnBefore.Tick
+                    : after.Tick;
+                if (_snapshots[i - 1].Synced)
                 {
-                    widest = Math.Max(widest, after.Tick - _snapshots[i - 1].Tick);
+                    widest = Math.Max(widest, end - _snapshots[i - 1].Tick);
                 }
             }
         }

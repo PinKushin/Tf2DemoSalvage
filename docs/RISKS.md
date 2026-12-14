@@ -50271,8 +50271,9 @@ Whether the seek tests' `Digest` can tell a state played from a walk snapshot fr
 on their thread) and the recorder each synced frame it replays, the very frames a seek back replays; `Due` reads the
 spacing those give, never under a second, and with no memory free no snapshot after the first. A slower replay narrows
 the next spacing but not the gaps already left, so `Near` reads the widest gap between the snapshots still held, the
-recorder's and the walk's, or the spacing now (review 21, Grok; reviews 22 and 23, Fable). The gap behind a landing is
-not one: a seek into ground a jump skipped lands from the walk (D284). Read from the lists at `Near`, not kept as a
+recorder's and the walk's, or the spacing now (review 21, Grok; reviews 22 and 23, Fable). Behind a landing the gap
+runs only to the ground drawn before the jump: a seek into ground a jump skipped lands from the walk (D284), but one
+into the ground drawn replays it (review 25, Sonnet). Read from the lists at `Near`, not kept as a
 running maximum, because review 24 (Grok) found a running maximum outlives the snapshots `Forget` drops; four rounds had
 each patched that bookkeeping, so per D269 the method changed rather than a fifth patch. *Measured* on z1800: 64.6 to 85.7 s, from
 copies of 51 to 59 MB against 4.4 to 5.5 GB free; the speed term from the recorder is 0.01 s at the first snapshot
@@ -50287,7 +50288,9 @@ site); `RunFrame_TheRecordersReplay_SetsTheSpeedTerm` (red with the replay not t
 `AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red with the walk snapshot's test inverted);
 `AdvanceTo_AfterAWiderGapWasLeft_PlaysHereWithinIt` (red with `Near` reading the spacing now alone);
 `WidestGap_TwoRecordedSnapshots_IsTheirGap` (red, with the first, with `WidestGap` returning nothing);
-`WidestGap_AfterALandingFromTheWalk_IsTheGapBefore` (red with the gap behind a landing counted).
+`WidestGap_AfterALandingFromTheWalk_IsTheGapBefore` (red with the skipped ground behind a landing counted);
+`WidestGap_AfterALandingPastGroundWithNoSnapshot_CountsTheGroundDrawn` (red with that too, and with the ground drawn
+before the landing not counted).
 
 **The cost of that spacing, for the owner to weigh:** a seek back replays from the snapshot before it, up to one spacing:
 at the recorder's 10.7 demo seconds a wall second, up to about 7 s on z1800 at the 74.6 s spacing (*arithmetic*, from

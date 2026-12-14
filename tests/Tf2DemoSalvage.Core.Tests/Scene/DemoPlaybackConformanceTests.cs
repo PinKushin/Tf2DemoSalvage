@@ -757,6 +757,43 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// B940 review 25 (Sonnet): the ground drawn between the last snapshot and a jump is replayed by a seek into it, so the
+    /// gap behind a landing counts up to that ground's end. The spacing is held wide while the opening and a second more
+    /// are played with no snapshot after the first synced one, then a jump lands from the walk; the control: the widest gap before the jump is narrower.
+    /// </summary>
+    [Test]
+    public async Task WidestGap_AfterALandingPastGroundWithNoSnapshot_CountsTheGroundDrawn()
+    {
+        byte[] demo = Demo(2);
+        SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes: long.MaxValue);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            spacing);
+        await playback.WalkAhead().ConfigureAwait(false);
+        Opening(playback, new Random(2));
+        spacing.Replayed(demoSeconds: 1_000_000d, wallSeconds: 1d);
+        for (int frame = 0; frame < 60; frame++)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        }
+
+        int drawnTo = playback.Host.PlaybackTick;
+        double expected = (drawnTo - playback.SnapshotsHeld[^1].Tick) * playback.Host.IntervalPerTick;
+        playback.WidestGap().ShouldBeLessThan(expected, "the control: the ground drawn is wider than any gap before");
+        double? ahead = playback.WalkSnapshotFrom(drawnTo + 1);
+        ahead.ShouldNotBeNull($"a walk snapshot past {drawnTo}, demo ends {LastTick(demo)}, held {string.Join(",", playback.SnapshotsHeld)}");
+        double target = ahead.Value + 0.00001;
+        target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
+
+        playback.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+
+        playback.WidestGap().ShouldBe(expected, 0.000001d);
+    }
+
+    /// <summary>
     /// B940: the widest gap is read from the snapshots held. At a second's spacing a snapshot is due at 66.7 ticks on, so
     /// the first synced tick past it, 67 ticks, leaves 1.005 s: wider than the spacing.
     /// </summary>
