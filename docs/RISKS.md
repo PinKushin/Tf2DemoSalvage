@@ -50604,7 +50604,7 @@ face sounds' lengths, read from the archives. The engine reads the weapon script
 (`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`, red before the call). A file the
 archives cannot read answers null there (`GameArchives.ReadUntimed` takes the error per source), so the build finishes
 without it; a malformed `scenes.image`, which `SceneImage.Read` throws on, is logged and left for the first frame, which
-throws as it did before, so the load neither refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame`,
+throws as it did before, so the load neither refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AMalformedSceneImage_LeavesItForTheFrame`,
 review 16). *Measured*, two runs after: the rewind 1,122 and 831 ms, against 1,639 to 2,241 ms in six runs before (measurements/2026-12-13-b933-opening-stall.md). That the sentences and the face lengths load at level start too is
 *interpolated* from `S_PrecacheSound`, not read here. *Not measured*: the checkpoint pass builds its own appearance on its
 thread, as it did before (`StartCheckpointPass`), so a load still reads these files twice.

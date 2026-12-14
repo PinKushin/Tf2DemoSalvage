@@ -1083,18 +1083,13 @@ public sealed class MomentPresenterTests
     /// **The level's precache builds the appearance, and an archive it cannot read does not fail the load** (B933 review
     /// 16, Sonnet, Fable): `SceneImage.Read` throws on a malformed image, which used to escape the first frame; at the
     /// precache it would refuse the demo, or skip the sounds, corpses and checkpoints after it on a reload. Left unbuilt,
-    /// the first frame tries again and throws as it did. The control: the build was asked. An `UnauthorizedAccessException`
-    /// never reaches here: `GameArchives.ReadUntimed` takes it per source (review 17, Fable).
+    /// the first frame tries again and throws as it did. The control: the build was asked. A read error never reaches here:
+    /// `GameArchives.ReadUntimed` takes it per source and answers null (reviews 17-18).
     /// </remarks>
-    /// <param name="failure">What the read throws: a read error, or malformed data.</param>
-    [TestCase(typeof(IOException))]
-    [TestCase(typeof(InvalidDataException))]
-    public void PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame(System.Type failure)
+    [Test]
+    public void PrecacheAppearance_AMalformedSceneImage_LeavesItForTheFrame()
     {
-        StubAppearances appearances = new()
-        {
-            Failure = (System.Exception)System.Activator.CreateInstance(failure)!,
-        };
+        StubAppearances appearances = new() { Failure = new InvalidDataException("malformed") };
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
         presenter.Appearances = appearances;
         presenter.Source = new StubSource();
@@ -1104,7 +1099,7 @@ public sealed class MomentPresenterTests
         appearances.Asked.ShouldBe(1, "the control: the build was asked");
         scene.Appearance.ShouldBeSameAs(DemoAppearance.None);
 
-        Should.Throw(() => presenter.Show(tick: 10, View()), failure);
+        Should.Throw<InvalidDataException>(() => presenter.Show(tick: 10, View()));
         appearances.Asked.ShouldBe(2, "the first frame tried again");
     }
 

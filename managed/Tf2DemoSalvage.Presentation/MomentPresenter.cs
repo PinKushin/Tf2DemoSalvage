@@ -450,8 +450,10 @@ public sealed class MomentPresenter
     /// <summary>Builds the players' appearance at the level's precache, so the first frame finds it built.</summary>
     /// <remarks>
     /// As `W_Precache` reads the weapon scripts at level start (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`; B933).
-    /// **An archive that fails to read is logged and left for the first frame** (B933 review 16), which tries again and
-    /// throws as it did before the build moved here: the load does not refuse the demo, nor skip what follows it.
+    /// **A malformed `scenes.image` is logged and left for the first frame** (B933 reviews 16-18), which tries again and
+    /// throws as it did before the build moved here: the load does not refuse the demo, nor skip what follows it. It is
+    /// the one failure that reaches here: a file the archives cannot read answers null (`GameArchives.ReadUntimed` takes
+    /// the error per source), and `SceneImage.Read` throws on an image that is malformed.
     /// </remarks>
     public void PrecacheAppearance()
     {
@@ -459,7 +461,7 @@ public sealed class MomentPresenter
         {
             EnsureAppearance();
         }
-        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        catch (InvalidDataException failure)
         {
             _render.LogWarning(failure, "{Message}", "the players' appearance could not be built at the precache; the first frame tries again");
         }
