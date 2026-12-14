@@ -274,11 +274,12 @@ public static class DemoModels
 
             // **And the level's inline models, which are the map's and not a file** (B933 part 1): `Map_LoadModel`
             // (engine-2011.dll 0x1013ab80) builds every `*N` with the world, and `FindModel` (0x1013b050) answers one without a
-            // load. Not on `Needed`, which is the asset loader's file list (B195).
+            // load. Not on `Needed`, which is the asset loader's file list (B195). Only `*N`: `maps/<map>.bsp`, also a brush
+            // name, is the world, which the world pass draws and `BrushModels` builds no entity model for.
             packing.UnionWith(timeline.Precached
                 .Where(arrival => arrival.Table == ModelPrecache.TableName)
                 .Select(arrival => arrival.Name)
-                .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Brush));
+                .Where(name => name.StartsWith(BrushModels.SubmodelPrefix)));
 
             // **Said out loud because an attachment that is never packed looks exactly like an
             // attachment the schema does not declare** — both draw nothing. The renderer's own
