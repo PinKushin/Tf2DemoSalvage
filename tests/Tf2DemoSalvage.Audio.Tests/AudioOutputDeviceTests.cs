@@ -322,6 +322,34 @@ public sealed class AudioOutputDeviceTests
         output.Play(Tone(), 1f, 1f, entity: 99, channel: 6).ShouldNotBe(0, "every one has ended");
     }
 
+    /// <remarks>
+    /// **An ended static sound's channel is the next start's, not a second one beside it** (B935): the engine's mixer frees a
+    /// channel whose sound has played out, and `S_StartStaticSound` (engine.dll FUN_18002f4c0) takes the first channel from
+    /// 0x40 whose sfx is null, so sixty-four ended and sixty-four started hold sixty-four. Ours kept each ended voice's two
+    /// sources until the frame's reclaim, so a skip's thousands of static starts ran the device out of sources and were
+    /// refused `NoSource`. The control: before the second sixty-four, all of the first are still held.
+    /// </remarks>
+    [Test]
+    public void Play_SixtyFourStaticStartsAfterSixtyFourEnded_HoldsSixtyFourVoices()
+    {
+        using AudioOutput output = OpenLoopback();
+
+        for (int slot = 0; slot < AudioOutput.StaticChannels; slot++)
+        {
+            output.Play(Tone(frames: 441), 1f, 1f, entity: slot, channel: 6).ShouldNotBe(0);
+        }
+
+        _ = output.Render(4410);
+        output.Playing.ShouldBe(AudioOutput.StaticChannels, "the control: ended, but not yet reclaimed");
+
+        for (int slot = 0; slot < AudioOutput.StaticChannels; slot++)
+        {
+            output.Play(Tone(), 1f, 1f, entity: 100 + slot, channel: 6).ShouldNotBe(0);
+        }
+
+        output.Playing.ShouldBe(AudioOutput.StaticChannels);
+    }
+
     [Test]
     public void Play_TwiceOnDifferentEntities_LayersRatherThanReplaces()
     {
@@ -410,6 +438,73 @@ public sealed class AudioOutputDeviceTests
 
         output.Reclaim().ShouldBe(0, "both are still playing");
         output.Playing.ShouldBe(2, "and both are still held");
+    }
+
+    /// <remarks>
+    /// **A start the library gives no source says what held them** (B935): the voices, by kind, the sources they hold, and
+    /// what the device gives, once an output. Here two dynamic voices and a static one start, then the test takes every
+    /// source left on the device itself, and the next start is refused, as is the one after, which writes no second line. The control is the refusal.
+    /// </remarks>
+    [Test]
+    public void Play_WithEverySourceHeld_SaysOnceWhatHoldsThem()
+    {
+        RecordingLog log = new();
+
+        if (AudioOutput.TryCreateLoopback(44100, log) is not { } output)
+        {
+            Assert.Ignore("this OpenAL has no loopback device");
+            return;
+        }
+
+        Silk.NET.OpenAL.AL al = Silk.NET.OpenAL.AL.GetApi(soft: true);
+        System.Collections.Generic.List<uint> taken = [];
+
+        using (output)
+        {
+            output.Play(Tone(), 1f, 1f, entity: 1, channel: 6).ShouldNotBe(0);
+            output.Play(Tone(), 1f, 1f, entity: 2, channel: 1).ShouldNotBe(0);
+            output.Play(Tone(), 1f, 1f, entity: 5, channel: 1).ShouldNotBe(0);
+
+            for (uint source = al.GenSource(); al.GetError() == Silk.NET.OpenAL.AudioError.NoError; source = al.GenSource())
+            {
+                taken.Add(source);
+            }
+
+            output.Play(Tone(), 1f, 1f, entity: 3, channel: 1).ShouldBe(0);
+            output.Refusal.ShouldBe(StartRefusal.NoSource, "the control: refused for want of a source");
+            output.Play(Tone(), 1f, 1f, entity: 4, channel: 1).ShouldBe(0);
+
+            log.Lines.ShouldBe(["no OpenAL source: 3 voices held (2 dynamic, 1 static), 6 sources; the device gives 255 mono and 1 stereo"]);
+
+            foreach (uint source in taken)
+            {
+                al.DeleteSource(source);
+            }
+        }
+    }
+
+    /// <summary>A logger that keeps each warning's text.</summary>
+    private sealed class RecordingLog : Microsoft.Extensions.Logging.ILogger
+    {
+        public System.Collections.Generic.List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => logLevel >= Microsoft.Extensions.Logging.LogLevel.Warning;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+            {
+                Lines.Add(formatter(state, exception));
+            }
+        }
     }
 
     /// <summary>The mix itself, rendered into memory by `ALC_SOFT_loopback`: the instrument for `volume`.</summary>

@@ -50493,7 +50493,7 @@ host; the anim state's eye angles carry the same gap (`ClientEntityList.UpdateCl
 recorder parented to a moving entity with a `blend` fog controller. Next step: the host's `CalcAbsolutePosition`, then
 both readers through it.
 
-## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — OPEN
+## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — FIXED IN CODE 2026-12-14 (not reproduced; the instrument reports at the next phase 2)
 
 **Seen** in the same log as B934 (measurements/2026-12-09-b934-static-sound-skip.md): from the end jump to the end of the
 log, 6,722 starts reached the sink: 5,838 refused for a static channel, 749 refused `NoSource`, so 135 played (*measured*,
@@ -50503,6 +50503,18 @@ round 3 of B934). `AudioOutput.Play` says 64 dynamic and 64 static voices, two s
 sources are held outside the 128 voices (none traced). Each such start converts its wave twice and asks for two sources before the
 refusal (review round 2 of B934, Fable). *Not traced*: which of the three; next step is logging the device's source count
 and `Playing` at the first `NoSource`.
+
+**Fixed in code, 2026-12-14** (measurements/2026-12-14-b935-no-source.md): one route to the second cause. `StaticChannelsFull`
+counted only static voices still playing as taken, so an ended one, kept until the frame's `Reclaim`, held its two sources
+while a new start took two more: sixty-four ended and sixty-four started held 128 voices, 256 sources, the loopback
+device's whole count (measurements/2026-12-14-b935-no-source.md). The engine's mixer frees a channel whose sound has played out, and `S_StartStaticSound`
+(FUN_18002f4c0) takes the first channel from 0x40 whose sfx is null, so the check now frees each ended static voice it
+finds. *Tested*: `Play_SixtyFourStaticStartsAfterSixtyFourEnded_HoldsSixtyFourVoices`, red before the fix (128 held).
+**Instrument**: the first `NoSource` of an output logs the voices held by kind, the sources they hold and the device's
+`ALC_MONO_SOURCES` and `ALC_STEREO_SOURCES` (`Play_WithEverySourceHeld_SaysOnceWhatHoldsThem`, red with the count of
+dynamic voices inverted). **Not reproduced**: two viewer runs on `z1800.dem`, the opening skip and a seek to the end
+while playing, refused nothing for want of a source before the fix (measurements/2026-12-14-b935-no-source.md); B934's counts came from the UI suite's shared viewer. So
+whether this was the gate's cause is not established; the instrument's line in the next phase 2 log answers it.
 
 ## B934 — a skip's static sounds stall the frame they land in (2026-12-09) — FIXED (phase 2 86 passed, 0 failed, 9 skipped of 95 on `a0b0111c5`, `Transport_JumpToEnd_MovesTheScrubBar` passing)
 

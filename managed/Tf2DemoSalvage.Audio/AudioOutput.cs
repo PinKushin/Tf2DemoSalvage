@@ -293,6 +293,41 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     /// <summary>How many sounds are still playing.</summary>
     public int Playing => _playing.Count;
 
+    /// <summary>Whether a refusal for want of a source has been reported; once an output, since a skip meets hundreds.</summary>
+    private bool _noSourceReported;
+
+    /// <summary>
+    /// What held the library's sources when it first gave none (B935): the voices this output holds, two sources each, by
+    /// kind, and what the device says it gives (`ALC_MONO_SOURCES` 0x1010, `ALC_STEREO_SOURCES` 0x1011).
+    /// </summary>
+    private void ReportNoSource()
+    {
+        if (_noSourceReported)
+        {
+            return;
+        }
+
+        _noSourceReported = true;
+        int dynamic = 0;
+
+        foreach (Voice voice in _playing)
+        {
+            if (IsDynamic(voice.Entity, voice.Channel))
+            {
+                dynamic++;
+            }
+        }
+
+        int mono = 0;
+        int stereo = 0;
+        _alc.GetContextProperty(_device, (GetContextInteger)0x1010, 1, &mono);
+        _alc.GetContextProperty(_device, (GetContextInteger)0x1011, 1, &stereo);
+
+        _log.LogWarning(
+            "{Message}",
+            $"no OpenAL source: {_playing.Count} voices held ({dynamic} dynamic, {_playing.Count - dynamic} static), {_playing.Count * 2} sources; the device gives {mono} mono and {stereo} stereo");
+    }
+
     /// <summary>The interleaved stereo a sound is converted into before OpenAL copies it; reused (finding 80).</summary>
     private short[] _stereo = [];
 
@@ -614,6 +649,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         if (left == 0 || right == 0)
         {
             Release(new Voice(left, right, leftBuffer, rightBuffer, entity, channel, sample, 0, level));
+            ReportNoSource();
 
             return Refuse(StartRefusal.NoSource);
         }
@@ -1197,6 +1233,9 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     /// <remarks>
     /// The library is asked whether each has ended only when there are enough to fill them (B934): fewer held cannot be all
     /// sixty-four whatever has ended, and a skip's thousands of static starts asked it of every voice, every start.
+    /// **One found ended is freed here** (B935): the engine's mixer frees a channel whose sound has played out, so
+    /// `S_StartStaticSound` (FUN_18002f4c0) takes that channel; kept until the frame's <see cref="Reclaim"/>, its two sources
+    /// sat beside the new start's, and a skip ran the device out of them.
     /// </remarks>
     private bool StaticChannelsFull()
     {
@@ -1217,11 +1256,22 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
 
         int taken = 0;
 
-        foreach (Voice voice in _playing)
+        for (int index = _playing.Count - 1; index >= 0; index--)
         {
-            if (!IsDynamic(voice.Entity, voice.Channel) && IsPlaying(voice))
+            Voice voice = _playing[index];
+
+            if (IsDynamic(voice.Entity, voice.Channel))
+            {
+                continue;
+            }
+
+            if (IsPlaying(voice))
             {
                 taken++;
+            }
+            else
+            {
+                Free(index);
             }
         }
 
