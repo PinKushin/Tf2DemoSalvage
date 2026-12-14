@@ -459,7 +459,7 @@ public sealed class MomentPresenter
         {
             EnsureAppearance();
         }
-        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             _render.LogWarning(failure, "{Message}", "the players' appearance could not be built at the precache; the first frame tries again");
         }

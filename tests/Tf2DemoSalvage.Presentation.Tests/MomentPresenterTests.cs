@@ -1085,14 +1085,15 @@ public sealed class MomentPresenterTests
     /// precache it would refuse the demo, or skip the sounds, corpses and checkpoints after it on a reload. Left unbuilt,
     /// the first frame tries again as it did. The control: the build was asked.
     /// </remarks>
-    /// <param name="io">Whether the failure is a read error (else malformed data).</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame(bool io)
+    /// <param name="failure">What the read throws: a read error, malformed data, or a file the user may not read.</param>
+    [TestCase(typeof(IOException))]
+    [TestCase(typeof(InvalidDataException))]
+    [TestCase(typeof(System.UnauthorizedAccessException))]
+    public void PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame(System.Type failure)
     {
         StubAppearances appearances = new()
         {
-            Failure = io ? new IOException("unreadable") : new InvalidDataException("malformed"),
+            Failure = (System.Exception)System.Activator.CreateInstance(failure)!,
         };
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
         presenter.Appearances = appearances;

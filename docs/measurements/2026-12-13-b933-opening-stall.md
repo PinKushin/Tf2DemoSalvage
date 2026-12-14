@@ -535,5 +535,5 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 
 **Verdict:** the appearance's last line is logged 1.5 and 1.4 s before the rewind starts (its end less its duration),
 and the rewind takes 1,122 and 831 ms after, against 1,639 to 2,241 ms in the six runs above before (two before
-FindTable, three after it, and this section's traced one). Two runs after, one demo. The frame holding the rewind is still 2.5 to 3.1 s: its `hud`
+FindTable, three after it, and this section's traced one, 2,239.1 ms, on its Environment line). Two runs after, one demo. The frame holding the rewind is still 2.5 to 3.1 s: its `hud`
 is B941 and its `camera`, 435 ms in both runs, is not traced.
