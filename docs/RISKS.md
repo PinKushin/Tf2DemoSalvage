@@ -50270,17 +50270,19 @@ Whether the seek tests' `Digest` can tell a state played from a walk snapshot fr
 `SnapshotSpacing` replaces the fixed 5 s: the walk and the recorder report each copy's size (what `Checkpoint` allocated
 on their thread) and the recorder each synced frame it replays, the very frames a seek back replays; `Due` reads the
 spacing those give, never under a second, and with no memory free no snapshot after the first. A slower replay narrows
-the next spacing but not the gaps already left, so `Near` reads the widest the spacing has been (review 21, Grok; review
-22, Fable). *Measured* on z1800: 64.6 s at the first snapshot from a 51 MB copy, then 74.6 to 85.2 s from copies of 55 to
-59 MB, against 4.4 to 5.5 GB free, with the speed term about 1 s (measurements/2026-12-13-b933-opening-stall.md). A jump
+the next spacing but not the gaps already left, so each snapshot records the gap it leaves and `Near` reads the widest
+of those or the spacing now (review 21, Grok; reviews 22 and 23, Fable). *Measured* on z1800: 64.6 to 85.7 s, from
+copies of 51 to 59 MB against 4.4 to 5.5 GB free, with the speed term about 1 s
+(measurements/2026-12-13-b933-opening-stall.md). A jump
 forward lands from a walk snapshot past the host when that snapshot saves more than a quarter second, rather than
-replaying up to a whole spacing on the drawing thread (reviews 21 and 22, Fable). *Tested*: `SnapshotSpacingTests`, 19,
+replaying up to a whole spacing on the drawing thread (reviews 21 and 22, Fable). *Tested*: `SnapshotSpacingTests`, 20,
 exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken as the closest spacing:
 two); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
 `RunFrame_ARecordedSnapshotWithNoMemoryToSpare_WidensTheSpacing` (red with the copy's size not reported, each at its own
 site); `RunFrame_TheRecordersReplay_SetsTheSpeedTerm` (red with the replay not timed);
 `AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red with the walk snapshot's test inverted);
-`AdvanceTo_AfterTheSpacingNarrowed_PlaysHereWithinTheWidest` (red with `Near` reading the current spacing).
+`AdvanceTo_AfterAWiderGapWasLeft_PlaysHereWithinIt` and `RunFrame_TwoRecordedSnapshots_LeaveTheirGap` (red with `Near`
+reading the spacing now alone, five with the two unit tests; the second also with no gap recorded).
 
 **The cost of that spacing, for the owner to weigh:** a seek back replays from the snapshot before it, up to one spacing:
 at the recorder's 10.7 demo seconds a wall second, up to about 7 s on z1800 at the 74.6 s spacing (*arithmetic*, from

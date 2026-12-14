@@ -729,12 +729,36 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// B940: after the spacing widened and narrowed again, a jump the widest spacing spans still plays here, as a seek
-    /// across a gap already left would replay that far; with the walk trailing it would otherwise wait. A second and a half
-    /// ahead, spacing now a second, widest far more.
+    /// B940: a snapshot records the gap it leaves behind the last. At a second's spacing a snapshot is due at 66.7 ticks
+    /// on, so the first synced tick past it, 67 ticks, leaves 1.005 s: wider than the spacing.
     /// </summary>
     [Test]
-    public void AdvanceTo_AfterTheSpacingNarrowed_PlaysHereWithinTheWidest()
+    public void RunFrame_TwoRecordedSnapshots_LeaveTheirGap()
+    {
+        SnapshotSpacing spacing = SnapshotSpacing.Fixed(1d);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Demo(2)),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            spacing);
+
+        for (int frame = 0; frame < 400 && playback.SnapshotCost.Taken < 2; frame++)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        }
+
+        playback.SnapshotCost.Taken.ShouldBe(2);
+        spacing.Widest.ShouldBe(67 * ScenePropTrack.Tf2TickInterval, 0.000001d);
+    }
+
+    /// <summary>
+    /// B940: after a gap wider than the spacing now was left between snapshots, a jump that gap spans still plays here, as
+    /// a seek across it would replay that far; with the walk trailing it would otherwise wait. A second and a half ahead,
+    /// spacing now a second, a 100 s gap left.
+    /// </summary>
+    [Test]
+    public void AdvanceTo_AfterAWiderGapWasLeft_PlaysHereWithinIt()
     {
         byte[] demo = Demo(2);
         SnapshotSpacing spacing = new(demoSeconds: 1000d, freeBytes: long.MaxValue);
@@ -746,9 +770,10 @@ public sealed class DemoPlaybackConformanceTests
             spacing);
         Opening(walked, new Random(2));
         walked.WalkFrame().ShouldBeTrue();
-        spacing.Replayed(demoSeconds: 1_000_000d, wallSeconds: 1d);
+        // The opening's replay set a speed term; a billion idle seconds brings the spacing now back to the second.
         spacing.Replayed(demoSeconds: 0d, wallSeconds: 1_000_000_000d);
-        spacing.Seconds.ShouldBe(SnapshotSpacing.ShortestSeconds, "the control: the spacing narrowed again");
+        spacing.Left(100d);
+        spacing.Seconds.ShouldBe(SnapshotSpacing.ShortestSeconds, "the control: the spacing now is a second");
         double target = walked.Host.DrawnTick + (1.5 / walked.Host.IntervalPerTick);
         target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
 

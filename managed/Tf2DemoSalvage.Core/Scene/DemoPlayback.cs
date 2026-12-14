@@ -465,6 +465,7 @@ public sealed class DemoPlayback : IDisposable
         int collections = GC.CollectionCount(0);
         TimeSpan paused = GC.GetTotalPauseDuration();
         Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, Copy(host));
+        LeftGap(last, host);
         SnapshotTiming cost = new(0, host.PlaybackTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
             GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId,
             _spacing.Inputs);
@@ -501,6 +502,18 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>Whether a host has played far enough past the last snapshot to take another.</summary>
     private bool Due(Snapshot last, DemoHost host) =>
         !last.Synced || host.PlaybackTick >= last.Tick + (_spacing.Seconds / host.IntervalPerTick);
+
+    /// <summary>
+    /// The gap a snapshot of a host leaves behind the last, for `Near` (B940). None behind the start, which is before
+    /// `dem_synctick` and not a spacing.
+    /// </summary>
+    private void LeftGap(Snapshot? last, DemoHost host)
+    {
+        if (last is { Synced: true })
+        {
+            _spacing.Left((host.PlaybackTick - last.Tick) * host.IntervalPerTick);
+        }
+    }
 
     /// <summary>A host's checkpoint, its size measured for the spacing (B940): what the copy allocated on this thread.</summary>
     private DemoHost Copy(DemoHost host)
@@ -842,6 +855,7 @@ public sealed class DemoPlayback : IDisposable
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))
         {
+            LeftGap(_walkLast, _walker);
             taken = _walkLast = new Snapshot(_walkFrames, _walker.PlaybackTick, _walker.DrawnTick, Synced: true, Copy(_walker));
         }
 
