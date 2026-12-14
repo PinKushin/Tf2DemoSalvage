@@ -78,6 +78,8 @@ Viewer, adding a 1 ms gap after each frame's release before the classifier takes
 Viewer, the control on `cdf5f42d4` at `--measure 60` (`viewer-20261213-171951-35956.log`):
 
 ```
+17:21:05.336 WARN [render] STALL (moment) uploading 11068755 vertices took 882 ms because the model set grew to 1390
+17:21:05.469 WARN [render] SLOW MOMENT 2906 ms: sample 226, drawlist 1311.1, models 1218.5, pose 123.5 ...
 17:21:19.432      [render] rewind rebuilt entities from 6 ticks before 6 in 18146.8 ms over 0 frames
 17:21:23.468      [render] rewind rebuilt entities from 133 ticks before 20000 in 1461.6 ms over 25 frames
 17:22:09.235      [render] model decals: a seek to 20000 replayed ticks 18374-19999, posing 834 of them, in 44641 ms (lookback 154, skipped ticks 24, building 43918, ...
@@ -110,6 +112,7 @@ Viewer, review 2's build: the 1 ms gap deleted, the first tick asked of the sess
 
 ```
 18:21:14.531      [demo] timeline listings classified through tick 20000 first
+18:21:23.933 WARN [render] STALL (moment) uploading 11068755 vertices took 1384 ms because the model set grew to 1390
 18:21:24.143 WARN [render] SLOW MOMENT 2454 ms: sample 178.7, drawlist 63.9 (prepare 22.3, players 10.6, place 0.2, filters 30.8), models 1890.2, pose 183.8 ...
 18:21:25.056 WARN [render] SLOW MOMENT 1743 ms: sample 867.8, drawlist 3.3 (prepare 0.9, players 1.2, place 0, filters 1.2), models 2.2, pose 7.9 ...
 18:21:25.453      [render] rewind rebuilt entities from 6 ticks before 6 in 5120.7 ms over 0 frames
