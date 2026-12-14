@@ -1083,12 +1083,12 @@ public sealed class MomentPresenterTests
     /// **The level's precache builds the appearance, and an archive it cannot read does not fail the load** (B933 review
     /// 16, Sonnet, Fable): `SceneImage.Read` throws on a malformed image, which used to escape the first frame; at the
     /// precache it would refuse the demo, or skip the sounds, corpses and checkpoints after it on a reload. Left unbuilt,
-    /// the first frame tries again as it did. The control: the build was asked.
+    /// the first frame tries again and throws as it did. The control: the build was asked. An `UnauthorizedAccessException`
+    /// never reaches here: `GameArchives.ReadUntimed` takes it per source (review 17, Fable).
     /// </remarks>
-    /// <param name="failure">What the read throws: a read error, malformed data, or a file the user may not read.</param>
+    /// <param name="failure">What the read throws: a read error, or malformed data.</param>
     [TestCase(typeof(IOException))]
     [TestCase(typeof(InvalidDataException))]
-    [TestCase(typeof(System.UnauthorizedAccessException))]
     public void PrecacheAppearance_AnArchiveThatFailsToRead_LeavesItForTheFrame(System.Type failure)
     {
         StubAppearances appearances = new()
@@ -1097,11 +1097,15 @@ public sealed class MomentPresenterTests
         };
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
         presenter.Appearances = appearances;
+        presenter.Source = new StubSource();
 
         presenter.PrecacheAppearance();
 
         appearances.Asked.ShouldBe(1, "the control: the build was asked");
         scene.Appearance.ShouldBeSameAs(DemoAppearance.None);
+
+        Should.Throw(() => presenter.Show(tick: 10, View()), failure);
+        appearances.Asked.ShouldBe(2, "the first frame tried again");
     }
 
     /// <summary>The view's two cvars reach the average a pose uses (B676).</summary>

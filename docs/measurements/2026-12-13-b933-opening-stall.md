@@ -512,7 +512,7 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 - Before, on the render thread under the rebuild (`FramePresenter.StepRebuild`, `MomentPresenter.ShowAs`):
 
   ```
-  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (1.7 to 1.9 s at the 3.3 to 3.6 ms a sample of these traces, arithmetic; the probe prints the count)
+  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.9 s at the 3.6 ms a sample quoted above, arithmetic; the probe prints the count)
   (each line below is an inclusive share of the 528; they nest, so they do not add)
     GameArchives.ReadUntimed   80.5%
     VpkArchive.ReadFile        38.8%
@@ -531,9 +531,11 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
   viewer-20261214-035100-23468.log  face sound lengths read before play in 146.5 ms at 03:51:53.976; rewind ... in 830.8 ms at 03:51:56.221
   viewer-20261214-034849-34736.log  SLOW FRAME 3127 ms: sound 67.5, camera 435.8, project 0, advance 1238.9, capture 0.2, hud 1384.9, draw 0; unaccounted 0.1 ms; gc 258/67/0 paused 952 ms
   viewer-20261214-035100-23468.log  SLOW FRAME 2504 ms: sound 62.5, camera 435.4, project 0, advance 947.6, capture 0.2, hud 1058.1, draw 0; unaccounted 0.1 ms; gc 215/55/0 paused 780 ms
+  viewer-20261214-034849-34736.log  03:49:55.158 SLOW CAMERA 434 ms: fly 0, view 0.6, device 118.1, particles 315.7   (inside the 3127 ms frame)
+  viewer-20261214-035100-23468.log  03:51:56.756 SLOW CAMERA 434 ms: fly 0, view 0.6, device 111.5, particles 321.5   (inside the 2504 ms frame)
   ```
 
 **Verdict:** the appearance's last line is logged 1.5 and 1.4 s before the rewind starts (its end less its duration),
 and the rewind takes 1,122 and 831 ms after, against 1,639 to 2,241 ms in the six runs above before (two before
 FindTable, three after it, and this section's traced one, 2,239.1 ms, on its Environment line). Two runs after, one demo. The frame holding the rewind is still 2.5 to 3.1 s: its `hud`
-is B941 and its `camera`, 435 ms in both runs, is not traced.
+is B941 and its `camera`, 434 ms in both runs, is the particles' 316 and 322 ms and the device's 118 and 112 ms.
