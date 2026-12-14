@@ -50901,8 +50901,8 @@ keep floors warm as playback advances so a first ask finds a recent start.
 settled, skipped whole. Exact by four reviews and three property tests, it replayed 656,250 frames where the base
 replayed 975,982 (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md), and the range cost no less: 328-398 ms against 304-356 ms, slowest sample
 19.4-29.8 ms against 19.0-20.9 ms (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md). So the replayed frames are not where the time goes now. The same day's base already has
-its slowest sample inside main's 2026-12-07 spread of 15-23 ms; its total is still above main's 210-281 ms
-(docs/measurements/2026-12-14-b929-quiet-stretch-skip.md). **Open** for that total: where the range's time goes now is not traced; the next step is a profile of the
+its slowest sample inside main's 2026-12-07 spread of 15-23 ms (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md);
+its total is still above main's 210-281 ms (docs/measurements/2026-12-14-b929-quiet-stretch-skip.md). **Open** for that total: where the range's time goes now is not traced; the next step is a profile of the
 range, not another guess at the replay.
 
 ## B927 — a trimmed track's floor after a clock slam differs from the untrimmed one (2026-12-07) — FIXED 2026-12-07
