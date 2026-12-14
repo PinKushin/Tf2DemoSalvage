@@ -67548,8 +67548,8 @@ the instrument cannot affect durability).
 over the frame's own window (`PauseLedger`, `FrameCounters`). **JIT is ruled out as a cause**: every slow frame after the
 first shows 0 main-thread JIT, and `DOTNET_TieredCompilation=0` and ReadyToRun both still stall. Main-thread JIT is
 ~255 ms a run and lands in the opening frames. On z1800 (2026-12-14, B941) the opening frame's `camera particles` held
-184 and 195 ms of it, plus about 50 ms of other first-use work not attributed
-(measurements/2026-12-14-b941-hud-scheme-at-load.md). **Ranked by measured stall time:**
+184 and 195 ms of it (measurements/2026-12-14-b941-hud-scheme-at-load.md),
+plus about 50 ms of other first-use work not attributed (measurements/2026-12-14-b941-hud-scheme-at-load.md). **Ranked by measured stall time:**
 
 1. **`camera pose`, 17 frames, 46-133 ms. Not first-use builds** (`docs/measurements/2026-10-24-b595-first-use-builds.md`,
    carried counters). In play on f12, **0 models are packed** (all 735 pack before the window, in 455-527 ms), and
