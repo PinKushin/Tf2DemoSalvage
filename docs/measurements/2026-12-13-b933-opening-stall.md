@@ -144,17 +144,21 @@ measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick
   2,915 ms unclassified, 9 ms classified). The 1 ms gap did not change it, and was deleted in review 2. Classifying every track through the opening
   tick first brought it back to 1.51 s.
 - Not this bug: the last slow frame of the control and of the run classifying through the opening tick first, 47.5 s
-  and 52.4 s (review 2's run has one too, not quoted here), coincides with the model
+  and 52.4 s, coincides with the model
   decals' seek replay of 44.6 and 50.0 s (B938). The frame counts cannot say whether that frame is inside the 60 s:
   `--measure` counts playback seconds, and 3,883 frames at a mean of 15.45 ms is 60 s either way. The slow frame,
   logged at 17:44:00.420 and 52,438 ms long with `advance` 51,653.1, began at 17:43:07.98, 39 ms before the jump's
   line, so the replay's line (17:43:59.162) lies inside it; that its `advance` ran the replay is inferred. The window
-  thread's own line says it was blocked (raw below). (Withdrawn in review 4: that no per-second `frame rate N fps` line
-  falls in that window; none appears in any of the eight logs with a replay until 2.3 to 2.9 s after it.)
+  thread dispatched no message from 17:43:07.92 to 17:44:00.09 (52,165 ms back from the line below, arithmetic), which
+  covers the replay's line; on the control, 47,465 ms back from 17:22:10.896, covering its replay line at 17:22:09.235.
+  (Withdrawn in review 4: that no per-second `frame rate N fps` line falls in that window; in both logs the first such
+  line comes only after the replay, below.)
 
   ```
-  viewer-20261213-174142-23340.log  17:44:00.494 [viewer] window thread to the first frame on screen: largest gap between messages 52165 ms, between idle passes 6152 ms;
-  viewer-20261213-171951-35956.log  17:22:10.973 [viewer] window thread to the first frame on screen: largest gap between messages 47465 ms, between idle passes 5284 ms;
+  viewer-20261213-174142-23340.log  17:44:00.086 [viewer] window thread dispatched nothing for 52165 ms, until now
+  viewer-20261213-174142-23340.log  17:44:01.466 [render] frame rate 61 fps (0 worst, 17636 best), 19.3 ms; ...
+  viewer-20261213-171951-35956.log  17:22:10.896 [viewer] window thread dispatched nothing for 47465 ms, until now
+  viewer-20261213-171951-35956.log  17:22:11.934 [render] frame rate 99 fps (0 worst, 17361 best), 504.3 ms; ...
   ```
 - Review 2's build, one run: the jump 1,851.8 ms, against 1,508.2 with the gap and 1,461.6 on the control; the opening
   rewind 5,120.7 ms, against 3,684.9 to 4,247.2 on the earlier builds, with a second slow moment of 867.8 ms in `sample`.

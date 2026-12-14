@@ -50189,8 +50189,9 @@ alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model de
 and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
 51,653 ms (measurements/2026-12-13-b933-opening-stall.md). `building` is nearly all of the replay.
 
-**The window thread is blocked for it** (*measured*, review 5, Fable): the viewer's own window-thread line reads
-`largest gap between messages 52165 ms` after, `47465 ms` on the control (measurements/2026-12-13-b933-opening-stall.md).
+**The window thread dispatches nothing through it** (*measured*, reviews 5 and 6): `window thread dispatched nothing
+for 52165 ms, until now` at 17:44:00.086, so from 17:43:07.92, which covers the replay's line (measurements/2026-12-13-b933-opening-stall.md);
+on the control 47,465 ms back from 17:22:10.896, covering its replay line too (measurements/2026-12-13-b933-opening-stall.md).
 The replay lies inside the slow frame (*arithmetic* on the log's timestamps, measurements/2026-12-13-b933-opening-stall.md):
 the frame, logged at 17:44:00.420 and 52,438 ms long, began at 17:43:07.98 (measurements/2026-12-13-b933-opening-stall.md),
 39 ms (arithmetic) before the jump's own line, and the replay's line is logged at 17:43:59.162, inside it; that the frame's
@@ -50198,8 +50199,8 @@ the frame, logged at 17:44:00.420 and 52,438 ms long, began at 17:43:07.98 (meas
 *Not established*: whether the slow frame falls inside the 60 measured seconds; the frame counts cannot say (review 2,
 Grok), since `--measure` counts playback seconds and 3,883 frames at 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
 is 60 s with or without it. *Withdrawn* (review 4, Sonnet, Fable): that
-no per-second `frame rate N fps` line falls in that window; none appears in any of the eight logs with a replay until
-2.3 to 2.9 s after it (review 5, Fable), so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
+no per-second `frame rate N fps` line falls in that window; in both logs the first such line comes only after the
+replay (measurements/2026-12-13-b933-opening-stall.md), so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
 step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
 
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
