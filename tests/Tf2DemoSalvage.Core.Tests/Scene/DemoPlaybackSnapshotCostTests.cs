@@ -82,4 +82,26 @@ public sealed class DemoPlaybackSnapshotCostTests
 
         System.Threading.Tasks.Task.Run(playback.WaitForRecorder).Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
     }
+
+    /// <summary>
+    /// B940 review 9 (Fable): disposing the playback wakes an idle recorder, which ends without a fault; it never ends on
+    /// its own while the playback lives.
+    /// </summary>
+    [Test]
+    public void RecordBehind_DisposedAfterPlaying_Ends()
+    {
+        DemoPlayback playback = Playback();
+        System.Threading.Tasks.Task recorder = playback.RecordBehind();
+        for (int frame = 0; frame < 40; frame++)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+        }
+
+        playback.WaitForRecorder();
+        recorder.IsCompleted.ShouldBeFalse("the control: a recorder caught up waits for frames");
+
+        playback.Dispose();
+
+        recorder.Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
+    }
 }

@@ -66,18 +66,21 @@ public sealed class DemoPlayback : IDisposable
     private readonly Dictionary<int, Landing> _landings = [];
     private Snapshot? _restoredFrom;
 
-    // The recorder (B940): a host of its own replays the frames rendered, from the record's last snapshot, and takes the
+    // The recorder (B940): a host of its own replays the frames rendered, from a snapshot of the record, and takes the
     // snapshots due, so the thread drawing copies nothing. `_recordLock` guards writes to `_frames`, the snapshots, and the
-    // fields below that both sides touch; a change to the record past its last snapshot bumps `_recordGeneration`, which
-    // starts the recorder again from the new last one. `_recorder` and `_recorderLast` are the recorder's alone.
+    // fields below that both sides touch. Forgetting frames the recorder has replayed bumps `_recordGeneration`, which
+    // starts it again from `_recorderRestart`; a landing it reaches starts its host again from the landing. `_recorder` is
+    // the recorder's alone.
     private readonly object _recordLock = new();
     private Task? _record;
     private DemoHost? _recorder;
     private Snapshot? _recorderLast;
+    private Snapshot? _recorderRestart;
     private int _recorderFrame;
     private int _recordGeneration;
     private int _recorderGeneration = -1;
     private bool _recording;
+    private bool _recordEnded;
     private SnapshotTiming _snapshotCost;
 
     // The playback and drawn ticks after the last frame recorded.
@@ -257,7 +260,7 @@ public sealed class DemoPlayback : IDisposable
 
         if (_record is null)
         {
-            while (RecordFrame())
+            while (!RecorderHeld && RecordFrame())
             {
                 // Each call replays one frame of the record.
             }
@@ -288,7 +291,8 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>
     /// Drops the record from a frame on: its frames, the snapshots after it and the landing there, which belonged to a
-    /// playthrough no longer drawn. The recorder starts again from the last snapshot left.
+    /// playthrough no longer drawn. A recorder that replayed a frame dropped, or started from the landing dropped, starts
+    /// again from the last snapshot left; one behind them goes on.
     /// </summary>
     private void Forget(int frame, Snapshot? landing)
     {
@@ -296,8 +300,12 @@ public sealed class DemoPlayback : IDisposable
         {
             _frames.RemoveRange(frame, _frames.Count - frame);
             _snapshots.RemoveAll(snapshot => snapshot.Frame > frame || ReferenceEquals(snapshot, landing));
-            _recordGeneration++;
-            Monitor.PulseAll(_recordLock);
+            if (_recorderFrame > frame || ReferenceEquals(_recorderLast, landing))
+            {
+                _recorderRestart = _snapshots[^1];
+                _recordGeneration++;
+                Monitor.PulseAll(_recordLock);
+            }
         }
 
         foreach (int later in _landings.Keys.Where(key => key > frame || (key == frame && landing is not null)).ToList())
@@ -349,6 +357,7 @@ public sealed class DemoPlayback : IDisposable
             lock (_recordLock)
             {
                 _recording = false;
+                _recordEnded = true;
                 Monitor.PulseAll(_recordLock);
             }
 
@@ -382,9 +391,17 @@ public sealed class DemoPlayback : IDisposable
             if (_recorderGeneration != _recordGeneration)
             {
                 _recorderGeneration = _recordGeneration;
-                _recorderLast = _snapshots[^1];
+                _recorderLast = _recorderRestart ?? _snapshots[0];
                 _recorderFrame = _recorderLast.Frame;
                 replaced = _recorder;
+                _recorder = null;
+            }
+
+            // A landing at this frame starts a segment: the frames after it follow from the landing, not from playing on.
+            if (SnapshotAt(_recorderFrame) is { } landing && !ReferenceEquals(landing, _recorderLast))
+            {
+                _recorderLast = landing;
+                replaced ??= _recorder;
                 _recorder = null;
             }
 
@@ -427,13 +444,29 @@ public sealed class DemoPlayback : IDisposable
             // A record changed meanwhile starts the recorder again, and this snapshot is of a playthrough no longer drawn.
             if (generation == _recordGeneration)
             {
+                // Before a landing at or after its frame, which a recorder behind playback has yet to reach.
+                int index = _snapshots.FindIndex(snapshot => snapshot.Frame >= ran);
+                _snapshots.Insert(index < 0 ? _snapshots.Count : index, taken);
                 _recorderLast = taken;
-                _snapshots.Add(taken);
                 _snapshotCost = cost with { Taken = _snapshotCost.Taken + 1 };
             }
         }
 
         return true;
+    }
+
+    /// <summary>The last snapshot at a frame, or null; under <c>_recordLock</c>. The snapshots are in frame order.</summary>
+    private Snapshot? SnapshotAt(int frame)
+    {
+        for (int i = _snapshots.Count - 1; i >= 0 && _snapshots[i].Frame >= frame; i--)
+        {
+            if (_snapshots[i].Frame == frame)
+            {
+                return _snapshots[i];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Whether a host has played far enough past the last snapshot to take another.</summary>
@@ -675,10 +708,9 @@ public sealed class DemoPlayback : IDisposable
                 drawnBefore = replaced.DrawnBefore;
             }
 
-            // The recorder starts again from the landing: the frames after it are this segment's.
+            // The recorder starts again from the landing once it reaches the landing's frame: the frames after it are this
+            // segment's, and those before it still need the snapshots it has yet to take.
             _snapshots.Add(landing);
-            _recordGeneration++;
-            Monitor.PulseAll(_recordLock);
         }
 
         _landings[_frame] = new Landing(landing, drawnBefore);
@@ -817,12 +849,15 @@ public sealed class DemoPlayback : IDisposable
         }
     }
 
+    /// <summary>Whether a render leaves the recorder behind, before <see cref="RecordBehind"/>: for tests of a lagging one.</summary>
+    internal bool RecorderHeld { get; set; }
+
     /// <summary>Blocks until the recorder has caught up with the frames rendered, or the playback is disposed: for tests.</summary>
     internal void WaitForRecorder()
     {
         lock (_recordLock)
         {
-            while (_record is not null && !_disposed && !_record.IsCompleted && (_recording || RecordWaiting()))
+            while (_record is not null && !_disposed && !_recordEnded && (_recording || RecordWaiting()))
             {
                 Monitor.Wait(_recordLock);
             }

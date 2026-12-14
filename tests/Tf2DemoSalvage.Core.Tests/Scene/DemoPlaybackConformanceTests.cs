@@ -729,6 +729,38 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// B940: a recorder still behind playback when a jump lands goes on to the landing's frame before starting again from
+    /// it, so it takes the snapshots of the ground before the landing that a recorder keeping up took, and a seek back
+    /// there lands on what playing there reached.
+    /// </summary>
+    [Test]
+    public async Task RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback behind = Playback(demo, snapshotSeconds: 0.25);
+        using DemoPlayback kept = Playback(demo, snapshotSeconds: 0.25);
+        await behind.WalkAhead().ConfigureAwait(false);
+        await kept.WalkAhead().ConfigureAwait(false);
+        behind.RecorderHeld = true;
+        List<(int Tick, bool Synced, string Digest)> opening = Opening(behind, new Random(2));
+        Opening(kept, new Random(2));
+        int target = (behind.Host.PlaybackTick + LastTick(demo)) / 2;
+        behind.Seek(target, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        kept.Seek(target, 0.7 * ScenePropTrack.Tf2TickInterval, Drawn).ShouldBeTrue();
+        behind.SnapshotCost.Taken.ShouldBe(0, "the held recorder took nothing before the landing");
+        behind.RecorderHeld = false;
+
+        behind.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        kept.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+
+        behind.SnapshotCost.Taken.ShouldBe(kept.SnapshotCost.Taken);
+        behind.SnapshotCost.Taken.ShouldBeGreaterThan(0, "the opening is longer than a spacing");
+        int before = opening.Where(frame => frame.Synced).Max(frame => frame.Tick);
+        behind.Seek(before, ScenePropTrack.Tf2TickInterval, Drawn);
+        Digest(behind).ShouldBe(Landing(opening, before).Digest);
+    }
+
+    /// <summary>
     /// A disposed playback's walk runs no further frame, whether or not it had started, and reads the demo no more.
     /// </summary>
     [TestCase(true)]

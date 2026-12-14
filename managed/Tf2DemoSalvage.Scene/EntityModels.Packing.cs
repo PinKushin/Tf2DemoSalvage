@@ -267,7 +267,10 @@ public sealed partial class EntityModelSet
     /// <summary>Told the ticks each level's static-prop lighting took to build, as it loads, for the load log (B642).</summary>
     public Action<long>? StaticLightingPrecached { get; set; }
 
-    /// <summary>Vertices reserved past what a pack adds, so a few late models do not reallocate the whole list (B933).</summary>
+    /// <summary>
+    /// Vertices reserved past what a pack adds, so a few late models do not reallocate the whole list (B933); late packs
+    /// past this many together still do, once each time they outgrow it.
+    /// </summary>
     internal const int PackHeadroom = 65_536;
 
     /// <summary><see cref="Add(IReadOnlyList{SceneProp}, Func{string, PropModels.ModelFrames?})"/>'s body, for one list.</summary>

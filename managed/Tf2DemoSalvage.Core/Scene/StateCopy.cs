@@ -510,7 +510,11 @@ internal static class StateCopy
         [.. Fields(type).Where(field => HasReferences(field.FieldType))],
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
             .Where(field => field.IsDefined(typeof(NotCopiedAttribute), inherit: false))
-            .Select(field => (field, field.FieldType.IsValueType ? RuntimeHelpers.GetUninitializedObject(field.FieldType) : null))]));
+            .Select(field => (field, ResetValue(field.FieldType)))]));
+
+    // A field's default, boxed: null for a reference or a `Nullable<T>`, whose uninitialized box is a `T` and would set it.
+    private static object? ResetValue(Type type) =>
+        type.IsValueType && Nullable.GetUnderlyingType(type) is null ? RuntimeHelpers.GetUninitializedObject(type) : null;
 
     // `object.MemberwiseClone`, which is protected: the runtime's own shallow copy, a boxed struct included.
     private static readonly Func<object, object> Shallow = typeof(object)

@@ -50215,14 +50215,22 @@ not as a decision he settled; the second half is D283 Q6's target, with speed ad
 **Option 1, built.** `DemoPlayback.RecordBehind` starts a recorder on its own thread: a host of its own, restored from
 the record's last snapshot, replays each rendered frame (`RunFrame` with the frame's time, then `RenderView` with its
 gates) and takes the snapshot due after it, which is the copy playing took (a held frame's `RenderHeld` writes nothing a
-later frame reads: `RunFrame` resets `_rendered` and `_preRender`). Any change to the record past a frame (`Forget`) or a
-landing (`Land`) starts it again from the last snapshot left. Before `RecordBehind`, a render replays its frame on the
+later frame reads: `RunFrame` resets `_rendered` and `_preRender`). Dropping frames it has replayed (`Forget`) starts it
+again from the last snapshot left; reaching a landing's frame (`Land`) starts its host again from the landing, so a
+recorder still behind when a jump lands snapshots the ground before it first. Before `RecordBehind`, a render replays its frame on the
 recorder's host in place, so every existing seek test runs through the recorder's snapshots. *Measured*, z1800 from tick
 20000, Release, `--measure 60`: no slow `camera` frame at any of the 12 snapshots after the jump, where the build before
 had one of 176.5 to 205.5 ms at each (measurements/2026-12-13-b933-opening-stall.md). *Tested*: the snapshot and seek
 suites, 404 (red with `Land` not starting the recorder again: 6; with `Forget` not: the new
 `Seek_AfterATurnPlayedPastTheFirstPlaythroughsFrames_LandsOnTheSecond`, both cases; with the recorder never on its own
 thread: `SnapshotCost_WithTheRecorderBehind_IsCopiedOffThePlayingThread` and three more).
+
+**Review 9** (Fable) found that `Land` restarted the recorder at the landing, so a recorder still behind lost the
+snapshots of the ground before it. Now 407 in those suites; red with the recorder not starting again at a landing's
+frame: 7; red with `Land` restarting it as before: the new `RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`;
+red with `Dispose` not waking it: the new `RecordBehind_DisposedAfterPlaying_Ends`. Left as the walk does, *not changed*:
+the recorder's host calls the presenter's per-player callbacks from its own thread as the walk's already does (the
+prediction is locked for that, `RecorderPrediction.FrameThrough`), and `Dispose` does not wait for a frame in flight.
 
 **Open:**
 - The copy's collections stop every thread. One `hud` frame (measurements/2026-12-13-b933-opening-stall.md)
