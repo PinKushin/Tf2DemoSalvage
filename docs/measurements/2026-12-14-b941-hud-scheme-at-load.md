@@ -31,5 +31,35 @@ established: `Bitmap` lives in `vgui2.dll`, which the SDK does not ship, and the
 area). The frame's `camera` (particles about 303 ms, `device` about 114 ms in the first run) is B941's second paragraph and
 is still open.
 
+## The same frame's `camera`
+
+**Instrument.** Temporary, uncommitted probes on the same build and command: a line for any `FrameParts` part over 20 ms;
+the light-style step split by stopwatch into recompose, walk, dynamic lights and upload; and the main thread's
+`JitInfo.GetCompilationTime(currentThread: true)` read before and after `_effects.DrawOver` (the `camera particles`
+span), printed when that span passed 100 ms. The `--measure` slow-frame list cannot see this frame, because its window
+opens after the opening seek.
+
+**Raw, the opening frame:**
+
+```
+PROBE-B941 camera particles/shadows 72.3   (casters 26.2)
+PROBE-B941 camera particles/lights 92.8
+PROBE-B941 camera particles/bursts 69.4    (econ 22.2)
+PROBE-B941 camera particles/build 58.4     (entities 36.4)
+PROBE-B941 camera particles/hand 20.3
+PROBE-B941 camera setcamera 80.3           (detail 42.5)
+PROBE-B941 camera pose 30.5
+PROBE-B941 camera particles 351.5
+```
+
+The light-style split, two runs: `recompose 49.1 walk 2.2 dlights 2.6 upload 19.5 changed 64 regions 1552` and
+`recompose 47.7 walk 2.3 dlights 4.8 upload 12.7 changed 64 regions 1552`. `DrawOver` with the main thread's JIT, the
+same two runs: `drawover 309.7 ms, main jit 183.6 ms` and `drawover 322.7 ms, main jit 195.2 ms`.
+
+**Verdict.** About 60 percent of the opening frame's `camera particles` is the main thread compiling methods on first use.
+That is a cost of the runtime with no TF2 counterpart, and it is B595's opening-frame JIT line. About 70 ms is every
+lightmap rebuilt and uploaded, which TF2's own first frame also does (RISKS B941, read from `engine.dll`). The rest,
+about 50 ms across shadows, bursts and the particle build, is not attributed.
+
 **Not drawn**, as of this date: nothing differs from the B933 document's workload; this run measures the opening frame
 only, not a playback rate.

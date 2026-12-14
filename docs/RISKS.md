@@ -50217,6 +50217,19 @@ the particles' first simulation and a model's first draw (*interpolated* from th
 reads 434 ms where the frame's line reads 435 to 436; measurements/2026-12-13-b933-opening-stall.md). Later `camera` spikes in the same document are `device`, a
 model's first draw. *Not traced*: inside the particles' share. Filed here because it is the same first frame.
 
+**Traced (2026-12-14).** The `particles` span is all of `_effects.DrawOver`, not the particles alone. Split by
+temporary probes in that one frame, it was 310 and 323 ms in two runs (measurements/2026-12-14-b941-hud-scheme-at-load.md),
+and 184 and 195 ms of that was the main thread compiling methods on first use (measurements/2026-12-14-b941-hud-scheme-at-load.md).
+That is a cost of the runtime with no TF2 counterpart; it is B595's opening-frame JIT, which B595 already measures.
+The light styles take about 70 ms (measurements/2026-12-14-b941-hud-scheme-at-load.md): every
+one of the 1,552 lightmaps recomposed and uploaded, because every style reads as changed on the first call
+(measurements/2026-12-14-b941-hud-scheme-at-load.md). **TF2 does the same in its own first frame**, read from the 2011
+`engine.dll`: `R_LevelInit` (`0x1011b780`) sets all 256 `d_lightstylevalue` entries to 264 and raises the redownload flag
+(`0x10111fd0`), and `R_RedownloadAllLightmaps` (`0x101140b0`) runs from the frame's render path (`0x10118b40`, called by
+`0x1015c530` only at signon state 6), so the whole-map rebuild lands in the first frame drawn, not at load. That part
+is parity and stays (D286). *Not attributed*: the remainder, about 50 ms by subtraction, across the shadows' casters,
+the bursts and the particle build (measurements/2026-12-14-b941-hud-scheme-at-load.md).
+
 ## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — FIXED (2026-12-14)
 
 **Found while tracing B933's opening.** `DemoPlayback.Recorded` takes a snapshot of the host each time playback passes
