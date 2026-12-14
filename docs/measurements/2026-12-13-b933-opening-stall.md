@@ -410,3 +410,32 @@ measured 60 seconds of playback, 58 samples (38 rebuild reports), ending at tick
   rewind 5,120.7 ms, against 3,684.9 to 4,247.2 on the earlier builds, with a second slow moment of 867.8 ms in `sample`.
   One run each, so whether the gap's removal or the first pass running during the rewind costs that is *not
   established*; it is still under a third of the control's 18 s.
+
+## The 18 models that joined in the first moment (2026-12-14)
+
+**Question:** which models joined after the precache, and does packing the level's inline models with it remove the
+first moment's upload?
+
+- Environment: Debug build, `TF2VIEW_AUTOPLAY=1 tf2demoview z1800.dem --measure 5` (no `--tick`), through
+  `run-exclusive.ps1`. Before: commit `335f6da3c`, `UploadNow`'s packed-path line raised to Warning for this one run and then
+  reverted. After: `335f6da3c` plus the change that adds every `*N` the table names to `DemoModels.Precache`.
+  Load before and after not recorded.
+- Before, one run (`viewer-20261214-015112-27876.log`): the moment packed `*1` to `*9` and `*27` to `*35`, the level's
+  inline brush models, and a later moment `*16` to `*26`.
+
+  ```
+  STALL (precache) uploading 11068275 vertices took 689 ms because the model set grew to 1372
+  STALL (moment) uploading 480 vertices took 152 ms because the model set grew to 1390
+  ```
+
+- After, one run (`viewer-20261214-021206-33156.log`): no `STALL (moment)` line in the log.
+
+  ```
+  precached models in 480 ms (1411 packed of 1322 offered, 83 of them item attachments, 11069235 vertices)
+  STALL (precache) uploading 11069235 vertices took 556 ms because the model set grew to 1411
+  ```
+
+**Verdict:** the late models were the level's inline models, which the engine builds with the world
+(`Map_LoadModel`, engine-2011.dll `0x1013ab80`) and we packed only when a moment first showed one. Packed with the
+precache, the first moment uploads nothing on this run. One run on one demo. The precache's own upload time (556 against
+689 ms) is not compared: one run each.

@@ -4686,3 +4686,12 @@ string.
 (`MomentSceneTests.UploadPrecached_AfterTheLevelsPrecache_LeavesTheFirstMomentNothingToUpload`, red with the call
 emptied). *Measured*, one run (measurements/2026-12-13-b933-opening-stall.md): the precache's upload took 539 ms at load,
 and the first moment's `models` fell from 1,308 to 208 ms (measurements/2026-12-13-b933-opening-stall.md).
+
+**The 18 that still joined late were the map's own** (2026-12-14). Raising the packed-path line to Warning for one run
+named them: `*1` to `*9` and `*27` to `*35`, the level's inline brush models (measurements/2026-12-13-b933-opening-stall.md).
+The precache list took only the table's studio models, because `Needed` is also the asset loader's list of files, and a
+`*N` is not a file. The engine does not load them as files either: `CModelLoader::Map_LoadModel` (`0x1013ab80`) runs
+"Mod_LoadSubmodels" and "SetupSubModels" as the world loads, and `FindModel` (`0x1013b050`) answers a name beginning `*`
+with `atol(name + 1) * 0xa4` past the inline models' base, no load, and "bad inline model number %i, worldmodel not yet
+setup" if the world is absent (*read*, disassembly). So `DemoModels.Precache` now adds every `*N` the `modelprecache`
+table names, outside `Needed`. *Measured*, one run: no moment stall, 1,411 packed at the precache.

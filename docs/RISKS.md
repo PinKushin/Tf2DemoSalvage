@@ -50570,9 +50570,16 @@ through `Studio_LoadModel` and `Mod_TouchAllData` under `mod_touchalldata` and `
 red with the call emptied). *Measured*, one run (measurements/2026-12-13-b933-opening-stall.md): 539 ms at load against
 1,252 ms in the first frame, and that frame's `models` from 1,308 to 208 ms (measurements/2026-12-13-b933-opening-stall.md).
 The opening rewind took 2,200.5 ms against 2,845.5 ms (measurements/2026-12-13-b933-opening-stall.md).
-*Still open*: 18 models join in the first moment (1,372 at the precache, 1,390 after; measurements/2026-12-13-b933-opening-stall.md).
-Their names are logged only at Debug level, and that level was off in both builds run. *Not read*: `datacache.dll`'s
-`TouchAllData`, and the x64 engine's loader.
+**The 18 models that joined in the first moment were the level's inline models, fixed (2026-12-14).** `*1` to `*9` and
+`*27` to `*35` on z1800 (1,372 at the precache, 1,390 after; measurements/2026-12-13-b933-opening-stall.md). The engine
+builds every `*N` with the world: `CModelLoader::Map_LoadModel` (engine-2011.dll `0x1013ab80`) runs `Mod_LoadSubmodels`
+and `SetupSubModels`, and `FindModel` (`0x1013b050`) answers a `*N` from that array with no load (*read*). Our precache
+took only the table's studio models. `DemoModels.Precache` now adds every `*N` the `modelprecache` table names, kept off
+`Needed`, the asset loader's file list (B195) (`Precache_ALevelsInlineModels_AreLoadedWithTheLevel`, red with the
+filter on studio models). *Measured*, one run: no moment stall, 1,411 packed at the precache
+(measurements/2026-12-13-b933-opening-stall.md). *Assumed, not read*: that the table names every submodel the BSP holds
+(the server precaches each, `sv_main.cpp`'s spawn, recalled). *Not read*: `datacache.dll`'s `TouchAllData`, and the x64
+engine's loader.
 
 **Seen** (the first report, kept as history; its "no reading" and "not traced" are superseded by **Traced** above)
 in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens

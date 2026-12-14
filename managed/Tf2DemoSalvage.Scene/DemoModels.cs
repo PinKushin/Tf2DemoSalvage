@@ -272,6 +272,14 @@ public static class DemoModels
 
             HashSet<string> packing = Needed(timeline, items, game);
 
+            // **And the level's inline models, which are the map's and not a file** (B933 part 1): `Map_LoadModel`
+            // (engine-2011.dll 0x1013ab80) builds every `*N` with the world, and `FindModel` (0x1013b050) answers one without a
+            // load. Not on `Needed`, which is the asset loader's file list (B195).
+            packing.UnionWith(timeline.Precached
+                .Where(arrival => arrival.Table == ModelPrecache.TableName)
+                .Select(arrival => arrival.Name)
+                .Where(name => ScenePropTrack.Classify(name) == SceneModelKind.Brush));
+
             // **Said out loud because an attachment that is never packed looks exactly like an
             // attachment the schema does not declare** — both draw nothing. The renderer's own
             // "posed before its geometry was uploaded" names the model but not why, and the two
@@ -419,7 +427,7 @@ public static class DemoModels
 
     /// <summary>The models of one kind the engine loads as they arrive: <c>modelprecache</c> entries with <c>RES_PRELOAD</c>.</summary>
     /// <param name="demo">The demo, for its arrivals.</param>
-    /// <param name="kind">Studio for <see cref="Needed"/>, sprite for <see cref="Sprites"/>; a brush entry (<c>*N</c>) is neither.</param>
+    /// <param name="kind">Studio for <see cref="Needed"/>, sprite for <see cref="Sprites"/>; a brush entry (<c>*N</c>) is neither, and <see cref="Precache"/> takes every one.</param>
     /// <param name="signonOnly">
     /// Only the signon's, which the engine loads while the level loads; a later studio arrival loads in the frame that reads
     /// it (<see cref="ModelLoader.Arrive"/>, D286).
