@@ -50181,6 +50181,17 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B941 — the HUD's first painted frame loads its materials, about a second (2026-12-14) — OPEN
+
+**Seen** while closing B933 (measurements/2026-12-13-b933-opening-stall.md): the frame that holds z1800's opening rewind
+spends `hud` 1,070.7 to 1,433.1 ms (measurements/2026-12-13-b933-opening-stall.md), and its log lines in that frame
+are the HUD's materials reported as they load (`blended 'HUD/d_images' shader 'UnlitGeneric'`, `HUD\color_panel_red`
+and the rest), so the HUD reads its textures on its first paint, in a frame. *Not read*: when the engine loads them;
+VGUI's `DrawSetTextureFile` is called from the HUD elements' scheme and paint code, and whether that is during the
+level's loading screen is the question. *Not traced*: how much of the 1.1 s is the materials and how much the frame's
+collections (`gc 312/74/0 paused 1141 ms` in that frame, measurements/2026-12-13-b933-opening-stall.md; a pause spreads across phases). Not B933's: that bug is
+the rewind's `sample` and `drawlist`.
+
 ## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — OPEN
 
 **Found while tracing B933's opening.** `DemoPlayback.Recorded` takes a snapshot of the host each time playback passes
@@ -50451,7 +50462,13 @@ paint, per `MIX_MixChannelsToPaintbuffer`, FUN_180040ae0, or by an asynchronous 
 zero-sample static sound is still refused as unplayable before the channel check. The phase 2 UI test has not been run
 on this fix; this heading says FIXED only after it passes.
 
-## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — FIXED 2026-12-13 (lock waiting); the rest OPEN
+## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — FIXED 2026-12-14
+
+**Closed 2026-12-14.** The lock waiting (2026-12-13), the model upload (part 1: at the load, inline models with it) and
+the residual `sample` (part 2: the snapshot moved off the thread by B940's recorder, the schema lookup indexed) are each
+fixed below. What the rewind still spends is the replayed signon's parse and flattening (*interpolated* as the engine's
+own load-time work) and about 25 ms of its `sample` moment outside the replay, untraced (arithmetic: 229.6 ms against
+56 samples at about 3.6 ms; measurements/2026-12-13-b933-opening-stall.md). The same frame's `hud` is B941.
 
 **Traced 2026-12-13** (`docs/measurements/2026-12-13-b933-opening-stall.md`): on `cdf5f42d4` the stall was 18.4 s, in
 the **opening rewind to tick 6**, not the seek to 20000 (1.5 s over 25 frames). It was lock waiting behind B932's

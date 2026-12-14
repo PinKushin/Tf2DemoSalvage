@@ -485,6 +485,17 @@ precache, the first moment uploads nothing on this run. One run on one demo. The
 
   Inside `ReadDataTables` now: `BulkMoveWithWriteBarrier` 40.6% and `StateCopy.Reachable` 34.4% (the schema's shared
   set) as leaves.
+- The frame holding the rewind, in the same runs (filed as B941 for its `hud`):
+
+  ```
+  viewer-20261214-024440-22456.log  SLOW FRAME 4107 ms: sound 68.5, camera 488.4, project 0, advance 2116.6, capture 0.1, hud 1433.1, draw 0; unaccounted 0 ms; gc 350/79/0 paused 1217 ms
+  viewer-20261214-030553-10352.log  SLOW FRAME 3566 ms: sound 63.6, camera 450.4, project 0, advance 1743.2, capture 0.1, hud 1308.1, draw 0
+  viewer-20261214-030805-23496.log  SLOW FRAME 3936 ms: sound 64.6, camera 450.5, project 0, advance 2349.8, capture 0.1, hud 1070.7, draw 0
+  viewer-20261214-031032-35624.log  SLOW FRAME 3793 ms: sound 71.8, camera 462.3, project 0, advance 2170.3, capture 0.2, hud 1088.5, draw 0; unaccounted 0.1 ms; gc 312/74/0 paused 1141 ms
+  ```
+
+  In that last run the HUD's materials are logged as they load inside that frame (`blended 'HUD/d_images' shader
+  'UnlitGeneric'` at 03:11:30.374 to `HUD\color_panel_red` at 03:11:30.782; only the HUD lines were read).
 
 **Verdict:** on the render thread the replay's samples fell from 89 to 56 and `ReadDataTables`' from 64 to 32, one
 trace each. The wall-clock lines do not separate: 1,639 to 2,241 ms after against 2,019 and 2,093 before, so run to run
