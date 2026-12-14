@@ -50560,6 +50560,16 @@ the opening rewind from 3,565.1 to 3,803.0 ms to 2,846.7 (one run; measurements/
 and its slow frame from 5,275 to 5,481 ms to 4,196 (one run; measurements/2026-12-13-b933-opening-stall.md).
 `sample` keeps 462.8 ms, of which the snapshot is about 186 (measurements/2026-12-13-b933-opening-stall.md),
 so part (2) stays open behind B940, with the model upload (part 1).
+**After B940's recorder (2026-12-14, traced):** the tick-0 snapshot now runs on the recorder's thread, logged after the
+rewind, and the rewind's `sample` moment is 264 to 302 ms (measurements/2026-12-13-b933-opening-stall.md). On the render
+thread 72% of the replay was `DemoHost.ReadDataTables` at the replayed `dem_datatables`, 39% `SchemaClasses.Inherits`,
+which asks `DemoSchema.FindTable`, a scan over every table, once per table it visits. **Fixed**: `FindTable` answers by
+a name index, the first of a name in wire order as the scan did (`DemoSchemaTests.FindTable_ANameCarriedTwice_AnswersTheFirstInWireOrder`,
+red with the last of a name kept). *Measured*, one trace each: the replay's samples 89 to 56, `ReadDataTables`' 64 to
+32, `Inherits` 7% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
+run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
+flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read). *Not
+traced*: the rest of the `sample` moment outside the replay.
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.

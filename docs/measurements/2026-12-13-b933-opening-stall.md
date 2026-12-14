@@ -439,3 +439,55 @@ first moment's upload?
 (`Map_LoadModel`, engine-2011.dll `0x1013ab80`) and we packed only when a moment first showed one. Packed with the
 precache, the first moment uploads nothing on this run. One run on one demo. The precache's own upload time (556 against
 689 ms) is not compared: one run each.
+
+## The rewind's residual `sample` after B940's recorder (2026-12-14)
+
+**Question:** with the snapshot copied on the recorder's thread, what is left in the opening rewind's `sample`?
+
+- Environment: Debug build, `TF2VIEW_AUTOPLAY=1 tf2demoview z1800.dem --tick 20000 --measure 10` through
+  `run-exclusive.ps1`; traces with `dotnet-trace collect` (default profile), read with the `cpu-trace` probe on the
+  render thread over the rewind's window. Before: `9d3aaabc1`. After: `9d3aaabc1` plus `DemoSchema.FindTable` by a name
+  index. Load not recorded.
+- Before, untraced (`viewer-20261214-024440-22456.log`) and traced (`viewer-20261214-025024-23976.log`):
+
+  ```
+  SLOW MOMENT 531 ms: sample 264, ...
+  rewind rebuilt entities from 6 ticks before 6 in 2019.5 ms over 0 frames
+  playback snapshot at tick 0 took 183.8 ms, 19 generation 0 collections paused 78.0 ms   (logged after the rewind)
+  SLOW MOMENT 627 ms: sample 301.5, ...
+  rewind rebuilt entities from 6 ticks before 6 in 2093.4 ms over 0 frames
+  ```
+
+  The traced run's render thread (`cpu-trace rewind.nettrace 60 70 728 60 under:DemoPlayback.Replay`), about 3.6 ms a
+  sample:
+
+  ```
+  thread 728: 89 samples in 10 s
+    71.9%  DemoHost.ReadDataTables
+    39.3%  SchemaClasses.Inherits
+    21.3%  EntityDecoder.FlattenEveryClass
+  ```
+
+  `DemoSchema.FindTable` was a `FirstOrDefault` over every table, and `Inherits` asks it once per table it visits, for
+  every class, about ten times a class.
+- After, two untraced runs (`viewer-20261214-030553-10352.log`, `viewer-20261214-030805-23496.log`) and one traced
+  (`viewer-20261214-031032-35624.log`, `rewind2.nettrace`):
+
+  ```
+  SLOW MOMENT 406 ms: sample 194.8, ...   rewind ... in 1639.3 ms
+  SLOW MOMENT 714 ms: sample 347.2, ...   rewind ... in 2240.7 ms
+  SLOW MOMENT 459 ms: sample 229.6, ...   rewind ... in 2041.3 ms   (traced)
+
+  thread 20140: 56 samples in 12 s   (under:DemoPlayback.Replay)
+    57.1%  DemoHost.ReadDataTables      (32 samples)
+     7.2%  SchemaClasses.Inherits
+  ```
+
+  Inside `ReadDataTables` now: `BulkMoveWithWriteBarrier` 40.6% and `StateCopy.Reachable` 34.4% (the schema's shared
+  set) as leaves.
+
+**Verdict:** on the render thread the replay's samples fell from 89 to 56 and `ReadDataTables`' from 64 to 32, one
+trace each. The wall-clock lines do not separate: 1,639 to 2,241 ms after against 2,019 and 2,093 before, so run to run
+noise is larger than the change. What is left in `ReadDataTables` is the parse, the flattening and the shared set, the
+signon work the engine also does once as a demo loads; *not read* in the engine, so that it costs it the same is
+*interpolated*.
