@@ -480,7 +480,7 @@ precache, the first moment uploads nothing on this run. One run on one demo. The
 
   thread 20140: 56 samples in 12 s   (under:DemoPlayback.Replay)
     57.1%  DemoHost.ReadDataTables      (32 samples)
-     7.2%  SchemaClasses.Inherits    (two leaf lines of 3.6% each, 2 samples each, summed here)
+     7.1%  SchemaClasses.Inherits    (two leaf lines of 2 samples each, 4 of 56, summed here)
   ```
 
   Inside `ReadDataTables` now: `BulkMoveWithWriteBarrier` 40.6% and `StateCopy.Reachable` 34.4% (the schema's shared
