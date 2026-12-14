@@ -1783,14 +1783,25 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <see cref="Pack"/> — which runs from the moment's show, and not at all on a paused frame with a still camera. So the
     /// frame calls this after the overlay and before the draw. Nothing grown, nothing done: an unchanged frame costs a bool.
     /// </remarks>
-    public void UploadGrown()
+    public void UploadGrown() => UploadIfGrown(HudPaintRoute);
+
+    /// <summary>Hands the level's precache to the device with the load, before any moment (B933 part 1).</summary>
+    /// <remarks>
+    /// The engine loads a model's data when it is precached (`Studio_LoadModel` → `Mod_TouchAllData` →
+    /// `IMDLCache::TouchAllData`, under `mod_touchalldata` and `mod_forcetouchdata`, both "1"), so its first frame draws
+    /// what the level loaded. Before this the first moment uploaded it: 1,252 ms on z1800's first frame
+    /// (measurements/2026-12-13-b933-opening-stall.md). Without a device yet, the first moment still does.
+    /// </remarks>
+    public void UploadPrecached() => UploadIfGrown(PrecacheRoute);
+
+    private void UploadIfGrown(string route)
     {
         if (!_models.Grown || Upload is not { } upload)
         {
             return;
         }
 
-        UploadNow(upload, HudPaintRoute);
+        UploadNow(upload, route);
     }
 
     /// <summary>The upload line's route for the moment's own upload (`Pack`), which also names every packed path.</summary>
@@ -1798,6 +1809,9 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>The upload line's route for the HUD overlay's upload (`UploadGrown`).</summary>
     public const string HudPaintRoute = "hud paint";
+
+    /// <summary>The upload line's route for the level's precache, uploaded with the load (`UploadPrecached`).</summary>
+    public const string PrecacheRoute = "precache";
 
     /// <summary>The upload line's route for the first-person viewmodel's upload (`AddViewmodel`).</summary>
     public const string ViewmodelRoute = "viewmodel";

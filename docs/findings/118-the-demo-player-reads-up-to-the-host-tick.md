@@ -4662,3 +4662,27 @@ spends heap the engine does not (z1800 registers 20 such entries, f12 3; measure
 test shows the difference and nothing else: without the step, a dynamic model's entity draws nothing in the frame that
 names it and draws from the next frame on. With the step, it draws from the first frame
 (`ModelLoaderTests.Build_ADynamicModel_DrawsWhenTheLoaderHasIt`).
+
+### A precached model's data loads with it (B933 part 1, 2026-12-13)
+
+**The question.** We packed the level's models at load but handed them to the device in the first frame's moment:
+11,068,755 vertices in 1,252 ms on z1800 (measurements/2026-12-13-b933-opening-stall.md). The SDK cannot say when the
+engine loads a model's hardware data, since `IMDLCache::GetHardwareData` is declared there and never called.
+
+**Read in engine.dll** (the 2011 build, disassembly; the x64 build not read):
+- `CModelLoader::LoadModel` (`0x1013b1a0`) calls `Studio_LoadModel` (`0x10137a50`) with "touch all data" set when the
+  model's server count differs from the current one. That is its first load this level, which is the precache at signon.
+- `Studio_LoadModel` clears that flag when `mod_touchalldata` (`0x10507c88`, default "1", "Touch model data during
+  level startup") reads 0. Otherwise it calls `Mod_TouchAllData` (`0x10137580`).
+- `Mod_TouchAllData` takes the virtual model (`IMDLCache` `+0x38`) and marks the included models loaded. Then, under
+  `mod_forcetouchdata` (`0x10507cd0`, default "1", "Forces all model file data into cache on model load."), it calls
+  `IMDLCache` `+0x44`, `TouchAllData_Old` in the SDK's second `IMDLCache` (`imdlcache.h:179`).
+
+So the level's models are in the cache when its first frame draws. *Not read*: `datacache.dll`'s `TouchAllData`, which
+would say whether that call also builds the hardware data. That it does is *interpolated* from the name and the help
+string.
+
+**Changed**: `MomentScene.UploadPrecached` hands the set over right after the precache, on the `precache` route
+(`MomentSceneTests.UploadPrecached_AfterTheLevelsPrecache_LeavesTheFirstMomentNothingToUpload`, red with the call
+emptied). *Measured*, one run (measurements/2026-12-13-b933-opening-stall.md): the precache's upload took 539 ms at load,
+and the first moment's `models` fell from 1,308 to 208 ms (measurements/2026-12-13-b933-opening-stall.md).

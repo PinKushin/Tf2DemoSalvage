@@ -333,6 +333,38 @@ One of those, 408.4 ms at 23:32:57.424, carries a 117 ms pause and comes 12 ms b
 read, whose copy paused 117.9 ms: the copy's collections stop every thread, so that pause plausibly lands in the frame.
 That is *not established*; the other two `hud` frames fall at no snapshot.
 
+### The first model upload, moved to the load (B933 part 1)
+
+Before, the B940 build above (`viewer-20261213-233055-30564.log`):
+
+```
+23:31:41.754      [render] precached models in 2593 ms (1372 packed of 1283 offered, 83 of them item attachments, 11068275 vertices)
+23:31:46.382      [render] precached models in 486 ms (1372 packed of 1283 offered, 83 of them item attachments, 11068275 vertices)
+23:31:49.978 WARN [render] STALL (moment) uploading 11068755 vertices took 1252 ms because the model set grew to 1390
+23:31:50.128 WARN [render] SLOW MOMENT 1598 ms: sample 57.4, drawlist 71.5 (prepare 26.3, players 8.5, place 0.3, filters 36.3), models 1308, pose 137.1 ...
+23:31:50.504      [render] rewind rebuilt entities from 6 ticks before 6 in 2845.5 ms over 0 frames
+23:31:52.198 WARN [render] SLOW FRAME 4555 ms: sound 63.2, camera 487.9, project 0, advance 2957, capture 0.1, hud 1047.2, draw 0; unaccounted 0.1 ms; gc 375/88/0 paused 1297 ms
+```
+
+After `MomentScene.UploadPrecached` (working tree on `46254f05e`, Release, `TF2VIEW_AUTOPLAY=1 tf2demoview z1800.dem
+--tick 20000 --measure 30` under `run-exclusive.ps1`; `viewer-20261213-235453-36108.log`):
+
+```
+23:55:39.675      [render] precached models in 2780 ms (1372 packed of 1283 offered, 83 of them item attachments, 11068275 vertices)
+23:55:44.401      [render] precached models in 493 ms (1372 packed of 1283 offered, 83 of them item attachments, 11068275 vertices)
+23:55:44.941 WARN [render] STALL (precache) uploading 11068275 vertices took 539 ms because the model set grew to 1372
+23:55:47.924 WARN [render] STALL (moment) uploading 480 vertices took 153 ms because the model set grew to 1390
+23:55:48.065 WARN [render] SLOW MOMENT 481 ms: sample 57.9, drawlist 63.6 (prepare 20.9, players 12.6, place 0.3, filters 29.8), models 208, pose 128.1 ...
+23:55:48.516      [render] rewind rebuilt entities from 6 ticks before 6 in 2200.5 ms over 0 frames
+23:55:49.986 WARN [render] SLOW FRAME 3688 ms: sound 64.5, camera 460.3, project 0, advance 2321.1, capture 0.2, hud 841.5, draw 0; unaccounted 0 ms; gc 333/82/0 paused 1158 ms
+measured 30 seconds of playback, 29 samples (19 rebuild reports), ending at tick 21965; 1880 frames, mean 15.96 ms
+```
+
+Verdict, one run each: the whole set's upload moved out of the first moment to the load, and took 539 ms there against
+1,252 in the frame. Whether the difference is the frame's collections is *not established*. The first moment still
+uploads 18 models the precache did not pack (1,372 to 1,390), 153 ms for 480 vertices. Which models those are, and
+whether the engine precaches them, is *not read*.
+
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):
 

@@ -50538,6 +50538,16 @@ so part (2) stays open behind B940, with the model upload (part 1).
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.
+**Read and fixed (2026-12-13):** engine.dll (2011) loads a model's data at its first load in a level, the precache,
+through `Studio_LoadModel` and `Mod_TouchAllData` under `mod_touchalldata` and `mod_forcetouchdata`, both "1" (finding
+118, "A precached model's data loads with it"). We packed at the precache but uploaded in the first moment.
+`MomentScene.UploadPrecached` now uploads right after it (`UploadPrecached_AfterTheLevelsPrecache_LeavesTheFirstMomentNothingToUpload`,
+red with the call emptied). *Measured*, one run (measurements/2026-12-13-b933-opening-stall.md): 539 ms at load against
+1,252 ms in the first frame, and that frame's `models` from 1,308 to 208 ms (measurements/2026-12-13-b933-opening-stall.md).
+The opening rewind took 2,200.5 ms against 2,845.5 ms (measurements/2026-12-13-b933-opening-stall.md).
+*Still open*: 18 models join in the first moment (1,372 at the precache, 1,390 after; measurements/2026-12-13-b933-opening-stall.md).
+Their names are logged only at Debug level, and that level was off in both builds run. *Not read*: `datacache.dll`'s
+`TouchAllData`, and the x64 engine's loader.
 
 **Seen** (the first report, kept as history; its "no reading" and "not traced" are superseded by **Traced** above)
 in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens

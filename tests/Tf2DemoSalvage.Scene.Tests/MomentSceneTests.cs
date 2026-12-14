@@ -1597,6 +1597,30 @@ public sealed class MomentSceneTests
         log.Count($"STALL ({MomentScene.HudPaintRoute}) uploading 3 vertices took ").ShouldBe(1);
     }
 
+    /// <remarks>
+    /// **The level's precache goes up with the load, not in the first moment** (B933 part 1). The engine loads a model's data
+    /// when it is precached: `CModelLoader::LoadModel` (engine.dll 2011 `0x1013b1a0`) calls `Studio_LoadModel` (`0x10137a50`)
+    /// with "first load this level", which under `mod_touchalldata` 1 calls `Mod_TouchAllData` (`0x10137580`), which under
+    /// `mod_forcetouchdata` 1 calls `IMDLCache::TouchAllData_Old` (vtable `+0x44`); both default to "1". Here the precache
+    /// packs a crate and the upload hands it over; a moment drawing the crate then uploads nothing. The control: one upload.
+    /// </remarks>
+    [Test]
+    public void UploadPrecached_AfterTheLevelsPrecache_LeavesTheFirstMomentNothingToUpload()
+    {
+        RecordingLogger log = new();
+        Uploads uploads = new();
+        EntityModelSet models = new() { Geometry = OneTriangle };
+        MomentScene scene = new(models, new ViewmodelScene(), log) { Upload = uploads };
+        models.Precache(["models/props/crate.mdl"]);
+
+        scene.UploadPrecached();
+        uploads.Count.ShouldBe(1, "the control: the precache was handed over");
+        scene.Build([], [Prop("models/props/crate.mdl")], Info());
+
+        uploads.Count.ShouldBe(1);
+        log.Count($"entity models ({MomentScene.PrecacheRoute}): 1 models in the set, 3 new vertices, 3 vertices in all").ShouldBe(1);
+    }
+
     /// <summary>A device whose upload outlasts <see cref="MomentScene.StallSeconds"/>, measured on its own clock.</summary>
     private sealed class SlowUpload : IModelUpload
     {
