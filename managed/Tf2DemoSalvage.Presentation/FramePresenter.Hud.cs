@@ -767,7 +767,7 @@ public sealed partial class FramePresenter
         // before any overlay has run.
         WireHud(_vguiHud, game);
 
-        // **Before the layout** (B941 review 2): `CTFParticlePanel::ApplySettings` resolves each effect's system as it reads
+        // **Before the layout** (B941 review 3): `CTFParticlePanel::ApplySettings` resolves each effect's system as it reads
         // it (TfParticlePanel.cs:254), and only a `start` command retries one left without.
         (_vguiHud.Viewport.ParticleSystems, _vguiHud.Viewport.ParticleMaterials) = particles;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();

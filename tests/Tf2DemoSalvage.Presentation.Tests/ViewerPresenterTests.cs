@@ -254,13 +254,15 @@ public sealed class ViewerPresenterTests
             (await loader.LoadDemoAsync(WriteDemo("hudload")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
             loader.Effects.HasHud.ShouldBeTrue();
-            loader.Effects.Hud.ShouldNotBeNull().Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
+            Scene.Hud.HudViewport viewport = loader.Effects.Hud.ShouldNotBeNull().Viewport;
+            viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
+            viewport.ParticleSystems.ShouldNotBeNull("laid out with the level's particle systems");
         }
     }
 
     /// <remarks>
-    /// **The load lays the HUD out under the watcher's own ConVars** (B941 review 2), copied on the UI thread after the map's read,
-    /// since the console that holds them runs on the UI thread every frame. The control: a ConVar nobody set reads
+    /// **The load lays the HUD out under the watcher's own ConVars** (B941 review 2), copied on the UI thread after the map's read
+    /// (review 3), since the console that holds them runs on the UI thread every frame. The control: a ConVar nobody set reads
     /// its default.
     /// </remarks>
     [Test]
@@ -270,9 +272,12 @@ public sealed class ViewerPresenterTests
         string hud = Path.Combine(_folder, "hud");
         Directory.CreateDirectory(Path.Combine(hud, "resource"));
         await File.WriteAllBytesAsync(Path.Combine(hud, "resource", "ClientScheme.res"), []).ConfigureAwait(false);
-        (ViewerPresenter loader, _, _) = Loader(
+        // Set only once the map's read has said so: a copy taken as the barrier goes up, before the read, would miss it.
+        FakeLoadView? reported = null;
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
             new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
-            clientConVars: name => name == "cl_hud_minmode" ? "1" : null);
+            clientConVars: name => name == "cl_hud_minmode" && reported is { } said && said.Names.Contains("Report: Loading models and sounds") ? "1" : null);
+        reported = view;
         Questions asked = new();
 
         using (loader)

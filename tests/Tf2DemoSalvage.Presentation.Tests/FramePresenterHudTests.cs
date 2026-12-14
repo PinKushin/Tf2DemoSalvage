@@ -223,19 +223,72 @@ public sealed class FramePresenterHudTests
 
         Dictionary<string, ParticleSystem> systems = new(StringComparer.Ordinal);
 
-        window.Frames.LoadHud(conVars, (systems, null)).ShouldBeTrue();
+        Dictionary<string, ParticleMaterial> materials = new(StringComparer.Ordinal);
+
+        window.Frames.LoadHud(conVars, (systems, materials)).ShouldBeTrue();
 
         window.Frames.HasHud.ShouldBeTrue();
         VguiHud hud = window.Frames.Hud.ShouldNotBeNull();
-        hud.Viewport.ParticleSystems.ShouldBeSameAs(systems, "the level's systems, which a particle panel resolves at layout");
+        (hud.Viewport.ParticleSystems, hud.Viewport.ParticleMaterials).ShouldBe((systems, materials), "the level's, which a particle panel resolves at layout");
         object loaded = hud.Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
         hud.Viewport.Scripts.ShouldNotBeNull("wired as an overlay wires it, for a seek heard before any overlay");
-        hud.DeathNotice.SoundEmitter.ShouldNotBeNull("a kill heard by the opening seek has a sound to play");
+        new[] { hud.DeathNotice.SoundEmitter, hud.Chat.SoundEmitter, hud.MatchStatus.SoundEmitter, hud.ItemEffectMeters.SoundEmitter, hud.Viewport.SoundEmitter }
+            .ShouldAllBe(emitter => emitter != null, "an event heard by the opening seek has a sound to play");
         window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
 
         window.Overlay(101);
 
         hud.Viewport.Context.ShouldBeSameAs(loaded, "the first frame on the same screen loads the scheme no more");
+    }
+
+    /// <remarks>
+    /// **A HUD particle effect finds its system at the load's layout** (B941 review 3): `CTFParticlePanel::ApplySettings`
+    /// resolves each `ParticleEffects` entry as it reads it (TfParticlePanel.cs:254), and only a `start` command retries
+    /// one left without, so the level's systems must be on the viewport before the layout. The control: a name the level
+    /// does not have resolves to nothing.
+    /// </remarks>
+    [Test]
+    public void LoadHud_WithAParticlePanelInTheLayout_ResolvesItsSystemAtTheLayout()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", System.IO.Path.GetRandomFileName());
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource", "UI"));
+
+        try
+        {
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "resource", "ClientScheme.res"), []);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "resource", "UI", "HudMatchStatus.res"), """
+                "Resource/UI/HudMatchStatus.res"
+                {
+                    "FrontParticlePanel"
+                    {
+                        "ControlName" "CTFParticlePanel" "fieldName" "FrontParticlePanel" "wide" "640" "tall" "480" "visible" "1"
+                        "ParticleEffects"
+                        {
+                            "0" { "particle_xpos" "c0" "particle_ypos" "c0" "particleName" "hud_fx" }
+                            "1" { "particle_xpos" "c0" "particle_ypos" "c0" "particleName" "not_in_the_level" }
+                        }
+                    }
+                }
+                """);
+            Window window = new(hud: folder);
+            GameContent game = window.Game.ShouldNotBeNull();
+            window.Game = null;
+            window.Overlay(100);
+            window.Game = game;
+            Dictionary<string, ParticleSystem> systems = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["hud_fx"] = new("hud_fx", [], [], [], [], [], new Dictionary<string, DmxValue>(StringComparer.Ordinal)),
+            };
+
+            window.Frames.LoadHud(new HudConVars(null, null), (systems, null)).ShouldBeTrue();
+
+            TfParticlePanel panel = (TfParticlePanel)window.Frames.Hud.ShouldNotBeNull().MatchStatus.FindChildByName("FrontParticlePanel").ShouldNotBeNull();
+            (panel.Effects[0].System is not null, panel.Effects[1].System is null).ShouldBe((true, true));
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, recursive: true);
+        }
     }
 
     /// <remarks>
