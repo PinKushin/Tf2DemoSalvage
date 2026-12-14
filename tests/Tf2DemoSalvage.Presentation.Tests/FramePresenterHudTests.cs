@@ -224,8 +224,14 @@ public sealed class FramePresenterHudTests
         window.Frames.LoadHud(conVars).ShouldBeTrue();
 
         window.Frames.HasHud.ShouldBeTrue();
-        window.Frames.Hud.ShouldNotBeNull().Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
+        VguiHud hud = window.Frames.Hud.ShouldNotBeNull();
+        object loaded = hud.Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
+        hud.Viewport.Scripts.ShouldNotBeNull("wired as an overlay wires it, for a seek heard before any overlay");
         window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
+
+        window.Overlay(101);
+
+        hud.Viewport.Context.ShouldBeSameAs(loaded, "the first frame on the same screen loads the scheme no more");
     }
 
     /// <remarks>

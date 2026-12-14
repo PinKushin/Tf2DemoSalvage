@@ -1419,6 +1419,23 @@ public sealed partial class ViewerPresenter : IDisposable
         }
     }
 
+    /// <summary>Every declared client ConVar the watcher has set, copied on the UI thread for a reader on another (B941).</summary>
+    /// <returns>The values by engine name; one never set is absent, so it reads its default.</returns>
+    private Dictionary<string, string> ClientConVarsNow()
+    {
+        Dictionary<string, string> values = new(StringComparer.Ordinal);
+
+        foreach (Core.Net.EngineConVar declared in Core.Net.EngineConVars.All)
+        {
+            if (!declared.Replicated && _demoSystems.ClientConVars?.Invoke(declared.Name) is { } value)
+            {
+                values[declared.Name] = value;
+            }
+        }
+
+        return values;
+    }
+
     /// <summary>The map read behind the barrier, and the demo shown in the same marshal that lowers it.</summary>
     /// <param name="ticket">The load's ticket.</param>
     /// <param name="path">The demo.</param>
@@ -1447,14 +1464,16 @@ public sealed partial class ViewerPresenter : IDisposable
             // The flag holds the loop off until the marshal back, which is also the barrier that
             // publishes the writes. **Raised inside the region that lowers it** (review 23 item 4): a skip or a
             // clear that throws here must not leave the view dark.
-            _view.OnUi(() =>
+            // **The watcher's ConVars copied here, on the UI thread** (B941 review 2): the console that holds them runs its
+            // lines on the UI thread every frame, the barrier's too, so the HUD's load on the worker reads this copy.
+            IReadOnlyDictionary<string, string> hudConVars = _view.OnUi(() =>
             {
                 _readingMap = true;
 
                 // RenderFrame returns early from here, so nothing would step a skip under way, and `Skipping` would hold through the load.
                 _effects.DropSkip();
                 ClearMap();
-                return 0;
+                return ClientConVarsNow();
             });
 
             read = await Task.Run(() =>
@@ -1493,7 +1512,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
                 // **The HUD's scheme and layout too, behind the same barrier** (B941): `CHud::Init` loads its icons and lays
                 // its elements out at the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture.
-                _effects.LoadHud(new HudConVars(null, _demoSystems.ClientConVars));
+                _effects.LoadHud(new HudConVars(null, name => hudConVars.GetValueOrDefault(name)));
 
                 return (drawn, said);
             }, _shutdown).ConfigureAwait(false);

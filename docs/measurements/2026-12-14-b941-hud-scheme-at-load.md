@@ -24,12 +24,11 @@ The scheme line is the viewer's own `hud scheme loaded at the level's load: True
 
 **Still in the frame.** In the first run, 18 HUD materials still load in the opening frame: the class portraits,
 `color_panel_red`/`color_panel_blu` and `comp_round_timer`. Panels set these images at runtime from game state, so the
-scheme load does not name them. Whether TF2's `vgui::Bitmap` uploads such an image on first paint or at `SetImage` is not
-established: `Bitmap` lives in `vgui2.dll`, which the SDK does not ship, and the headless Ghidra could not import it.
+scheme load does not name them. TF2 loads such an image when the panel sets it, not at paint: read later the same day
+from the x64 `vgui2.dll` (RISKS B941).
 
 **Not this bug.** The opening frame's `advance`, about 1,340 ms in both runs, is the opening rewind's scene rebuild (B933's
-area). The frame's `camera` (particles about 303 ms, `device` about 114 ms in the first run) is B941's second paragraph and
-is still open.
+area). The frame's `camera` (particles about 303 ms, `device` about 114 ms in the first run) is traced below.
 
 ## The same frame's `camera`
 

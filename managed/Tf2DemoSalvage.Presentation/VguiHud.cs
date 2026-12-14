@@ -313,16 +313,17 @@ public sealed class VguiHud
     private void HeardNow(in HudState state) => Viewport.SetConVars(state.ConVars);
 
     /// <summary>
-    /// Loads the scheme and lays the HUD out before any frame, as `CHud::Init` does at the client DLL's load (hud.cpp:395-475):
-    /// the icons' textures (`SetupNewHudTexture`, hud.cpp:723) and the elements' scheme settings are loaded then, long before
-    /// a level's first frame, which draws with them (B941). A later frame on the same surface and `cl_hud_minmode` reads the
-    /// scheme no more.
+    /// Loads the scheme and lays the HUD out before any frame. `CHud::Init` (hud.cpp:395-475) builds the elements and loads
+    /// the icons' textures (`SetupNewHudTexture`, hud.cpp:723) at the client DLL's load; the elements' scheme settings apply
+    /// in VGUI's first solve after it, also before any level (*interpolated*: that solve's time was not read). A level's
+    /// first frame draws with them (B941). A later frame on the same surface and `cl_hud_minmode` reads the scheme no more.
     /// </summary>
     /// <param name="conVars">The ConVars in force, which the `.res` conditions read.</param>
     /// <returns>Whether there was a `ClientScheme.res` to load; with none there is no HUD (<see cref="Think"/>).</returns>
     public bool LoadScheme(HudConVars conVars)
     {
-        if (_host.Read(SchemePath) is null)
+        // Read for its presence only before a scheme is loaded, as `Think` reads it (B941 review 2).
+        if (_context is null && _host.Read(SchemePath) is null)
         {
             return false;
         }

@@ -257,6 +257,37 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The load lays the HUD out under the watcher's own ConVars** (B941 review 2), copied on the UI thread as the barrier
+    /// goes up, since the console that holds them runs on the UI thread every frame. The control: a ConVar nobody set reads
+    /// its default.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_WithAWatcherConVarSet_LaysTheHudOutUnderIt()
+    {
+        WriteMap();
+        string hud = Path.Combine(_folder, "hud");
+        Directory.CreateDirectory(Path.Combine(hud, "resource"));
+        await File.WriteAllBytesAsync(Path.Combine(hud, "resource", "ClientScheme.res"), []).ConfigureAwait(false);
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            clientConVars: name => name == "cl_hud_minmode" ? "1" : null);
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.SetChosenHud(hud);
+            loader.BuildOverlay();
+
+            (await loader.LoadDemoAsync(WriteDemo("hudconvars")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+            Scene.Hud.HudConVars laidOut = loader.Effects.Hud.ShouldNotBeNull().Viewport.State.ConVars;
+            laidOut.GetBool("cl_hud_minmode").ShouldBeTrue();
+            laidOut.GetBool("cl_hud_playerclass_use_playermodel").ShouldBeTrue("the control: unset, it reads its default of 1");
+        }
+    }
+
     [Test]
     public void LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing()
     {

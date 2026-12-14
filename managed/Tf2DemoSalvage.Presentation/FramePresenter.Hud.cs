@@ -749,7 +749,7 @@ public sealed partial class FramePresenter
     {
         (int wide, int tall) = (_overlay.ViewportWidth, _overlay.ViewportHeight);
 
-        if (_window is not { } window || window.Game() is null || wide <= 0 || tall <= 0)
+        if (_window is not { } window || window.Game() is not { } game || wide <= 0 || tall <= 0)
         {
             _renderLog.LogInformation("{Message}", $"hud scheme left to the first frame: no screen drawn yet ({wide}x{tall}) or no install");
 
@@ -758,6 +758,10 @@ public sealed partial class FramePresenter
 
         (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
         _vguiHost.BeginFrame(wide, tall);
+
+        // Wired as the overlay wires it (B941 review 2): `CHud::Init` builds the elements whole, and a seek may hear this HUD
+        // before any overlay has run.
+        WireHud(_vguiHud, game);
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         bool loaded = _vguiHud.LoadScheme(conVars);
 
@@ -766,6 +770,35 @@ public sealed partial class FramePresenter
             $"hud scheme loaded at the level's load: {loaded}, {wide}x{tall}, in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
 
         return loaded;
+    }
+
+    /// <summary>
+    /// What the HUD reads from the install rather than the frame: the weapon scripts, the items and their attribute hooks,
+    /// the class models and the sound emitters. The overlay wires it each frame, and a level's load before any (B941).
+    /// </summary>
+    /// <param name="hud">The HUD.</param>
+    /// <param name="game">The open install.</param>
+    private void WireHud(VguiHud hud, GameContent game)
+    {
+        _hudScripts ??= new TfWeaponData(path => HudArchives()?.Read(path));
+
+        if (_hudHooks is null && game.Weapons.Items is { } items)
+        {
+            _hudHooks = new AttributeHooks(items);
+            hud.Viewport.PlayerAttribute = _hudHooks.OnPlayer;
+            hud.Viewport.WeaponAttribute = _hudHooks.OnItem;
+            hud.Viewport.Items = items;
+            hud.Viewport.PaintKits = game.Weapons.PaintKits;
+            hud.Viewport.Weapons = game.Weapons;
+        }
+
+        hud.Viewport.Scripts = _hudScripts;
+        hud.Viewport.ClassModels = game.Classes;
+        hud.DeathNotice.SoundEmitter ??= PlayHudSound;
+        hud.Chat.SoundEmitter ??= PlayHudSound;
+        hud.MatchStatus.SoundEmitter ??= PlayHudSound;
+        hud.ItemEffectMeters.SoundEmitter ??= PlayHudSound;
+        hud.Viewport.SoundEmitter ??= PlayHudSound;
     }
 
     /// <summary>This frame's VGUI: the client's HUD, then the tools panel and `CFPSPanel` on it above.</summary>
@@ -835,21 +868,8 @@ public sealed partial class FramePresenter
         }
 
         _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
-        _hudScripts ??= new TfWeaponData(path => HudArchives()?.Read(path));
-
-        if (_hudHooks is null && game.Weapons.Items is { } items)
-        {
-            _hudHooks = new AttributeHooks(items);
-            _vguiHud.Viewport.PlayerAttribute = _hudHooks.OnPlayer;
-            _vguiHud.Viewport.WeaponAttribute = _hudHooks.OnItem;
-            _vguiHud.Viewport.Items = items;
-            _vguiHud.Viewport.PaintKits = game.Weapons.PaintKits;
-            _vguiHud.Viewport.Weapons = game.Weapons;
-        }
-
+        WireHud(_vguiHud, game);
         partAt = Part("hud setup", partAt);
-        _vguiHud.Viewport.Scripts = _hudScripts;
-        _vguiHud.Viewport.ClassModels = game.Classes;
         _vguiHud.Viewport.ParticleSystems = _overlay.Loaded?.Assets?.ParticleSystemsByName;
         _vguiHud.Viewport.ParticleMaterials = _overlay.Loaded?.Assets?.ParticleMaterials;
 
@@ -857,11 +877,6 @@ public sealed partial class FramePresenter
         // basemodelpanel.cpp:407, mdlpanel.cpp:185; B779 review 15), and what the paint packs is uploaded at the overlay's
         // end, before the draw (`MomentScene.UploadGrown`, below; review 16).
         _vguiHud.Crosshair.Settings = _overlay.Crosshair;
-        _vguiHud.DeathNotice.SoundEmitter ??= PlayHudSound;
-        _vguiHud.Chat.SoundEmitter ??= PlayHudSound;
-        _vguiHud.MatchStatus.SoundEmitter ??= PlayHudSound;
-        _vguiHud.ItemEffectMeters.SoundEmitter ??= PlayHudSound;
-        _vguiHud.Viewport.SoundEmitter ??= PlayHudSound;
 
         partAt = Part("hud wiring", partAt);
 
