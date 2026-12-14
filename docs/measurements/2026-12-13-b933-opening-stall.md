@@ -163,6 +163,34 @@ Viewer, the same build in Release (`viewer-20261213-195809-15384.log`, `--measur
 measured 60 seconds of playback, 58 samples (37 rebuild reports), ending at tick 23777; 3746 frames, mean 16.02 ms
 ```
 
+Allocation trace of the Release opening (`dotnet-trace collect --providers Microsoft-Windows-DotNETRuntime:0x1:5`, then
+`alloc-trace <trace> 6 all <from> <to> any`), before (window 60 to 69 s, `viewer-20261213-200623-17264.log`):
+
+```
+34687 large ticks over 9.0 s; 6913 MB, 15371 MB per 20 s
+    3106 MB/20s  Tf2DemoSalvage.Scene.WorldVertex[]
+            3011 MB/20s  Tf2DemoSalvage.Scene.EntityModelSet.PackModels(...)
+    1004 MB/20s  System.Nullable`1[Tf2DemoSalvage.Scene.MapTexture][]
+             992 MB/20s  Tf2DemoSalvage.Scene.MapAssets.LoadUnderGate(class System.String,bool) <- Tf2DemoSalvage.Scene.ModelLoader.Geometry(...)
+     788 MB/20s  System.Nullable`1[Tf2DemoSalvage.Scene.MapCubemap][]
+     549 MB/20s  System.Nullable`1[Tf2DemoSalvage.Scene.MapDetail][]
+     513 MB/20s  System.Nullable`1[Tf2DemoSalvage.Scene.MapBump][]
+20:07:30.271 WARN [render] SLOW FRAME 5540 ms: ... gc 420/98/0 paused 1540 ms
+```
+
+After the material lists are appended (`Appended<T>`; window 50 to 75 s, `viewer-20261213-202536-24800.log`): the four
+nullable array types are gone from the top types.
+
+```
+85157 large ticks over 25.0 s; 14423 MB, 11543 MB per 20 s
+    3353 MB/20s  Tf2DemoSalvage.Scene.WorldVertex[]
+     768 MB/20s  System.Single[]
+     646 MB/20s  System.Byte[]
+     506 MB/20s  Tf2DemoSalvage.Core.Scene.SceneProp
+20:26:39.494 WARN [render] SLOW MOMENT 1191 ms: sample 590.1, drawlist 3.2 (prepare 0.6, players 1.2, place 0, filters 1.3), models 7, pose 5.9 ...
+20:26:41.289 WARN [render] SLOW FRAME 5450 ms: ... gc 400/88/0 paused 1467 ms
+```
+
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):
 

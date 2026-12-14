@@ -1235,11 +1235,14 @@ public sealed class MapAssets
 
         if (Released)
         {
-            Textures = [.. Textures, .. table.Textures.Skip(Textures.Count)];
-            BlendTextures = [.. BlendTextures, .. table.BlendTextures.Skip(BlendTextures.Count)];
-            Bumps = [.. Bumps, .. table.Bumps.Skip(Bumps.Count)];
-            Details = [.. Details, .. table.Details.Skip(Details.Count)];
-            Cubemaps = [.. Cubemaps, .. table.Cubemaps.Skip(Cubemaps.Count)];
+            // **Appended, not copied** (B933 round 8): copying all five whole on every late model was 2.8 GB of the
+            // opening's allocation per 20 s over 1,390 models, and its collections paused the frame. A reader holds a view
+            // of a fixed count, so the entries written past it never race it.
+            Textures = Appended<MapTexture?>.Grow(ref _appendedTextures, Textures, table.Textures);
+            BlendTextures = Appended<MapTexture?>.Grow(ref _appendedBlendTextures, BlendTextures, table.BlendTextures);
+            Bumps = Appended<MapBump?>.Grow(ref _appendedBumps, Bumps, table.Bumps);
+            Details = Appended<MapDetail?>.Grow(ref _appendedDetails, Details, table.Details);
+            Cubemaps = Appended<MapCubemap?>.Grow(ref _appendedCubemaps, Cubemaps, table.Cubemaps);
 
             if (LiveAnimatedDetails is { } live && live.Keys.Any(key => !AnimatedDetails.ContainsKey(key)))
             {
@@ -1256,6 +1259,16 @@ public sealed class MapAssets
 
         return frames;
     }
+
+    private Appended<MapTexture?>? _appendedTextures;
+
+    private Appended<MapTexture?>? _appendedBlendTextures;
+
+    private Appended<MapBump?>? _appendedBumps;
+
+    private Appended<MapDetail?>? _appendedDetails;
+
+    private Appended<MapCubemap?>? _appendedCubemaps;
 
     /// <summary>One model's triangles, or null for anything this load did not find.</summary>
     /// <param name="path">The model path, as the demo names it.</param>

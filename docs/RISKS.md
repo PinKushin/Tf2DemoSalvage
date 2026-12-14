@@ -50462,7 +50462,14 @@ and the probe's cold `PropsAt(6)` is 82.6 ms (measurements/2026-12-13-b933-openi
 rewind logs `gc 456/106/0 paused 1578 ms` (measurements/2026-12-13-b933-opening-stall.md), 106 gen 1 collections in
 one frame. A pause lands in whichever phase allocated, and it stops the classifier's thread too, which would explain
 that run's longest hold of 1,191.8 ms (measurements/2026-12-13-b933-opening-stall.md); *interpolated*, not traced.
-Next step: an allocation trace of the opening, to name what allocates.
+An allocation trace of the opening (measurements/2026-12-13-b933-opening-stall.md) named two owners. The late model
+load copied all five per-material lists whole for every model once the level was released, about 2.8 GB per 20 s
+(measurements/2026-12-13-b933-opening-stall.md); **fixed**, appended behind fixed-count views (`Appended<T>`,
+`AppendedTests`, red with the republished check dropped and with a view's count taken as its array's), and those
+types left the top of the trace. The collections barely moved: 400/88 and 1,467 ms paused against 420/98 and 1,540
+(measurements/2026-12-13-b933-opening-stall.md). The other owner is `EntityModelSet.PackModels`' `WorldVertex[]`,
+3,353 MB per 20 s (measurements/2026-12-13-b933-opening-stall.md): each call reserves the list exactly to what it
+adds, so every call that adds models reallocates all of it. That is the next step, with the model upload (part 1).
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.
