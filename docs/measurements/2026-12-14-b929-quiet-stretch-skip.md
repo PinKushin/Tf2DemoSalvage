@@ -5,8 +5,8 @@
 B929 (`docs/RISKS.md`) filed the cost of a cold pruned-floor memo key: it replays every frame forward from its seed,
 up to about 23,000 frames back on `rgl-pug-2026-08-10-pov`, and a settled variable at rest asked `Listed` on each
 (`docs/measurements/2026-12-07-b920-port-linear-floor-memo.md`). That record's last table ("After the merge review's
-fixes", rounds 1-3) has the range below at 354.6-369.3 ms with a slowest sample of 25.7-26.2 ms; its first table had
-main at 210-281 ms and 15.0-23.2 ms.
+fixes", rounds 1-3) has the range below at 354.6-369.3 ms with a slowest sample of 25.7-26.2 ms; its Observation and
+Prediction give main at 210-281 ms and 15.0-23.2 ms, from `docs/measurements/2026-12-07-b920-port-latch-cut-cost.md`.
 
 ## Change tried
 
@@ -15,8 +15,9 @@ stretch of frames the history receives nothing in, no latch prunes, no flush mov
 the list never runs `Interpolate`'s prune (`interpolatedvar.h:1057`), so those frames replay nothing.
 `IPruneCuts.UnlistedFrom` named the first frame from which no frame to the stretch's end is listed (the frame after
 `SettleFrame` from the arming latch; never the cycle), and `LinearStart` skipped from there to the stretch's end on
-stretches of nine frames or more. Three property tests compare every floor with the frame-by-frame replay, and the
-four review seats of its first round found no inexact floor.
+stretches of nine frames or more. Two property tests compare every floor with the frame-by-frame replay (one
+through the test's own cuts, one through the track's answer) and a third checks the track's answer against `Listed`;
+the branch's review round reported no inexact floor (its commit messages; not re-checked here).
 
 ## Question
 
@@ -40,13 +41,13 @@ Base `36d702238` (the D283 merge branch after B935) and the branch, each four ro
 timeline, one run after the other, not interleaved. The branch ran twice: first on `7a1244f6b` while test builds ran
 beside it, then alone on `53c087fa0`, whose production code differs only in the overflow guard. Both are reported.
 
-**The instrument is not 2026-12-07's**: the restored probe drops the lead report, and the catch-up (the first sample,
+**The instrument is not 2026-12-07's**: the restored probe drops the lead report, and the catch-up (every round's first sample,
 a seek from the start) took 104-138 s today against 634-645 s then, so a figure compared across the two days is
 compared across a changed workload as well as a changed tree.
 
 ## Control
 
-Latch cuts above the target, floors asked and floors replayed: 17,567, 17,587 and 6,400 in every round of both, the
+Latch cuts above the target, floors asked and floors replayed: 17,567, 17,587 and 6,400 in every round of all three runs, the
 2026-12-07 record's, so both sampled the same frames and asked the same floors.
 
 ## Environment
@@ -72,11 +73,12 @@ The owner's Windows 11 workstation, 2026-12-14, Release.
 
 ## Verdict
 
-**Falsified** by the prediction's own test, since the totals and slowest samples are not below the base's, and
+**Falsified** by the prediction's own test: fewer frames were replayed, as predicted, but the totals and slowest
+samples are not below every base round's, and
 **inconclusive** on whether the skip saves time at all (*measured*, rounds 1-3 unless said). The skip removes 319,732 of 975,982 frames
 replayed (a third; *arithmetic*), but no fall in time is resolved. The run alone has totals of 328.4-397.5 ms against
 the base's 303.6-337.0, medians of 84.3-101.0 us against 78.2-84.3, and slowest samples of 19.4-29.8 ms against
-19.0-20.9. The run beside builds has totals of 229.5-399.7 ms, two of them below every base round: a run with
+19.0-20.9. The run beside builds has totals of 229.5-399.7 ms, and round 1's 229.5 (with the warm round's 268.6) sits below every base round: a run with
 contention would be expected to read slower, and why it read faster is not known. So the branch's two runs span
 229.5-399.7 ms, and one base run spans 303.6-337.0. A difference of the size a third fewer replayed frames could make
 is inside that run-to-run spread, so this measurement cannot say whether the skip saves time or costs it. The asks the
