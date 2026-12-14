@@ -366,16 +366,25 @@ public sealed partial class ViewerPresenter
     /// <summary>Where a second of frames went, counted and reported once a second; the window tells it of each frame.</summary>
     public FrameReporter Frames { get; }
 
-    /// <summary>The playback snapshots already logged.</summary>
+    /// <summary>The playback snapshots already logged; <see cref="ClosePlayback"/> starts it again for the next playback.</summary>
     private int _snapshotsLogged;
 
     /// <summary>The line a playback snapshot's cost is logged with (B933).</summary>
     internal const string SnapshotLine = "playback snapshot at tick";
 
-    /// <summary>Logs each playback snapshot's cost once, as the copy timed it (B933).</summary>
+    /// <summary>
+    /// Logs the latest playback snapshot's cost once, as the copy timed it (B933): when the recorder took several between
+    /// two frames (B940), the last of them.
+    /// </summary>
     private void LogSnapshot(Core.Scene.DemoPlayback? playback)
     {
-        if (playback is not { SnapshotCost: { } cost } || cost.Taken == _snapshotsLogged)
+        if (playback is null)
+        {
+            return;
+        }
+
+        Core.Scene.SnapshotTiming cost = playback.SnapshotCost;
+        if (cost.Taken == _snapshotsLogged)
         {
             return;
         }
@@ -383,5 +392,6 @@ public sealed partial class ViewerPresenter
         _snapshotsLogged = cost.Taken;
         _renderLog.LogInformation(
             "{Line} {Tick} took {Milliseconds:0.0} ms, {Collections} generation 0 collections paused {Paused:0.0} ms",
-            SnapshotLine, cost.Tick, cost.Milliseconds, cost.Collections, cost.PausedMilliseconds);    }
+            SnapshotLine, cost.Tick, cost.Milliseconds, cost.Collections, cost.PausedMilliseconds);
+    }
 }

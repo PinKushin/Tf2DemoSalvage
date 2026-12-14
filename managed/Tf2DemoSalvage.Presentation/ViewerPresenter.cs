@@ -1680,6 +1680,7 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _playback?.Dispose();
         _playback = null;
+        _snapshotsLogged = 0;
         _classifying?.Cancel();
         _classifying?.Dispose();
         _classifying = null;

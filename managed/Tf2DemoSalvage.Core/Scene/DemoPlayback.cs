@@ -297,6 +297,7 @@ public sealed class DemoPlayback : IDisposable
             _frames.RemoveRange(frame, _frames.Count - frame);
             _snapshots.RemoveAll(snapshot => snapshot.Frame > frame || ReferenceEquals(snapshot, landing));
             _recordGeneration++;
+            Monitor.PulseAll(_recordLock);
         }
 
         foreach (int later in _landings.Keys.Where(key => key > frame || (key == frame && landing is not null)).ToList())
@@ -421,12 +422,12 @@ public sealed class DemoPlayback : IDisposable
         Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, host.Checkpoint());
         SnapshotTiming cost = new(0, host.PlaybackTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
             GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId);
-        _recorderLast = taken;
         lock (_recordLock)
         {
             // A record changed meanwhile starts the recorder again, and this snapshot is of a playthrough no longer drawn.
             if (generation == _recordGeneration)
             {
+                _recorderLast = taken;
                 _snapshots.Add(taken);
                 _snapshotCost = cost with { Taken = _snapshotCost.Taken + 1 };
             }
@@ -677,6 +678,7 @@ public sealed class DemoPlayback : IDisposable
             // The recorder starts again from the landing: the frames after it are this segment's.
             _snapshots.Add(landing);
             _recordGeneration++;
+            Monitor.PulseAll(_recordLock);
         }
 
         _landings[_frame] = new Landing(landing, drawnBefore);

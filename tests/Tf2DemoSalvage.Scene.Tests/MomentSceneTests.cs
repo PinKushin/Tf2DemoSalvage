@@ -1601,7 +1601,8 @@ public sealed class MomentSceneTests
     /// **The level's precache goes up with the load, not in the first moment** (B933 part 1). The engine loads a model's data
     /// when it is precached: `CModelLoader::LoadModel` (engine.dll 2011 `0x1013b1a0`) calls `Studio_LoadModel` (`0x10137a50`)
     /// with "first load this level", which under `mod_touchalldata` 1 calls `Mod_TouchAllData` (`0x10137580`), which under
-    /// `mod_forcetouchdata` 1 calls `IMDLCache::TouchAllData_Old` (vtable `+0x44`); both default to "1". Here the precache
+    /// `mod_forcetouchdata` 1 calls `IMDLCache::TouchAllData_Old` (vtable `+0x44`); both default to "1". That puts the data in
+    /// the cache; where the device's buffers are built is *not read*, and uploading with the load is the nearest. Here the precache
     /// packs a crate and the upload hands it over; a moment drawing the crate then uploads nothing. The control: one upload.
     /// </remarks>
     [Test]

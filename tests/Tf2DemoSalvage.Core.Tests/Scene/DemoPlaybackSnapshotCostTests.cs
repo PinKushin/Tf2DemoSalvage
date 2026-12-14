@@ -61,4 +61,25 @@ public sealed class DemoPlaybackSnapshotCostTests
         playback.SnapshotCost.Taken.ShouldBeGreaterThan(2);
         playback.SnapshotCost.CopiedOn.ShouldNotBe(Environment.CurrentManagedThreadId);
     }
+
+    /// <summary>
+    /// B940 review 9 (Sonnet): a played frame that drops the record past it, left unrendered, still wakes the idle recorder,
+    /// so it starts again and a wait for it ends. A frame of a different length after a seek back drops the record.
+    /// </summary>
+    [Test]
+    public void WaitForRecorder_AfterAnUnrenderedFrameDropsTheRecord_Returns()
+    {
+        using DemoPlayback playback = Playback();
+        _ = playback.RecordBehind();
+        while (!playback.Host.Stopped)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+        }
+
+        playback.WaitForRecorder();
+        playback.Seek(playback.Host.PlaybackTick / 2, ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+        playback.AdvanceTo(playback.Host.DrawnTick + 0.5, jumped: false).ShouldBeTrue();
+
+        System.Threading.Tasks.Task.Run(playback.WaitForRecorder).Wait(TimeSpan.FromSeconds(30)).ShouldBeTrue();
+    }
 }

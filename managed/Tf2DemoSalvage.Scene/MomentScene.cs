@@ -1788,8 +1788,8 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Hands the level's precache to the device with the load, before any moment (B933 part 1).</summary>
     /// <remarks>
     /// The engine loads a model's data when it is precached (`Studio_LoadModel` → `Mod_TouchAllData` →
-    /// `IMDLCache::TouchAllData`, under `mod_touchalldata` and `mod_forcetouchdata`, both "1"), so its first frame draws
-    /// what the level loaded. Before this the first moment uploaded it: 1,252 ms on z1800's first frame
+    /// `IMDLCache::TouchAllData_Old`, under `mod_touchalldata` and `mod_forcetouchdata`, both "1"), so the level's model data
+    /// is in the cache before its first frame; where the engine builds the device's buffers is *not read*. Before this the first moment uploaded it: 1,252 ms on z1800's first frame
     /// (measurements/2026-12-13-b933-opening-stall.md). Without a device yet, the first moment still does.
     /// </remarks>
     public void UploadPrecached() => UploadIfGrown(PrecacheRoute);
