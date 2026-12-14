@@ -50456,8 +50456,16 @@ tick of a fixture with ended, unborn, never-ended and regressing tracks; red wit
 `>=` for `>` in the born-after search).
 *Measured*, one run: classification 5,200 ms against 25,788 to 29,647 (measurements/2026-12-13-b933-opening-stall.md),
 the longest hold 18.7 ms (measurements/2026-12-13-b933-opening-stall.md). One `sample` of 549.4 ms is left in the rewind
-(measurements/2026-12-13-b933-opening-stall.md), after classification ended, so it is not lock waiting; what it is,
-is the next step.
+(measurements/2026-12-13-b933-opening-stall.md), after classification ended, so it is not lock waiting.
+In Release it is 603.2 ms (measurements/2026-12-13-b933-opening-stall.md), so it is not the Debug build's overhead,
+and the probe's cold `PropsAt(6)` is 82.6 ms (measurements/2026-12-13-b933-opening-stall.md). The frame holding the
+rewind logs `gc 456/106/0 paused 1578 ms` (measurements/2026-12-13-b933-opening-stall.md), 106 gen 1 collections in
+one frame. A pause lands in whichever phase allocated, and it stops the classifier's thread too, which would explain
+that run's longest hold of 1,191.8 ms (measurements/2026-12-13-b933-opening-stall.md); *interpolated*, not traced.
+Next step: an allocation trace of the opening, to name what allocates.
+**The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
+precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
+there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.
 
 **Seen** (the first report, kept as history; its "no reading" and "not traced" are superseded by **Traced** above)
 in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens

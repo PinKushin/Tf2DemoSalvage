@@ -151,6 +151,18 @@ Viewer, round 8 with the hierarchy's change index (`viewer-20261213-194915-29804
 measured 60 seconds of playback, 57 samples (37 rebuild reports), ending at tick 23785; 3688 frames, mean 16.27 ms
 ```
 
+Viewer, the same build in Release (`viewer-20261213-195809-15384.log`, `--measure 60`):
+
+```
+19:59:25.837      [demo] timeline listings classified in 4931 ms, longest hold 1191.8 ms (entity 15 frames 17515 to 17547)
+19:59:26.228 WARN [render] STALL (moment) uploading 11068755 vertices took 1142 ms because the model set grew to 1390
+19:59:26.375 WARN [render] SLOW MOMENT 1802 ms: sample 60.2, drawlist 54.8 (prepare 15.5, players 9.6, place 0.2, filters 29.5), models 1529.6, pose 135.5 ...
+19:59:27.010 WARN [render] SLOW MOMENT 1216 ms: sample 603.2, drawlist 2.3 (prepare 0.6, players 0.8, place 0, filters 0.8), models 2, pose 9.2 ...
+19:59:27.053      [render] rewind rebuilt entities from 6 ticks before 6 in 3803.0 ms over 0 frames
+19:59:28.716 WARN [render] SLOW FRAME 5481 ms: sound 77.1, camera 435, project 0, advance 3891.1, capture 0.2, hud 1077.3, draw 0; unaccounted 0.1 ms; gc 456/106/0 paused 1578 ms
+measured 60 seconds of playback, 58 samples (37 rebuild reports), ending at tick 23777; 3746 frames, mean 16.02 ms
+```
+
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):
 
