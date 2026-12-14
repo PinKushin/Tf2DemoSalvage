@@ -208,6 +208,27 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The players' appearance is built with the level, not in the first frame** (B933): its weapon scripts, sentences and
+    /// face lengths are read from the archives, which `W_Precache` does at level start (`PrecacheFileWeaponInfoDatabase`,
+    /// `c_world.cpp:149`); built by the first moment instead, they cost the opening rewind about 1.7 s. The control: the
+    /// install is open, so there is something to build from.
+    /// </remarks>
+    [Test]
+    public void LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("appearance")).Loaded.ShouldBeTrue();
+            loader.Game.ShouldNotBeNull("the control: the install is open");
+
+            loader.Moment.Appearance.ShouldNotBeSameAs(DemoAppearance.None);
+        }
+    }
+
     [Test]
     public void LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing()
     {

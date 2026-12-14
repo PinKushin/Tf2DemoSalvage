@@ -334,8 +334,8 @@ public sealed class DemoSystems
                 WatcherConVar = name => ClientConVars?.Invoke(name),
 
                 // **The corpse's own bodygroups** (B395). `_moment.Appearance` is replaced when the
-                // archives open — `PlayerAppearances` fills it on the first moment that can answer
-                // — so this reads the property per call rather than capturing today's value, which
+                // archives open — the level's precache fills it, or failing that the first moment
+                // (B933) — so this reads the property per call rather than capturing today's value, which
                 // would be `DemoAppearance.None` for the life of the demo.
                 Appearance = () => moment.Appearance,
                 Bodygroups = () => Bodygroups,
@@ -353,8 +353,8 @@ public sealed class DemoSystems
 
         // **Forgotten rather than rebuilt.** The archives open later than this, so building the
         // appearance now reads nothing and caches that nothing for the life of the demo — the first
-        // attempt did exactly that. `PlayerAppearances` fills it on the first moment that can
-        // answer.
+        // attempt did exactly that. The level's precache fills it once the install is open (B933),
+        // and failing that the first moment that can answer.
         moment.Appearance = DemoAppearance.None;
 
         // **The demo half of the appearance.** The install half is set by `LevelSystems.Install`,

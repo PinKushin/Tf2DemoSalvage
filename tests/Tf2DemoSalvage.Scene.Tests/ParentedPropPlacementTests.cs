@@ -223,6 +223,11 @@ public sealed class ParentedPropPlacementTests
                 // load-set prop are none of them a NextBot.
                 nameof(SceneProp.NoIk),
 
+                // **`TfWearable`, a `CTFWearable` class that draws its networked model** (D283 group D,
+                // `tf_item_wearable.cpp:453-509`). Only `DemoTimeline` has the entity's class; false is the true answer for
+                // a player, a viewmodel, a corpse and the synthetic load-set prop, none of them a wearable.
+                nameof(SceneProp.TfWearable),
+
                 // **`ItemTeam`, the item view's `m_iTeamNumber`** (B754). `DemoTimeline` sets it from the entity and
                 // `ViewmodelScene`'s weapon props from the viewmodel's weapon; null is the true answer for a player, a
                 // corpse and the synthetic load-set prop, which are not econ items.

@@ -208,6 +208,8 @@ public static class StallReport
                 CultureInfo.InvariantCulture,
                 $"SLOW MOMENT {total:0} ms: sample {Ms(sampleTicks):0.#}" +
                 $", drawlist {Ms(phases.DrawList):0.#}" +
+                $" (prepare {Ms(phases.DrawListParts.Prepare):0.#}, players {Ms(phases.DrawListParts.Players):0.#}" +
+                $", place {Ms(phases.DrawListParts.Place):0.#}, filters {Ms(phases.DrawListParts.Filters):0.#})" +
                 $", models {Ms(phases.Models):0.#}" +
                 $", pose {Ms(phases.Pose):0.#}" +
                 $" (lighting {lighting:0.#}, viewmodel {viewmodel:0.#}" +

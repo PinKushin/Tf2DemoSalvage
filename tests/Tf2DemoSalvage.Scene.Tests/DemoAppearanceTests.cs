@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// `_moment.Appearance` as a side effect, and a side effect is exactly what goes missing.
 ///
 /// **Laziness is a real constraint, not an optimisation.** The archives open AFTER the demo is
-/// applied, so building at load time silently produced nothing — the first attempt did precisely
+/// applied, so building as the demo opens silently produced nothing — the first attempt did precisely
 /// that. These tests pin that a call with no install changes nothing and does not poison the cache.
 /// </remarks>
 public sealed class DemoAppearanceTests

@@ -50181,6 +50181,154 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B941 — the HUD's first painted frame loads its materials, about a second (2026-12-14) — OPEN
+
+**Seen** while closing B933 (measurements/2026-12-13-b933-opening-stall.md): the frame that holds z1800's opening rewind
+spends `hud` 1,058.1 to 1,433.1 ms in six runs (measurements/2026-12-13-b933-opening-stall.md), and its log lines in that frame
+are the HUD's materials reported as they load (`blended 'HUD/d_images' shader 'UnlitGeneric'`, `HUD\color_panel_red`
+and the rest), so the HUD reads its textures on its first paint, in a frame. *Not read*: when the engine loads them;
+VGUI's `DrawSetTextureFile` is called from the HUD elements' scheme and paint code, and whether that is during the
+level's loading screen is the question. *Not traced*: how much of the 1.1 s is the materials and how much the frame's
+collections (`gc 312/74/0 paused 1141 ms` in that frame, measurements/2026-12-13-b933-opening-stall.md; a pause spreads across phases). Not B933's: that bug is
+the rewind's `sample` and `drawlist`.
+
+**The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md). In the two
+runs with its `SLOW CAMERA` line it is particles 316 and 322 ms and `device` 118 and 112 ms (measurements/2026-12-13-b933-opening-stall.md):
+the particles' first simulation and a model's first draw (*interpolated* from the phase names; the `SLOW CAMERA` line
+reads 434 ms where the frame's line reads 435 to 436; measurements/2026-12-13-b933-opening-stall.md). Later `camera` spikes in the same document are `device`, a
+model's first draw. *Not traced*: inside the particles' share. Filed here because it is the same first frame.
+
+## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — FIXED (2026-12-14)
+
+**Found while tracing B933's opening.** `DemoPlayback.Recorded` takes a snapshot of the host each time playback passes
+the spacing (`ViewerPresenter.SnapshotSeconds`, 5 demo seconds, a placeholder: D283 step 4, question 6), and the
+snapshot is a whole deep copy (`DemoHost.Checkpoint`, `StateCopy.Of`) on the render thread, inside the frame's `camera`
+phase. TF2 takes no snapshot: its seek back reloads the file (`CDemoPlayer::SkipToTick`, finding 118), so the hitch is
+a cost of our above-Valve seek (D282) paid during playing, which is what parity forbids it to cost.
+
+*Measured* on z1800 from tick 20000, Release, `--measure 30`, one for one with the new `playback snapshot at tick N`
+line: a slow frame with `camera` 277 to 296 ms every 5.2 s (measurements/2026-12-13-b933-opening-stall.md),
+each snapshot 258 to 334 ms with 23 to 28 generation 0 collections (measurements/2026-12-13-b933-opening-stall.md).
+**Partly fixed on B933's branch:** the copier clones each object and array whole (`MemberwiseClone`) and writes back
+only a reference whose copy is another object, where it read and wrote every field through reflection and boxed each
+primitive. After: 152 to 236 ms a snapshot (measurements/2026-12-13-b933-opening-stall.md),
+with 57 to 80 ms of the runtime's pause in each (measurements/2026-12-13-b933-opening-stall.md). *Tested*: `StateCopyTests` and the snapshot and
+seek suites, 397 (red with a reference array's elements left uncopied, with an unchanged struct's copy swapped for its
+clone's, and with a `NotCopied` field not reset); `SnapshotCost_PlayingToTheEnd_NamesEachSnapshotOnTheFrameThatTookIt`
+for the line (red with its tick off by one).
+
+**Tried and not kept:** memoising the copier's type questions alone, hitches of 264 to 313 ms (measurements/2026-12-13-b933-opening-stall.md);
+and reusing an earlier snapshot's unchanged objects (D217 step 3's `prior`): the second snapshot created about a
+tenth of the objects and took as long, 284.7 to 355.5 ms (measurements/2026-12-13-b933-opening-stall.md), because the
+comparison reads every field through reflection as the copy did.
+
+**Then:** a copy of the whole host still cost a frame of up to 236 ms (measurements/2026-12-13-b933-opening-stall.md), and nothing that walks the graph by reflection
+gets near a frame's budget. Two ways out were offered: (1) take the snapshot OFF the render thread, from a second host
+that replays the frames recorded (D282 already replays them exactly), at the cost of that host's processor time; or (2)
+keep the host's large state where a snapshot can share it until written. The owner, 2026-12-13: *"1 i guess, the whole
+checkpoint system was suppose to be dynamic based on memory and speed"*. Recorded as a pick from the two offered (D183),
+not as a decision he settled; the second half is D283 Q6's target, with speed added.
+
+**Option 1, built.** `DemoPlayback.RecordBehind` starts a recorder on its own thread: a host of its own, restored from
+the record's last snapshot, replays each rendered frame (`RunFrame` with the frame's time, then `RenderView` with its
+gates) and takes the snapshot due after it, which is the copy playing took (a held frame's `RenderHeld` writes nothing a
+later frame reads: `RunFrame` resets `_rendered` and `_preRender`). Dropping frames it has replayed (`Forget`) starts it
+again from the last snapshot left; reaching a landing's frame (`Land`) starts its host again from the landing, so a
+recorder still behind when a jump lands snapshots the ground before it first. Before `RecordBehind`, a render replays its frame on the
+recorder's host in place, so every existing seek test runs through the recorder's snapshots. *Measured*, z1800 from tick
+20000, Release, `--measure 60`: no slow `camera` frame at any of the 12 snapshots after the jump, where the build before
+had one of 176.5 to 205.5 ms at each (measurements/2026-12-13-b933-opening-stall.md). *Tested*: the snapshot and seek
+suites, 404 (red with `Land` not starting the recorder again: 6; with `Forget` not: the new
+`Seek_AfterATurnPlayedPastTheFirstPlaythroughsFrames_LandsOnTheSecond`, both cases; with the recorder never on its own
+thread: `SnapshotCost_WithTheRecorderBehind_IsCopiedOffThePlayingThread` and three more).
+
+**Review 9** (Fable; Gemini and Grok found the wait and log faults fixed with it) found that `Land` restarted the
+recorder at the landing, so a recorder still behind lost the snapshots of the ground before it. Now 407 in those suites; red with the recorder not starting again at a landing's
+frame: 7; red with `Land` restarting it as before: the new `RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`;
+red with `Dispose` not waking it: the new `RecordBehind_DisposedAfterPlaying_Ends`. Left as the walk does, *read from
+our code, not measured, not changed*:
+the recorder's host calls the presenter's per-player callbacks from its own thread as the walk's already does (the
+prediction is locked for that, `RecorderPrediction.FrameThrough`), and `Dispose` does not wait for a frame in flight.
+
+**Review 10** (Sonnet, Fable) found two more ways `Forget` restarted the recorder at a landing: a recorder that had never
+run matched a null landing, and one yet to start again still showed the frame it had reached before. It now starts again
+from the last snapshot no later than what it has replayed: its start, if it is yet to start again. Red with the old
+rule: `Forget_WhileTheRecorderIsYetToStartAgain_StartsItNoLaterThanBefore` and the dropped-after case of
+`RecordFrame_BehindPlaybackWhenAJumpLands_SnapshotsTheGroundBeforeTheLanding`. *Untested*: a recorder that faults
+ending `WaitForRecorder` (no test faults it), and `StateCopy` resetting a `[NotCopied]` nullable (no such field).
+
+**Review 11** (Fable) found that `Land` replacing a landing that ran no frame left a recorder that had reached it on the
+removed one; once a frame played from the ground before dropped the new landing, the recorder copied its host from the
+old landing and filed snapshots of the walk's ground under the frames played. `Land` now moves such a recorder to the
+new landing. Red without that: `Land_ReplacingALandingTheRecorderReached_StartsTheRecorderFromTheNewOne`, on eight
+opening seeds. *Measured, not explained*: that test first compared digests after seeks into the snapshots' ticks and
+stayed green with the fix removed; it compares each snapshot's frame and tick with a recorder that kept up instead.
+Whether the seek tests' `Digest` can tell a state played from a walk snapshot from one played from the start on
+`Demo(2)` is *not established*.
+
+**The spacing, picked from the machine** (D283 Q6, the owner's menu pick "memory sets it, speed caps it", D183).
+`SnapshotSpacing` replaces the fixed 5 s: the walk and the recorder report each copy's size (what `Checkpoint` allocated
+on their thread) and the recorder each synced frame it replays, the very frames a seek back replays; `Due` reads the
+spacing those give, never under a second, and with no memory free no snapshot after the first. A slower replay narrows
+the next spacing but not the gaps already left, so `Near` reads the widest gap between the snapshots still held, the
+recorder's and the walk's, or the spacing now (review 21, Grok; reviews 22 and 23, Fable). Behind a landing the gap
+runs only to the ground drawn before the jump: a seek into ground a jump skipped lands from the walk (D284), but one
+into the ground drawn replays it (review 25, Sonnet). Read from the lists at `Near`, not kept as a
+running maximum, because review 24 (Grok) found a running maximum outlives the snapshots `Forget` drops; four rounds had
+each patched that bookkeeping, so per D269 the method changed rather than a fifth patch. *Measured* on z1800: 64.6 to 85.7 s, from
+copies of 51 to 59 MB against 4.4 to 5.5 GB free; the speed term from the recorder is 0.01 s at the first snapshot
+(the opening's frames alone) and 1.07 s at the next, far under the memory term either way
+(measurements/2026-12-13-b933-opening-stall.md). A jump
+forward lands from a walk snapshot past the host when that snapshot saves more than a quarter second, rather than
+replaying up to a whole spacing on the drawing thread (reviews 21 and 22, Fable). *Tested*: `SnapshotSpacingTests`, 19,
+exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken as the closest spacing:
+two); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
+`RunFrame_ARecordedSnapshotWithNoMemoryToSpare_WidensTheSpacing` (red with the copy's size not reported, each at its own
+site); `RunFrame_TheRecordersReplay_SetsTheSpeedTerm` (red with the replay not timed);
+`AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red with the walk snapshot's test inverted);
+`AdvanceTo_AfterAWiderGapWasLeft_PlaysHereWithinIt` (red with `Near` reading the spacing now alone);
+`WidestGap_TwoRecordedSnapshots_IsTheirGap` (red, with the first, with `WidestGap` returning nothing);
+`WidestGap_AfterALandingFromTheWalk_IsTheGapBefore` (red with the skipped ground behind a landing counted);
+`WidestGap_AfterALandingPastGroundWithNoSnapshot_CountsTheGroundDrawn` (red with that too, and with the ground drawn
+before the landing not counted).
+
+**The cost of that spacing, for the owner to weigh:** a seek back replays from the snapshot before it, up to one spacing:
+at the recorder's 10.7 demo seconds a wall second, up to about 7 s on z1800 at the 74.6 s spacing (*arithmetic*, from
+the logged line; measurements/2026-12-13-b933-opening-stall.md). The earlier runs' rates timed the walk's frames, not
+a seek's, so no figure is taken from them (review 22, Grok). The quarter of
+free memory and the tenth of a second are the lead's judgements (D283 Q6), the numbers to move if that is too slow.
+
+**Not established, left as measurements:**
+- The copy's collections stop every thread. Near the two snapshots of a 200 s run the slowest frames were 30 and 99 ms (measurements/2026-12-13-b933-opening-stall.md),
+  against 176.5 to 205.5 ms before the recorder (measurements/2026-12-13-b933-opening-stall.md); whether the 99 ms frame is the copy or the scene is *not separable* on
+  the loaded machine it was measured on (measurements/2026-12-13-b933-opening-stall.md). It now comes once a spacing,
+  about 85 s, rather than every 5.
+- The recorder runs every frame's host work a second time, on another core. Its processor cost is *not measured*; the
+  walk, doing the same work, replays 10 to 12.7 demo seconds a second, so about a tenth of a core at normal speed
+  (*interpolated*: the recorder replays the rendered frames, not the walk's tick-long ones).
+
+## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
+
+**Seen** in B933's measurements (measurements/2026-12-13-b933-opening-stall.md), on `cdf5f42d4` and on B933's branch
+alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model decals: a seek to 20000 replayed ticks
+18374-19999, posing 834 of them, in 44641 ms (… building 43918 …)` on the control and 49,968 ms after (measurements/2026-12-13-b933-opening-stall.md),
+and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
+51,653 ms (measurements/2026-12-13-b933-opening-stall.md). `building` is nearly all of the replay.
+
+**The window thread dispatches nothing through it** (*measured*, reviews 5 and 6; the start times are *arithmetic*):
+`window thread dispatched nothing for 52165 ms, until now` at 17:44:00.086, so from 17:43:07.92, which covers the replay's line (measurements/2026-12-13-b933-opening-stall.md);
+on the control 47,465 ms back from 17:22:10.896, covering its replay line too (measurements/2026-12-13-b933-opening-stall.md).
+The replay lies inside the slow frame (*arithmetic* on the log's timestamps, measurements/2026-12-13-b933-opening-stall.md):
+the frame, logged at 17:44:00.420 and 52,438 ms long, began at 17:43:07.98 (measurements/2026-12-13-b933-opening-stall.md),
+39 ms (arithmetic) before the jump's own line, and the replay's line is logged at 17:43:59.162, inside it; that the frame's
+`advance` (51,653.1 ms, measurements/2026-12-13-b933-opening-stall.md) ran the replay is inferred, not read.
+*Not established*: whether the slow frame falls inside the 60 measured seconds; the frame counts cannot say (review 2,
+Grok), since `--measure` counts playback seconds and 3,883 frames at 15.45 ms (measurements/2026-12-13-b933-opening-stall.md)
+is 60 s with or without it. *Withdrawn* (review 4, Sonnet, Fable): that
+no per-second `frame rate N fps` line falls in that window; in both logs the first such line comes only after the
+replay (measurements/2026-12-13-b933-opening-stall.md), so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
+step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
+
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
 
 **Seen** (D283 group F, review round 9, finding 118): on the session rig's last frame the transport stands on 120, the
@@ -50353,9 +50501,169 @@ paint, per `MIX_MixChannelsToPaintbuffer`, FUN_180040ae0, or by an asynchronous 
 zero-sample static sound is still refused as unplayable before the channel check. The phase 2 UI test has not been run
 on this fix; this heading says FIXED only after it passes.
 
-## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — OPEN
+## B933 — the opening seek stalls in `sample` and `drawlist` (2026-12-09) — FIXED 2026-12-14
 
-**Seen** in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
+**Closed 2026-12-14.** The lock waiting (2026-12-13), the model upload (part 1: at the load, inline models with it) and
+the residual `sample` (part 2: the snapshot moved off the thread by B940's recorder, the schema lookup indexed) are each
+fixed below. What the rewind still spends is the replayed signon's parse and flattening. *Read in part*: engine-2011.dll
+`0x10044c90`, a loop over a demo's commands to `dem_stop` that reports "Error parsing network data tables during demo
+playback.", parses the payload (`0x1002ee50`) each time it reads `dem_datatables`, so reading the command costs the
+engine a parse too. *Not read*: the per-frame playback reader, and what the engine does on a backward
+`demo_gototick`: its handler (`0x100c63f0`) calls the demo player's vtable `+0x38` through `0x103c86a8`, set at
+run time, so the static image does not name the target. So whether the engine pays the parse again where our rewind
+(this viewer's feature) replays from the start is not established. The player appearance the rewind built is built at
+the precache now (below). The same frame's `hud` and `camera` are B941.
+
+**Traced 2026-12-13** (`docs/measurements/2026-12-13-b933-opening-stall.md`): on `cdf5f42d4` the stall was 18.4 s, in
+the **opening rewind to tick 6**, not the seek to 20000 (1.5 s over 25 frames). It was lock waiting behind B932's
+classifier, twice over. First, `ClassifyListings` held the sampling lock for a whole track, a `PropsAt` waiting up to
+1.9 s on z1800 (measurements/2026-12-13-b933-opening-stall.md: the `classify-contention` probe, against 73 ms alone): `sample` 13.3 s. Second,
+once chunked, the frame's holstered weapons took the lock once each in `HiddenPropAt`, and `Lock` lets the releasing
+thread re-enter ahead of a waiter, so each waited several chunks: `drawlist` → `prepare` about 2 s a moment, and a
+`dotnet-trace` put 10.3 s of 12.3 s under `HiddenPropAt` in `Lock.TryEnterSlow` (*measured*).
+
+**Fixed**: `ScenePropTrack.ClassifyListingsFor` classifies a track at least `DemoTimeline.ListingChunk` (32) frames
+further, always to the end of the stretch it reaches, so one hold is at least a stretch and is not bounded by the chunk.
+`ClassifyListings` takes the lock per chunk. Every frame-side holder (`PropsAt`, `NoteBonesSetUp`, `HiddenPropAt`)
+enters through `EnterForFrame`, counted while it waits, and the classifier spins without the lock while any frame
+waits. A frame's calls come back to back, so the classifier can still take a chunk between two of them. The slow-moment
+line now names `drawlist`'s parts, which is how `prepare` was found. *Tested*:
+`ClassifyListingsFor_ChunksOfALongTrack_StopShortThenAskEachStretchOnce` (red with the chunk bound removed),
+`YieldToFrames_WhileAFrameWaitsForTheLock_GivesWayAndTheCountClearsOnceItIsIn` (red with the waiting count never
+raised) and `Moment_WithDrawListParts_NamesEachPart` (red with two parts swapped). *Measured* after: the opening rewind
+3.7 to 5.1 s against 18.1 to 18.4 s (measurements/2026-12-13-b933-opening-stall.md); the `drawlist` of its slow moment
+59.2 to 66.7 ms (measurements/2026-12-13-b933-opening-stall.md); classification finishes in 25.8 to 27.4 s in the
+viewer (logged now: `timeline listings classified in`; measurements/2026-12-13-b933-opening-stall.md).
+
+**Review 1 (Sonnet, Fable, Gemini, GLM, Grok):** with the opening fast, the jump to 20000 took 5.0 to 5.2 s over 25
+frames against 1.46 s on `cdf5f42d4` (Fable; measurements/2026-12-13-b933-opening-stall.md). The jump arrived before
+classification reached tick 20000, so the window thread classified each track it asked for: the probe's
+`PropsAt(20000)` takes 2,915 ms on a fresh timeline and 9 ms on a classified one (measurements/2026-12-13-b933-opening-stall.md).
+**Fixed**: `ClassifyListings` takes a first tick, classifies every track through it, then every track to the end.
+*Measured*: the jump 1,508.2 ms over 25 frames, one run (measurements/2026-12-13-b933-opening-stall.md). Also fixed in
+that round: `ClassifyListingsFor` refused no chunk of zero or less and looped for ever on one (Grok; no production
+caller passes one, the chunk is the constant 32), and the classified log line reads the result rather than the token,
+which a cancel could race (Sonnet). A 1 ms gap after each frame's release, meant to stop the classifier slipping in
+between one frame's calls, changed neither the jump nor the classification time (measurements/2026-12-13-b933-opening-stall.md).
+
+**Review 2 (Sonnet, Fable, Gemini, GLM, Grok):** the gap was deleted (Sonnet, Fable): it showed no benefit, and by
+reasoning (not measured) it would starve the classifier outright once a frame's calls come under 1 ms apart, as
+uncapped frames can. The first tick was set on the presenter before the command line's load and cleared only after a
+load with a timeline, so a failed or superseded load carried `--tick` into the next demo opened (all five), and a
+`--tick` with several files never set it (Fable). The presenter now asks the session as classification starts
+(`ViewerPresenter.ClassifyFirstThrough`, a `Func<int>`), and the session answers `--tick` until the opening has sought,
+then 0 (`ViewerSession` constructor); a first tick of 0 or less skips the first pass (Sonnet). *Tested*:
+`ClassifyListingsThrough_AnOpeningTick_ReachesItOnEveryTrackAndNoFurther` (red with the first pass ignoring its tick,
+and with `>=` for `>`, a track standing on the tick; Fable) and
+`LoadDemo_ATickWithSeveralDemosNamed_ClassifiesTheFirstOpenedThroughIt` (review 3, Fable; red with the session
+answering 0) and
+`LoadDemo_ATickOnTheCommandLine_IsClassifiedFirstUntilTheOpeningSeeksThere` (red with the session ignoring whether the
+opening sought), which reads the new log line `timeline listings classified through tick N first`. *Measured*, one
+run of this build: the jump 1,851.8 ms over 25 frames and the opening rewind 5,120.7 ms (measurements/2026-12-13-b933-opening-stall.md);
+whether the gap's removal or the first pass running during the rewind costs the difference is *not established*.
+
+**Reviews 3 to 5 (Sonnet, Fable, Gemini, GLM, Grok):** no code defect. Round 3 added the several-demos test
+(`LoadDemo_ATickWithSeveralDemosNamed_ClassifiesTheFirstOpenedThroughIt`). **D269 at round 5:** the cause was that
+every finding since round 3 corrected a doc claim the round before had just added (a widened range, B938's reading of
+the log). The method changed: round 5 read only the last commit's changed sentences against their raw lines, and its
+findings were wording in those sentences.
+
+**Not tested**: that the classifier never takes the lock while a frame waits; the test above proves only that it sees
+the waiting frame. **Its cost**: a frame thread that never pauses starves the classifier (the probe, which samples back
+to back: 684 s; measurements/2026-12-13-b933-opening-stall.md). The viewer's frames pause, but a far jump to a tick other
+than the opening one, before classification ends, still classifies on the window thread, as B932 says. Not measured on
+a Release viewer with `+fps_max 0`. The far jump before classification ends is B932's own "Still open".
+**Still open, finished on this branch (D261; round 8 first filed the upload as B939, withdrawn):** the opening rewind's
+remaining 3.7 to 5.1 s (measurements/2026-12-13-b933-opening-stall.md) has two parts.
+(1) The first model upload, 882 ms on the control and 1384 ms on review 2's build (measurements/2026-12-13-b933-opening-stall.md),
+in a moment whose `models` is 1,218.5 to 1,890.2 ms (measurements/2026-12-13-b933-opening-stall.md); it predates B933.
+(2) `sample` left in the rewind's other moments (round 8, Fable), 732.7 ms on the control (measurements/2026-12-13-b933-opening-stall.md),
+510.7 ms on the first-pass build and 867.8, 196.3 and 103.2 ms on review 2's (measurements/2026-12-13-b933-opening-stall.md).
+*Not established*: what either cost waits on, and whether the engine pays it.
+**Round 8, part (2) traced and fixed:** the classifier's longest single hold was 1,109.5 and 1,378.3 ms (measurements/2026-12-13-b933-opening-stall.md),
+the second on entity 9, a player, over frames 18283 to 18315 (measurements/2026-12-13-b933-opening-stall.md), about 43 ms a frame
+(arithmetic). A probe trace put `TrackSlots.DescendantsStateChangesAfter` at 7.42% exclusive of the run
+(measurements/2026-12-13-b933-opening-stall.md): each frame asked every track that ever hung from or below the slot.
+**Fixed**: over the timeline's finished tracks (`TrackSlots.Finished`) an index answers it exactly, not as a bound: a
+track answers null at or past its span's last tick and one constant below its first (`ScenePropTrack.OwnStateSpan`),
+so the answer is the earliest of the tracks alive at the tick, found by bucket and asked as before, and a suffix
+minimum of the constants of those born after it. A checkpoint's trim, over tracks still growing, keeps the walk.
+*Tested*: `DescendantsStateChangesAfter_AFinishedSet_AnswersAsTheWalkAtEveryTick` (the index against the walk at every
+tick of a fixture with ended, unborn, never-ended and regressing tracks; red with the alive bucket missed, and with
+`>=` for `>` in the born-after search).
+*Measured*, one run: classification 5,200 ms against 25,788 to 29,647 (measurements/2026-12-13-b933-opening-stall.md),
+the longest hold 18.7 ms (measurements/2026-12-13-b933-opening-stall.md). One `sample` of 549.4 ms is left in the rewind
+(measurements/2026-12-13-b933-opening-stall.md), after classification ended, so it is not lock waiting.
+In Release it is 603.2 ms (measurements/2026-12-13-b933-opening-stall.md), so it is not the Debug build's overhead,
+and the probe's cold `PropsAt(6)` is 82.6 ms (measurements/2026-12-13-b933-opening-stall.md). The frame holding the
+rewind logs `gc 456/106/0 paused 1578 ms` (measurements/2026-12-13-b933-opening-stall.md), 106 gen 1 collections in
+one frame. A pause lands in whichever phase allocated, and it stops the classifier's thread too, which would explain
+that run's longest hold of 1,191.8 ms (measurements/2026-12-13-b933-opening-stall.md); *interpolated*, not traced.
+An allocation trace of the opening (measurements/2026-12-13-b933-opening-stall.md) named two owners. The late model
+load copied all five per-material lists whole for every model once the level was released, about 2.8 GB per 20 s
+(measurements/2026-12-13-b933-opening-stall.md); **fixed**, appended behind fixed-count views (`Appended<T>`,
+`AppendedTests`, red with the republished check dropped and with a view's count taken as its array's), and those
+types left the top of the trace.
+The collections barely moved: 400/88 and 1,467 ms paused against 420/98 and 1,540 (measurements/2026-12-13-b933-opening-stall.md). The other owner is `EntityModelSet.PackModels`' `WorldVertex[]`,
+3,353 MB per 20 s (measurements/2026-12-13-b933-opening-stall.md): each call reserves the list exactly to what it
+adds, so every call that adds models reallocates all of it. **Fixed**: it reserves `PackHeadroom` (65,536 vertices)
+past that (`EntityModelSetPackingTests`, red with the headroom dropped), and `PackModels` fell from 3,011 to 30 MB per
+20 s in the frame (measurements/2026-12-13-b933-opening-stall.md). The pause did not follow: 396/90 and 1,398 ms, and
+420/95 and 1,415 untraced, with `sample` 537 to 566 ms (measurements/2026-12-13-b933-opening-stall.md). What is left
+allocating in the frame is mostly `StateCopy.Of`, 2,224 MB per 20 s, and the corpse advance, 1,761
+(measurements/2026-12-13-b933-opening-stall.md).
+**What the residual `sample` is (traced):** the rewind's moment replays the playback host, and its first frame after
+`dem_synctick` takes the first snapshot, a whole `StateCopy.Of` of the host: 32.2% of that moment's samples
+(measurements/2026-12-13-b933-opening-stall.md). The same copy ran every 5 demo seconds while playing, which was
+**B940** (now off the render thread, its spacing picked from the machine). The copier now clones each object whole and writes back only the references that change:
+the snapshot at tick 0 fell from 291.6 to 186.0 ms (measurements/2026-12-13-b933-opening-stall.md),
+the opening rewind from 3,565.1 to 3,803.0 ms to 2,846.7 (one run; measurements/2026-12-13-b933-opening-stall.md),
+and its slow frame from 5,275 to 5,481 ms to 4,196 (one run; measurements/2026-12-13-b933-opening-stall.md).
+`sample` keeps 462.8 ms, of which the snapshot is about 186 (measurements/2026-12-13-b933-opening-stall.md),
+so part (2) stays open behind B940, with the model upload (part 1).
+**After B940's recorder (2026-12-14, traced):** the tick-0 snapshot now runs on the recorder's thread, logged after the
+rewind, and the rewind's `sample` moment is 264 to 302 ms (measurements/2026-12-13-b933-opening-stall.md). On the render
+thread 72% of the replay was `DemoHost.ReadDataTables` at the replayed `dem_datatables`, 39% `SchemaClasses.Inherits`,
+which asks `DemoSchema.FindTable`, a scan over every table, once per table it visits. **Fixed**: `FindTable` answers by
+a name index, the first of a name in wire order as the scan did (`DemoSchemaTests.FindTable_ANameCarriedTwice_AnswersTheFirstInWireOrder`,
+red with the last of a name kept). *Measured*, one trace each: the replay's samples 89 to 56, `ReadDataTables`' 64 to
+32, `Inherits` 7.1% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
+run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
+flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read).
+**The rest of the rewind (2026-12-14):** 528 render-thread samples of it (*traced*), about 1.9 s (*arithmetic*, at 3.6 ms a sample, the rate of an earlier trace on this demo; measurements/2026-12-13-b933-opening-stall.md),
+were the player appearance, built by the first moment: the weapon scripts, the sound caches' sentences and the
+face sounds' lengths, read from the archives. The engine reads the weapon scripts at level start (`W_Precache` calls
+`PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`). **Fixed**: the level's precache builds it
+(`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`, red before the call). A file the
+archives cannot read answers null there (`GameArchives.ReadUntimed` takes the error per source), so the build finishes
+without it; a malformed `scenes.image`, which `SceneImage.Read` or a scene's LZMA decode throws on, is logged and left for the first frame, which
+throws as it did before, so the load neither refuses the demo nor skips what follows (`MomentPresenterTests.PrecacheAppearance_AMalformedSceneImage_LeavesItForTheFrame`,
+review 16). *Measured*, two runs after: the rewind 1,122 and 831 ms, against 1,639 to 2,241 ms in six runs before (measurements/2026-12-13-b933-opening-stall.md). That the sentences and the face lengths load at level start too is
+*interpolated* from `S_PrecacheSound`, not read here. *Not measured*: the checkpoint pass builds its own appearance on its
+thread, as it did before (`StartCheckpointPass`), so a load still reads these files twice.
+**The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
+precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
+there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.
+**Read and fixed (2026-12-13):** engine.dll (2011) loads a model's data at its first load in a level, the precache,
+through `Studio_LoadModel` and `Mod_TouchAllData` under `mod_touchalldata` and `mod_forcetouchdata`, both "1" (finding
+118, "A precached model's data loads with it"). We packed at the precache but uploaded in the first moment.
+`MomentScene.UploadPrecached` now uploads right after it (`UploadPrecached_AfterTheLevelsPrecache_LeavesTheFirstMomentNothingToUpload`,
+red with the call emptied). *Measured*, one run (measurements/2026-12-13-b933-opening-stall.md): 539 ms at load against
+1,252 ms in the first frame, and that frame's `models` from 1,308 to 208 ms (measurements/2026-12-13-b933-opening-stall.md).
+The opening rewind took 2,200.5 ms against 2,845.5 ms (measurements/2026-12-13-b933-opening-stall.md).
+**The 18 models that joined in the first moment were the level's inline models, fixed (2026-12-14).** `*1` to `*9` and
+`*27` to `*35` on z1800 (1,372 at the precache, 1,390 after; measurements/2026-12-13-b933-opening-stall.md). The engine
+builds every `*N` with the world: `CModelLoader::Map_LoadModel` (engine-2011.dll `0x1013ab80`) runs `Mod_LoadSubmodels`
+and `SetupSubModels`, and `FindModel` (`0x1013b050`) answers a `*N` from that array with no load (*read*). Our precache
+took only the table's studio models. `DemoModels.Precache` now adds every `*N` the `modelprecache` table names, kept off
+`Needed`, the asset loader's file list (B195) (`Precache_ALevelsInlineModels_AreLoadedWithTheLevel`, red with the
+filter on studio models). *Measured*, one run: no moment stall, 1,411 packed at the precache
+(measurements/2026-12-13-b933-opening-stall.md). *Assumed, not read*: that the table names every submodel the BSP holds
+(the server precaches each, `sv_main.cpp`'s spawn, recalled). *Not read*: `datacache.dll`'s `TouchAllData`, and the x64
+engine's loader.
+
+**Seen** (the first report, kept as history; its "no reading" and "not traced" are superseded by **Traced** above)
+in the viewer logs of B932's UI runs, on `z1800.dem`, in the seek to tick 20000 that opens
 `Transport_JumpBackToTheStart_ShowsIt` before the test itself starts: one `SLOW MOMENT` of 2.3 to 2.8 s in `sample`, and
 on one log 12.6 s in `drawlist` after a 2.4 s `sample` (*measured*, from the logs; four runs, on B932's first fix
 `0acd06359`, where classification ran in the checkpoint pass at below-normal priority, so the numbers may not hold now). The `sample` part is
@@ -50387,7 +50695,7 @@ the lock while a track is classified; a frame that asks a track it has not reach
 through the frame it asks. The answers are the lazy ones: classification is a memo of a pure walk, and going further
 only appends runs. The first fix ran it inside the checkpoint pass, which review round 1 found leaves a demo with no map
 unclassified (Sonnet), fails the whole pass on a classification throw, and counts its time as the pass's decode in the
-log (Fable). *Tested*, each red with its rule broken: `ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike`
+log (Fable). *Tested*, each red with its rule broken: `ClassifyListingsFor_ToTheEndBeforeAnyFrame_LeavesNothingToAskAndAnswersAlike` (renamed by B933)
 (classification stopped short), `LoadDemo_WithNoMapAnywhere_ClassifiesEveryTrack` (the load's call removed),
 `ClassifyListings_WithOrWithoutACancel_ClassifiesEveryTrackOrNone` (cancel ignored),
 `LoadDemo_ANextDemoThenDispose_CancelsEachClassification` (the cancel at a demo change removed). *Observed*, on the

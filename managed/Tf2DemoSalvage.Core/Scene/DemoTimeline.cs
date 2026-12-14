@@ -2206,7 +2206,11 @@ public sealed class DemoTimeline
         // Lazily, because its move-child clause reads every track. The base's view-entity clause (`:3031`) is not
         // modelled apart: the view entity starts as the local player's slot, which `AlwaysInterpolates` answers for a
         // player track; an `svc_SetView` moving it elsewhere is not followed (RISKS, B891).
-        _slots = new TrackSlots(_props.Concat(_playerTracks)) { IsLocalPlayer = index => index == RecorderEntityIndex };
+        _slots = new TrackSlots(_props.Concat(_playerTracks))
+        {
+            IsLocalPlayer = index => index == RecorderEntityIndex,
+            Finished = true,
+        };
         BindShouldInterpolate(_props.Concat(_playerTracks), _slots);
 
         // Finished and bound: nothing adds to these tracks again (the builder's lease, D217); each keeps its listings.
@@ -9541,7 +9545,7 @@ public sealed class DemoTimeline
         // (`c_baseentity.cpp:3226`, `ClientClock.ServerPausedAt`).
         interpolating &= !Clock.ServerPausedAt(tick);
 
-        lock (_sampling)
+        using (EnterForFrame())
         {
             Sample(tick, into, viewEntity, interpolating, setups);
         }
@@ -9553,33 +9557,83 @@ public sealed class DemoTimeline
     /// holder starved by the load's other threads would stall the frame waiting on it (review round 2, Fable).
     /// </summary>
     /// <param name="cancel">Stops it between tracks.</param>
-    /// <returns>The classification, done when every track is classified or once cancelled.</returns>
-    public Task ClassifyListingsAhead(CancellationToken cancel) =>
-        Task.Factory.StartNew(() => ClassifyListings(cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    /// <param name="first">A tick every track is classified through before any is classified further (see <see cref="ClassifyListings"/>).</param>
+    /// <returns>The classification: true when every track is classified, false once cancelled.</returns>
+    public Task<bool> ClassifyListingsAhead(CancellationToken cancel, int first = 0) =>
+        Task.Factory.StartNew(() => ClassifyListings(cancel, first), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>
-    /// Classifies every track's listings to the end, a track at a time under the sampling lock, until cancelled (B932):
-    /// left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on z1800, and the window
-    /// stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), a frame waits for the lock
-    /// while a track is classified; a frame that asks a track not yet reached classifies it itself, through the frame it
-    /// asks.
+    /// Classifies every track's listings to the end, <see cref="ListingChunk"/> frames at a time under the sampling lock,
+    /// until cancelled (B932): left lazy, the first jump far ahead classified them all on the window thread, 3 to 7 s on
+    /// z1800, and the window stopped answering. Run off the window thread (<see cref="ClassifyListingsAhead"/>), it gives
+    /// way to frames (<see cref="YieldToFrames"/>), so a frame waits at most the chunk in hand, which is at least one
+    /// stretch and can be longer than <see cref="ListingChunk"/>; a frame that asks a track not yet reached classifies it
+    /// itself, through the frame it asks.
     /// </summary>
-    /// <param name="cancel">Stops it between tracks.</param>
-    public void ClassifyListings(CancellationToken cancel)
+    /// <param name="cancel">Stops it between chunks.</param>
+    /// <param name="first">
+    /// A tick every track is classified through before any is classified further: the viewer's opening tick (B933 review
+    /// 1, Fable). Once the opening stopped stalling, its seek to tick 20000 of z1800 arrived before classification ended and
+    /// classified on the window thread, 2,915 ms unclassified against 9 ms classified (`classify-contention z1800 6 20000`).
+    /// </param>
+    /// <returns>True when every track is classified, false once cancelled.</returns>
+    public bool ClassifyListings(CancellationToken cancel, int first = 0)
     {
-        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
-        {
-            if (cancel.IsCancellationRequested)
-            {
-                return;
-            }
+        ScenePropTrack[] tracks = [.. _props, .. _playerTracks];
 
-            lock (_sampling)
+        return (first <= 0 || ClassifyListingsThrough(tracks, first, cancel))
+            && ClassifyListingsThrough(tracks, int.MaxValue, cancel);
+    }
+
+    /// <summary>Classifies each track's listings past a frame, or to the end, a chunk at a time.</summary>
+    internal bool ClassifyListingsThrough(ScenePropTrack[] tracks, int through, CancellationToken cancel)
+    {
+        foreach (ScenePropTrack track in tracks)
+        {
+            bool reached = false;
+
+            while (!reached)
             {
-                track.ClassifyAllListings();
+                YieldToFrames(cancel);
+
+                if (cancel.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                lock (_sampling)
+                {
+                    long held = Stopwatch.GetTimestamp();
+                    int from = track.ListingsUnclassifiedFrom;
+                    reached = from > through || track.ClassifyListingsFor(ListingChunk);
+                    double heldMs = Stopwatch.GetElapsedTime(held).TotalMilliseconds;
+                    if (heldMs > LongestListingHoldMs)
+                    {
+                        LongestListingHoldMs = heldMs;
+                        LongestListingHold = $"entity {track.EntityIndex} frames {from} to {track.ListingsUnclassifiedFrom}";
+                    }
+                }
             }
         }
+
+        return true;
     }
+
+    /// <summary>
+    /// The longest the classifier held the sampling lock for one chunk, in milliseconds, which bounds how long one frame call
+    /// waited behind it (B933 round 8: `sample` left in the opening rewind). Written under the lock, read after the classifier ends.
+    /// </summary>
+    public double LongestListingHoldMs { get; private set; }
+
+    /// <summary>Which track and frames <see cref="LongestListingHoldMs"/> classified.</summary>
+    public string LongestListingHold { get; private set; } = "none";
+
+    /// <summary>
+    /// Frames <see cref="ClassifyListings"/> asks a track to classify per hold of the sampling lock (B933): a whole track
+    /// held a frame up to 1.9 s on z1800 (`classify-contention`, docs/measurements/2026-12-13-b933-opening-stall.md). A
+    /// chunk ends with the stretch it reaches, so a hold is at least one stretch, not bounded by this.
+    /// </summary>
+    internal const int ListingChunk = 32;
 
     /// <summary>Tells a view's record which live tracks it set bones up for this frame (B878).</summary>
     /// <param name="setups">The view's record, as passed to <see cref="PropsAt"/>.</param>
@@ -9594,7 +9648,7 @@ public sealed class DemoTimeline
         ArgumentNullException.ThrowIfNull(setups);
         ArgumentNullException.ThrowIfNull(entities);
 
-        lock (_sampling)
+        using (EnterForFrame())
         {
             // **At the frame's own tick and under the schedule it sampled with** (B887, B876 review 1): the layers' guard
             // brackets the pair the frame drew, which between ticks is not the whole tick's.
@@ -9638,6 +9692,59 @@ public sealed class DemoTimeline
 
     /// <summary>Serialises <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
     private readonly Lock _sampling = new();
+
+    /// <summary>Callers waiting in <see cref="EnterForFrame"/>, which <see cref="ClassifyListings"/> gives way to (B933).</summary>
+    private int _framesWaiting;
+
+    /// <summary>How many callers wait in <see cref="EnterForFrame"/> now.</summary>
+    internal int FramesWaiting => Volatile.Read(ref _framesWaiting);
+
+    /// <summary>
+    /// Takes the sampling lock for a frame's call, counted while it waits so <see cref="ClassifyListings"/> does not take the
+    /// lock back first (B933): `Lock` lets a releasing thread re-enter ahead of a waiter, and on z1800 a frame's holstered
+    /// weapons, one lock each, waited 12 s in all behind the classifier's chunks.
+    /// </summary>
+    /// <returns>The held lock, released when disposed.</returns>
+    internal Lock.Scope EnterForFrame()
+    {
+        Interlocked.Increment(ref _framesWaiting);
+
+        try
+        {
+            return _sampling.EnterScope();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _framesWaiting);
+        }
+    }
+
+    /// <summary>
+    /// Spins without the sampling lock while a frame waits for it (B933). A frame's calls come back to back, so the
+    /// classifier may take a chunk between two of them; a 1 ms gap after each release was tried and changed nothing
+    /// measured (B933 review 2), and by reasoning would starve the classifier outright once frames come faster than that.
+    /// </summary>
+    /// <param name="cancel">Stops the wait.</param>
+    /// <returns>Whether a frame was waiting, so it gave way, if only until the cancel.</returns>
+    internal bool YieldToFrames(CancellationToken cancel)
+    {
+        bool waited = false;
+        SpinWait spin = default;
+
+        while (FramesWaiting > 0)
+        {
+            waited = true;
+
+            if (cancel.IsCancellationRequested)
+            {
+                break;
+            }
+
+            spin.SpinOnce();
+        }
+
+        return waited;
+    }
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
     private void Sample(
@@ -10813,7 +10920,7 @@ public sealed class DemoTimeline
         int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
 
         // Under the sampling lock, as the props are: a built timeline is shared by every view (B438).
-        lock (_sampling)
+        using (EnterForFrame())
         {
             if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop) built) &&
                 built.Pose == stated && built.Facts == facts && built.RecorderTeam == recorderTeam)

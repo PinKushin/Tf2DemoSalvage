@@ -252,6 +252,10 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         _opening = new OpeningSequence(
             _launch.ShotPath, OpeningFrames, SettleFrames, PatienceFrames);
 
+        // The opening seeks to `--tick` once the first frame is drawn, on whichever demo loads first, so that load's
+        // listings are classified there first (B933 reviews 1 and 2); asked at the load, so nothing carries past it.
+        _presenter.ClassifyFirstThrough = () => _opening.Applied ? 0 : _launch.ShotTick;
+
         Paths = [.. _launch.Paths];
 
         _settingsOwner.Attach(_console);

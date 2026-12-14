@@ -237,6 +237,42 @@ public sealed class DemoModelsTests
         log.Lines.ShouldBeEmpty();
     }
 
+    /// <remarks>
+    /// **A level's inline models load with the level, not with the moment that first shows one** (B933 part 1):
+    /// `CModelLoader::Map_LoadModel` (engine-2011.dll <c>0x1013ab80</c>) runs <c>Mod_LoadSubmodels</c> and
+    /// <c>SetupSubModels</c> as the world loads, and <c>FindModel</c> (<c>0x1013b050</c>) answers a <c>*N</c> name from that
+    /// array without a load. So every <c>*N</c> the table names is asked of the loader by the level's precache, with or
+    /// without <c>RES_PRELOAD</c>, at signon or later. The studio entry is the control that the precache ran at all. The
+    /// world (<c>maps/&lt;map&gt;.bsp</c>, also a brush name) is the world pass's, and a <c>*</c> name in another table is
+    /// not a submodel of the level, so neither is asked.
+    /// </remarks>
+    [Test]
+    public void Precache_ALevelsInlineModels_AreLoadedWithTheLevel()
+    {
+        List<string> asked = [];
+        EntityModelSet models = new(new RecordingLoggerFactory())
+        {
+            Geometry = path =>
+            {
+                asked.Add(path);
+                return null;
+            },
+        };
+        Core.Scene.DemoTimeline timeline = Core.Scene.DemoTimeline.ForPrecaches(
+        [
+            Arrival(2, "models/props/a.mdl"),
+            Arrival(3, "*1"),
+            new(Core.Scene.ModelPrecache.TableName, 4, "*2", Preload: false, Tick: 0),
+            new(Core.Scene.ModelPrecache.TableName, 5, "*3", Preload: true, Tick: 900, Signon: false),
+            Arrival(1, "maps/cp_test.bsp"),
+            Arrival(0, "*4", Core.Scene.ModelPrecache.DynamicTableName),
+        ]);
+
+        DemoModels.Precache(models, timeline, [], Empty(), new RecordingLogger());
+
+        asked.ShouldBe(["models/props/a.mdl", "*1", "*2", "*3"], ignoreOrder: true);
+    }
+
     [Test]
     public void Precache_WithoutAModelSet_Refuses()
     {

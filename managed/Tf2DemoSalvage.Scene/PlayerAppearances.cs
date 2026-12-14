@@ -33,8 +33,9 @@ public interface IAppearanceSource
 /// for that, rather than a constructor argument that would have to be one or the other.
 ///
 /// **Lazy on purpose, and a constraint rather than an optimisation.** The archives open AFTER a demo
-/// is applied, so building at load time reads nothing — the first attempt did exactly that and
-/// produced an empty table in silence. Asking per moment costs nothing once there is an answer.
+/// is applied, so building as the demo opens reads nothing — the first attempt did exactly that and
+/// produced an empty table in silence. The level's precache builds it, after the map read opens the
+/// install (B933); asking per moment covers an install that opens later and costs nothing once built.
 ///
 /// **A missed wiring is caught at the third level and not here.** Both properties left unset gives
 /// <see cref="DemoAppearance.None"/> for ever, which `MomentScene` reports as "no player appearance"

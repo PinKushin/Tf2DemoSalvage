@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 
 using Microsoft.Extensions.Logging;
 
@@ -446,6 +447,36 @@ public sealed class MomentPresenter
         }
     }
 
+    /// <summary>Builds the players' appearance at the level's precache, so the first frame finds it built.</summary>
+    /// <remarks>
+    /// As `W_Precache` reads the weapon scripts at level start (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`; B933).
+    /// **A malformed `scenes.image` is logged and left for the first frame** (B933 reviews 16-18), which tries again and
+    /// throws as it did before the build moved here: the load does not refuse the demo, nor skip what follows it. It is
+    /// the one failure that reaches here: a file the archives cannot read answers null (`GameArchives.ReadUntimed` takes
+    /// the error per source), and `SceneImage.Read` or a scene's decode (`TauntFor`, `ValveLzma.Decode`) throws on an
+    /// image that is malformed.
+    /// </remarks>
+    public void PrecacheAppearance()
+    {
+        try
+        {
+            EnsureAppearance();
+        }
+        catch (InvalidDataException failure)
+        {
+            _render.LogWarning(failure, "{Message}", "the players' appearance could not be built at the precache; the first frame tries again");
+        }
+    }
+
+    /// <summary>Builds the players' appearance once both the demo and the install are there; free after that.</summary>
+    private void EnsureAppearance()
+    {
+        if (Appearances is { } appearances)
+        {
+            _moment.Appearance = appearances.Ensure(_moment.Appearance);
+        }
+    }
+
     /// <summary><see cref="Show"/>'s body, under the view it settled on.</summary>
     private void ShowAs(double tick, in MomentView view)
     {
@@ -466,10 +497,7 @@ public sealed class MomentPresenter
         // `MomentScene.Appearance` as a side effect is the one that shipped B193 — every weapon
         // suffix answering null and every player animating in the generic primary pose, with the
         // suite green.
-        if (Appearances is { } appearances)
-        {
-            _moment.Appearance = appearances.Ensure(_moment.Appearance);
-        }
+        EnsureAppearance();
 
         // **Timed because three untimed steps once hid 129 ms of a 133 ms pose** (B191). The column
         // moved out of the window with the sampling it measures.

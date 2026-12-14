@@ -654,8 +654,8 @@ public sealed partial class ViewerPresenter : IDisposable
                 }
                 catch (Exception failure) when (failure is IOException or InvalidDataException)
                 {
-                    // The load's own catch (`Apply`), here on the frame's path (B814 review 3, Sonnet): an archive that
-                    // fails to read ends the precache, not the frame. Not from the packing: the loader it binds looks up
+                    // The load's own catch (`Apply`), here on the frame's path (B814 review 3, Sonnet): a malformed file
+                    // ends the precache, not the frame; one the archives cannot read answers null per source (B933). Not from the packing: the loader it binds looks up
                     // models the map read and cannot throw one (B814 review 5, Fable). What the precache had not reached
                     // packs on sight; the sound precache and the corpse record after a throw are skipped, so sounds
                     // decode at first play and seeks replay corpses (D179) until the next load.
@@ -696,6 +696,13 @@ public sealed partial class ViewerPresenter : IDisposable
     private void PrecacheTheDemosLevel(DemoTimeline? timeline, IReadOnlySet<(string ClassName, int Item)> items)
     {
         DemoModels.Precache(_models, timeline, items, _game, _renderLog);
+
+        // On the device with the load, as the engine's precache loads each model's data (B933 part 1), not in the first frame.
+        _moment.UploadPrecached();
+
+        // The players' weapon scripts, sentences and face lengths, read at level start as `W_Precache` reads the weapon
+        // scripts (B933), not by the first frame.
+        _moments.PrecacheAppearance();
 
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
@@ -1666,17 +1673,12 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The open demo's player as TF2's (D283), which draws the classes it has taken over; null with no demo.</summary>
     private DemoPlayback? _playback;
 
-    /// <summary>
-    /// Demo seconds between the player's snapshots. A placeholder: the spacing and its memory budget are the owner's call
-    /// (D283 step 4, question 6), and a snapshot's size on a real match is not yet measured.
-    /// </summary>
-    private const double SnapshotSeconds = 5d;
-
     /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>
     private void ClosePlayback()
     {
         _playback?.Dispose();
         _playback = null;
+        _snapshotsLogged = 0;
         _classifying?.Cancel();
         _classifying?.Dispose();
         _classifying = null;
@@ -1691,6 +1693,12 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The token the latest classification was started with (B932), for a test to see it cancelled.</summary>
     internal CancellationToken ClassifyingCancel { get; private set; }
+
+    /// <summary>
+    /// The tick a load's classification reaches on every track first, asked as it starts (B933 reviews 1 and 2): the
+    /// command line's `--tick` until the opening has sought there; 0 or less classifies each track to the end in turn.
+    /// </summary>
+    public Func<int> ClassifyFirstThrough { get; set; } = () => 0;
 
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
@@ -1758,7 +1766,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
                     LocalPrediction = (tick, input) => _demoSystems.Prediction?.FrameThrough(tick, input),
                 },
-                SnapshotSeconds,
+                SnapshotSpacing.ForMachine(played.LastTick * played.IntervalPerTick),
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });
 
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
@@ -1769,17 +1777,44 @@ public sealed partial class ViewerPresenter : IDisposable
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);
 
+        // The snapshots a seek lands from, copied off this thread (B940): a copy here was a hitch every spacing. A failure
+        // is logged; a seek then replays from the snapshots taken before it.
+        _playback?.RecordBehind().ContinueWith(
+            ended => _demoLog.LogError(ended.Exception, "{Message}", "The recorder behind playback failed; a seek replays from its last snapshot"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
         // The timeline's listings classified off this thread (B932), map or none: left lazy, the first jump far ahead
         // classified every track here, 3 to 7 s on z1800. A failure is logged; a frame then classifies what it asks.
         if (_timeline is { } classified)
         {
             _classifying = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
             ClassifyingCancel = _classifying.Token;
-            Classifying = classified.ClassifyListingsAhead(_classifying.Token);
-            Classifying.ContinueWith(
+            // How long it took beside the frames, which it gives way to (B933), and whether it finished, as it says itself
+            // (review 1: a cancel just after it finished read as cancelled from the token).
+            Stopwatch classifyingFor = Stopwatch.StartNew();
+            int first = ClassifyFirstThrough();
+            if (first > 0)
+            {
+                _demoLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"timeline listings classified through tick {first} first"));
+            }
+
+            Task<bool> classifying = classified.ClassifyListingsAhead(_classifying.Token, first);
+            Classifying = classifying;
+            classifying.ContinueWith(
                 ended => _demoLog.LogError(ended.Exception, "{Message}", "Classifying the timeline's listings failed; a frame classifies what it asks"),
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+            classifying.ContinueWith(
+                ended => _demoLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"timeline listings {(ended.Result ? "classified in" : "classification cancelled after")} {classifyingFor.Elapsed.TotalMilliseconds:0} ms, longest hold {classified.LongestListingHoldMs:0.0} ms ({classified.LongestListingHold})")),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion,
                 TaskScheduler.Default);
         }
 

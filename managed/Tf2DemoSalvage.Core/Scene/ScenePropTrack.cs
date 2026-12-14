@@ -6052,21 +6052,46 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     }
 
     /// <summary>
-    /// Classifies a sealed track's listings to the end now, so no later ask classifies any (B932): lazily, the first jump
-    /// far ahead classified every track on the window thread. Nothing for an unsealed track.
+    /// Classifies a sealed track's listings this many frames further, at least one stretch, so no later ask classifies
+    /// them (B932): lazily, the first jump far ahead classified every track on the window thread. In chunks because the
+    /// caller holds the sampling lock, and one z1800 track whole held a frame 1.9 s (B933).
     /// </summary>
-    internal void ClassifyAllListings()
+    /// <param name="frames">How many frames past the first unclassified one to classify through.</param>
+    /// <returns>Whether the track is classified to the end, or unsealed, which has nothing to classify.</returns>
+    internal bool ClassifyListingsFor(int frames)
     {
-        if (_listingRuns is { } runs)
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
+
+        if (_listingRuns is not { } runs)
         {
+            return true;
+        }
+
+        lock (runs)
+        {
+            ClassifyListingsThrough(runs, (int)Math.Min((long)runs.Next + frames - 1, int.MaxValue));
+            return runs.Next == int.MaxValue;
+        }
+    }
+
+    /// <summary>The first frame a sealed track's listings are not classified for; <c>int.MaxValue</c> for an unsealed track.</summary>
+    internal int ListingsUnclassifiedFrom
+    {
+        get
+        {
+            if (_listingRuns is not { } runs)
+            {
+                return int.MaxValue;
+            }
+
             lock (runs)
             {
-                ClassifyListingsThrough(runs, int.MaxValue);
+                return runs.Next;
             }
         }
     }
 
-    /// <summary>Whether a sealed track's listings are classified to the end, as <see cref="ClassifyAllListings"/> leaves them.</summary>
+    /// <summary>Whether a sealed track's listings are classified to the end, as <see cref="ClassifyListingsFor"/> leaves them once it returns true.</summary>
     internal bool ListingsClassified
     {
         get
@@ -6232,6 +6257,34 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         }
 
         return tick >= _endTick ? Math.Max(since, _endTick) : since;
+    }
+
+    /// <summary>
+    /// The lowest and highest tick <see cref="OwnStateChangesAfter"/> reads: below the first it answers one constant, and at
+    /// or past the last it answers null (B933 round 8, `TrackSlots`' index). The keyframes' raw stamps may regress, so
+    /// both are the extremes of every held stamp, not its ends: a search answers the first held keyframe below every
+    /// stamp and the last above every stamp. <see cref="int.MaxValue"/> for the last while the entity never ended.
+    /// </summary>
+    internal (int First, int Last) OwnStateSpan()
+    {
+        int first = _endTick;
+        int last = _endTick;
+        IReadOnlyList<int> facts = _facts.Ticks;
+
+        if (facts.Count > 0)
+        {
+            first = Math.Min(first, facts[0]);
+            last = Math.Max(last, facts[^1]);
+        }
+
+        for (int index = _keyframes.Dropped; index < _keyframes.Count; index++)
+        {
+            int stamp = _keyframes.TickAt(index);
+            first = Math.Min(first, stamp);
+            last = Math.Max(last, stamp);
+        }
+
+        return (first, last);
     }
 
     /// <summary>The first tick after this one the entity's own stated pose, facts or life change at, or null.</summary>

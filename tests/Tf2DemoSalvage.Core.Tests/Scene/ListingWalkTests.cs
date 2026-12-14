@@ -48,14 +48,18 @@ public sealed class ListingWalkTests
     /// on the window thread, 3 to 7 s), a sealed track asks nothing more of any frame, and answers as an unsealed one.
     /// </summary>
     [Test]
-    public void ClassifyAllListings_BeforeAnyFrame_LeavesNothingToAskAndAnswersAlike()
+    public void ClassifyListingsFor_ToTheEndBeforeAnyFrame_LeavesNothingToAskAndAnswersAlike()
     {
         int steps = 0;
         ScenePropTrack plain = Refused(() => { });
         ScenePropTrack classified = Refused(() => steps++);
         classified.SealListingWalk();
 
-        classified.ClassifyAllListings();
+        while (!classified.ClassifyListingsFor(DemoTimeline.ListingChunk))
+        {
+            // To the end, as the timeline's classification leaves it.
+        }
+
         int ahead = steps;
         for (int frame = Ticks; frame >= -3; frame--)
         {
@@ -67,6 +71,33 @@ public sealed class ListingWalkTests
         // fixture's last stretch runs on to the end.
         ahead.ShouldBe(370);
         steps.ShouldBe(ahead);
+    }
+
+    /// <summary>
+    /// A chunk classifies a sealed track only so far (B933: whole tracks under the sampling lock held a frame up to 1.9 s
+    /// on z1800), and chunks to the end ask every client-side stretch once, as one classification does.
+    /// </summary>
+    [Test]
+    public void ClassifyListingsFor_ChunksOfALongTrack_StopShortThenAskEachStretchOnce()
+    {
+        int steps = 0;
+        ScenePropTrack track = Refused(() => steps++);
+        track.SealListingWalk();
+
+        track.ClassifyListingsFor(100).ShouldBeFalse();
+        track.ListingsClassified.ShouldBeFalse();
+        steps.ShouldBeLessThan(370);
+
+        int chunks = 1;
+        while (!track.ClassifyListingsFor(100))
+        {
+            chunks++;
+        }
+
+        track.ListingsClassified.ShouldBeTrue();
+        // A chunk ends with the stretch it reaches, so long stretches take fewer chunks than frames / 100.
+        chunks.ShouldBeGreaterThan(1);
+        steps.ShouldBe(370);
     }
 
     /// <summary>
@@ -84,19 +115,98 @@ public sealed class ListingWalkTests
         ScenePropTrack[] tracks = [.. timeline.Props, .. timeline.PlayerTracks];
         tracks.ShouldNotBeEmpty();
 
-        timeline.ClassifyListings(new System.Threading.CancellationToken(cancelled));
+        timeline.ClassifyListings(new System.Threading.CancellationToken(cancelled)).ShouldBe(classified);
 
         tracks.ShouldAllBe(track => track.ListingsClassified == classified);
     }
 
+    /// <summary>
+    /// The first pass classifies every track past the opening tick and stops there (B933 review 1: the opening's jump to
+    /// tick 20000 of z1800 arrived before classification ended and classified on the window thread).
+    /// </summary>
+    [Test]
+    public void ClassifyListingsThrough_AnOpeningTick_ReachesItOnEveryTrackAndNoFurther()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/door.mdl"],
+            (0, 1, [0.2f], null, null),
+            (10, 1, [0.6f], null, null)));
+        // The door's one stretch runs to its end, so a long track beside it is the one a first pass must stop short on.
+        ScenePropTrack first = Refused(() => { });
+        ScenePropTrack second = Refused(() => { });
+        first.SealListingWalk();
+        second.SealListingWalk();
+        ScenePropTrack[] tracks = [.. timeline.Props, first, second];
+        first.ListingsUnclassifiedFrom.ShouldBeLessThanOrEqualTo(600);
+        second.ListingsUnclassifiedFrom.ShouldBeLessThanOrEqualTo(600);
+
+        timeline.ClassifyListingsThrough(tracks, 600, System.Threading.CancellationToken.None).ShouldBeTrue();
+
+        tracks.ShouldAllBe(track => track.ListingsUnclassifiedFrom > 600);
+        first.ListingsClassified.ShouldBeFalse();
+        second.ListingsClassified.ShouldBeFalse();
+
+        // A track standing exactly on the tick has not reached past it (review 2, Fable: `>=` for `>` passed before).
+        int standing = first.ListingsUnclassifiedFrom;
+        timeline.ClassifyListingsThrough([first], standing, System.Threading.CancellationToken.None).ShouldBeTrue();
+        first.ListingsUnclassifiedFrom.ShouldBeGreaterThan(standing);
+    }
+
+    /// <summary>
+    /// A frame blocked on the sampling lock is counted while it waits and not once it is in (B933), and the classifier gives
+    /// way to it: asked with a cancel already set, it still answers that it found a frame waiting. The control: with no frame
+    /// near the lock, it finds none.
+    /// </summary>
+    [Test]
+    public void YieldToFrames_WhileAFrameWaitsForTheLock_GivesWayAndTheCountClearsOnceItIsIn()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/door.mdl"],
+            (0, 1, [0.2f], null, null),
+            (10, 1, [0.6f], null, null)));
+        System.Threading.CancellationToken cancelled = new(true);
+        TimeSpan bound = TimeSpan.FromMinutes(1);
+
+        timeline.YieldToFrames(cancelled).ShouldBeFalse();
+
+        using System.Threading.ManualResetEventSlim held = new();
+        using System.Threading.ManualResetEventSlim release = new();
+        using System.Threading.ManualResetEventSlim inside = new();
+        System.Threading.Tasks.Task holder = System.Threading.Tasks.Task.Run(() =>
+        {
+            using (timeline.EnterForFrame())
+            {
+                held.Set();
+                release.Wait();
+            }
+        });
+        held.Wait(bound).ShouldBeTrue();
+        System.Threading.Tasks.Task waiter = System.Threading.Tasks.Task.Run(() =>
+        {
+            using (timeline.EnterForFrame())
+            {
+                inside.Set();
+            }
+        });
+
+        // The bound only fails a hang; the condition is what is waited on.
+        System.Threading.SpinWait.SpinUntil(() => timeline.FramesWaiting == 1, bound).ShouldBeTrue();
+        timeline.YieldToFrames(cancelled).ShouldBeTrue();
+
+        release.Set();
+        inside.Wait(bound).ShouldBeTrue();
+        timeline.FramesWaiting.ShouldBe(0);
+        System.Threading.Tasks.Task.WaitAll([holder, waiter], bound).ShouldBeTrue();
+    }
+
     /// <summary>A track never sealed is never classified: it walks back at every ask instead.</summary>
     [Test]
-    public void ClassifyAllListings_AnUnsealedTrack_LeavesItUnclassified()
+    public void ClassifyListingsFor_AnUnsealedTrack_LeavesItUnclassified()
     {
         int steps = 0;
         ScenePropTrack plain = Refused(() => steps++);
 
-        plain.ClassifyAllListings();
+        plain.ClassifyListingsFor(int.MaxValue).ShouldBeTrue();
 
         plain.ListingsClassified.ShouldBeFalse();
         steps.ShouldBe(0);

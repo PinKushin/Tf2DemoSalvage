@@ -115,6 +115,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|MaxChainDepth|Private static|System.In
 Tf2DemoSalvage.Scene.EntityModelSet|field|MaximumReportedBones|Private static|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|field|NoViewEntries|Private static readonly|System.Collections.Generic.List`1[System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.ViewEntry]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|Opaque|Private static readonly|System.Func`2[System.Int32,Tf2DemoSalvage.Scene.LeafRenderGroup]
+Tf2DemoSalvage.Scene.EntityModelSet|field|PackHeadroom|Assembly static|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|field|PlaceZero|Private static readonly|System.Int32[]
 Tf2DemoSalvage.Scene.EntityModelSet|field|RagdollRestActivity|Private static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|ShadowPass|Public static|System.String
@@ -493,6 +494,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|TranslateGesture|Private static|(Tf2D
 Tf2DemoSalvage.Scene.EntityModelSet|method|TryLightOnCpu|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Core.Scene.ScenePose,System.Single,System.Single,System.Single,System.Single[]&)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|TurnChamber|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,Tf2DemoSalvage.Animation.Animating.SkeletonPose,System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|UnfileStaticProps|Private|(System.Boolean)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Unpack|Public|(System.Collections.Generic.IEnumerable`1[System.String])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|UpdateClientSideAnimations|Public|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|Uploaded|Public|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ViewModelEffectPoint|Public|(Tf2DemoSalvage.Content.Assets.ParticleControlPoint)|Tf2DemoSalvage.Content.Assets.ParticleControlPoint
@@ -606,6 +608,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|LightAverage|()|Tf2DemoSalvage.Scen
 Tf2DemoSalvage.Scene.EntityModelSet|property|LightStep|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LightingTicks|()|System.Int64|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LoaderGeneration|()|System.Int32|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|Loader|()|Tf2DemoSalvage.Scene.ModelLoader|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LocalPlayerView|()|System.Nullable`1[System.ValueTuple`4[System.Int32,System.Single,System.Single,System.Single]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|MaterialSwitches|()|Tf2DemoSalvage.Scene.MaterialSwitches|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|MaxRootTicks|()|System.Int64|get=True|set=True

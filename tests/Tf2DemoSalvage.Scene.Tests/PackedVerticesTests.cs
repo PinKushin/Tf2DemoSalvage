@@ -71,17 +71,17 @@ public sealed class PackedVerticesTests
     /// **Reserved once for the whole call, then filled** (finding 80: the list's growth by doubling was about 1.45 GB of
     /// large-object garbage over f12's precache). Three models of four corners: grown model by model, the list ends at a
     /// capacity of 16 for 12 vertices. `VertexBytes` is the list's capacity in bytes, filled or not, so it reads the
-    /// reserve.
+    /// reserve: the 12 vertices and the headroom past them (B933), in one reservation.
     /// </remarks>
     [Test]
-    public void Precache_ThreeModels_ReservesExactlyTheVerticesItPacks()
+    public void Precache_ThreeModels_ReservesTheirVerticesAndTheHeadroom()
     {
         EntityModelSet models = new() { Geometry = Skinned };
 
         models.Precache(["models/a.mdl", "models/b.mdl", "models/c.mdl"]);
 
         models.Vertices.Count.ShouldBe(12, "the control: all three models packed");
-        models.VertexBytes.ShouldBe(12L * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>());
+        models.VertexBytes.ShouldBe((12L + EntityModelSet.PackHeadroom) * System.Runtime.CompilerServices.Unsafe.SizeOf<WorldVertex>());
     }
 
     /// <remarks>

@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.CompilerServices;
 using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Core.Schema;
@@ -28,6 +28,26 @@ public sealed record DemoSchema(
     /// <summary>Finds a table by name, or <c>null</c> if the schema has no such table.</summary>
     /// <param name="name">Table name, e.g. <c>DT_TFPlayer</c>.</param>
     /// <returns>The table, or <c>null</c>.</returns>
+    /// <remarks>
+    /// By a name index built once per table list, the first of a name in wire order as the scan it replaced answered
+    /// (B933 part 2: `SchemaClasses.Inherits` asks this once per table it visits, for every class, at every
+    /// <c>dem_datatables</c> a rewind replays). Keyed on the list rather than held in a field, so a record's equality
+    /// and a <c>with</c> that replaces the tables are both untouched.
+    /// </remarks>
     public SendTable? FindTable(string name) =>
-        Tables.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
+        ByName.GetValue(Tables, Index).GetValueOrDefault(name);
+
+    private static readonly ConditionalWeakTable<IReadOnlyList<SendTable>, Dictionary<string, SendTable>> ByName = new();
+
+    private static Dictionary<string, SendTable> Index(IReadOnlyList<SendTable> tables)
+    {
+        Dictionary<string, SendTable> index = new(tables.Count, StringComparer.Ordinal);
+
+        foreach (SendTable table in tables)
+        {
+            index.TryAdd(table.Name, table);
+        }
+
+        return index;
+    }
 }
