@@ -480,7 +480,7 @@ precache, the first moment uploads nothing on this run. One run on one demo. The
 
   thread 20140: 56 samples in 12 s   (under:DemoPlayback.Replay)
     57.1%  DemoHost.ReadDataTables      (32 samples)
-     7.2%  SchemaClasses.Inherits
+     7.2%  SchemaClasses.Inherits    (two leaf lines of 3.6% each, 2 samples each, summed here)
   ```
 
   Inside `ReadDataTables` now: `BulkMoveWithWriteBarrier` 40.6% and `StateCopy.Reachable` 34.4% (the schema's shared
@@ -502,3 +502,37 @@ trace each. The wall-clock lines do not separate: 1,639 to 2,241 ms after agains
 noise is larger than the change. What is left in `ReadDataTables` is the parse, the flattening and the shared set. The
 engine parses the payload each time a reader meets `dem_datatables` (engine-2011.dll `0x10044c90` calls `0x1002ee50`,
 *read*, one whole-file reader); whether its playback pays that again on a backward jump is *not read*.
+
+## The player appearance built in the rewind (2026-12-14)
+
+**Question:** what fills the rest of the opening rewind, outside the replay?
+
+- Environment: as the section above. Trace: `rewind3.nettrace` with `viewer-20261214-033525-13976.log` (rewind 2,239.1
+  ms), on `a36f56d56`, render thread 16868, window 64 to 70 s, which also covers part of the load.
+- Before, on the render thread under the rebuild (`FramePresenter.StepRebuild`, `MomentPresenter.ShowAs`):
+
+  ```
+  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.7 s)
+    GameArchives.ReadUntimed   80.5%
+    VpkArchive.ReadFile        38.8%
+    DemoAppearance.Sentences   30.5%
+    File.ReadAllBytes          28.6%
+    WeaponRoles.Read           18.8%
+    FaceSources.PrecacheLengths 17.6%
+  ```
+
+  The appearance (weapon scripts, the sound caches' sentences, the face sounds' lengths) was built by the first moment,
+  which is the rewind.
+- After (`a36f56d56` plus the build at the level's precache), two untraced runs:
+
+  ```
+  viewer-20261214-034849-34736.log  face sound lengths read before play in 138.8 ms at 03:49:52.028; rewind ... in 1122.0 ms at 03:49:54.626
+  viewer-20261214-035100-23468.log  face sound lengths read before play in 146.5 ms at 03:51:53.976; rewind ... in 830.8 ms at 03:51:56.221
+  viewer-20261214-034849-34736.log  SLOW FRAME 3127 ms: sound 67.5, camera 435.8, project 0, advance 1238.9, capture 0.2, hud 1384.9, draw 0; unaccounted 0.1 ms; gc 258/67/0 paused 952 ms
+  viewer-20261214-035100-23468.log  SLOW FRAME 2504 ms: sound 62.5, camera 435.4, project 0, advance 947.6, capture 0.2, hud 1058.1, draw 0; unaccounted 0.1 ms; gc 215/55/0 paused 780 ms
+  viewer-20261214-034849-34736.log  SLOW FRAME 51 ms: sound 14.3, camera 11, project 3.2, advance 14.3, capture 0.5, hud 3.2, draw 4.4   (an ordinary slow frame, for the `camera` comparison)
+  ```
+
+**Verdict:** the appearance is now logged about two seconds before the rewind, and the rewind takes 1,122 and 831 ms
+against 1,639 to 2,241 ms in the four runs above. Two runs after, one demo. The frame holding the rewind is still 2.5 to
+3.1 s: its `hud` is B941 and its `camera`, 435 ms in both runs, is not traced.

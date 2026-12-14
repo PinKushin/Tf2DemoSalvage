@@ -446,6 +446,20 @@ public sealed class MomentPresenter
         }
     }
 
+    /// <summary>Builds the players' appearance once both the demo and the install are there; free after that.</summary>
+    /// <remarks>
+    /// Called by the level's precache (B933), as `W_Precache` reads the weapon scripts at level start
+    /// (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`), so the first frame finds it built; and by every moment, for
+    /// an install that opens after the level.
+    /// </remarks>
+    public void EnsureAppearance()
+    {
+        if (Appearances is { } appearances)
+        {
+            _moment.Appearance = appearances.Ensure(_moment.Appearance);
+        }
+    }
+
     /// <summary><see cref="Show"/>'s body, under the view it settled on.</summary>
     private void ShowAs(double tick, in MomentView view)
     {
@@ -466,10 +480,7 @@ public sealed class MomentPresenter
         // `MomentScene.Appearance` as a side effect is the one that shipped B193 — every weapon
         // suffix answering null and every player animating in the generic primary pose, with the
         // suite green.
-        if (Appearances is { } appearances)
-        {
-            _moment.Appearance = appearances.Ensure(_moment.Appearance);
-        }
+        EnsureAppearance();
 
         // **Timed because three untimed steps once hid 129 ms of a 133 ms pose** (B191). The column
         // moved out of the window with the sampling it measures.

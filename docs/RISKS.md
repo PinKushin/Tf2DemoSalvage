@@ -50192,6 +50192,9 @@ level's loading screen is the question. *Not traced*: how much of the 1.1 s is t
 collections (`gc 312/74/0 paused 1141 ms` in that frame, measurements/2026-12-13-b933-opening-stall.md; a pause spreads across phases). Not B933's: that bug is
 the rewind's `sample` and `drawlist`.
 
+**The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md), against
+about 11 ms in an ordinary slow frame (measurements/2026-12-13-b933-opening-stall.md). *Not traced*: what it spends. Filed here because it is the same first frame.
+
 ## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — OPEN
 
 **Found while tracing B933's opening.** `DemoPlayback.Recorded` takes a snapshot of the host each time playback passes
@@ -50472,8 +50475,8 @@ playback.", parses the payload (`0x1002ee50`) each time it reads `dem_datatables
 engine a parse too. *Not read*: the per-frame playback reader, and what the engine does on a backward
 `demo_gototick`: its handler (`0x100c63f0`) calls the demo player's vtable `+0x38` through `0x103c86a8`, set at
 run time, so the static image does not name the target. So whether the engine pays the parse again where our rewind
-(this viewer's feature) replays from the start is not established. The rest of the
-`sample` moment outside the replay is not traced. The same frame's `hud` is B941.
+(this viewer's feature) replays from the start is not established. The player appearance the rewind built is built at
+the precache now (below). The same frame's `hud` and `camera` are B941.
 
 **Traced 2026-12-13** (`docs/measurements/2026-12-13-b933-opening-stall.md`): on `cdf5f42d4` the stall was 18.4 s, in
 the **opening rewind to tick 6**, not the seek to 20000 (1.5 s over 25 frames). It was lock waiting behind B932's
@@ -50590,8 +50593,13 @@ a name index, the first of a name in wire order as the scan did (`DemoSchemaTest
 red with the last of a name kept). *Measured*, one trace each: the replay's samples 89 to 56, `ReadDataTables`' 64 to
 32, `Inherits` 7% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
 run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
-flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read). *Not
-traced*: the rest of the `sample` moment outside the replay.
+flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read).
+**The rest of the rewind (2026-12-14, traced):** about 1.7 s of it was the player appearance, built by the first moment:
+the weapon scripts, the sound caches' sentences and the face sounds' lengths, read from the archives. The engine reads
+the weapon scripts at level start (`W_Precache` calls `PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`).
+**Fixed**: the level's precache builds it (`ViewerPresenterTests.LoadDemo_WithTheInstallOpen_BuildsTheAppearanceBeforeAnyFrame`,
+red before the call). *Measured*, two runs: the rewind 1,122 and 831 ms (measurements/2026-12-13-b933-opening-stall.md).
+That the sentences and the face lengths load at level start too is *interpolated* from `S_PrecacheSound`, not read here.
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.

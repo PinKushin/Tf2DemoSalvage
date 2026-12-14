@@ -700,6 +700,10 @@ public sealed partial class ViewerPresenter : IDisposable
         // On the device with the load, as the engine's precache loads each model's data (B933 part 1), not in the first frame.
         _moment.UploadPrecached();
 
+        // The players' weapon scripts, sentences and face lengths, read at level start as `W_Precache` reads the weapon
+        // scripts (B933), not by the first frame.
+        _moments.EnsureAppearance();
+
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
         DemoSounds.Precache(_sounds, timeline, _game, _soundscape, _audioLog, _emitted, _sound.Scripts?.Entries, _models.AnimationEvents());
