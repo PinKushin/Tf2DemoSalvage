@@ -50273,7 +50273,7 @@ spacing those give, never under a second, and with no memory free no snapshot af
 the next spacing but not the gaps already left, so each snapshot records the gap it leaves and `Near` reads the widest
 of those or the spacing now (review 21, Grok; reviews 22 and 23, Fable). *Measured* on z1800: 64.6 to 85.7 s, from
 copies of 51 to 59 MB against 4.4 to 5.5 GB free; the speed term from the recorder is 0.01 s at the first snapshot
-(the opening's frames alone) and 1.07 s at the next, under the second's floor either way
+(the opening's frames alone) and 1.07 s at the next, far under the memory term either way
 (measurements/2026-12-13-b933-opening-stall.md). A jump
 forward lands from a walk snapshot past the host when that snapshot saves more than a quarter second, rather than
 replaying up to a whole spacing on the drawing thread (reviews 21 and 22, Fable). *Tested*: `SnapshotSpacingTests`, 20,
