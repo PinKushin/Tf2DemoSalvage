@@ -50198,7 +50198,7 @@ the particles' first simulation and a model's first draw (*interpolated* from th
 reads 434 ms where the frame's line reads 435 to 436; measurements/2026-12-13-b933-opening-stall.md). Later `camera` spikes in the same document are `device`, a
 model's first draw. *Not traced*: inside the particles' share. Filed here because it is the same first frame.
 
-## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — OPEN
+## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — FIXED (2026-12-14)
 
 **Found while tracing B933's opening.** `DemoPlayback.Recorded` takes a snapshot of the host each time playback passes
 the spacing (`ViewerPresenter.SnapshotSeconds`, 5 demo seconds, a placeholder: D283 step 4, question 6), and the
@@ -50266,13 +50266,27 @@ stayed green with the fix removed; it compares each snapshot's frame and tick wi
 Whether the seek tests' `Digest` can tell a state played from a walk snapshot from one played from the start on
 `Demo(2)` is *not established*.
 
-**Open:**
-- The copy's collections stop every thread. One `hud` frame (measurements/2026-12-13-b933-opening-stall.md)
-  with its pause lands just before a snapshot whose copy paused as long (measurements/2026-12-13-b933-opening-stall.md);
-  whether that copy caused it is *not established*.
-- The recorder runs every frame's host work a second time, on another core. Its processor cost is *not measured*.
-- The spacing is still the fixed 5 s. Picking it from memory and speed (D283 Q6) is not built; only `Due` would change.
-- B933's part (2) is this; it closes with B940.
+**The spacing, picked from the machine** (D283 Q6, the owner's menu pick "memory sets it, speed caps it", D183).
+`SnapshotSpacing` replaces the fixed 5 s: the walk and the recorder report each copy's size (what `Checkpoint` allocated
+on their thread) and the walk each synced frame's time, and `Due` and `Near` read the spacing those give, never under a
+second. *Measured* on z1800: about 85 s, from copies of 55 to 59 MB against 4.4 to 4.8 GB free, with the speed term 1.0 to
+1.3 s; the snapshot lines fall 85.2 demo seconds apart (measurements/2026-12-13-b933-opening-stall.md). *Tested*:
+`SnapshotSpacingTests`, 12, exact values (red with the walk-and-record factor 2 made 1: three), and
+`WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` (red with the copy's size not reported).
+
+**The cost of that spacing, for the owner to weigh:** a seek back replays from the snapshot before it, up to one spacing:
+at the walk's 10 to 12.7 demo seconds a wall second, up to about 7 s on z1800 (*arithmetic*, from the same lines). The
+quarter of free memory and the tenth of a second are the lead's judgements (D283 Q6), the numbers to move if that is
+too slow.
+
+**Not established, left as measurements:**
+- The copy's collections stop every thread. Near the two snapshots of a 200 s run the slowest frames were 30 and 99 ms (measurements/2026-12-13-b933-opening-stall.md),
+  against 176.5 to 205.5 ms before the recorder (measurements/2026-12-13-b933-opening-stall.md); whether the 99 ms frame is the copy or the scene is *not separable* on
+  the loaded machine it was measured on (measurements/2026-12-13-b933-opening-stall.md). It now comes once a spacing,
+  about 85 s, rather than every 5.
+- The recorder runs every frame's host work a second time, on another core. Its processor cost is *not measured*; the
+  walk, doing the same work, replays 10 to 12.7 demo seconds a second, so about a tenth of a core at normal speed
+  (*interpolated*: the recorder replays the rendered frames, not the walk's tick-long ones).
 
 ## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
 
@@ -50581,8 +50595,8 @@ allocating in the frame is mostly `StateCopy.Of`, 2,224 MB per 20 s, and the cor
 (measurements/2026-12-13-b933-opening-stall.md).
 **What the residual `sample` is (traced):** the rewind's moment replays the playback host, and its first frame after
 `dem_synctick` takes the first snapshot, a whole `StateCopy.Of` of the host: 32.2% of that moment's samples
-(measurements/2026-12-13-b933-opening-stall.md). The same copy runs every 5 demo seconds while playing, which is
-**B940**. The copier now clones each object whole and writes back only the references that change:
+(measurements/2026-12-13-b933-opening-stall.md). The same copy ran every 5 demo seconds while playing, which was
+**B940** (now off the render thread, its spacing picked from the machine). The copier now clones each object whole and writes back only the references that change:
 the snapshot at tick 0 fell from 291.6 to 186.0 ms (measurements/2026-12-13-b933-opening-stall.md),
 the opening rewind from 3,565.1 to 3,803.0 ms to 2,846.7 (one run; measurements/2026-12-13-b933-opening-stall.md),
 and its slow frame from 5,275 to 5,481 ms to 4,196 (one run; measurements/2026-12-13-b933-opening-stall.md).

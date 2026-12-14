@@ -12225,6 +12225,15 @@ on memory and speed"*. So the spacing is to be picked from the machine's speed a
 measured is not stated. The pick of option 1 itself came from a menu with "i guess", so it is recorded as a pick (D183),
 in `docs/RISKS.md` B940.
 
+**Q6, the rule (2026-12-14).** Asked how memory and speed combine, the owner picked from a menu **"Memory sets it, speed
+caps it"**, offered as: the spacing is the shortest the memory budget allows (a share of free memory over the measured
+size of one snapshot, across the demo's length), never under a second; and if replaying one spacing is fast enough for an
+instant seek, it may space wider to save memory. A menu pick with no reasoning of the owner's own (D183). Built as
+`SnapshotSpacing`: `max(1 s, 2 × demo length × largest copy / (a quarter of free memory), a tenth of a second × the
+walk's replay rate)`. The quarter, the tenth of a second and the 2 (the walk's snapshots and the record's each span the
+demo) are the lead's judgements, not the owner's, and are the numbers to change if he disagrees. What it picks on z1800:
+B940.
+
 ## D284 — a jump forward lands from snapshots a background walk builds ahead of playback (2026-12-09)
 
 **What happened.** Gate phase 2 for D283 failed the transport tests (B930): step 5 runs `DemoPlayback.AdvanceTo` on the

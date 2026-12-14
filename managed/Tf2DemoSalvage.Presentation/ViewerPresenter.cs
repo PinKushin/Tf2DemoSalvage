@@ -1673,12 +1673,6 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The open demo's player as TF2's (D283), which draws the classes it has taken over; null with no demo.</summary>
     private DemoPlayback? _playback;
 
-    /// <summary>
-    /// Demo seconds between the player's snapshots. A placeholder: the spacing and its memory budget are the owner's call
-    /// (D283 step 4, question 6), and a snapshot's size on a real match is not yet measured.
-    /// </summary>
-    private const double SnapshotSeconds = 5d;
-
     /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>
     private void ClosePlayback()
     {
@@ -1772,7 +1766,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
                     LocalPrediction = (tick, input) => _demoSystems.Prediction?.FrameThrough(tick, input),
                 },
-                SnapshotSeconds,
+                SnapshotSpacing.ForMachine(played.LastTick * played.IntervalPerTick),
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });
 
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to

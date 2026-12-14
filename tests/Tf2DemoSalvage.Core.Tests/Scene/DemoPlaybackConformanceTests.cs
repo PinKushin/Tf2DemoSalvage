@@ -896,6 +896,26 @@ public sealed class DemoPlaybackConformanceTests
         reads.ShouldBe(before);
     }
 
+    /// <summary>
+    /// B940: the walk's first synced snapshot is measured into the spacing. With one free byte, a 1,000 s demo and any copy
+    /// of at least one byte, memory alone asks for 2 × 1,000 × bytes / 0.25: at least 8,000 s.
+    /// </summary>
+    [Test]
+    public void WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing()
+    {
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Demo(2)),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            new SnapshotSpacing(demoSeconds: 1000d, freeBytes: 1L));
+        playback.SnapshotSeconds.ShouldBe(SnapshotSpacing.ShortestSeconds);
+
+        playback.WalkFrame().ShouldBeTrue();
+
+        playback.SnapshotSeconds.ShouldBeGreaterThanOrEqualTo(8000d);
+    }
+
     /// <summary>D284: a walk that failed has ended, so it never makes a jump wait: the jump replays here, as with no walk.</summary>
     [Test]
     public void Seek_AfterTheWalkFailed_ReplaysHere()

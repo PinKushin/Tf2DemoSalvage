@@ -39,7 +39,7 @@ public sealed class DemoPlayback : IDisposable
     private ViewGates _gates = ViewGates.Drawn;
     private bool _pending;
     private readonly List<Snapshot> _snapshots = [];
-    private readonly double _snapshotSeconds;
+    private readonly SnapshotSpacing _spacing;
     private readonly IEnumerable<DemoCommand> _commands;
     private readonly ushort _protocol;
     private readonly ClientInterp _client;
@@ -104,7 +104,7 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="entities">Makes the client entity list (<see cref="DemoHost"/>).</param>
     /// <param name="snapshotSeconds">
     /// Demo seconds between snapshots after the first frame past `dem_synctick`, which is always one; 0 snapshots every
-    /// frame, infinity the start and that frame alone.
+    /// frame, infinity the start and that frame alone (<see cref="SnapshotSpacing.Fixed"/>).
     /// </param>
     /// <param name="view">Makes each host its own view half of `CDemoPlayer` (<see cref="DemoHost"/>); null for none.</param>
     public DemoPlayback(
@@ -114,20 +114,32 @@ public sealed class DemoPlayback : IDisposable
         Func<DemoSchema, ClientEntityList> entities,
         double snapshotSeconds,
         Func<DemoPlayer>? view = null)
+        : this(commands, protocol, client, entities, SnapshotSpacing.Fixed(snapshotSeconds), view)
     {
-        // Not a spacing: a NaN compares false, so it would silently act as infinity.
-        if (double.IsNaN(snapshotSeconds) || snapshotSeconds < 0d)
-        {
-            throw new ArgumentOutOfRangeException(nameof(snapshotSeconds), snapshotSeconds, "Snapshot spacing is a number, not negative.");
-        }
+    }
 
+    /// <summary>Starts playback with a spacing the walk and the recorder measure as they run.</summary>
+    /// <param name="commands">The demo's commands, in file order.</param>
+    /// <param name="protocol">The header's network protocol.</param>
+    /// <param name="client">The watcher's interpolation settings.</param>
+    /// <param name="entities">Makes the client entity list (<see cref="DemoHost"/>).</param>
+    /// <param name="spacing">Demo seconds between snapshots after the first frame past `dem_synctick`, which is always one.</param>
+    /// <param name="view">Makes each host its own view half of `CDemoPlayer` (<see cref="DemoHost"/>); null for none.</param>
+    public DemoPlayback(
+        IEnumerable<DemoCommand> commands,
+        ushort protocol,
+        ClientInterp client,
+        Func<DemoSchema, ClientEntityList> entities,
+        SnapshotSpacing spacing,
+        Func<DemoPlayer>? view = null)
+    {
         _commands = commands;
         _protocol = protocol;
         _client = client;
         _entities = entities;
         _view = view;
         Host = new DemoHost(commands, protocol, client, entities, view?.Invoke());
-        _snapshotSeconds = snapshotSeconds;
+        _spacing = spacing;
         _snapshots.Add(new Snapshot(0, 0, 0d, Synced: false, Host.Checkpoint()));
         _recordEnd = (Host.PlaybackTick, Host.DrawnTick);
     }
@@ -273,6 +285,12 @@ public sealed class DemoPlayback : IDisposable
             Monitor.PulseAll(_recordLock);
         }
     }
+
+    /// <summary>Demo seconds between snapshots now, as <see cref="Due"/> reads it (B940).</summary>
+    public double SnapshotSeconds => _spacing.Seconds;
+
+    /// <summary>What <see cref="SnapshotSeconds"/> was picked from (<see cref="SnapshotSpacing.Inputs"/>).</summary>
+    public (long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
 
     /// <summary>
     /// The snapshots taken while playing, and the last one's playback tick, time, generation 0 collections and the thread
@@ -440,7 +458,7 @@ public sealed class DemoPlayback : IDisposable
         long at = System.Diagnostics.Stopwatch.GetTimestamp();
         int collections = GC.CollectionCount(0);
         TimeSpan paused = GC.GetTotalPauseDuration();
-        Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, host.Checkpoint());
+        Snapshot taken = new(ran, host.PlaybackTick, host.DrawnTick, Synced: true, Copy(host));
         SnapshotTiming cost = new(0, host.PlaybackTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
             GC.CollectionCount(0) - collections, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, Environment.CurrentManagedThreadId);
         lock (_recordLock)
@@ -475,7 +493,16 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Whether a host has played far enough past the last snapshot to take another.</summary>
     private bool Due(Snapshot last, DemoHost host) =>
-        !last.Synced || host.PlaybackTick >= last.Tick + (_snapshotSeconds / host.IntervalPerTick);
+        !last.Synced || host.PlaybackTick >= last.Tick + (_spacing.Seconds / host.IntervalPerTick);
+
+    /// <summary>A host's checkpoint, its size measured for the spacing (B940): what the copy allocated on this thread.</summary>
+    private DemoHost Copy(DemoHost host)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        DemoHost copy = host.Checkpoint();
+        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before);
+        return copy;
+    }
 
     /// <summary>Plays to the first frame after `dem_synctick` at or past a tick, or to `dem_stop`.</summary>
     /// <param name="tick">The demo tick.</param>
@@ -509,7 +536,7 @@ public sealed class DemoPlayback : IDisposable
     /// <see cref="NearJumpSeconds"/> when snapshots are closer than that.
     /// </summary>
     private bool Near(double from, double target) =>
-        (target - from) * Host.IntervalPerTick <= Math.Max(_snapshotSeconds, NearJumpSeconds);
+        (target - from) * Host.IntervalPerTick <= Math.Max(_spacing.Seconds, NearJumpSeconds);
 
     /// <summary>
     /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a played frame of the time to it, or,
@@ -799,13 +826,20 @@ public sealed class DemoPlayback : IDisposable
 
         // Ground never drawn, so no frame's gates to replay: rendered whole, so a snapshot does not depend on when the walk's
         // thread ran. A playthrough's frames with closed gates write back otherwise (finding 118, D270 divergence).
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
         _walker.RunFrame(_walker.IntervalPerTick);
         _walker.RenderView(ViewGates.Drawn);
+        if (_walker.Synced)
+        {
+            // A seek replays these frames, so the walk's rate is the replay's (B940).
+            _spacing.Replayed(_walker.IntervalPerTick, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalSeconds);
+        }
+
         _walkFrames++;
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))
         {
-            taken = _walkLast = new Snapshot(_walkFrames, _walker.PlaybackTick, _walker.DrawnTick, Synced: true, _walker.Checkpoint());
+            taken = _walkLast = new Snapshot(_walkFrames, _walker.PlaybackTick, _walker.DrawnTick, Synced: true, Copy(_walker));
         }
 
         lock (_aheadLock)

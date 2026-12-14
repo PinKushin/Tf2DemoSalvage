@@ -539,3 +539,35 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 and the rewind takes 1,122 and 831 ms after, against 1,639 to 2,241 ms in the six runs above before (two before
 FindTable, three after it, and this section's traced one, 2,239.1 ms, on its Environment line). Two runs after, one demo. The frame holding the rewind is still 2.5 to 3.1 s: its `hud`
 is B941 and its `camera`, 435.8 and 435.4 ms by the frame lines (434 by the `SLOW CAMERA` lines), is the particles' 316 and 322 ms and the device's 118 and 112 ms.
+
+## The spacing picked from the machine (2026-12-14)
+
+**Question:** what spacing does `SnapshotSpacing` (D283 Q6, "memory sets it, speed caps it") pick on z1800, and does
+the recorder's copy still put a slow frame on screen?
+
+- Environment: the B933 worktree with the spacing built (uncommitted on `5bd77f205`), z1800 from the start,
+  `TF2VIEW_AUTOPLAY=1`, `+fps_max 0`. The machine was loaded by other work: 563 `SLOW FRAME` lines (30 ms or more) in the
+  200 s run, most with 1 to 3 generation 0 collections of their own.
+- Debug, `--measure 60` (`viewer-20261214-073512-12208.log`):
+
+  ```
+  playback snapshot at tick 0 took 170.5 ms, 15 generation 0 collections paused 57.1 ms; spacing 85.7 s from 4448355492 bytes free, largest copy 55195664 bytes, replay 11.8 demo seconds a second
+  ```
+
+- Release, `--measure 200` (`viewer-20261214-074844-28144.log`):
+
+  ```
+  07:49:49.765 playback snapshot at tick 0 took 215.6 ms, 14 generation 0 collections paused 65.3 ms; spacing 79.8 s from 4790536684 bytes free, largest copy 55365784 bytes, replay 10.0 demo seconds a second
+  07:51:18.348 playback snapshot at tick 5683 took 193.0 ms, 11 generation 0 collections paused 70.4 ms; spacing 85.2 s from 4790536684 bytes free, largest copy 59132552 bytes, replay 12.7 demo seconds a second
+  07:52:44.901 playback snapshot at tick 11367 took 275.7 ms, 14 generation 0 collections paused 107.9 ms; spacing 85.2 s from 4790536684 bytes free, largest copy 59132552 bytes, replay 12.7 demo seconds a second
+  07:51:18.175 SLOW FRAME 30 ms: sound 0.2, camera 20.3, project 0, advance 9.5, capture 0, hud 0.4, draw 0; unaccounted 0 ms; gc 2/1/0 paused 16 ms   (the slowest frame in the 0.5 s before the 5683 line)
+  07:52:44.892 SLOW FRAME 99 ms: sound 20.4, camera 38.6, project 0, advance 39.6, capture 0, hud 0.7, draw 0; unaccounted 0 ms; gc 3/1/0 paused 39 ms   (the slowest in the 0.5 s before the 11367 line)
+  ```
+
+**Verdict:** memory decides: about 85 s between snapshots, from a copy of 55 to 59 MB against 4.4 to 4.8 GB free; the
+speed term is 1.0 to 1.3 s. Each pair of snapshot lines is 5,683 or 5,684 ticks apart, 85.2 demo seconds at 15 ms a tick (*arithmetic*), as
+picked. The copy's size is what it allocated on its thread, which counts its garbage as well as what it keeps, so it can
+only overstate a snapshot (*read from the runtime's contract*, not measured against the retained size). Near the
+snapshots the slowest frames were 30 and 99 ms, against B940's 176.5 to 205.5 ms before the recorder; whether the 99 ms
+frame (its own collections paused 39 ms, the copy's 107.9 ms across its 275.7 ms) is the copy or the scene is *not
+separable* on this loaded machine: the camera's particles ran 30 to 34 ms a frame through that second either side.
