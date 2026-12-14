@@ -512,7 +512,7 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 - Before, on the render thread under the rebuild (`FramePresenter.StepRebuild`, `MomentPresenter.ShowAs`):
 
   ```
-  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.9 s at the 3.6 ms a sample quoted above, arithmetic; the probe prints the count)
+  PlayerAppearances.Ensure -> DemoAppearance.Ensure   528 samples (about 1.9 s at 3.6 ms a sample, arithmetic, the rate borrowed from `rewind.nettrace` above; the probe prints the count)
   (each line below is an inclusive share of the 528; they nest, so they do not add)
     GameArchives.ReadUntimed   80.5%
     VpkArchive.ReadFile        38.8%
@@ -538,4 +538,4 @@ engine parses the payload each time a reader meets `dem_datatables` (engine-2011
 **Verdict:** the appearance's last line is logged 1.5 and 1.4 s before the rewind starts (its end less its duration),
 and the rewind takes 1,122 and 831 ms after, against 1,639 to 2,241 ms in the six runs above before (two before
 FindTable, three after it, and this section's traced one, 2,239.1 ms, on its Environment line). Two runs after, one demo. The frame holding the rewind is still 2.5 to 3.1 s: its `hud`
-is B941 and its `camera`, 434 ms in both runs, is the particles' 316 and 322 ms and the device's 118 and 112 ms.
+is B941 and its `camera`, 435.8 and 435.4 ms by the frame lines (434 by the `SLOW CAMERA` lines), is the particles' 316 and 322 ms and the device's 118 and 112 ms.

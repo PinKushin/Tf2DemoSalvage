@@ -50597,7 +50597,7 @@ red with the last of a name kept). *Measured*, one trace each: the replay's samp
 32, `Inherits` 7.1% (measurements/2026-12-13-b933-opening-stall.md); the wall-clock rewind does not separate from run to
 run noise (1,639 to 2,241 ms after, 2,019 and 2,093 before; measurements/2026-12-13-b933-opening-stall.md). What `ReadDataTables` still spends is the parse, the
 flattening and the shared set, the signon work the engine does once as a demo loads (*interpolated*, not read).
-**The rest of the rewind (2026-12-14):** 528 render-thread samples of it (*traced*), about 1.9 s (*arithmetic*, at 3.6 ms a sample; measurements/2026-12-13-b933-opening-stall.md),
+**The rest of the rewind (2026-12-14):** 528 render-thread samples of it (*traced*), about 1.9 s (*arithmetic*, at 3.6 ms a sample, the rate of an earlier trace on this demo; measurements/2026-12-13-b933-opening-stall.md),
 were the player appearance, built by the first moment: the weapon scripts, the sound caches' sentences and the
 face sounds' lengths, read from the archives. The engine reads the weapon scripts at level start (`W_Precache` calls
 `PrecacheFileWeaponInfoDatabase`, *read*, `c_world.cpp:149`). **Fixed**: the level's precache builds it
