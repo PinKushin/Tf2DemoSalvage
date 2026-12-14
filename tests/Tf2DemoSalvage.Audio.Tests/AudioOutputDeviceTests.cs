@@ -350,6 +350,30 @@ public sealed class AudioOutputDeviceTests
         output.Playing.ShouldBe(AudioOutput.StaticChannels);
     }
 
+    /// <remarks>
+    /// **A dynamic voice is no static channel, playing or not** (B935): sixty-two static sounds play and two have ended, with
+    /// two dynamic voices playing; a static start takes an ended channel. Counting the dynamic two as taken would make the
+    /// sixty-four full and refuse it. The control: the two ended ones are freed, the dynamic ones kept.
+    /// </remarks>
+    [Test]
+    public void Play_OnTheStaticChannelWithTwoEndedAndDynamicVoicesPlaying_TakesAnEndedChannel()
+    {
+        using AudioOutput output = OpenLoopback();
+
+        for (int slot = 0; slot < AudioOutput.StaticChannels; slot++)
+        {
+            output.Play(Tone(frames: slot < 2 ? 441 : 44100 * 4), 1f, 1f, entity: slot, channel: 6).ShouldNotBe(0);
+        }
+
+        _ = output.Render(4410);
+        output.Play(Tone(), 1f, 1f, entity: 200, channel: 1).ShouldNotBe(0);
+        output.Play(Tone(), 1f, 1f, entity: 201, channel: 1).ShouldNotBe(0);
+
+        output.Play(Tone(), 1f, 1f, entity: 99, channel: 6).ShouldNotBe(0);
+
+        output.Playing.ShouldBe(AudioOutput.StaticChannels - 2 + 1 + 2);
+    }
+
     [Test]
     public void Play_TwiceOnDifferentEntities_LayersRatherThanReplaces()
     {
@@ -456,7 +480,7 @@ public sealed class AudioOutputDeviceTests
             return;
         }
 
-        Silk.NET.OpenAL.AL al = Silk.NET.OpenAL.AL.GetApi(soft: true);
+        using Silk.NET.OpenAL.AL al = Silk.NET.OpenAL.AL.GetApi(soft: true);
         System.Collections.Generic.List<uint> taken = [];
 
         using (output)
@@ -474,7 +498,13 @@ public sealed class AudioOutputDeviceTests
             output.Refusal.ShouldBe(StartRefusal.NoSource, "the control: refused for want of a source");
             output.Play(Tone(), 1f, 1f, entity: 4, channel: 1).ShouldBe(0);
 
-            log.Lines.ShouldBe(["no OpenAL source: 3 voices held (2 dynamic, 1 static), 6 sources; the device gives 255 mono and 1 stereo"]);
+            // What the device says it gives must be what the voices hold and the test took: the six and the rest.
+            string line = log.Lines.ShouldHaveSingleItem();
+            System.Text.RegularExpressions.Match said = System.Text.RegularExpressions.Regex.Match(
+                line, "^no OpenAL source: 3 voices held \\(2 dynamic, 1 static\\) with 6 sources; the device gives (\\d+) mono and (\\d+) stereo$");
+            said.Success.ShouldBeTrue(line);
+            (int.Parse(said.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
+                + int.Parse(said.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)).ShouldBe(6 + taken.Count);
 
             foreach (uint source in taken)
             {

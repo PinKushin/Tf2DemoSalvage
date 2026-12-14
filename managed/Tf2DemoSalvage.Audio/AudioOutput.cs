@@ -297,8 +297,9 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     private bool _noSourceReported;
 
     /// <summary>
-    /// What held the library's sources when it first gave none (B935): the voices this output holds, two sources each, by
-    /// kind, and what the device says it gives (`ALC_MONO_SOURCES` 0x1010, `ALC_STEREO_SOURCES` 0x1011).
+    /// What held the library's sources when it first gave none (B935): the voices this output holds, by kind, the sources
+    /// they hold, and what the device says it gives (`ALC_MONO_SOURCES` 0x1010, `ALC_STEREO_SOURCES` 0x1011). Fewer held
+    /// than the device gives says something outside the voices holds the rest.
     /// </summary>
     private void ReportNoSource()
     {
@@ -309,6 +310,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
 
         _noSourceReported = true;
         int dynamic = 0;
+        int sources = 0;
 
         foreach (Voice voice in _playing)
         {
@@ -316,6 +318,8 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             {
                 dynamic++;
             }
+
+            sources += (voice.Left != 0 ? 1 : 0) + (voice.Right != 0 ? 1 : 0);
         }
 
         int mono = 0;
@@ -325,7 +329,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
 
         _log.LogWarning(
             "{Message}",
-            $"no OpenAL source: {_playing.Count} voices held ({dynamic} dynamic, {_playing.Count - dynamic} static), {_playing.Count * 2} sources; the device gives {mono} mono and {stereo} stereo");
+            $"no OpenAL source: {_playing.Count} voices held ({dynamic} dynamic, {_playing.Count - dynamic} static) with {sources} sources; the device gives {mono} mono and {stereo} stereo");
     }
 
     /// <summary>The interleaved stereo a sound is converted into before OpenAL copies it; reused (finding 80).</summary>
@@ -1229,13 +1233,17 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         return null;
     }
 
-    /// <summary>Whether every static channel is taken: by <c>CHAN_STATIC</c> and soundscape voices that have not ended.</summary>
+    /// <summary>
+    /// Whether every static channel is taken: by <c>CHAN_STATIC</c> and soundscape voices that have not ended. One found
+    /// ended is freed on the way.
+    /// </summary>
     /// <remarks>
     /// The library is asked whether each has ended only when there are enough to fill them (B934): fewer held cannot be all
     /// sixty-four whatever has ended, and a skip's thousands of static starts asked it of every voice, every start.
-    /// **One found ended is freed here** (B935): the engine's mixer frees a channel whose sound has played out, so
-    /// `S_StartStaticSound` (FUN_18002f4c0) takes that channel; kept until the frame's <see cref="Reclaim"/>, its two sources
-    /// sat beside the new start's, and a skip ran the device out of them.
+    /// **One found ended is freed here** (B935): `S_StartStaticSound` (FUN_18002f4c0) takes the first channel from 0x40
+    /// whose sfx is null, and a channel whose sound has played out is null by then — *interpolated*: the paint's free of a
+    /// finished channel is not read at an address here, only its delayed free (`Mix`, FUN_180040ae0). Kept until the
+    /// frame's <see cref="Reclaim"/>, an ended voice's two sources sat beside the new start's, and a skip ran the device out.
     /// </remarks>
     private bool StaticChannelsFull()
     {
