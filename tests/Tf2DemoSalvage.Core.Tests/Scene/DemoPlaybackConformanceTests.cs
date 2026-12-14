@@ -1000,12 +1000,11 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// B940: the recorder's replay of the frames played is timed into the spacing, memory left out (all of it free).
-    /// Quarter-second frames replay far faster than ten demo seconds a wall second, so a tenth of a second of seek spans
-    /// more than the one-second floor: for the 50 demo seconds played, unless their replay took over five wall seconds.
+    /// B940: the recorder's replay of the frames played is timed into the spacing, memory left out (all of it free): the
+    /// spacing is a tenth of a second of that rate, or the second.
     /// </summary>
     [Test]
-    public void RunFrame_TheRecordersReplayFasterThanASeekNeeds_WidensTheSpacing()
+    public void RunFrame_TheRecordersReplay_SetsTheSpeedTerm()
     {
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(Demo(2)),
@@ -1019,10 +1018,11 @@ public sealed class DemoPlaybackConformanceTests
             playback.RunFrame(0.25, Drawn);
         }
 
-        // The spacing follows the rate read with it, the memory term negligible; untimed, it stays at the second exactly.
+        // The spacing follows the rate read with it, the memory term negligible. How fast this machine replays is not the
+        // question, so no floor on the rate: untimed, the rate is 0.
         (double seconds, _, _, double rate) = playback.SpacingInputs;
-        seconds.ShouldBeGreaterThan(SnapshotSpacing.ShortestSeconds);
-        seconds.ShouldBe(SnapshotSpacing.SeekSeconds * rate, 0.000001d);
+        rate.ShouldBeGreaterThan(0d);
+        seconds.ShouldBe(Math.Max(SnapshotSpacing.ShortestSeconds, SnapshotSpacing.SeekSeconds * rate), 0.000001d);
     }
 
     /// <summary>D284: a walk that failed has ended, so it never makes a jump wait: the jump replays here, as with no walk.</summary>

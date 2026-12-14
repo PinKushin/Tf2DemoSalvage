@@ -50278,13 +50278,14 @@ replaying up to a whole spacing on the drawing thread (reviews 21 and 22, Fable)
 exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken as the closest spacing:
 two); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
 `RunFrame_ARecordedSnapshotWithNoMemoryToSpare_WidensTheSpacing` (red with the copy's size not reported, each at its own
-site); `RunFrame_TheRecordersReplayFasterThanASeekNeeds_WidensTheSpacing` (red with the replay not timed);
+site); `RunFrame_TheRecordersReplay_SetsTheSpeedTerm` (red with the replay not timed);
 `AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red with the walk snapshot's test inverted);
 `AdvanceTo_AfterTheSpacingNarrowed_PlaysHereWithinTheWidest` (red with `Near` reading the current spacing).
 
 **The cost of that spacing, for the owner to weigh:** a seek back replays from the snapshot before it, up to one spacing:
-at the recorder's 10.7 demo seconds a wall second, up to about 7 s on z1800, and 8.5 s at the slowest rate and widest
-spacing measured (*arithmetic*, from the logged lines; measurements/2026-12-13-b933-opening-stall.md). The quarter of
+at the recorder's 10.7 demo seconds a wall second, up to about 7 s on z1800 at the 74.6 s spacing (*arithmetic*, from
+the logged line; measurements/2026-12-13-b933-opening-stall.md). The earlier runs' rates timed the walk's frames, not
+a seek's, so no figure is taken from them (review 22, Grok). The quarter of
 free memory and the tenth of a second are the lead's judgements (D283 Q6), the numbers to move if that is too slow.
 
 **Not established, left as measurements:**
