@@ -102,7 +102,8 @@ public sealed class FramePresenterHudTests
                 tick => FollowedAt(tick)));
         }
 
-        public GameContent? Game { get; }
+        /// <summary>The install the window hands the HUD: one with no archives, or none once a test clears it.</summary>
+        public GameContent? Game { get; set; }
 
         /// <summary>The watcher's own ConVars the window hands the HUD: none set by default.</summary>
         public Func<string, string?>? ClientConVars { get; set; }
@@ -199,6 +200,131 @@ public sealed class FramePresenterHudTests
 
         private ViewFrame Frame(double shown) =>
             new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50) { ViewerPaused = ViewerPaused };
+    }
+
+    /// <remarks>
+    /// **The HUD's scheme loads with the level, on the screen the loading frame drew** (B941): `CHud::Init` loads it at the
+    /// client DLL's load (hud.cpp:395-475). The loading frame here has no install, so it builds no HUD and only states the
+    /// screen; the install then opens, as a demo's load opens it, and the load builds the HUD before any frame does. The
+    /// control: before any frame there is no screen, so the load leaves the HUD to the first frame, as it did before.
+    /// </remarks>
+    [Test]
+    public void LoadHud_AfterALoadingFrameWithNoInstall_BuildsTheHudBeforeAnyFrameDoes()
+    {
+        Window window = new(hud: SchemeHud());
+        GameContent game = window.Game.ShouldNotBeNull();
+        HudConVars conVars = new(null, null);
+
+        window.Frames.LoadHud(conVars, default).ShouldBeFalse("the control: no frame has stated the screen");
+        window.Game = null;
+        window.Overlay(100).ShouldBeNull("the loading frame, with no install, builds no HUD");
+        window.Frames.HasHud.ShouldBeFalse();
+        window.Game = game;
+
+        Dictionary<string, ParticleSystem> systems = new(StringComparer.Ordinal);
+
+        Dictionary<string, ParticleMaterial> materials = new(StringComparer.Ordinal);
+
+        window.Frames.LoadHud(conVars, (systems, materials)).ShouldBeTrue();
+
+        window.Frames.HasHud.ShouldBeTrue();
+        VguiHud hud = window.Frames.Hud.ShouldNotBeNull();
+        (hud.Viewport.ParticleSystems, hud.Viewport.ParticleMaterials).ShouldBe((systems, materials), "the level's, which a particle panel resolves at layout");
+        object loaded = hud.Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
+        hud.Viewport.Scripts.ShouldNotBeNull("wired as an overlay wires it, for a seek heard before any overlay");
+        new[] { hud.DeathNotice.SoundEmitter, hud.Chat.SoundEmitter, hud.MatchStatus.SoundEmitter, hud.ItemEffectMeters.SoundEmitter, hud.Viewport.SoundEmitter }
+            .ShouldAllBe(emitter => emitter != null, "an event heard by the opening seek has a sound to play");
+        window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
+
+        window.Overlay(101);
+
+        hud.Viewport.Context.ShouldBeSameAs(loaded, "the first frame on the same screen loads the scheme no more");
+    }
+
+    /// <remarks>
+    /// **A HUD particle effect finds its system at the load's layout** (B941 review 3): `CTFParticlePanel::ApplySettings`
+    /// resolves each `ParticleEffects` entry as it reads it (TfParticlePanel.cs:254), and only a `start` command retries
+    /// one left without, so the level's systems must be on the viewport before the layout. The control: a name the level
+    /// does not have resolves to nothing.
+    /// </remarks>
+    [Test]
+    public void LoadHud_WithAParticlePanelInTheLayout_ResolvesItsSystemAtTheLayout()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", System.IO.Path.GetRandomFileName());
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource", "UI"));
+
+        try
+        {
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "resource", "ClientScheme.res"), []);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "resource", "UI", "HudMatchStatus.res"), """
+                "Resource/UI/HudMatchStatus.res"
+                {
+                    "FrontParticlePanel"
+                    {
+                        "ControlName" "CTFParticlePanel" "fieldName" "FrontParticlePanel" "wide" "640" "tall" "480" "visible" "1"
+                        "ParticleEffects"
+                        {
+                            "0" { "particle_xpos" "c0" "particle_ypos" "c0" "particleName" "hud_fx" }
+                            "1" { "particle_xpos" "c0" "particle_ypos" "c0" "particleName" "not_in_the_level" }
+                        }
+                    }
+                }
+                """);
+            Window window = new(hud: folder);
+            GameContent game = window.Game.ShouldNotBeNull();
+            window.Game = null;
+            window.Overlay(100);
+            window.Game = game;
+            Dictionary<string, ParticleSystem> systems = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["hud_fx"] = new("hud_fx", [], [], [], [], [], new Dictionary<string, DmxValue>(StringComparer.Ordinal)),
+            };
+
+            window.Frames.LoadHud(new HudConVars(null, null), (systems, null)).ShouldBeTrue();
+
+            TfParticlePanel panel = (TfParticlePanel)window.Frames.Hud.ShouldNotBeNull().MatchStatus.FindChildByName("FrontParticlePanel").ShouldNotBeNull();
+            (panel.Effects[0].System is not null, panel.Effects[1].System is null).ShouldBe((true, true));
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <remarks>
+    /// **A scheme that cannot be read leaves the HUD to the first frame, and throws nothing** (B941 review 1): the load runs
+    /// inside the demo's open, where a throw would fail the open. Here the chosen HUD's `ClientScheme.res` is held open with
+    /// no sharing; the HUD's read answers it as absent. The control: the same HUD unlocked loads.
+    /// </remarks>
+    [Test]
+    public void LoadHud_WithTheSchemeUnreadable_LeavesTheHudToTheFirstFrame()
+    {
+        // Its own folder per run: the temp folder is shared by every worktree's run, and the lock below is exclusive.
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", System.IO.Path.GetRandomFileName());
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource"));
+
+        try
+        {
+            string scheme = System.IO.Path.Combine(folder, "resource", "ClientScheme.res");
+            System.IO.File.WriteAllBytes(scheme, []);
+            Window window = new(hud: folder);
+            GameContent game = window.Game.ShouldNotBeNull();
+            HudConVars conVars = new(null, null);
+            window.Game = null;
+            window.Overlay(100);
+            window.Game = game;
+
+            using (new System.IO.FileStream(scheme, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+            {
+                window.Frames.LoadHud(conVars, default).ShouldBeFalse();
+            }
+
+            window.Frames.LoadHud(conVars, default).ShouldBeTrue("the control: unlocked, the same HUD loads");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Test]

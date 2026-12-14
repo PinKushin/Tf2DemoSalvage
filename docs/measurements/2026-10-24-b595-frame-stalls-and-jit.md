@@ -88,3 +88,7 @@ exists for texture/material first use.
 retro review's runs of the merged code at `9d0547170` and `8129505f9`, answer B909's question and not B595's; their raw
 output, environment and verdict are in `2026-12-05-b909-crit-glow-first-use-jit.md` and
 `2026-12-05-b905-precache-every-particle-name.md`.
+
+The B941 runs of 2026-12-14, which split z1800's opening frame and found 184 and 195 ms of main-thread JIT inside its
+`camera particles`, answer B941's question; their raw output, environment and verdict are in
+`2026-12-14-b941-hud-scheme-at-load.md`.

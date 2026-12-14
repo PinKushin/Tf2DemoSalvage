@@ -50181,7 +50181,7 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
-## B941 — the HUD's first painted frame loads its materials, about a second (2026-12-14) — OPEN
+## B941 — the HUD's first painted frame loads its materials, about a second (2026-12-14) — FIXED (2026-12-14)
 
 **Seen** while closing B933 (measurements/2026-12-13-b933-opening-stall.md): the frame that holds z1800's opening rewind
 spends `hud` 1,058.1 to 1,433.1 ms in six runs (measurements/2026-12-13-b933-opening-stall.md), and its log lines in that frame
@@ -50192,11 +50192,48 @@ level's loading screen is the question. *Not traced*: how much of the 1.1 s is t
 collections (`gc 312/74/0 paused 1141 ms` in that frame, measurements/2026-12-13-b933-opening-stall.md; a pause spreads across phases). Not B933's: that bug is
 the rewind's `sample` and `drawlist`.
 
+**Read** (2026-12-14): `CHud::Init` (hud.cpp:395-475) runs at the client DLL's load and loads the HUD's icons through
+`SetupNewHudTexture`, which calls `DrawSetTextureFile` (hud.cpp:723); the HUD's panels are built then, and
+`ImagePanel::ApplySchemeSettings` (ImagePanel.cpp:369-379) takes its image from `scheme()->GetImage`. So TF2's first frame
+loads the scheme's images not at all. Ours built the HUD and loaded its scheme in the first frame (`BuildOverlay`, then
+`VguiHud.Think`). **Fixed for the scheme:** `FramePresenter.LoadHud` loads the scheme and lays the HUD out inside the
+load's `Task.Run`, behind the map read's barrier, on the screen the loading frame drew (`VguiHud.LoadScheme`); the first
+frame then finds the scheme current and loads it again only for a new size or `cl_hud_minmode`. *Measured* on z1800 from
+tick 20000: the opening frame's `hud` is 102 and 92.5 ms in two runs (measurements/2026-12-14-b941-hud-scheme-at-load.md),
+the scheme load 489 and 491 ms behind the barrier (measurements/2026-12-14-b941-hud-scheme-at-load.md). *Tested*: `VguiHudTests.LoadScheme_*`,
+`FramePresenterHudTests.LoadHud_AfterALoadingFrameWithNoInstall_BuildsTheHudBeforeAnyFrameDoes` (red with the screen
+guard removed) and `ViewerPresenterTests.LoadDemoAsync_AfterALoadingFrame_BuildsTheHudBeforeAnyFrame` (red with the
+load's call removed). *Not verified by looking.*
+
+**Still open in this paragraph:** 18 HUD materials still load in the opening frame — class portraits,
+`color_panel_red`/`color_panel_blu`, `comp_round_timer` — images panels set at runtime from game state
+(measurements/2026-12-14-b941-hud-scheme-at-load.md). **That is TF2's timing too**, read from the x64 `vgui2.dll`
+(project `tf2vgui2`): `CSchemeManager::GetImage` (`0x18000d2f0`) builds a `Bitmap` the first time a name is asked for and
+caches it by name, and the `Bitmap` constructor (`0x180001f30`) creates its texture id and calls `DrawSetTextureFile`
+at once (surface vtable `+0x128`, then `+0xf0`), so the material loads when a panel sets the image, not at paint. A
+class portrait or a team's panel colour is set from game state, so TF2 too loads it in the frame whose think first
+sets it (*interpolated*: which frame that is in TF2 was not measured). With no LoadHud before a first frame (no frame
+drawn before the load), the first frame loads the scheme as before.
+
 **The same frame's `camera`** is 435 to 488 ms in six runs (measurements/2026-12-13-b933-opening-stall.md). In the two
 runs with its `SLOW CAMERA` line it is particles 316 and 322 ms and `device` 118 and 112 ms (measurements/2026-12-13-b933-opening-stall.md):
 the particles' first simulation and a model's first draw (*interpolated* from the phase names; the `SLOW CAMERA` line
 reads 434 ms where the frame's line reads 435 to 436; measurements/2026-12-13-b933-opening-stall.md). Later `camera` spikes in the same document are `device`, a
 model's first draw. *Not traced*: inside the particles' share. Filed here because it is the same first frame.
+
+**Traced (2026-12-14).** The `particles` span is all of `_effects.DrawOver`, not the particles alone. Split by
+temporary probes in that one frame, it was 310 and 323 ms in two runs (measurements/2026-12-14-b941-hud-scheme-at-load.md),
+and 184 and 195 ms of that was the main thread compiling methods on first use (measurements/2026-12-14-b941-hud-scheme-at-load.md).
+That is a cost of the runtime with no TF2 counterpart; it is B595's opening-frame JIT, which B595 already measures.
+The light styles take about 70 ms (measurements/2026-12-14-b941-hud-scheme-at-load.md): every
+one of the 1,552 lightmaps recomposed and uploaded, because every style reads as changed on the first call
+(measurements/2026-12-14-b941-hud-scheme-at-load.md). **TF2 does the same in its own first frame**, read from the 2011
+`engine.dll`: `R_LevelInit` (`0x1011b780`) sets all 256 `d_lightstylevalue` entries to 264 and raises the redownload flag
+(`0x10111fd0`), and `R_RedownloadAllLightmaps` (`0x101140b0`) runs from the frame's render path (`0x10118b40`, called by
+`0x1015c530` only at signon state 6), so the whole-map rebuild lands in the first frame drawn, not at load. That part
+is parity and stays (D286). *Not attributed*: the remainder, about 50 ms by subtraction, across the shadows' casters,
+the bursts and the particle build (measurements/2026-12-14-b941-hud-scheme-at-load.md). It is first-use work in the
+opening frame, which is B595's opening-frame line, and goes there with the JIT.
 
 ## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — FIXED (2026-12-14)
 
@@ -67510,7 +67547,9 @@ the instrument cannot affect durability).
 `--measure` now lists every frame over 50 ms with its whole phase split and the main thread's own counters, differenced
 over the frame's own window (`PauseLedger`, `FrameCounters`). **JIT is ruled out as a cause**: every slow frame after the
 first shows 0 main-thread JIT, and `DOTNET_TieredCompilation=0` and ReadyToRun both still stall. Main-thread JIT is
-~255 ms a run and lands in the opening frames. **Ranked by measured stall time:**
+~255 ms a run and lands in the opening frames. On z1800 (2026-12-14, B941) the opening frame's `camera particles` held
+184 and 195 ms of it (measurements/2026-12-14-b941-hud-scheme-at-load.md),
+plus about 50 ms of other first-use work not attributed (measurements/2026-12-14-b941-hud-scheme-at-load.md). **Ranked by measured stall time:**
 
 1. **`camera pose`, 17 frames, 46-133 ms. Not first-use builds** (`docs/measurements/2026-10-24-b595-first-use-builds.md`,
    carried counters). In play on f12, **0 models are packed** (all 735 pack before the window, in 455-527 ms), and

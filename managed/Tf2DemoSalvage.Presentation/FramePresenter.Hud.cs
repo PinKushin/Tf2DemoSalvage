@@ -719,6 +719,96 @@ public sealed partial class FramePresenter
     /// </summary>
     private GameArchives? HudArchives() => _game?.HudArchives;
 
+    /// <summary>The HUD, its host and its material loads, made once per window.</summary>
+    private (VguiMaterialLoads<MapTexture> Loads, VguiSurfaceHost Host, VguiHud Hud) HudOf(HudWindow window)
+    {
+        // TF2's stock HUD by default (D193): a HUD in `custom/` is the user's to choose, not one the viewer picks up.
+        // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
+        VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, HudArchives);
+        VguiSurfaceHost host = _vguiHost ?? new VguiSurfaceHost(
+            path => HudArchives()?.Read(path),
+            path => HudArchives()?.FullPathOnDisk(path),
+            window.Gdi,
+            new VguiTextureSizes(
+                material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
+                HudArchives).Size);
+        VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
+
+        return (loads, host, hud);
+    }
+
+    /// <summary>
+    /// Loads the HUD's scheme and lays it out at a level's load, before the first frame draws it (B941): `CHud::Init` does so at
+    /// the client DLL's load (hud.cpp:395-475), so TF2's first frame loads no HUD texture, where ours loaded 127 of them in it.
+    /// Run behind the map read's barrier, which holds the render loop off (`ViewerPresenter._readingMap`), on the screen the
+    /// last frame drew; with no frame drawn yet, or no install, the first frame loads it as before.
+    /// </summary>
+    /// <param name="conVars">The watcher's ConVars, which `cl_hud_minmode` and the `.res` conditions read.</param>
+    /// <param name="particles">The level just read's particle systems and materials by name, which a `.res` `ParticleEffects`
+    /// entry resolves at layout; null for none.</param>
+    /// <returns>Whether the scheme was loaded.</returns>
+    public bool LoadHud(
+        HudConVars conVars,
+        (IReadOnlyDictionary<string, ParticleSystem>? Systems, IReadOnlyDictionary<string, ParticleMaterial>? Materials) particles)
+    {
+        (int wide, int tall) = (_overlay.ViewportWidth, _overlay.ViewportHeight);
+
+        if (_window is not { } window || window.Game() is not { } game || wide <= 0 || tall <= 0)
+        {
+            _renderLog.LogInformation("{Message}", $"hud scheme left to the first frame: no screen drawn yet ({wide}x{tall}) or no install");
+
+            return false;
+        }
+
+        (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
+        _vguiHost.BeginFrame(wide, tall);
+
+        // Wired as the overlay wires it (B941 review 2): `CHud::Init` builds the elements whole, and a seek may hear this HUD
+        // before any overlay has run.
+        WireHud(_vguiHud, game);
+
+        // **Before the layout** (B941 review 3): `CTFParticlePanel::ApplySettings` resolves each effect's system as it reads
+        // it (TfParticlePanel.cs:254), and only a `start` command retries one left without.
+        (_vguiHud.Viewport.ParticleSystems, _vguiHud.Viewport.ParticleMaterials) = particles;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool loaded = _vguiHud.LoadScheme(conVars);
+
+        _renderLog.LogInformation(
+            "{Message}",
+            $"hud scheme loaded at the level's load: {loaded}, {wide}x{tall}, in {System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms");
+
+        return loaded;
+    }
+
+    /// <summary>
+    /// What the HUD reads from the install rather than the frame: the weapon scripts, the items and their attribute hooks,
+    /// the class models and the sound emitters. The overlay wires it each frame, and a level's load before any (B941).
+    /// </summary>
+    /// <param name="hud">The HUD.</param>
+    /// <param name="game">The open install.</param>
+    private void WireHud(VguiHud hud, GameContent game)
+    {
+        _hudScripts ??= new TfWeaponData(path => HudArchives()?.Read(path));
+
+        if (_hudHooks is null && game.Weapons.Items is { } items)
+        {
+            _hudHooks = new AttributeHooks(items);
+            hud.Viewport.PlayerAttribute = _hudHooks.OnPlayer;
+            hud.Viewport.WeaponAttribute = _hudHooks.OnItem;
+            hud.Viewport.Items = items;
+            hud.Viewport.PaintKits = game.Weapons.PaintKits;
+            hud.Viewport.Weapons = game.Weapons;
+        }
+
+        hud.Viewport.Scripts = _hudScripts;
+        hud.Viewport.ClassModels = game.Classes;
+        hud.DeathNotice.SoundEmitter ??= PlayHudSound;
+        hud.Chat.SoundEmitter ??= PlayHudSound;
+        hud.MatchStatus.SoundEmitter ??= PlayHudSound;
+        hud.ItemEffectMeters.SoundEmitter ??= PlayHudSound;
+        hud.Viewport.SoundEmitter ??= PlayHudSound;
+    }
+
     /// <summary>This frame's VGUI: the client's HUD, then the tools panel and `CFPSPanel` on it above.</summary>
     /// <returns>The draw list.</returns>
     /// <remarks>
@@ -765,17 +855,7 @@ public sealed partial class FramePresenter
             return null;
         }
 
-        // TF2's stock HUD by default (D193): a HUD in `custom/` is the user's to choose, not one the viewer picks up.
-        // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
-        _vguiLoads ??= new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, HudArchives);
-        _vguiHost ??= new VguiSurfaceHost(
-            path => HudArchives()?.Read(path),
-            path => HudArchives()?.FullPathOnDisk(path),
-            window.Gdi,
-            new VguiTextureSizes(
-                material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
-                HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
+        (_vguiLoads, _vguiHost, _vguiHud) = HudOf(window);
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;
@@ -796,21 +876,8 @@ public sealed partial class FramePresenter
         }
 
         _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
-        _hudScripts ??= new TfWeaponData(path => HudArchives()?.Read(path));
-
-        if (_hudHooks is null && game.Weapons.Items is { } items)
-        {
-            _hudHooks = new AttributeHooks(items);
-            _vguiHud.Viewport.PlayerAttribute = _hudHooks.OnPlayer;
-            _vguiHud.Viewport.WeaponAttribute = _hudHooks.OnItem;
-            _vguiHud.Viewport.Items = items;
-            _vguiHud.Viewport.PaintKits = game.Weapons.PaintKits;
-            _vguiHud.Viewport.Weapons = game.Weapons;
-        }
-
+        WireHud(_vguiHud, game);
         partAt = Part("hud setup", partAt);
-        _vguiHud.Viewport.Scripts = _hudScripts;
-        _vguiHud.Viewport.ClassModels = game.Classes;
         _vguiHud.Viewport.ParticleSystems = _overlay.Loaded?.Assets?.ParticleSystemsByName;
         _vguiHud.Viewport.ParticleMaterials = _overlay.Loaded?.Assets?.ParticleMaterials;
 
@@ -818,11 +885,6 @@ public sealed partial class FramePresenter
         // basemodelpanel.cpp:407, mdlpanel.cpp:185; B779 review 15), and what the paint packs is uploaded at the overlay's
         // end, before the draw (`MomentScene.UploadGrown`, below; review 16).
         _vguiHud.Crosshair.Settings = _overlay.Crosshair;
-        _vguiHud.DeathNotice.SoundEmitter ??= PlayHudSound;
-        _vguiHud.Chat.SoundEmitter ??= PlayHudSound;
-        _vguiHud.MatchStatus.SoundEmitter ??= PlayHudSound;
-        _vguiHud.ItemEffectMeters.SoundEmitter ??= PlayHudSound;
-        _vguiHud.Viewport.SoundEmitter ??= PlayHudSound;
 
         partAt = Part("hud wiring", partAt);
 
