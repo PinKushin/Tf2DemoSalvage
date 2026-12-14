@@ -209,6 +209,7 @@ After `PackModels` reserves `PackHeadroom` (65,536 vertices) past what it needs 
               30 MB/20s  Tf2DemoSalvage.Scene.EntityModelSet.PackModels(...)
 20:48:34.541 WARN [render] STALL (moment) uploading 11068755 vertices took 1211 ms because the model set grew to 1390
 20:48:35.308 WARN [render] SLOW MOMENT 1144 ms: sample 565.7, drawlist 2.3 (prepare 0.5, players 0.8, place 0, filters 0.9), models 3.3, pose 13.5 ...
+20:48:35.351      [render] rewind rebuilt entities from 6 ticks before 6 in 3565.1 ms over 0 frames
 20:48:37.142 WARN [render] SLOW FRAME 5376 ms: ... gc 396/90/0 paused 1398 ms
 ```
 
@@ -224,6 +225,73 @@ The pause barely moved (1,467 to 1,398 and 1,415 ms) with about 1.35 GB less all
 the rates): the collections are paid for the rest of the list above, mostly `StateCopy.Of` and the corpse advance, and
 `sample` stays 537 to 566 ms. Every run today, the 17:19 control included, also holds the seek to 20000 for 46 to 58 s
 (`window thread dispatched nothing for 46377 ms`): that is B938, not this branch.
+
+### The playback snapshot (B940)
+
+A CPU trace of the opening (`dotnet-trace collect`, default profile; `cpu-trace <trace> 64.8 66 <render thread> 45`)
+put the rewind's `sample` moment under `TimelineMoments.PlayersAt`, `DemoPlayback.Replay` and then `Recorded`, which calls
+`DemoHost.Checkpoint`, a whole `StateCopy.Of` of the host:
+
+```
+thread 15652: 419 samples in 1.2 s
+  57.3%  Tf2DemoSalvage.Core.Scene.DemoPlayback.AdvanceTo(float64,bool)
+  56.3%  Tf2DemoSalvage.Core.Scene.DemoPlayback.Replay(...)
+  32.2%  Tf2DemoSalvage.Core.Scene.StateCopy.Of(!!0,class System.Collections.Generic.IReadOnlySet`1<class System.Object>)
+  32.2%  Tf2DemoSalvage.Core.Scene.DemoHost.Checkpoint()
+  32.2%  Tf2DemoSalvage.Core.Scene.DemoPlayback.Recorded()
+```
+
+The same copy runs every 5 demo seconds while playing (`ViewerPresenter.SnapshotSeconds`), and every one is a camera
+hitch. Before (`viewer-20261213-204139-12556.log`, the slow frames whose `camera` is over 100 ms, after the seek):
+
+```
+20:43:43.675 WARN [render] SLOW FRAME 292 ms: sound 1.2, camera 287.5
+20:43:48.890 WARN [render] SLOW FRAME 303 ms: sound 3.1, camera 288.1
+20:43:54.193 WARN [render] SLOW FRAME 282 ms: sound 1.3, camera 277.4
+20:43:59.405 WARN [render] SLOW FRAME 311 ms: sound 2.3, camera 296.2
+```
+
+The new line timing each snapshot (`viewer-20261213-213306-34488.log`, the copier as it was):
+
+```
+21:34:17.444      [render] playback snapshot at tick 0 took 291.6 ms, 24 generation 0 collections
+21:35:10.750      [render] playback snapshot at tick 20041 took 263.5 ms, 28 generation 0 collections
+21:35:15.983      [render] playback snapshot at tick 20376 took 282.2 ms, 23 generation 0 collections
+21:35:21.195      [render] playback snapshot at tick 20710 took 269.4 ms, 27 generation 0 collections
+21:35:26.380      [render] playback snapshot at tick 21044 took 258.3 ms, 28 generation 0 collections
+21:35:31.606      [render] playback snapshot at tick 21378 took 280.4 ms, 26 generation 0 collections
+21:35:36.894      [render] playback snapshot at tick 21714 took 333.5 ms, 25 generation 0 collections
+```
+
+Tried and not kept: memoising `Immutable` and `HasReferences` alone (hitches 264 to 313 ms,
+`viewer-20261213-211148-24356.log`), and the reuse of an earlier copy (`prior`, D217 step 3): the second snapshot then
+created about 10,000 objects instead of about 100,000, and still took 284.7 to 355.5 ms
+(`viewer-20261213-213927-34608.log`), because comparing reads every field through reflection as copying did.
+
+After the copier clones each object and array whole and writes back only a reference whose copy is another object
+(`viewer-20261213-223053-8756.log`, then `viewer-20261213-224112-34216.log` with the pause added to the line):
+
+```
+22:31:51.537      [render] rewind rebuilt entities from 6 ticks before 6 in 2846.7 ms over 0 frames
+22:31:51.462 WARN [render] SLOW MOMENT 943 ms: sample 462.8, drawlist 7.4 (prepare 0.7, players 6, place 0, filters 0.8), models 2.1, pose 1...
+22:31:52.866 WARN [render] SLOW FRAME 4196 ms: sound 69.8, camera 420.1, project 0, advance 2962.6, capture 0.1, hud 743.6, draw 0; unaccounted 0.1 ms; gc 294/70/0 paused 1089 ms
+22:31:51.708      [render] playback snapshot at tick 0 took 185.7 ms, 20 generation 0 collections
+22:32:44.284      [render] playback snapshot at tick 20042 took 187.9 ms, 13 generation 0 collections
+22:32:49.458      [render] playback snapshot at tick 20376 took 236.2 ms, 16 generation 0 collections
+22:32:54.583      [render] playback snapshot at tick 20710 took 181.5 ms, 17 generation 0 collections
+22:32:59.697      [render] playback snapshot at tick 21044 took 181.1 ms, 14 generation 0 collections
+22:33:04.813      [render] playback snapshot at tick 21378 took 202.4 ms, 18 generation 0 collections
+22:33:09.910      [render] playback snapshot at tick 21713 took 151.9 ms, 10 generation 0 collections
+22:42:07.171      [render] playback snapshot at tick 0 took 186.0 ms, 19 generation 0 collections paused 71.1 ms
+22:43:00.273      [render] playback snapshot at tick 20042 took 186.2 ms, 12 generation 0 collections paused 57.3 ms
+22:43:05.380      [render] playback snapshot at tick 20376 took 175.0 ms, 13 generation 0 collections paused 60.2 ms
+22:43:10.518      [render] playback snapshot at tick 20710 took 201.0 ms, 17 generation 0 collections paused 80.4 ms
+22:43:15.630      [render] playback snapshot at tick 21045 took 165.4 ms, 13 generation 0 collections paused 62.7 ms
+```
+
+Under `DemoPlayback.Recorded` after the change (`cpu-trace <trace> 0 143 <render thread> 12
+under:Tf2DemoSalvage.Core.Scene.DemoPlayback.Recorded`), leaves: `MemberwiseClone` 37.8%, the identity map's hashing
+16.5%, `FieldAccessor.SetValue` 15.2%, `Array.InternalGetValue` 14.6%. The pause is 57 to 80 ms of each.
 
 The `--measure` summaries (stdout) of the control run (`viewer-20261213-171951-35956.log`), then of the run classifying
 through the opening tick first (`viewer-20261213-174142-23340.log`):

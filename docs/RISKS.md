@@ -50181,6 +50181,36 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B940 — every playback snapshot is a hitch, every 5 demo seconds (2026-12-13) — OPEN
+
+**Found while tracing B933's opening.** `DemoPlayback.Recorded` takes a snapshot of the host each time playback passes
+the spacing (`ViewerPresenter.SnapshotSeconds`, 5 demo seconds, a placeholder: D283 step 4, question 6), and the
+snapshot is a whole deep copy (`DemoHost.Checkpoint`, `StateCopy.Of`) on the render thread, inside the frame's `camera`
+phase. TF2 takes no snapshot: its seek back reloads the file (`CDemoPlayer::SkipToTick`, finding 118), so the hitch is
+a cost of our above-Valve seek (D282) paid during playing, which is what parity forbids it to cost.
+
+*Measured* on z1800 from tick 20000, Release, `--measure 30`, one for one with the new `playback snapshot at tick N`
+line: a slow frame with `camera` 277 to 296 ms every 5.2 s (measurements/2026-12-13-b933-opening-stall.md),
+each snapshot 258 to 334 ms with 23 to 28 generation 0 collections (measurements/2026-12-13-b933-opening-stall.md).
+**Partly fixed on B933's branch:** the copier clones each object and array whole (`MemberwiseClone`) and writes back
+only a reference whose copy is another object, where it read and wrote every field through reflection and boxed each
+primitive. After: 152 to 236 ms a snapshot (measurements/2026-12-13-b933-opening-stall.md),
+with 57 to 80 ms of the runtime's pause in each (measurements/2026-12-13-b933-opening-stall.md). *Tested*: `StateCopyTests` and the snapshot and
+seek suites, 397 (red with a reference array's elements left uncopied, with an unchanged struct's copy swapped for its
+clone's, and with a `NotCopied` field not reset); `SnapshotCost_PlayingToTheEnd_NamesEachSnapshotOnTheFrameThatTookIt`
+for the line (red with its tick off by one).
+
+**Tried and not kept:** memoising the copier's type questions alone, hitches of 264 to 313 ms (measurements/2026-12-13-b933-opening-stall.md);
+and reusing an earlier snapshot's unchanged objects (D217 step 3's `prior`): the second snapshot created about a
+tenth of the objects and took as long, 284.7 to 355.5 ms (measurements/2026-12-13-b933-opening-stall.md), because the
+comparison reads every field through reflection as the copy did.
+
+**Open:** a copy of the whole host still costs a frame of up to 236 ms (measurements/2026-12-13-b933-opening-stall.md), and nothing that walks the graph by reflection
+gets near a frame's budget. The two ways out, neither started and the choice not made: take the snapshot OFF the render
+thread, from a second host that replays the frames recorded (D282 already replays them exactly), at the cost of that
+host's processor time; or keep the host's large state where a snapshot can share it until written. B933's part (2)
+waits on this.
+
 ## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
 
 **Seen** in B933's measurements (measurements/2026-12-13-b933-opening-stall.md), on `cdf5f42d4` and on B933's branch
@@ -50474,7 +50504,16 @@ past that (`EntityModelSetPackingTests`, red with the headroom dropped), and `Pa
 20 s in the frame (measurements/2026-12-13-b933-opening-stall.md). The pause did not follow: 396/90 and 1,398 ms, and
 420/95 and 1,415 untraced, with `sample` 537 to 566 ms (measurements/2026-12-13-b933-opening-stall.md). What is left
 allocating in the frame is mostly `StateCopy.Of`, 2,224 MB per 20 s, and the corpse advance, 1,761
-(measurements/2026-12-13-b933-opening-stall.md). That is the next step, with the model upload (part 1).
+(measurements/2026-12-13-b933-opening-stall.md).
+**What the residual `sample` is (traced):** the rewind's moment replays the playback host, and its first frame after
+`dem_synctick` takes the first snapshot, a whole `StateCopy.Of` of the host: 32.2% of that moment's samples
+(measurements/2026-12-13-b933-opening-stall.md). The same copy runs every 5 demo seconds while playing, which is
+**B940**. The copier now clones each object whole and writes back only the references that change:
+the snapshot at tick 0 fell from 291.6 to 186.0 ms (measurements/2026-12-13-b933-opening-stall.md),
+the opening rewind from 3,565.1 to 3,803.0 ms to 2,846.7 (one run; measurements/2026-12-13-b933-opening-stall.md),
+and its slow frame from 5,275 to 5,481 ms to 4,196 (one run; measurements/2026-12-13-b933-opening-stall.md).
+`sample` keeps 462.8 ms, of which the snapshot is about 186 (measurements/2026-12-13-b933-opening-stall.md),
+so part (2) stays open behind B940, with the model upload (part 1).
 **The model upload (part 1):** the SDK holds no body for when the engine loads a model's hardware data, at
 precache or at first draw: `IMDLCache::GetHardwareData` and `IStudioRender::LoadModel` are declared and never called
 there (*read*, `imdlcache.h:196-198`, `istudiorender.h:287-289`). It needs the closed `datacache.dll` and `engine.dll`.

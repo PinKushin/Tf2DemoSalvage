@@ -1,0 +1,43 @@
+using System;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.TestSupport;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// <see cref="DemoPlayback.SnapshotCost"/>, the instrument for what a playback snapshot costs (B933): it is carried from
+/// the snapshot itself, so it names the frame that took one and no other.
+/// </summary>
+public sealed class DemoPlaybackSnapshotCostTests
+{
+    [Test]
+    public void SnapshotCost_PlayingToTheEnd_NamesEachSnapshotOnTheFrameThatTookIt()
+    {
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(CheckpointWindowSweepConformanceTests.Generate(new Random(0), extended: false, out _, out _)),
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
+            snapshotSeconds: 0.25);
+        int taken = playback.SnapshotCost.Taken;
+
+        while (!playback.Host.Stopped)
+        {
+            playback.RunFrame(ScenePropTrack.Tf2TickInterval, ViewGates.Drawn);
+            SnapshotTiming cost = playback.SnapshotCost;
+            if (cost.Taken == taken)
+            {
+                continue;
+            }
+
+            cost.Taken.ShouldBe(taken + 1);
+            cost.Tick.ShouldBe(playback.Host.PlaybackTick);
+            cost.Milliseconds.ShouldBeGreaterThan(0d);
+            taken = cost.Taken;
+        }
+
+        // The control: the demo is long enough for several snapshots a quarter second apart.
+        taken.ShouldBeGreaterThan(2);
+    }
+}

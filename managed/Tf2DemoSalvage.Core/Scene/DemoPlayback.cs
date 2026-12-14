@@ -232,9 +232,22 @@ public sealed class DemoPlayback : IDisposable
         Snapshot last = _snapshots[^1];
         if (Host.Synced && _frame > last.Frame && Due(last, Host))
         {
-            _snapshots.Add(new Snapshot(_frame, Host.PlaybackTick, Host.DrawnTick, Synced: true, Host.Checkpoint()));
+            long at = System.Diagnostics.Stopwatch.GetTimestamp();
+            int collections = GC.CollectionCount(0);
+            TimeSpan paused = GC.GetTotalPauseDuration();
+            DemoHost copy = Host.Checkpoint();
+            SnapshotCost = new(SnapshotCost.Taken + 1, Host.PlaybackTick,
+                System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds, GC.CollectionCount(0) - collections,
+                (GC.GetTotalPauseDuration() - paused).TotalMilliseconds);
+            _snapshots.Add(new Snapshot(_frame, Host.PlaybackTick, Host.DrawnTick, Synced: true, copy));
         }
     }
+
+    /// <summary>
+    /// The snapshots taken while playing, and the last one's playback tick, time and generation 0 collections: an
+    /// instrument, carried from the copy itself (B933).
+    /// </summary>
+    public SnapshotTiming SnapshotCost { get; private set; }
 
     /// <summary>
     /// Drops the record from a frame on: its frames, the snapshots after it and the landing there, which belonged to a
@@ -620,3 +633,11 @@ public sealed class DemoPlayback : IDisposable
     /// <param name="DrawnBefore">The playback and drawn ticks where the ground drawn before the jump ended.</param>
     private sealed record Landing(Snapshot Snapshot, (int Tick, double Drawn) DrawnBefore);
 }
+
+/// <summary>What the playback's snapshots cost (<see cref="DemoPlayback.SnapshotCost"/>).</summary>
+/// <param name="Taken">Snapshots taken while playing.</param>
+/// <param name="Tick">The last one's playback tick.</param>
+/// <param name="Milliseconds">The last one's copy, timed.</param>
+/// <param name="Collections">Generation 0 collections during that copy.</param>
+/// <param name="PausedMilliseconds">The runtime's pause for collections during that copy, any thread's.</param>
+public readonly record struct SnapshotTiming(int Taken, int Tick, double Milliseconds, int Collections, double PausedMilliseconds);

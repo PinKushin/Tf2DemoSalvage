@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
@@ -159,6 +160,7 @@ public sealed partial class ViewerPresenter
         // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,
         // and its freeze frame, `DrawMonitors`, 3D sky and world fog calls are this frame's view's.
         moments?.Playback?.Render(device.ViewGates);
+        LogSnapshot(moments?.Playback);
 
         // **The fog in force at this tick, from the demo** (B139): the landed host's render, else the timeline's record.
         TickFeeds feeds = _camera.FeedsNow(tick => moments?.LandedHost(tick));
@@ -363,4 +365,23 @@ public sealed partial class ViewerPresenter
 
     /// <summary>Where a second of frames went, counted and reported once a second; the window tells it of each frame.</summary>
     public FrameReporter Frames { get; }
+
+    /// <summary>The playback snapshots already logged.</summary>
+    private int _snapshotsLogged;
+
+    /// <summary>The line a playback snapshot's cost is logged with (B933).</summary>
+    internal const string SnapshotLine = "playback snapshot at tick";
+
+    /// <summary>Logs each playback snapshot's cost once, as the copy timed it (B933).</summary>
+    private void LogSnapshot(Core.Scene.DemoPlayback? playback)
+    {
+        if (playback is not { SnapshotCost: { } cost } || cost.Taken == _snapshotsLogged)
+        {
+            return;
+        }
+
+        _snapshotsLogged = cost.Taken;
+        _renderLog.LogInformation(
+            "{Line} {Tick} took {Milliseconds:0.0} ms, {Collections} generation 0 collections paused {Paused:0.0} ms",
+            SnapshotLine, cost.Tick, cost.Milliseconds, cost.Collections, cost.PausedMilliseconds);    }
 }
