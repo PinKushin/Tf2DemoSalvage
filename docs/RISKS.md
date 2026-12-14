@@ -50189,8 +50189,8 @@ alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model de
 and the next slow frame is 47,465 and 52,438 ms with `advance` 46,356 and
 51,653 ms (measurements/2026-12-13-b933-opening-stall.md). `building` is nearly all of the replay.
 
-**The window thread dispatches nothing through it** (*measured*, reviews 5 and 6): `window thread dispatched nothing
-for 52165 ms, until now` at 17:44:00.086, so from 17:43:07.92, which covers the replay's line (measurements/2026-12-13-b933-opening-stall.md);
+**The window thread dispatches nothing through it** (*measured*, reviews 5 and 6; the start times are *arithmetic*):
+`window thread dispatched nothing for 52165 ms, until now` at 17:44:00.086, so from 17:43:07.92, which covers the replay's line (measurements/2026-12-13-b933-opening-stall.md);
 on the control 47,465 ms back from 17:22:10.896, covering its replay line too (measurements/2026-12-13-b933-opening-stall.md).
 The replay lies inside the slow frame (*arithmetic* on the log's timestamps, measurements/2026-12-13-b933-opening-stall.md):
 the frame, logged at 17:44:00.420 and 52,438 ms long, began at 17:43:07.98 (measurements/2026-12-13-b933-opening-stall.md),
