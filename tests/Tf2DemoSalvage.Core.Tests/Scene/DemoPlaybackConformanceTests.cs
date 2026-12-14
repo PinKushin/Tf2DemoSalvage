@@ -729,11 +729,39 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// B940: a snapshot records the gap it leaves behind the last. At a second's spacing a snapshot is due at 66.7 ticks
-    /// on, so the first synced tick past it, 67 ticks, leaves 1.005 s: wider than the spacing.
+    /// B940: the ground a jump skipped is not a gap a seek replays (D284 lands it from the walk), so the snapshot a landing
+    /// leaves does not widen the gap read; the control: the jump spans more than the widest gap before it.
     /// </summary>
     [Test]
-    public void RunFrame_TwoRecordedSnapshots_LeaveTheirGap()
+    public async Task WidestGap_AfterALandingFromTheWalk_IsTheGapBefore()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback playback = Playback(demo, snapshotSeconds: 0.25);
+        await playback.WalkAhead().ConfigureAwait(false);
+        Opening(playback, new Random(2));
+        while (playback.RecordFrame())
+        {
+            // The recorder copies the opening, so a synced snapshot sits behind the landing.
+        }
+
+        playback.SnapshotCost.Taken.ShouldBeGreaterThan(1, "the control: the recorder took snapshots");
+        double before = playback.WidestGap();
+        double from = playback.Host.DrawnTick;
+        double target = WalkDrawn(demo, (playback.Host.PlaybackTick + LastTick(demo)) / 2) + 0.00001;
+        ((target - from) * playback.Host.IntervalPerTick).ShouldBeGreaterThan(before, "the control: the jump is wider");
+
+        playback.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+        playback.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+
+        playback.WidestGap().ShouldBe(before);
+    }
+
+    /// <summary>
+    /// B940: the widest gap is read from the snapshots held. At a second's spacing a snapshot is due at 66.7 ticks on, so
+    /// the first synced tick past it, 67 ticks, leaves 1.005 s: wider than the spacing.
+    /// </summary>
+    [Test]
+    public void WidestGap_TwoRecordedSnapshots_IsTheirGap()
     {
         SnapshotSpacing spacing = SnapshotSpacing.Fixed(1d);
         using DemoPlayback playback = new(
@@ -749,13 +777,13 @@ public sealed class DemoPlaybackConformanceTests
         }
 
         playback.SnapshotCost.Taken.ShouldBe(2);
-        spacing.Widest.ShouldBe(67 * ScenePropTrack.Tf2TickInterval, 0.000001d);
+        playback.WidestGap().ShouldBe(67 * ScenePropTrack.Tf2TickInterval, 0.000001d);
     }
 
     /// <summary>
-    /// B940: after a gap wider than the spacing now was left between snapshots, a jump that gap spans still plays here, as
-    /// a seek across it would replay that far; with the walk trailing it would otherwise wait. A second and a half ahead,
-    /// spacing now a second, a 100 s gap left.
+    /// B940: a gap wider than the spacing now, left while the spacing was wide, lets a jump it spans play here, as a seek
+    /// across it would replay that far; with the walk trailing it would otherwise wait. The spacing is held wide by a fast
+    /// replay through the opening and on, then brought back to the second; the next frame closes the gap.
     /// </summary>
     [Test]
     public void AdvanceTo_AfterAWiderGapWasLeft_PlaysHereWithinIt()
@@ -768,13 +796,20 @@ public sealed class DemoPlaybackConformanceTests
             new ClientInterp(),
             _ => new ClientEntityList(_ => false, CheckpointWindowSweepConformanceTests.Facts.FactsOf),
             spacing);
+        spacing.Replayed(demoSeconds: 1_000_000d, wallSeconds: 1d);
         Opening(walked, new Random(2));
-        walked.WalkFrame().ShouldBeTrue();
-        // The opening's replay set a speed term; a billion idle seconds brings the spacing now back to the second.
+        for (int frame = 0; frame < 50; frame++)
+        {
+            walked.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        }
+
         spacing.Replayed(demoSeconds: 0d, wallSeconds: 1_000_000_000d);
-        spacing.Left(100d);
         spacing.Seconds.ShouldBe(SnapshotSpacing.ShortestSeconds, "the control: the spacing now is a second");
-        double target = walked.Host.DrawnTick + (1.5 / walked.Host.IntervalPerTick);
+        walked.RunFrame(ScenePropTrack.Tf2TickInterval, Drawn);
+        double gap = walked.WidestGap();
+        gap.ShouldBeGreaterThan(1.1d, "the control: the gap closed is wider than the spacing now");
+        walked.WalkFrame().ShouldBeTrue();
+        double target = walked.Host.DrawnTick + ((1d + gap) / 2d / walked.Host.IntervalPerTick);
         target.ShouldBeLessThan(LastTick(demo), "the target lies inside the demo");
 
         walked.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();

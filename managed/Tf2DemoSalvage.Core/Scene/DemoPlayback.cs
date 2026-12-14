@@ -476,9 +476,6 @@ public sealed class DemoPlayback : IDisposable
                 // Before a landing at or after its frame, which a recorder behind playback has yet to reach.
                 int index = _snapshots.FindIndex(snapshot => snapshot.Frame >= ran);
                 _snapshots.Insert(index < 0 ? _snapshots.Count : index, taken);
-
-                // Only a snapshot kept leaves a gap: one of a record since changed is dropped (review 24).
-                LeftGap(last, host);
                 _recorderLast = taken;
                 _snapshotCost = cost with { Taken = _snapshotCost.Taken + 1 };
             }
@@ -504,18 +501,6 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>Whether a host has played far enough past the last snapshot to take another.</summary>
     private bool Due(Snapshot last, DemoHost host) =>
         !last.Synced || host.PlaybackTick >= last.Tick + (_spacing.Seconds / host.IntervalPerTick);
-
-    /// <summary>
-    /// The gap a snapshot of a host leaves behind the last, for `Near` (B940). None behind the start, which is before
-    /// `dem_synctick` and not a spacing.
-    /// </summary>
-    private void LeftGap(Snapshot? last, DemoHost host)
-    {
-        if (last is { Synced: true })
-        {
-            _spacing.Left((host.PlaybackTick - last.Tick) * host.IntervalPerTick);
-        }
-    }
 
     /// <summary>A host's checkpoint, its size measured for the spacing (B940): what the copy allocated on this thread.</summary>
     private DemoHost Copy(DemoHost host)
@@ -554,11 +539,44 @@ public sealed class DemoPlayback : IDisposable
     }
 
     /// <summary>
-    /// Whether a replay from a drawn tick to the target runs no farther than a seek from a snapshot can: one spacing, or
-    /// <see cref="NearJumpSeconds"/> when snapshots are closer than that.
+    /// Whether a replay from a drawn tick to the target runs no farther than a seek from a snapshot can: the widest gap
+    /// between snapshots, the spacing now (which the gap still open can reach), or <see cref="NearJumpSeconds"/> when
+    /// snapshots are closer than that.
     /// </summary>
     private bool Near(double from, double target) =>
-        (target - from) * Host.IntervalPerTick <= Math.Max(_spacing.Widest, NearJumpSeconds);
+        (target - from) * Host.IntervalPerTick <= Math.Max(Math.Max(_spacing.Seconds, WidestGap()), NearJumpSeconds);
+
+    /// <summary>
+    /// The widest gap a seek can replay across, read from the snapshots held, so one dropped leaves nothing behind (B940,
+    /// reviews 21 to 24): between consecutive snapshots of the record and of the walk. Not behind the unsynced start, and
+    /// not behind a landing, whose ground a seek lands in from the walk.
+    /// </summary>
+    internal double WidestGap()
+    {
+        int widest = 0;
+        lock (_recordLock)
+        {
+            for (int i = 1; i < _snapshots.Count; i++)
+            {
+                Snapshot after = _snapshots[i];
+                bool landing = _landings.TryGetValue(after.Frame, out Landing? at) && ReferenceEquals(at.Snapshot, after);
+                if (_snapshots[i - 1].Synced && !landing)
+                {
+                    widest = Math.Max(widest, after.Tick - _snapshots[i - 1].Tick);
+                }
+            }
+        }
+
+        lock (_aheadLock)
+        {
+            for (int i = 1; i < _ahead.Count; i++)
+            {
+                widest = Math.Max(widest, _ahead[i].Tick - _ahead[i - 1].Tick);
+            }
+        }
+
+        return widest * Host.IntervalPerTick;
+    }
 
     /// <summary>
     /// Draws a demo tick, fraction and all, as the viewer's clock asks each frame: a played frame of the time to it, or,
@@ -857,7 +875,6 @@ public sealed class DemoPlayback : IDisposable
         Snapshot? taken = null;
         if (_walker.Synced && (_walkLast is null || Due(_walkLast, _walker)))
         {
-            LeftGap(_walkLast, _walker);
             taken = _walkLast = new Snapshot(_walkFrames, _walker.PlaybackTick, _walker.DrawnTick, Synced: true, Copy(_walker));
         }
 

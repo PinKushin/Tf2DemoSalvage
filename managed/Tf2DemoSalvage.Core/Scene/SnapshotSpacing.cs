@@ -33,7 +33,6 @@ public sealed class SnapshotSpacing
     private double _replayedDemo;
     private double _replayedWall;
     private double _seconds;
-    private double _widest;
 
     /// <summary>A spacing picked from the machine.</summary>
     /// <param name="demoSeconds">The demo's length.</param>
@@ -62,22 +61,6 @@ public sealed class SnapshotSpacing
 
     /// <summary>Demo seconds between snapshots now: what the next one waits for.</summary>
     public double Seconds => Volatile.Read(ref _seconds);
-
-    /// <summary>
-    /// The farthest a seek may replay: the widest gap left between two snapshots taken, or the spacing now, which the gap
-    /// still open after the last can reach.
-    /// </summary>
-    public double Widest => Math.Max(Volatile.Read(ref _widest), Seconds);
-
-    /// <summary>A gap left: the demo seconds between a snapshot just taken and the one before it.</summary>
-    /// <param name="gapSeconds">The gap.</param>
-    public void Left(double gapSeconds)
-    {
-        lock (_lock)
-        {
-            Volatile.Write(ref _widest, Math.Max(_widest, gapSeconds));
-        }
-    }
 
     /// <summary>
     /// The spacing with what it was picked from, read together: the free memory read, the largest copy, and demo seconds
@@ -156,8 +139,8 @@ public sealed class SnapshotSpacing
             memory = _freeBytes > 0 ? 2d * _demoSeconds * _largestCopy / (MemoryShare * _freeBytes) : double.PositiveInfinity;
         }
         double speed = _replayedWall > 0d ? SeekSeconds * (_replayedDemo / _replayedWall) : ShortestSeconds;
-        // The next snapshots follow the measurement; a gap already left wider stays in `Widest`, recorded where it is left
-        // (review 21, Grok; reviews 22 and 23, Fable).
+        // The next snapshots follow the measurement; a gap already left wider is `DemoPlayback.Near`'s to read from the
+        // snapshots themselves (reviews 21 to 24).
         Volatile.Write(ref _seconds, Math.Max(ShortestSeconds, Math.Max(memory, speed)));
     }
 }
