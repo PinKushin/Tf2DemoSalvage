@@ -224,7 +224,35 @@ public sealed class FramePresenterHudTests
         window.Frames.LoadHud(conVars).ShouldBeTrue();
 
         window.Frames.HasHud.ShouldBeTrue();
+        window.Frames.Hud.ShouldNotBeNull().Viewport.Context.ShouldNotBeNull("the scheme is loaded, not only the HUD built");
         window.Asked.ShouldBeEmpty("loading the scheme asks the window about no tick: no HUD frame ran");
+    }
+
+    /// <remarks>
+    /// **A scheme that cannot be read leaves the HUD to the first frame, and throws nothing** (B941 review 1): the load runs
+    /// inside the demo's open, where a throw would fail the open. Here the chosen HUD's `ClientScheme.res` is held open with
+    /// no sharing; the HUD's read answers it as absent. The control: the same HUD unlocked loads.
+    /// </remarks>
+    [Test]
+    public void LoadHud_WithTheSchemeUnreadable_LeavesTheHudToTheFirstFrame()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", "locked-hud");
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource"));
+        string scheme = System.IO.Path.Combine(folder, "resource", "ClientScheme.res");
+        System.IO.File.WriteAllBytes(scheme, []);
+        Window window = new(hud: folder);
+        GameContent game = window.Game.ShouldNotBeNull();
+        HudConVars conVars = new(null, null);
+        window.Game = null;
+        window.Overlay(100);
+        window.Game = game;
+
+        using (new System.IO.FileStream(scheme, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+        {
+            window.Frames.LoadHud(conVars).ShouldBeFalse();
+        }
+
+        window.Frames.LoadHud(conVars).ShouldBeTrue("the control: unlocked, the same HUD loads");
     }
 
     [Test]

@@ -94,6 +94,42 @@ public sealed class VguiHudTests
         (same, schemeReads - first - same).ShouldBe((1, first));
     }
 
+    /// <summary>
+    /// B941 review 1: a load on the same screen with `cl_hud_minmode` changed loads the scheme again, as the ConVar's change
+    /// runs `hud_reloadscheme` (clientmode_tf.cpp:284-287). The control: the same load with it unchanged reads once.
+    /// </summary>
+    [Test]
+    public void LoadScheme_OnTheSameScreenWithMinModeChanged_ReadsTheSchemeAgain()
+    {
+        int schemeReads = 0;
+        VguiSurfaceHost host = new(
+            path =>
+            {
+                if (path == "resource/ClientScheme.res")
+                {
+                    schemeReads++;
+                    return [];
+                }
+
+                return null;
+            },
+            _ => null,
+            new FpsPanelTests.SolidGdi(),
+            _ => (0, 0));
+        host.BeginFrame(640, 480);
+        VguiHud hud = new(host, new EntityModelSet());
+        hud.LoadScheme(Local.ConVars);
+        int first = schemeReads;
+        host.BeginFrame(640, 480);
+        hud.LoadScheme(Local.ConVars);
+        int unchanged = schemeReads - first;
+
+        host.BeginFrame(640, 480);
+        hud.LoadScheme(new HudConVars(null, name => name == "cl_hud_minmode" ? "1" : null));
+
+        (unchanged, schemeReads - first - unchanged).ShouldBe((1, first));
+    }
+
     /// <summary>B941: with no `ClientScheme.res` there is no HUD to load, as <see cref="Frame_WithNoClientScheme_PaintsNothing"/>.</summary>
     [Test]
     public void LoadScheme_WithNoClientScheme_LoadsNothing()
