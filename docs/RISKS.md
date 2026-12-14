@@ -50896,6 +50896,20 @@ prunes one frame at a time as it plays; the timeline pays them on the first ask.
 append when its highest listed cut prunes nothing (a prune at a higher cut subsumes a lower one on the same list), or
 keep floors warm as playback advances so a first ask finds a recent start.
 
+**The first candidate, tried and falsified 2026-12-14** (`docs/measurements/2026-12-14-b929-quiet-stretch-skip.md`, branch
+`fix/b929-pruned-floor-cost` at `53c087fa0`, not merged): a stretch with no arrival, from the frame after the variable
+settled, skipped whole. Its floors equal the frame-by-frame replay's in two property tests. *Measured*, all figures
+from that record: it replayed 656,250 frames where the base replayed 975,982, but no fall in time was resolved: the
+branch's two runs span totals of 229.5-399.7 ms (measurements/2026-12-14-b929-quiet-stretch-skip.md)
+against the base's 303.6-337.0 ms (rounds 1-3; measurements/2026-12-14-b929-quiet-stretch-skip.md), so a gain or a
+loss is inside the run-to-run spread, and code that cannot be shown to pay is not merged. The same day's base has
+its slowest sample, 19.0-20.9 ms (measurements/2026-12-14-b929-quiet-stretch-skip.md),
+inside main's 2026-12-07 rounds 1-3 spread of 15.7-23.2 ms (measurements/2026-12-14-b929-quiet-stretch-skip.md),
+and its total still above main's 210-281 ms (measurements/2026-12-14-b929-quiet-stretch-skip.md); the probe and its
+catch-up differ between the two days, so that comparison crosses a changed workload. **Open**
+for the total: where the range's time goes is not traced; the next step is a profile of the range, not another guess
+at the replay.
+
 ## B927 — a trimmed track's floor after a clock slam differs from the untrimmed one (2026-12-07) — FIXED 2026-12-07
 
 Found by B920 round 16 while building B926's shape (*measured*, synthetic). A barrel moving one unit a tick, packets
