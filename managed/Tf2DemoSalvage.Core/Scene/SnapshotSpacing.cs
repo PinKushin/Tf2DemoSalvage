@@ -139,6 +139,7 @@ public sealed class SnapshotSpacing
             memory = _freeBytes > 0 ? 2d * _demoSeconds * _largestCopy / (MemoryShare * _freeBytes) : double.PositiveInfinity;
         }
         double speed = _replayedWall > 0d ? SeekSeconds * (_replayedDemo / _replayedWall) : ShortestSeconds;
-        Volatile.Write(ref _seconds, Math.Max(ShortestSeconds, Math.Max(memory, speed)));
+        // Never narrower than before: a gap already left between snapshots stays, and `Near` must still span it (review 21).
+        Volatile.Write(ref _seconds, Math.Max(_seconds, Math.Max(memory, speed)));
     }
 }

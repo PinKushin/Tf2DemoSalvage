@@ -50273,8 +50273,9 @@ read the spacing those give, never under a second, and with no memory free no sn
 z1800: 74.6 to 85.2 s, from copies of 51 to 59 MB against 4.4 to 5.5 GB free, with the speed term about 1 s
 (measurements/2026-12-13-b933-opening-stall.md). A jump forward past a walk snapshot lands from it once it is more than a
 quarter second off, rather than replaying up to a whole spacing on the drawing thread (review 21, Fable). *Tested*:
-`SnapshotSpacingTests`, 18, exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken
-as the closest spacing: two); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
+`SnapshotSpacingTests`, 19, exact values (red with the walk-and-record factor 2 made 1: three; with no free memory taken
+as the closest spacing: two; with the spacing allowed to narrow again, which would leave a gap wider than `Near` spans
+(review 21, Grok): one); `WalkFrame_ASnapshotWithNoMemoryToSpare_WidensTheSpacing` and
 `RunFrame_ARecordedSnapshotWithNoMemoryToSpare_WidensTheSpacing` (red with the copy's size not reported, each at its own
 site); `RunFrame_TheRecordersReplayFasterThanASeekNeeds_WidensTheSpacing` (red with the replay not timed);
 `AdvanceTo_WithAWalkSnapshotNearerThanTheHost_LandsFromTheWalk` (red, with one more, with the walk snapshot's priority
