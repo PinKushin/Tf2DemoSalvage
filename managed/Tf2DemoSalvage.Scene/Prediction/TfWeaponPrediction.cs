@@ -18,21 +18,30 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// <para>
 /// **A command that reaches a path not ported is REFUSED, not approximated**: the weapons keep what the restore left, which
 /// is the last packet's or the last predicted command's state, and only the button state moves. The command runs on value
-/// copies and commits only when no refusal was reached. Refused: firing (`PrimaryAttack`, `SecondaryAttack`, layer 3), a
-/// weapon switch, `DoClassSpecialSkill` for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar timer,
-/// an inspect, underwater fire, metal ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`,
-/// `can_overload`), `last_shot_crits`, an activity outside the shared list, and a weapon class outside
-/// <see cref="Supported"/>.
+/// copies and commits only when no refusal was reached. Refused: `SecondaryAttack`, a weapon switch, `DoClassSpecialSkill`
+/// for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
+/// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
+/// activity outside the shared list, a weapon class outside <see cref="Supported"/>; and in a shot, a projectile other than
+/// a bullet, a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
+/// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
+/// not hold.
+/// </para>
+/// <para>
+/// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a):** the clip, the fire delay, the crit roll and
+/// its bucket, the fire animation, `m_flLastFireTime` and `m_iConsecutiveShots`. What it draws or plays (`FireBullet`'s
+/// sound and `FX_FireBullets`, `DoFireEffects`) is layer 3b's.
 /// </para>
 /// <para>
 /// **Not ported, and not refused, because nothing this port holds reads what they write:** `WeaponSound` (no predicted
 /// weapon sound plays yet), `DoAnimationEvent` on the player, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`,
-/// `m_iConsecutiveShots`, and a view model animation event's `AE_WPN_INCREMENTAMMO`.
+/// `m_vecPunchAngle`, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`, and a view model animation event's
+/// `AE_WPN_INCREMENTAMMO`.
 /// </para>
 /// <para>
 /// **Interpolated:** the weapon is asked for its sequences through its view model's model, with its pose parameters empty;
 /// `m_iWeaponMode` is the primary mode; `m_nViewModelIndex` is 0; a player hook's providers are his weapons, not his
-/// wearables; movement leaves `m_nButtons` as the command set it.
+/// wearables; movement leaves `m_nButtons` as the command set it; a demo's client is in no match group, so random crits
+/// follow `tf_weapon_criticals` and the powerup mode alone.
 /// </para>
 /// </remarks>
 /// <param name="scripts">The weapon scripts.</param>
@@ -59,6 +68,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     private readonly AttributeHooks? _hooks = hooks;
     private readonly ItemSchema? _items = items;
 
+    /// <summary>
+    /// vstdlib's global stream, which `RandomSeed` and `RandomInt` draw from (`random.h:17-115`); the crit roll reseeds it
+    /// only when its seed changes (`tf_weaponbase.cpp:1685-1689`).
+    /// </summary>
+    /// <remarks>
+    /// ponytail: the client's other draws from the same stream (`FX_FireBullets`' spread, particles) are not mirrored; only a
+    /// roll whose seed matches the weapon's last one continues the stream, which needs two commands with one seed.
+    /// </remarks>
+    private readonly UniformRandomStream _random = new();
+
     /// <summary>`ShouldAutoReload()`: the watcher's `cl_autoreload`, 1 by default.</summary>
     public Func<bool> AutoReload { get; init; } = static () => true;
 
@@ -70,7 +89,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     public void Run(ClientEntityList list, PredictedCommand command, bool firstTime)
     {
         ArgumentNullException.ThrowIfNull(list);
-        _ = firstTime;
 
         if (list.Get(list.LocalPlayer) is not { } player || command.Command is not { } usercmd)
         {
@@ -89,7 +107,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         buttons.ButtonPressed = changed & buttons.Buttons;
         buttons.ButtonReleased = changed & ~buttons.Buttons;
 
-        if (!switches && Prepare(list, player, command.ChangeTime, SharedRandom.CommandSeed(usercmd.CommandNumber)) is { } run && run.Run())
+        if (!switches && Prepare(list, player, command.ChangeTime, SharedRandom.CommandSeed(usercmd.CommandNumber), firstTime) is { } run && run.Run())
         {
             run.Commit();
         }
@@ -101,7 +119,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// runs before the active weapon (`tf_player_shared.cpp:11617-11680`), only while alive (`c_baseplayer.cpp:2082-2097`).
     /// </summary>
     /// <returns>The active weapon's command, or null when nothing runs or a refusal is reached.</returns>
-    private WeaponCommand? Prepare(ClientEntityList list, ClientEntity player, float now, int seed)
+    private WeaponCommand? Prepare(ClientEntityList list, ClientEntity player, float now, int seed, bool firstTime)
     {
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
@@ -122,7 +140,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return null;
         }
 
-        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), now, seed);
+        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), now, seed, firstTime);
     }
 
     private float OnItem(ClientEntity player, SceneItem item, string attributeClass, float value) =>
@@ -149,6 +167,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int EffectNoDraw = 0x020; // EF_NODRAW, const.h
         private const int ClassDemoman = 4, ClassSpy = 8, ClassEngineer = 9; // TF_CLASS_*, tf_shareddefs.h
         private const int ActTransition = 2; // ai_activity.h
+        private const int Phase = 14, BlastJumping = 81; // TF_COND_PHASE, TF_COND_BLASTJUMPING, tf_shareddefs.h:704, :771
+        private const int RoundStateTeamWin = 5; // GR_STATE_TEAM_WIN, teamplayroundbased_gamerules.h:44-63
+        private const int PrimaryWeaponType = 0, ProjectileBullet = 1; // TF_WPN_TYPE_PRIMARY; TF_PROJECTILE_BULLET, tf_shareddefs.h:549
+        private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
+        private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
 
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
@@ -166,6 +189,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly SequenceFacts _facts;
         private readonly float _now;
         private readonly int _seed;
+        private readonly bool _firstTime;
         private readonly List<Action> _viewModelSends = [];
 
         private WeaponSent _sent;
@@ -174,12 +198,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private PlayerHeld _buttons;
         private int _sequence;
         private WeaponUnpredicted _unpredicted;
+        private WeaponCrits _crits;
+        private int _consecutiveShots;
         private bool _refused;
 
         public WeaponCommand(
             TfWeaponPrediction owner, ClientEntityList list, ClientEntity player, ClientEntity weapon, SceneItem item,
-            TfWeaponScript script, SequenceFacts facts, float now, int seed)
+            TfWeaponScript script, SequenceFacts facts, float now, int seed, bool firstTime)
         {
+            _firstTime = firstTime;
+            _crits = weapon.WeaponCrits;
+            _consecutiveShots = weapon.ConsecutiveShots;
             _owner = owner;
             _list = list;
             _player = player;
@@ -230,6 +259,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _player.PlayerNetworked = _playerSent;
             _player.PlayerLocal = _buttons;
             _weapon.WeaponUnpredicted = _unpredicted;
+            _weapon.WeaponCrits = _crits;
+            _weapon.ConsecutiveShots = _consecutiveShots;
             foreach (Action send in _viewModelSends)
             {
                 send();
@@ -349,14 +380,27 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if ((_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now)
             {
-                if (_script.MeleeWeapon || !((UsesClipsForAmmo1() && _sent.Clip1 <= 0) || (!UsesClipsForAmmo1() && AmmoCount(_sent.PrimaryAmmoType) <= 0)))
+                if (!_script.MeleeWeapon && ((UsesClipsForAmmo1() && _sent.Clip1 <= 0) || (!UsesClipsForAmmo1() && AmmoCount(_sent.PrimaryAmmoType) <= 0)))
                 {
-                    // Underwater, or `PrimaryAttack`.
+                    HandleFireOnEmpty();
+                }
+                else if (_player.WaterLevel == 3)
+                {
+                    // `m_bFiresUnderwater` is a script key this port does not read.
                     Refuse();
                     return;
                 }
+                else
+                {
+                    if ((_buttons.ButtonPressed & InAttack) != 0 || (_buttons.ButtonReleased & InAttack2) != 0)
+                    {
+                        _sent.NextPrimaryAttack = _now;
+                    }
 
-                HandleFireOnEmpty();
+                    // `CTFShotgun::PrimaryAttack` asks `CanAttack` first (`tf_weapon_shotgun.cpp:74-83`); the base asks it again
+                    // after checks that change nothing, so the order changes nothing. `SetFiredWeapon` has no reader here.
+                    PrimaryAttack();
+                }
             }
 
             if (_refused)
@@ -376,6 +420,332 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 WeaponIdle();
             }
         }
+
+        /// <summary>`CTFWeaponBaseGun::PrimaryAttack` (`tf_weaponbase_gun.cpp:74-216`).</summary>
+        private void PrimaryAttack()
+        {
+            if (OnWeapon("ubercharge_ammo", 0f) * 0.01f > 0f && !HasPrimaryAmmo())
+            {
+                return;
+            }
+
+            if ((_sent.Clip1 <= 0 && _sent.Clip1 != -1) || _sent.NextPrimaryAttack > _now || !CanAttack())
+            {
+                return;
+            }
+
+            float delay = OnPlayer("hwn_mult_postfiredelay", ApplyFireDelay(_script.Primary.TimeFireDelay));
+
+            // The health remap needs `HealthFraction`, which the list does not hold.
+            if (OnWeapon("mult_postfiredelay_with_reduced_health", 1f) is not 1f && Refuse())
+            {
+                return;
+            }
+
+            delay = _player.Conditions.Has(BlastJumping)
+                ? OnWeapon("rocketjump_attackrate_bonus", delay)
+                : OnWeapon("mul_nonrocketjump_attackrate", delay);
+
+            // Metal ammo was refused before the frame ran.
+            CalcIsAttackCritical();
+
+            // `Event_PlayerFiredWeapon` keeps statistics; `C_TFPlayer::SetAnimation` does nothing (`c_tf_player.cpp:7262-7269`).
+            SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+            FireProjectile();
+
+            // A weapon without a clip sets its view models' playback rate from `fast_reload`; every class run has a clip.
+            if (!UsesClipsForAmmo1() && Refuse())
+            {
+                return;
+            }
+
+            _sent.NextPrimaryAttack = _now + delay;
+            _sent.TimeWeaponIdle = _now + SequenceDuration();
+            if (_local.ReloadsSingly)
+            {
+                _sent.ReloadMode = ReloadStart;
+            }
+
+            // `m_flLastPrimaryAttackTime` has no reader here. `RemoveDisguise` and `OnAttack`'s mark for death add and remove
+            // conditions, which this port does not predict (`tf_player_shared.cpp:12895-12905`, `:4641-4655`).
+            if ((!WeaponHook("keep_disguise_on_attack") && (_player.Conditions.Has(PlayerConditions.Disguised) || _player.Conditions.Has(PlayerConditions.Disguising)))
+                || (_player.Conditions.Has(PlayerConditions.EnergyBuff) && OnPlayer("mod_mark_attacker_for_death", 1f) > 1f))
+            {
+                Refuse();
+            }
+        }
+
+        /// <summary>`CTFPlayer::CanAttack` (`tf_player_shared.cpp:12208-12271`), with no grappling hook flag.</summary>
+        private bool CanAttack()
+        {
+            if (_player.ViewingCyoaPda)
+            {
+                return false;
+            }
+
+            if (_player.HasPasstimeBall)
+            {
+                return true;
+            }
+
+            PlayerConditions conditions = _player.Conditions;
+            GameRulesState rules = _list.GameRules;
+            return !((_player.StealthNoAttackExpire > _now && !conditions.Has(PlayerConditions.StealthedUserBuff)) || conditions.Has(PlayerConditions.Stealthed))
+                && !_player.FeignDeathReady
+                && !conditions.Has(PlayerConditions.Taunting)
+                && !conditions.Has(Phase)
+                && !(rules.RoundState == RoundStateTeamWin && rules.WinningTeam != _player.Team)
+                && !conditions.Has(PlayerConditions.HalloweenKart)
+                && Int(OnPlayer("no_attack", 0f)) == 0;
+        }
+
+        /// <summary>`CTFWeaponBase::ApplyFireDelay` (`tf_weaponbase.cpp:1895-1929`); no class run is a flare gun.</summary>
+        private float ApplyFireDelay(float delay)
+        {
+            float multiplier = OnWeapon("mult_postfiredelay", 1f);
+            multiplier -= OnWeapon("kill_combo_fire_rate_boost", 0f) * _weapon.KillComboCount;
+
+            int rune = TfAmmo.CarryingRuneType(_player.Conditions);
+            if (rune == TfAmmo.RuneHaste)
+            {
+                multiplier *= _player.Conditions.Has(TfAmmo.PowerupModeDominant) ? 0.75f : 0.50f;
+            }
+            else if (rune == TfAmmo.RuneKing || _player.Conditions.Has(TfAmmo.KingBuffed))
+            {
+                multiplier *= 0.75f;
+            }
+
+            return delay * multiplier;
+        }
+
+        /// <summary>`CTFWeaponBase::CalcIsAttackCritical` (`tf_weaponbase.cpp:1526-1577`) on the client.</summary>
+        private void CalcIsAttackCritical()
+        {
+            if (_list.FrameCount == _crits.LastCritCheckFrame)
+            {
+                return;
+            }
+
+            _crits = _crits with { LastCritCheckFrame = _list.FrameCount, CurrentCritIsRandom = false };
+
+            GameRulesState rules = _list.GameRules;
+            if (rules.RoundState == RoundStateTeamWin && rules.WinningTeam == _player.Team)
+            {
+                _local.CurrentAttackIsCrit = true;
+            }
+            else if (!AreRandomCritsEnabled())
+            {
+                _local.CurrentAttackIsCrit = IsCritBoosted();
+            }
+            else
+            {
+                _local.CurrentAttackIsCrit = CalcIsAttackCriticalHelper();
+            }
+        }
+
+        /// <summary>
+        /// `CTFWeaponBase::AreRandomCritsEnabled` (`tf_weaponbase.cpp:5862-5878`). A client playing a demo is in no match, so
+        /// `GetMatchGroupDescription` has none to ask (interpolated: the match group is not read).
+        /// </summary>
+        private bool AreRandomCritsEnabled() => !_list.GameRules.PowerupMode && (_list.ConVars?.GetBool("tf_weapon_criticals") ?? true);
+
+        /// <summary>`CTFPlayerShared::IsCritBoosted` (`tf_player_shared.cpp:8053-8094`) with this weapon active.</summary>
+        private bool IsCritBoosted()
+        {
+            if (_player.Conditions.AllWeaponCritBoosted
+                || (_player.Conditions.Has(PlayerConditions.CritBoostedRageBuff) && _owner._scripts.WeaponType(_className, _player.PlayerClass) == PrimaryWeaponType))
+            {
+                return true;
+            }
+
+            // `HealthFraction` is not held, so a percent below one cannot be answered.
+            if (OnWeapon("mult_crit_when_health_is_below_percent", 1f) < 1f)
+            {
+                Refuse();
+            }
+
+            return false;
+        }
+
+        /// <summary>`CTFWeaponBase::CalcIsAttackCriticalHelper` (`tf_weaponbase.cpp:1605-1783`) on the client.</summary>
+        private bool CalcIsAttackCriticalHelper()
+        {
+            float critMult = TfGameMovement.RemapValClamped(_player.CritMult, 0f, 255f, 1f, 4f);
+            if (!CanFireCriticalShot())
+            {
+                return false;
+            }
+
+            if (IsCritBoosted())
+            {
+                return true;
+            }
+
+            TfWeaponMode mode = _script.Primary;
+            bool rapidFire = mode.UseRapidFireCrits;
+            if (rapidFire && _crits.CritTime > _now)
+            {
+                return true;
+            }
+
+            // `CALL_ATTRIB_HOOK_FLOAT` on an int truncates the hooked float back into it.
+            int projectiles = mode.BulletsPerShot >= 1 ? (int)OnWeapon("mult_bullets_per_shot", mode.BulletsPerShot) : 1;
+            float damage = OnWeapon("mult_dmg", mode.Damage) * projectiles;
+            AddToCritBucket(damage);
+
+            bool crit = false;
+            float critChance = 0f;
+            _crits = _crits with { CurrentCritIsRandom = true };
+            if (rapidFire)
+            {
+                if (_list.ConVars?.GetBool("tf_weapon_criticals_nopred") ?? true)
+                {
+                    if (_now < _crits.LastRapidFireCritCheckTime + 1f)
+                    {
+                        return false;
+                    }
+
+                    _crits = _crits with { LastRapidFireCritCheckTime = _now };
+                }
+                else
+                {
+                    if (_now < _sent.LastCritCheckTime + 1f)
+                    {
+                        return false;
+                    }
+
+                    _sent.LastCritCheckTime = _now;
+                }
+
+                float totalCritChance = Math.Clamp(CritChance * critMult, 0.01f, 0.99f);
+                float nonCritDuration = (CritDurationRapid / totalCritChance) - CritDurationRapid;
+                float startCritChance = OnWeapon("mult_crit_chance", 1f / nonCritDuration);
+                if (Roll() < startCritChance * RandomRange)
+                {
+                    crit = true;
+                    critChance = startCritChance;
+                }
+            }
+            else
+            {
+                critChance = OnWeapon("mult_crit_chance", CritChance * critMult);
+                crit = Roll() < critChance * RandomRange;
+            }
+
+            if (_firstTime)
+            {
+                _crits = _crits with { Checks = _crits.Checks + 1 };
+            }
+
+            if (!crit)
+            {
+                return false;
+            }
+
+            // `CanFireRandomCriticalShot` (`tf_weaponbase.cpp:4627-4664`): the client compares the networked chance only.
+            if (_weapon.ObservedCritChance > critChance + 0.1f)
+            {
+                return false;
+            }
+
+            if (rapidFire)
+            {
+                damage *= CritDurationRapid / mode.TimeFireDelay;
+                int cap = _list.ConVars?.GetInt("tf_weapon_criticals_bucket_cap") ?? 1000;
+                if (damage * CritMultiplier > cap)
+                {
+                    damage = cap / CritMultiplier;
+                }
+            }
+
+            crit = IsAllowedToWithdrawFromCritBucket(damage);
+            if (crit && rapidFire)
+            {
+                _crits = _crits with { CritTime = _now + CritDurationRapid };
+            }
+
+            return crit;
+        }
+
+        /// <summary>The seed's mask and reseed, then `RandomInt( 0, WEAPON_RANDOM_RANGE - 1 )` (`tf_weaponbase.cpp:1685-1694`).</summary>
+        private int Roll()
+        {
+            int seed = _seed ^ ((_weapon.Index << 8) | _player.Index);
+            if (seed != _local.CurrentSeed)
+            {
+                _local.CurrentSeed = seed;
+                _owner._random.SetSeed(seed);
+            }
+
+            return _owner._random.RandomInt(0, (int)RandomRange - 1);
+        }
+
+        /// <summary>`CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`) with no headshot.</summary>
+        private bool CanFireCriticalShot() =>
+            _className != "CTFSMG" || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
+
+        /// <summary>`CBaseCombatWeapon::AddToCritBucket` (`basecombatweapon_shared.cpp:1589-1600`).</summary>
+        private void AddToCritBucket(float amount)
+        {
+            float cap = _list.ConVars?.Number("tf_weapon_criticals_bucket_cap") ?? 1000f;
+            if (_crits.TokenBucket < cap)
+            {
+                _crits = _crits with { TokenBucket = Math.Min(_crits.TokenBucket + amount, cap) };
+            }
+        }
+
+        /// <summary>`CBaseCombatWeapon::IsAllowedToWithdrawFromCritBucket` (`:1605-1637`); no class run is melee.</summary>
+        private bool IsAllowedToWithdrawFromCritBucket(float damage)
+        {
+            _crits = _crits with { SeedRequests = _crits.SeedRequests + 1 };
+            float multiplier = TfGameMovement.RemapValClamped((float)_crits.SeedRequests / _crits.Checks, 0.1f, 1f, 1f, 3f);
+            float cost = damage * CritMultiplier * multiplier;
+            if (cost > _crits.TokenBucket)
+            {
+                return false;
+            }
+
+            float bottom = _list.ConVars?.Number("tf_weapon_criticals_bucket_bottom") ?? -250f;
+            _crits = _crits with { TokenBucket = Math.Max(_crits.TokenBucket - cost, bottom) };
+            return true;
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseGun::FireProjectile` (`tf_weaponbase_gun.cpp:253-371`) for a bullet. `FireBullet`'s sound and
+        /// `FX_FireBullets`, `DoAnimationEvent` and `DoFireEffects` are the shot drawn (B862 layer 3b); the base
+        /// `UpdatePunchAngles` writes `m_vecPunchAngle`, which nothing here reads.
+        /// </summary>
+        private void FireProjectile()
+        {
+            int projectile = Int(OnWeapon("override_projectile_type", 0f));
+            if ((projectile == 0 ? _script.Primary.ProjectileType : projectile) != ProjectileBullet && Refuse())
+            {
+                return;
+            }
+
+            // `RemoveProjectileAmmo` (`:373-412`), primary mode.
+            if (_sent.Clip1 != -1)
+            {
+                _sent.Clip1 -= AmmoPerShot();
+            }
+            else
+            {
+                RemoveAmmo(AmmoPerShot(), _sent.PrimaryAmmoType);
+            }
+
+            _sent.LastFireTime = _now;
+            _consecutiveShots++;
+        }
+
+        /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`); no class run is an energy weapon.</summary>
+        private int AmmoPerShot()
+        {
+            int hooked = Int(OnWeapon("mod_ammo_per_shot", 0f));
+            return hooked > 0 ? hooked : _script.Primary.AmmoPerShot;
+        }
+
+        /// <summary>`CTFWeaponBaseGun::HasPrimaryAmmo` (`:413-425`) without metal, over `CBaseCombatWeapon::HasPrimaryAmmo` (`:1249-1277`).</summary>
+        private bool HasPrimaryAmmo() => (UsesClipsForAmmo1() && _sent.Clip1 > 0) || AmmoCount(_sent.PrimaryAmmoType) > 0;
 
         /// <summary>`CBaseCombatWeapon::HandleFireOnEmpty` (`:1823-1840`).</summary>
         private void HandleFireOnEmpty()

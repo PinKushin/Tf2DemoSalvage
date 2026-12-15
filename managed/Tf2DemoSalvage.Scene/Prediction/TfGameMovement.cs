@@ -2561,7 +2561,7 @@ public sealed class TfGameMovement
     }
 
     /// <summary><c>RemapValClamped</c> (<c>mathlib.h:619</c>); every caller here passes A ≠ B, so its A == B branch is not ported.</summary>
-    private static float RemapValClamped(float value, float a, float b, float c, float d)
+    internal static float RemapValClamped(float value, float a, float b, float c, float d)
     {
         float t = Math.Clamp((value - a) / (b - a), 0f, 1f);
 

@@ -31,7 +31,167 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_RELOAD_START"] = (ReloadStart, 0.5f),
         ["ACT_VM_RELOAD"] = (ReloadLoop, 0.25f),
         ["ACT_RELOAD_FINISH"] = (ReloadFinish, 0.5f),
+        ["ACT_VM_PRIMARYATTACK"] = (Fire, 0.4f),
     };
+
+    private const int Fire = 6, Damage = 6, Bullets = 10;
+    private const int CritBoosted = 11, KingBuffed = 113; // TF_COND_CRITBOOSTED, TF_COND_KING_BUFFED, tf_shareddefs.h
+    private const int Red = 2, Blue = 3;
+
+    /// <summary>
+    /// A shot (`CTFWeaponBaseGun::PrimaryAttack`, `tf_weaponbase_gun.cpp:74-216`): the button's press resets the next attack
+    /// to now, one shell leaves the clip (`RemoveProjectileAmmo`), the next attack waits the script's 0.625 through
+    /// `ApplyFireDelay` (a king's buff takes a quarter off, `tf_weaponbase.cpp:1922-1925`), idle waits the fire animation's
+    /// 0.4, a single reloader goes back to the reload's start, and the shot is counted.
+    /// </summary>
+    [TestCase(false, 10.625f)]
+    [TestCase(true, 10f + (0.625f * 0.75f))]
+    public void Run_AShotgunFiring_TakesAShellAndWaitsItsFireDelay(bool kingBuffed, float nextAttack)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = 1 };
+        if (kingBuffed)
+        {
+            player.Conditions = new PlayerConditions(0, 0, 0, 1 << (KingBuffed - 96), 0);
+        }
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, weapon.Weapon.ReloadMode).ShouldBe((1, nextAttack, 10.4f, 0));
+        (weapon.Weapon.LastFireTime, weapon.ConsecutiveShots, weapon.Sequence, viewModel.Sequence).ShouldBe((10f, 1, Fire, Fire));
+    }
+
+    /// <summary>
+    /// `CTFPlayer::CanAttack` (`tf_player_shared.cpp:12208-12271`) saying no fires nothing, but the press already moved the
+    /// next attack to now; the control is the same command uncloaked.
+    /// </summary>
+    [TestCase(true, 2, 10f)]
+    [TestCase(false, 1, 10.625f)]
+    public void Run_ACloakedSpyPressingAttack_FiresNothing(bool cloaked, int clip, float nextAttack)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        player.Conditions = cloaked ? new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0) : default;
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack).ShouldBe((clip, nextAttack));
+    }
+
+    public enum CritCase
+    {
+        Boosted,
+        RoundWon,
+        RoundLost,
+        RandomCritsOff,
+    }
+
+    /// <summary>
+    /// `CalcIsAttackCritical` (`tf_weaponbase.cpp:1526-1577`) before the roll: a round's winners crit, a boost crits, and with
+    /// `tf_weapon_criticals 0` only a boost does. None of the four reaches the helper, so the bucket stays 300.
+    /// </summary>
+    [TestCase(CritCase.Boosted, true)]
+    [TestCase(CritCase.RoundWon, true)]
+    [TestCase(CritCase.RoundLost, false)]
+    [TestCase(CritCase.RandomCritsOff, false)]
+    public void Run_AShotBeforeTheRoll_IsCritAsTheRulesSay(CritCase crit, bool expected)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        player.Team = Red;
+        Tf2DemoSalvage.Core.Net.ServerConVars conVars = new();
+        conVars.Apply(new Tf2DemoSalvage.Core.Net.SetConVarMessage([new KeyValuePair<string, string>("tf_weapon_criticals", "0")]));
+        list.ConVars = conVars;
+        switch (crit)
+        {
+            case CritCase.Boosted:
+                player.Conditions = new PlayerConditions(1 << CritBoosted, 0, 0, 0, 0);
+                break;
+            case CritCase.RoundWon:
+                list.GameRules = new GameRulesState(5, Red, false);
+                break;
+            case CritCase.RoundLost:
+                list.GameRules = new GameRulesState(5, Blue, false);
+                break;
+            default:
+                break;
+        }
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        // A lost round is `CanAttack`'s refusal: nothing fires and the flag keeps its false.
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.WeaponCrits.TokenBucket, weapon.Weapon.Clip1).ShouldBe((expected, 300f, crit == CritCase.RoundLost ? 2 : 1));
+    }
+
+    /// <summary>
+    /// The random roll (`CalcIsAttackCriticalHelper`, `tf_weaponbase.cpp:1605-1783`) for a single-shot weapon: 6 × 10 damage
+    /// into the bucket (360), the stream reseeded with the command's seed XOR `( entindex() &lt;&lt; 8 ) | player`, a crit
+    /// below 2% of 10000, one more check, and a crit's withdrawal of 60 × 3 × `RemapValClamped( 1 / 2, 0.1, 1, 1, 3 )`.
+    /// The control is an observed crit chance above 0.02 + 0.1, which denies the crit before the bucket is asked.
+    /// </summary>
+    [TestCase(0f, true)]
+    [TestCase(0.2f, false)]
+    public void Run_ARollThatCrits_WithdrawsFromTheBucketUnlessTheObservedChanceIsHigh(float observed, bool crits)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        weapon.ObservedCritChance = observed;
+        int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate) < 200);
+        int seed = Tf2DemoSalvage.Core.Primitives.SharedRandom.CommandSeed(number) ^ ((WeaponIndex << 8) | Player);
+
+        Prediction().Run(list, Command(10f, InAttack, number: number), firstTime: true);
+
+        float cost = Damage * Bullets * 3f * (1f + (2f * Math.Clamp((0.5f - 0.1f) / 0.9f, 0f, 1f)));
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.WeaponLocal.CurrentSeed).ShouldBe((crits, seed));
+        weapon.WeaponCrits.ShouldBe(default(WeaponCrits) with
+        {
+            TokenBucket = crits ? 360f - cost : 360f,
+            Checks = 2,
+            SeedRequests = crits ? 1 : 0,
+            LastCritCheckFrame = 1,
+            CurrentCritIsRandom = true,
+        });
+    }
+
+    /// <summary>
+    /// A roll that misses changes the bucket by the damage alone; a re-prediction (`IsFirstTimePredicted` false) adds no check
+    /// (`tf_weaponbase.cpp:1730-1737`); and a second shot in the frame that already rolled keeps the frame's answer
+    /// (`:1535-1537`), so its bucket and checks stay too.
+    /// </summary>
+    [TestCase(true, 0, 2)]
+    [TestCase(false, 0, 1)]
+    [TestCase(true, 1, 1)]
+    public void Run_ARollThatMisses_CountsOnlyAFirstPredictionInANewFrame(bool firstTime, int lastFrame, int checks)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        weapon.WeaponCrits = weapon.WeaponCrits with { LastCritCheckFrame = lastFrame };
+        int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate) >= 200);
+
+        Prediction().Run(list, Command(10f, InAttack, number: number), firstTime);
+
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.WeaponCrits.Checks, weapon.WeaponCrits.TokenBucket).ShouldBe((false, checks, lastFrame == 1 ? 300f : 360f));
+    }
+
+    /// <summary>
+    /// A rapid-fire weapon (`m_bUseRapidFireCrits`) asks once a second (`tf_weapon_criticals_nopred` 1 reads
+    /// `m_flLastRapidFireCritCheckTime`, `tf_weaponbase.cpp:1656-1662`): a check half a second after the last one returns
+    /// before the roll, leaving the seed unset; the control is a check a second and a half after.
+    /// </summary>
+    [TestCase(9.5f, -1)]
+    [TestCase(8.5f, 0)]
+    public void Run_ARapidFireWeapon_RollsOnceASecond(float lastCheck, int seedSet)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFSMG", reloadsSingly: false, clip: 25);
+        weapon.WeaponCrits = weapon.WeaponCrits with { LastRapidFireCritCheckTime = lastCheck };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.CurrentSeed == -1 ? -1 : 0, weapon.WeaponCrits.LastRapidFireCritCheckTime).ShouldBe((seedSet, seedSet == -1 ? lastCheck : 10f));
+    }
+
+    private static int RollFor(int commandNumber)
+    {
+        Tf2DemoSalvage.Core.Primitives.UniformRandomStream stream = new();
+        stream.SetSeed(Tf2DemoSalvage.Core.Primitives.SharedRandom.CommandSeed(commandNumber) ^ ((WeaponIndex << 8) | Player));
+        return stream.RandomInt(0, 9999);
+    }
 
     [Test]
     public void Run_AnyCommand_UpdatesTheButtonStateFromTheLastCommands()
@@ -149,7 +309,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
     public enum Refusal
     {
-        PrimaryAttack,
+        AttackWhileDisguised,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -157,7 +317,7 @@ public sealed class TfWeaponPredictionConformanceTests
         UnsupportedClass,
     }
 
-    [TestCase(Refusal.PrimaryAttack)]
+    [TestCase(Refusal.AttackWhileDisguised)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -170,8 +330,10 @@ public sealed class TfWeaponPredictionConformanceTests
         int buttons = 0, select = 0;
         switch (refusal)
         {
-            case Refusal.PrimaryAttack:
+            case Refusal.AttackWhileDisguised:
+                // `RemoveDisguise` changes conditions, which this port does not predict.
                 buttons = InAttack;
+                player.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
                 break;
             case Refusal.Switch:
                 select = OtherWeapon;
@@ -208,7 +370,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
     private static TfWeaponData Scripts()
     {
-        static byte[] Script(int clip) => Encoding.UTF8.GetBytes($$"""
+        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0) => Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
                 "clip_size" "{{clip}}"
@@ -217,6 +379,11 @@ public sealed class TfWeaponPredictionConformanceTests
                 "TimeIdle" "5"
                 "TimeReloadStart" "0.1"
                 "TimeReload" "0.5"
+                "TimeFireDelay" "{{fireDelay}}"
+                "Damage" "{{Damage}}"
+                "BulletsPerShot" "{{Bullets}}"
+                "ProjectileType" "projectile_bullet"
+                "UseRapidFireCrits" "{{rapid}}"
             }
             """);
 
@@ -225,7 +392,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_shotgun_soldier.txt"] = Script(6),
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4),
-            ["scripts/tf_weapon_smg.txt"] = Script(25),
+            ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
         };
         return new TfWeaponData(files.GetValueOrDefault);
     }
@@ -248,6 +415,8 @@ public sealed class TfWeaponPredictionConformanceTests
         weapon.Item = new SceneItem(WeaponIndex, className, null, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true);
         weapon.Weapon = default(WeaponSent) with { Clip1 = clip, Clip2 = -1, PrimaryAmmoType = PrimaryAmmo, SecondaryAmmoType = -1 };
         weapon.WeaponLocal = default(WeaponHeld) with { CurrentSeed = -1, ReloadsSingly = reloadsSingly };
+        weapon.WeaponCrits = default(WeaponCrits) with { TokenBucket = 300f, Checks = 1 };
+        list.FrameCount = 1;
 
         ClientEntity other = list.Create(OtherWeapon);
         other.IsTfWeapon = true;
@@ -266,6 +435,6 @@ public sealed class TfWeaponPredictionConformanceTests
         return (list, player, weapon, viewModel);
     }
 
-    private static PredictedCommand Command(float now, int buttons, int select = 0) =>
-        new(now, default, Command: new UserCommand(5, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, 0, select, 0, 0, 0, 0));
+    private static PredictedCommand Command(float now, int buttons, int select = 0, int number = 5) =>
+        new(now, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, 0, select, 0, 0, 0, 0));
 }
