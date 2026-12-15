@@ -58308,7 +58308,26 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `ViewerPresenterTests.WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt`, each branch
      sabotaged one at a time. No predicted reload has been drawn: the test install has no scripts.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
-     impacts.
+     impacts. **Read 2026-12-15**, split in two:
+     - 3a, the weapon state `PrimaryAttack` (`tf_weaponbase_gun.cpp:74-216`) writes: `CanAttack`
+       (`tf_player_shared.cpp:12208-12271`: CYOA PDA, passtime ball, `m_flStealthNoAttackExpire`, stealth, feign death,
+       taunt, phase, a lost round, kart, `no_attack`), `ApplyFireDelay` (`tf_weaponbase.cpp:1895-1929`), the crit roll
+       (`CalcIsAttackCritical`, `:1526-1577`, and its helper, `:1605-1783`), `RemoveProjectileAmmo`
+       (`tf_weaponbase_gun.cpp:373-412`), `m_flLastFireTime`, `m_iConsecutiveShots`, the punch angle (the BASE
+       `UpdatePunchAngles`, `:473-487`, since `FireProjectile` binds it non-virtually, so `CTFShotgun`'s is never reached
+       from there), the idle time, `m_iReloadMode`, `m_flLastPrimaryAttackTime`. Inputs the host lacks: the game rules'
+       `m_iRoundState`, `m_iWinningTeam`, `m_bPowerupMode`; `tf_weapon_criticals` (a demo's client is never connected to a
+       match server, so `GetCurrentMatchGroup` is invalid and `AreRandomCritsEnabled` is that convar unless powerup
+       mode, `tf_gamerules.cpp:2262-2275`, `tf_weaponbase.cpp:5862-5878`); `m_iCritMult`, `m_flObservedCritChance`; and
+       `gpGlobals->framecount`, which lets one crit check run per frame. The crit bucket, `m_nCritChecks`,
+       `m_nCritSeedRequests`, `m_flCritTime`, `m_iLastCritCheckFrame` and `m_flLastRapidFireCritCheckTime` are neither
+       sent nor predicted (`basecombatweapon_shared.cpp:564-574`, `:65-110`, `:1589-1637`): the client's own copy,
+       which re-prediction moves again. The roll's stream is the global `CUniformRandomStream`
+       (`Core/Primitives/UniformRandomStream.cs`, B415), reseeded only when the seed changes.
+     - 3b, the shot drawn: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and `CTFPlayer::FireBullet`
+       (`tf_player_shared.cpp:10273-10616`): tracers, impacts, sound, muzzle flash. The server's `TEFireBullets` leaves
+       the shooter out, so a point-of-view demo carries none of the recorder's own shots; the shot feed that draws the
+       others' is the timeline's (B415).
   4. Melee. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky
      launcher, bow, PDAs and builders, knife, and the rest), one at a time.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
