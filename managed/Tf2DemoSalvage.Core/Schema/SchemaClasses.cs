@@ -172,6 +172,22 @@ public static class SchemaClasses
             || Inherits(schema, tableName, CombatWeaponTable);
     }
 
+    /// <summary>
+    /// Whether a weapon class's constructor leaves `m_bReloadsSingly` true: the shotgun's and the three launchers', inherited
+    /// by every subclass but the compound bow, whose own constructor clears it. That is every assignment in TF's source
+    /// (`tf_weapon_shotgun.cpp:68`, `tf_weapon_rocketlauncher.cpp:159`, `tf_weapon_grenadelauncher.cpp:100`,
+    /// `tf_weapon_pipebomblauncher.cpp:86`, `tf_weapon_compound_bow.cpp:71`) bar the scattergun's `Reload`, which runs later.
+    /// </summary>
+    /// <param name="schema">The demo's send tables.</param>
+    /// <param name="tableName">The class's table.</param>
+    /// <returns>Whether it starts reloading one at a time.</returns>
+    public static bool ReloadsSingly(DemoSchema schema, string tableName) =>
+        !Inherits(schema, tableName, "DT_WeaponCompoundBow")
+        && (Inherits(schema, tableName, "DT_TFShotgun")
+            || Inherits(schema, tableName, "DT_WeaponRocketLauncher")
+            || Inherits(schema, tableName, "DT_WeaponGrenadeLauncher")
+            || Inherits(schema, tableName, "DT_WeaponPipebombLauncher"));
+
     /// <summary>Whether a table is, or descends from, another.</summary>
     /// <param name="schema">The demo's send tables.</param>
     /// <param name="tableName">Where to start.</param>

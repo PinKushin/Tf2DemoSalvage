@@ -54,6 +54,10 @@ public record struct WeaponSent(
 /// <param name="InAttack2">`m_bInAttack2`.</param>
 /// <param name="CurrentAttackIsCrit">`m_bCurrentAttackIsCrit`.</param>
 /// <param name="CurrentSeed">`m_iCurrentSeed`.</param>
+/// <param name="ReloadsSingly">
+/// `m_bReloadsSingly` (`basecombatweapon_shared.cpp:2604`), never sent: the class's constructor sets it, and the scattergun's
+/// `Reload` clears it under an attribute (`tf_weapon_shotgun.cpp:299-307`).
+/// </param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -64,7 +68,8 @@ public record struct WeaponHeld(
     bool InAttack,
     bool InAttack2,
     bool CurrentAttackIsCrit,
-    int CurrentSeed);
+    int CurrentSeed,
+    bool ReloadsSingly);
 
 /// <summary>`m_iAmmo`, `MAX_AMMO_SLOTS` of them (`shareddefs.h`), held by value so a slot is a copy.</summary>
 [InlineArray(ClientEntity.MaxAmmoSlots)]

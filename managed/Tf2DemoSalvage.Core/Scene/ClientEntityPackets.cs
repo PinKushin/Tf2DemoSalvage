@@ -26,6 +26,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="arrow">Which arrow class a class descends from (<see cref="ArrowFamily"/>).</param>
 /// <param name="scenes">The <c>Scenes</c> table, which names a scene entity's file.</param>
 /// <param name="tfWeapon">Whether a class is a `C_TFWeaponBase`: its send table descends from `DT_TFWeaponBase`.</param>
+/// <param name="reloadsSingly">Whether a TF weapon class's constructor sets `m_bReloadsSingly`.</param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -42,7 +43,8 @@ public sealed class ClientEntityPackets(
     Func<EntityState, ProjectileKind>? projectile = null,
     Func<EntityState, ArrowFamily>? arrow = null,
     ScenePrecache? scenes = null,
-    Func<EntityState, bool>? tfWeapon = null)
+    Func<EntityState, bool>? tfWeapon = null,
+    Func<EntityState, bool>? reloadsSingly = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -156,7 +158,11 @@ public sealed class ClientEntityPackets(
                     // The constructors' values a field never sent keeps (`CBaseCombatWeapon::CBaseCombatWeapon`,
                     // `basecombatweapon_shared.cpp`; `CTFWeaponBase::CTFWeaponBase`, `tf_weaponbase.cpp`).
                     entity.Weapon = default(WeaponSent) with { Clip1 = -1, Clip2 = -1, PrimaryAmmoType = -1, SecondaryAmmoType = -1 };
-                    entity.WeaponLocal = default(WeaponHeld) with { CurrentSeed = -1 };
+                    entity.WeaponLocal = default(WeaponHeld) with
+                    {
+                        CurrentSeed = -1,
+                        ReloadsSingly = reloadsSingly?.Invoke(state) ?? false,
+                    };
                 }
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;

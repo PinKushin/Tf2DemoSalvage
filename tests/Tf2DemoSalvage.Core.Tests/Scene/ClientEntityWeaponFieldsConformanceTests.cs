@@ -61,6 +61,25 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// `m_bReloadsSingly` is a constructor's value the wire never carries: false in `CBaseCombatWeapon`'s
+    /// (`basecombatweapon_shared.cpp:76`), true in the shotgun's and the launchers' (`tf_weapon_shotgun.cpp:68`,
+    /// `tf_weapon_rocketlauncher.cpp:159`, `tf_weapon_grenadelauncher.cpp:100`, `tf_weapon_pipebomblauncher.cpp:86`).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_ATfWeapon_TakesItsClassesReloadsSingly(bool reloadsSingly)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, tfWeapon: _ => true, reloadsSingly: _ => reloadsSingly);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity entity = new(Weapon, 1, 5, EntityUpdateType.Enter, []);
+        table.Apply(entity);
+        packets.Apply([entity], table, Clock);
+
+        list.Get(Weapon)!.WeaponLocal.ReloadsSingly.ShouldBe(reloadsSingly);
+    }
+
+    /// <summary>
     /// The local player's weapon keeps its econ item, which its attribute hooks read (`CAttributeContainer::ApplyAttributeFloat`,
     /// `attribute_manager.cpp:730-745`), and he keeps his own attribute list; the control is a weapon another player owns.
     /// </summary>
