@@ -94,6 +94,14 @@ public sealed class AttributeHooksConformanceTests
     }
 
     [Test]
+    public void OnOwner_AListAndTheProvidersGiven_AppliesTheListThenEachProvider()
+    {
+        // The host's form: the same order as the player's own list then his items, from the providers it is handed.
+        Hooks.OnOwner([new EconAttributeValue(2, BitConverter.SingleToInt32Bits(1f))], [Item(1, 100, weapon: true), Item(3, 200, weapon: false)], "mult_clipsize", 6f)
+            .ShouldBe((6f + 1f) * 1.5f * 2f);
+    }
+
+    [Test]
     public void OnWeapon_NoDefinition_IsTheDefaultItemWithNone()
     {
         SceneItem bare = new(1, "CTFScatterGun", null, new EconAttributeWire([], [], false), IsWeapon: true);

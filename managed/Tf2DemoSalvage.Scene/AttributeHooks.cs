@@ -109,20 +109,26 @@ public sealed class AttributeHooks(ItemSchema schema)
     /// sets it (econ_entity.cpp:240), run by `OnDataChanged` on creation (:1025) for wearables as for weapons. Every
     /// provider is an econ item (`ProvideTo` from `ReapplyProvision`), so an item's hook reaches no other item (B69 f).
     /// </remarks>
-    private float Owner(ScenePlayer player, string attributeClass, float value, bool itemInitiated)
+    private float Owner(ScenePlayer player, string attributeClass, float value, bool itemInitiated) =>
+        OnOwner(player.OwnAttributes, itemInitiated ? [] : player.Items ?? [], attributeClass, value);
+
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_FLOAT` on a player from his own list and the providers given: the host's form, which holds no
+    /// <see cref="ScenePlayer"/> (B862).
+    /// </summary>
+    /// <param name="ownAttributes">His own `m_AttributeList`; null for none.</param>
+    /// <param name="providers">The items that provide to him, in the order visited.</param>
+    /// <param name="attributeClass">The hook, such as `hwn_mult_reload_time`.</param>
+    /// <param name="value">The value hooked.</param>
+    /// <returns>The hooked value.</returns>
+    public float OnOwner(IReadOnlyList<EconAttributeValue>? ownAttributes, IEnumerable<SceneItem> providers, string attributeClass, float value)
     {
+        ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(attributeClass);
 
-        value = schema.Apply(player.OwnAttributes ?? [], attributeClass, value);
-
-        if (itemInitiated)
+        value = schema.Apply(ownAttributes ?? [], attributeClass, value);
+        foreach (SceneItem provider in providers)
         {
-            return value;
-        }
-
-        foreach (SceneItem provider in player.Items ?? [])
-        {
-
             value = schema.Apply(Attributes(provider), attributeClass, value);
         }
 

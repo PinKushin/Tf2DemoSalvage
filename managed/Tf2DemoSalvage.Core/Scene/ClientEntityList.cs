@@ -260,7 +260,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>Every entity held.</summary>
-    internal IEnumerable<ClientEntity> All => _entities.Values;
+    public IEnumerable<ClientEntity> All => _entities.Values;
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
