@@ -302,6 +302,52 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.WeaponLocal.InAttack2, weapon.Weapon.NextSecondaryAttack, weapon.Weapon.NextPrimaryAttack).ShouldBe((inAttack2, after, 0f));
     }
 
+    /// <summary>
+    /// A rocket (`FireProjectile`'s `TF_PROJECTILE_ROCKET`, `tf_weaponbase_gun.cpp:280-283`): the client's `FireRocket`
+    /// only plays the shoot sound (`:512-546`), so the shot is the gun's: one rocket from the clip and the script's 0.8.
+    /// The control, a projectile not ported, is the refusal test's `PipeProjectile`.
+    /// </summary>
+    [Test]
+    public void Run_ARocketLauncherFiring_TakesARocketAndWaitsItsFireDelay()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFRocketLauncher", reloadsSingly: true, clip: 4);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime, weapon.ConsecutiveShots, weapon.Sequence)
+            .ShouldBe((3, 10.8f, 10f, 1, Fire));
+    }
+
+    /// <summary>
+    /// `clipsize_increase_on_kill` (`tf_weaponbase.cpp:594-600`): two kills grow a full Air Strike's clip of 4 to 6, so the
+    /// autoreload starts a reload; the control is no kills, a full clip.
+    /// </summary>
+    [TestCase(2, 1)]
+    [TestCase(0, 0)]
+    public void Run_AFullAirStrikeAfterKills_ReloadsIntoTheClipTheKillsGrew(int decapitations, int reloadMode)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketLauncher_AirStrike", reloadsSingly: true, clip: 4);
+        player.Decapitations = decapitations;
+        AttributeHooks hooks = OwnAttribute(player, "clipsize_increase_on_kill", 4f);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Weapon.ReloadMode.ShouldBe(reloadMode);
+    }
+
+    /// <summary>Hooks over one additive attribute in the player's own list, which every hook he owns reads.</summary>
+    private static AttributeHooks OwnAttribute(ClientEntity player, string attributeClass, float value)
+    {
+        player.OwnAttributes = [new EconAttributeValue(1, BitConverter.SingleToInt32Bits(value))];
+        return new AttributeHooks(Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes($$"""
+            "items_game"
+            {
+                "attributes" { "1" { "name" "own" "attribute_class" "{{attributeClass}}" "description_format" "value_is_additive" } }
+                "items" { }
+            }
+            """)));
+    }
+
     private const int MeleeMask = (WeaponIndex << 16) | (Player << 8);
 
     private static int RollFor(int commandNumber, int mask = (WeaponIndex << 8) | Player)
@@ -438,6 +484,7 @@ public sealed class TfWeaponPredictionConformanceTests
         AttackWhileDisguised,
         DemomanSwing,
         SelfMarkForDeath,
+        PipeProjectile,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -448,6 +495,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.AttackWhileDisguised)]
     [TestCase(Refusal.DemomanSwing)]
     [TestCase(Refusal.SelfMarkForDeath)]
+    [TestCase(Refusal.PipeProjectile)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -456,7 +504,7 @@ public sealed class TfWeaponPredictionConformanceTests
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) =
-            Build(refusal switch { Refusal.UnsupportedClass => "CTFRocketLauncher", Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
+            Build(refusal switch { Refusal.UnsupportedClass => "CTFMinigun", Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
         AttributeHooks? hooks = null;
         int buttons = 0, select = 0;
         switch (refusal)
@@ -464,14 +512,12 @@ public sealed class TfWeaponPredictionConformanceTests
             case Refusal.SelfMarkForDeath:
                 // A melee weapon's `ItemPreFrame` adds `TF_COND_MARKEDFORDEATH_SILENT` (`tf_weaponbase_melee.cpp:354-368`),
                 // with no button held, so an unrefused frame would send the idle animation.
-                hooks = new AttributeHooks(Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes("""
-                    "items_game"
-                    {
-                        "attributes" { "1" { "name" "mark self" "attribute_class" "self_mark_for_death" "description_format" "value_is_additive" } }
-                        "items" { }
-                    }
-                    """)));
-                player.OwnAttributes = [new EconAttributeValue(1, BitConverter.SingleToInt32Bits(3f))];
+                hooks = OwnAttribute(player, "self_mark_for_death", 3f);
+                break;
+            case Refusal.PipeProjectile:
+                // `override_projectile_type` 3 is `TF_PROJECTILE_PIPEBOMB` (`tf_shareddefs.h:551`), whose `FirePipeBomb` is not ported.
+                buttons = InAttack;
+                hooks = OwnAttribute(player, "override_projectile_type", 3f);
                 break;
             case Refusal.DemomanSwing:
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
@@ -518,7 +564,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
     private static TfWeaponData Scripts()
     {
-        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0) => Encoding.UTF8.GetBytes($$"""
+        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0, string projectile = "projectile_bullet") => Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
                 "clip_size" "{{clip}}"
@@ -530,7 +576,7 @@ public sealed class TfWeaponPredictionConformanceTests
                 "TimeFireDelay" "{{fireDelay}}"
                 "Damage" "{{Damage}}"
                 "BulletsPerShot" "{{Bullets}}"
-                "ProjectileType" "projectile_bullet"
+                "ProjectileType" "{{projectile}}"
                 "UseRapidFireCrits" "{{rapid}}"
             }
             """);
@@ -539,7 +585,8 @@ public sealed class TfWeaponPredictionConformanceTests
         {
             ["scripts/tf_weapon_shotgun_soldier.txt"] = Script(6),
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
-            ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4),
+            ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
+            ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
             ["scripts/tf_weapon_bat.txt"] = Encoding.UTF8.GetBytes($$"""
                 WeaponData

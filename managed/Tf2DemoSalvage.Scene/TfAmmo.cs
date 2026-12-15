@@ -101,12 +101,13 @@ public static class TfAmmo
     /// <param name="className">The weapon's server class, which says whether it is a blast weapon.</param>
     /// <param name="scriptClip">The script's `clip_size`.</param>
     /// <param name="conditions">The owner's conditions, which carry his rune.</param>
+    /// <param name="decapitations">The owner's `m_iDecapitations`, which `clipsize_increase_on_kill` adds.</param>
     /// <returns>The clip, `WEAPON_NOCLIP` (-1) for none.</returns>
     /// <remarks>
-    /// **Not modelled:** `clipsize_increase_on_kill`, which adds the owner's decapitations, not read yet; and an energy
-    /// weapon's `Energy_GetMaxEnergy`, which the caller refuses.
+    /// **Not modelled:** an energy weapon's `Energy_GetMaxEnergy`, which the caller refuses. The HUD's caller passes no
+    /// decapitations: the timeline's player does not carry them (D283 replaces it).
     /// </remarks>
-    public static int MaxClip1(Func<string, float, float> onWeapon, string className, int scriptClip, PlayerConditions conditions)
+    public static int MaxClip1(Func<string, float, float> onWeapon, string className, int scriptClip, PlayerConditions conditions, int decapitations = 0)
     {
         ArgumentNullException.ThrowIfNull(onWeapon);
 
@@ -128,6 +129,12 @@ public static class TfAmmo
         if (BlastWeapons.Contains(className))
         {
             int projectiles = Int(onWeapon("mult_clipsize_upgrade_atomic", 0f));
+            int onKills = Int(onWeapon("clipsize_increase_on_kill", 0f));
+            if (onKills != 0)
+            {
+                projectiles += Math.Min(decapitations, onKills);
+            }
+
             if (rune == RuneHaste)
             {
                 clip *= 2;

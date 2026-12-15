@@ -178,6 +178,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                     Property(2, "DT_TFPlayerShared", "m_bFeignDeathReady", PropertyValue.FromInt(1)),
                     Property(3, "DT_TFPlayerShared", "m_bHasPasstimeBall", PropertyValue.FromInt(1)),
                     Property(4, "DT_TFPlayer", "m_bViewingCYOAPDA", PropertyValue.FromInt(1)),
+                    Property(5, "DT_TFPlayerShared", "m_iDecapitations", PropertyValue.FromInt(3)),
                 ]
                 : []);
         table.Apply(player);
@@ -187,8 +188,8 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
         ClientEntity held = list.Get(Weapon)!;
         ClientEntity owner = list.Get(Player)!;
         (held.ConsecutiveShots, held.KillComboCount, held.ObservedCritChance).ShouldBe(sent ? (4, 2, 0.125f) : (0, 0, 0f));
-        (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda)
-            .ShouldBe(sent ? (160, 7.5f, true, true, true) : (0, 0f, false, false, false));
+        (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda, owner.Decapitations)
+            .ShouldBe(sent ? (160, 7.5f, true, true, true, 3) : (0, 0f, false, false, false, 0));
     }
 
     /// <summary>

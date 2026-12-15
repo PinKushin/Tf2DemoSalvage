@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
 /// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
 /// activity outside the shared list, a weapon class outside <see cref="Supported"/>; and in a shot, a projectile other than
-/// a bullet, a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
+/// a bullet or a rocket, a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
 /// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
 /// not hold; for a melee weapon, `self_mark_for_death`, a demoman's swing (`EndClassSpecialSkill`) and a spy's or engineer's
 /// secondary (`DoClassSpecialSkill`).
@@ -58,13 +58,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <summary>
     /// The classes run: `CTFShotgun` and its subclasses without a frame function of their own, the scattergun family with
     /// its `Reload` and `FinishReload` (`tf_weapon_shotgun.cpp:299-307`, `:414-428`), the pistols and the SMG
-    /// (`tf_weapon_shotgun.h`, `tf_weapon_pistol.h`, `tf_weapon_smg.h`).
+    /// (`tf_weapon_shotgun.h`, `tf_weapon_pistol.h`, `tf_weapon_smg.h`); the plain melee classes (<see cref="Melee"/>); and
+    /// the rocket launcher with the Direct Hit and the Air Strike, whose client overrides act only under refused attributes
+    /// (`auto_fires_full_clip`, `can_overload`) or play sounds (`tf_weapon_rocketlauncher.cpp:195-372`). The Beggar's
+    /// Bazooka is the first of those; the Mortar has its own attack and frames.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar",
+        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -183,7 +187,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int ActTransition = 2; // ai_activity.h
         private const int Phase = 14, BlastJumping = 81; // TF_COND_PHASE, TF_COND_BLASTJUMPING, tf_shareddefs.h:704, :771
         private const int RoundStateTeamWin = 5; // GR_STATE_TEAM_WIN, teamplayroundbased_gamerules.h:44-63
-        private const int PrimaryWeaponType = 0, ProjectileBullet = 1; // TF_WPN_TYPE_PRIMARY; TF_PROJECTILE_BULLET, tf_shareddefs.h:549
+        private const int PrimaryWeaponType = 0, ProjectileBullet = 1, ProjectileRocket = 2; // TF_WPN_TYPE_PRIMARY; tf_shareddefs.h:549-550
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
@@ -888,8 +892,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void FireProjectile()
         {
+            // The client's `FireRocket` only plays the shoot sound (`:512-546`); the rocket is the server's.
             int projectile = Int(OnWeapon("override_projectile_type", 0f));
-            if ((projectile == 0 ? _script.Primary.ProjectileType : projectile) != ProjectileBullet && Refuse())
+            if ((projectile == 0 ? _script.Primary.ProjectileType : projectile) is not (ProjectileBullet or ProjectileRocket) && Refuse())
             {
                 return;
             }
@@ -1318,7 +1323,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         private bool UsesClipsForAmmo1() => MaxClip1() != -1;
 
-        private int MaxClip1() => TfAmmo.MaxClip1(OnWeapon, _className, _script.MaxClip1, _player.Conditions);
+        private int MaxClip1() => TfAmmo.MaxClip1(OnWeapon, _className, _script.MaxClip1, _player.Conditions, _player.Decapitations);
 
         /// <summary>`GetAmmoCount`: 0 for an index outside the slots (`basecombatcharacter_shared.cpp:173`).</summary>
         private int AmmoCount(int ammoType) => ammoType is >= 0 and < ClientEntity.MaxAmmoSlots ? _playerSent.Ammo[ammoType] : 0;

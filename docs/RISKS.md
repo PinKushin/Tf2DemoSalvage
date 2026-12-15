@@ -58365,8 +58365,20 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `SetNextStealthTime`'s `m_flStealthNextChangeTime` (predicted, `tf_player_shared.cpp:460`, read only by the cloak),
      `SendPlayerAnimEvent`, `PlaySwingSound`, `m_bConnected`, `m_bCurrentAttackIsDuringDemoCharge`, `m_bMiniCrit`.
      Tests: `TfWeaponPredictionConformanceTests` (46), `ClientEntityWeaponFieldsConformanceTests` (19), sabotaged in
-     disjoint pairs. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky
-     launcher, bow, PDAs and builders, knife, sword, bottle, wrench, bonesaw, fists, shovel, and the rest), one at a time.
+     disjoint pairs. 5. Each weapon with its own `ItemPostFrame` or attack, one at a time. **The rocket launcher landed
+     2026-12-15** with the Direct Hit and the Air Strike: the client's `FireRocket` only plays the shoot sound
+     (`tf_weaponbase_gun.cpp:512-546`), and `CTFRocketLauncher`'s overrides (`tf_weapon_rocketlauncher.cpp:195-372`) act only
+     under `auto_fires_full_clip` or `can_overload`, both refused, or play sounds; `ShouldBlockPrimaryFire` matters only
+     after a gun's `SecondaryAttack`, also refused. So a rocket is the gun's shot with `TF_PROJECTILE_ROCKET` accepted.
+     The Air Strike needed `GetMaxClip1`'s `clipsize_increase_on_kill` (`tf_weaponbase.cpp:594-600`), which adds the
+     owner's `m_iDecapitations` (networked, `tf_player_shared.cpp:381`, not predicted and never written by the client),
+     now received and passed to `TfAmmo.MaxClip1`. The HUD's caller still passes none: the timeline's player does not
+     carry it. Not run: the Mortar (its own `SecondaryAttack` and frames), the crossbow, and the Beggar's Bazooka
+     (`auto_fires_full_clip`). Tests: `Run_ARocketLauncherFiring_TakesARocketAndWaitsItsFireDelay`,
+     `Run_AFullAirStrikeAfterKills_ReloadsIntoTheClipTheKillsGrew`, the refusal test's `PipeProjectile`, and
+     `TfAmmoConformanceTests.MaxClip1_KillsWithClipSizeIncreaseOnKill_AddUpToTheAttribute`, sabotaged. Left: minigun,
+     flamethrower, sniper rifle, medigun, sticky and grenade launchers, bow, PDAs and builders, knife, sword, bottle,
+     wrench, bonesaw, fists, shovel, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
