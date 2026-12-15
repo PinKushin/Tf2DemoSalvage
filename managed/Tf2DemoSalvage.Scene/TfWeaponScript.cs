@@ -47,6 +47,11 @@ public sealed record TfWeaponMode(
 /// <param name="SecondaryAmmo">`secondary_ammo`'s index, -1 for none.</param>
 /// <param name="ShootSounds">`SoundData`, by `WeaponSound_t` (`weapon_parse.h:24-46`); "" where the script names none.</param>
 /// <param name="LowerMainWeapon">`LowerMainWeapon`.</param>
+/// <param name="ItemFlags">
+/// `iFlags`: `item_flags`, `ITEM_FLAG_LIMITINWORLD` by default, then each `ITEM_FLAG_*` key set to 0 or 1 clearing or
+/// setting its bit (`weapon_parse.cpp:392-405`).
+/// </param>
+/// <param name="MeleeWeapon">`m_bMeleeWeapon`: `MeleeWeapon`, 0 by default (`:413`).</param>
 public sealed record TfWeaponScript(
     TfWeaponMode Primary,
     TfWeaponMode Secondary,
@@ -55,7 +60,16 @@ public sealed record TfWeaponScript(
     int PrimaryAmmo,
     int SecondaryAmmo,
     IReadOnlyList<string> ShootSounds,
-    bool LowerMainWeapon);
+    bool LowerMainWeapon,
+    int ItemFlags,
+    bool MeleeWeapon)
+{
+    /// <summary>`ITEM_FLAG_NOAUTORELOAD` (`shareddefs.h:313`).</summary>
+    public const int NoAutoReload = 1 << 1;
+
+    /// <summary>`ITEM_FLAG_NOAUTOSWITCHEMPTY` (`shareddefs.h:314`).</summary>
+    public const int NoAutoSwitchEmpty = 1 << 2;
+}
 
 /// <summary>`WeaponSound_t` (`weapon_parse.h:24-46`), the index into <see cref="TfWeaponScript.ShootSounds"/>.</summary>
 public enum WeaponSound

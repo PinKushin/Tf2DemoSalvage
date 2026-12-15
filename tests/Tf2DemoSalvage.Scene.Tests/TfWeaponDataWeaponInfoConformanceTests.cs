@@ -31,6 +31,10 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
         ["scripts/tf_weapon_minigun.txt"] = Encoding.UTF8.GetBytes("""
             WeaponData
             {
+                "item_flags" "1"
+                "ITEM_FLAG_SELECTONEMPTY" "0"
+                "ITEM_FLAG_NOAUTORELOAD" "1"
+                "MeleeWeapon" "1"
                 "ProjectileType" "projectile_bullet"
                 "Secondary_ProjectileType" "projectile_none"
             }
@@ -76,6 +80,18 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
 
         (info.ShootSounds[(int)WeaponSound.SingleShot], info.ShootSounds[(int)WeaponSound.Burst], info.ShootSounds[(int)WeaponSound.Empty])
             .ShouldBe(("Weapon_RPG.Single", "Weapon_RPG.SingleCrit", string.Empty));
+    }
+
+    [Test]
+    public void WeaponInfo_ItemFlags_TakeTheNumberThenTheNamedKeys()
+    {
+        TfWeaponData data = new(Files.GetValueOrDefault);
+        TfWeaponScript minigun = data.WeaponInfo("CTFMinigun", 6).ShouldNotBeNull();
+        TfWeaponScript rocket = data.WeaponInfo("CTFRocketLauncher", 3).ShouldNotBeNull();
+
+        // `item_flags` 1 (SELECTONEMPTY), cleared by its named 0 and NOAUTORELOAD set by its named 1 (:392-405); a script
+        // with neither is `ITEM_FLAG_LIMITINWORLD`, 8. `MeleeWeapon` is 0 by default (:413).
+        (minigun.ItemFlags, minigun.MeleeWeapon, rocket.ItemFlags, rocket.MeleeWeapon).ShouldBe((TfWeaponScript.NoAutoReload, true, 8, false));
     }
 
     [Test]

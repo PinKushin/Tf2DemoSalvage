@@ -375,7 +375,35 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
             AmmoIndex(data.Find("primary_ammo")?.Value),
             AmmoIndex(data.Find("secondary_ammo")?.Value),
             sounds,
-            Int(data.Find("LowerMainWeapon")?.Value, 0) != 0);
+            Int(data.Find("LowerMainWeapon")?.Value, 0) != 0,
+            ItemFlags(data),
+            Int(data.Find("MeleeWeapon")?.Value, 0) != 0);
+    }
+
+    // `g_ItemFlags` (weapon_parse.cpp:61-71): bit i is named by entry i.
+    private static readonly string[] ItemFlagNames =
+    [
+        "ITEM_FLAG_SELECTONEMPTY", "ITEM_FLAG_NOAUTORELOAD", "ITEM_FLAG_NOAUTOSWITCHEMPTY", "ITEM_FLAG_LIMITINWORLD",
+        "ITEM_FLAG_EXHAUSTIBLE", "ITEM_FLAG_DOHITLOCATIONDMG", "ITEM_FLAG_NOAMMOPICKUPS", "ITEM_FLAG_NOITEMPICKUP",
+    ];
+
+    /// <summary>`iFlags` (`weapon_parse.cpp:392-405`): `item_flags`, then a named key of 0 clears its bit and 1 sets it.</summary>
+    private static int ItemFlags(KeyValuesTree data)
+    {
+        int flags = Int(data.Find("item_flags")?.Value, 1 << 3);
+
+        for (int bit = 0; bit < ItemFlagNames.Length; bit++)
+        {
+            int named = Int(data.Find(ItemFlagNames[bit])?.Value, -1);
+            flags = named switch
+            {
+                0 => flags & ~(1 << bit),
+                1 => flags | (1 << bit),
+                _ => flags,
+            };
+        }
+
+        return flags;
     }
 
     /// <summary>`TF_PROJECTILE_NONE`.</summary>
