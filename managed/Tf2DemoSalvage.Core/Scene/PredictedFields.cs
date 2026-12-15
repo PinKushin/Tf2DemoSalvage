@@ -14,6 +14,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="WeaponLocal">A TF weapon's fields not networked.</param>
 /// <param name="Player">The player's networked fields.</param>
 /// <param name="PlayerLocal">The player's fields not networked.</param>
+/// <param name="NewSequenceParity">
+/// `m_nNewSequenceParity`, in the send table: `C_BaseAnimating`'s prediction data, a view model's and a TF weapon's.
+/// </param>
 public readonly record struct PredictedFields(
     int Sequence,
     int AnimationParity,
@@ -22,7 +25,8 @@ public readonly record struct PredictedFields(
     WeaponSent Weapon = default,
     WeaponHeld WeaponLocal = default,
     PlayerSent Player = default,
-    PlayerHeld PlayerLocal = default);
+    PlayerHeld PlayerLocal = default,
+    int NewSequenceParity = 0);
 
 /// <summary>Which fields a copy takes (`PC_EVERYTHING`, `PC_NETWORKED_ONLY`, `PC_NON_NETWORKED_ONLY`; `predictioncopy.cpp:1050-1056`).</summary>
 public enum PredictionCopy

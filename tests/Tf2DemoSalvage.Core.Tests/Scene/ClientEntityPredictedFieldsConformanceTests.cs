@@ -118,4 +118,51 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
 
         (viewModel.Sequence, viewModel.AnimTime).ShouldBe((3, animTime));
     }
+
+    /// <summary>
+    /// `CBaseViewModel::SendViewModelMatchingSequence` on the client (`baseviewmodel_shared.cpp:357-379`): the sequence,
+    /// the animation parity stepped in three bits (`:33`, `:363`) and caught up, `m_flAnimTime` the command's curtime, the
+    /// cycle 0, then `ResetSequenceInfo` (`c_baseanimating.cpp:5551-5580`): playback rate 1 and the new-sequence parity
+    /// stepped in three bits (`EF_PARITY_MASK`, `const.h:301-302`). Both parities start at 7, so each wraps to 0.
+    /// </summary>
+    [Test]
+    public void SendViewModelMatchingSequence_OnAViewModel_StartsTheSequenceAtTheCurtime()
+    {
+        (_, ClientEntity viewModel) = WithPredictedViewModel();
+        viewModel.AnimationParity = 7;
+        viewModel.OldAnimationParity = 7;
+        viewModel.NewSequenceParity = 7;
+        viewModel.PlaybackRate = 2f;
+        viewModel.Cycle[0] = 0.4f;
+
+        viewModel.SendViewModelMatchingSequence(5, 1.25f);
+
+        (viewModel.Sequence, viewModel.AnimationParity, viewModel.OldAnimationParity, viewModel.AnimTime, viewModel.CurrentCycle,
+            viewModel.PlaybackRate, viewModel.NewSequenceParity).ShouldBe((5, 0, 0, 1.25f, 0f, 1f, 0));
+    }
+
+    /// <summary>
+    /// A predicted TF weapon's `C_BaseAnimating` fields are copied too (`c_baseanimating.cpp`, `BEGIN_PREDICTION_DATA`):
+    /// `m_nSequence`, `m_flPlaybackRate` and `m_nNewSequenceParity`, each in its send table, so a frame starts from the
+    /// original's. Its `SetIdealActivity` writes the sequence each command (`basecombatweapon_shared.cpp:2393-2427`).
+    /// </summary>
+    [Test]
+    public void RunPrediction_APredictedTfWeapon_StartsFromItsOriginalSequence()
+    {
+        (ClientEntityList list, _, _) = ClientEntityPredictionConformanceTests.Entered(ClientEntityPredictionConformanceTests.Local);
+        ClientEntity weapon = list.Create(11);
+        weapon.IsTfWeapon = true;
+        weapon.Predictable = true;
+        weapon.Sequence = 4;
+        weapon.PlaybackRate = 1f;
+        weapon.NewSequenceParity = 2;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+
+        weapon.Sequence = 9;
+        weapon.PlaybackRate = 0.5f;
+        weapon.NewSequenceParity = 5;
+        list.RunPrediction(null);
+
+        (weapon.Sequence, weapon.PlaybackRate, weapon.NewSequenceParity).ShouldBe((4, 1f, 2));
+    }
 }

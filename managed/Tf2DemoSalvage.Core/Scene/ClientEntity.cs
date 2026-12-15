@@ -226,6 +226,26 @@ public sealed class ClientEntity
         NewSequenceParity = (NewSequenceParity + 1) & ParityMask;
     }
 
+    /// <summary>`VIEWMODEL_ANIMATION_PARITY_BITS` (`baseviewmodel_shared.cpp:33`): three.</summary>
+    private const int ViewModelParityMask = (1 << 3) - 1;
+
+    /// <summary>
+    /// `CBaseViewModel::SendViewModelMatchingSequence` on the client (`baseviewmodel_shared.cpp:357-379`), which a predicted
+    /// weapon's `SendViewModelAnim` calls (B862): the sequence, the animation parity stepped and caught up, `m_flAnimTime`
+    /// the curtime so the cycle restarts from it, the cycle 0, then <see cref="ResetSequence"/>.
+    /// </summary>
+    /// <param name="sequence">The sequence.</param>
+    /// <param name="curtime">`gpGlobals->curtime`: the command's.</param>
+    public void SendViewModelMatchingSequence(int sequence, float curtime)
+    {
+        Sequence = sequence;
+        AnimationParity = (AnimationParity + 1) & ViewModelParityMask;
+        OldAnimationParity = AnimationParity;
+        AnimTime = curtime;
+        Cycle[0] = 0f;
+        ResetSequence(sequence);
+    }
+
     /// <summary>`m_vecOrigin`: what is drawn, written by interpolation.</summary>
     internal float[] Origin { get; } = new float[3];
 
@@ -780,7 +800,7 @@ public sealed class ClientEntity
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
-        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal);
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
@@ -805,8 +825,20 @@ public sealed class ClientEntity
             }
         }
 
+        // `C_BaseAnimating`'s copied fields, in its send table, for both (`c_baseanimating.cpp`, `BEGIN_PREDICTION_DATA`).
+        if ((IsViewModel || IsTfWeapon) && networked)
+        {
+            NewSequenceParity = from.NewSequenceParity;
+        }
+
         if (IsTfWeapon)
         {
+            if (networked)
+            {
+                Sequence = from.Sequence;
+                PlaybackRate = from.PlaybackRate;
+            }
+
             _weapon = networked ? from.Weapon : _weapon;
             _weaponLocal = local ? from.WeaponLocal : _weaponLocal;
         }
