@@ -58344,8 +58344,29 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
        (`tf_player_shared.cpp:10273-10616`): tracers, impacts, sound, muzzle flash. The server's `TEFireBullets` leaves
        the shooter out, so a point-of-view demo carries none of the recorder's own shots; the shot feed that draws the
        others' is the timeline's (B415).
-  4. Melee. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky
-     launcher, bow, PDAs and builders, knife, and the rest), one at a time.
+  4. Melee. **Landed 2026-12-15** for the `CTFWeaponBaseMelee` classes that override no frame, attack or crit function
+     on the client: `CTFBat`, `CTFBat_Fish`, `CTFClub`, `CTFFireAxe`, `CTFCrowbar` (`CTFBat::Smack`'s deflection is
+     `GAME_DLL`, `tf_weapon_bat.cpp:149-167`). `PrimaryAttack` and `Swing` (`tf_weaponbase_melee.cpp:187-323`): the
+     next primary and secondary attacks after `ApplyFireDelay`, idle at that plus `TimeIdleEmpy`, `m_flSmackTime` at
+     `SmackDelay`, `DoViewModelAnimation`'s `ACT_VM_HITCENTER` or a crit's `ACT_VM_SWINGHARD` (`:328-342`). The melee crit
+     helpers (`:1040-1132`) differ from the gun's in five ways: the mask is `( entindex() << 16 ) | ( player << 8 )`, the
+     chance 0.15, `m_nCritChecks` counts every prediction (no first-time test), `m_iNextMeleeCrit` at `MELEE_CRIT` crits
+     before the bucket, and the withdrawal multiplier is a fixed 0.5 (`basecombatweapon_shared.cpp:1621`);
+     `tf_weapon_criticals_melee` 0 sends the helper to the no-crits one and 2 the reverse. `ItemPostFrame`'s smack
+     (`:374-389`) puts the time back to -1 and `m_iNextMeleeCrit` to `MELEE_NOCRIT`; the client's `Smack` otherwise only
+     traces, plays and decals. `SecondaryAttack` (`:234-250`) holds attack 2 and waits 0.5. **`m_iNextMeleeCrit` is
+     networked and not predicted** (`tf_player_shared.cpp:380`, absent from the prediction data), so the receive writes
+     it only when an update carries it (`AnimationSent.NextMeleeCrit`), as `m_fEffects` is written; a plain
+     latest-value receive would undo the predicted smack's reset at the next packet. `m_flSmackTime` is neither sent nor
+     predicted, so it sits with `WeaponUnpredicted`, at 0 where `WeaponReset` writes -1 (the smack tests `> 0`, so the
+     two read alike). Refused: a demoman's swing (`EndClassSpecialSkill` may end a shield charge,
+     `tf_player_shared.cpp:12389-12416`), a spy's or engineer's secondary (`DoClassSpecialSkill`), and
+     `self_mark_for_death` (`ItemPreFrame` adds a condition, `:354-368`). *Not ported, no reader:*
+     `SetNextStealthTime`'s `m_flStealthNextChangeTime` (predicted, `tf_player_shared.cpp:460`, read only by the cloak),
+     `SendPlayerAnimEvent`, `PlaySwingSound`, `m_bConnected`, `m_bCurrentAttackIsDuringDemoCharge`, `m_bMiniCrit`.
+     Tests: `TfWeaponPredictionConformanceTests` (46), `ClientEntityWeaponFieldsConformanceTests` (19), sabotaged in
+     disjoint pairs. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky
+     launcher, bow, PDAs and builders, knife, sword, bottle, wrench, bonesaw, fists, shovel, and the rest), one at a time.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

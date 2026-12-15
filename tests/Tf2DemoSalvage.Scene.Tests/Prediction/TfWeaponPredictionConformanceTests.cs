@@ -437,6 +437,7 @@ public sealed class TfWeaponPredictionConformanceTests
     {
         AttackWhileDisguised,
         DemomanSwing,
+        SelfMarkForDeath,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -446,6 +447,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
     [TestCase(Refusal.AttackWhileDisguised)]
     [TestCase(Refusal.DemomanSwing)]
+    [TestCase(Refusal.SelfMarkForDeath)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -454,10 +456,23 @@ public sealed class TfWeaponPredictionConformanceTests
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) =
-            Build(refusal switch { Refusal.UnsupportedClass => "CTFRocketLauncher", Refusal.DemomanSwing => "CTFBat", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
+            Build(refusal switch { Refusal.UnsupportedClass => "CTFRocketLauncher", Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
+        AttributeHooks? hooks = null;
         int buttons = 0, select = 0;
         switch (refusal)
         {
+            case Refusal.SelfMarkForDeath:
+                // A melee weapon's `ItemPreFrame` adds `TF_COND_MARKEDFORDEATH_SILENT` (`tf_weaponbase_melee.cpp:354-368`),
+                // with no button held, so an unrefused frame would send the idle animation.
+                hooks = new AttributeHooks(Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes("""
+                    "items_game"
+                    {
+                        "attributes" { "1" { "name" "mark self" "attribute_class" "self_mark_for_death" "description_format" "value_is_additive" } }
+                        "items" { }
+                    }
+                    """)));
+                player.OwnAttributes = [new EconAttributeValue(1, BitConverter.SingleToInt32Bits(3f))];
+                break;
             case Refusal.DemomanSwing:
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
                 buttons = InAttack;
@@ -489,7 +504,7 @@ public sealed class TfWeaponPredictionConformanceTests
         WeaponHeld localBefore = weapon.WeaponLocal;
         PlayerSent playerBefore = player.PlayerNetworked;
 
-        Prediction().Run(list, Command(10f, buttons, select), firstTime: true);
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, buttons, select), firstTime: true);
 
         // An attack's refusal comes after `m_fFireDuration` has grown, so the held copy is the one a partial commit moves.
         weapon.Weapon.ShouldBe(before);
