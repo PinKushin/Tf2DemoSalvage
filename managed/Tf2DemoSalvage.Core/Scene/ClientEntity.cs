@@ -768,4 +768,10 @@ internal sealed class VarMapEntry(InterpolatedVar watcher, float[] data, int typ
 
     /// <summary>`m_bNeedsToInterpolate`, true when added (`c_baseentity.cpp:6404`).</summary>
     public bool NeedsToInterpolate { get; set; } = true;
+
+    /// <summary>
+    /// The data's part of `SLOT_ORIGINALDATA`, saved for a predictable when a packet ends (`SaveData`, `c_baseentity.cpp:4675`);
+    /// null until then.
+    /// </summary>
+    public float[]? Original { get; set; }
 }

@@ -58238,11 +58238,18 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
   (`beam_shared.cpp:570`). The port latched him alone, and `PostDataUpdate` latches no predictable, so a predicted view
   model or weapon was never latched at all. Test:
   `ClientEntityPredictionConformanceTests.RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`. Sabotage: the loop
-  never firing reddened the predictable case only. Still open: what `PhysicsSimulate` would change on them before the
-  latch; the port runs no weapon or view model simulation, so each latch holds the values the packet left.
+  never firing reddened the predictable case only. Still open: what simulation would change on them before the latch;
+  the port runs no weapon or view model simulation, so each latch holds the values the packet left. *Read 2026-12-15:*
+  their own `PhysicsSimulate` (`physics_main_shared.cpp:1766-1874`) is `PhysicsRigidChild` for a carried weapon
+  (`MOVETYPE_NONE`, parented) and `PhysicsNone` for an unparented view model, each only running thinks. A view model's
+  predicted animation comes from the player's own simulation instead: his weapon's `ItemPostFrame` and
+  `SendWeaponAnim`. Porting that is porting each TF weapon's predicted firing code, beyond D205's movement.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
-- Frames the port declines.
+- Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
+  and most declines are an input the timeline does not hand it (B450's projectile, a stun's fade). They close when
+  prediction reads the host (D283). The rest are data no demo carries, such as a taunt named by a loadout slot,
+  which names a GC inventory item.
 - Only his origin is set from the command; his other latched variables keep their networked values.
 - The timeline's interim, below, until step 6 retires it. It now also holds the view offset's history (checked
   2026-12-15, the last item before the `ShutdownPredictables` paragraph).
@@ -58308,9 +58315,24 @@ Not ported in this part, each a known difference from the engine:
   clears that, as each zeroes `m_nCommandsPredicted` (`ComputeFirstCommandToExecute`, `:1445-1491`, `:1559`). Test:
   `RunPrediction_ACommandAnEarlierFrameLatched_KeepsItsFirstLatchUntilAFullPacket`. Sabotage: the skip removed reddened
   the case without a full packet.
-- **New, read 2026-12-15:** `_Update` sets the local player's `m_angRotation` to the engine's view angles before and after
-  prediction (`prediction.cpp:1748-1753`, `:1793`), so each latch holds them. The port leaves his networked rotation in
-  those latches. On a POV demo this cannot be seen: the next item resets the history before anything samples it.
+- ~~`_Update` sets the local player's `m_angRotation` to the engine's view angles, so each latch holds them~~: wrong, and
+  fixed 2026-12-15 with the restore it missed. `_Update` sets `m_angRotation` (a plain field, `c_baseentity.cpp:524`) to
+  `cl.viewangles` first (`prediction.cpp:1750-1754`). The restore then puts back what the packet left
+  (`RestoreOriginalEntityState`, `:1781-1784`; `RestoreEntityToPredictedFrame`, `:1454-1455`, `:1476-1478`), so each
+  latch holds that. Only after predicting does he take the view angles (`:1790-1791`). With `cl_predict` off his
+  `pl.v_angle` takes them too (`:1761-1768`). `cl.viewangles` holds the angles `InterpolateViewpoint` last handed
+  `SetViewAngles` (engine.dll `0x1800729ab-0x1800729c1`, read 2026-12-15). The original data is saved for every
+  predictable as the packet ends (`c_baseentity.cpp:4675`), after `PostDataUpdate` moved it to its received position
+  (`:2551`). The port now saves each predictable's latched variables in `PostNetworkDataReceived` and restores them in
+  `RunPrediction` before the reset and the latches, so no latch holds an interpolated value. The
+  every-predictable latch above needed this. Tests in `ClientEntityPredictionConformanceTests`:
+  `…AnotherPredictableInterpolatedAway_LatchesWhatThePacketLeft`,
+  `…HisRotation_LatchesThePacketsAndEndsAtTheEnginesViewAngles`,
+  `…WithPredictionOff_SetsHisViewAnglesToTheEngines`. Three sabotages, one at a time, each reddened only its own
+  cases: no restore, no `pl.v_angle` with prediction off, and no angles after. Not ported: the predicted-frame slots
+  themselves. A field this port does not simulate holds the original in every slot, so restoring the original is the
+  same answer; `PreEntityPacketReceived`'s restore before an unpack (`c_baseentity.cpp:4613-4639`) is not ported for
+  the same reason. And `validframe` (`deltaTick > 0`), which the port does not pass.
 - **Fixed 2026-12-15: the POV recorder is drawn at the recorded view.** `InterpolateViewpoint` (engine.dll `0x180072180`)
   calls `SetViewOrigin` and `SetViewAngles` every frame it has a view. Each sets the local player's value and network
   value and resets that history (`prediction.cpp:1837-1847`, `:1870-1878`; `c_baseplayer.cpp:706-710`), after

@@ -296,6 +296,73 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// Prediction starts from restored data, never from an interpolated value (`prediction.cpp:1454-1455`): the original
+    /// data `PostNetworkDataReceived` saved (`c_baseentity.cpp:4675`), restored after a new world update (`prediction.cpp:1781-1784`),
+    /// or a predicted frame that holds the same for a field nothing simulates (`:1476-1478`). A predictable at x = 50 when the
+    /// packet ended, interpolated to 20 since, latches 50. The control: with no packet ended since, there is nothing saved to
+    /// restore, so it latches the 20 it holds.
+    /// </summary>
+    [TestCase(true, 50f)]
+    [TestCase(false, 20f)]
+    public void RunPrediction_AnotherPredictableInterpolatedAway_LatchesWhatThePacketLeft(bool packetEnded, float latched)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity other = list.Create(10);
+        ClientEntityList.PreDataUpdate(other, created: true);
+        other.NetworkOrigin[0] = 50f;
+        list.PostDataUpdate(other, created: true, new ClientFrameClock(0.1f, 0.1f, 0.1f));
+        other.Predictable = true;
+        if (packetEnded)
+        {
+            list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        }
+
+        other.Origin[0] = 20f;
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))], 101 * Tick, (5f, 0f, 0f)));
+
+        other.OriginWatcher.ValuesAt(0)[0].ShouldBe(latched);
+    }
+
+    /// <summary>
+    /// `_Update` sets his `m_angRotation`, a plain field (`c_baseentity.cpp:524`), to `engine->GetViewAngles` first
+    /// (`prediction.cpp:1750-1754`), but the restore then puts back what the packet left (`:1781-1784`), so each command's
+    /// latch holds that; after predicting it sets the view angles again (`:1790-1791`). The engine's view angles are
+    /// `cl.viewangles`, the angles `InterpolateViewpoint` last handed `SetViewAngles` (engine.dll `0x1800729ab-0x1800729c1`).
+    /// Yaw 12 when the packet ended, 30 in the view, 5 interpolated: the latch holds 12 and he ends at 30.
+    /// </summary>
+    [Test]
+    public void RunPrediction_HisRotation_LatchesThePacketsAndEndsAtTheEnginesViewAngles()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Angles[1] = 12f;
+        list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        entity.Angles[1] = 5f;
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))], 101 * Tick, (5f, 0f, 0f)));
+
+        (entity.WatcherOf(entity.Angles)!.ValuesAt(0)[1], entity.Angles[1]).ShouldBe((12f, 30f));
+    }
+
+    /// <summary>
+    /// With `cl_predict` off `_Update` returns after setting `pl.v_angle` to the engine's view angles too
+    /// (`SetLocalViewAngles( viewangles )`, `prediction.cpp:1761-1768`). The control: on, `pl.v_angle` is left alone.
+    /// </summary>
+    [TestCase(false, 30f)]
+    [TestCase(true, 0f)]
+    public void RunPrediction_WithPredictionOff_SetsHisViewAnglesToTheEngines(bool predicts, float yaw)
+    {
+        (ClientEntityList list, _, _) = Entered(Local, predicts);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+
+        list.RunPrediction(null);
+
+        list.LocalViewAngles.Yaw.ShouldBe(yaw);
+    }
+
+    /// <summary>
     /// A TF weapon is prediction-eligible from its constructor (`tf_weaponbase.cpp:289`), and `CTFWeaponBase::ShouldPredict`
     /// is true while `GetOwner()`, its `m_hOwner`, is the local player (`:3433-3441`), so its `OnDataChanged`'s
     /// `CheckInitPredictable` (`c_baseentity.cpp:2674-2712`, `:3312`) predicts it. Class 2 is a TF weapon, class 3 is not;

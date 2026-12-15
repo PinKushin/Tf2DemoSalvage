@@ -168,6 +168,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public (float Pitch, float Yaw, float Roll) LocalViewAngles { get; set; }
 
+    /// <summary>`cl.viewangles` (engine.dll `0x18053f4e4`), what `engine->GetViewAngles` answers; zero until a view sets it.</summary>
+    private (float Pitch, float Yaw, float Roll) _engineViewAngles;
+
     /// <summary>
     /// `CPrediction::SetViewOrigin` and `SetViewAngles` (`prediction.cpp:1837-1847`, `:1870-1878`), which
     /// `CDemoPlayer::InterpolateViewpoint` calls every frame it has a view (engine.dll `0x180072180`): the local player's
@@ -180,6 +183,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     public void SetView((float X, float Y, float Z) origin, (float Pitch, float Yaw, float Roll) angles, float curtime)
     {
+        // `cl.viewangles` takes the angles `SetViewAngles` was handed (engine.dll `0x1800729ab-0x1800729c1`).
+        _engineViewAngles = angles;
         if (Get(LocalPlayer) is not { } local)
         {
             return;
@@ -875,9 +880,38 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     public void RunPrediction(PredictedFrame? frame)
     {
-        if (Get(LocalPlayer) is not { Predictable: true } local)
+        if (Get(LocalPlayer) is not { } local)
         {
             return;
+        }
+
+        // "Always using current view angles no matter what" (`prediction.cpp:1750-1754`); with `cl_predict` off, his
+        // `pl.v_angle` as well, and nothing more (`:1761-1768`).
+        SetLocalAngles(local, _engineViewAngles);
+        if (!ClientPredicts)
+        {
+            LocalViewAngles = _engineViewAngles;
+            return;
+        }
+
+        if (!local.Predictable)
+        {
+            return;
+        }
+
+        // Prediction starts from what the packet left, never from an interpolated value (`:1454-1455`, `:1476-1478`,
+        // `:1781-1784`): for a field this port does not simulate, the original data and every predicted frame agree.
+        foreach (ClientEntity entity in All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Original?.CopyTo(entry.Data, 0);
+            }
         }
 
         if (ResetAfterAckErrors(local))
@@ -885,13 +919,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             _latchedThrough = null;
         }
 
-        if (frame is null || frame.Commands.Count == 0)
+        if (frame is not { Commands.Count: > 0 } predicted)
         {
             return;
         }
 
-        _predicted = [.. frame.Commands];
-        foreach (PredictedCommand command in frame.Commands)
+        _predicted = [.. predicted.Commands];
+        foreach (PredictedCommand command in predicted.Commands)
         {
             local.Origin[0] = command.Origin.X;
             local.Origin[1] = command.Origin.Y;
@@ -920,11 +954,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
         }
 
-        local.FinalPredictedTime = frame.FinalPredictedTime;
-        local.Velocity[0] = frame.Velocity.X;
-        local.Velocity[1] = frame.Velocity.Y;
-        local.Velocity[2] = frame.Velocity.Z;
+        local.FinalPredictedTime = predicted.FinalPredictedTime;
+        local.Velocity[0] = predicted.Velocity.X;
+        local.Velocity[1] = predicted.Velocity.Y;
+        local.Velocity[2] = predicted.Velocity.Z;
+
+        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`).
+        SetLocalAngles(local, _engineViewAngles);
     }
+
+    /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
+    private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
+        (entity.Angles[0], entity.Angles[1], entity.Angles[2]) = angles;
 
     /// <summary>The commands the last <see cref="RunPrediction"/> ran, which the next packet's state is checked against.</summary>
     private PredictedCommand[] _predicted = [];
@@ -969,6 +1010,25 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
         // the first's errors with its own.
         _previousAckHadErrors = false;
+
+        // Each predictable's `PostNetworkDataReceived` first saves its data as the original (`c_baseentity.cpp:4675`).
+        if (ClientPredicts)
+        {
+            foreach (ClientEntity entity in All)
+            {
+                if (!entity.Predictable)
+                {
+                    continue;
+                }
+
+                foreach (VarMapEntry entry in entity.Vars)
+                {
+                    entry.Original ??= new float[entry.Data.Length];
+                    entry.Data.CopyTo(entry.Original, 0);
+                }
+            }
+        }
+
         if (Get(LocalPlayer) is not { } local)
         {
             return;
