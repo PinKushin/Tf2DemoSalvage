@@ -242,17 +242,18 @@ public readonly record struct PropTransform
         // Rotation: this ∘ child, row by row. Written out rather than looped because the fields are
         // separate floats — a record struct rather than an array, for the reason the type's own
         // remarks give.
-        float m00 = (_m00 * child._m00) + (_m01 * child._m10) + (_m02 * child._m20);
-        float m01 = (_m00 * child._m01) + (_m01 * child._m11) + (_m02 * child._m21);
-        float m02 = (_m00 * child._m02) + (_m01 * child._m12) + (_m02 * child._m22);
+        // `mul0 + (mul1 + mul2)`, the shipped SIMD form's association (`mathlib_base.cpp:686`, as `ValveMatrix.ConcatTransforms`).
+        float m00 = (_m00 * child._m00) + ((_m01 * child._m10) + (_m02 * child._m20));
+        float m01 = (_m00 * child._m01) + ((_m01 * child._m11) + (_m02 * child._m21));
+        float m02 = (_m00 * child._m02) + ((_m01 * child._m12) + (_m02 * child._m22));
 
-        float m10 = (_m10 * child._m00) + (_m11 * child._m10) + (_m12 * child._m20);
-        float m11 = (_m10 * child._m01) + (_m11 * child._m11) + (_m12 * child._m21);
-        float m12 = (_m10 * child._m02) + (_m11 * child._m12) + (_m12 * child._m22);
+        float m10 = (_m10 * child._m00) + ((_m11 * child._m10) + (_m12 * child._m20));
+        float m11 = (_m10 * child._m01) + ((_m11 * child._m11) + (_m12 * child._m21));
+        float m12 = (_m10 * child._m02) + ((_m11 * child._m12) + (_m12 * child._m22));
 
-        float m20 = (_m20 * child._m00) + (_m21 * child._m10) + (_m22 * child._m20);
-        float m21 = (_m20 * child._m01) + (_m21 * child._m11) + (_m22 * child._m21);
-        float m22 = (_m20 * child._m02) + (_m21 * child._m12) + (_m22 * child._m22);
+        float m20 = (_m20 * child._m00) + ((_m21 * child._m10) + (_m22 * child._m20));
+        float m21 = (_m20 * child._m01) + ((_m21 * child._m11) + (_m22 * child._m21));
+        float m22 = (_m20 * child._m02) + ((_m21 * child._m12) + (_m22 * child._m22));
 
         // **The child's origin is SCALED by this one before being rotated into place.** A parent
         // drawn at half size holds its children half as far away, which is what a nested placement

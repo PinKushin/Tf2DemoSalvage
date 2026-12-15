@@ -50522,14 +50522,16 @@ both readers through it.
 (`c_baseentity.cpp:4350-4427`): no parent, `AngleMatrix( GetLocalAngles() )` and `NormalizeAngles` (`cdll_util.cpp:181-197`)
 for the abs angles; `EF_BONEMERGE`, `MoveToAimEnt` (`:4294-4301`), the parent's abs angles; otherwise
 `ConcatTransforms( GetParentToWorldTransform(), AngleMatrix( GetLocalAngles() ) )` with the zero-angle copy shortcut.
-`ClientEntityList.LocalEyeAngles` is `EyeAngles()` (`baseplayer_shared.cpp:303-321`) through it, and the host's two
-readers take it: the fog's eye in `DemoHost` and the host's local-player anim state through `EyeAnglesOf`.
+`ClientEntityList.LocalEyeAngles` is `EyeAngles()` (`baseplayer_shared.cpp:303-321`) through it, and the host's three
+readers take it: the fog's eye in `DemoHost`, and through `EyeAnglesOf` the host's local-player anim state and `Placed`'s
+eye for the scene player. `PropTransform.Concat` takes the same `a + (b + c)` association, and `StaticPropCollision`'s
+own `AngleMatrix` copy now calls `ValveMatrix`.
 `LocalViewAngles` now carries `v_angle`'s roll, which reaches the result only in `MatrixAngles`' gimbal branch.
 `AngleMatrix`, `ConcatTransforms` and `MatrixAngles` are one copy in `Core.Primitives.ValveMatrix`, which `PropTransform`,
 the bone derivatives, the corpse placement and `SceneFlags` now share (`SceneFlags`' own copy multiplied `sr*sp*cy` where
 the engine has `sp*(sr*cy)`). `ConcatTransforms` follows the shipped SIMD form (`mathlib_base.cpp:669-712`): `mul0 + (mul1
 + mul2)`, then the masked translation added to every lane, so a −0 rotation lane becomes +0.
-*Tested*: the five parented `LocalEyeAngles_*` cases and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all
+*Tested*: the six parented `LocalEyeAngles_*` cases (one a parent rolled 90, which turns a pitch into a yaw) and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all
 red with the parent's frame replaced by the identity, the bone-merge case alone red with its branch disabled;
 `EntityToWorld_WithNoParent_NormalizesTheAngles`; `EntityToWorld_AZeroAngledChild_*`, red with the copy shortcut
 disabled; `ValveMatrixConformanceTests`' two `ConcatTransforms` cases (the association and the −0), red on the
@@ -50541,8 +50543,13 @@ not have; the host takes `GetParentToWorldTransform`'s own fall-through to the p
 the engine takes only when the attachment is not found, and
 `LocalEyeAngles_OnAParentHungOnAnAttachment_TakeTheFallThroughToTheGrandparent` pins that gap, not the engine.
 (2) The timeline's own local player (`DemoTimeline.LocalPlayer`, read by `Sampled` when handed a viewpoint) still animates
-on the unrotated `viewpoint.LocalAngles`, so on a parented recorder it disagrees with the host's. No demo with a parented
-recorder has been measured.
+on the unrotated `viewpoint.LocalAngles`, so on a parented recorder it disagrees with the host's; `IMomentSource`
+(`:586-588`) keeps the timeline's player when `Advance` fails or playback is paused, so that path is drawn too. (3) A
+bone-merged parent takes the base `GetAimEntOrigin`, the parent's abs angles; `C_BaseAnimating`'s override
+(`c_baseanimating.cpp:5986-6000`) gives `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow
+bone otherwise, which needs bones. (4) `SpectatorView`'s observed subject reads `recorded.LocalAngles` (`SpectatorView.cs:945`),
+not checked against `EyeAngles`. (5) `DemoHost`'s fallback to `LocalViewAngles` when the local player has no entity has
+no test. No demo with a parented recorder has been measured.
 
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — FIXED IN CODE 2026-12-14 (not reproduced; the instrument reports at the next phase 2)
 

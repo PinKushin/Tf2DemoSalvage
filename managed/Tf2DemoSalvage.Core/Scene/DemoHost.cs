@@ -433,7 +433,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// The fog `CViewRender::RenderView` draws after the last <see cref="RunFrame"/>, on its `curtime` and the local player's
-    /// `pl.v_angle`, in the engine's order: `DrawMonitors` (`viewrender.cpp:2074-2081`), then the 3D sky's view, which
+    /// `EyeAngles()` (<see cref="ClientEntityList.LocalEyeAngles"/>), in the engine's order: `DrawMonitors` (`viewrender.cpp:2074-2081`), then the 3D sky's view, which
     /// `AddViewToScene` draws at once (`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`) and whose `DrawInternal`
     /// runs `Enable3dSkyboxFog` (`:4894`), then `ViewDrawScene`'s `EnableWorldFog` (`:2119`, `:4708-4735`). Sets
     /// <see cref="MonitorsDrawn"/>, <see cref="SkyFog"/> and <see cref="WorldFog"/>; each `EnableWorldFog` writes the

@@ -5,6 +5,7 @@ using System.Numerics;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -156,17 +157,12 @@ public sealed class StaticPropCollision
         return nearest;
     }
 
-    /// <summary>`AngleMatrix` (`mathlib_base.cpp`): the local axes' directions in the world.</summary>
+    /// <summary>`AngleMatrix` (`mathlib_base.cpp:1194-1238`, <see cref="ValveMatrix.AngleMatrix"/>): the local axes' directions in the world.</summary>
     internal static (Vector3 Forward, Vector3 Left, Vector3 Up) AngleMatrix(float pitch, float yaw, float roll)
     {
-        (float sp, float cp) = MathF.SinCos(pitch * (MathF.PI / 180f));
-        (float sy, float cy) = MathF.SinCos(yaw * (MathF.PI / 180f));
-        (float sr, float cr) = MathF.SinCos(roll * (MathF.PI / 180f));
-
-        return (
-            new Vector3(cp * cy, cp * sy, -sp),
-            new Vector3((sr * sp * cy) - (cr * sy), (sr * sp * sy) + (cr * cy), sr * cp),
-            new Vector3((cr * sp * cy) + (sr * sy), (cr * sp * sy) - (sr * cy), cr * cp));
+        Span<float> m = stackalloc float[ValveMatrix.Length];
+        ValveMatrix.AngleMatrix(pitch, yaw, roll, m);
+        return (new Vector3(m[0], m[4], m[8]), new Vector3(m[1], m[5], m[9]), new Vector3(m[2], m[6], m[10]));
     }
 
     /// <summary>Every terminal ledge of a tree, as world-space planes — an inner node's ledge only bounds its children.</summary>

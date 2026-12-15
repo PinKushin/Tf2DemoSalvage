@@ -555,7 +555,10 @@ public sealed class ClientEntity
     /// <remarks>
     /// `GetParentToWorldTransform` (`:4320-4343`) reads an attachment through `GetAttachment`, which needs the parent's
     /// bones; the host has none, so it takes the function's own fall-through to the parent's `EntityToWorldTransform()`
-    /// (B936). The origin is not carried because no reader of this needs it.
+    /// (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
+    /// base gives the parent's abs angles; `C_BaseAnimating`'s override (`c_baseanimating.cpp:5986-6000`) gives
+    /// `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow bone otherwise, and is not
+    /// ported (B936, open).
     /// </remarks>
     internal (float Pitch, float Yaw, float Roll) EntityToWorld(Span<float> frame)
     {

@@ -19,7 +19,7 @@ public static class ValveMatrix
     private const float GimbalLimit = 0.001f;
 
     /// <summary>
-    /// <c>AngleMatrix( const QAngle&amp;, matrix3x4_t&amp; )</c> (<c>mathlib_base.cpp</c>): the rotation, translation zero.
+    /// <c>AngleMatrix( const QAngle&amp;, matrix3x4_t&amp; )</c> (<c>mathlib_base.cpp:1194-1238</c>): the rotation, translation zero.
     /// </summary>
     /// <param name="pitch">Degrees about the side axis.</param>
     /// <param name="yaw">Degrees about the vertical axis.</param>
@@ -112,9 +112,9 @@ public static class ValveMatrix
     /// </remarks>
     public static (float Pitch, float Yaw, float Roll) MatrixAngles(ReadOnlySpan<float> matrix)
     {
-        if (matrix.Length != Length)
+        if (matrix.Length < Length)
         {
-            throw new ArgumentException("A matrix3x4_t is twelve floats.", nameof(matrix));
+            throw new ArgumentException("a matrix3x4_t is twelve floats", nameof(matrix));
         }
 
         // Valve reads COLUMNS: forward is column 0, left is column 1, and only `up.z` is needed.

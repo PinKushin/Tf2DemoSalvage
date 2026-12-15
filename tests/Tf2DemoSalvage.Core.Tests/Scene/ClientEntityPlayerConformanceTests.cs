@@ -663,14 +663,15 @@ public sealed class ClientEntityPlayerConformanceTests
     /// <summary>
     /// A parent hung on its own parent's attachment takes `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`), which
     /// falls through to that parent's `EntityToWorldTransform()` when `GetAttachment` answers nothing. The host has no bones
-    /// to answer it with, so it takes the fall-through: 60 from the grandparent plus 10 of his own. **This pins a known
-    /// gap, not the engine's answer**: where the attachment exists the engine turns by it instead (B936, still open).
+    /// to answer it with, so it takes the fall-through: 60 from the grandparent, 15 of the parent's own and 10 of his.
+    /// **This pins a known gap, not the engine's answer**: where the attachment exists the engine turns by it instead
+    /// (B936, still open).
     /// </summary>
     [Test]
     public void LocalEyeAngles_OnAParentHungOnAnAttachment_TakeTheFallThroughToTheGrandparent()
     {
         ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
-        ClientEntity parent = Turned(pitch: 0f, yaw: 0f);
+        ClientEntity parent = Turned(pitch: 0f, yaw: 15f);
         parent.MoveParent = Turned(pitch: 0f, yaw: 60f);
         parent.ParentAttachment = 2;
         ClientEntity local = new(Local) { MoveParent = parent };
@@ -679,7 +680,27 @@ public sealed class ClientEntityPlayerConformanceTests
         (float pitch, float yaw) = list.LocalEyeAngles(local);
 
         pitch.ShouldBe(0f, 0.001f);
-        yaw.ShouldBe(70f, 0.001f);
+        yaw.ShouldBe(85f, 0.001f);
+    }
+
+    /// <summary>
+    /// The parent's roll reaches the eyes through `AngleMatrix` (`mathlib_base.cpp:1194-1238`): rolled 90, its up axis is
+    /// world −y, so looking 30 down in its frame is looking 30 to the left and level. A port that dropped roll would
+    /// leave him 30 down.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_OnARolledParent_TurnTheirPitchIntoYaw()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity parent = Turned(pitch: 0f, yaw: 0f);
+        parent.Angles[2] = 90f;
+        ClientEntity local = new(Local) { MoveParent = parent };
+        list.LocalViewAngles = (30f, 0f, 0f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(0f, 0.001f);
+        yaw.ShouldBe(30f, 0.001f);
     }
 
     /// <summary>
