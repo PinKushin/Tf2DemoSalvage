@@ -68,7 +68,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -79,11 +79,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// `CTFShovel` overrides `PrimaryAttack` for `air_jump_on_attack` alone (`tf_weapon_shovel.cpp:49-91`); its `GetSpeedMod`
     /// is the movement's maximum speed, set by a think (`:123-188`). `CTFBonesaw`'s `SecondaryAttack` taunts on the server
     /// alone (`tf_weapon_bonesaw.cpp:45-61`); its `DoMeleeDamage` counts a head on a hit. `CTFFists` punches with either
-    /// button (<c>Punch</c>).
+    /// button (<c>Punch</c>). `CTFWrench`'s client `Smack` traces for a building and plays effects
+    /// (`tf_weapon_wrench.cpp:145-199`); the Gunslinger's `CTFRobotArm` has its own attack and is not run.
     /// </summary>
     private static readonly FrozenSet<string> Melee = new[]
     {
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -284,7 +285,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             // A melee weapon's `ItemPreFrame` adds `self_mark_for_death`'s condition (`tf_weaponbase_melee.cpp:354-368`).
             if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
-                || (_melee && WeaponHook("self_mark_for_death")) || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once")))
+                || (_melee && WeaponHook("self_mark_for_death")) || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once"))
+                // `CTFWrench::ItemPostFrame` opens the teleport menu on a reload (`tf_weapon_wrench.cpp:205-240`).
+                || (_className == "CTFWrench" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn")))
             {
                 return false;
             }

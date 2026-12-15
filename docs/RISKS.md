@@ -58411,8 +58411,13 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `TfWeaponPrediction.FlipViewModels`, false until the host hands it the setting. The mode picks the script's
      delays and `ACT_VM_HITLEFT` or `ACT_VM_HITRIGHT` (`:154-178`); a control stun refuses only the secondary punch;
      there is no `EndClassSpecialSkill` or `OnAttack`. Tests: `Run_AFistsPunch_SwingsTheHandItsModeNames` (5),
-     `Run_AFistsPunch_CritsHardAndStunsOnlyTheSecondary` (3), red first, sabotaged in two disjoint runs. Left: minigun,
-     flamethrower, sniper rifle, medigun, sticky launcher, bow, PDAs and builders, knife, sword, wrench, and the rest.
+     `Run_AFistsPunch_CritsHardAndStunsOnlyTheSecondary` (3), red first, sabotaged in two disjoint runs. **The wrench
+     landed 2026-12-15**: `CTFWrench`'s client `Smack` traces for a building and plays effects
+     (`tf_weapon_wrench.cpp:145-199`), and its client `ItemPostFrame` (`:205-240`) opens the Eureka Effect's teleport
+     menu on a reload under `alt_fire_teleport_to_spawn`, which refuses; the Gunslinger (`CTFRobotArm`) is not run.
+     Test: `Run_AWrenchSwingWithReload_SwingsUnlessReloadOpensTheTeleportMenu`, red first, the reload check sabotaged.
+     Left: minigun, flamethrower, sniper rifle, medigun, sticky launcher, bow, PDAs and builders, knife, swords, robot
+     arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

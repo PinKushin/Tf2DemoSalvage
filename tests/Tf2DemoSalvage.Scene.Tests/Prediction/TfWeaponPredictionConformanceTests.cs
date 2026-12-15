@@ -305,6 +305,23 @@ public sealed class TfWeaponPredictionConformanceTests
         weapon.Weapon.NextPrimaryAttack.ShouldBe(nextPrimary);
     }
 
+    /// <summary>
+    /// `CTFWrench`'s client `Smack` traces for a building and plays effects (`tf_weapon_wrench.cpp:145-199`), so its swing
+    /// is the melee one; its client `ItemPostFrame` (`:205-240`) opens the Eureka Effect's teleport menu on a reload under
+    /// `alt_fire_teleport_to_spawn`, which refuses. The control is the same command without the attribute.
+    /// </summary>
+    [TestCase(false, 10.5f)]
+    [TestCase(true, 0f)]
+    public void Run_AWrenchSwingWithReload_SwingsUnlessReloadOpensTheTeleportMenu(bool eureka, float nextPrimary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 9, className: "CTFWrench");
+        AttributeHooks? hooks = eureka ? OwnAttribute(player, "alt_fire_teleport_to_spawn", 1f) : null;
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack | (1 << 13)), firstTime: true);
+
+        weapon.Weapon.NextPrimaryAttack.ShouldBe(nextPrimary);
+    }
+
     public enum Flip
     {
         None,
@@ -768,6 +785,7 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_bottle.txt"] = melee;
         files["scripts/tf_weapon_shovel.txt"] = melee;
         files["scripts/tf_weapon_bonesaw.txt"] = melee;
+        files["scripts/tf_weapon_wrench.txt"] = melee;
         files["scripts/tf_weapon_fists.txt"] = Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
