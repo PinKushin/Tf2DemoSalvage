@@ -50512,12 +50512,13 @@ case.
 move parent turns (`baseplayer_shared.cpp:312-321`). `DemoTimeline.LocalPlayer` animates the recorder on
 `viewpoint.LocalAngles`, unturned, and the timeline keeps no move parent for a player, so it cannot turn them.
 `TimelineMoments.PlayPlayers` replaces the timeline's player with the host's (B936) except where `Advance` does not land:
-a paused frame, and a jump the walk has yet to reach (`IMomentSource.cs:587`). Those frames draw the timeline's player,
+a paused frame, and a jump the walk has yet to reach (`IMomentSource.cs:591`). Those frames draw the timeline's player,
 so on a parented recorder they draw his old eyes. Shows only for a recorder parented to something turned, on those frames.
 The observer views' `RecorderEyeAngles` (B936) has the same gap on a jump not yet reached: it reads the host only on the
 tick the host last landed on (a paused frame holds that one), so on the frames before the walk arrives it hands back the
 unturned `pl.v_angle`, the observer views' old eyes, rather than turning them by the old frame's parent (Sonnet, Gemini,
-Fable, B936 review 5).
+Fable, B936 review 5). While paused it keeps them until the drawn tick next changes, because `SpectatorView.Eye` caches
+the view by tick, so a walk that arrives during the pause does not reach it (Fable, B936 review 6).
 **Not a design yet, and probably none needed.** Rebuilding the parent rotation in the timeline would be a second copy of
 the host's. The owner, 2026-12-14: *"the timeline shoiuld be coming out for the most part isnt it? ... like we were
 redoing it, thats what we have been building towards"*: D283 moves every reader off the timeline onto the host, so this
@@ -50599,7 +50600,7 @@ initialises it to `OBS_MODE_NONE` (`c_baseplayer.cpp:72`), so the branch is not 
 
 The loop guard is a flag on the entity, written while reading, so it needs one walker at a time per entity. Each
 host has its own entities (the walk and recorder hosts through `StateCopy`), and every reader runs on the thread that
-drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:585-603`) and the observer eyes only
+drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:589-607`) and the observer eyes only
 through `RecorderEyeAngles`, both on the frame thread, and the off-thread checkpoint pass binds no playback, so it reaches
 neither. Read 2026-12-14 (Fable, review round 4). No demo with a parented recorder has been measured.
 
