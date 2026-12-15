@@ -50536,16 +50536,16 @@ measured; whether a server can send one is not read).
 the bone derivatives, the corpse placement and `SceneFlags` now share (`SceneFlags`' own copy multiplied `sr*sp*cy` where
 the engine has `sp*(sr*cy)`). `ConcatTransforms` follows the shipped SIMD form (`mathlib_base.cpp:669-712`): `mul0 + (mul1
 + mul2)`, then the masked translation added to every lane, so a −0 rotation lane becomes +0.
-*Tested*: six parented `LocalEyeAngles_*` cases (one a parent rolled 90, which turns a pitch into a yaw) and
-`UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all red with the parent's frame replaced by the identity, the
-bone-merge case alone red with its branch disabled; the seventh, `LocalEyeAngles_LookingStraightUpWithARoll_*` (`v_angle`
+*Tested*: five parented `LocalEyeAngles_*` cases and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all
+red with the parent's frame replaced by the identity, the bone-merge case alone red with its branch disabled; the sixth,
+`LocalEyeAngles_OnARolledParent_*` (a parent rolled 90 turns a pitch into a yaw), red with the unparented roll zeroed; the seventh, `LocalEyeAngles_LookingStraightUpWithARoll_*` (`v_angle`
 rolled 45 looking straight up, the gimbal branch), red with the roll zeroed;
 `EntityToWorld_AnEntityParentedToItself_EndsAtTheReentry`, red with the guard left set after the first call;
 `Concat_ThePairsThatTellTheAssociationApart_MatchesConcatTransformsBitForBit`, one case red with the translation lane
 summed left to right and the other with one rotation lane unmasked;
 `EntityToWorld_WithNoParent_NormalizesTheAngles`; `EntityToWorld_AZeroAngledChild_*`, red with the copy shortcut
-disabled; `ValveMatrixConformanceTests`' two `ConcatTransforms` cases (the association and the −0), red on the
-left-to-right sum without the translation lane; and `RunFrame_ABlendingControllerOnATurnedParent_MixesByTheEyesInTheWorld`
+disabled; `ValveMatrixConformanceTests`' two `ConcatTransforms` cases (the association and the −0), both red
+on the left-to-right sum; and `RunFrame_ABlendingControllerOnATurnedParent_MixesByTheEyesInTheWorld`
 through `DemoHost` (the primary colour on a parent turned 180, with a control that the host linked the parent), red with
 the eyes taken from an unparented entity.
 **Still open**: (1) a parent hung on its own parent's attachment needs `GetAttachment`, which reads bones the host does
@@ -50559,9 +50559,10 @@ bone-merged parent takes the base `GetAimEntOrigin`, the parent's abs angles; `C
 (`c_baseanimating.cpp:5986-6000`) gives `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow
 bone otherwise, which needs bones. (4) `SpectatorView`'s observed subject reads `recorded.LocalAngles` (`SpectatorView.cs:945`),
 not checked against `EyeAngles`. (5) `DemoHost`'s fallback to `LocalViewAngles` when the local player has no entity has
-no test. The loop guard is a flag on the entity, written while reading, so it needs one walker at a time; every walker
-runs on the thread that advances the host (`Placed` only through `PlayPlayers`, which calls `Advance` first,
-`IMomentSource.cs:585-603`), read 2026-12-14. No demo with a parented recorder has been measured.
+no test. The loop guard is a flag on the entity, written while reading, so it needs one walker at a time per entity. Each
+host has its own entities (the walk and recorder hosts through `StateCopy`), and every reader runs on the thread that
+drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:585-603`), on the frame thread, and the
+off-thread checkpoint pass binds no playback, so it never gets there. Read 2026-12-14 (Fable, review round 4). No demo with a parented recorder has been measured.
 
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — FIXED IN CODE 2026-12-14 (not reproduced; the instrument reports at the next phase 2)
 

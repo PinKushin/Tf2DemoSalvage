@@ -545,9 +545,11 @@ public sealed class ClientEntity
 
     /// <summary>
     /// True while <see cref="EntityToWorld"/> walks this entity's parents: the clear `EFL_DIRTY_ABSTRANSFORM`. Written on a
-    /// read, so it holds only while one thread walks an entity at a time. The walkers are `LocalEyeAngles`'s three callers:
-    /// the host's fog and anim state inside its frame, and `Placed`, reached only through `TimelineMoments.PlayPlayers`,
-    /// which advances the host first in the same call, so on the thread that runs the frame.
+    /// read, so it holds only while one thread walks an entity at a time. Each host has its own entities (the walk and
+    /// recorder hosts too, through `StateCopy`), and its three readers through `LocalEyeAngles` run on the thread that
+    /// drives that host: the fog and the anim state inside its frame, and `Placed`, whose only callers
+    /// (`TimelineMoments.PlayPlayers`) run on the frame thread; the off-thread checkpoint pass binds no playback, so it
+    /// never reaches `Placed`.
     /// </summary>
     private bool _calculatingAbsolute;
 
