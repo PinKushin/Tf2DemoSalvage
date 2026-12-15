@@ -56,7 +56,7 @@ public static class ValveMatrix
     }
 
     /// <summary>
-    /// <c>ConcatTransforms</c> (<c>mathlib_base.cpp:658-706</c>): <paramref name="parent"/> ∘ <paramref name="child"/>, the
+    /// <c>ConcatTransforms</c> (<c>mathlib_base.cpp:657-718</c>): <paramref name="parent"/> ∘ <paramref name="child"/>, the
     /// rotations multiplied and the child's translation carried through the parent's rotation before the parent's own is added.
     /// </summary>
     /// <param name="parent">The first matrix, <c>in1</c>.</param>
@@ -89,7 +89,7 @@ public static class ValveMatrix
     /// <summary><c>MatrixAngles( const matrix3x4_t&amp;, QAngle&amp; )</c> (<c>mathlib_base.cpp:208</c>), both branches.</summary>
     /// <param name="matrix">Twelve floats.</param>
     /// <returns>Pitch, yaw and roll, in degrees.</returns>
-    /// <exception cref="ArgumentException"><paramref name="matrix"/> is not twelve floats.</exception>
+    /// <exception cref="ArgumentException"><paramref name="matrix"/> is shorter than twelve floats.</exception>
     /// <remarks>
     /// <code>
     ///   forward = ( m[0][0], m[1][0], m[2][0] );  left = ( m[0][1], m[1][1], m[2][1] );

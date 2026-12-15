@@ -1,6 +1,7 @@
 using System;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Content.Tests.Bsp;
 
@@ -189,6 +190,31 @@ public sealed class PropTransformTests
             gotX.ShouldBe(wantX, 1e-3f);
             gotY.ShouldBe(wantY, 1e-3f);
             gotZ.ShouldBe(wantZ, 1e-3f);
+        }
+    }
+
+    /// <summary>
+    /// `Concat` is `ConcatTransforms` (`mathlib_base.cpp:657-718`) to the bit, as `ValveMatrix.ConcatTransforms` is: every
+    /// lane `mul0 + (mul1 + mul2)` plus the masked translation. The first pair cancels in a rotation lane and in the
+    /// translation lane (1e8 + (−1e8 + 1) is 0, a left-to-right sum gives 1); the second sums three −0 products, which the
+    /// masked `+ 0` turns into +0.
+    /// </summary>
+    [TestCase(new[] { 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f }, new[] { 1e8f, 0f, 0f, 1e8f, -1e8f, 1f, 0f, -1e8f, 1f, 0f, 1f, 1f })]
+    [TestCase(new[] { -1f, -1f, -1f, 5f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f }, new[] { 0f, 0f, 0f, 2f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f })]
+    public void Concat_ThePairsThatTellTheAssociationApart_MatchesConcatTransformsBitForBit(float[] parent, float[] child)
+    {
+        float[] want = new float[ValveMatrix.Length];
+        ValveMatrix.ConcatTransforms(parent, child, want);
+
+        float[] got = PropTransform.FromMatrix(parent).Concat(PropTransform.FromMatrix(child)).ToMatrix();
+
+        for (int row = 0; row < 3; row++)
+        {
+            for (int column = 0; column < 4; column++)
+            {
+                BitConverter.SingleToInt32Bits(got[(column * 4) + row])
+                    .ShouldBe(BitConverter.SingleToInt32Bits(want[(row * 4) + column]), $"row {row}, column {column}");
+            }
         }
     }
 

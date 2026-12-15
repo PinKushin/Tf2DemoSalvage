@@ -704,6 +704,24 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
+    /// `v_angle`'s roll reaches the eyes only in `MatrixAngles`' gimbal branch (`mathlib_base.cpp:208`): looking straight
+    /// up, forward has no horizontal length, so the yaw is `atan2( -left[0], left[1] )`, and a roll of 45 turns the left
+    /// axis to (−0.707, 0.707), yaw 45. A port that dropped the roll would answer 0.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_LookingStraightUpWithARoll_TakeTheYawFromTheRoll()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity local = new(Local) { MoveParent = Turned(pitch: 0f, yaw: 0f) };
+        list.LocalViewAngles = (-90f, 0f, 45f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(-90f, 0.001f);
+        yaw.ShouldBe(45f, 0.001f);
+    }
+
+    /// <summary>
     /// Unparented, `CalcAbsolutePosition` takes the local angles through `NormalizeAngles` (`cdll_util.cpp:181-197`): one
     /// step of 360 toward −180 to 180, so 270 is −90 and −200 is 160, while 180 and −180 stay.
     /// </summary>
@@ -737,6 +755,21 @@ public sealed class ClientEntityPlayerConformanceTests
         copy.ShouldBe((20f, -110f, 35f));
         extraction.ShouldNotBe(copy);
         extraction.Yaw.ShouldBe(-110f, 0.001f);
+    }
+
+    /// <summary>
+    /// A parent chain that loops ends as the engine's does, by the re-entered entity answering at once
+    /// (`c_baseentity.cpp:4360-4374`): parented to himself at 30, his parent answers 30 unparented and his own 30 is added.
+    /// </summary>
+    [Test]
+    public void EntityToWorld_AnEntityParentedToItself_EndsAtTheReentry()
+    {
+        ClientEntity looped = Turned(pitch: 0f, yaw: 30f);
+        looped.MoveParent = looped;
+        Span<float> frame = stackalloc float[12];
+
+        looped.EntityToWorld(frame).Yaw.ShouldBe(60f, 0.001f);
+        looped.EntityToWorld(frame).Yaw.ShouldBe(60f, 0.001f);
     }
 
     /// <summary>`EF_BONEMERGE` (`const.h`).</summary>

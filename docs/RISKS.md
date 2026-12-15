@@ -50524,14 +50524,19 @@ for the abs angles; `EF_BONEMERGE`, `MoveToAimEnt` (`:4294-4301`), the parent's 
 `ConcatTransforms( GetParentToWorldTransform(), AngleMatrix( GetLocalAngles() ) )` with the zero-angle copy shortcut.
 `ClientEntityList.LocalEyeAngles` is `EyeAngles()` (`baseplayer_shared.cpp:303-321`) through it, and the host's three
 readers take it: the fog's eye in `DemoHost`, and through `EyeAnglesOf` the host's local-player anim state and `Placed`'s
-eye for the scene player. `PropTransform.Concat` takes the same `a + (b + c)` association, and `StaticPropCollision`'s
-own `AngleMatrix` copy now calls `ValveMatrix`.
+eye for the scene player. `PropTransform.Concat` takes the same `a + (b + c)` association in all four lanes, the masked
+`+ 0` included (its translation lane was a left-to-right sum through `Rotate`), and `StaticPropCollision`'s own
+`AngleMatrix` copy now calls `ValveMatrix`. A parent chain that loops ends at the re-entered entity, as the engine's
+`EFL_DIRTY_ABSTRANSFORM` ends it (`c_baseentity.cpp:4360-4374`); the engine returns that entity's stale frame, which the
+host does not keep, so it answers as unparented.
 `LocalViewAngles` now carries `v_angle`'s roll, which reaches the result only in `MatrixAngles`' gimbal branch.
 `AngleMatrix`, `ConcatTransforms` and `MatrixAngles` are one copy in `Core.Primitives.ValveMatrix`, which `PropTransform`,
 the bone derivatives, the corpse placement and `SceneFlags` now share (`SceneFlags`' own copy multiplied `sr*sp*cy` where
 the engine has `sp*(sr*cy)`). `ConcatTransforms` follows the shipped SIMD form (`mathlib_base.cpp:669-712`): `mul0 + (mul1
 + mul2)`, then the masked translation added to every lane, so a −0 rotation lane becomes +0.
-*Tested*: the six parented `LocalEyeAngles_*` cases (one a parent rolled 90, which turns a pitch into a yaw) and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all
+*Tested*: the seven parented `LocalEyeAngles_*` cases (one a parent rolled 90, which turns a pitch into a yaw; one
+`v_angle` rolled 45 looking straight up, the gimbal branch); `EntityToWorld_AnEntityParentedToItself_EndsAtTheReentry`;
+`Concat_ThePairsThatTellTheAssociationApart_MatchesConcatTransformsBitForBit` and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all
 red with the parent's frame replaced by the identity, the bone-merge case alone red with its branch disabled;
 `EntityToWorld_WithNoParent_NormalizesTheAngles`; `EntityToWorld_AZeroAngledChild_*`, red with the copy shortcut
 disabled; `ValveMatrixConformanceTests`' two `ConcatTransforms` cases (the association and the −0), red on the

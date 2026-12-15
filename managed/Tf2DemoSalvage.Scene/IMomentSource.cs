@@ -575,7 +575,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// Puts each player the host holds where it draws him, with the eyes it sees through (step 5, `ClientEntityList.Placed`),
     /// and when <paramref name="posed"/> gives him the pose it left him in (D283 step 6, group A players, step 4). Every
     /// player the host has is posed by it, a custom model included. The recorder of a point-of-view demo is posed on his
-    /// `pl.v_angle`, which the host's own demo player hands him (finding 68).
+    /// `EyeAngles()` (`ClientEntityList.LocalEyeAngles`, B936), built from the `pl.v_angle` the host's own demo player hands
+    /// him (finding 68).
     /// </summary>
     /// <param name="tick">The drawn tick.</param>
     /// <param name="into">The timeline's players, replaced in place.</param>

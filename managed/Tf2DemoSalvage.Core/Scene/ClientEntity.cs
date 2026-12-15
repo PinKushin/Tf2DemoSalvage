@@ -543,6 +543,9 @@ public sealed class ClientEntity
     /// <summary>`EF_BONEMERGE` (`const.h`).</summary>
     internal const int BoneMergeEffect = 0x001;
 
+    /// <summary>True while <see cref="EntityToWorld"/> walks this entity's parents: the clear `EFL_DIRTY_ABSTRANSFORM`.</summary>
+    private bool _calculatingAbsolute;
+
     /// <summary>
     /// `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) for the rotation: `m_rgflCoordinateFrame`'s 3×3 into
     /// <paramref name="frame"/> and `m_angAbsRotation` returned. No parent: `AngleMatrix( GetLocalAngles() )` and the angles
@@ -559,17 +562,31 @@ public sealed class ClientEntity
     /// base gives the parent's abs angles; `C_BaseAnimating`'s override (`c_baseanimating.cpp:5986-6000`) gives
     /// `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow bone otherwise, and is not
     /// ported (B936, open).
+    ///
+    /// A parent chain that loops (a crafted demo; `HierarchySetParent` refuses nothing) ends where the engine's does:
+    /// `EFL_DIRTY_ABSTRANSFORM` is cleared before the recursion (`:4374`), so re-entering an entity returns at once with
+    /// its stale frame (`:4360-4365`). The host keeps no frame, so a re-entered entity answers as unparented.
     /// </remarks>
     internal (float Pitch, float Yaw, float Roll) EntityToWorld(Span<float> frame)
     {
-        if (MoveParent is not { } parent)
+        if (MoveParent is not { } parent || _calculatingAbsolute)
         {
             ValveMatrix.AngleMatrix(Angles[0], Angles[1], Angles[2], frame);
             return (Normalized(Angles[0]), Normalized(Angles[1]), Normalized(Angles[2]));
         }
 
         Span<float> parentFrame = stackalloc float[ValveMatrix.Length];
-        (float Pitch, float Yaw, float Roll) parentAngles = parent.EntityToWorld(parentFrame);
+        (float Pitch, float Yaw, float Roll) parentAngles;
+        _calculatingAbsolute = true;
+        try
+        {
+            parentAngles = parent.EntityToWorld(parentFrame);
+        }
+        finally
+        {
+            _calculatingAbsolute = false;
+        }
+
         if ((Effects & BoneMergeEffect) != 0)
         {
             ValveMatrix.AngleMatrix(parentAngles.Pitch, parentAngles.Yaw, parentAngles.Roll, frame);
@@ -581,7 +598,7 @@ public sealed class ClientEntity
         ValveMatrix.ConcatTransforms(parentFrame, local, frame);
         return Angles[0] == 0f && Angles[1] == 0f && Angles[2] == 0f && ParentAttachment == 0
             ? parentAngles
-            : ValveMatrix.MatrixAngles(frame[..ValveMatrix.Length]);
+            : ValveMatrix.MatrixAngles(frame);
     }
 
     /// <summary>`NormalizeAngles` (`cdll_util.cpp:181-197`): one step of 360 toward −180 to 180, in double.</summary>
