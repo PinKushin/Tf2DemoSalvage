@@ -137,6 +137,44 @@ public sealed class CommandBufferConformanceTests
     }
 
     /// <summary>
+    /// A frame reading one delta predicts twice (B862). First, `CL_PreprocessEntities` runs `CL_RunPrediction` before the
+    /// delta's entities: `NET_IsMultiplayer()` holds while a client plays a demo (engine.dll `0x1800881c0`; the flag read
+    /// 1 live during `playdemo` on 2026-12-15). That pass reads `last_command_ack`, which only `PacketEnd` moves to the
+    /// packet's `command_ack` (`0x1801f9010`), so it holds the previous packet's acknowledgement. The frame's own pass
+    /// comes after, at the new one. Each packet here acknowledges one command more than the last.
+    /// </summary>
+    [Test]
+    public void RunFrame_AFrameReadingADelta_PredictsBeforeItsEntitiesAtThePreviousAcknowledgement()
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        List<int> acknowledged = [];
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input) =>
+                {
+                    acknowledged.Add(input.Packets.Count > 0 ? input.Packets[^1].Acknowledged : -1);
+                    return null;
+                },
+            });
+
+        while (host.PlaybackTick < 105)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        acknowledged.Clear();
+        host.RunFrame(host.IntervalPerTick);
+
+        acknowledged.Count.ShouldBe(2);
+        acknowledged[0].ShouldBe(acknowledged[1] - 1);
+    }
+
+    /// <summary>
     /// `CClientState::PacketEnd` hands the packet's `command_ack` to `CPrediction::PostNetworkDataReceived` (engine.dll
     /// `0x1801f9010`, B862). Prediction here predicts every buffered usercmd at the state the packet acknowledging it will
     /// network — the recorder at (4·tick, 100, 0), velocity (0, 300, 0), the packet at tick t acknowledging the command written

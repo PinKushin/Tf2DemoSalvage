@@ -58370,9 +58370,10 @@ a delta's entities. `PostNetworkDataReceived` now clears the error first and re-
 - `CommandBufferConformanceTests.RunFrame_AServerTurningPredictionOff_ShutsTheRecorderDown`: `sv_client_predict 0`
   inside a played synthetic demo. Sabotage: the call moved to full packets reddened the off case.
 
-Not ported: `ShutdownPredictables` releasing client-created entities (the port creates none), and the
-`CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities (`0x1800881c0`). Read 2026-12-15, all
-engine.dll:
+Not ported: `ShutdownPredictables` releasing client-created entities (the port creates none).
+
+**Fixed 2026-12-15: the `CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities**
+(`0x1800881c0`). Read 2026-12-15, all engine.dll:
 - The condition is `FUN_1801d60d0() || lastoutgoingcommand == command_ack` (`0x18053f484`, `0x18053f490`).
   `FUN_1801d60d0` returns the byte `0x180779528`, which net_ws's code sets (strings `net_ws.cpp` and "Singleplayer mode
   not available on dedicated server" beside its writers), so it is `NET_IsMultiplayer`. It is set to 1 by a remote
@@ -58383,10 +58384,22 @@ engine.dll:
 - `CL_RunPrediction` (`0x180092710`) runs with signon state 6 and `m_nDeltaTick >= 0`, unless the demo player is
   skipping, as `Update( m_nDeltaTick, m_nDeltaTick > 0, last_command_ack, lastoutgoingcommand + chokedcommands )`.
 
-**Open:** whether `NET_IsMultiplayer` is true while a client plays a demo. If it is, prediction runs a second time each
-packet, before its entities and with the last acknowledgement. Under `cl_pred_optimize 2`, that pass's latch is then the
-one that stands for a new command. A live read of `0x180779528` during `playdemo` settles it (Cheat Engine was not
-reachable on 2026-12-15).
+- *Measured 2026-12-15, live TF2:* `NET_IsMultiplayer` is 1 while a client plays a demo. The byte was read from
+  `tf_win64.exe`'s memory at a fresh main menu and during `playdemo crouchandjumppovdemotest` straight from it. The
+  control was a 24-player listen server, which reads 1. **The first read was wrong:** it took `0x180779528` from the
+  Ghidra project, but that project holds the September engine.dll, and the game updated on 2026-12-12. It read 0 for
+  the control too, so it was rejected. In the live build the getter is found by its shape (two `movzx eax, byte
+  [rip+d]; ret` getters, then a fixed prologue). It has exactly one match, at RVA `0x1d9f40`, and its byte is at RVA
+  `0x77a638`. The condition code itself was read only in the September build.
+
+So prediction runs twice in a frame that reads a delta: before its entities, at the previous `last_command_ack`
+(`PacketEnd` has not moved it yet), and at the frame's end. Under `cl_pred_optimize 2` the first pass's latch is the one
+that stands for a newly read command. The port: `DemoHost` now feeds the command buffer its acknowledgement at
+`PacketEnd`, not `PacketStart`, so the buffer holds `last_command_ack`. It also runs `RunPrediction` after
+`PreEntityPacketReceived` for every delta that a skip does not read. Test:
+`CommandBufferConformanceTests.RunFrame_AFrameReadingADelta_PredictsBeforeItsEntitiesAtThePreviousAcknowledgement`
+(two passes, the first one acknowledgement behind). It was red before the change, with one pass. Sabotage: the buffer
+fed at `PacketStart` again reddened it alone.
 
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with

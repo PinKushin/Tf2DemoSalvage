@@ -718,7 +718,6 @@ public sealed class DemoHost : IDisposable
         int updatesBefore = _entityUpdates;
         if (command.Type == DemoCommandType.Packet && RecordedUserCommand.Acknowledged(command.Prologue.Span) is { } acknowledged)
         {
-            Input.ReadPacket(readAt, acknowledged);
             _commandAck = acknowledged;
         }
 
@@ -727,10 +726,16 @@ public sealed class DemoHost : IDisposable
             Process(message, command);
         }
 
-        // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update hands prediction its
-        // acknowledgement, with the local player's state as the packet left it (B862).
-        if (_entityUpdates != updatesBefore && _commandAck is { } commandAck && Entities is { } list && list.Get(list.LocalPlayer) is { } local &&
-            _table!.TryGet(list.LocalPlayer, out EntityState? state))
+        // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
+        // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the
+        // packet left it (B862). So a delta's own `CL_PreprocessEntities` pass still reads the previous one.
+        if (_entityUpdates == updatesBefore || _commandAck is not { } commandAck)
+        {
+            return;
+        }
+
+        Input.ReadPacket(readAt, commandAck);
+        if (Entities is { } list && list.Get(list.LocalPlayer) is { } local && _table!.TryGet(list.LocalPlayer, out EntityState? state))
         {
             list.PostNetworkDataReceived(
                 commandAck,
@@ -887,6 +892,13 @@ public sealed class DemoHost : IDisposable
             if (snapshot.IsDelta)
             {
                 predicting.PreEntityPacketReceived();
+
+                // Then `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
+                // while a client plays a demo (read live during `playdemo`, 2026-12-15), so every delta not read by a skip.
+                if (!_reader.IsSkipping)
+                {
+                    predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input));
+                }
             }
             else
             {
