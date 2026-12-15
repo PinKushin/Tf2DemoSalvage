@@ -286,6 +286,22 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFShovel::PrimaryAttack` (`tf_weapon_shovel.cpp:49-91`) is the melee swing unless `air_jump_on_attack` pushes an
+    /// airborne owner up, which is movement; the attribute refuses, and without it the swing waits the script's 0.5.
+    /// </summary>
+    [TestCase(false, 10.5f)]
+    [TestCase(true, 0f)]
+    public void Run_AShovelSwing_IsTheMeleeSwingUnlessItAirJumps(bool airJump, float nextPrimary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 3, className: "CTFShovel");
+        AttributeHooks? hooks = airJump ? OwnAttribute(player, "air_jump_on_attack", 1f) : null;
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        weapon.Weapon.NextPrimaryAttack.ShouldBe(nextPrimary);
+    }
+
+    /// <summary>
     /// `CTFBreakableMelee::Smack` (`tf_weapon_bottle.cpp:176-184`) breaks a bottle that crits on a `ConnectedHit`, which is
     /// the swing trace's (`tf_weaponbase_melee.cpp:959-966`): a crit's smack is refused, so the smack time stays. The
     /// control is a smack that is not a crit, which runs as the bat's.
@@ -682,6 +698,7 @@ public sealed class TfWeaponPredictionConformanceTests
             """);
         files["scripts/tf_weapon_bat.txt"] = melee;
         files["scripts/tf_weapon_bottle.txt"] = melee;
+        files["scripts/tf_weapon_shovel.txt"] = melee;
         return new TfWeaponData(files.GetValueOrDefault);
     }
 

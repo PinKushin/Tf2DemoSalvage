@@ -58395,8 +58395,13 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      a crit's `ConnectedHit` (`tf_weapon_bottle.cpp:176-184`), set by the swing trace (`tf_weaponbase_melee.cpp:959-966`)
      that this machine cannot run, so a crit's smack refuses; any other smack is the bat's. The Caber
      (`CTFStickBomb`) detonates on any connected smack and is not run. Test:
-     `Run_ABottlesCritSmack_IsRefusedForItsTrace`, both halves sabotaged. Left: minigun, flamethrower, sniper rifle,
-     medigun, sticky launcher, bow, PDAs and builders, knife, sword, wrench, bonesaw, fists, shovel, and the rest.
+     `Run_ABottlesCritSmack_IsRefusedForItsTrace`, both halves sabotaged. **The shovel landed 2026-12-15**: `CTFShovel`
+     overrides `PrimaryAttack` only for `air_jump_on_attack`, an impulse on an airborne owner
+     (`tf_weapon_shovel.cpp:49-91`), which refuses whatever the ground flag says; `GetSpeedMod` is the movement's
+     maximum speed, set by a think (`:123-188`), and not this machine's. Test:
+     `Run_AShovelSwing_IsTheMeleeSwingUnlessItAirJumps`, red first, the refusal sabotaged. Left: minigun,
+     flamethrower, sniper rifle, medigun, sticky launcher, bow, PDAs and builders, knife, sword, wrench, bonesaw, fists,
+     and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

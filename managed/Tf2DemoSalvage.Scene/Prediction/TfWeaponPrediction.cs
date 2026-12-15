@@ -68,7 +68,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel",
         "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -76,10 +76,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// The `CTFWeaponBaseMelee` classes run: none overrides a frame, attack or crit function on the client
     /// (`tf_weapon_bat.h:33`, `:57`, `tf_weapon_club.h:23`, `tf_weapon_fireaxe.h:23`, `tf_weapon_crowbar.h:23`); `CTFBat::Smack`'s
     /// deflection is the server's (`tf_weapon_bat.cpp:149-167`). The <see cref="Breakable"/> classes override `Smack` alone.
+    /// `CTFShovel` overrides `PrimaryAttack` for `air_jump_on_attack` alone (`tf_weapon_shovel.cpp:49-91`); its `GetSpeedMod`
+    /// is the movement's maximum speed, set by a think (`:123-188`).
     /// </summary>
     private static readonly FrozenSet<string> Melee = new[]
     {
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -474,6 +476,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // after checks that change nothing, so the order changes nothing. `SetFiredWeapon` has no reader here.
                     if (_melee)
                     {
+                        // `CTFShovel::PrimaryAttack`'s air jump pushes an airborne owner (`tf_weapon_shovel.cpp:49-87`); the
+                        // ground flag is the movement's, so the attribute refuses whatever it says.
+                        if (_className == "CTFShovel" && WeaponHook("air_jump_on_attack") && Refuse())
+                        {
+                            return;
+                        }
+
                         MeleePrimaryAttack();
                     }
                     else if (_grenade)
