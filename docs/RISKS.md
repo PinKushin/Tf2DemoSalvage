@@ -58270,7 +58270,12 @@ Not ported in this part, each a known difference from the engine:
 - Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared.
 - The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
   occupant of a wrapped slot.
-- `CheckError`'s view smoothing (`NotePredictionError`) and its own `ResetLatched`.
+- `CheckError`'s view smoothing (`NotePredictionError`, `m_vecPredictionError`). Whether a demo's view reads it was not
+  read. Its own `ResetLatched` (`c_baseplayer.cpp:2641-2660`) needs no port. *Arithmetic:* it fires only for an origin
+  error longer than `MIN_PREDICTION_EPSILON`, 0.5 (`prediction.cpp:180`, `prediction_private.h:28`). Such an error has a
+  component above 0.5 / √3 ≈ 0.289,
+  which is past the `2 / 32` tolerance, so the same acknowledgement also asks for the `_Update` reset. That reset runs in the
+  same frame (packets are read before `CL_RunPrediction`) and clears the history again before anything samples it.
 - `cl_pred_optimize 2` keeps a command's first latch where the port replaces it on every frame.
 
 **`ShutdownPredictables` and `ReinitPredictables`, fixed 2026-12-15 (same branch).** Published source unless marked:

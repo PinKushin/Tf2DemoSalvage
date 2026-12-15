@@ -840,10 +840,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="frame">The frame's prediction; null when the port declines to run it.</param>
     /// <remarks>
-    /// **Not ported:** `CheckError`'s `ResetLatched` on a prediction error between `MIN_PREDICTION_EPSILON` and
-    /// `MAX_PREDICTION_ERROR` (`prediction.cpp:128-200`, `c_baseplayer.cpp:2641-2660`), `ShutdownPredictables` when
-    /// `cl_predict` goes to 0 (`:203-245`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing
-    /// where the engine would have predicted. Only the origin is set from the command; every other latched variable keeps its
+    /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
+    /// **Not ported:** `CheckError`'s own `ResetLatched` from `NotePredictionError` (`prediction.cpp:128-200`,
+    /// `c_baseplayer.cpp:2641-2660`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing where
+    /// the engine would have predicted. Only the origin is set from the command; every other latched variable keeps its
     /// networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
     public void RunPrediction(PredictedFrame? frame)
