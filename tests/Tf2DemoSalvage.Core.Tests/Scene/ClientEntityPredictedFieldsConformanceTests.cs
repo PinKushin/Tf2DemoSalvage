@@ -1,0 +1,121 @@
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// The fields prediction copies (B862, weapon prediction layer 1). The engine keeps an original slot that
+/// `C_BaseEntity::PostNetworkDataReceived` saves (`c_baseentity.cpp:4675`) and one slot per predicted command, which
+/// `StorePredictionResults( i − 1 )` fills after each (`prediction.cpp:1646`). Under `cl_pred_optimize 2`, without
+/// errors, a frame restores the last command's slot and predicts only newer ones (`:1471-1485`). Before a delta's
+/// unpack, the non-networked fields come from the newest acknowledged command's slot and the networked ones from the
+/// original (`c_baseentity.cpp:4613-4639`). Effects run only the first time a command is predicted
+/// (`m_bFirstTimePredicted = !cmd->hasbeenpredicted`, `prediction.cpp:1632`, `:1675`). A view model's copied fields are
+/// `m_nSequence`, `m_nAnimationParity` and `m_flPlaybackRate` (in its send table) and `m_flAnimTime` (not), from
+/// `baseviewmodel_shared.cpp:601-620`. Its `m_flCycle` is `FTYPEDESC_PRIVATE`, which the copy skips
+/// (`predictioncopy.cpp:1047`).
+/// </summary>
+public sealed class ClientEntityPredictedFieldsConformanceTests
+{
+    private const int ViewModel = 10;
+    private const float Tick = 0.015f;
+
+    private static (ClientEntityList List, ClientEntity ViewModel) WithPredictedViewModel()
+    {
+        (ClientEntityList list, _, _) = ClientEntityPredictionConformanceTests.Entered(ClientEntityPredictionConformanceTests.Local);
+        ClientEntity viewModel = list.Create(ViewModel);
+        viewModel.AlwaysInterpolate = true;
+        viewModel.Predictable = true;
+        viewModel.Sequence = 3;
+        viewModel.AnimTime = 0.5f;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        return (list, viewModel);
+    }
+
+    private static PredictedFrame Frame(params int[] sequences)
+    {
+        List<PredictedCommand> commands = [];
+        foreach (int sequence in sequences)
+        {
+            commands.Add(new PredictedCommand(sequence * Tick, (0f, 0f, 0f), sequence));
+        }
+
+        return new PredictedFrame(commands, (sequences[^1] + 1) * Tick, default);
+    }
+
+    /// <summary>
+    /// Commands 10 and 11, then after a full packet (`OnReceivedUncompressedPacket` zeroes what counts as predicted,
+    /// `prediction.cpp:276-283`) 10 to 12: each runs once a frame, and only 12 is new the second time.
+    /// </summary>
+    [Test]
+    public void RunPrediction_ACommandPredictedAgain_IsFirstTimePredictedOnlyTheFirstTime()
+    {
+        (ClientEntityList list, _) = WithPredictedViewModel();
+        List<(int, bool)> runs = [];
+        list.CommandSimulation = (_, command, first) => runs.Add((command.Sequence ?? -1, first));
+
+        list.RunPrediction(Frame(10, 11));
+        list.OnReceivedUncompressedPacket();
+        list.RunPrediction(Frame(10, 11, 12));
+
+        runs.ShouldBe([(10, true), (11, true), (10, false), (11, false), (12, true)]);
+    }
+
+    /// <summary>
+    /// Command 11 sets the view model's `m_flAnimTime` to its curtime, and only the first time it runs. The next frame
+    /// starts from 11's slot and predicts only 12, so it keeps 11's curtime. The control: after a full packet every
+    /// command runs again from the original, none for the first time, so it is back to the 0.5 the packet left.
+    /// </summary>
+    [TestCase(false, 11 * Tick)]
+    [TestCase(true, 0.5f)]
+    public void RunPrediction_AfterAFrameThatPredicted_StartsFromItsLastCommandsSlot(bool fullPacket, float animTime)
+    {
+        (ClientEntityList list, ClientEntity viewModel) = WithPredictedViewModel();
+        list.CommandSimulation = (_, command, first) =>
+        {
+            if (first && command.Sequence == 11)
+            {
+                viewModel.AnimTime = command.ChangeTime;
+            }
+        };
+
+        list.RunPrediction(Frame(10, 11));
+        viewModel.AnimTime = 99f;
+        if (fullPacket)
+        {
+            list.OnReceivedUncompressedPacket();
+        }
+
+        list.RunPrediction(Frame(10, 11, 12));
+
+        viewModel.AnimTime.ShouldBe(animTime);
+    }
+
+    /// <summary>
+    /// Command 10 changes the view model's sequence to 7 and its `m_flAnimTime` to 10 ticks. A packet that acknowledges
+    /// command 10 (one more than the 9 last acknowledged) restores the non-networked `m_flAnimTime` from 10's slot and the
+    /// networked sequence from the original, 3, which the unpack then compares against (`RecvProxy_SequenceNum`,
+    /// `baseviewmodel_shared.cpp:622-633`). The control: a packet acknowledging nothing new restores everything from the
+    /// original.
+    /// </summary>
+    [TestCase(10, 10 * Tick)]
+    [TestCase(9, 0.5f)]
+    public void PreEntityPacketReceived_AnAcknowledgedCommand_TakesItsAnimTimeAndTheOriginalSequence(int commandAck, float animTime)
+    {
+        (ClientEntityList list, ClientEntity viewModel) = WithPredictedViewModel();
+        list.CommandSimulation = (_, command, _) =>
+        {
+            if (command.Sequence == 10)
+            {
+                viewModel.Sequence = 7;
+                viewModel.AnimTime = command.ChangeTime;
+            }
+        };
+
+        list.RunPrediction(Frame(10, 11));
+        list.PreEntityPacketReceived(commandAck);
+
+        (viewModel.Sequence, viewModel.AnimTime).ShouldBe((3, animTime));
+    }
+}

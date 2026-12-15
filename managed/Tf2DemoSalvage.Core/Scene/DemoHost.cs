@@ -899,7 +899,7 @@ public sealed class DemoHost : IDisposable
                     predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input));
                 }
 
-                predicting.PreEntityPacketReceived();
+                predicting.PreEntityPacketReceived(_commandAck);
             }
             else
             {

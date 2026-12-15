@@ -740,6 +740,56 @@ public sealed class ClientEntity
         return ReferenceEquals(data, EncodedControllers) ? _encodedControllers : null;
     }
 
+    /// <summary>`SLOT_ORIGINALDATA`'s copied fields, saved as a packet ends (`c_baseentity.cpp:4675`); null before one.</summary>
+    internal PredictedFields? OriginalPredicted { get; set; }
+
+    /// <summary>
+    /// Each predicted command's slot (`StorePredictionResults`, `prediction.cpp:1646`), kept by its sequence in a ring of
+    /// `MULTIPLAYER_BACKUP` (`c_baseentity.h:109`), so a slot answers only for the command that filled it.
+    /// </summary>
+    private readonly (int Sequence, PredictedFields Fields)?[] _predictedFrames = new (int, PredictedFields)?[CommandBuffer.MultiplayerBackup];
+
+    /// <summary>The fields prediction copies, as they are now; only a view model holds any so far.</summary>
+    internal PredictedFields SavePredicted() => new(Sequence, AnimationParity, PlaybackRate, AnimTime);
+
+    /// <summary>`RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`); nothing but on a view model.</summary>
+    internal void RestorePredicted(PredictedFields from, PredictionCopy part)
+    {
+        if (!IsViewModel)
+        {
+            return;
+        }
+
+        if (part != PredictionCopy.NonNetworkedOnly)
+        {
+            Sequence = from.Sequence;
+            AnimationParity = from.AnimationParity;
+            PlaybackRate = from.PlaybackRate;
+        }
+
+        if (part != PredictionCopy.NetworkedOnly)
+        {
+            AnimTime = from.AnimTime;
+        }
+    }
+
+    /// <summary>Stores the fields as command <paramref name="sequence"/> left them.</summary>
+    internal void StorePredicted(int sequence) => _predictedFrames[FrameSlot(sequence)] = (sequence, SavePredicted());
+
+    /// <summary>The fields command <paramref name="sequence"/> left, or null where its slot holds another command or none.</summary>
+    internal PredictedFields? PredictedAfter(int sequence) =>
+        _predictedFrames[FrameSlot(sequence)] is { } held && held.Sequence == sequence ? held.Fields : null;
+
+    private static int FrameSlot(int sequence) =>
+        ((sequence % CommandBuffer.MultiplayerBackup) + CommandBuffer.MultiplayerBackup) % CommandBuffer.MultiplayerBackup;
+
+    /// <summary>`DestroyIntermediateData` (`c_baseentity.cpp:4547-4556`): every slot, the original too.</summary>
+    internal void DestroyPredicted()
+    {
+        System.Array.Clear(_predictedFrames);
+        OriginalPredicted = null;
+    }
+
     /// <summary>`MoveToLastReceivedPosition` (`:3020-3027`).</summary>
     internal void MoveToLastReceivedPosition(bool force)
     {

@@ -1,0 +1,25 @@
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>
+/// The fields prediction copies for an entity (`CPredictionCopy`, `predictioncopy.cpp:1026-1060`), as one value: the
+/// original slot or one command's (B862). Only a view model's are held so far, from its prediction data
+/// (`baseviewmodel_shared.cpp:601-620`); its `m_flCycle` is `FTYPEDESC_PRIVATE`, which the copy skips (`:1047`).
+/// </summary>
+/// <param name="Sequence">`m_nSequence`, in the send table.</param>
+/// <param name="AnimationParity">`m_nAnimationParity`, in the send table.</param>
+/// <param name="PlaybackRate">`m_flPlaybackRate`, in the send table.</param>
+/// <param name="AnimTime">`m_flAnimTime`, not in the send table.</param>
+public readonly record struct PredictedFields(int Sequence, int AnimationParity, float PlaybackRate, float AnimTime);
+
+/// <summary>Which fields a copy takes (`PC_EVERYTHING`, `PC_NETWORKED_ONLY`, `PC_NON_NETWORKED_ONLY`; `predictioncopy.cpp:1050-1056`).</summary>
+public enum PredictionCopy
+{
+    /// <summary>`PC_EVERYTHING`.</summary>
+    Everything,
+
+    /// <summary>`PC_NETWORKED_ONLY`: only fields flagged `FTYPEDESC_INSENDTABLE`.</summary>
+    NetworkedOnly,
+
+    /// <summary>`PC_NON_NETWORKED_ONLY`: only fields without it.</summary>
+    NonNetworkedOnly,
+}

@@ -58263,7 +58263,20 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
   - Size: 67 weapon files, about 56,000 lines (`src/game/shared/tf/tf_weapon*.cpp`).
   Layers, each with its conformance tests first, committed as it lands:
   1. The run: each predicted command's weapon steps on the host's entities (his active weapon, its networked state,
-     his view models), with first-time-predicted tracked per command.
+     his view models), with first-time-predicted tracked per command. **Landed 2026-12-15:** the copied-field slots and
+     the hook each command runs (`ClientEntityList.CommandSimulation`, flag `IsFirstTimePredicted`). The original is
+     saved in `PostNetworkDataReceived` (`c_baseentity.cpp:4675`); each command's fields are stored after its latch
+     (`StorePredictionResults( i − 1 )`, `prediction.cpp:1646`); a frame starts from the last predicted command's slot,
+     else the original (`:1445-1485`, `:1781-1784`); before a delta's unpack the non-networked fields come from the
+     newest acknowledged command's slot and the networked ones from the original (`c_baseentity.cpp:4613-4639`), with
+     the engine's "no local player" early return (`prediction.cpp:312-315`). `hasbeenpredicted` survives a full packet
+     (`:1632`, `:1675`; `OnReceivedUncompressedPacket` zeroes only `m_nCommandsPredicted`, `:276-283`). Only a view
+     model's fields are copied so far: `m_nSequence`, `m_nAnimationParity`, `m_flPlaybackRate` networked and
+     `m_flAnimTime` not (`baseviewmodel_shared.cpp:601-620`; `m_flCycle` is `FTYPEDESC_PRIVATE`, skipped by the copy,
+     `predictioncopy.cpp:1047`). Slots are kept by sequence: where the newest acknowledged command was never predicted,
+     the engine reads whatever its ring slot last held, and this port restores the original instead. Nothing runs on
+     the hook yet; layer 2 is the first that does. Tests: `ClientEntityPredictedFieldsConformanceTests`, five cases,
+     each branch sabotaged and reddened.
   2. `CBaseCombatWeapon`/`CTFWeaponBase`'s shared state machine: fire timing, clip, reload, idle, deploy and holster.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
      impacts.
