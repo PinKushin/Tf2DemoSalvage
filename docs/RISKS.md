@@ -58291,7 +58291,7 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      eleven classes with no frame function of their own (`TfWeaponPrediction.Supported`) the holster frames'
      `CheckEffectBarRegen`, `ItemBusyFrame`, `ItemPostFrame` over the base's, reloading in both forms (the scattergun's
      whole-clip `FinishReload` included), `WeaponIdle` and the view model sequences each sends. A command reaching a path
-     not ported is refused: it commits nothing but the buttons. Refused: firing (layer 3), a weapon switch,
+     not ported is refused: it commits nothing but the buttons. Refused: `SecondaryAttack` (firing is 3a's, below), a weapon switch,
      `DoClassSpecialSkill` for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar, an inspect,
      underwater fire, metal ammo, `auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`, `last_shot_crits`, an
      activity outside the shared list. Not ported, since nothing here reads what they write: `WeaponSound`,
@@ -58324,6 +58324,22 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
        sent nor predicted (`basecombatweapon_shared.cpp:564-574`, `:65-110`, `:1589-1637`): the client's own copy,
        which re-prediction moves again. The roll's stream is the global `CUniformRandomStream`
        (`Core/Primitives/UniformRandomStream.cs`, B415), reseeded only when the seed changes.
+       **Landed 2026-12-15** for the same eleven classes. The inputs are on the host: the game rules proxy's three
+       fields into `ClientEntityList.GameRules`, the player's `m_iCritMult`, `m_flStealthNoAttackExpire`,
+       `m_bFeignDeathReady`, `m_bHasPasstimeBall` and `m_bViewingCYOAPDA`, the weapon's `m_iConsecutiveShots`,
+       `m_nKillComboCount` and `m_flObservedCritChance` (none in the prediction data, `tf_weaponbase.cpp:231-248`, so
+       plain fields), the unsent crit state on the entity (`ClientEntity.WeaponCrits`, its bucket from
+       `tf_weapon_criticals_bucket_default` when the weapon is made), the server's convars and `FrameCount`, which
+       `DemoHost` counts once a host frame. `TfWeaponPrediction.PrimaryAttack` runs the press edge, `CanAttack`,
+       `ApplyFireDelay`, the blast-jump hooks, the crit roll, the fire animation, `RemoveProjectileAmmo`, the shot count,
+       the next attack, the idle time and the reload start. Refused in a shot: a projectile other than a bullet (the
+       building-rescue shotgun's bolt), a disguise the shot removes and `OnAttack`'s mark for death (both change
+       conditions, which nothing predicts here), and the two health-scaled attributes, whose `HealthFraction` the list
+       does not hold. *Not ported, no reader:* the punch angle, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`.
+       *Interpolated:* a demo's client is in no match group; `FrameCount` moves at the start of the host frame, where
+       only its change is read. *Ceiling:* the machine holds one global stream and mirrors none of the client's other
+       draws from it (`FX_FireBullets`, particles), which matters only to a roll whose seed matches the weapon's last.
+       Tests: `TfWeaponPredictionConformanceTests` (30), `ClientEntityWeaponFieldsConformanceTests` (17), sabotaged.
      - 3b, the shot drawn: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and `CTFPlayer::FireBullet`
        (`tf_player_shared.cpp:10273-10616`): tracers, impacts, sound, muzzle flash. The server's `TEFireBullets` leaves
        the shooter out, so a point-of-view demo carries none of the recorder's own shots; the shot feed that draws the
