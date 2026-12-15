@@ -68,7 +68,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw",
         "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -77,11 +77,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// (`tf_weapon_bat.h:33`, `:57`, `tf_weapon_club.h:23`, `tf_weapon_fireaxe.h:23`, `tf_weapon_crowbar.h:23`); `CTFBat::Smack`'s
     /// deflection is the server's (`tf_weapon_bat.cpp:149-167`). The <see cref="Breakable"/> classes override `Smack` alone.
     /// `CTFShovel` overrides `PrimaryAttack` for `air_jump_on_attack` alone (`tf_weapon_shovel.cpp:49-91`); its `GetSpeedMod`
-    /// is the movement's maximum speed, set by a think (`:123-188`).
+    /// is the movement's maximum speed, set by a think (`:123-188`). `CTFBonesaw`'s `SecondaryAttack` taunts on the server
+    /// alone (`tf_weapon_bonesaw.cpp:45-61`); its `DoMeleeDamage` counts a head on a hit.
     /// </summary>
     private static readonly FrozenSet<string> Melee = new[]
     {
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -372,8 +373,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             // no reader here.
             if (_melee && _unpredicted.SmackTime > 0f && _now > _unpredicted.SmackTime)
             {
-                // `CTFBreakableMelee::Smack` breaks on a crit's `ConnectedHit` (`tf_weapon_bottle.cpp:176-184`), the trace's.
-                if (Breakable.Contains(_className) && _local.CurrentAttackIsCrit && Refuse())
+                // A smack whose client effect needs the trace: `CTFBreakableMelee::Smack` breaks on a crit's `ConnectedHit`
+                // (`tf_weapon_bottle.cpp:176-184`), and `CTFBonesaw::DoMeleeDamage` takes a head on an enemy hit
+                // (`tf_weapon_bonesaw.cpp:81-118`).
+                if (((Breakable.Contains(_className) && _local.CurrentAttackIsCrit)
+                        || (_className == "CTFBonesaw" && (WeaponHook("add_head_on_hit") || OnWeapon("ubercharge_preserved_on_spawn_max", 0f) is not 0f)))
+                    && Refuse())
                 {
                     return;
                 }

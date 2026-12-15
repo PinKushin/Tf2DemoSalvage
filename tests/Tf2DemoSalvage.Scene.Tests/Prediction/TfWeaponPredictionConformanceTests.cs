@@ -302,20 +302,26 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFBreakableMelee::Smack` (`tf_weapon_bottle.cpp:176-184`) breaks a bottle that crits on a `ConnectedHit`, which is
-    /// the swing trace's (`tf_weaponbase_melee.cpp:959-966`): a crit's smack is refused, so the smack time stays. The
-    /// control is a smack that is not a crit, which runs as the bat's.
+    /// A smack whose client effect needs the swing's trace (`OnSwingHit`, `DoMeleeDamage`, `m_bConnected`,
+    /// `tf_weaponbase_melee.cpp:553-694`, `:959-966`) is refused, so the smack time stays: a bottle that crits breaks on a
+    /// `ConnectedHit` (`CTFBreakableMelee::Smack`, `tf_weapon_bottle.cpp:176-184`), and a bonesaw with `add_head_on_hit` or
+    /// `ubercharge_preserved_on_spawn_max` counts a head on an enemy hit (`CTFBonesaw::DoMeleeDamage`,
+    /// `tf_weapon_bonesaw.cpp:81-118`). The controls are each class's plain smack, which runs as the bat's.
     /// </summary>
-    [TestCase(true, 10.2f)]
-    [TestCase(false, -1f)]
-    public void Run_ABottlesCritSmack_IsRefusedForItsTrace(bool crit, float smackTime)
+    [TestCase("CTFBottle", true, null, 10.2f)]
+    [TestCase("CTFBottle", false, null, -1f)]
+    [TestCase("CTFBonesaw", false, "add_head_on_hit", 10.2f)]
+    [TestCase("CTFBonesaw", false, "ubercharge_preserved_on_spawn_max", 10.2f)]
+    [TestCase("CTFBonesaw", true, null, -1f)]
+    public void Run_ASmackThatNeedsTheTrace_IsRefused(string className, bool crit, string? attribute, float smackTime)
     {
-        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(className: "CTFBottle");
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 5, className: className);
+        AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, 1f);
         weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
         weapon.WeaponLocal = weapon.WeaponLocal with { CurrentAttackIsCrit = crit };
         weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
 
-        Prediction().Run(list, Command(10.3f, 0), firstTime: true);
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10.3f, 0), firstTime: true);
 
         weapon.WeaponUnpredicted.SmackTime.ShouldBe(smackTime);
     }
@@ -699,6 +705,7 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_bat.txt"] = melee;
         files["scripts/tf_weapon_bottle.txt"] = melee;
         files["scripts/tf_weapon_shovel.txt"] = melee;
+        files["scripts/tf_weapon_bonesaw.txt"] = melee;
         return new TfWeaponData(files.GetValueOrDefault);
     }
 
