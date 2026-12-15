@@ -884,6 +884,10 @@ public sealed class DemoHost : IDisposable
             {
                 predicting.PreEntityPacketReceived();
             }
+            else
+            {
+                predicting.OnReceivedUncompressedPacket();
+            }
         }
 
         // A packet is read on the server's clock: `CClientState::ProcessTick` (engine.dll x64 `0x1801fb8c0`) sets

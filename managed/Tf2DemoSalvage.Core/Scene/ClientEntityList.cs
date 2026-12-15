@@ -853,7 +853,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             return;
         }
 
-        ResetAfterAckErrors(local);
+        if (ResetAfterAckErrors(local))
+        {
+            _latchedThrough = null;
+        }
+
         if (frame is null || frame.Commands.Count == 0)
         {
             return;
@@ -865,6 +869,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             local.Origin[0] = command.Origin.X;
             local.Origin[1] = command.Origin.Y;
             local.Origin[2] = command.Origin.Z;
+
+            // `cl_pred_optimize 2`, the default (`prediction.cpp:46`): a command an earlier frame predicted is restored, not
+            // run again, so its latch is the first one (`ComputeFirstCommandToExecute`, `:1445-1491`).
+            if (command.Sequence <= _latchedThrough)
+            {
+                continue;
+            }
+
+            _latchedThrough = command.Sequence;
             OnLatchInterpolatedVariables(
                 local,
                 ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar,
@@ -975,6 +988,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         _predicted = [];
+        _latchedThrough = null;
     }
 
     /// <summary>
@@ -1007,11 +1021,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// player's while he has an observer target. `_Update` restores the networked state first, so each is moved there before
     /// its history is seeded (as `ProcessTeleportList` does, `MoveToLastReceivedPosition`).
     /// </summary>
-    private void ResetAfterAckErrors(ClientEntity local)
+    /// <returns>Whether it reset, which makes `_Update` predict every command again (`:1491-1553`).</returns>
+    private bool ResetAfterAckErrors(ClientEntity local)
     {
         if (!_previousAckHadErrors)
         {
-            return;
+            return false;
         }
 
         _previousAckHadErrors = false;
@@ -1024,7 +1039,21 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 ResetLatched(entity, curtime);
             }
         }
+
+        return true;
     }
+
+    /// <summary>
+    /// The newest command whose latch stands: <c>m_nCommandsPredicted</c>'s reach (`prediction.cpp:1445-1491`). Null after a
+    /// reset, a full packet (`OnReceivedUncompressedPacket`, `:276-283`) or a shutdown, when every command is predicted again.
+    /// </summary>
+    private int? _latchedThrough;
+
+    /// <summary>
+    /// `CPrediction::OnReceivedUncompressedPacket` (`prediction.cpp:276-283`), which `ProcessPacketEntities` calls for a full
+    /// packet (engine.dll `0x1801f9620`): nothing counts as predicted, so the next frame runs and latches every command.
+    /// </summary>
+    public void OnReceivedUncompressedPacket() => _latchedThrough = null;
 
     /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,

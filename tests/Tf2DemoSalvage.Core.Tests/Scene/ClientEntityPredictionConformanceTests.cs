@@ -173,6 +173,36 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// `cl_pred_optimize 2` (`prediction.cpp:46`) restores a command an earlier frame predicted rather than running it again
+    /// (`ComputeFirstCommandToExecute`, `:1445-1491`): command 11, first left at x = 200, keeps that latch when the next
+    /// frame's prediction puts it at 201. After a full packet nothing counts as predicted (`OnReceivedUncompressedPacket`,
+    /// `:276-283`), so it is run again and latched at 201.
+    /// </summary>
+    [TestCase(false, 200f)]
+    [TestCase(true, 201f)]
+    public void RunPrediction_ACommandAnEarlierFrameLatched_KeepsItsFirstLatchUntilAFullPacket(bool fullPacket, float latched)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))],
+            102 * Tick,
+            (5f, 0f, 0f)));
+
+        if (fullPacket)
+        {
+            list.OnReceivedUncompressedPacket();
+        }
+
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(101 * Tick, (201f, 0f, 0f), 11, (5f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))],
+            103 * Tick,
+            (5f, 0f, 0f)));
+
+        (entity.OriginWatcher.ChangeTimeAt(1), entity.OriginWatcher.ValuesAt(1)[0]).ShouldBe((101 * Tick, latched));
+    }
+
+    /// <summary>
     /// Each acknowledgement clears the last one's errors (`prediction.cpp:435-437`): a packet erring on command 10, then a
     /// second before the next `_Update` acknowledging command 11 where it was predicted, resets nothing. The control: the
     /// second off too resets at its tick base, 102 · TI − TI.

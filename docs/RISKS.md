@@ -58276,7 +58276,17 @@ Not ported in this part, each a known difference from the engine:
   component above 0.5 / √3 ≈ 0.289,
   which is past the `2 / 32` tolerance, so the same acknowledgement also asks for the `_Update` reset. That reset runs in the
   same frame (packets are read before `CL_RunPrediction`) and clears the history again before anything samples it.
-- `cl_pred_optimize 2` keeps a command's first latch where the port replaces it on every frame.
+- ~~`cl_pred_optimize 2` keeps a command's first latch where the port replaces it on every frame~~: fixed 2026-12-15.
+  `RunPrediction` latches a command only past the newest it latched. A reset, a full packet
+  (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`, which `DemoHost` now calls for a full packet) or a shutdown
+  clears that, as each zeroes `m_nCommandsPredicted` (`ComputeFirstCommandToExecute`, `:1445-1491`, `:1559`). Test:
+  `RunPrediction_ACommandAnEarlierFrameLatched_KeepsItsFirstLatchUntilAFullPacket`. Sabotage: the skip removed reddened
+  the case without a full packet.
+- **New, read 2026-12-15:** `_Update` sets the local player's `m_angRotation` to the engine's view angles before and after
+  prediction (`prediction.cpp:1748-1753`, `:1793`), so each latch holds them. The port leaves his networked rotation.
+  Which angles a demo's `engine->GetViewAngles` returns at that point was not read.
+- **New, read 2026-12-15:** `C_BasePlayer`'s `m_iv_vecViewOffset` is a simulation variable (`c_baseplayer.cpp:420`), which
+  the movement's duck code writes (`gamemovement.cpp:1078`, `:4143`, `:4203`). The port has no watcher for it.
 
 **`ShutdownPredictables` and `ReinitPredictables`, fixed 2026-12-15 (same branch).** Published source unless marked:
 - `ProcessPacketEntities` (engine.dll `0x1801f9620`) calls `OnReceivedUncompressedPacket` (vtable `+0x38`) for a full
