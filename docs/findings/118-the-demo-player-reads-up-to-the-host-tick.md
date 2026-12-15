@@ -908,6 +908,22 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   - `CheckError`'s `ResetLatched` (`prediction.cpp:128-200`).
   - `ShutdownPredictables` when `sv_client_predict` goes to 0.
   - Frames the port declines, which latch nothing.
+- **Corrected 2026-12-15 (B862): on a POV demo the recorder's body is at the recorded view, not the predicted origin.**
+  The item above concluded that "neither is the engine's" and that his body belongs on the predicted origin. That missed
+  what `InterpolateViewpoint` does with its answer. Its tail (engine.dll `0x180072180`) calls, every frame the current
+  `democmdinfo` is not all zero, `SetViewOrigin`, `SetViewAngles` and `SetLocalViewAngles` on the client's prediction
+  (vtable `+0x48`, `+0x58`, `+0x68`). `CPrediction::SetViewOrigin` sets his origin and network origin to the view and
+  calls `m_iv_vecOrigin.Reset()` (`prediction.cpp:1837-1847`). `SetViewAngles` does the same for his angles and
+  `m_iv_angRotation` (`:1870-1878`, `c_baseplayer.cpp:706-710`). This runs in `SCR_UpdateScreen`, after
+  `CL_RunPrediction` and before `FRAME_RENDER_START`'s interpolation, so the history prediction latched is replaced by
+  three entries of the view each frame, and the interpolation returns the view whatever time it samples. *Read*: the
+  order and the reset. So the timeline's placement at the view was the engine's. *Interpolated, not measured:* the "one
+  tick of motion" residual above was then the host drawing prediction where the engine draws the view. The host now does the same (`ClientEntityList.SetView`,
+  `DemoHostConformanceTests.RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin`). The 6.35-unit figure was not
+  measured again. Prediction still matters for him where there is no view, and for what it writes besides his
+  origin: his velocity, and the error check against the next packet.
+  The smoothing worry above is settled by the same function's neighbour: `GetPredictionErrorSmoothingVector` returns zero
+  while a demo plays (`c_baseplayer.cpp:2715-2720`).
 - **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
   are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the

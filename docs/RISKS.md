@@ -58270,8 +58270,8 @@ Not ported in this part, each a known difference from the engine:
 - Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared.
 - The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
   occupant of a wrapped slot.
-- `CheckError`'s view smoothing (`NotePredictionError`, `m_vecPredictionError`). Whether a demo's view reads it was not
-  read. Its own `ResetLatched` (`c_baseplayer.cpp:2641-2660`) needs no port. *Arithmetic:* it fires only for an origin
+- ~~`CheckError`'s view smoothing (`NotePredictionError`, `m_vecPredictionError`)~~: nothing to port.
+  `GetPredictionErrorSmoothingVector` returns zero while a demo plays (`c_baseplayer.cpp:2715-2720`). Its own `ResetLatched` (`c_baseplayer.cpp:2641-2660`) needs no port. *Arithmetic:* it fires only for an origin
   error longer than `MIN_PREDICTION_EPSILON`, 0.5 (`prediction.cpp:180`, `prediction_private.h:28`). Such an error has a
   component above 0.5 / √3 ≈ 0.289,
   which is past the `2 / 32` tolerance, so the same acknowledgement also asks for the `_Update` reset. That reset runs in the
@@ -58283,8 +58283,15 @@ Not ported in this part, each a known difference from the engine:
   `RunPrediction_ACommandAnEarlierFrameLatched_KeepsItsFirstLatchUntilAFullPacket`. Sabotage: the skip removed reddened
   the case without a full packet.
 - **New, read 2026-12-15:** `_Update` sets the local player's `m_angRotation` to the engine's view angles before and after
-  prediction (`prediction.cpp:1748-1753`, `:1793`), so each latch holds them. The port leaves his networked rotation.
-  Which angles a demo's `engine->GetViewAngles` returns at that point was not read.
+  prediction (`prediction.cpp:1748-1753`, `:1793`), so each latch holds them. The port leaves his networked rotation in
+  those latches. On a POV demo this cannot be seen: the next item resets the history before anything samples it.
+- **Fixed 2026-12-15: the POV recorder is drawn at the recorded view.** `InterpolateViewpoint` (engine.dll `0x180072180`)
+  calls `SetViewOrigin` and `SetViewAngles` every frame it has a view. Each sets the local player's value and network
+  value and resets that history (`prediction.cpp:1837-1847`, `:1870-1878`; `c_baseplayer.cpp:706-710`), after
+  `CL_RunPrediction` and before the interpolation. `DemoHost` now calls `ClientEntityList.SetView` there. This corrects
+  finding 118's conclusion that his body belongs on the predicted origin (corrected in the finding). Test:
+  `DemoHostConformanceTests.RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin`, every frame against a control demo
+  player. Sabotage: the call skipped reddened it.
 - **New, read 2026-12-15:** `C_BasePlayer`'s `m_iv_vecViewOffset` is a simulation variable (`c_baseplayer.cpp:420`), which
   the movement's duck code writes (`gamemovement.cpp:1078`, `:4143`, `:4203`). The port has no watcher for it.
 

@@ -382,17 +382,21 @@ public sealed class DemoHost : IDisposable
             }
         }
 
-        // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68); its `SetLocalViewAngles`
-        // is the local player's `pl.v_angle`. While it answers nothing the engine sets nothing.
+        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
+        CurTime = frame.CurTime;
+
+        // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68): `SetViewOrigin`,
+        // `SetViewAngles`, then `SetLocalViewAngles`, the local player's `pl.v_angle` (engine.dll `0x180072180`, vtable
+        // `+0x48`, `+0x58`, `+0x68`). While it answers nothing the engine sets nothing.
         Viewpoint = _view?.InterpolateViewpoint(DrawnTick);
         if (Viewpoint is { } viewpoint && Entities is { } list)
         {
+            list.SetView(viewpoint.Origin, viewpoint.Angles, frame.CurTime);
             list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw, viewpoint.LocalAngles.Roll);
         }
+
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
-        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
-        CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
 
         // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`

@@ -169,6 +169,33 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public (float Pitch, float Yaw, float Roll) LocalViewAngles { get; set; }
 
     /// <summary>
+    /// `CPrediction::SetViewOrigin` and `SetViewAngles` (`prediction.cpp:1837-1847`, `:1870-1878`), which
+    /// `CDemoPlayer::InterpolateViewpoint` calls every frame it has a view (engine.dll `0x180072180`): the local player's
+    /// origin and network origin become the view's, his angles and network angles the view angles
+    /// (`C_BasePlayer::SetViewAngles`, `c_baseplayer.cpp:706-710`), and both histories are reset at the frame's `curtime`
+    /// (`interpolatedvar.h:740-752`), so the next interpolation draws him at the view whatever prediction latched (B862).
+    /// </summary>
+    /// <param name="origin">The interpolated view origin.</param>
+    /// <param name="angles">The interpolated view angles.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    public void SetView((float X, float Y, float Z) origin, (float Pitch, float Yaw, float Roll) angles, float curtime)
+    {
+        if (Get(LocalPlayer) is not { } local)
+        {
+            return;
+        }
+
+        local.Origin[0] = local.NetworkOrigin[0] = origin.X;
+        local.Origin[1] = local.NetworkOrigin[1] = origin.Y;
+        local.Origin[2] = local.NetworkOrigin[2] = origin.Z;
+        local.OriginWatcher.Reset(curtime, local.Origin);
+        local.Angles[0] = local.NetworkAngles[0] = angles.Pitch;
+        local.Angles[1] = local.NetworkAngles[1] = angles.Yaw;
+        local.Angles[2] = local.NetworkAngles[2] = angles.Roll;
+        local.WatcherOf(local.Angles)?.Reset(curtime, local.Angles);
+    }
+
+    /// <summary>
     /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
     /// one, `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(), AngleMatrix( pl.v_angle ) ) )`.
     /// </summary>

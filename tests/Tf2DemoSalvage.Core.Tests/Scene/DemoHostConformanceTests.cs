@@ -904,6 +904,41 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// `InterpolateViewpoint`'s `SetViewOrigin` resets the local player's origin history to the view every frame before
+    /// `FRAME_RENDER_START` (`prediction.cpp:1837-1847`; engine.dll `0x180072180`, B862), so the interpolation that follows
+    /// draws him exactly at the frame's view origin, which moves between packets. The recorder runs four units a tick, the
+    /// frames are two thirds of a tick.
+    /// </summary>
+    [Test]
+    public void RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            new DemoPlayer(timeline));
+        DemoPlayer control = new(timeline);
+        List<float> seen = [];
+        List<float> expected = [];
+
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            if (control.InterpolateViewpoint(host.DrawnTick) is { } view && host.Entities?.Get(1) is { } recorder)
+            {
+                expected.Add(view.Origin.X);
+                seen.Add(recorder.Origin[0]);
+            }
+        }
+
+        (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true), string.Join(' ', seen));
+    }
+
+    /// <summary>
     /// The camera reads what the frame's one `InterpolateViewpoint` set (finding 68), the client having one `demoplayer`:
     /// each frame's <see cref="DemoHost.Viewpoint"/> is a control demo player's answer at that frame's drawn tick.
     /// </summary>
