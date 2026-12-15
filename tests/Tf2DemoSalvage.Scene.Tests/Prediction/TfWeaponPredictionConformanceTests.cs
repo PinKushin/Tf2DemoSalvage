@@ -286,6 +286,25 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFBreakableMelee::Smack` (`tf_weapon_bottle.cpp:176-184`) breaks a bottle that crits on a `ConnectedHit`, which is
+    /// the swing trace's (`tf_weaponbase_melee.cpp:959-966`): a crit's smack is refused, so the smack time stays. The
+    /// control is a smack that is not a crit, which runs as the bat's.
+    /// </summary>
+    [TestCase(true, 10.2f)]
+    [TestCase(false, -1f)]
+    public void Run_ABottlesCritSmack_IsRefusedForItsTrace(bool crit, float smackTime)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(className: "CTFBottle");
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { CurrentAttackIsCrit = crit };
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
+
+        Prediction().Run(list, Command(10.3f, 0), firstTime: true);
+
+        weapon.WeaponUnpredicted.SmackTime.ShouldBe(smackTime);
+    }
+
+    /// <summary>
     /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`) for a class whose `DoClassSpecialSkill` does nothing: attack 2 is
     /// held and the next secondary waits `GetNextSecondaryAttackDelay`'s 0.5; the control is a secondary still waiting, which
     /// `CanPerformSecondaryAttack` refuses.
@@ -408,9 +427,9 @@ public sealed class TfWeaponPredictionConformanceTests
         return stream.RandomInt(0, 9999);
     }
 
-    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMelee(int playerClass = 1)
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMelee(int playerClass = 1, string className = "CTFBat")
     {
-        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFBat", reloadsSingly: false, clip: -1);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build(className, reloadsSingly: false, clip: -1);
         player.PlayerClass = playerClass;
         weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = -1 };
         return (list, player, weapon, viewModel);
@@ -648,19 +667,21 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
-            ["scripts/tf_weapon_bat.txt"] = Encoding.UTF8.GetBytes($$"""
-                WeaponData
-                {
-                    "MeleeWeapon" "1"
-                    "primary_ammo" "None"
-                    "secondary_ammo" "None"
-                    "TimeFireDelay" "0.5"
-                    "TimeIdleEmpy" "1"
-                    "SmackDelay" "0.2"
-                    "Damage" "{{MeleeDamage}}"
-                }
-                """),
         };
+        byte[] melee = Encoding.UTF8.GetBytes($$"""
+            WeaponData
+            {
+                "MeleeWeapon" "1"
+                "primary_ammo" "None"
+                "secondary_ammo" "None"
+                "TimeFireDelay" "0.5"
+                "TimeIdleEmpy" "1"
+                "SmackDelay" "0.2"
+                "Damage" "{{MeleeDamage}}"
+            }
+            """);
+        files["scripts/tf_weapon_bat.txt"] = melee;
+        files["scripts/tf_weapon_bottle.txt"] = melee;
         return new TfWeaponData(files.GetValueOrDefault);
     }
 

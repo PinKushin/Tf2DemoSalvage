@@ -58390,8 +58390,13 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      the chamber it needs the predicted goal tube. Tests: `Run_AGrenadeLauncherFiring_TakesAPipeAndWaitsItsFireDelay`,
      `Run_AGrenadeLauncherAlreadyFiring_LetsTheFireAnimationContinue`,
      `Run_AttackWithAttack2_FiresAGrenadeLauncherButRefusesAGunsSecondary`, the refusal test's `FullClipAllAtOnce`,
-     sabotaged in two disjoint runs and a third. Left: minigun, flamethrower, sniper rifle, medigun, sticky launcher,
-     bow, PDAs and builders, knife, sword, bottle, wrench, bonesaw, fists, shovel, and the rest.
+     sabotaged in two disjoint runs and a third. **The bottle and the breakable sign landed 2026-12-15**
+     (`CTFBreakableMelee`, `tf_weapon_bottle.h:18-75`): their only frame override is `Smack`, which breaks the weapon on
+     a crit's `ConnectedHit` (`tf_weapon_bottle.cpp:176-184`), set by the swing trace (`tf_weaponbase_melee.cpp:959-966`)
+     that this machine cannot run, so a crit's smack refuses; any other smack is the bat's. The Caber
+     (`CTFStickBomb`) detonates on any connected smack and is not run. Test:
+     `Run_ABottlesCritSmack_IsRefusedForItsTrace`, both halves sabotaged. Left: minigun, flamethrower, sniper rifle,
+     medigun, sticky launcher, bow, PDAs and builders, knife, sword, wrench, bonesaw, fists, shovel, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

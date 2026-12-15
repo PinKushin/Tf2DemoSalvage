@@ -68,16 +68,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign",
         "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// The `CTFWeaponBaseMelee` classes run: none overrides a frame, attack or crit function on the client
     /// (`tf_weapon_bat.h:33`, `:57`, `tf_weapon_club.h:23`, `tf_weapon_fireaxe.h:23`, `tf_weapon_crowbar.h:23`); `CTFBat::Smack`'s
-    /// deflection is the server's (`tf_weapon_bat.cpp:149-167`).
+    /// deflection is the server's (`tf_weapon_bat.cpp:149-167`). The <see cref="Breakable"/> classes override `Smack` alone.
     /// </summary>
-    private static readonly FrozenSet<string> Melee = new[] { "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar" }.ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenSet<string> Melee = new[]
+    {
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// `CTFBreakableMelee`'s classes (`tf_weapon_bottle.h:18-75`), whose only override in a frame is `Smack`; the Ullapool
+    /// Caber's `CTFStickBomb` detonates in its own and is not run.
+    /// </summary>
+    private static readonly FrozenSet<string> Breakable = new[] { "CTFBottle", "CTFBreakableSign" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly FrozenSet<string> ScatterGuns = new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -361,6 +370,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             // no reader here.
             if (_melee && _unpredicted.SmackTime > 0f && _now > _unpredicted.SmackTime)
             {
+                // `CTFBreakableMelee::Smack` breaks on a crit's `ConnectedHit` (`tf_weapon_bottle.cpp:176-184`), the trace's.
+                if (Breakable.Contains(_className) && _local.CurrentAttackIsCrit && Refuse())
+                {
+                    return;
+                }
+
                 _unpredicted = _unpredicted with { SmackTime = -1f };
                 _nextMeleeCrit = MeleeNoCrit;
             }
