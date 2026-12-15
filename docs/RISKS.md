@@ -50379,9 +50379,8 @@ Review 1 (Fable) found the hold's first form wrong across the replay's skipped t
 for up to four ticks, as a drawn frame's, so a stretch inside the gap was missed where the walk saw it. A replay entry
 now holds unscanned only from the whole tick before, from its own entry or the drawn frame's (review 2, Fable and
 Gemini: the replay's first tick still held the drawn entry four ticks unscanned), and a longer gap scans the ticks
-since the entry (`HoldsAcross`). Per player that is at most one sample per tick of the replay's span, 1,626 on z1800,
-plus the first replayed tick's scan back to the drawn frame, at most 2,048 (`ActivityScanTicks`), against 2,048 per
-replayed tick before (*arithmetic*). Held by
+since the entry (`HoldsAcross`); a hold that breaks rolls through `ActivityBegan`'s walk as before. Its cost is the
+measurement below, not a bound stated here (reviews 2-4 found three bounds in turn incomplete). Held by
 `MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks` (red at variant
 2 against 7 on the first form), `…_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks` and
 `…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The
