@@ -58219,7 +58219,8 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines.
 - Only his origin is set from the command; his other latched variables keep their networked values.
-- The timeline's interim, below, until step 6 retires it.
+- The timeline's interim, below, until step 6 retires it. It now also holds the view offset's history (checked
+  2026-12-15, the last item before the `ShutdownPredictables` paragraph).
 
 **`CheckError`'s reset, the engine's structure (read 2026-12-14, for `fix/b862-prediction-error`).** Published source
 unless marked engine.dll:
@@ -58294,6 +58295,11 @@ Not ported in this part, each a known difference from the engine:
   player. Sabotage: the call skipped reddened it.
 - **New, read 2026-12-15:** `C_BasePlayer`'s `m_iv_vecViewOffset` is a simulation variable (`c_baseplayer.cpp:420`), which
   the movement's duck code writes (`gamemovement.cpp:1078`, `:4143`, `:4203`). The port has no watcher for it.
+  **Checked 2026-12-15, part of the timeline's interim:** the host does not receive `m_vecViewOffset` at all, and
+  every reader of the eye height (`MomentScene`'s local view, `ObserverCamera`'s chase offset, the face lighting's
+  `EyePosition`, `ScenePasstime`) reads the timeline's raw networked value. A host watcher now would have no reader
+  (D180). The watcher, the receive and the duck code's writes move with those readers when the host replaces the
+  timeline (D283).
 
 **`ShutdownPredictables` and `ReinitPredictables`, fixed 2026-12-15 (same branch).** Published source unless marked:
 - `ProcessPacketEntities` (engine.dll `0x1801f9620`) calls `OnReceivedUncompressedPacket` (vtable `+0x38`) for a full
