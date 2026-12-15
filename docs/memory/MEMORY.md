@@ -6,6 +6,7 @@
 - [[old-client-parity-is-parity]] (D288) — feature today's TF2 dropped (Speex voice) follows the old client; show diff table first.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
+- [[handoff-2026-12-14]] — D283 head `6df7b2278`: B935 and B938 merged, B929 skip falsified (docs only); next B936.
 - [[handoff-2026-12-12]] — D283 head `bd0c3fc39`: groups C (HUD, sounds) and E merged; voice research running; D, F, H, G left.
 - [[handoff-2026-12-09]] — B934 merged, main `b37add1ed` pushed with beta.72 notes UNTAGGED (D285); CI times out since B920; B933/B935, door 332 units, step 6 open.
 - Older handoffs, newest first: [[handoff-2026-12-02]] [[handoff-2026-11-30]] [[handoff-2026-11-29]] [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-24]] (beta.71) [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57) [[handoff-2026-10-21-batch-18]].
