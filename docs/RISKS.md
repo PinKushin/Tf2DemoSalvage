@@ -50378,14 +50378,13 @@ Held by `SkipFrameAnimStateConformanceTests.UpdateClientSideAnimations_ADecalRep
 Review 1 (Fable) found the hold's first form wrong across the replay's skipped ticks: it held a replay entry unscanned
 for up to four ticks, as a drawn frame's, so a stretch inside the gap was missed where the walk saw it. A replay entry
 now holds unscanned only from the whole tick before, from its own entry or the drawn frame's (review 2, Fable and
-Gemini: the replay's first tick still held the drawn entry four ticks unscanned), and a longer gap scans the ticks
-since the entry (`HoldsAcross`); a hold that breaks rolls through `ActivityBegan`'s walk as before. Its cost is the
-measurement below, not a bound stated here (reviews 2-4 found three bounds in turn incomplete). Held by
+Gemini: the replay's first tick still held the drawn entry four ticks unscanned); past that it decides as a drawn frame
+does after a gap. Its cost is measured, not bounded here (reviews 2-5 found each stated bound incomplete). Held by
 `MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks` (red at variant
 2 against 7 on the first form), `…_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks` and
-`…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The
-second form's replay (`9f29156ea`) takes 1,307 ms (measurements/2026-12-14-b938-replay-scans-its-gaps.md), with the same
-decal counts; review 2's change, which scans at most one more gap per player at the replay's first tick, is not measured.
+`…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The form that merges (`dbccda848`) replays in 1,206 ms
+(measurements/2026-12-14-b938-replay-final-form.md), the second form (`9f29156ea`) in 1,307 ms
+(measurements/2026-12-14-b938-replay-scans-its-gaps.md), both with the same decal counts.
 **What would falsify the equivalence**: a stretch of one activity begun more than 2,048 ticks before the replay's first
 tick, where the old walk keyed the roll on a tick that moved with each replayed tick and the hold keeps the first.
 *Not established*: why two base runs of one command held 75 and 67 model decals (measurements/2026-12-14-b938-decal-replay-profile.md),

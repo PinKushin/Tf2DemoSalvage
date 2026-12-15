@@ -25,4 +25,14 @@ The second form's run, 1,307 ms and 67 held. The run must report 834 posed ticks
 
 ## Result
 
+Run at 19:45 on `08d7ee8e6` (code as `dbccda848`), after a build reporting 0 errors, nothing else holding the lock:
+
+- `model decals: a seek to 20000 replayed ticks 18374-19999, posing 834 of them, in 1206 ms (lookback 150, skipped
+  ticks 17, building 434, posing 234 of which simulate 126, bones 1, skin 0; the rest placing decals); 67 held`
+- `static prop decals by tick 20000: 868 prop hits due, 91 props and 9 entities decaled, 67 model decals held in all;
+  refused 30 took no triangle; 13 player or no decal material`
+
 ## Verdict
+
+**Confirmed**: 1,206 ms, below 2,000, over the same 834 posed ticks from 18374, with 67 held and the second form's
+static prop decal counts.
