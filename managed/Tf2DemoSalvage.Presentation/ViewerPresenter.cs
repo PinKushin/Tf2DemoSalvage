@@ -1698,6 +1698,27 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The open demo's player as TF2's (D283), which draws the classes it has taken over; null with no demo.</summary>
     private DemoPlayback? _playback;
 
+    /// <summary>
+    /// What one entity list's predicted commands do to the local weapon (B862): one machine per list, since its unpredicted
+    /// fields are that list's, made at the first command, since the install can arrive after the demo. Without an install
+    /// nothing runs, and the weapon keeps what the packets said.
+    /// </summary>
+    internal Action<ClientEntityList, PredictedCommand, bool> WeaponPrediction()
+    {
+        Scene.Prediction.TfWeaponPrediction? machine = null;
+        return (list, command, firstTime) =>
+        {
+            if (machine is null && _game is { } game)
+            {
+                ItemSchema? items = game.Weapons.Items;
+                machine = new Scene.Prediction.TfWeaponPrediction(
+                    new TfWeaponData(path => game.HudArchives?.Read(path)), items is null ? null : new AttributeHooks(items), items);
+            }
+
+            machine?.Run(list, command, firstTime);
+        };
+    }
+
     /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>
     private void ClosePlayback()
     {
@@ -1790,6 +1811,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     // Read per frame: `Bind` makes the prediction after the playback (B862).
                     LocalPrediction = (tick, input) => _demoSystems.Prediction?.FrameThrough(tick, input),
+                    CommandSimulation = WeaponPrediction(),
                 },
                 SnapshotSpacing.ForMachine(played.LastTick * played.IntervalPerTick),
                 () => new DemoPlayer(played) { ConVars = _demoSystems.ViewConVars });
