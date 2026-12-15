@@ -568,14 +568,19 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         }
 
         _jumps = jumps;
+        _landedTick = BitConverter.DoubleToInt64Bits(tick);
         return true;
     }
+
+    /// <summary>The bits of the drawn tick the host last landed on, which a paused frame holds; null before the first.</summary>
+    private long? _landedTick;
 
     /// <summary>
     /// Puts each player the host holds where it draws him, with the eyes it sees through (step 5, `ClientEntityList.Placed`),
     /// and when <paramref name="posed"/> gives him the pose it left him in (D283 step 6, group A players, step 4). Every
     /// player the host has is posed by it, a custom model included. The recorder of a point-of-view demo is posed on his
-    /// `pl.v_angle`, which the host's own demo player hands him (finding 68).
+    /// `EyeAngles()` (`ClientEntityList.LocalEyeAngles`, B936), built from the `pl.v_angle` the host's own demo player hands
+    /// him (finding 68).
     /// </summary>
     /// <param name="tick">The drawn tick.</param>
     /// <param name="into">The timeline's players, replaced in place.</param>
@@ -599,6 +604,29 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 drawn[index] = posed && list.Get(player.EntityIndex)?.PlayerPose() is { } pose ? placed with { HostPose = pose } : placed;
             }
         }
+    }
+
+    /// <summary>
+    /// The recorder's `EyeAngles()` on <paramref name="viewAngles"/>, his `pl.v_angle`: turned by his move parent's
+    /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
+    /// <see cref="PlayPlayers"/> lands it. Read only where the host last landed on <paramref name="tick"/>, which a paused
+    /// frame holds (the view's own <c>ViewpointAt</c> lands it first, B944): a jump the walk has yet to reach leaves the host
+    /// on the frame before it, whose parent is not this frame's, so it, no host, or no local player in it gives the angles
+    /// themselves.
+    /// </summary>
+    /// <param name="tick">The drawn frame's playback position.</param>
+    /// <param name="viewAngles">His `pl.v_angle` this frame.</param>
+    /// <param name="interpolating">False while paused.</param>
+    /// <returns>His eyes in the world.</returns>
+    internal (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+        double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating)
+    {
+        _ = Advance(tick, interpolating);
+
+        // The same value the landing frame was handed, not a computed one, so identity of its bits and not a tolerance.
+        return _landedTick == BitConverter.DoubleToInt64Bits(tick) && Playback is { Host.Entities: { } list } && list.Get(list.LocalPlayer) is { } local
+            ? ClientEntityList.EyeAngles(local, viewAngles)
+            : viewAngles;
     }
 
     private const string PlayerClass = "CTFPlayer";

@@ -379,7 +379,7 @@ public sealed class DemoHost : IDisposable
         Viewpoint = _view?.InterpolateViewpoint(DrawnTick);
         if (Viewpoint is { } viewpoint && Entities is { } list)
         {
-            list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw);
+            list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw, viewpoint.LocalAngles.Roll);
         }
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
@@ -433,7 +433,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// The fog `CViewRender::RenderView` draws after the last <see cref="RunFrame"/>, on its `curtime` and the local player's
-    /// `pl.v_angle`, in the engine's order: `DrawMonitors` (`viewrender.cpp:2074-2081`), then the 3D sky's view, which
+    /// `EyeAngles()` (<see cref="ClientEntityList.LocalEyeAngles"/>), in the engine's order: `DrawMonitors` (`viewrender.cpp:2074-2081`), then the 3D sky's view, which
     /// `AddViewToScene` draws at once (`:2101-2104`, `CSimpleRenderExecutor::AddView` `:924-929`) and whose `DrawInternal`
     /// runs `Enable3dSkyboxFog` (`:4894`), then `ViewDrawScene`'s `EnableWorldFog` (`:2119`, `:4708-4735`). Sets
     /// <see cref="MonitorsDrawn"/>, <see cref="SkyFog"/> and <see cref="WorldFog"/>; each `EnableWorldFog` writes the
@@ -497,7 +497,11 @@ public sealed class DemoHost : IDisposable
         }
 
         bool hasLocal = TryLocal(out EntityState? local);
-        (float Pitch, float Yaw) eye = hasLocal ? Entities!.LocalViewAngles : default;
+        // `GetFogColor`'s `pbp->EyeVectors` (`viewrender.cpp:1560`, `:1764`): `EyeAngles()`, in the world (B936).
+        // `hasLocal` holds the entity at `_playerSlot + 1`, which is `LocalPlayer` wherever either is set.
+        (float Pitch, float Yaw) eye = hasLocal && Entities!.Get(Entities.LocalPlayer) is { } player
+            ? Entities.LocalEyeAngles(player)
+            : default;
         _monitorsDrawn = gates.DrawMonitors ? DrawMonitors(hasLocal, CurTime, eye) : [];
         SkyFog = hasLocal && gates.Skybox3dVisible && local!.Skybox3dArea() != NoSkyArea
             ? _fog.Sky(local.SkyboxFogParams(), eye)

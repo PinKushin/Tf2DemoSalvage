@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -162,14 +163,51 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public float InterpolationFraction { get; set; }
 
     /// <summary>
-    /// The local player's `pl.v_angle`, pitch and yaw: what `CDemoPlayer::InterpolateViewpoint` last handed
-    /// `SetLocalViewAngles` (finding 68), which his anim state reads in place of his received eye angles.
+    /// The local player's `pl.v_angle`: what `CDemoPlayer::InterpolateViewpoint` last handed `SetLocalViewAngles`
+    /// (finding 68), relative to his move parent; <see cref="LocalEyeAngles"/> turns it into the world.
     /// </summary>
-    public (float Pitch, float Yaw) LocalViewAngles { get; set; }
+    public (float Pitch, float Yaw, float Roll) LocalViewAngles { get; set; }
 
-    /// <summary>`C_TFPlayer::EyeAngles()` (`c_tf_player.cpp:7280-7290`): the local player's `pl.v_angle` outside a kill cam, anyone else's `m_angEyeAngles`.</summary>
+    /// <summary>
+    /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
+    /// one, `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(), AngleMatrix( pl.v_angle ) ) )`.
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <returns>His eyes in the world.</returns>
+    internal (float Pitch, float Yaw) LocalEyeAngles(ClientEntity local)
+    {
+        (float pitch, float yaw, float _) = EyeAngles(local, LocalViewAngles);
+        return (pitch, yaw);
+    }
+
+    /// <summary>
+    /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`) on a given `pl.v_angle`, roll included: the angles
+    /// themselves without a move parent, else `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(),
+    /// AngleMatrix( pl.v_angle ) ) )`.
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <param name="viewAngles">His `pl.v_angle`.</param>
+    /// <returns>His eyes in the world.</returns>
+    public static (float Pitch, float Yaw, float Roll) EyeAngles(ClientEntity local, (float Pitch, float Yaw, float Roll) viewAngles)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        if (local.MoveParent is not { } parent)
+        {
+            return viewAngles;
+        }
+
+        Span<float> parentFrame = stackalloc float[ValveMatrix.Length];
+        Span<float> eyes = stackalloc float[ValveMatrix.Length];
+        Span<float> world = stackalloc float[ValveMatrix.Length];
+        parent.EntityToWorld(parentFrame);
+        ValveMatrix.AngleMatrix(viewAngles.Pitch, viewAngles.Yaw, viewAngles.Roll, eyes);
+        ValveMatrix.ConcatTransforms(parentFrame, eyes, world);
+        return ValveMatrix.MatrixAngles(world);
+    }
+
+    /// <summary>`C_TFPlayer::EyeAngles()` (`c_tf_player.cpp:7280-7290`): the local player's <see cref="LocalEyeAngles"/> outside a kill cam, anyone else's `m_angEyeAngles`.</summary>
     private (float Pitch, float Yaw) EyeAnglesOf(ClientEntity entity) =>
-        entity.Index == LocalPlayer ? LocalViewAngles : (entity.EyeAngles[0], entity.EyeAngles[1]);
+        entity.Index == LocalPlayer ? LocalEyeAngles(entity) : (entity.EyeAngles[0], entity.EyeAngles[1]);
 
     /// <summary>
     /// A player where the host draws him and with the eyes it sees through (D283 step 6, group A players, step 5): his
@@ -878,9 +916,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <remarks>
     /// The local player's are his `EyeAngles()` instead (`:4279-4284`): `pl.v_angle` outside a kill cam
-    /// (`c_tf_player.cpp:7280-7290`, `baseplayer_shared.cpp:303-311`; `g_nKillCamMode` is never assigned on the client),
-    /// <see cref="LocalViewAngles"/>. Not ported: a parented local player's eyes rotated into the world (`:312-321`), and
-    /// the active weapon's `UpdateAllViewmodelAddons`.
+    /// (`c_tf_player.cpp:7280-7290`, `baseplayer_shared.cpp:303-321`; `g_nKillCamMode` is never assigned on the client),
+    /// rotated into the world by a move parent: <see cref="LocalEyeAngles"/>. Not ported: the active weapon's
+    /// `UpdateAllViewmodelAddons`.
     /// </remarks>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>

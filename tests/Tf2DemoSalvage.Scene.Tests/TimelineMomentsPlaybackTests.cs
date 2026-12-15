@@ -53,6 +53,48 @@ public sealed class TimelineMomentsPlaybackTests
 
     private const int SecondCorpseTick = 105;
 
+    /// <summary>
+    /// The recorder's eyes for the observer views are `EyeAngles()` (`baseplayer_shared.cpp:312-321`, B936), from the host
+    /// the frame landed: on a parent turned 180, a `pl.v_angle` yaw of 10 is −170 in the world, roll kept. Without a host
+    /// the angles come back as they went in.
+    /// </summary>
+    [Test]
+    public void RecorderEyeAngles_OnAParentTurned180_TurnWithTheParentInTheHost()
+    {
+        byte[] demo = SyntheticFog.Demo([SyntheticFog.A], SyntheticFog.ControllerA, null, parentYaw: 180f);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments hosted = new(DemoTimeline.Build(demo)) { Playback = playback };
+
+        (float Pitch, float Yaw, float Roll) eyes = hosted.RecorderEyeAngles(3, (0f, 10f, 5f), interpolating: true);
+
+        new TimelineMoments(DemoTimeline.Build(demo)).RecorderEyeAngles(3, (0f, 10f, 5f), interpolating: true)
+            .ShouldBe((0f, 10f, 5f));
+        playback.Host.Entities.ShouldNotBeNull().Get(SyntheticFog.PlayerIndex).ShouldNotBeNull()
+            .MoveParent.ShouldNotBeNull().Index.ShouldBe(SyntheticFog.ParentIndex);
+        eyes.Pitch.ShouldBe(0f, 0.001f);
+        eyes.Yaw.ShouldBe(-170f, 0.001f);
+        eyes.Roll.ShouldBe(5f, 0.001f);
+    }
+
+    /// <summary>
+    /// The host turns the eyes only on the tick it landed on: a frame it has not reached (a jump the walk has yet to reach
+    /// leaves it on the frame before, B944) gets the `pl.v_angle` it was handed, since the parent there is another frame's.
+    /// The paused frame on the tick landed is the control, turned as playing turned it.
+    /// </summary>
+    [Test]
+    public void RecorderEyeAngles_OnATickTheHostHasNotLanded_AreTheAnglesHanded()
+    {
+        byte[] demo = SyntheticFog.Demo([SyntheticFog.A], SyntheticFog.ControllerA, null, parentYaw: 180f);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments hosted = new(DemoTimeline.Build(demo)) { Playback = playback };
+        _ = hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: true);
+
+        hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: false).Yaw.ShouldBe(-170f, 0.001f);
+        hosted.RecorderEyeAngles(4, (0f, 10f, 0f), interpolating: false).ShouldBe((0f, 10f, 0f));
+    }
+
     private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null) =>
         new(DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null)))
         {

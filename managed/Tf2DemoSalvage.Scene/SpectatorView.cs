@@ -67,6 +67,17 @@ public interface IEyeSource
             into.Add(player);
         }
     }
+
+    /// <summary>
+    /// The recorder's `EyeAngles()` (`baseplayer_shared.cpp:303-321`) on his `pl.v_angle`: turned by his move parent where
+    /// the source knows one (B936).
+    /// </summary>
+    /// <param name="tick">The drawn frame's playback position, the fraction included.</param>
+    /// <param name="viewAngles">His `pl.v_angle` this frame.</param>
+    /// <param name="interpolating">False while paused.</param>
+    /// <returns>His eyes in the world; a stand-in without a host answers the angles themselves.</returns>
+    public (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+        double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating = true) => viewAngles;
 }
 
 /// <summary>A demo timeline, as a source of eyes.</summary>
@@ -100,6 +111,11 @@ public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player, Timel
         timeline.PlayersAt(tick, into, interpolating);
         moments?.PlayPlayers(tick, into, interpolating, posed: false);
     }
+
+    /// <inheritdoc/>
+    public (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+        double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating = true) =>
+        moments is { } shared ? shared.RecorderEyeAngles(tick, viewAngles, interpolating) : viewAngles;
 }
 
 /// <summary>Whose eyes the first-person view is using, and where they are.</summary>
@@ -942,7 +958,7 @@ public sealed class SpectatorView
             recorder.IsAlive,
             Ducking(recorder),
             recorder.ModelScale ?? 1f,
-            recorded.LocalAngles,
+            eyes.RecorderEyeAngles(tick, recorded.LocalAngles, Interpolating?.Invoke() ?? true),
             recorder.ViewOffsetZ ?? PlayerEye.Standing(recorder.PlayerClass ?? 0),
             RagdollOf?.Invoke(recorder.EntityIndex, whole));
 

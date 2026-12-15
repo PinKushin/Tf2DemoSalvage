@@ -23,7 +23,7 @@ public sealed class ClientEntityPlacedPlayerConformanceTests
         entity.Origin[2] = 30f;
         entity.EyeAngles[0] = 5f;
         entity.EyeAngles[1] = 90f;
-        list.LocalViewAngles = (7f, 45f);
+        list.LocalViewAngles = (7f, 45f, 0f);
         return (list, entity);
     }
 

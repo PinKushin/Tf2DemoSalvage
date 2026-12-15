@@ -1,6 +1,7 @@
 using System;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Content.Bsp;
 
@@ -82,26 +83,11 @@ public readonly record struct PropTransform
         _originZ = z;
         _scale = scale;
 
-        (float sinYaw, float cosYaw) = MathF.SinCos(Radians(yaw));
-        (float sinPitch, float cosPitch) = MathF.SinCos(Radians(pitch));
-        (float sinRoll, float cosRoll) = MathF.SinCos(Radians(roll));
-
-        _m00 = cosPitch * cosYaw;
-        _m10 = cosPitch * sinYaw;
-        _m20 = -sinPitch;
-
-        float cosRollCosYaw = cosRoll * cosYaw;
-        float cosRollSinYaw = cosRoll * sinYaw;
-        float sinRollCosYaw = sinRoll * cosYaw;
-        float sinRollSinYaw = sinRoll * sinYaw;
-
-        _m01 = (sinPitch * sinRollCosYaw) - cosRollSinYaw;
-        _m11 = (sinPitch * sinRollSinYaw) + cosRollCosYaw;
-        _m21 = sinRoll * cosPitch;
-
-        _m02 = (sinPitch * cosRollCosYaw) + sinRollSinYaw;
-        _m12 = (sinPitch * cosRollSinYaw) - sinRollCosYaw;
-        _m22 = cosRoll * cosPitch;
+        Span<float> m = stackalloc float[ValveMatrix.Length];
+        ValveMatrix.AngleMatrix(pitch, yaw, roll, m);
+        (_m00, _m01, _m02) = (m[0], m[1], m[2]);
+        (_m10, _m11, _m12) = (m[4], m[5], m[6]);
+        (_m20, _m21, _m22) = (m[8], m[9], m[10]);
     }
 
     /// <summary>Places one of the model's vertices in the world.</summary>
@@ -228,11 +214,14 @@ public readonly record struct PropTransform
     /// <summary>Where this transform puts its own origin.</summary>
     public float OriginZ => _originZ;
 
+    /// <summary>`AndSIMD( rowA, lastMask )` in a rotation lane: +0, which an exact zero sum of −0 products adds to.</summary>
+    private const float MaskedLane = 0f;
+
     /// <summary>This transform composed with one expressed in its space.</summary>
     /// <param name="child">The child's transform, relative to this one.</param>
     /// <returns>The child's transform in the space this one is expressed in.</returns>
     /// <remarks>
-    /// **Valve's <c>ConcatTransforms</c>** (<c>mathlib_base.cpp:658</c>), which for a 3×4 matrix is
+    /// **Valve's <c>ConcatTransforms</c>** (<c>mathlib_base.cpp:657-718</c>), which for a 3×4 matrix is
     /// the rotations multiplied and the child's translation carried through the parent's rotation
     /// before the parent's own is added:
     ///
@@ -256,28 +245,32 @@ public readonly record struct PropTransform
         // Rotation: this ∘ child, row by row. Written out rather than looped because the fields are
         // separate floats — a record struct rather than an array, for the reason the type's own
         // remarks give.
-        float m00 = (_m00 * child._m00) + (_m01 * child._m10) + (_m02 * child._m20);
-        float m01 = (_m00 * child._m01) + (_m01 * child._m11) + (_m02 * child._m21);
-        float m02 = (_m00 * child._m02) + (_m01 * child._m12) + (_m02 * child._m22);
+        // `mul0 + (mul1 + mul2)`, the shipped SIMD form's association (`mathlib_base.cpp:686`, as `ValveMatrix.ConcatTransforms`),
+        // then the masked translation add (`:706-712`), zero in every rotation lane: it turns a −0 sum into +0.
+        float m00 = (_m00 * child._m00) + ((_m01 * child._m10) + (_m02 * child._m20)) + MaskedLane;
+        float m01 = (_m00 * child._m01) + ((_m01 * child._m11) + (_m02 * child._m21)) + MaskedLane;
+        float m02 = (_m00 * child._m02) + ((_m01 * child._m12) + (_m02 * child._m22)) + MaskedLane;
 
-        float m10 = (_m10 * child._m00) + (_m11 * child._m10) + (_m12 * child._m20);
-        float m11 = (_m10 * child._m01) + (_m11 * child._m11) + (_m12 * child._m21);
-        float m12 = (_m10 * child._m02) + (_m11 * child._m12) + (_m12 * child._m22);
+        float m10 = (_m10 * child._m00) + ((_m11 * child._m10) + (_m12 * child._m20)) + MaskedLane;
+        float m11 = (_m10 * child._m01) + ((_m11 * child._m11) + (_m12 * child._m21)) + MaskedLane;
+        float m12 = (_m10 * child._m02) + ((_m11 * child._m12) + (_m12 * child._m22)) + MaskedLane;
 
-        float m20 = (_m20 * child._m00) + (_m21 * child._m10) + (_m22 * child._m20);
-        float m21 = (_m20 * child._m01) + (_m21 * child._m11) + (_m22 * child._m21);
-        float m22 = (_m20 * child._m02) + (_m21 * child._m12) + (_m22 * child._m22);
+        float m20 = (_m20 * child._m00) + ((_m21 * child._m10) + (_m22 * child._m20)) + MaskedLane;
+        float m21 = (_m20 * child._m01) + ((_m21 * child._m11) + (_m22 * child._m21)) + MaskedLane;
+        float m22 = (_m20 * child._m02) + ((_m21 * child._m12) + (_m22 * child._m22)) + MaskedLane;
 
         // **The child's origin is SCALED by this one before being rotated into place.** A parent
         // drawn at half size holds its children half as far away, which is what a nested placement
         // means; leaving the scale out moves a child correctly only while the parent is at 1.
-        (float x, float y, float z) = Rotate(
-            child._originX * _scale, child._originY * _scale, child._originZ * _scale);
+        // Lane three is the same `mul0 + (mul1 + mul2)` with the parent's translation as the masked add.
+        float ox = child._originX * _scale;
+        float oy = child._originY * _scale;
+        float oz = child._originZ * _scale;
 
         return new PropTransform(
-            _originX + x,
-            _originY + y,
-            _originZ + z,
+            (_m00 * ox) + ((_m01 * oy) + (_m02 * oz)) + _originX,
+            (_m10 * ox) + ((_m11 * oy) + (_m12 * oz)) + _originY,
+            (_m20 * ox) + ((_m21 * oy) + (_m22 * oz)) + _originZ,
             _scale * child._scale,
             m00, m01, m02,
             m10, m11, m12,
@@ -312,7 +305,7 @@ public readonly record struct PropTransform
     {
         // **One `MatrixAngles`, not two.** This used to carry its own copy of the branch above, and
         // `CalcBoneDerivatives` needed the same function on a bone matrix — so the arithmetic now
-        // lives in `StudioBones.ToAngles` and this lays its rotation out as the twelve floats that
+        // lives in `ValveMatrix.MatrixAngles` and this lays its rotation out as the twelve floats that
         // takes. The translation and scale a `PropPlacement` also holds are not part of the
         // question, so they are left out rather than zeroed into a shared type.
         Span<float> matrix =
@@ -322,7 +315,7 @@ public readonly record struct PropTransform
             _m20, _m21, _m22, 0f,
         ];
 
-        return StudioBones.ToAngles(matrix);
+        return ValveMatrix.MatrixAngles(matrix);
     }
 
     /// <summary>A parented entity's absolute angles, as <c>CalcAbsolutePosition</c> decides them.</summary>
@@ -371,6 +364,4 @@ public readonly record struct PropTransform
                 0f, 0f, 0f, localAngles.Pitch, localAngles.Yaw, localAngles.Roll, 1f))
             .Angles();
     }
-
-    private static float Radians(float degrees) => degrees * (MathF.PI / 180f);
 }

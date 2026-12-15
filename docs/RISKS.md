@@ -50506,7 +50506,43 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
-## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
+## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
+
+**Read** (published source): the local player's anim state runs on `EyeAngles()` (`c_tf_player.cpp:4279-4284`), which a
+move parent turns (`baseplayer_shared.cpp:312-321`). `DemoTimeline.LocalPlayer` animates the recorder on
+`viewpoint.LocalAngles`, unturned, and the timeline keeps no move parent for a player, so it cannot turn them.
+`TimelineMoments.PlayPlayers` replaces the timeline's player with the host's (B936) except where `Advance` does not land:
+a paused frame, and a jump the walk has yet to reach (`IMomentSource.cs:591`). Those frames draw the timeline's player,
+so on a parented recorder they draw his old eyes. Shows only for a recorder parented to something turned, on those frames.
+The observer views' `RecorderEyeAngles` (B936) has the same gap on a jump not yet reached: it reads the host only on the
+tick the host last landed on (a paused frame holds that one), so on the frames before the walk arrives it hands back the
+unturned `pl.v_angle`, the observer views' old eyes, rather than turning them by the old frame's parent (Sonnet, Gemini,
+Fable, B936 review 5). While paused it keeps them until the drawn tick next changes, because `SpectatorView.Eye` caches
+the view by tick, so a walk that arrives during the pause does not reach it (Fable, B936 review 6).
+**Not a design yet, and probably none needed.** Rebuilding the parent rotation in the timeline would be a second copy of
+the host's. The owner, 2026-12-14: *"the timeline shoiuld be coming out for the most part isnt it? ... like we were
+redoing it, thats what we have been building towards"*: D283 moves every reader off the timeline onto the host, so this
+closes when the players' paused and not-yet-landed frames stop falling back to the timeline. Split from B936 (D289).
+
+## B943 — a bone-merged parent's frame is the base `GetAimEntOrigin`, not `C_BaseAnimating`'s (2026-12-14) — OPEN
+
+**Read** (published source): `MoveToAimEnt` (`c_baseentity.cpp:4294-4301`) reads `GetAimEntOrigin`, whose base gives the
+parent's abs angles; `C_BaseAnimating::GetAimEntOrigin` (`c_baseanimating.cpp:5986-6000`) gives `GetRenderAngles` under
+`EF_BONEMERGE | EF_BONEMERGE_FASTCULL`, else the bone-merge cache's follow bone, else the base. `ClientEntity.EntityToWorld`
+takes the base for every parent, because the host has no bones and no render angles. Pinned as the base by
+`LocalEyeAngles_OnABoneMergedParent_TakeItsAimEntitysTurn`. Needs a way for the host to read a model's bones (B942 needs
+the same). Split from B936 (D289).
+
+## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN
+
+**Read** (published source): `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`) reads a named attachment through
+`GetAttachment`, which needs the parent's bones, and falls through to the parent's `EntityToWorldTransform()` only when the
+attachment is not found (`:4336-4342`). The host has no bones, so `ClientEntity.EntityToWorld` always falls through;
+`LocalEyeAngles_OnAParentHungOnAnAttachment_TakeTheFallThroughToTheGrandparent` pins that gap, not the engine. Needs a way
+for Core's host to read a model's bones and attachments, which it cannot load today: a layering change. Split from B936
+(D289).
+
+## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — FIXED 2026-12-14 (B942, B943, B944 split off, D289)
 
 **Read** (published source): `GetFogColor` and `GetSkyboxFogColor` take `forward` from `pbp->EyeVectors`
 (`viewrender.cpp:1560`, `:1764`), and `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns `pl.v_angle` only
@@ -50517,6 +50553,56 @@ AngleMatrix( v_angle ) ) )`. The host's `PlayerFog` (D283 group B, finding 118) 
 host; the anim state's eye angles carry the same gap (`ClientEntityList.UpdateClientSideAnimations`). Shows only for a
 recorder parented to a moving entity with a `blend` fog controller. Next step: the host's `CalcAbsolutePosition`, then
 both readers through it.
+
+**Fixed, 2026-12-14** (read from published source): `ClientEntity.EntityToWorld` ports `CalcAbsolutePosition`'s rotation
+(`c_baseentity.cpp:4350-4427`): no parent, `AngleMatrix( GetLocalAngles() )` and `NormalizeAngles` (`cdll_util.cpp:181-197`)
+for the abs angles; `EF_BONEMERGE`, `MoveToAimEnt` (`:4294-4301`), the parent's abs angles; otherwise
+`ConcatTransforms( GetParentToWorldTransform(), AngleMatrix( GetLocalAngles() ) )` with the zero-angle copy shortcut.
+`ClientEntityList.LocalEyeAngles` is `EyeAngles()` (`baseplayer_shared.cpp:303-321`) through it, and the host's three
+readers take it: the fog's eye in `DemoHost`, and through `EyeAnglesOf` the host's local-player anim state and `Placed`'s
+eye for the scene player. `PropTransform.Concat` takes the same `a + (b + c)` association in all four lanes, then the masked
+add: `+ 0` in the three rotation lanes and the parent's translation in the fourth (which was a left-to-right sum through
+`Rotate`), and `StaticPropCollision`'s own
+`AngleMatrix` copy now calls `ValveMatrix`. A parent chain that loops ends at the re-entered entity, as the engine's
+`EFL_DIRTY_ABSTRANSFORM` ends it (`c_baseentity.cpp:4360-4374`); the engine returns that entity's stale frame, which the
+host does not keep, so it answers as unparented: **not parity**, reached only by a demo whose `moveparent` chain loops (none
+measured; whether a server can send one is not read).
+`LocalViewAngles` now carries `v_angle`'s roll, which reaches the result only in `MatrixAngles`' gimbal branch.
+`AngleMatrix`, `ConcatTransforms` and `MatrixAngles` are one copy in `Core.Primitives.ValveMatrix`, which `PropTransform`,
+the bone derivatives, the corpse placement and `SceneFlags` now share (`SceneFlags`' own copy multiplied `sr*sp*cy` where
+the engine has `sp*(sr*cy)`). `ConcatTransforms` follows the shipped SIMD form (`mathlib_base.cpp:669-712`): `mul0 + (mul1
++ mul2)`, then the masked translation added to every lane, so a −0 rotation lane becomes +0.
+*Tested*: five parented `LocalEyeAngles_*` cases and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all
+red with the parent's frame replaced by the identity, the bone-merge case alone red with its branch disabled; the sixth,
+`LocalEyeAngles_OnARolledParent_*` (a parent rolled 90 turns a pitch into a yaw), red with the unparented roll zeroed; the seventh, `LocalEyeAngles_LookingStraightUpWithARoll_*` (`v_angle`
+rolled 45 looking straight up, the gimbal branch), red with the roll zeroed;
+`EntityToWorld_AnEntityParentedToItself_EndsAtTheReentry`, red with the guard left set after the first call;
+`Concat_ThePairsThatTellTheAssociationApart_MatchesConcatTransformsBitForBit`, one case red with the translation lane
+summed left to right and the other with one rotation lane unmasked;
+`EntityToWorld_WithNoParent_NormalizesTheAngles`; `EntityToWorld_AZeroAngledChild_*`, red with the copy shortcut
+disabled; `ValveMatrixConformanceTests`' two `ConcatTransforms` cases (the association and the −0), both red
+on the left-to-right sum; and `RunFrame_ABlendingControllerOnATurnedParent_MixesByTheEyesInTheWorld`
+through `DemoHost` (the primary colour on a parent turned 180, with a control that the host linked the parent), red with
+the eyes taken from an unparented entity.
+**Also fixed on this branch, 2026-12-14**: the observer views' own eyes. `CalcChaseCamView` with no target, `CalcInEyeCamView`
+with none and the death cam read the player's `EyeAngles()` (`c_baseplayer.cpp:1487`, `:1732`); `SpectatorView` handed
+them the recorded `pl.v_angle`. It now asks `IEyeSource.RecorderEyeAngles`, which `TimelineMoments` answers from the host
+(`ClientEntityList.EyeAngles`, roll kept). *Tested*: `Eye_AChaseWithNoTarget_TakesTheRecordersEyesInTheWorld`, red with
+the recorded angles; `RecorderEyeAngles_OnAParentTurned180_TurnWithTheParentInTheHost`, red with the host's local player
+missed; `RecorderEyeAngles_OnATickTheHostHasNotLanded_AreTheAnglesHanded`, red with the landed-tick check loosened to
+any landing; `EyeAngles_WithAndWithoutAParent_KeepTheRoll`, red with the roll zeroed. `DemoHost`'s fallback for a local player
+with no entity was dead (`TryLocal` holds the entity at `_playerSlot + 1`, which is `LocalPlayer` wherever either is set)
+and is deleted.
+**Split off at the owner's direction (2026-12-14, D289)**: the attachment fall-through is B942, the animating bone-merge
+override B943, the timeline's own local player B944, each on its own branch. `C_TFPlayer::EyeAngles`
+(`c_tf_player.cpp:7280-7290`) answers `m_angEyeAngles` instead while `g_nKillCamMode` is set; the SDK only ever
+initialises it to `OBS_MODE_NONE` (`c_baseplayer.cpp:72`), so the branch is not taken here.
+
+The loop guard is a flag on the entity, written while reading, so it needs one walker at a time per entity. Each
+host has its own entities (the walk and recorder hosts through `StateCopy`), and every reader runs on the thread that
+drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:589-607`) and the observer eyes only
+through `RecorderEyeAngles`, both on the frame thread, and the off-thread checkpoint pass binds no playback, so it reaches
+neither. Read 2026-12-14 (Fable, review round 4). No demo with a parented recorder has been measured.
 
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — FIXED IN CODE 2026-12-14 (not reproduced; the instrument reports at the next phase 2)
 
