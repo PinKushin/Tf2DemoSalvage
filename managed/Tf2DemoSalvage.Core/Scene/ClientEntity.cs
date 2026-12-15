@@ -530,6 +530,13 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_bFeignDeathReady` (`DT_TFPlayerShared`, `tf_player_shared.cpp:406`).</summary>
     public bool FeignDeathReady { get; set; }
 
+    /// <summary>
+    /// A TF player's `m_iNextMeleeCrit` (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`): `MELEE_NOCRIT` 0, `MELEE_MINICRIT`
+    /// 1, `MELEE_CRIT` 2 (`tf_player_shared.h:51-53`). Written only by an update that carries it, so a predicted smack's
+    /// reset holds until the server's arrives.
+    /// </summary>
+    public int NextMeleeCrit { get; set; }
+
     /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
     public bool HasPasstimeBall { get; set; }
 

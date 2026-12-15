@@ -148,6 +148,7 @@ public static class EngineConVars
 
         // The predicted crit roll's (B862): `tf_weaponbase.cpp:84`, `:277`; `basecombatweapon_shared.cpp:60-62`.
         new("tf_weapon_criticals", "1", Replicated: true, Cheat: false),
+        new("tf_weapon_criticals_melee", "1", Replicated: true, Cheat: false),
         new("tf_weapon_criticals_nopred", "1.0", Replicated: true, Cheat: true),
         new("tf_weapon_criticals_bucket_cap", "1000.0", Replicated: true, Cheat: true),
         new("tf_weapon_criticals_bucket_bottom", "-250.0", Replicated: true, Cheat: true),

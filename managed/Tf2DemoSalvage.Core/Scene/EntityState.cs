@@ -977,6 +977,9 @@ public sealed partial class EntityState
     /// <summary>`m_flSimulationTime`'s key.</summary>
     internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
 
+    /// <summary>`m_iNextMeleeCrit`'s key (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`).</summary>
+    internal const string NextMeleeCritKey = "DT_TFPlayerShared.m_iNextMeleeCrit";
+
     /// <summary>`m_flCycle`'s key.</summary>
     private const string CycleKey = $"{ServerAnimationTable}.{CycleProperty}";
 
@@ -1008,6 +1011,11 @@ public sealed partial class EntityState
         if (key.Equals(NewSequenceParityKey, StringComparison.Ordinal))
         {
             return sent with { NewSequenceParity = true };
+        }
+
+        if (key.Equals(NextMeleeCritKey, StringComparison.Ordinal))
+        {
+            return sent with { NextMeleeCrit = true };
         }
 
         // Either table `Effects()` reads: a viewmodel declares its own copy.

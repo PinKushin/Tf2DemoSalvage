@@ -32,9 +32,12 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_VM_RELOAD"] = (ReloadLoop, 0.25f),
         ["ACT_RELOAD_FINISH"] = (ReloadFinish, 0.5f),
         ["ACT_VM_PRIMARYATTACK"] = (Fire, 0.4f),
+        ["ACT_VM_HITCENTER"] = (HitCenter, 0.6f),
+        ["ACT_VM_SWINGHARD"] = (SwingHard, 0.7f),
     };
 
-    private const int Fire = 6, Damage = 6, Bullets = 10;
+    private const int Fire = 6, HitCenter = 7, SwingHard = 8, Damage = 6, Bullets = 10, MeleeDamage = 35;
+    private const int MeleeCrit = 2; // MELEE_CRIT, tf_player_shared.h:53
     private const int CritBoosted = 11, KingBuffed = 113; // TF_COND_CRITBOOSTED, TF_COND_KING_BUFFED, tf_shareddefs.h
     private const int Red = 2, Blue = 3;
 
@@ -186,11 +189,134 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.WeaponLocal.CurrentSeed == -1 ? -1 : 0, weapon.WeaponCrits.LastRapidFireCritCheckTime).ShouldBe((seedSet, seedSet == -1 ? lastCheck : 10f));
     }
 
-    private static int RollFor(int commandNumber)
+    /// <summary>
+    /// A swing (`CTFWeaponBaseMelee::PrimaryAttack` and `Swing`, `tf_weaponbase_melee.cpp:187-323`): the next primary and
+    /// secondary attacks wait the script's 0.5, idle waits that plus `TimeIdleEmpy`'s 1, the smack lands `SmackDelay`'s 0.2
+    /// later, and `DoViewModelAnimation` (`:328-342`) sends `ACT_VM_HITCENTER`, or `ACT_VM_SWINGHARD` for a crit. The roll's
+    /// command is one whose roll misses, so only the boost decides the crit.
+    /// </summary>
+    [TestCase(false, HitCenter)]
+    [TestCase(true, SwingHard)]
+    public void Run_ABatSwing_WaitsItsFireDelayAndSetsItsSmack(bool boosted, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildMelee();
+        if (boosted)
+        {
+            player.Conditions = new PlayerConditions(1 << CritBoosted, 0, 0, 0, 0);
+        }
+
+        int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate, MeleeMask) >= 1500);
+        Prediction().Run(list, Command(10f, InAttack, number: number), firstTime: true);
+
+        (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack, weapon.Weapon.TimeWeaponIdle, weapon.WeaponUnpredicted.SmackTime)
+            .ShouldBe((10.5f, 10.5f, 11.5f, 10.2f));
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.Sequence, viewModel.Sequence).ShouldBe((boosted, sequence, sequence));
+    }
+
+    /// <summary>
+    /// The melee roll (`CTFWeaponBaseMelee::CalcIsAttackCriticalHelper`, `tf_weaponbase_melee.cpp:1068-1132`): the stream
+    /// reseeded with the command's seed XOR `( entindex() &lt;&lt; 16 ) | ( player &lt;&lt; 8 )`, 35 damage into the bucket
+    /// (335) with no bullets, a check counted on every prediction, a crit below 15% of 10000, and a crit's withdrawal of
+    /// 35 × 3 × 0.5, melee's fixed multiplier (`basecombatweapon_shared.cpp:1621`).
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public void Run_AMeleeRoll_CountsEveryPredictionAndWithdrawsHalfTheCost(bool firstTime, bool crits)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee();
+        int number = Enumerable.Range(1, 10000).First(candidate => crits == RollFor(candidate, MeleeMask) < 1500);
+        int seed = Tf2DemoSalvage.Core.Primitives.SharedRandom.CommandSeed(number) ^ MeleeMask;
+
+        Prediction().Run(list, Command(10f, InAttack, number: number), firstTime);
+
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.WeaponLocal.CurrentSeed).ShouldBe((crits, seed));
+        weapon.WeaponCrits.ShouldBe(default(WeaponCrits) with
+        {
+            TokenBucket = crits ? 335f - (MeleeDamage * 3f * 0.5f) : 335f,
+            Checks = 2,
+            SeedRequests = crits ? 1 : 0,
+            LastCritCheckFrame = 1,
+        });
+    }
+
+    /// <summary>
+    /// `m_iNextMeleeCrit` at `MELEE_CRIT` crits before the bucket: in the helper after its reseed (`:1092-1105`), and in
+    /// `CalcIsAttackCriticalHelperNoCrits` (`:1040-1063`) when `tf_weapon_criticals` is 0, unless
+    /// `tf_weapon_criticals_melee` 2 sends that back to the helper; `tf_weapon_criticals_melee` 0 sends the helper to the
+    /// no-crits one. The control is no next crit with random crits off, which only a boost would crit.
+    /// </summary>
+    [TestCase("1", "1", MeleeCrit, true, true)]
+    [TestCase("0", "1", MeleeCrit, true, false)]
+    [TestCase("0", "2", MeleeCrit, true, true)]
+    [TestCase("1", "0", MeleeCrit, true, false)]
+    [TestCase("0", "1", 0, false, false)]
+    public void Run_ANextMeleeCrit_CritsWithoutTheBucket(string criticals, string melee, int nextMeleeCrit, bool crit, bool reseeds)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee();
+        player.NextMeleeCrit = nextMeleeCrit;
+        Tf2DemoSalvage.Core.Net.ServerConVars conVars = new();
+        conVars.Apply(new Tf2DemoSalvage.Core.Net.SetConVarMessage(
+            [new KeyValuePair<string, string>("tf_weapon_criticals", criticals), new KeyValuePair<string, string>("tf_weapon_criticals_melee", melee)]));
+        list.ConVars = conVars;
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.WeaponLocal.CurrentSeed != -1, weapon.WeaponCrits.TokenBucket, weapon.WeaponCrits.Checks)
+            .ShouldBe((crit, reseeds, 300f, 1));
+    }
+
+    /// <summary>
+    /// `CTFWeaponBaseMelee::ItemPostFrame` (`:374-389`): past the smack's time the smack runs once, its time goes back to -1
+    /// and `m_iNextMeleeCrit` to `MELEE_NOCRIT`; the control is the smack's own time, which `curtime &gt; m_flSmackTime` lets
+    /// pass.
+    /// </summary>
+    [TestCase(10.3f, -1f, 0)]
+    [TestCase(10.2f, 10.2f, MeleeCrit)]
+    public void Run_AMeleeFramePastItsSmack_ClearsTheNextMeleeCrit(float now, float smackTime, int nextMeleeCrit)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee();
+        player.NextMeleeCrit = MeleeCrit;
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
+
+        Prediction().Run(list, Command(now, 0), firstTime: true);
+
+        (weapon.WeaponUnpredicted.SmackTime, player.NextMeleeCrit).ShouldBe((smackTime, nextMeleeCrit));
+    }
+
+    /// <summary>
+    /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`) for a class whose `DoClassSpecialSkill` does nothing: attack 2 is
+    /// held and the next secondary waits `GetNextSecondaryAttackDelay`'s 0.5; the control is a secondary still waiting, which
+    /// `CanPerformSecondaryAttack` refuses.
+    /// </summary>
+    [TestCase(0f, true, 10.5f)]
+    [TestCase(11f, false, 11f)]
+    public void Run_ABatsSecondaryAttack_HoldsAttack2AndWaitsHalfASecond(float nextSecondary, bool inAttack2, float after)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee();
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = nextSecondary, TimeWeaponIdle = 20f };
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (weapon.WeaponLocal.InAttack2, weapon.Weapon.NextSecondaryAttack, weapon.Weapon.NextPrimaryAttack).ShouldBe((inAttack2, after, 0f));
+    }
+
+    private const int MeleeMask = (WeaponIndex << 16) | (Player << 8);
+
+    private static int RollFor(int commandNumber, int mask = (WeaponIndex << 8) | Player)
     {
         Tf2DemoSalvage.Core.Primitives.UniformRandomStream stream = new();
-        stream.SetSeed(Tf2DemoSalvage.Core.Primitives.SharedRandom.CommandSeed(commandNumber) ^ ((WeaponIndex << 8) | Player));
+        stream.SetSeed(Tf2DemoSalvage.Core.Primitives.SharedRandom.CommandSeed(commandNumber) ^ mask);
         return stream.RandomInt(0, 9999);
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMelee(int playerClass = 1)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFBat", reloadsSingly: false, clip: -1);
+        player.PlayerClass = playerClass;
+        weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = -1 };
+        return (list, player, weapon, viewModel);
     }
 
     [Test]
@@ -310,6 +436,7 @@ public sealed class TfWeaponPredictionConformanceTests
     public enum Refusal
     {
         AttackWhileDisguised,
+        DemomanSwing,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -318,6 +445,7 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     [TestCase(Refusal.AttackWhileDisguised)]
+    [TestCase(Refusal.DemomanSwing)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -326,10 +454,15 @@ public sealed class TfWeaponPredictionConformanceTests
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) =
-            Build(refusal == Refusal.UnsupportedClass ? "CTFRocketLauncher" : "CTFShotgun_Soldier", reloadsSingly: true);
+            Build(refusal switch { Refusal.UnsupportedClass => "CTFRocketLauncher", Refusal.DemomanSwing => "CTFBat", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
         int buttons = 0, select = 0;
         switch (refusal)
         {
+            case Refusal.DemomanSwing:
+                // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
+                buttons = InAttack;
+                player.PlayerClass = 4;
+                break;
             case Refusal.AttackWhileDisguised:
                 // `RemoveDisguise` changes conditions, which this port does not predict.
                 buttons = InAttack;
@@ -393,6 +526,18 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
+            ["scripts/tf_weapon_bat.txt"] = Encoding.UTF8.GetBytes($$"""
+                WeaponData
+                {
+                    "MeleeWeapon" "1"
+                    "primary_ammo" "None"
+                    "secondary_ammo" "None"
+                    "TimeFireDelay" "0.5"
+                    "TimeIdleEmpy" "1"
+                    "SmackDelay" "0.2"
+                    "Damage" "{{MeleeDamage}}"
+                }
+                """),
         };
         return new TfWeaponData(files.GetValueOrDefault);
     }

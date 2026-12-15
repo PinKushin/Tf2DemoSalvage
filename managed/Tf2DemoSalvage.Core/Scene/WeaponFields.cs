@@ -78,7 +78,11 @@ public record struct WeaponHeld(
 /// <param name="ReloadStartClipAmount">`m_iReloadStartClipAmount`, set as a single reload starts (`tf_weaponbase.cpp:1985`).</param>
 /// <param name="IdealActivity">`m_IdealActivity` (`SetIdealActivity`, `basecombatweapon_shared.cpp:2393-2427`).</param>
 /// <param name="IdealSequence">`m_nIdealSequence`, from the same.</param>
-public readonly record struct WeaponUnpredicted(int ReloadStartClipAmount, int IdealActivity, int IdealSequence);
+/// <param name="SmackTime">
+/// A melee weapon's `m_flSmackTime` (`tf_weaponbase_melee.cpp:322`): -1 at `WeaponReset` (`:78`), and 0 here, which the
+/// smack's `> 0` test reads the same (`:377`).
+/// </param>
+public readonly record struct WeaponUnpredicted(int ReloadStartClipAmount, int IdealActivity, int IdealSequence, float SmackTime = 0f);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>

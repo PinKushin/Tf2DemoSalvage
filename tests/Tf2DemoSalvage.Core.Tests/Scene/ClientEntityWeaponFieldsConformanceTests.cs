@@ -192,6 +192,32 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// `m_iNextMeleeCrit` (`tf_player_shared.cpp:380`) is networked and not predicted, so the `MELEE_NOCRIT` a predicted
+    /// smack writes (`tf_weaponbase_melee.cpp:384`) is overwritten only by an update that carries the field; the control is
+    /// a delta carrying another field, which leaves the smack's 0.
+    /// </summary>
+    [TestCase(true, 2)]
+    [TestCase(false, 0)]
+    public void Apply_ADeltaAfterAPredictedSmack_WritesTheNextMeleeCritOnlyWhenCarried(bool carried, int expected)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, player: _ => true, tfWeapon: _ => false);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedProperty crit = Property(0, "DT_TFPlayerShared", "m_iNextMeleeCrit", PropertyValue.FromInt(2));
+        DecodedEntity enter = new(Player, 1, 5, EntityUpdateType.Enter, [crit, Property(1, "DT_TFPlayerShared", "m_iCritMult", PropertyValue.FromInt(10))]);
+        table.Apply(enter);
+        packets.Apply([enter], table, Clock);
+        list.Get(Player)!.NextMeleeCrit.ShouldBe(2);
+
+        list.Get(Player)!.NextMeleeCrit = 0;
+        DecodedEntity delta = new(Player, 1, 5, EntityUpdateType.Delta, [carried ? crit : Property(1, "DT_TFPlayerShared", "m_iCritMult", PropertyValue.FromInt(20))]);
+        table.Apply(delta);
+        packets.Apply([delta], table, Clock);
+
+        list.Get(Player)!.NextMeleeCrit.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// `CTFGameRulesProxy` carries `m_iRoundState` and `m_iWinningTeam` (`teamplayroundbased_gamerules.cpp:87-89`) and
     /// `m_bPowerupMode` (`tf_gamerules.cpp`) into the list; the control is the same table on another class, which leaves
     /// the list's rules untouched.

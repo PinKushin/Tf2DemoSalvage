@@ -24,7 +24,13 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// activity outside the shared list, a weapon class outside <see cref="Supported"/>; and in a shot, a projectile other than
 /// a bullet, a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
 /// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
-/// not hold.
+/// not hold; for a melee weapon, `self_mark_for_death`, a demoman's swing (`EndClassSpecialSkill`) and a spy's or engineer's
+/// secondary (`DoClassSpecialSkill`).
+/// </para>
+/// <para>
+/// **A swing is `CTFWeaponBaseMelee`'s weapon state (layer 4):** `Swing`'s times and view model animation, the melee crit
+/// roll, the smack's `m_flSmackTime` and its reset of `m_iNextMeleeCrit`, and `SecondaryAttack`'s hold. The smack's trace,
+/// sounds and decals, `SendPlayerAnimEvent` and `PlaySwingSound` are the swing drawn.
 /// </para>
 /// <para>
 /// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a):** the clip, the fire delay, the crit roll and
@@ -58,7 +64,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar",
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The `CTFWeaponBaseMelee` classes run: none overrides a frame, attack or crit function on the client
+    /// (`tf_weapon_bat.h:33`, `:57`, `tf_weapon_club.h:23`, `tf_weapon_fireaxe.h:23`, `tf_weapon_crowbar.h:23`); `CTFBat::Smack`'s
+    /// deflection is the server's (`tf_weapon_bat.cpp:149-167`).
+    /// </summary>
+    private static readonly FrozenSet<string> Melee = new[] { "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly FrozenSet<string> ScatterGuns = new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -172,6 +186,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int PrimaryWeaponType = 0, ProjectileBullet = 1; // TF_WPN_TYPE_PRIMARY; TF_PROJECTILE_BULLET, tf_shareddefs.h:549
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
+        private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
+        private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
 
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
@@ -200,6 +216,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private WeaponUnpredicted _unpredicted;
         private WeaponCrits _crits;
         private int _consecutiveShots;
+        private int _nextMeleeCrit;
+        private readonly bool _melee;
         private bool _refused;
 
         public WeaponCommand(
@@ -209,6 +227,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _firstTime = firstTime;
             _crits = weapon.WeaponCrits;
             _consecutiveShots = weapon.ConsecutiveShots;
+            _nextMeleeCrit = player.NextMeleeCrit;
+            _melee = Melee.Contains(item.ClassName ?? string.Empty);
             _owner = owner;
             _list = list;
             _player = player;
@@ -230,7 +250,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CBasePlayer::ItemPostFrame`'s dispatch (`baseplayer_shared.cpp:268-288`); false when refused.</summary>
         public bool Run()
         {
-            if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload"))
+            // A melee weapon's `ItemPreFrame` adds `self_mark_for_death`'s condition (`tf_weaponbase_melee.cpp:354-368`).
+            if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
+                || (_melee && WeaponHook("self_mark_for_death")))
             {
                 return false;
             }
@@ -261,6 +283,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _weapon.WeaponUnpredicted = _unpredicted;
             _weapon.WeaponCrits = _crits;
             _weapon.ConsecutiveShots = _consecutiveShots;
+            _player.NextMeleeCrit = _nextMeleeCrit;
             foreach (Action send in _viewModelSends)
             {
                 send();
@@ -323,6 +346,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFWeaponBase::ItemPostFrame` (`tf_weaponbase.cpp:2443-2497`).</summary>
         private void ItemPostFrame()
         {
+            // `CTFWeaponBaseMelee::ItemPostFrame` (`tf_weaponbase_melee.cpp:374-389`). The client's `Smack` traces, plays and
+            // decals (`:702-790`, `OnSwingHit` `:553-694`, `DoMeleeDamage` `:959-966`): the swing drawn, and `m_bConnected` has
+            // no reader here.
+            if (_melee && _unpredicted.SmackTime > 0f && _now > _unpredicted.SmackTime)
+            {
+                _unpredicted = _unpredicted with { SmackTime = -1f };
+                _nextMeleeCrit = MeleeNoCrit;
+            }
+
             bool needsReload = NeedsReloadForAmmo1(MaxClip1());
             if (_owner.AutoReload() && UsesClipsForAmmo1() && (_buttons.Buttons & (InAttack | InAttack2)) == 0 && needsReload)
             {
@@ -370,11 +402,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         _sent.NextSecondaryAttack = _local.NextEmptySoundTime = _now + 0.5f;
                     }
                 }
-                else if (_player.WaterLevel == 3 || _player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now)
+                else if (_player.WaterLevel == 3 || _player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
                 {
-                    // Underwater, a demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or `SecondaryAttack`.
+                    // Underwater, a demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or a gun's `SecondaryAttack`.
                     Refuse();
                     return;
+                }
+                else if (_sent.NextSecondaryAttack <= _now)
+                {
+                    // `ShouldBlockPrimaryFire` is false (`basecombatweapon_shared.h:253`), so the primary may fire after it.
+                    MeleeSecondaryAttack();
                 }
             }
 
@@ -399,7 +436,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
                     // `CTFShotgun::PrimaryAttack` asks `CanAttack` first (`tf_weapon_shotgun.cpp:74-83`); the base asks it again
                     // after checks that change nothing, so the order changes nothing. `SetFiredWeapon` has no reader here.
-                    PrimaryAttack();
+                    if (_melee)
+                    {
+                        MeleePrimaryAttack();
+                    }
+                    else
+                    {
+                        PrimaryAttack();
+                    }
                 }
             }
 
@@ -468,11 +512,84 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             // `m_flLastPrimaryAttackTime` has no reader here. `RemoveDisguise` and `OnAttack`'s mark for death add and remove
             // conditions, which this port does not predict (`tf_player_shared.cpp:12895-12905`, `:4641-4655`).
-            if ((!WeaponHook("keep_disguise_on_attack") && (_player.Conditions.Has(PlayerConditions.Disguised) || _player.Conditions.Has(PlayerConditions.Disguising)))
-                || (_player.Conditions.Has(PlayerConditions.EnergyBuff) && OnPlayer("mod_mark_attacker_for_death", 1f) > 1f))
+            if (!WeaponHook("keep_disguise_on_attack") && (_player.Conditions.Has(PlayerConditions.Disguised) || _player.Conditions.Has(PlayerConditions.Disguising)))
             {
                 Refuse();
             }
+
+            OnAttack();
+        }
+
+        /// <summary>`CTFPlayerShared::OnAttack`'s mark for death (`tf_player_shared.cpp:4641-4655`), refused.</summary>
+        private void OnAttack()
+        {
+            if (_player.Conditions.Has(PlayerConditions.EnergyBuff) && OnPlayer("mod_mark_attacker_for_death", 1f) > 1f)
+            {
+                Refuse();
+            }
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseMelee::PrimaryAttack` (`tf_weaponbase_melee.cpp:187-229`) on the client. `m_bConnected`,
+        /// `m_bCurrentAttackIsDuringDemoCharge` and `m_bMiniCrit` have no reader here.
+        /// </summary>
+        private void MeleePrimaryAttack()
+        {
+            if (!CanAttack())
+            {
+                return;
+            }
+
+            // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
+            if (_player.PlayerClass == ClassDemoman && Refuse())
+            {
+                return;
+            }
+
+            Swing();
+            OnAttack();
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseMelee::Swing` (`:272-323`), primary mode. `SendPlayerAnimEvent` and `PlaySwingSound` are the swing
+        /// drawn; `SetNextStealthTime` writes `m_flStealthNextChangeTime`, which nothing here reads.
+        /// </summary>
+        private void Swing()
+        {
+            CalcIsAttackCritical();
+
+            // `DoViewModelAnimation` (`:328-342`): a crit's `ACT_VM_SWINGHARD` if the weapon has it.
+            if (!(_local.CurrentAttackIsCrit && SendWeaponAnim("ACT_VM_SWINGHARD")))
+            {
+                SendWeaponAnim("ACT_VM_HITCENTER");
+            }
+
+            float delay = ApplyFireDelay(_script.Primary.TimeFireDelay);
+            _sent.NextPrimaryAttack = _now + delay;
+            _sent.NextSecondaryAttack = _now + delay;
+            _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + _script.Primary.TimeIdleEmpty;
+            _unpredicted = _unpredicted with { SmackTime = _now + _script.Primary.SmackDelay };
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`). `DoClassSpecialSkill` acts for a spy, demoman or engineer
+        /// (`tf_player_shared.cpp:12311-12384`); a demoman was refused before, and his 0.1 delay with him
+        /// (`tf_weaponbase.cpp:2630-2642`).
+        /// </summary>
+        private void MeleeSecondaryAttack()
+        {
+            if (!CanAttack())
+            {
+                return;
+            }
+
+            if (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse())
+            {
+                return;
+            }
+
+            _local.InAttack2 = true;
+            _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
         }
 
         /// <summary>`CTFPlayer::CanAttack` (`tf_player_shared.cpp:12208-12271`), with no grappling hook flag.</summary>
@@ -535,12 +652,61 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
             else if (!AreRandomCritsEnabled())
             {
-                _local.CurrentAttackIsCrit = IsCritBoosted();
+                // `CTFWeaponBase::CalcIsAttackCriticalHelperNoCrits` (`tf_weaponbase.cpp:1582-1589`), or the melee override.
+                _local.CurrentAttackIsCrit = _melee ? MeleeCriticalNoCrits() : IsCritBoosted();
             }
             else
             {
-                _local.CurrentAttackIsCrit = CalcIsAttackCriticalHelper();
+                _local.CurrentAttackIsCrit = _melee ? MeleeCriticalHelper() : CalcIsAttackCriticalHelper();
             }
+        }
+
+        private int MeleeCriticals => _list.ConVars?.GetInt("tf_weapon_criticals_melee") ?? 1;
+
+        /// <summary>`CTFWeaponBaseMelee::CalcIsAttackCriticalHelperNoCrits` (`tf_weaponbase_melee.cpp:1040-1063`).</summary>
+        private bool MeleeCriticalNoCrits()
+        {
+            if (MeleeCriticals > 1)
+            {
+                return MeleeCriticalHelper();
+            }
+
+            return _nextMeleeCrit == MeleeCrit || IsCritBoosted();
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseMelee::CalcIsAttackCriticalHelper` (`:1068-1132`): unlike the gun's, it counts every check, sets no
+        /// random flag and asks no observed chance.
+        /// </summary>
+        private bool MeleeCriticalHelper()
+        {
+            if (MeleeCriticals == 0)
+            {
+                return MeleeCriticalNoCrits();
+            }
+
+            if (!CanFireCriticalShot())
+            {
+                return false;
+            }
+
+            if (IsCritBoosted())
+            {
+                return true;
+            }
+
+            float critMult = TfGameMovement.RemapValClamped(_player.CritMult, 0f, 255f, 1f, 4f);
+            float critChance = OnWeapon("mult_crit_chance", CritChanceMelee * critMult);
+            Reseed((_weapon.Index << 16) | (_player.Index << 8));
+            if (_nextMeleeCrit == MeleeCrit)
+            {
+                return true;
+            }
+
+            float damage = OnWeapon("mult_dmg", _script.Primary.Damage);
+            AddToCritBucket(damage);
+            _crits = _crits with { Checks = _crits.Checks + 1 };
+            return _owner._random.RandomInt(0, (int)RandomRange - 1) < critChance * RandomRange && IsAllowedToWithdrawFromCritBucket(damage);
         }
 
         /// <summary>
@@ -670,14 +836,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>The seed's mask and reseed, then `RandomInt( 0, WEAPON_RANDOM_RANGE - 1 )` (`tf_weaponbase.cpp:1685-1694`).</summary>
         private int Roll()
         {
-            int seed = _seed ^ ((_weapon.Index << 8) | _player.Index);
+            Reseed((_weapon.Index << 8) | _player.Index);
+            return _owner._random.RandomInt(0, (int)RandomRange - 1);
+        }
+
+        /// <summary>The command's seed XOR the mask, reseeding the stream only when it changes.</summary>
+        private void Reseed(int mask)
+        {
+            int seed = _seed ^ mask;
             if (seed != _local.CurrentSeed)
             {
                 _local.CurrentSeed = seed;
                 _owner._random.SetSeed(seed);
             }
-
-            return _owner._random.RandomInt(0, (int)RandomRange - 1);
         }
 
         /// <summary>`CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`) with no headshot.</summary>
@@ -694,11 +865,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
-        /// <summary>`CBaseCombatWeapon::IsAllowedToWithdrawFromCritBucket` (`:1605-1637`); no class run is melee.</summary>
+        /// <summary>`CBaseCombatWeapon::IsAllowedToWithdrawFromCritBucket` (`:1609-1636`).</summary>
         private bool IsAllowedToWithdrawFromCritBucket(float damage)
         {
             _crits = _crits with { SeedRequests = _crits.SeedRequests + 1 };
-            float multiplier = TfGameMovement.RemapValClamped((float)_crits.SeedRequests / _crits.Checks, 0.1f, 1f, 1f, 3f);
+            float multiplier = _script.MeleeWeapon ? 0.5f : TfGameMovement.RemapValClamped((float)_crits.SeedRequests / _crits.Checks, 0.1f, 1f, 1f, 3f);
             float cost = damage * CritMultiplier * multiplier;
             if (cost > _crits.TokenBucket)
             {
