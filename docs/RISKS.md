@@ -50372,7 +50372,7 @@ entry (B3, so that no drawn frame reads a replayed tick's), so each replayed tic
 before the seek, failed the hold and walked the timeline back 2,048 ticks per player to recover the roll.
 
 **Fixed**: the replay keeps its own entry (`_replaySequences`), read only by players-only shows when newer than the
-drawn frame's, under the drawn frame's hold rule; no drawn frame reads it, so B3 stands. The replay fell to
+drawn frame's, with the hold rule below; no drawn frame reads it, so B3 stands. The replay fell to
 1,200-1,211 ms (measurements/2026-12-14-b938-replay-holds-its-sequence.md), and its decal counts match a base run's.
 Held by `SkipFrameAnimStateConformanceTests.UpdateClientSideAnimations_ADecalReplayOverConsecutiveTicks_WalksTheTimelineOnceAndHoldsTheSequence`.
 Review 1 (Fable) found the hold's first form wrong across the replay's skipped ticks: it held a replay entry unscanned

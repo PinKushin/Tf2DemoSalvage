@@ -25,7 +25,7 @@ The second form's run, 1,307 ms and 67 held. The run must report 834 posed ticks
 
 ## Result
 
-Run at 19:45 on `08d7ee8e6` (code as `dbccda848`), after a build reporting 0 errors, nothing else holding the lock:
+Run started 19:45 on `08d7ee8e6` (code as `dbccda848`), after a build reporting 0 errors, nothing else holding the lock:
 
 - `model decals: a seek to 20000 replayed ticks 18374-19999, posing 834 of them, in 1206 ms (lookback 150, skipped
   ticks 17, building 434, posing 234 of which simulate 126, bones 1, skin 0; the rest placing decals); 67 held`
