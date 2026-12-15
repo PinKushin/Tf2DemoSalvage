@@ -58208,13 +58208,27 @@ variables. *Not measured* how much of a follower's drawing reads them (its merge
 read `IsFollowingEntity` (`EF_BONEMERGE`, `MOVETYPE_NONE`, a move parent) for every era's property names, add the clause
 before the blend with a conformance test predicting a follower's held cycle. *Not fixed*.
 
+**Checked 2026-12-15 (`fix/b862-prediction-error`).** Two of the three paths already have the clause:
+- **The host (D283):** `ClientEntityList.BaseInterpolate` stops a follower at its last received position before any
+  variable is sampled, since `a0f242a22`. It was untested; now
+  `ClientEntityListConformanceTests.InterpolateServerEntities_ABoneMergedFollower_DrawsItsLastReceivedOrigin` covers it.
+  Sabotage: the clause removed reddened the follower case only.
+- **The timeline's animation variables:** fixed by B876 review 3 item 7 (`76d8c86c6`,
+  `AnimationReview3ConformanceTests.At_ABoneMergedFollower_DrawsItsLiveValue`).
+- **The timeline's origin** still blends. That gap is in the timeline's own path, so it closes when the host replaces
+  the timeline (D283), not in place. The heading stays OPEN until then.
+
 ## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — OPEN
 
 **The recorder himself, on the host (D283), 2026-12-11.** `ClientEntityList.RunPrediction` latches each predicted command's
 origin at its `curtime`. `PostDataUpdate` latches nothing for him once he is predictable, and `Interpolate` samples him at
 the final predicted time. Tests: `ClientEntityPredictionConformanceTests`. Measured in finding 118: his position against
 the timeline went from a mean of 51.6 units to 6.35. Still open:
-- His weapons and view models.
+- His weapons and view models. **The weapon half no longer waits on B863 on the host** (checked 2026-12-15): a carried
+  TF weapon follows, and the host stops a follower before the predictable branch (B863's host paragraph), so a
+  predicted weapon's history cannot reach the screen. What stays open: `CheckInitPredictable` marks only the player
+  and his view models, not his weapons (`C_BaseCombatWeapon::ShouldPredict`, not yet read), and his view models'
+  predicted latches.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines.
