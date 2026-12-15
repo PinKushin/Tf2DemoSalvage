@@ -222,6 +222,44 @@ public sealed class SkipFrameAnimStateConformanceTests
         Frame(models, Player(jump: null, restarts: 3), 140d, run: 2.1d).Cycle.ShouldBe(10f * Interval, 1e-4f);
     }
 
+    /// <summary>
+    /// **A decal replay holds its own main sequence from tick to tick** (B938): the replay writes nothing a drawn frame reads
+    /// (B3), so before B938 every replayed tick compared with the last DRAWN frame, 2,899 ticks behind here, failed the hold
+    /// and recovered the roll with <c>ActivityBegan</c>'s 2,048-tick walk of the timeline: 6,144 asks for three ticks, and
+    /// 43 s for z1800's seek to 20000 (<c>docs/measurements/2026-12-14-b938-decal-replay-profile.md</c>). Held from the
+    /// replay's own previous tick, as a played frame holds from the one before (`multiplayer_animstate.cpp:1168`), only the
+    /// first replayed tick walks back: 2,048, and the same sequence on each tick. The control is the drawn frame's.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_ADecalReplayOverConsecutiveTicks_WalksTheTimelineOnceAndHoldsTheSequence()
+    {
+        EntityModelSet models = new();
+        int asks = 0;
+        models.PlayerPropAt = (_, _) =>
+        {
+            asks++;
+
+            return Player(jump: null);
+        };
+
+        int drawn = Frame(models, Player(jump: null), 100d, run: 1.5d).Sequence;
+        Frame(models, Player(jump: null), 101d, run: 1.515d);
+        asks = 0;
+
+        models.PlayersOnly = true;
+        models.FrameReadFrom = 101d;
+        int[] replayed =
+        [
+            Frame(models, Player(jump: null), 3000d, run: 45d, culled: true).Sequence,
+            Frame(models, Player(jump: null), 3001d, run: 45.015d, culled: true).Sequence,
+            Frame(models, Player(jump: null), 3002d, run: 45.03d, culled: true).Sequence,
+        ];
+        models.PlayersOnly = false;
+
+        asks.ShouldBe(EntityModelSet.ActivityScanTicks);
+        replayed.ShouldAllBe(sequence => sequence == drawn);
+    }
+
     /// <summary>One frame of one player: the anim state's update, then the pose; his main sequence and cycle.</summary>
     private static (int Sequence, float Cycle) Frame(EntityModelSet models, SceneProp player, double tick, double run, bool culled = false)
     {

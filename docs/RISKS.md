@@ -50344,7 +50344,7 @@ free memory and the tenth of a second are the lead's judgements (D283 Q6), the n
   walk, doing the same work, replays 10 to 12.7 demo seconds a second, so about a tenth of a core at normal speed
   (*interpolated*: the recorder replays the rendered frames, not the walk's tick-long ones).
 
-## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — OPEN
+## B938 — the model decals' replay for a seek to 20000 on z1800 takes 44.6 to 50.0 s (2026-12-13) — FIXED on fix/b938-decal-replay (2026-12-14)
 
 **Seen** in B933's measurements (measurements/2026-12-13-b933-opening-stall.md), on `cdf5f42d4` and on B933's branch
 alike, so it predates B933: `z1800.dem --tick 20000 --measure 60` logs `model decals: a seek to 20000 replayed ticks
@@ -50365,6 +50365,31 @@ is 60 s with or without it. *Withdrawn* (review 4, Sonnet, Fable): that
 no per-second `frame rate N fps` line falls in that window; in both logs the first such line comes only after the
 replay (measurements/2026-12-13-b933-opening-stall.md), so its absence separated nothing. *Not read*: what the engine does for decals on a seek, which decides what the replay should cost. Next
 step: trace the replay's `building` and read when the frame report starts the slow frame's clock.
+
+**Traced** (*measured*, a sampled profile, measurements/2026-12-14-b938-decal-replay-profile.md): 97.4% of the replay
+is `EntityModelSet.ActivityBegan`, reached through `MainSequence`'s roll. A players-only show wrote no main-sequence
+entry (B3, so that no drawn frame reads a replayed tick's), so each replayed tick compared with the last drawn frame,
+before the seek, failed the hold and walked the timeline back 2,048 ticks per player to recover the roll.
+
+**Fixed**: the replay keeps its own entry (`_replaySequences`), read only by players-only shows when newer than the
+drawn frame's, with the hold rule below; no drawn frame reads it, so B3 stands. The replay fell to
+1,200-1,211 ms (measurements/2026-12-14-b938-replay-holds-its-sequence.md), and its decal counts match a base run's.
+Held by `SkipFrameAnimStateConformanceTests.UpdateClientSideAnimations_ADecalReplayOverConsecutiveTicks_WalksTheTimelineOnceAndHoldsTheSequence`.
+Review 1 (Fable) found the hold's first form wrong across the replay's skipped ticks: it held a replay entry unscanned
+for up to four ticks, as a drawn frame's, so a stretch inside the gap was missed where the walk saw it. A replay entry
+now holds unscanned only from the whole tick before, from its own entry or the drawn frame's (review 2, Fable and
+Gemini: the replay's first tick still held the drawn entry four ticks unscanned); past that it decides as a drawn frame
+does after a gap. Its cost is measured, not bounded here (reviews 2-5 found each stated bound incomplete). Held by
+`MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks` (red at variant
+2 against 7 on the first form), `…_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks` and
+`…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`.
+The form that merges (`dbccda848`) replays in 1,206 ms (measurements/2026-12-14-b938-replay-final-form.md), the second form (`9f29156ea`) in 1,307 ms
+(measurements/2026-12-14-b938-replay-scans-its-gaps.md), both with the same decal counts.
+**What would falsify the equivalence**: a stretch of one activity begun more than 2,048 ticks before the replay's first
+tick, where the old walk keyed the roll on a tick that moved with each replayed tick and the hold keeps the first.
+*Not established*: why two base runs of one command held 75 and 67 model decals (measurements/2026-12-14-b938-decal-replay-profile.md),
+which a seek that equals its playthrough (D270) should not do; and the later slow frames of 1.9-3.1 s in playback
+after the landing (measurements/2026-12-14-b938-replay-holds-its-sequence.md), not traced.
 
 ## B937 — the transport stops at the header's tick count, where the engine plays to `dem_stop` (2026-12-13) — FIXED on fix/b937-play-to-dem-stop (filtered: Core `DemoPacketReaderConformanceTests` and `PlaybackClockTests` and `TimelineCheckpointsTests` 71/71, Presentation `ViewerSessionTests`, `ViewerPresenterTests` and `PlaybackPresenterTests` 354/354; gates at the D283 merge)
 

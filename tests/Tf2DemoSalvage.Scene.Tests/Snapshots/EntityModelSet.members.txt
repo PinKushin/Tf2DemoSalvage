@@ -222,6 +222,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_raw|Private readonly|System.Collectio
 Tf2DemoSalvage.Scene.EntityModelSet|field|_refusedLoads|Private readonly|System.Collections.Generic.HashSet`1[System.String]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_releaseOnUpload|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_render|Private readonly|Microsoft.Extensions.Logging.ILogger
+Tf2DemoSalvage.Scene.EntityModelSet|field|_replaySequences|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int32,System.Double,System.String,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_reportedFrames|Private readonly|System.Collections.Generic.HashSet`1[System.String]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_reportedPoses|Private readonly|System.Collections.Generic.HashSet`1[System.String]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_reports|Private readonly|Tf2DemoSalvage.Scene.ModelReports
