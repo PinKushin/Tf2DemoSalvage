@@ -80,6 +80,32 @@ public record struct WeaponHeld(
 /// <param name="IdealSequence">`m_nIdealSequence`, from the same.</param>
 public readonly record struct WeaponUnpredicted(int ReloadStartClipAmount, int IdealActivity, int IdealSequence);
 
+/// <summary>The game rules the weapons read (B862).</summary>
+/// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
+/// <param name="WinningTeam">`m_iWinningTeam`.</param>
+/// <param name="PowerupMode">`m_bPowerupMode`.</param>
+public readonly record struct GameRulesState(int RoundState, int WinningTeam, bool PowerupMode);
+
+/// <summary>
+/// A TF weapon's crit roll state the client keeps for itself (B862): neither sent nor in the prediction data
+/// (`basecombatweapon_shared.cpp:564-574`; `tf_weaponbase.h:682-730`), so a re-predicted command moves it again.
+/// </summary>
+/// <param name="TokenBucket">`m_flCritTokenBucket`: `tf_weapon_criticals_bucket_default` at construction (`:104`).</param>
+/// <param name="Checks">`m_nCritChecks`, 1 at construction (`:105`).</param>
+/// <param name="SeedRequests">`m_nCritSeedRequests`, 0 at construction (`:106`).</param>
+/// <param name="CritTime">`m_flCritTime`: a rapid-fire weapon crits until it.</param>
+/// <param name="LastCritCheckFrame">`m_iLastCritCheckFrame`: one check per `gpGlobals->framecount`.</param>
+/// <param name="LastRapidFireCritCheckTime">`m_flLastRapidFireCritCheckTime`, under `tf_weapon_criticals_nopred`.</param>
+/// <param name="CurrentCritIsRandom">`m_bCurrentCritIsRandom`.</param>
+public readonly record struct WeaponCrits(
+    float TokenBucket,
+    int Checks,
+    int SeedRequests,
+    float CritTime,
+    int LastCritCheckFrame,
+    float LastRapidFireCritCheckTime,
+    bool CurrentCritIsRandom);
+
 /// <summary>`m_iAmmo`, `MAX_AMMO_SLOTS` of them (`shareddefs.h`), held by value so a slot is a copy.</summary>
 [InlineArray(ClientEntity.MaxAmmoSlots)]
 public struct AmmoCounts : IEquatable<AmmoCounts>

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -136,6 +138,110 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
         packets.Apply([player, weapon], table, Clock);
 
         (list.Get(Weapon)!.InspectStage, list.Get(Player)!.OffHandWeapon, list.Get(Player)!.NumHealers).ShouldBe((inspect, offHand, healers));
+    }
+
+    /// <summary>
+    /// What `CTFWeaponBaseGun::PrimaryAttack` reads past the refusals (B862 layer 3a): the player's `m_iCritMult`
+    /// (`tf_player_shared.cpp:362`), `m_flStealthNoAttackExpire` (`:337`), `m_bFeignDeathReady` (`:406`),
+    /// `m_bHasPasstimeBall` (`:430`) and `m_bViewingCYOAPDA` (`c_tf_player.cpp:3834`); the weapon's `m_iConsecutiveShots`,
+    /// `m_nKillComboCount` (`tf_weaponbase.cpp:206-209`) and `m_flObservedCritChance` (`:175`). None is in the prediction
+    /// data (`:231-248`), so each is a plain field. The control sends none, which leaves the constructors' zeros.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads(bool sent)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, player: state => state.EntityIndex == Player, tfWeapon: state => state.EntityIndex == Weapon);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity weapon = new(
+            Weapon,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            sent
+                ? [
+                    Property(0, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(4)),
+                    Property(1, "DT_TFWeaponBase", "m_nKillComboCount", PropertyValue.FromInt(2)),
+                    Property(2, "DT_LocalTFWeaponData", "m_flObservedCritChance", PropertyValue.FromFloat(0.125f), SendPropType.Float),
+                ]
+                : []);
+        DecodedEntity player = new(
+            Player,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            sent
+                ? [
+                    Property(0, "DT_TFPlayerShared", "m_iCritMult", PropertyValue.FromInt(160)),
+                    Property(1, "DT_TFPlayerSharedLocal", "m_flStealthNoAttackExpire", PropertyValue.FromFloat(7.5f), SendPropType.Float),
+                    Property(2, "DT_TFPlayerShared", "m_bFeignDeathReady", PropertyValue.FromInt(1)),
+                    Property(3, "DT_TFPlayerShared", "m_bHasPasstimeBall", PropertyValue.FromInt(1)),
+                    Property(4, "DT_TFPlayer", "m_bViewingCYOAPDA", PropertyValue.FromInt(1)),
+                ]
+                : []);
+        table.Apply(player);
+        table.Apply(weapon);
+        packets.Apply([player, weapon], table, Clock);
+
+        ClientEntity held = list.Get(Weapon)!;
+        ClientEntity owner = list.Get(Player)!;
+        (held.ConsecutiveShots, held.KillComboCount, held.ObservedCritChance).ShouldBe(sent ? (4, 2, 0.125f) : (0, 0, 0f));
+        (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda)
+            .ShouldBe(sent ? (160, 7.5f, true, true, true) : (0, 0f, false, false, false));
+    }
+
+    /// <summary>
+    /// `CTFGameRulesProxy` carries `m_iRoundState` and `m_iWinningTeam` (`teamplayroundbased_gamerules.cpp:87-89`) and
+    /// `m_bPowerupMode` (`tf_gamerules.cpp`) into the list; the control is the same table on another class, which leaves
+    /// the list's rules untouched.
+    /// </summary>
+    [TestCase("CTFGameRulesProxy", 5, 3, true)]
+    [TestCase("CTFPlayer", 0, 0, false)]
+    public void Apply_TheGameRulesProxy_TakesTheRulesTheAttackReads(string className, int roundState, int winningTeam, bool powerup)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity rules = new(
+            40,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            [
+                Property(0, "DT_TeamplayRoundBasedRules", "m_iRoundState", PropertyValue.FromInt(5)),
+                Property(1, "DT_TeamplayRoundBasedRules", "m_iWinningTeam", PropertyValue.FromInt(3)),
+                Property(2, "DT_TFGameRules", "m_bPowerupMode", PropertyValue.FromInt(1)),
+            ]);
+        table.SetClassName(1, className);
+        table.Apply(rules);
+        packets.Apply([rules], table, Clock);
+
+        list.GameRules.ShouldBe(new GameRulesState(roundState, winningTeam, powerup));
+    }
+
+    /// <summary>
+    /// A TF weapon is made with `m_flCritTokenBucket = tf_weapon_criticals_bucket_default` and `m_nCritChecks = 1`
+    /// (`basecombatweapon_shared.cpp:104-105`): the server's value where it sent one, else the declared 300.
+    /// </summary>
+    [TestCase(null, 300f)]
+    [TestCase("120", 120f)]
+    public void Apply_ANewTfWeapon_FillsItsBucketFromTheConVar(string? sent, float bucket)
+    {
+        ServerConVars conVars = new();
+        if (sent is not null)
+        {
+            conVars.Apply(new SetConVarMessage([new KeyValuePair<string, string>("tf_weapon_criticals_bucket_default", sent)]));
+        }
+
+        ClientEntityList list = new(_ => true) { ConVars = conVars };
+        ClientEntityPackets packets = new(list, _ => false, tfWeapon: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity entity = new(Weapon, 1, 5, EntityUpdateType.Enter, []);
+        table.Apply(entity);
+        packets.Apply([entity], table, Clock);
+
+        (list.Get(Weapon)!.WeaponCrits.TokenBucket, list.Get(Weapon)!.WeaponCrits.Checks).ShouldBe((bucket, 1));
     }
 
     [Test]

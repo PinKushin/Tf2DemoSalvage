@@ -506,6 +506,39 @@ public sealed class ClientEntity
     /// </summary>
     public WeaponUnpredicted WeaponUnpredicted { get; set; }
 
+    /// <summary>A TF weapon's crit roll state, the client's own (B862).</summary>
+    public WeaponCrits WeaponCrits { get; set; }
+
+    /// <summary>A TF weapon's `m_flObservedCritChance` (`DT_LocalTFWeaponData`, `tf_weaponbase.cpp:175`), 0 until sent.</summary>
+    public float ObservedCritChance { get; set; }
+
+    /// <summary>
+    /// A TF weapon's `m_iConsecutiveShots` (`DT_TFWeaponBase`), networked and not predicted, so a predicted shot adds to it
+    /// until the next packet sets it.
+    /// </summary>
+    public int ConsecutiveShots { get; set; }
+
+    /// <summary>A TF weapon's `m_nKillComboCount` (`DT_TFWeaponBase`), which `ApplyFireDelay` reads.</summary>
+    public int KillComboCount { get; set; }
+
+    /// <summary>A TF player's `m_iCritMult` (`DT_TFPlayerShared`, `tf_player_shared.cpp:362`), 0 until sent.</summary>
+    public int CritMult { get; set; }
+
+    /// <summary>A TF player's `m_flStealthNoAttackExpire` (`DT_TFPlayerSharedLocal`, `tf_player_shared.cpp:337`).</summary>
+    public float StealthNoAttackExpire { get; set; }
+
+    /// <summary>A TF player's `m_bFeignDeathReady` (`DT_TFPlayerShared`, `tf_player_shared.cpp:406`).</summary>
+    public bool FeignDeathReady { get; set; }
+
+    /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
+    public bool HasPasstimeBall { get; set; }
+
+    /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
+    public bool ViewingCyoaPda { get; set; }
+
+    /// <summary>Whether this is the game rules proxy, whose rules <see cref="ClientEntityList.GameRules"/> holds.</summary>
+    public bool IsGameRules { get; internal set; }
+
     /// <summary>A player's networked predicted fields the weapons read (B862).</summary>
     public ref PlayerSent PlayerNetworked => ref _player;
 

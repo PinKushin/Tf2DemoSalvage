@@ -1245,6 +1245,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public Action<ClientEntityList, PredictedCommand, bool>? CommandSimulation { get; set; }
 
     /// <summary>
+    /// The game rules as the proxy last sent them (B862): `m_iRoundState`, `m_iWinningTeam`
+    /// (`teamplayroundbased_gamerules.cpp:87-89`) and `m_bPowerupMode` (`tf_gamerules.cpp:1467`).
+    /// </summary>
+    public GameRulesState GameRules { get; set; }
+
+    /// <summary>The server's replicated convars as the host last read them; null where no host sets them.</summary>
+    public Net.ServerConVars? ConVars { get; set; }
+
+    /// <summary>`gpGlobals->framecount`: the host's frames so far, which the crit roll checks once each (B862).</summary>
+    public int FrameCount { get; set; }
+
+    /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
     /// or what prediction wrote (<see cref="RunPrediction"/>) — anyone else's origin history differentiated at the frame's
     /// time. Its own `CInterpolationContext` allows extrapolation, and its last timestamp is the one the context stack

@@ -52,6 +52,9 @@ public sealed class ClientEntityPackets(
     /// <summary>`MOVETYPE_NONE`.</summary>
     private const int MoveTypeNone = 0;
 
+    /// <summary>The class `tf_gamerules` networks as, whose table carries `DT_TFGameRules` (`tf_gamerules.cpp`).</summary>
+    private const string GameRulesProxyClass = "CTFGameRulesProxy";
+
     private readonly List<(ClientEntity Entity, bool Created)> _written = [];
     private readonly HashSet<int> _mentioned = [];
     private readonly List<(ClientEntity Entity, int? Parent)> _unchanged = [];
@@ -163,7 +166,17 @@ public sealed class ClientEntityPackets(
                         CurrentSeed = -1,
                         ReloadsSingly = reloadsSingly?.Invoke(state) ?? false,
                     };
+
+                    // `CBaseCombatWeapon::CBaseCombatWeapon` (`basecombatweapon_shared.cpp:104-106`), the bucket at the
+                    // convar's value as the weapon is made.
+                    entity.WeaponCrits = default(WeaponCrits) with
+                    {
+                        TokenBucket = list.ConVars?.Number("tf_weapon_criticals_bucket_default") ?? 300f,
+                        Checks = 1,
+                    };
                 }
+
+                entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
                 entity.Arrow = arrow?.Invoke(state) ?? ArrowFamily.None;
@@ -302,6 +315,20 @@ public sealed class ClientEntityPackets(
             ReceiveOwnAttributes(entity, state);
             entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
             entity.NumHealers = state.Integer("DT_TFPlayerShared.m_nNumHealers") ?? entity.NumHealers;
+            entity.CritMult = state.Integer("DT_TFPlayerShared.m_iCritMult") ?? entity.CritMult;
+            entity.StealthNoAttackExpire = state.Number("DT_TFPlayerSharedLocal.m_flStealthNoAttackExpire") ?? entity.StealthNoAttackExpire;
+            entity.FeignDeathReady = state.Integer("DT_TFPlayerShared.m_bFeignDeathReady") is { } feign ? feign != 0 : entity.FeignDeathReady;
+            entity.HasPasstimeBall = state.Integer("DT_TFPlayerShared.m_bHasPasstimeBall") is { } ball ? ball != 0 : entity.HasPasstimeBall;
+            entity.ViewingCyoaPda = state.Integer("DT_TFPlayer.m_bViewingCYOAPDA") is { } pda ? pda != 0 : entity.ViewingCyoaPda;
+        }
+
+        if (entity.IsGameRules)
+        {
+            GameRulesState rules = list.GameRules;
+            list.GameRules = new GameRulesState(
+                state.Integer("DT_TeamplayRoundBasedRules.m_iRoundState") ?? rules.RoundState,
+                state.Integer("DT_TeamplayRoundBasedRules.m_iWinningTeam") ?? rules.WinningTeam,
+                state.Integer("DT_TFGameRules.m_bPowerupMode") is { } powerup ? powerup != 0 : rules.PowerupMode);
         }
 
         if (entity.IsTfWeapon)
@@ -309,6 +336,9 @@ public sealed class ClientEntityPackets(
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
             ReceiveWeapon(ref entity.Weapon, state);
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
+            entity.ConsecutiveShots = state.Integer("DT_TFWeaponBase.m_iConsecutiveShots") ?? entity.ConsecutiveShots;
+            entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
+            entity.ObservedCritChance = state.Number("DT_LocalTFWeaponData.m_flObservedCritChance") ?? entity.ObservedCritChance;
 
             // The econ item his weapons' attribute hooks read, kept only for the weapons prediction runs (B862).
             entity.Item = entity.WeaponOwner == list.LocalPlayer ? DemoTimeline.ItemOf(entity.Index, state, isWeapon: true) : null;

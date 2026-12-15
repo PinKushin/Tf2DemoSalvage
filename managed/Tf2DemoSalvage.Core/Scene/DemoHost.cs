@@ -340,6 +340,14 @@ public sealed class DemoHost : IDisposable
         _rendered = null;
         _preRender = null;
 
+        // `gpGlobals->framecount`, `host_framecount`, once a host frame: `CalcIsAttackCritical` rolls once per value
+        // (`tf_weaponbase.cpp`). Only its change per frame is read, so where in the frame it moves is not (interpolated).
+        if (Entities is { } counted)
+        {
+            counted.FrameCount++;
+            counted.ConVars = _conVars;
+        }
+
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
         // a bound read by this frame's packets applies from the next frame.
@@ -889,6 +897,7 @@ public sealed class DemoHost : IDisposable
         if (Entities is { } predicting)
         {
             predicting.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
+            predicting.ConVars = _conVars;
             if (snapshot.IsDelta)
             {
                 // First `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
