@@ -508,21 +508,25 @@ public sealed partial class EntityModelSet
 
         // **A decal replay holds from its own previous tick** (B938), as a played frame holds from the one before: it writes
         // nothing a drawn frame reads (B3), so holding from the last drawn frame walked the timeline back on every replayed
-        // tick. Its entry is read only when newer than the drawn frame's, and the hold below is the same rule on either.
+        // tick. Its entry is read only when newer than the drawn frame's. It holds unscanned only from the tick before: the
+        // replay skips ticks it does not need, and the walk it replaces saw a stretch inside a skipped gap (review 1, Fable),
+        // so a longer gap scans the ticks it skipped, as a drawn frame's longer gap does.
+        double unscanned = ContinuityTicks;
+
         if (PlayersOnly &&
             _replaySequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, int Restarts) replayed) &&
             CurrentTick >= replayed.Tick &&
             (!continues || replayed.Tick > last.Tick) &&
             string.Equals(replayed.Model, prop.ModelPath, StringComparison.Ordinal))
         {
-            (continues, last) = (true, replayed);
+            (continues, last, unscanned) = (true, replayed, 1d);
         }
 
         // **A light step holds and rolls as a played frame does** (B876 review 7 A): it is a frame of the playthrough, one a
         // tick, and the checkpoint keeps what it writes. The skip-frame shortcut (B504's 99-packet frames, which scanned
         // nothing and wrote an unrecovered entry) went with TF2's skip (D270).
         bool held = continues &&
-            (CurrentTick - last.Tick <= ContinuityTicks ||
+            (CurrentTick - last.Tick <= unscanned ||
                 (SameActivity(skinned, last.Sequence, desired, wanted) && HoldsAcross(prop, skinned, desired, wanted, last.Tick)));
         int current = held ? last.Sequence : -1;
 
