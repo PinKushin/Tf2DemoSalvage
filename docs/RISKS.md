@@ -58244,6 +58244,31 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
   (`MOVETYPE_NONE`, parented) and `PhysicsNone` for an unparented view model, each only running thinks. A view model's
   predicted animation comes from the player's own simulation instead: his weapon's `ItemPostFrame` and
   `SendWeaponAnim`. Porting that is porting each TF weapon's predicted firing code, beyond D205's movement.
+  **Weapon prediction, the plan (2026-12-15; owner: *"Keep going till it's done"*).** What it owns, read:
+  - The view model the viewer draws is already the host's (`IMomentSource.HostViewmodel`: sequence, rate and
+    `C_BaseViewModel::Interpolate`'s cycle), so predicted `SendWeaponAnim` reaches the screen. The cycle of a predicted
+    view model runs from `m_flAnimTime`, which `SendViewModelMatchingSequence` sets to the command's curtime
+    (`baseviewmodel_shared.cpp:357-379`; `c_baseviewmodel.cpp:166-212`). `RecvProxy_SequenceNum` restamps it only when
+    the network's sequence differs from the predicted one (`:622-633`).
+  - **A POV demo carries none of his own weapon sounds.** `WeaponSound` emits through a filter with
+    `UsePredictionRules` (`basecombatweapon_shared.cpp:1902-1959`), so the server leaves out the shooter, and his client
+    plays them while predicting. The same holds for his tracers and impacts (`TE_FireBullets`). Nothing in the port plays
+    them today; checked 2026-12-15, no reader of a weapon's `single_shot` sound.
+  - Per command, `RunCommand` (`prediction.cpp:882-980`): `curtime = m_nTickBase · TI`; `weaponselect` through
+    `SelectItem` (`:903-910`; TF's is `tf_player_shared.cpp:11756-11784`, `Weapon_Switch` `:11790-…`); buttons
+    (`UpdateButtonState`); `PreThink` (`ItemPreFrame`); movement; `PostThink`, whose `ItemPostFrame` runs the off hand,
+    the passive weapons and then the active weapon (`CTFPlayer::ItemPostFrame`, `:11617-11680`; `CBaseCombatWeapon`'s
+    `basecombatweapon_shared.cpp:1692-1821`; `CTFWeaponBase`'s `tf_weaponbase.cpp:2443-…`). Effects play only the first
+    time a command is predicted (`SuppressEvents( !IsFirstTimePredicted() )`, `prediction.cpp:1208`).
+  - Size: 67 weapon files, about 56,000 lines (`src/game/shared/tf/tf_weapon*.cpp`).
+  Layers, each with its conformance tests first, committed as it lands:
+  1. The run: each predicted command's weapon steps on the host's entities (his active weapon, its networked state,
+     his view models), with first-time-predicted tracked per command.
+  2. `CBaseCombatWeapon`/`CTFWeaponBase`'s shared state machine: fire timing, clip, reload, idle, deploy and holster.
+  3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
+     impacts.
+  4. Melee. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky
+     launcher, bow, PDAs and builders, knife, and the rest), one at a time.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
@@ -58395,8 +58420,10 @@ Not ported: `ShutdownPredictables` releasing client-created entities (the port c
 So prediction runs twice in a frame that reads a delta: before its entities, at the previous `last_command_ack`
 (`PacketEnd` has not moved it yet), and at the frame's end. Under `cl_pred_optimize 2` the first pass's latch is the one
 that stands for a newly read command. The port: `DemoHost` now feeds the command buffer its acknowledgement at
-`PacketEnd`, not `PacketStart`, so the buffer holds `last_command_ack`. It also runs `RunPrediction` after
-`PreEntityPacketReceived` for every delta that a skip does not read. Test:
+`PacketEnd`, not `PacketStart`, so the buffer holds `last_command_ack`. It also runs `RunPrediction` before
+`PreEntityPacketReceived` for every delta that a skip does not read: the engine's order (`0x1800881dd`, then the
+`PreEntityPacketReceived( command_ack − last_command_ack, … )` call at `0x1800881ff`). The first commit had them the
+other way round; nothing observable differed yet, since the port's `PreEntityPacketReceived` restores no field. Test:
 `CommandBufferConformanceTests.RunFrame_AFrameReadingADelta_PredictsBeforeItsEntitiesAtThePreviousAcknowledgement`
 (two passes, the first one acknowledgement behind). It was red before the change, with one pass. Sabotage: the buffer
 fed at `PacketStart` again reddened it alone.

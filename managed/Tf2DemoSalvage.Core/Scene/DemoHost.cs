@@ -891,14 +891,15 @@ public sealed class DemoHost : IDisposable
             predicting.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
             if (snapshot.IsDelta)
             {
-                predicting.PreEntityPacketReceived();
-
-                // Then `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
+                // First `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
                 // while a client plays a demo (read live during `playdemo`, 2026-12-15), so every delta not read by a skip.
+                // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
                 if (!_reader.IsSkipping)
                 {
                     predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input));
                 }
+
+                predicting.PreEntityPacketReceived();
             }
             else
             {
