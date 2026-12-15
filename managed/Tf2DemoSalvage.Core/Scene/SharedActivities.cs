@@ -34,6 +34,14 @@ public static class SharedActivities
     /// <returns>Whether it is in the shared list; the engine compares without case (`ListFromString`).</returns>
     public static bool IsShared(string name) => Shared.Contains(name);
 
+    private static readonly FrozenDictionary<string, int> Indices =
+        Names.Select((name, index) => (name, index)).ToFrozenDictionary(row => row.name, row => row.index, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>`ActivityList_IndexForName` for a shared activity: its `Activity` enum value.</summary>
+    /// <param name="name">The activity's name.</param>
+    /// <returns>Its index, or -1 (`ACT_INVALID`) for a name not in the shared list.</returns>
+    public static int IndexOf(string name) => Indices.TryGetValue(name, out int index) ? index : -1;
+
     private static string[] Load()
     {
         using Stream stream = typeof(SharedActivities).Assembly.GetManifestResourceStream(ResourceName)

@@ -73,4 +73,17 @@ public sealed class SharedActivitiesConformanceTests
         privateOne.ActivityName.ShouldBeNull();
         privateOne.ActivityNumber.ShouldBe(5000);
     }
+
+    /// <remarks>
+    /// `ACT_RESET = 0, ACT_IDLE, ACT_TRANSITION` (`ai_activity.h:18-20`): a weapon's `m_Activity` holds the enum value,
+    /// which prediction compares (B862). Case is ignored as `ActivityList_IndexForName` ignores it; a name not in the list
+    /// is `ACT_INVALID`.
+    /// </remarks>
+    [Test]
+    public void IndexOf_ASharedName_IsItsEnumValue()
+    {
+        SharedActivities.IndexOf("ACT_RESET").ShouldBe(0);
+        SharedActivities.IndexOf("act_transition").ShouldBe(2);
+        SharedActivities.IndexOf("ACT_NOT_AN_ACTIVITY").ShouldBe(-1);
+    }
 }
