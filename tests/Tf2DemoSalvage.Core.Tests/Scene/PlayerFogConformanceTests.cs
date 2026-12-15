@@ -113,7 +113,7 @@ public sealed class PlayerFogConformanceTests
 
     /// <summary>
     /// The eye is `EyeAngles()` (`viewrender.cpp:1560`), which a move parent turns into the world
-    /// (`baseplayer_shared.cpp:312-320`): the same view on a parent turned 180 faces -X, along the normalised direction, a
+    /// (`baseplayer_shared.cpp:314-319`): the same view on a parent turned 180 faces -X, along the normalised direction, a
     /// blend factor of 1, the primary colour. Unturned it would draw the secondary, as above (B936).
     /// </summary>
     [Test]

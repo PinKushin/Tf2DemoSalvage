@@ -663,7 +663,8 @@ public sealed class ClientEntityPlayerConformanceTests
     /// <summary>
     /// A parent hung on its own parent's attachment takes `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`), which
     /// falls through to that parent's `EntityToWorldTransform()` when `GetAttachment` answers nothing. The host has no bones
-    /// to answer it with, so it takes the fall-through: 60 from the grandparent plus 10 of his own.
+    /// to answer it with, so it takes the fall-through: 60 from the grandparent plus 10 of his own. **This pins a known
+    /// gap, not the engine's answer**: where the attachment exists the engine turns by it instead (B936, still open).
     /// </summary>
     [Test]
     public void LocalEyeAngles_OnAParentHungOnAnAttachment_TakeTheFallThroughToTheGrandparent()
@@ -679,6 +680,42 @@ public sealed class ClientEntityPlayerConformanceTests
 
         pitch.ShouldBe(0f, 0.001f);
         yaw.ShouldBe(70f, 0.001f);
+    }
+
+    /// <summary>
+    /// Unparented, `CalcAbsolutePosition` takes the local angles through `NormalizeAngles` (`cdll_util.cpp:181-197`): one
+    /// step of 360 toward −180 to 180, so 270 is −90 and −200 is 160, while 180 and −180 stay.
+    /// </summary>
+    [TestCase(270f, -90f)]
+    [TestCase(-200f, 160f)]
+    [TestCase(180f, 180f)]
+    [TestCase(-180f, -180f)]
+    public void EntityToWorld_WithNoParent_NormalizesTheAngles(float yaw, float expected)
+    {
+        Span<float> frame = stackalloc float[12];
+
+        Turned(pitch: 0f, yaw: yaw).EntityToWorld(frame).Yaw.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// A child with zero angles and no attachment COPIES its parent's abs angles (`c_baseentity.cpp:4406-4410`), exact,
+    /// where `MatrixAngles` would round-trip them through a matrix; with an attachment named it extracts them instead.
+    /// </summary>
+    [Test]
+    public void EntityToWorld_AZeroAngledChild_CopiesItsParentsAnglesExactlyUnlessHungOnAnAttachment()
+    {
+        ClientEntity parent = Turned(pitch: 20f, yaw: -110f);
+        parent.Angles[2] = 35f;
+        ClientEntity copied = new(Local) { MoveParent = parent };
+        ClientEntity extracted = new(Local) { MoveParent = parent, ParentAttachment = 1 };
+        Span<float> frame = stackalloc float[12];
+
+        (float Pitch, float Yaw, float Roll) copy = copied.EntityToWorld(frame);
+        (float Pitch, float Yaw, float Roll) extraction = extracted.EntityToWorld(frame);
+
+        copy.ShouldBe((20f, -110f, 35f));
+        extraction.ShouldNotBe(copy);
+        extraction.Yaw.ShouldBe(-110f, 0.001f);
     }
 
     /// <summary>`EF_BONEMERGE` (`const.h`).</summary>

@@ -173,8 +173,8 @@ public sealed class PlayerFog
     /// </summary>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
     /// <param name="eye">
-    /// The local player's `EyeAngles()`, `pl.v_angle` (`baseplayer_shared.cpp:303-311`). A parented player's are rotated
-    /// through his move parent (`:312-319`), which the host does not do: it holds no parent's world transform (finding 118).
+    /// The local player's `EyeAngles()` (`baseplayer_shared.cpp:303-321`): `pl.v_angle`, rotated through his move parent
+    /// when he has one (<see cref="ClientEntityList.LocalEyeAngles"/>, B936).
     /// </param>
     /// <returns>
     /// The fog, or null when `enable` is off. An end at or before the start is passed through, as `EnableWorldFog` passes it:

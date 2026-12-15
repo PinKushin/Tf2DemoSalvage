@@ -11676,7 +11676,9 @@ public sealed class DemoTimeline
     /// <remarks>
     /// <c>C_TFPlayer::UpdateClientSideAnimation</c> drives the local player's anim state from <c>EyeAngles()</c>
     /// (<c>c_tf_player.cpp:4279-4284</c>), which is <c>pl.v_angle</c> (<c>:7280-7290</c>,
-    /// <c>baseplayer_shared.cpp:303-311</c>) — <c>SetLocalViewAngles</c>' value. <c>EstimateAbsVelocity</c> returns
+    /// <c>baseplayer_shared.cpp:303-311</c>) — <c>SetLocalViewAngles</c>' value — for a recorder without a move parent.
+    /// With one, <c>EyeAngles()</c> rotates it through the parent (<c>:312-321</c>); the host does
+    /// (<see cref="ClientEntityList.LocalEyeAngles"/>), this path does not (B936). <c>EstimateAbsVelocity</c> returns
     /// <c>GetAbsVelocity()</c> for him (<c>c_baseentity.cpp:5852-5858</c>): the last <c>m_vecVelocity</c> received,
     /// stepped, since its <c>AddVar</c> is commented out (<c>:907-912</c>). Zero when never sent, as the entity is
     /// allocated zeroed. The feet advance per frame from that same local yaw (<see cref="PlayerFeet"/>, B450), are the

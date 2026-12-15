@@ -70,6 +70,8 @@ public static class ValveMatrix
             throw new ArgumentException("a matrix3x4_t is twelve floats");
         }
 
+        // The shipped SIMD form (`:669-712`): `mul0 + (mul1 + mul2)` per lane, then the row masked to its translation added
+        // to every lane, so columns 0-2 take `+ 0.0f`, which turns a -0 into +0.
         for (int row = 0; row < 3; row++)
         {
             float a0 = parent[(row * 4) + 0];
@@ -77,10 +79,10 @@ public static class ValveMatrix
             float a2 = parent[(row * 4) + 2];
             for (int column = 0; column < 4; column++)
             {
-                result[(row * 4) + column] = (a0 * child[column]) + (a1 * child[4 + column]) + (a2 * child[8 + column]);
+                float translation = column == 3 ? parent[(row * 4) + 3] : 0f;
+                result[(row * 4) + column] =
+                    ((a0 * child[column]) + ((a1 * child[4 + column]) + (a2 * child[8 + column]))) + translation;
             }
-
-            result[(row * 4) + 3] += parent[(row * 4) + 3];
         }
     }
 
