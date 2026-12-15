@@ -270,4 +270,32 @@ public sealed class ClientEntityPredictionConformanceTests
 
         entity.Predictable.ShouldBe(predictable);
     }
+
+    /// <summary>
+    /// A TF weapon is prediction-eligible from its constructor (`tf_weaponbase.cpp:289`), and `CTFWeaponBase::ShouldPredict`
+    /// is true while `GetOwner()`, its `m_hOwner`, is the local player (`:3433-3441`), so its `OnDataChanged`'s
+    /// `CheckInitPredictable` (`c_baseentity.cpp:2674-2712`, `:3312`) predicts it. Class 2 is a TF weapon, class 3 is not;
+    /// players are class 1. The controls: owned by another player who is held, and a weapon of no TF class.
+    /// </summary>
+    [TestCase(2, Local, true)]
+    [TestCase(2, Other, false)]
+    [TestCase(3, Local, false)]
+    public void OnDataChanged_ATfWeaponTheLocalPlayerOwns_IsPredictable(int weaponClass, int owner, bool predictable)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(
+            list, _ => false, animating: _ => true, player: state => state.ClassId == 1, tfWeapon: state => state.ClassId == 2);
+        EntityStateTable table = new(EntityBaselines.None);
+        ClientFrameClock clock = new(0.1f, 0.1f, 0.1f);
+        Send(packets, table, clock, new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        Send(packets, table, clock, new DecodedEntity(Other, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        DecodedProperty ownerHandle = new(
+            2, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), "DT_BaseCombatWeapon", null),
+            PropertyValue.FromInt(owner | (Serial << EntityState.EdictBitCount)));
+
+        Send(packets, table, clock, new DecodedEntity(10, weaponClass, Serial, EntityUpdateType.Enter, [Origin(0f), ownerHandle]));
+        list.ProcessOnDataChangedEvents(0.1f);
+
+        list.Get(10)!.Predictable.ShouldBe(predictable);
+    }
 }

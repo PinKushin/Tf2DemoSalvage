@@ -1156,6 +1156,7 @@ public sealed class DemoHost : IDisposable
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];
+        HashSet<int> tfWeapons = [];
         Dictionary<int, ProjectileKind> projectiles = [];
         Dictionary<int, ArrowFamily> arrows = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
@@ -1187,6 +1188,11 @@ public sealed class DemoHost : IDisposable
             {
                 viewModels.Add(serverClass.Id);
                 animating.Add(serverClass.Id);
+            }
+
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.TfWeaponTable))
+            {
+                tfWeapons.Add(serverClass.Id);
             }
 
             // The pipebomb's table descends from the grenade's, so the more derived is asked first.
@@ -1231,7 +1237,8 @@ public sealed class DemoHost : IDisposable
             state => viewModels.Contains(state.ClassId),
             state => projectiles.GetValueOrDefault(state.ClassId),
             state => arrows.GetValueOrDefault(state.ClassId),
-            _scenes);
+            _scenes,
+            state => tfWeapons.Contains(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

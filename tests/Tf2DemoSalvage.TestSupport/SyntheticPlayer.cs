@@ -1811,6 +1811,64 @@ internal static class SyntheticPlayer
                     Body: body)));
     }
 
+    /// <summary>The entity slot <see cref="DemoWithOwnedWeapon"/>'s weapon occupies.</summary>
+    public const int OwnedWeaponEntityIndex = 30;
+
+    /// <summary>
+    /// The recorder (entity 1) and a weapon at <see cref="OwnedWeaponEntityIndex"/> whose `DT_BaseCombatWeapon.m_hOwner` names
+    /// <paramref name="owner"/>, in one full packet at tick 100.
+    /// </summary>
+    /// <param name="owner">The entity the weapon's owner handle names, with that entity's own serial.</param>
+    /// <param name="tfWeapon">Whether the weapon's table descends from `DT_TFWeaponBase`, or only from `DT_BaseCombatWeapon`.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoWithOwnedWeapon(int owner, bool tfWeapon)
+    {
+        const int WeaponClassId = 1;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables,
+                new SendTable("DT_BaseCombatWeapon", NeedsDecoder: true, [UnsignedInt("m_hOwner", bits: 21)]),
+                new SendTable("DT_TFWeaponBase", NeedsDecoder: true, [Table("baseclass", "DT_BaseCombatWeapon")]),
+                new SendTable("DT_TestWeapon", NeedsDecoder: true,
+                    [Table("baseclass", tfWeapon ? "DT_TFWeaponBase" : "DT_BaseCombatWeapon")]),
+            ],
+            [.. baseline.ServerClasses, new ServerClass(WeaponClassId, "CTFShotgun", "DT_TestWeapon")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        List<DecodedEntity> entities =
+        [
+            Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+            }),
+            Entity(decoder, WeaponClassId, OwnedWeaponEntityIndex, new Dictionary<string, PropertyValue>
+            {
+                ["DT_BaseCombatWeapon.m_hOwner"] = LoadoutHandle(owner),
+            }),
+        ];
+
+        byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
+
+        return SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            SyntheticDemo.DataTables(schema),
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                100,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: false,
+                    DeltaFromTick: null,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+    }
+
     /// <summary>
     /// The recorder (entity 1) with every field `CHudItemEffectMeter` reads (tf_hud_itemeffectmeter.cpp): the rage, hype,
     /// revenge, rune and item charge meters, the kart and the spawn counter, and weapon 30 carrying every per-weapon field.

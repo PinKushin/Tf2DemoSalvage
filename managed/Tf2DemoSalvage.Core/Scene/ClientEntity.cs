@@ -439,6 +439,12 @@ public sealed class ClientEntity
     /// <summary>A viewmodel's `m_hOwner.Get()`'s index; null for none.</summary>
     public int? ViewModelOwner { get; set; }
 
+    /// <summary>A `C_TFWeaponBase`: its send table descends from `DT_TFWeaponBase`.</summary>
+    public bool IsTfWeapon { get; internal set; }
+
+    /// <summary>A TF weapon's `m_hOwner.Get()`'s index (`DT_BaseCombatWeapon`), `GetOwner()`; null for none.</summary>
+    public int? WeaponOwner { get; set; }
+
     /// <summary>A viewmodel's `m_nViewModelIndex`: 0 the weapon's hand, 1 the off hand.</summary>
     public int ViewModelSlot { get; set; }
 

@@ -25,6 +25,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="projectile">Which TF2 projectile base a class descends from (<see cref="ProjectileKind"/>).</param>
 /// <param name="arrow">Which arrow class a class descends from (<see cref="ArrowFamily"/>).</param>
 /// <param name="scenes">The <c>Scenes</c> table, which names a scene entity's file.</param>
+/// <param name="tfWeapon">Whether a class is a `C_TFWeaponBase`: its send table descends from `DT_TFWeaponBase`.</param>
 /// <remarks>
 /// Holds objects rather than callbacks into its host, so a copy of the host (D283 step 4's snapshot) reads its own copies.
 /// `TICK_INTERVAL`, which turns a received tick into `m_flSimulationTime`'s seconds, is the table's clock's, read at each
@@ -40,7 +41,8 @@ public sealed class ClientEntityPackets(
     Func<EntityState, bool>? viewModel = null,
     Func<EntityState, ProjectileKind>? projectile = null,
     Func<EntityState, ArrowFamily>? arrow = null,
-    ScenePrecache? scenes = null)
+    ScenePrecache? scenes = null,
+    Func<EntityState, bool>? tfWeapon = null)
 {
     /// <summary>`kRenderFxRagdoll` (`const.h:393`).</summary>
     private const int RenderFxRagdoll = 23;
@@ -148,6 +150,7 @@ public sealed class ClientEntityPackets(
                 }
 
                 entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
+                entity.IsTfWeapon = tfWeapon?.Invoke(state) ?? false;
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
                 entity.Arrow = arrow?.Invoke(state) ?? ArrowFamily.None;
@@ -283,6 +286,11 @@ public sealed class ClientEntityPackets(
         if (entity.IsPlayer)
         {
             ReceivePlayer(entity, state, table);
+        }
+
+        if (entity.IsTfWeapon)
+        {
+            entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
         }
     }
 

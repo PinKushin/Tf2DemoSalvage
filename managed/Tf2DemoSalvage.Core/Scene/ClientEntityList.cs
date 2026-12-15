@@ -1019,13 +1019,17 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
-    /// `C_BaseEntity::CheckInitPredictable` (`c_baseentity.cpp:2674-2713`) for the two this port predicts: the local player
-    /// (`C_BasePlayer::OnDataChanged` makes him eligible, `c_baseplayer.cpp:1014-1020`; `ShouldPredict` is `IsLocalPlayer`)
-    /// and his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player).
+    /// `C_BaseEntity::CheckInitPredictable` (`c_baseentity.cpp:2674-2713`) for the three this port predicts: the local player
+    /// (`C_BasePlayer::OnDataChanged` makes him eligible, `c_baseplayer.cpp:1014-1020`; `ShouldPredict` is `IsLocalPlayer`),
+    /// his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player), and
+    /// his TF weapons (eligible from the constructor, `tf_weaponbase.cpp:289`; `CTFWeaponBase::ShouldPredict`, `:3433-3441`).
     /// </summary>
     private void CheckInitPredictable(ClientEntity entity)
     {
-        if (ClientPredicts && ((entity.IsPlayer && entity.Index == LocalPlayer) || (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer)))
+        if (ClientPredicts &&
+            ((entity.IsPlayer && entity.Index == LocalPlayer) ||
+             (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer) ||
+             (entity.IsTfWeapon && entity.WeaponOwner == LocalPlayer)))
         {
             entity.Predictable = true;
         }

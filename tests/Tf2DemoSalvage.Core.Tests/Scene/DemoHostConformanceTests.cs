@@ -455,6 +455,28 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// The host's half of `CTFWeaponBase::ShouldPredict` (`tf_weaponbase.cpp:3433-3441`, B862): a class whose table descends
+    /// from `DT_TFWeaponBase`, owned by the recorder, is predicted once played. The controls: owned by entity 2, whom no
+    /// packet holds, and a weapon descending only from `DT_BaseCombatWeapon`.
+    /// </summary>
+    [TestCase(1, true, true)]
+    [TestCase(2, true, false)]
+    [TestCase(1, false, false)]
+    public void RunFrame_ATfWeaponTheRecorderOwns_IsPredicted(int owner, bool tfWeapon, bool predictable)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoWithOwnedWeapon(owner, tfWeapon);
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])], SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Entities!.Get(SyntheticPlayer.OwnedWeaponEntityIndex)!.Predictable.ShouldBe(predictable);
+    }
+
+    /// <summary>
     /// Voice is read as it arrives (D283 group C): `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) hands each
     /// packet with a body to its channel in the same call, and `ProcessVoiceInit` (`0x1801fa2b0`) runs `Voice_Init` as it is
     /// read. The host keeps each as the timeline records it: tick, client, proximity, body, the init in force by stream
