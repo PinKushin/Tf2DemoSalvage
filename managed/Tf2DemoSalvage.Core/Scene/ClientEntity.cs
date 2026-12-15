@@ -445,6 +445,15 @@ public sealed class ClientEntity
     /// <summary>A TF weapon's `m_hOwner.Get()`'s index (`DT_BaseCombatWeapon`), `GetOwner()`; null for none.</summary>
     public int? WeaponOwner { get; set; }
 
+    /// <summary>
+    /// A local player's TF weapon as an econ item: its class, definition and attributes, which its attribute hooks read
+    /// (`CAttributeContainer::ApplyAttributeFloat`, `attribute_manager.cpp:730-745`); null for anyone else's (B862).
+    /// </summary>
+    public SceneItem? Item { get; set; }
+
+    /// <summary>The local player's own `m_AttributeList` (`DT_AttributeList`), which every hook he owns reads; null for anyone else.</summary>
+    public IReadOnlyList<EconAttributeValue>? OwnAttributes { get; set; }
+
     /// <summary>`MAX_AMMO_SLOTS` (`shareddefs.h`).</summary>
     public const int MaxAmmoSlots = 32;
 

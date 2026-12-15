@@ -57,6 +57,15 @@ public sealed class AttributeHooksConformanceTests
         Hooks.OnItem(player, hat, "mult_clipsize", 6f).ShouldBe((6f * 2f) + 1f);
     }
 
+    /// <summary>The host's form (B862): the item's own attributes, then the owner's own list, as the player form reads them.</summary>
+    [Test]
+    public void OnOwnedItem_FromTheOwnersListAlone_TakesTheItemsThenTheList()
+    {
+        SceneItem hat = Item(3, 200, weapon: false);
+
+        Hooks.OnOwnedItem([new EconAttributeValue(2, BitConverter.SingleToInt32Bits(1f))], hat, "mult_clipsize", 6f).ShouldBe((6f * 2f) + 1f);
+    }
+
     [Test]
     public void OnPlayer_TwoWeaponsAndAWearable_MultipliesEveryProvider()
     {

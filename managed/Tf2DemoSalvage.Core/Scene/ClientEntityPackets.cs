@@ -293,12 +293,16 @@ public sealed class ClientEntityPackets(
         if (entity.IsPlayer)
         {
             ReceivePlayer(entity, state, table);
+            ReceiveOwnAttributes(entity, state);
         }
 
         if (entity.IsTfWeapon)
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
             ReceiveWeapon(ref entity.Weapon, state);
+
+            // The econ item his weapons' attribute hooks read, kept only for the weapons prediction runs (B862).
+            entity.Item = entity.WeaponOwner == list.LocalPlayer ? DemoTimeline.ItemOf(entity.Index, state, isWeapon: true) : null;
         }
     }
 
@@ -378,6 +382,10 @@ public sealed class ClientEntityPackets(
         (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
         ReceivePlayerExclusive(ref entity.PlayerNetworked, state);
     }
+
+    /// <summary>The local player's own attribute list, which his items' hooks read after their own (B862); null for anyone else.</summary>
+    private void ReceiveOwnAttributes(ClientEntity entity, EntityState state) =>
+        entity.OwnAttributes = entity.Index == list.LocalPlayer ? state.EconAttributes(EconAttributeList.Local) : null;
 
     /// <summary>`C_TFPlayer::ValidateModelIndex`'s model (`c_tf_player.cpp:8988-9022`); null when the install names none.</summary>
     /// <remarks>

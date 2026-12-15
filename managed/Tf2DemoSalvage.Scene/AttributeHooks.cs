@@ -40,11 +40,24 @@ public sealed class AttributeHooks(ItemSchema schema)
     /// <param name="attributeClass">The hook, such as `mult_clipsize`.</param>
     /// <param name="value">The value hooked.</param>
     /// <returns>The hooked value.</returns>
-    public float OnItem(ScenePlayer player, SceneItem item, string attributeClass, float value)
+    public float OnItem(ScenePlayer player, SceneItem item, string attributeClass, float value) =>
+        OnOwnedItem(player.OwnAttributes, item, attributeClass, value);
+
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_FLOAT` on an item, from its owner's own list alone, which is all an item's hook reads past its own
+    /// attributes (see <see cref="Owner"/>): the host's form, which holds no <see cref="ScenePlayer"/> (B862).
+    /// </summary>
+    /// <param name="ownerAttributes">The owner's own `m_AttributeList`; null for none.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="attributeClass">The hook, such as `mult_clipsize`.</param>
+    /// <param name="value">The value hooked.</param>
+    /// <returns>The hooked value.</returns>
+    public float OnOwnedItem(IReadOnlyList<EconAttributeValue>? ownerAttributes, SceneItem item, string attributeClass, float value)
     {
         ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(attributeClass);
 
-        return Owner(player, attributeClass, schema.Apply(Attributes(item), attributeClass, value), itemInitiated: true);
+        return schema.Apply(ownerAttributes ?? [], attributeClass, schema.Apply(Attributes(item), attributeClass, value));
     }
 
     /// <summary>

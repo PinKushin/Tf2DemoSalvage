@@ -60,6 +60,34 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
             .ShouldBe((-1, -1, -1, -1, -1));
     }
 
+    /// <summary>
+    /// The local player's weapon keeps its econ item, which its attribute hooks read (`CAttributeContainer::ApplyAttributeFloat`,
+    /// `attribute_manager.cpp:730-745`), and he keeps his own attribute list; the control is a weapon another player owns.
+    /// </summary>
+    [TestCase(Player, 13, true)]
+    [TestCase(Player + 1, null, false)]
+    public void Apply_ALocalPlayersWeapon_KeepsItsEconItem(int localPlayer, int? definition, bool ownList)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = localPlayer };
+        ClientEntityPackets packets = new(list, _ => false, player: state => state.EntityIndex == Player, tfWeapon: state => state.EntityIndex == Weapon);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity player = new(Player, 1, 5, EntityUpdateType.Enter, []);
+        DecodedEntity weapon = new(
+            Weapon,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            [
+                Property(0, "DT_BaseCombatWeapon", "m_hOwner", PropertyValue.FromInt(Player | (5 << 11))),
+                Property(1, "DT_ScriptCreatedItem", "m_iItemDefinitionIndex", PropertyValue.FromInt(13)),
+            ]);
+        table.Apply(player);
+        table.Apply(weapon);
+        packets.Apply([player, weapon], table, Clock);
+
+        (list.Get(Weapon)!.Item?.DefinitionIndex, list.Get(Player)!.OwnAttributes is not null).ShouldBe((definition, ownList));
+    }
+
     [Test]
     public void Apply_APlayer_TakesNextAttackAndAmmo()
     {

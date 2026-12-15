@@ -58281,7 +58281,10 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      **Its fields landed 2026-12-15:** a TF weapon's prediction data (`WeaponSent`/`WeaponHeld`, split by
      `FTYPEDESC_INSENDTABLE`) and the player's `m_flNextAttack`, `m_iAmmo` and button state, received with the
      constructors' values kept for a field never sent, and copied by the layer-1 slots. `PredictedCommand` carries its
-     usercmd. Not yet: the machine itself (`UpdateButtonState`, `ItemPreFrame`, `ItemBusyFrame`, `ItemPostFrame`), and
+     usercmd. His weapons keep their econ item and he his own attribute list, so an item's hook runs on the host
+     (`AttributeHooks.OnOwnedItem`: the item's attributes, then his list, `attribute_manager.cpp:730-745`). Not yet: a
+     hook that starts on him (`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER( pPlayer, … )`), which reads every provider and so needs his
+     wearables found on the host; the machine itself (`UpdateButtonState`, `ItemPreFrame`, `ItemBusyFrame`, `ItemPostFrame`), and
      `PostNetworkDataReceived`'s error check over these fields.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
      impacts.
