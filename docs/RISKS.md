@@ -58318,8 +58318,22 @@ a delta's entities. `PostNetworkDataReceived` now clears the error first and re-
   inside a played synthetic demo. Sabotage: the call moved to full packets reddened the off case.
 
 Not ported: `ShutdownPredictables` releasing client-created entities (the port creates none), and the
-`CL_RunPrediction` that `CL_PreprocessEntities` runs before the entities on some packets (`0x1800881c0`, the condition on
-`0x1801d60d0` not read).
+`CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities (`0x1800881c0`). Read 2026-12-15, all
+engine.dll:
+- The condition is `FUN_1801d60d0() || lastoutgoingcommand == command_ack` (`0x18053f484`, `0x18053f490`).
+  `FUN_1801d60d0` returns the byte `0x180779528`, which net_ws's code sets (strings `net_ws.cpp` and "Singleplayer mode
+  not available on dedicated server" beside its writers), so it is `NET_IsMultiplayer`. It is set to 1 by a remote
+  connect (`0x18008b240`) and to `maxclients > 1` at a server start (`0x1801a2780`). `_Host_RunFrame` sets it only where
+  `0x180779529` is set (`0x1801a48a9-0x1801a48bd`).
+- During playback `dem_usercmd` writes `lastoutgoingcommand` (`0x1800733fd`). A demo's packet acknowledges the command
+  before the one just read, so that half is false on an ordinary packet.
+- `CL_RunPrediction` (`0x180092710`) runs with signon state 6 and `m_nDeltaTick >= 0`, unless the demo player is
+  skipping, as `Update( m_nDeltaTick, m_nDeltaTick > 0, last_command_ack, lastoutgoingcommand + chokedcommands )`.
+
+**Open:** whether `NET_IsMultiplayer` is true while a client plays a demo. If it is, prediction runs a second time each
+packet, before its entities and with the last acknowledgement. Under `cl_pred_optimize 2`, that pass's latch is then the
+one that stands for a new command. A live read of `0x180779528` during `playdemo` settles it (Cheat Engine was not
+reachable on 2026-12-15).
 
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with
