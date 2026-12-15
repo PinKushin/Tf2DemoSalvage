@@ -272,6 +272,30 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// `RunSimulation` latches every predictable after each command, not the local player alone (`prediction.cpp:1223-1277`);
+    /// only a player-simulated one is skipped, and only a beam is (`beam_shared.cpp:570`). So a predicted view model takes
+    /// one latch per command at the command's time, 100 and 101 ticks. The control: the same entity not predicted takes none.
+    /// </summary>
+    [TestCase(true, 2, 101 * Tick)]
+    [TestCase(false, 0, 0.1f)]
+    public void RunPrediction_AnotherPredictable_IsLatchedAtEachCommand(bool predictable, int added, float newest)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity other = list.Create(10);
+        ClientEntityList.PreDataUpdate(other, created: true);
+        list.PostDataUpdate(other, created: true, new ClientFrameClock(0.1f, 0.1f, 0.1f));
+        other.Predictable = predictable;
+        int before = other.OriginWatcher.Count;
+
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))],
+            102 * Tick,
+            (5f, 0f, 0f)));
+
+        (other.OriginWatcher.Count - before, other.OriginWatcher.ChangeTimeAt(0)).ShouldBe((added, newest));
+    }
+
+    /// <summary>
     /// A TF weapon is prediction-eligible from its constructor (`tf_weaponbase.cpp:289`), and `CTFWeaponBase::ShouldPredict`
     /// is true while `GetOwner()`, its `m_hOwner`, is the local player (`:3433-3441`), so its `OnDataChanged`'s
     /// `CheckInitPredictable` (`c_baseentity.cpp:2674-2712`, `:3312`) predicts it. Class 2 is a TF weapon, class 3 is not;

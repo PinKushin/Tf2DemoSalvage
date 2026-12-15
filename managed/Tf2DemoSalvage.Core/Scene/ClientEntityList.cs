@@ -870,8 +870,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
     /// **Not ported:** `CheckError`'s own `ResetLatched` from `NotePredictionError` (`prediction.cpp:128-200`,
     /// `c_baseplayer.cpp:2641-2660`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing where
-    /// the engine would have predicted. Only the origin is set from the command; every other latched variable keeps its
-    /// networked value, as the restore leaves it for what this port does not predict.
+    /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
+    /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
     public void RunPrediction(PredictedFrame? frame)
     {
@@ -905,11 +905,19 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             _latchedThrough = command.Sequence;
-            OnLatchInterpolatedVariables(
-                local,
-                ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar,
-                new ClientFrameClock(command.ChangeTime, IntervalPerTick, command.ChangeTime),
-                omitLastNetworked: true);
+            ClientFrameClock latch = new(command.ChangeTime, IntervalPerTick, command.ChangeTime);
+
+            // Every predictable, him first (`:1223-1277`); only a player-simulated one is skipped, and only a beam is
+            // (`beam_shared.cpp:570`), which this list does not hold.
+            OnLatchInterpolatedVariables(local, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable && entity != local)
+                {
+                    OnLatchInterpolatedVariables(
+                        entity, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+                }
+            }
         }
 
         local.FinalPredictedTime = frame.FinalPredictedTime;

@@ -58232,8 +58232,14 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
   predicts each weapon he owns. The host now marks a class descending from `DT_TFWeaponBase` and receives its
   `m_hOwner`. Tests: `ClientEntityPredictionConformanceTests.OnDataChanged_ATfWeaponTheLocalPlayerOwns_IsPredictable`
   and `DemoHostConformanceTests.RunFrame_ATfWeaponTheRecorderOwns_IsPredicted`. Sabotages, one at a time: the clause,
-  the owner receive, and the host's class predicate each reddened only the owned TF weapon case. Still open: his view
-  models' predicted latches, and his weapons' own predicted variables (followers, so not drawn).
+  the owner receive, and the host's class predicate each reddened only the owned TF weapon case.
+  **Fixed 2026-12-15: every predictable is latched at each command.** `RunSimulation` latches every predictable, him
+  first, skipping only a player-simulated one (`prediction.cpp:1223-1277`), and only a beam is player-simulated
+  (`beam_shared.cpp:570`). The port latched him alone, and `PostDataUpdate` latches no predictable, so a predicted view
+  model or weapon was never latched at all. Test:
+  `ClientEntityPredictionConformanceTests.RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`. Sabotage: the loop
+  never firing reddened the predictable case only. Still open: what `PhysicsSimulate` would change on them before the
+  latch; the port runs no weapon or view model simulation, so each latch holds the values the packet left.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines.
