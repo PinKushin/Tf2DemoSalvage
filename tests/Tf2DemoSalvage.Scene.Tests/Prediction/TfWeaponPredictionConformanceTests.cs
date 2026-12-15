@@ -305,7 +305,7 @@ public sealed class TfWeaponPredictionConformanceTests
     /// <summary>
     /// A rocket (`FireProjectile`'s `TF_PROJECTILE_ROCKET`, `tf_weaponbase_gun.cpp:280-283`): the client's `FireRocket`
     /// only plays the shoot sound (`:512-546`), so the shot is the gun's: one rocket from the clip and the script's 0.8.
-    /// The control, a projectile not ported, is the refusal test's `PipeProjectile`.
+    /// The control, a projectile not ported, is the refusal test's `SyringeProjectile`.
     /// </summary>
     [Test]
     public void Run_ARocketLauncherFiring_TakesARocketAndWaitsItsFireDelay()
@@ -333,6 +333,57 @@ public sealed class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
 
         weapon.Weapon.ReloadMode.ShouldBe(reloadMode);
+    }
+
+    /// <summary>
+    /// A pipe (`CTFGrenadeLauncher::PrimaryAttack` and `LaunchGrenade`, `tf_weapon_grenadelauncher.cpp:176-215`,
+    /// `:381-431`): the client's `FirePipeBomb` only plays the shoot sound (`tf_weaponbase_gun.cpp:647-649`), and `PostFire`
+    /// (`:347-376`) waits the script's 0.6, idles on the fire animation's 0.4 and returns a single reloader to the start.
+    /// </summary>
+    [Test]
+    public void Run_AGrenadeLauncherFiring_TakesAPipeAndWaitsItsFireDelay()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFGrenadeLauncher", reloadsSingly: true, clip: 4);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = 1 };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, weapon.Weapon.ReloadMode, weapon.Sequence)
+            .ShouldBe((3, 10.6f, 10.4f, 0, Fire));
+    }
+
+    /// <summary>
+    /// `CTFGrenadeLauncher::SendWeaponAnim` (`:320-341`) lets a fire animation already playing continue: `GetActivity()`
+    /// against the untranslated `ACT_VM_PRIMARYATTACK` skips the send, so the sequence stays and `PostFire`'s idle is the
+    /// current sequence's length. The control is any other activity, which sends the fire animation.
+    /// </summary>
+    [TestCase(true, 0, 10f)]
+    [TestCase(false, Fire, 10.4f)]
+    public void Run_AGrenadeLauncherAlreadyFiring_LetsTheFireAnimationContinue(bool firing, int sequence, float idle)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFGrenadeLauncher", reloadsSingly: true, clip: 4);
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = firing ? SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK") : 0 };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Sequence, weapon.Weapon.TimeWeaponIdle).ShouldBe((3, sequence, idle));
+    }
+
+    /// <summary>
+    /// `CTFGrenadeLauncher::SecondaryAttack` is the server's alone (`:491-502`) and `ShouldBlockPrimaryFire` is false, so a
+    /// demoman's attack2 does nothing on the client and the pipe still fires. The control is a rocket launcher, whose gun
+    /// `SecondaryAttack` is not ported.
+    /// </summary>
+    [TestCase("CTFGrenadeLauncher", 4, 3)]
+    [TestCase("CTFRocketLauncher", 3, 4)]
+    public void Run_AttackWithAttack2_FiresAGrenadeLauncherButRefusesAGunsSecondary(string className, int playerClass, int clip)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4);
+        player.PlayerClass = playerClass;
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        weapon.Weapon.Clip1.ShouldBe(clip);
     }
 
     /// <summary>Hooks over one additive attribute in the player's own list, which every hook he owns reads.</summary>
@@ -484,7 +535,8 @@ public sealed class TfWeaponPredictionConformanceTests
         AttackWhileDisguised,
         DemomanSwing,
         SelfMarkForDeath,
-        PipeProjectile,
+        SyringeProjectile,
+        FullClipAllAtOnce,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -495,7 +547,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.AttackWhileDisguised)]
     [TestCase(Refusal.DemomanSwing)]
     [TestCase(Refusal.SelfMarkForDeath)]
-    [TestCase(Refusal.PipeProjectile)]
+    [TestCase(Refusal.SyringeProjectile)]
+    [TestCase(Refusal.FullClipAllAtOnce)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -504,7 +557,7 @@ public sealed class TfWeaponPredictionConformanceTests
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) =
-            Build(refusal switch { Refusal.UnsupportedClass => "CTFMinigun", Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
+            Build(refusal switch { Refusal.UnsupportedClass => "CTFMinigun", Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat", Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
         AttributeHooks? hooks = null;
         int buttons = 0, select = 0;
         switch (refusal)
@@ -514,10 +567,16 @@ public sealed class TfWeaponPredictionConformanceTests
                 // with no button held, so an unrefused frame would send the idle animation.
                 hooks = OwnAttribute(player, "self_mark_for_death", 3f);
                 break;
-            case Refusal.PipeProjectile:
-                // `override_projectile_type` 3 is `TF_PROJECTILE_PIPEBOMB` (`tf_shareddefs.h:551`), whose `FirePipeBomb` is not ported.
+            case Refusal.SyringeProjectile:
+                // `override_projectile_type` 5 is `TF_PROJECTILE_SYRINGE` (`tf_shareddefs.h:553`), whose `FireNail` makes a
+                // client projectile and draws from the random stream (`tf_weaponbase_gun.cpp:604-642`).
                 buttons = InAttack;
-                hooks = OwnAttribute(player, "override_projectile_type", 3f);
+                hooks = OwnAttribute(player, "override_projectile_type", 5f);
+                break;
+            case Refusal.FullClipAllAtOnce:
+                // `LaunchGrenade` reseeds the stream once per pipe for the whole clip (`tf_weapon_grenadelauncher.cpp:395-414`).
+                buttons = InAttack;
+                hooks = OwnAttribute(player, "auto_fires_full_clip_all_at_once", 1f);
                 break;
             case Refusal.DemomanSwing:
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
@@ -587,6 +646,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
+            ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
             ["scripts/tf_weapon_bat.txt"] = Encoding.UTF8.GetBytes($$"""
                 WeaponData

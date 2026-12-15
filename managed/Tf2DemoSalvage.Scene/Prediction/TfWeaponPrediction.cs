@@ -61,14 +61,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// (`tf_weapon_shotgun.h`, `tf_weapon_pistol.h`, `tf_weapon_smg.h`); the plain melee classes (<see cref="Melee"/>); and
     /// the rocket launcher with the Direct Hit and the Air Strike, whose client overrides act only under refused attributes
     /// (`auto_fires_full_clip`, `can_overload`) or play sounds (`tf_weapon_rocketlauncher.cpp:195-372`). The Beggar's
-    /// Bazooka is the first of those; the Mortar has its own attack and frames.
+    /// Bazooka is the first of those; the Mortar has its own attack and frames. And `CTFGrenadeLauncher`, whose own attack is
+    /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar",
-        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike",
+        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -188,6 +189,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int Phase = 14, BlastJumping = 81; // TF_COND_PHASE, TF_COND_BLASTJUMPING, tf_shareddefs.h:704, :771
         private const int RoundStateTeamWin = 5; // GR_STATE_TEAM_WIN, teamplayroundbased_gamerules.h:44-63
         private const int PrimaryWeaponType = 0, ProjectileBullet = 1, ProjectileRocket = 2; // TF_WPN_TYPE_PRIMARY; tf_shareddefs.h:549-550
+
+        // TF_PROJECTILE_PIPEBOMB, _REMOTE, _PRACTICE, CANNONBALL (tf_shareddefs.h:551-565), every one `FirePipeBomb`.
+        private const int ProjectilePipe = 3, ProjectilePipeRemote = 4, ProjectilePipePractice = 14, ProjectileCannonball = 17;
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
@@ -222,6 +226,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private int _consecutiveShots;
         private int _nextMeleeCrit;
         private readonly bool _melee;
+        private readonly bool _grenade;
         private bool _refused;
 
         public WeaponCommand(
@@ -233,6 +238,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _consecutiveShots = weapon.ConsecutiveShots;
             _nextMeleeCrit = player.NextMeleeCrit;
             _melee = Melee.Contains(item.ClassName ?? string.Empty);
+            _grenade = item.ClassName == "CTFGrenadeLauncher";
             _owner = owner;
             _list = list;
             _player = player;
@@ -256,7 +262,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             // A melee weapon's `ItemPreFrame` adds `self_mark_for_death`'s condition (`tf_weaponbase_melee.cpp:354-368`).
             if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
-                || (_melee && WeaponHook("self_mark_for_death")))
+                || (_melee && WeaponHook("self_mark_for_death")) || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once")))
             {
                 return false;
             }
@@ -406,9 +412,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         _sent.NextSecondaryAttack = _local.NextEmptySoundTime = _now + 0.5f;
                     }
                 }
-                else if (_player.WaterLevel == 3 || _player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
+                else if (_player.WaterLevel == 3)
                 {
-                    // Underwater, a demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or a gun's `SecondaryAttack`.
+                    // `m_bAltFiresUnderwater` is a script key this port does not read.
+                    Refuse();
+                    return;
+                }
+                else if (_grenade)
+                {
+                    // `CTFGrenadeLauncher::SecondaryAttack` is `GAME_DLL` alone (`tf_weapon_grenadelauncher.cpp:491-502`) and
+                    // `ShouldBlockPrimaryFire` is false, so whether `CanPerformSecondaryAttack` says yes changes nothing.
+                }
+                else if (_player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
+                {
+                    // A demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or a gun's `SecondaryAttack`.
                     Refuse();
                     return;
                 }
@@ -443,6 +460,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     if (_melee)
                     {
                         MeleePrimaryAttack();
+                    }
+                    else if (_grenade)
+                    {
+                        GrenadePrimaryAttack();
                     }
                     else
                     {
@@ -522,6 +543,41 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             OnAttack();
+        }
+
+        /// <summary>
+        /// `CTFGrenadeLauncher::PrimaryAttack` (`tf_weapon_grenadelauncher.cpp:176-215`) without a charge (`CanCharge` is the
+        /// cannon's, `:518-526`), `LaunchGrenade` (`:381-431`) and `PostFire` (`:347-376`). `ResetDetonateTime` writes the
+        /// cannon's zero. `SetAnimation`, `DoAnimationEvent` and the statistics change nothing here.
+        /// </summary>
+        /// <remarks>
+        /// `SendWeaponAnim`'s override also sets `m_iGoalTube` and `m_flBarrelRotateBeginTime` (`:320-327`); only the
+        /// timeline draws the chamber from them, so nothing here reads a predicted copy.
+        /// </remarks>
+        private void GrenadePrimaryAttack()
+        {
+            if ((_sent.Clip1 <= 0 && _sent.Clip1 != -1) || _sent.NextPrimaryAttack > _now || !CanAttack())
+            {
+                return;
+            }
+
+            CalcIsAttackCritical();
+
+            // "If we're already playing the fire anim, let it continue. It loops." `GetActivity()` is the translated
+            // `m_Activity`, against the untranslated activity.
+            if (_local.Activity != SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK"))
+            {
+                SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+            }
+
+            FireProjectile();
+
+            _sent.NextPrimaryAttack = _now + ApplyFireDelay(_script.Primary.TimeFireDelay);
+            _sent.TimeWeaponIdle = _now + SequenceDuration();
+            if (_local.ReloadsSingly)
+            {
+                _sent.ReloadMode = ReloadStart;
+            }
         }
 
         /// <summary>`CTFPlayerShared::OnAttack`'s mark for death (`tf_player_shared.cpp:4641-4655`), refused.</summary>
@@ -892,9 +948,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void FireProjectile()
         {
-            // The client's `FireRocket` only plays the shoot sound (`:512-546`); the rocket is the server's.
+            // The client's `FireRocket` and `FirePipeBomb` only play the shoot sound (`:512-546`, `:647-649`); the projectile
+            // is the server's.
             int projectile = Int(OnWeapon("override_projectile_type", 0f));
-            if ((projectile == 0 ? _script.Primary.ProjectileType : projectile) is not (ProjectileBullet or ProjectileRocket) && Refuse())
+            if ((projectile == 0 ? _script.Primary.ProjectileType : projectile)
+                    is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball)
+                && Refuse())
             {
                 return;
             }

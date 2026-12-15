@@ -58375,10 +58375,23 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      now received and passed to `TfAmmo.MaxClip1`. The HUD's caller still passes none: the timeline's player does not
      carry it. Not run: the Mortar (its own `SecondaryAttack` and frames), the crossbow, and the Beggar's Bazooka
      (`auto_fires_full_clip`). Tests: `Run_ARocketLauncherFiring_TakesARocketAndWaitsItsFireDelay`,
-     `Run_AFullAirStrikeAfterKills_ReloadsIntoTheClipTheKillsGrew`, the refusal test's `PipeProjectile`, and
-     `TfAmmoConformanceTests.MaxClip1_KillsWithClipSizeIncreaseOnKill_AddUpToTheAttribute`, sabotaged. Left: minigun,
-     flamethrower, sniper rifle, medigun, sticky and grenade launchers, bow, PDAs and builders, knife, sword, bottle,
-     wrench, bonesaw, fists, shovel, and the rest.
+     `Run_AFullAirStrikeAfterKills_ReloadsIntoTheClipTheKillsGrew`, the refusal test's `SyringeProjectile`, and
+     `TfAmmoConformanceTests.MaxClip1_KillsWithClipSizeIncreaseOnKill_AddUpToTheAttribute`, sabotaged. **The grenade
+     launcher landed 2026-12-15** (`CTFGrenadeLauncher` alone; `CTFCannon` charges and is not run). Its `PrimaryAttack`
+     (`tf_weapon_grenadelauncher.cpp:176-215`) without a charge, since `CanCharge` is the cannon's (`:518-526`), is
+     `LaunchGrenade` (`:381-431`): the crit, `SendWeaponAnim(ACT_VM_PRIMARYATTACK)`, whose override skips the send while
+     `GetActivity()` (the translated `m_Activity`) already equals the untranslated activity (`:320-341`), the shot
+     (`FirePipeBomb` on the client is the shoot sound alone, `tf_weaponbase_gun.cpp:647-649`, so the pipe family 3, 4,
+     14 and 17 is accepted), then `PostFire` (`:347-376`) with no health, Halloween or blast-jump hook. It has no
+     `OnAttack` or `RemoveDisguise`. Attack2 does nothing on the client (`SecondaryAttack` is `GAME_DLL`, `:491-502`),
+     so a demoman's attack2 no longer refuses with it. Refused: `auto_fires_full_clip_all_at_once`, whose loop reseeds
+     per pipe. Skipped with a reader check: `m_flDetonateTime` (the cannon's), and `m_iGoalTube` and
+     `m_flBarrelRotateBeginTime`, which the override writes and only the timeline's chamber reads; when the host draws
+     the chamber it needs the predicted goal tube. Tests: `Run_AGrenadeLauncherFiring_TakesAPipeAndWaitsItsFireDelay`,
+     `Run_AGrenadeLauncherAlreadyFiring_LetsTheFireAnimationContinue`,
+     `Run_AttackWithAttack2_FiresAGrenadeLauncherButRefusesAGunsSecondary`, the refusal test's `FullClipAllAtOnce`,
+     sabotaged in two disjoint runs and a third. Left: minigun, flamethrower, sniper rifle, medigun, sticky launcher,
+     bow, PDAs and builders, knife, sword, bottle, wrench, bonesaw, fists, shovel, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
