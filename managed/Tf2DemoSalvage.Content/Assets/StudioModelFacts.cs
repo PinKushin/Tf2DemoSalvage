@@ -109,6 +109,7 @@ public sealed class StudioModelFacts(
             SequenceGroundSpeed = rates.GroundSpeed,
             LookupSequence = rates.Find,
             SequenceDuration = rates.SequenceDuration,
+            FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }
 
