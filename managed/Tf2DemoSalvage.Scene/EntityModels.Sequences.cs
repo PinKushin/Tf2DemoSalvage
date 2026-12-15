@@ -508,10 +508,10 @@ public sealed partial class EntityModelSet
 
         // **A decal replay holds from its own previous tick** (B938), as a played frame holds from the one before: it writes
         // nothing a drawn frame reads (B3), so holding from the last drawn frame walked the timeline back on every replayed
-        // tick. Its entry is read only when newer than the drawn frame's. It holds unscanned only from the tick before: the
-        // replay skips ticks it does not need, and the walk it replaces saw a stretch inside a skipped gap (review 1, Fable),
-        // so a longer gap scans the ticks it skipped, as a drawn frame's longer gap does.
-        double unscanned = ContinuityTicks;
+        // tick. Its entry is read only when newer than the drawn frame's. A replay holds unscanned only from the whole tick
+        // before, from either entry: its ticks are whole and it skips ones it does not need, and the walk it replaces saw a
+        // stretch inside a skipped gap (reviews 1 and 2, Fable), so a longer gap scans the ticks it skipped.
+        double unscanned = PlayersOnly ? 1d : ContinuityTicks;
 
         if (PlayersOnly &&
             _replaySequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, int Restarts) replayed) &&
@@ -519,7 +519,7 @@ public sealed partial class EntityModelSet
             (!continues || replayed.Tick > last.Tick) &&
             string.Equals(replayed.Model, prop.ModelPath, StringComparison.Ordinal))
         {
-            (continues, last, unscanned) = (true, replayed, 1d);
+            (continues, last) = (true, replayed);
         }
 
         // **A light step holds and rolls as a played frame does** (B876 review 7 A): it is a frame of the playthrough, one a

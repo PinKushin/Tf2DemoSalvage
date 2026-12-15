@@ -168,10 +168,10 @@ public sealed class MainSequenceSeekTests
 
     /// <summary>
     /// **A decal replay picks what a fresh seek picks at every tick it shows** (B938): its players-only shows hold from the
-    /// replay's own previous tick, and a run between two replayed ticks three apart, at whole tick 41 alone, ends the
-    /// stand there as a seek's scan does — so the stand after it keys on 42, not 0. Held without a scan across the gap, as
-    /// a drawn frame is, the replay kept the stand keyed on 0 (B938 review 1, Fable). The drawn frame at 10 is far behind,
-    /// so the first replayed tick recovers the start by the walk.
+    /// replay's own previous tick, and a run between two replayed ticks two apart, at whole tick 41 alone, ends the stand
+    /// there as a seek's scan does — so the stand after it keys on 42, not 0. Held without a scan across the gap, as a
+    /// drawn frame is, the replay kept the stand keyed on 0 (B938 review 1, Fable). The drawn frame at 10 is 26 ticks
+    /// behind the first replayed tick, which scans that gap and holds the stand keyed on 0.
     /// </summary>
     [Test]
     public void UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks()
@@ -180,11 +180,26 @@ public sealed class MainSequenceSeekTests
         EntityModelSet models = Loaded(blip);
         Show(models, 10d, blip);
 
-        Dictionary<int, int>[] replayed = [.. new[] { 36d, 39d, 42d, 45d }.Select(tick => Replay(models, tick, blip))];
+        Dictionary<int, int>[] replayed = [.. new[] { 36d, 38d, 40d, 42d, 45d }.Select(tick => Replay(models, tick, blip))];
 
         replayed[^1][5].ShouldBe(Show(Loaded(blip), 45d, blip)[5]);
         replayed[^1][5].ShouldBe(StandKeyedOn(5, 42), "the stand after the run began at 42");
         StandKeyedOn(5, 42).ShouldNotBe(StandKeyedOn(5, 0), "the control: the two keys pick different variants");
+    }
+
+    /// <summary>
+    /// **A decal replay's first tick scans its gap from the drawn frame too** (B938 review 2, Fable, Gemini): the drawn
+    /// frame at 39, the run at 41 alone, the replay's first tick at 42 — three ticks on, which a drawn frame holds unscanned.
+    /// The replay keys the stand on 42, as a seek does.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks()
+    {
+        Schedule[] blip = [new(5, [(0d, Standing), (41d, Running), (41.5d, Standing)])];
+        EntityModelSet models = Loaded(blip);
+        Show(models, 39d, blip);
+
+        Replay(models, 42d, blip)[5].ShouldBe(StandKeyedOn(5, 42));
     }
 
     /// <summary>
