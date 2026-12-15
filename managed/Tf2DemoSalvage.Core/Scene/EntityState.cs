@@ -2174,6 +2174,9 @@ public sealed partial class EntityState
     /// <summary>A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial; null when none (B69).</summary>
     public (int Entity, int Serial)? ExtraWearableViewModel() => Handle($"{TfWeaponTable}.m_hExtraWearableViewModel");
 
+    /// <summary>A TF player's raw <c>m_hOffHandWeapon</c> (<c>c_tf_player.cpp:3836</c>), as <see cref="WeaponOwnerHandle"/>; null when unsent (B862).</summary>
+    public int? OffHandWeaponHandle() => Integer("DT_TFPlayer.m_hOffHandWeapon");
+
     /// <summary>A networked <c>EHANDLE</c> as slot and serial, or null for none or the invalid handle.</summary>
     private (int Entity, int Serial)? Handle(string property) =>
         Integer(property) is { } raw && Slot(raw) is { } slot ? (slot, raw >> EdictBitCount) : null;

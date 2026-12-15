@@ -107,6 +107,37 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
         (list.Get(Weapon)!.Item?.DefinitionIndex, list.Get(Player)!.OwnAttributes is not null).ShouldBe((definition, ownList));
     }
 
+    /// <summary>
+    /// What the weapon machine's refusals read: a weapon's `m_nInspectStage` (`tf_weaponbase.cpp:208`), a player's
+    /// `m_hOffHandWeapon` (`c_tf_player.cpp:3836`) and `m_nNumHealers` (`tf_player_shared.cpp:361`); the control is an
+    /// update that sends none of them, which leaves -1, null and 0.
+    /// </summary>
+    [TestCase(true, 2, Weapon, 1)]
+    [TestCase(false, -1, null, 0)]
+    public void Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheMachineRefusesOn(bool sent, int inspect, int? offHand, int healers)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, player: state => state.EntityIndex == Player, tfWeapon: state => state.EntityIndex == Weapon);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity weapon = new(Weapon, 1, 5, EntityUpdateType.Enter, sent ? [Property(0, "DT_TFWeaponBase", "m_nInspectStage", PropertyValue.FromInt(2))] : []);
+        DecodedEntity player = new(
+            Player,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            sent
+                ? [
+                    Property(0, "DT_TFPlayer", "m_hOffHandWeapon", PropertyValue.FromInt(Weapon | (5 << 11))),
+                    Property(1, "DT_TFPlayerShared", "m_nNumHealers", PropertyValue.FromInt(1)),
+                ]
+                : []);
+        table.Apply(player);
+        table.Apply(weapon);
+        packets.Apply([player, weapon], table, Clock);
+
+        (list.Get(Weapon)!.InspectStage, list.Get(Player)!.OffHandWeapon, list.Get(Player)!.NumHealers).ShouldBe((inspect, offHand, healers));
+    }
+
     [Test]
     public void Apply_APlayer_TakesNextAttackAndAmmo()
     {

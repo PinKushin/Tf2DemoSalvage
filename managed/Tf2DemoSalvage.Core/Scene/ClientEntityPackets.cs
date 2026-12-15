@@ -300,12 +300,15 @@ public sealed class ClientEntityPackets(
         {
             ReceivePlayer(entity, state, table);
             ReceiveOwnAttributes(entity, state);
+            entity.OffHandWeapon = table.Resolve(state.OffHandWeaponHandle());
+            entity.NumHealers = state.Integer("DT_TFPlayerShared.m_nNumHealers") ?? entity.NumHealers;
         }
 
         if (entity.IsTfWeapon)
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
             ReceiveWeapon(ref entity.Weapon, state);
+            entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
 
             // The econ item his weapons' attribute hooks read, kept only for the weapons prediction runs (B862).
             entity.Item = entity.WeaponOwner == list.LocalPlayer ? DemoTimeline.ItemOf(entity.Index, state, isWeapon: true) : null;

@@ -466,6 +466,18 @@ public sealed class ClientEntity
     public int? WeaponOwner { get; set; }
 
     /// <summary>
+    /// A TF weapon's `m_nInspectStage`, networked and not predicted (`tf_weaponbase.cpp:208`); `INSPECT_INVALID` (-1) from
+    /// its constructor (`:352`) until sent (B862).
+    /// </summary>
+    public int InspectStage { get; set; } = -1;
+
+    /// <summary>A TF player's `m_hOffHandWeapon.Get()`'s index (`c_tf_player.cpp:3836`); null for none (B862).</summary>
+    public int? OffHandWeapon { get; set; }
+
+    /// <summary>A TF player's `m_Shared.m_nNumHealers` (`tf_player_shared.cpp:361`), 0 until sent (B862).</summary>
+    public int NumHealers { get; set; }
+
+    /// <summary>
     /// A local player's TF weapon as an econ item: its class, definition and attributes, which its attribute hooks read
     /// (`CAttributeContainer::ApplyAttributeFloat`, `attribute_manager.cpp:730-745`); null for anyone else's (B862).
     /// </summary>
