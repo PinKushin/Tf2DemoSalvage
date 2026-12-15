@@ -58227,8 +58227,11 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
 - His weapons and view models. **The weapon half no longer waits on B863 on the host** (checked 2026-12-15): a carried
   TF weapon follows, and the host stops a follower before the predictable branch (B863's host paragraph), so a
   predicted weapon's history cannot reach the screen. What stays open: `CheckInitPredictable` marks only the player
-  and his view models, not his weapons (`C_BaseCombatWeapon::ShouldPredict`, not yet read), and his view models'
-  predicted latches.
+  and his view models, not his weapons, and his view models' predicted latches. *Read 2026-12-15:* every TF weapon is
+  prediction-eligible from its constructor (`tf_weaponbase.cpp:289`) and `CTFWeaponBase::ShouldPredict` is true while
+  `GetOwner()` is the local player (`:3433-3441`), so `CheckInitPredictable` (`c_baseentity.cpp:2674-2712`) predicts
+  each weapon he owns. The host does not receive a weapon's `m_hOwner` or know a class is a `CTFWeaponBase`. Porting
+  this changes only `Predictable` on an entity that follows, so nothing drawn moves; it is still a difference.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines.
