@@ -470,7 +470,7 @@ public sealed class RecorderPrediction
 
             commands?.Add(new PredictedCommand(
                 changeTime, (player.Origin.X, player.Origin.Y, player.Origin.Z), command.Sequence,
-                (player.Velocity.X, player.Velocity.Y, player.Velocity.Z)));
+                (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command));
 
             if (movement.LandingVolume is { } volume)
             {

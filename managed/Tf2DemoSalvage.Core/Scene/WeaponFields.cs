@@ -1,0 +1,116 @@
+using System;
+using System.Runtime.CompilerServices;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>
+/// A TF weapon's predicted fields that are in its send table (`FTYPEDESC_INSENDTABLE`): `CBaseCombatWeapon`'s
+/// (`basecombatweapon_shared.cpp`, `BEGIN_PREDICTION_DATA`) and `CTFWeaponBase`'s (`tf_weaponbase.cpp:231-248`). All but
+/// `m_iState`, `m_bLowered`, `m_iReloadMode`, `m_bReloadedThroughAnimEvent` and `m_flEnergy` are sent to the owner alone
+/// (`DT_LocalWeaponData`, `DT_LocalActiveWeaponData`, `DT_LocalTFWeaponData`), so only the recorder's weapons hold them.
+/// </summary>
+/// <param name="NextPrimaryAttack">`m_flNextPrimaryAttack`.</param>
+/// <param name="NextSecondaryAttack">`m_flNextSecondaryAttack`.</param>
+/// <param name="TimeWeaponIdle">`m_flTimeWeaponIdle`.</param>
+/// <param name="Clip1">`m_iClip1`, -1 for a weapon without a clip (`SendPropIntWithMinusOneFlag` sends it plus one).</param>
+/// <param name="Clip2">`m_iClip2`, likewise.</param>
+/// <param name="PrimaryAmmoType">`m_iPrimaryAmmoType`, -1 for none.</param>
+/// <param name="SecondaryAmmoType">`m_iSecondaryAmmoType`, -1 for none.</param>
+/// <param name="State">`m_iState`: `WEAPON_NOT_CARRIED`, `WEAPON_IS_CARRIED_BY_PLAYER` or `WEAPON_IS_ACTIVE`.</param>
+/// <param name="Lowered">`m_bLowered`.</param>
+/// <param name="ReloadMode">`m_iReloadMode`.</param>
+/// <param name="ReloadedThroughAnimEvent">`m_bReloadedThroughAnimEvent`.</param>
+/// <param name="LastCritCheckTime">`m_flLastCritCheckTime`.</param>
+/// <param name="ReloadPriorNextFire">`m_flReloadPriorNextFire`.</param>
+/// <param name="LastFireTime">`m_flLastFireTime`.</param>
+/// <param name="Energy">`m_flEnergy`.</param>
+/// <param name="EffectBarRegenTime">`m_flEffectBarRegenTime`.</param>
+public record struct WeaponSent(
+    float NextPrimaryAttack,
+    float NextSecondaryAttack,
+    float TimeWeaponIdle,
+    int Clip1,
+    int Clip2,
+    int PrimaryAmmoType,
+    int SecondaryAmmoType,
+    int State,
+    bool Lowered,
+    int ReloadMode,
+    bool ReloadedThroughAnimEvent,
+    float LastCritCheckTime,
+    float ReloadPriorNextFire,
+    float LastFireTime,
+    float Energy,
+    float EffectBarRegenTime);
+
+/// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
+/// <param name="InReload">`m_bInReload`.</param>
+/// <param name="FireOnEmpty">`m_bFireOnEmpty`.</param>
+/// <param name="FiringWholeClip">`m_bFiringWholeClip`.</param>
+/// <param name="NextEmptySoundTime">`m_flNextEmptySoundTime`.</param>
+/// <param name="Activity">`m_Activity`.</param>
+/// <param name="FireDuration">`m_fFireDuration`.</param>
+/// <param name="InAttack">`m_bInAttack`.</param>
+/// <param name="InAttack2">`m_bInAttack2`.</param>
+/// <param name="CurrentAttackIsCrit">`m_bCurrentAttackIsCrit`.</param>
+/// <param name="CurrentSeed">`m_iCurrentSeed`.</param>
+public record struct WeaponHeld(
+    bool InReload,
+    bool FireOnEmpty,
+    bool FiringWholeClip,
+    float NextEmptySoundTime,
+    int Activity,
+    float FireDuration,
+    bool InAttack,
+    bool InAttack2,
+    bool CurrentAttackIsCrit,
+    int CurrentSeed);
+
+/// <summary>`m_iAmmo`, `MAX_AMMO_SLOTS` of them (`shareddefs.h`), held by value so a slot is a copy.</summary>
+[InlineArray(ClientEntity.MaxAmmoSlots)]
+public struct AmmoCounts : IEquatable<AmmoCounts>
+{
+    // The inline array's storage: the compiler reads it as every element, which Sonar does not see.
+#pragma warning disable S1144
+    private int _element;
+#pragma warning restore S1144
+
+    /// <summary>Two equal when every slot is.</summary>
+    public static bool operator ==(AmmoCounts left, AmmoCounts right) => left.Equals(right);
+
+    /// <summary>Two unequal when any slot is.</summary>
+    public static bool operator !=(AmmoCounts left, AmmoCounts right) => !left.Equals(right);
+
+    /// <inheritdoc/>
+    public readonly bool Equals(AmmoCounts other) => ((ReadOnlySpan<int>)this).SequenceEqual(other);
+
+    /// <inheritdoc/>
+    public override readonly bool Equals(object? obj) => obj is AmmoCounts other && Equals(other);
+
+    /// <inheritdoc/>
+    public override readonly int GetHashCode()
+    {
+        HashCode hash = default;
+        foreach (int count in (ReadOnlySpan<int>)this)
+        {
+            hash.Add(count);
+        }
+
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>
+/// The player's predicted fields in his send table that the weapons read: `C_BaseCombatCharacter`'s
+/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`).
+/// </summary>
+/// <param name="NextAttack">`m_flNextAttack`.</param>
+/// <param name="Ammo">`m_iAmmo`.</param>
+public record struct PlayerSent(float NextAttack, AmmoCounts Ammo);
+
+/// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
+/// <param name="Buttons">`m_nButtons`.</param>
+/// <param name="ButtonLast">`m_afButtonLast`.</param>
+/// <param name="ButtonPressed">`m_afButtonPressed`.</param>
+/// <param name="ButtonReleased">`m_afButtonReleased`.</param>
+public record struct PlayerHeld(int Buttons, int ButtonLast, int ButtonPressed, int ButtonReleased);

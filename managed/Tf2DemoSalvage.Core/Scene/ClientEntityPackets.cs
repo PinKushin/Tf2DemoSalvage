@@ -151,6 +151,13 @@ public sealed class ClientEntityPackets(
 
                 entity.AlwaysInterpolate = viewModel?.Invoke(state) ?? false;
                 entity.IsTfWeapon = tfWeapon?.Invoke(state) ?? false;
+                if (entity.IsTfWeapon)
+                {
+                    // The constructors' values a field never sent keeps (`CBaseCombatWeapon::CBaseCombatWeapon`,
+                    // `basecombatweapon_shared.cpp`; `CTFWeaponBase::CTFWeaponBase`, `tf_weaponbase.cpp`).
+                    entity.Weapon = default(WeaponSent) with { Clip1 = -1, Clip2 = -1, PrimaryAmmoType = -1, SecondaryAmmoType = -1 };
+                    entity.WeaponLocal = default(WeaponHeld) with { CurrentSeed = -1 };
+                }
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, DemoTimeline.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
                 entity.Arrow = arrow?.Invoke(state) ?? ArrowFamily.None;
@@ -291,7 +298,52 @@ public sealed class ClientEntityPackets(
         if (entity.IsTfWeapon)
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
+            ReceiveWeapon(ref entity.Weapon, state);
         }
+    }
+
+    /// <summary>
+    /// A TF weapon's predicted networked fields (B862). A field the demo never sent keeps what the entity holds, as an unpack
+    /// leaves a field its update does not name; one it sent once is the last value, which is what the restore before each
+    /// unpack (`c_baseentity.cpp:4613-4639`) and the unpack together leave.
+    /// </summary>
+    private static void ReceiveWeapon(ref WeaponSent weapon, EntityState state)
+    {
+        weapon.NextPrimaryAttack = state.Number("DT_LocalActiveWeaponData.m_flNextPrimaryAttack") ?? weapon.NextPrimaryAttack;
+        weapon.NextSecondaryAttack = state.Number("DT_LocalActiveWeaponData.m_flNextSecondaryAttack") ?? weapon.NextSecondaryAttack;
+        weapon.TimeWeaponIdle = state.Number("DT_LocalActiveWeaponData.m_flTimeWeaponIdle") ?? weapon.TimeWeaponIdle;
+
+        // `SendPropIntWithMinusOneFlag` sends each clip plus one (`sendproxy.cpp`), as the HUD reads them.
+        weapon.Clip1 = state.Integer("DT_LocalWeaponData.m_iClip1") - 1 ?? weapon.Clip1;
+        weapon.Clip2 = state.Integer("DT_LocalWeaponData.m_iClip2") - 1 ?? weapon.Clip2;
+        weapon.PrimaryAmmoType = state.Integer("DT_LocalWeaponData.m_iPrimaryAmmoType") ?? weapon.PrimaryAmmoType;
+        weapon.SecondaryAmmoType = state.Integer("DT_LocalWeaponData.m_iSecondaryAmmoType") ?? weapon.SecondaryAmmoType;
+        weapon.State = state.Integer("DT_BaseCombatWeapon.m_iState") ?? weapon.State;
+        weapon.Lowered = state.Integer("DT_TFWeaponBase.m_bLowered") is { } lowered ? lowered != 0 : weapon.Lowered;
+        weapon.ReloadMode = state.Integer("DT_TFWeaponBase.m_iReloadMode") ?? weapon.ReloadMode;
+        weapon.ReloadedThroughAnimEvent = state.Integer("DT_TFWeaponBase.m_bReloadedThroughAnimEvent") is { } reloaded
+            ? reloaded != 0
+            : weapon.ReloadedThroughAnimEvent;
+        weapon.LastCritCheckTime = state.Number("DT_LocalTFWeaponData.m_flLastCritCheckTime") ?? weapon.LastCritCheckTime;
+        weapon.ReloadPriorNextFire = state.Number("DT_LocalTFWeaponData.m_flReloadPriorNextFire") ?? weapon.ReloadPriorNextFire;
+        weapon.LastFireTime = state.Number("DT_LocalTFWeaponData.m_flLastFireTime") ?? weapon.LastFireTime;
+        weapon.Energy = state.Number("DT_TFWeaponBase.m_flEnergy") ?? weapon.Energy;
+        weapon.EffectBarRegenTime = state.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? weapon.EffectBarRegenTime;
+    }
+
+    private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);
+
+    /// <summary>The player's predicted networked fields the weapons read (B862), each kept where never sent, as for a weapon's.</summary>
+    private static void ReceivePlayerExclusive(ref PlayerSent player, EntityState state)
+    {
+        player.NextAttack = state.Number("DT_BCCLocalPlayerExclusive.m_flNextAttack") ?? player.NextAttack;
+        AmmoCounts ammo = player.Ammo;
+        for (int slot = 0; slot < ClientEntity.MaxAmmoSlots; slot++)
+        {
+            ammo[slot] = state.Integer(AmmoKeys[slot]) ?? ammo[slot];
+        }
+
+        player.Ammo = ammo;
     }
 
     /// <summary>
@@ -324,6 +376,7 @@ public sealed class ClientEntityPackets(
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();
         (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
+        ReceivePlayerExclusive(ref entity.PlayerNetworked, state);
     }
 
     /// <summary>`C_TFPlayer::ValidateModelIndex`'s model (`c_tf_player.cpp:8988-9022`); null when the install names none.</summary>

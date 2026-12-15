@@ -58278,6 +58278,11 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      the hook yet; layer 2 is the first that does. Tests: `ClientEntityPredictedFieldsConformanceTests`, five cases,
      each branch sabotaged and reddened.
   2. `CBaseCombatWeapon`/`CTFWeaponBase`'s shared state machine: fire timing, clip, reload, idle, deploy and holster.
+     **Its fields landed 2026-12-15:** a TF weapon's prediction data (`WeaponSent`/`WeaponHeld`, split by
+     `FTYPEDESC_INSENDTABLE`) and the player's `m_flNextAttack`, `m_iAmmo` and button state, received with the
+     constructors' values kept for a field never sent, and copied by the layer-1 slots. `PredictedCommand` carries its
+     usercmd. Not yet: the machine itself (`UpdateButtonState`, `ItemPreFrame`, `ItemBusyFrame`, `ItemPostFrame`), and
+     `PostNetworkDataReceived`'s error check over these fields.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
      impacts.
   4. Melee. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky

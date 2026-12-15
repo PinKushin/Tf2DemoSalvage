@@ -445,6 +445,26 @@ public sealed class ClientEntity
     /// <summary>A TF weapon's `m_hOwner.Get()`'s index (`DT_BaseCombatWeapon`), `GetOwner()`; null for none.</summary>
     public int? WeaponOwner { get; set; }
 
+    /// <summary>`MAX_AMMO_SLOTS` (`shareddefs.h`).</summary>
+    public const int MaxAmmoSlots = 32;
+
+    private WeaponSent _weapon;
+    private WeaponHeld _weaponLocal;
+    private PlayerSent _player;
+    private PlayerHeld _playerLocal;
+
+    /// <summary>A TF weapon's networked predicted fields (B862).</summary>
+    public ref WeaponSent Weapon => ref _weapon;
+
+    /// <summary>A TF weapon's predicted fields that are not networked (B862).</summary>
+    public ref WeaponHeld WeaponLocal => ref _weaponLocal;
+
+    /// <summary>A player's networked predicted fields the weapons read (B862).</summary>
+    public ref PlayerSent PlayerNetworked => ref _player;
+
+    /// <summary>A player's button state (B862).</summary>
+    public ref PlayerHeld PlayerLocal => ref _playerLocal;
+
     /// <summary>A viewmodel's `m_nViewModelIndex`: 0 the weapon's hand, 1 the off hand.</summary>
     public int ViewModelSlot { get; set; }
 
@@ -749,27 +769,43 @@ public sealed class ClientEntity
     /// </summary>
     private readonly (int Sequence, PredictedFields Fields)?[] _predictedFrames = new (int, PredictedFields)?[CommandBuffer.MultiplayerBackup];
 
-    /// <summary>The fields prediction copies, as they are now; only a view model holds any so far.</summary>
-    internal PredictedFields SavePredicted() => new(Sequence, AnimationParity, PlaybackRate, AnimTime);
+    /// <summary>The fields prediction copies, as they are now.</summary>
+    internal PredictedFields SavePredicted() =>
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal);
 
-    /// <summary>`RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`); nothing but on a view model.</summary>
+    /// <summary>
+    /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
+    /// or a player's fields, by what this entity is.
+    /// </summary>
     internal void RestorePredicted(PredictedFields from, PredictionCopy part)
     {
-        if (!IsViewModel)
+        bool networked = part != PredictionCopy.NonNetworkedOnly;
+        bool local = part != PredictionCopy.NetworkedOnly;
+        if (IsViewModel)
         {
-            return;
+            if (networked)
+            {
+                Sequence = from.Sequence;
+                AnimationParity = from.AnimationParity;
+                PlaybackRate = from.PlaybackRate;
+            }
+
+            if (local)
+            {
+                AnimTime = from.AnimTime;
+            }
         }
 
-        if (part != PredictionCopy.NonNetworkedOnly)
+        if (IsTfWeapon)
         {
-            Sequence = from.Sequence;
-            AnimationParity = from.AnimationParity;
-            PlaybackRate = from.PlaybackRate;
+            _weapon = networked ? from.Weapon : _weapon;
+            _weaponLocal = local ? from.WeaponLocal : _weaponLocal;
         }
 
-        if (part != PredictionCopy.NetworkedOnly)
+        if (IsPlayer)
         {
-            AnimTime = from.AnimTime;
+            _player = networked ? from.Player : _player;
+            _playerLocal = local ? from.PlayerLocal : _playerLocal;
         }
     }
 
