@@ -180,6 +180,34 @@ public sealed class CommandBufferConformanceTests
         resetSeen.ShouldBe(reset);
     }
 
+    /// <summary>
+    /// `sv_client_predict 0` read at tick 105 turns `cl_predict` off (`cdll_bounded_cvars.cpp:36-48`), and the next delta's
+    /// `CL_PreprocessEntities` (engine.dll `0x1800881c0`) shuts the predictables down (`prediction.cpp:304-310`, B862): by
+    /// tick 112 the recorder is no longer predicted. The control: without it he still is.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void RunFrame_AServerTurningPredictionOff_ShutsTheRecorderDown(bool turnedOff, bool predictable)
+    {
+        ReadOnlyMemory<byte> input = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(input[DemoHeader.SizeBytes..])];
+        if (turnedOff)
+        {
+            int at = commands.FindIndex(command => command.Type == DemoCommandType.Packet && command.Tick == 105);
+            commands.Insert(at, SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 105, new SetConVarMessage([new KeyValuePair<string, string>("sv_client_predict", "0")])));
+        }
+
+        using DemoHost host = new(
+            commands, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f), _ => new ClientEntityList(_ => false));
+        while (host.PlaybackTick < 112)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Entities!.Get(1)!.Predictable.ShouldBe(predictable);
+    }
+
     [Test]
     public void Commands_MoreThanTheRingHolds_AreTheLast90InSequenceOrder()
     {

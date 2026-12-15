@@ -58216,7 +58216,7 @@ the final predicted time. Tests: `ClientEntityPredictionConformanceTests`. Measu
 the timeline went from a mean of 51.6 units to 6.35. Still open:
 - His weapons and view models.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
-- `ShutdownPredictables`.
+- ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines.
 - Only his origin is set from the command; his other latched variables keep their networked values.
 - The timeline's interim, below, until step 6 retires it.
@@ -58272,6 +58272,32 @@ Not ported in this part, each a known difference from the engine:
   occupant of a wrapped slot.
 - `CheckError`'s view smoothing (`NotePredictionError`) and its own `ResetLatched`.
 - `cl_pred_optimize 2` keeps a command's first latch where the port replaces it on every frame.
+
+**`ShutdownPredictables` and `ReinitPredictables`, fixed 2026-12-15 (same branch).** Published source unless marked:
+- `ProcessPacketEntities` (engine.dll `0x1801f9620`) calls `OnReceivedUncompressedPacket` (vtable `+0x38`) for a full
+  packet. For a delta it calls `CL_PreprocessEntities` (`0x1800881c0`), which calls `PreEntityPacketReceived` (vtable
+  `+0x20`, `iprediction.h:48`) before the entities are read.
+- `CPrediction::PreEntityPacketReceived` with `cl_predict` off calls `ShutdownPredictables` (`prediction.cpp:304-310`).
+  Each predictable's `ShutdownPredictable` (`c_baseentity.cpp:4547-4556`) leaves the list, destroys its predicted frames
+  and calls `SetPredictable( false )`, which only re-reads the interpolation amounts (`:4591-4597`). The history is kept.
+- `CPrediction::PostNetworkDataReceived` clears the last acknowledgement's errors before anything else (`:435-437`). Where
+  `cl_predict` differs from `m_bOldCLPredictValue` and was off, it calls `ReinitPredictables` (`:578-590`), which runs
+  `CheckInitPredictable` on every entity not predicted (`:250-270`).
+
+The port: `DemoHost` sets `cl_predict` as each packet reads it and calls `ClientEntityList.PreEntityPacketReceived` before
+a delta's entities. `PostNetworkDataReceived` now clears the error first and re-inits on the turn back on, through the same
+`CheckInitPredictable` the data-change path uses. Tests and their sabotages:
+- `ClientEntityPredictionConformanceTests.PreEntityPacketReceived_WithPredictionOff_ShutsHimDownSoTheNetworkLatchesHim`.
+  Sabotage: shutdown skipped reddened the off case.
+- `…PostNetworkDataReceived_AfterPredictionTurnsBackOn_ReinitsHim`. Sabotage: re-init skipped reddened the on case.
+- `…RunPrediction_AfterASecondAcknowledgementBeforeIt_AnswersOnlyTheSecond`. Sabotage: the clear removed reddened the
+  clean case.
+- `CommandBufferConformanceTests.RunFrame_AServerTurningPredictionOff_ShutsTheRecorderDown`: `sv_client_predict 0`
+  inside a played synthetic demo. Sabotage: the call moved to full packets reddened the off case.
+
+Not ported: `ShutdownPredictables` releasing client-created entities (the port creates none), and the
+`CL_RunPrediction` that `CL_PreprocessEntities` runs before the entities on some packets (`0x1800881c0`, the condition on
+`0x1801d60d0` not read).
 
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with

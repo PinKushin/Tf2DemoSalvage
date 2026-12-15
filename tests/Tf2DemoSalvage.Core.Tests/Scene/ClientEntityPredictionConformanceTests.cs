@@ -171,4 +171,73 @@ public sealed class ClientEntityPredictionConformanceTests
 
         entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
     }
+
+    /// <summary>
+    /// Each acknowledgement clears the last one's errors (`prediction.cpp:435-437`): a packet erring on command 10, then a
+    /// second before the next `_Update` acknowledging command 11 where it was predicted, resets nothing. The control: the
+    /// second off too resets at its tick base, 102 · TI − TI.
+    /// </summary>
+    [TestCase(200f, false)]
+    [TestCase(900f, true)]
+    public void RunPrediction_AfterASecondAcknowledgementBeforeIt_AnswersOnlyTheSecond(float secondX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))],
+            102 * Tick,
+            (5f, 0f, 0f)));
+
+        list.PostNetworkDataReceived(10, (900f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.PostNetworkDataReceived(11, (secondX, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))], 103 * Tick, (5f, 0f, 0f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// `CPrediction::PreEntityPacketReceived` with `cl_predict` off shuts the predictables down (`prediction.cpp:304-310`,
+    /// `ShutdownPredictable`, `c_baseentity.cpp:4547-4556`), so the delta that follows latches his move as anyone's. On, he
+    /// stays predicted and it latches nothing.
+    /// </summary>
+    [TestCase(true, true, 0)]
+    [TestCase(false, false, 1)]
+    public void PreEntityPacketReceived_WithPredictionOff_ShutsHimDownSoTheNetworkLatchesHim(bool predicts, bool predictable, int added)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        int before = entity.OriginWatcher.Count;
+
+        list.ClientPredicts = predicts;
+        list.PreEntityPacketReceived();
+        Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Local, 1, 0, EntityUpdateType.Delta, [Origin(50f)]));
+
+        (entity.Predictable, entity.OriginWatcher.Count - before).ShouldBe((predictable, added));
+    }
+
+    /// <summary>
+    /// `cl_predict` back on: the next `PostNetworkDataReceived` sees it differ from `m_bOldCLPredictValue` and
+    /// `ReinitPredictables` inits him with no data change of his (`prediction.cpp:578-590`, `:250-270`). The control: with no
+    /// acknowledgement since, he is still shut down.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void PostNetworkDataReceived_AfterPredictionTurnsBackOn_ReinitsHim(bool acknowledgedSince, bool predictable)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.ClientPredicts = false;
+        list.PreEntityPacketReceived();
+        list.PostNetworkDataReceived(2, (0f, 0f, 0f), (0f, 0f, 0f), 101);
+
+        list.ClientPredicts = true;
+        if (acknowledgedSince)
+        {
+            list.PostNetworkDataReceived(3, (0f, 0f, 0f), (0f, 0f, 0f), 102);
+        }
+
+        entity.Predictable.ShouldBe(predictable);
+    }
 }

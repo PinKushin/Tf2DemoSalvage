@@ -367,19 +367,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 AnimatingOnDataChanged(entity, created, curtime);
             }
 
-            // `C_BasePlayer::OnDataChanged` makes the local player eligible before the base (`c_baseplayer.cpp:1014-1020`), whose
-            // `CheckInitPredictable` then inits him (`c_baseentity.cpp:3312`, `:2674-2713`; `ShouldPredict` is `IsLocalPlayer`).
-            if (entity.IsPlayer && entity.Index == LocalPlayer && ClientPredicts)
-            {
-                entity.Predictable = true;
-            }
-
-            // `C_BaseViewModel::OnDataChanged` makes it eligible likewise (`c_baseviewmodel.cpp:484`), and `CTFViewModel::ShouldPredict`
-            // is an owner that is the local player (`tf_viewmodel.h`, client half).
-            if (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer && ClientPredicts)
-            {
-                entity.Predictable = true;
-            }
+            // The base `OnDataChanged`'s `CheckInitPredictable` (`c_baseentity.cpp:3312`).
+            CheckInitPredictable(entity);
 
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
             if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
@@ -928,20 +917,76 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     {
         int acknowledged = commandAck - (_lastCommandAck ?? 0);
         _lastCommandAck = commandAck;
-        if (!ClientPredicts || acknowledged <= 0 || Get(LocalPlayer) is not { Predictable: true })
+
+        // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
+        // the first's errors with its own.
+        _previousAckHadErrors = false;
+        if (Get(LocalPlayer) is not { } local)
         {
             return;
         }
 
-        foreach (PredictedCommand command in _predicted)
+        if (ClientPredicts && acknowledged > 0 && local.Predictable)
         {
-            if (command.Sequence == commandAck &&
-                (Differs(command.Origin, origin, CoordTolerance) || Differs(command.Velocity, velocity, VelocityTolerance)))
+            foreach (PredictedCommand command in _predicted)
             {
-                _previousAckHadErrors = true;
-                _observing = observing;
-                _errorTickBase = tickBase;
+                if (command.Sequence == commandAck &&
+                    (Differs(command.Origin, origin, CoordTolerance) || Differs(command.Velocity, velocity, VelocityTolerance)))
+                {
+                    _previousAckHadErrors = true;
+                    _observing = observing;
+                    _errorTickBase = tickBase;
+                }
             }
+        }
+
+        // `cl_predict` turned on since the last acknowledgement: `ReinitPredictables` (`prediction.cpp:578-590`, `:250-270`).
+        if (ClientPredicts && !_oldClientPredicts)
+        {
+            foreach (ClientEntity entity in All)
+            {
+                CheckInitPredictable(entity);
+            }
+        }
+
+        _oldClientPredicts = ClientPredicts;
+    }
+
+    /// <summary>`m_bOldCLPredictValue` (`prediction.cpp:590`).</summary>
+    private bool _oldClientPredicts;
+
+    /// <summary>
+    /// `CPrediction::PreEntityPacketReceived`, from `CL_PreprocessEntities` (engine.dll `0x1800881c0`) before a DELTA packet's
+    /// entities are read (`ProcessPacketEntities`, `0x1801f9620`; a full packet calls `OnReceivedUncompressedPacket`
+    /// instead): with `cl_predict` off, `ShutdownPredictables` (`prediction.cpp:304-310`, `:204-244`). Each predictable's
+    /// `ShutdownPredictable` (`c_baseentity.cpp:4547-4556`) drops its predicted frames and `SetPredictable( false )`; its
+    /// interpolation history is kept, and the network latches it again from this packet on.
+    /// </summary>
+    public void PreEntityPacketReceived()
+    {
+        if (ClientPredicts)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in All)
+        {
+            entity.Predictable = false;
+        }
+
+        _predicted = [];
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::CheckInitPredictable` (`c_baseentity.cpp:2674-2713`) for the two this port predicts: the local player
+    /// (`C_BasePlayer::OnDataChanged` makes him eligible, `c_baseplayer.cpp:1014-1020`; `ShouldPredict` is `IsLocalPlayer`)
+    /// and his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player).
+    /// </summary>
+    private void CheckInitPredictable(ClientEntity entity)
+    {
+        if (ClientPredicts && ((entity.IsPlayer && entity.Index == LocalPlayer) || (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer)))
+        {
+            entity.Predictable = true;
         }
     }
 

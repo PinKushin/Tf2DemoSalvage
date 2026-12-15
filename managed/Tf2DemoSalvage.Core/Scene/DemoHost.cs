@@ -875,6 +875,17 @@ public sealed class DemoHost : IDisposable
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
         List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
 
+        // `cl_predict` as this packet reads it, and before a delta's entities `CL_PreprocessEntities` (engine.dll
+        // `0x1800881c0`, from `ProcessPacketEntities`, `0x1801f9620`), which shuts prediction down where it is off (B862).
+        if (Entities is { } predicting)
+        {
+            predicting.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
+            if (snapshot.IsDelta)
+            {
+                predicting.PreEntityPacketReceived();
+            }
+        }
+
         // A packet is read on the server's clock: `CClientState::ProcessTick` (engine.dll x64 `0x1801fb8c0`) sets
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
