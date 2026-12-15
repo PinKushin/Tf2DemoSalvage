@@ -86,6 +86,32 @@ public static class ViewModelActivities
         return rows.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// `CTFDecapitationMeleeWeaponBase::TranslateViewmodelHandActivityInternal`'s demoman map (`tf_weapon_sword.cpp:108-148`),
+    /// applied before the base translation; `ACT_VM_SECONDARYATTACK` goes to the primary attack's special.
+    /// </summary>
+    private static readonly FrozenDictionary<string, string> DemomanSpecial = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["ACT_VM_DRAW"] = "ACT_VM_DRAW_SPECIAL",
+        ["ACT_VM_HOLSTER"] = "ACT_VM_HOLSTER_SPECIAL",
+        ["ACT_VM_IDLE"] = "ACT_VM_IDLE_SPECIAL",
+        ["ACT_VM_PULLBACK"] = "ACT_VM_PULLBACK_SPECIAL",
+        ["ACT_VM_PRIMARYATTACK"] = "ACT_VM_PRIMARYATTACK_SPECIAL",
+        ["ACT_VM_SECONDARYATTACK"] = "ACT_VM_PRIMARYATTACK_SPECIAL",
+        ["ACT_VM_HITCENTER"] = "ACT_VM_HITCENTER_SPECIAL",
+        ["ACT_VM_SWINGHARD"] = "ACT_VM_SWINGHARD_SPECIAL",
+        ["ACT_VM_IDLE_TO_LOWERED"] = "ACT_VM_IDLE_TO_LOWERED_SPECIAL",
+        ["ACT_VM_IDLE_LOWERED"] = "ACT_VM_IDLE_LOWERED_SPECIAL",
+        ["ACT_VM_LOWERED_TO_IDLE"] = "ACT_VM_LOWERED_TO_IDLE_SPECIAL",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>A demoman's decapitation weapon's activity before the base translation, unless its slot is the all-class melee.</summary>
+    /// <param name="activity">The base activity.</param>
+    /// <param name="animSlot">The item's `GetAnimationSlot()`.</param>
+    /// <returns>The `_SPECIAL` activity, or the activity itself.</returns>
+    public static string ForDemomanDecapitation(string activity, int animSlot) =>
+        animSlot != MeleeAllClass && DemomanSpecial.TryGetValue(activity, out string? special) ? special : activity;
+
     /// <summary>`s_viewmodelacttable`'s answer for an activity and a role, or the activity itself where no row matches.</summary>
     /// <param name="activity">The base activity.</param>
     /// <param name="role">The weapon role.</param>

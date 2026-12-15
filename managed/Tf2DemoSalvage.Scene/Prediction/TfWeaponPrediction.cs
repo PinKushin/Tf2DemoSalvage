@@ -69,7 +69,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
-        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
+        "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -85,6 +85,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     private static readonly FrozenSet<string> Melee = new[]
     {
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
+        "CTFSword", "CTFKatana",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -92,6 +93,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Caber's `CTFStickBomb` detonates in its own and is not run.
     /// </summary>
     private static readonly FrozenSet<string> Breakable = new[] { "CTFBottle", "CTFBreakableSign" }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// `CTFDecapitationMeleeWeaponBase`'s classes (`tf_weapon_sword.h:33-136`): a demoman's view-model activities are their
+    /// own, and `CTFSword::WeaponIdle` rolls a sound. `CTFKatana::GetActivityWeaponRole` is the player's animation's.
+    /// </summary>
+    private static readonly FrozenSet<string> Decapitation = new[] { "CTFSword", "CTFKatana" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly FrozenSet<string> ScatterGuns = new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -543,6 +550,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if ((_buttons.Buttons & (InAttack | InAttack2 | InReload)) == 0 && !ReloadOrSwitchWeapons() && !_local.InReload)
             {
                 WeaponIdle();
+
+                // `CTFSword::WeaponIdle` rolls `RandomFloat` for a sound when it can decapitate (`tf_weapon_sword.cpp:472-511`).
+                if (_className == "CTFSword" && WeaponHook("decapitate_type"))
+                {
+                    Refuse();
+                }
             }
         }
 
@@ -1382,12 +1395,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             ItemSchema? schema = _owner._items;
             int? definition = _item.DefinitionIndex;
+            int animSlot = definition is { } slot && schema is not null ? schema.AnimSlot(slot) : -1;
+
+            // `CTFDecapitationMeleeWeaponBase` maps a demoman's activity first (`tf_weapon_sword.cpp:89-151`); outside the
+            // hands no internal translation runs (`econ_entity.cpp:333-346`), which `Translate` returns unchanged.
+            string asked = Decapitation.Contains(_className) && _player.PlayerClass == ClassDemoman
+                ? ViewModelActivities.ForDemomanDecapitation(activity, animSlot)
+                : activity;
+            bool attaches = definition is { } hands && schema?.AttachesToHands(hands) is true;
             string translated = ViewModelActivities.Translate(
-                activity,
-                definition is { } hands && schema?.AttachesToHands(hands) is true,
+                attaches ? asked : activity,
+                attaches,
                 definition is { } overridden && schema is not null ? name => schema.ActivityOverride(overridden, _player.Team, name) : null,
                 _className == "CTFPistol_ScoutSecondary" ? 1 : _owner._scripts.WeaponType(_className, _player.PlayerClass) ?? 0,
-                definition is { } slot && schema is not null ? schema.AnimSlot(slot) : -1);
+                animSlot);
             int ideal = SharedActivities.IndexOf(translated);
             if (ideal < 0)
             {

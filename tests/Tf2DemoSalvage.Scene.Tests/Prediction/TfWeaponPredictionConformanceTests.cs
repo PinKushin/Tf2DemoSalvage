@@ -36,6 +36,9 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_VM_SWINGHARD"] = (SwingHard, 0.7f),
         ["ACT_VM_HITLEFT"] = (HitLeft, 0.6f),
         ["ACT_VM_HITRIGHT"] = (HitRight, 0.6f),
+        ["ACT_VM_IDLE_SPECIAL"] = (14, 2f),
+        ["ACT_MELEE_VM_IDLE"] = (15, 2f),
+        ["ACT_MELEE_ALLCLASS_VM_IDLE"] = (16, 2f),
     };
 
     private const int HitLeft = 12, HitRight = 13;
@@ -320,6 +323,47 @@ public sealed class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack | (1 << 13)), firstTime: true);
 
         weapon.Weapon.NextPrimaryAttack.ShouldBe(nextPrimary);
+    }
+
+    /// <summary>
+    /// `CTFDecapitationMeleeWeaponBase::TranslateViewmodelHandActivityInternal` (`tf_weapon_sword.cpp:89-151`) asks a
+    /// demoman's hands for the `_SPECIAL` activity before the role's table, unless the item's animation slot is
+    /// `TF_WPN_TYPE_MELEE_ALLCLASS`; any other class reads the table alone. An idle frame shows it.
+    /// </summary>
+    [TestCase(4, null, 14)]
+    [TestCase(4, "melee_allclass", 16)]
+    [TestCase(3, null, 15)]
+    public void Run_ASwordIdling_AsksADemomansHandsForTheSpecialActivity(int playerClass, string? animSlot, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: playerClass, className: "CTFSword");
+        weapon.Item = weapon.Item! with { DefinitionIndex = 5 };
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+        string slot = animSlot is null ? string.Empty : $"\"anim_slot\" \"{animSlot}\"";
+        Content.Assets.ItemSchema items = Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes($$"""
+            "items_game" { "items" { "5" { "name" "sword" "attach_to_hands" "1" {{slot}} } } }
+            """));
+
+        new TfWeaponPrediction(Scripts(), hooks: null, items).Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
+    }
+
+    /// <summary>
+    /// `CTFSword::WeaponIdle` (`tf_weapon_sword.cpp:472-511`) rolls `RandomFloat` for a sound when `CanDecapitate`
+    /// (`decapitate_type`), a draw this machine does not mirror, so it refuses; the control idles as the base does, on
+    /// `ACT_VM_IDLE` itself since no schema attaches it to the hands.
+    /// </summary>
+    [TestCase(false, Idle)]
+    [TestCase(true, 0)]
+    public void Run_ASwordThatDecapitatesIdling_IsRefusedForItsSoundRoll(bool decapitates, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 3, className: "CTFSword");
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+        AttributeHooks? hooks = decapitates ? OwnAttribute(player, "decapitate_type", 1f) : null;
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
     }
 
     public enum Flip
@@ -786,6 +830,16 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_shovel.txt"] = melee;
         files["scripts/tf_weapon_bonesaw.txt"] = melee;
         files["scripts/tf_weapon_wrench.txt"] = melee;
+        files["scripts/tf_weapon_sword.txt"] = Encoding.UTF8.GetBytes("""
+            WeaponData
+            {
+                "MeleeWeapon" "1"
+                "WeaponType" "melee"
+                "primary_ammo" "None"
+                "secondary_ammo" "None"
+                "TimeFireDelay" "0.5"
+            }
+            """);
         files["scripts/tf_weapon_fists.txt"] = Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
