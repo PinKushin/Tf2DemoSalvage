@@ -31,6 +31,27 @@ public static class SharedRandom
         return unchecked((int)crc.GetCurrentHashAsUInt32());
     }
 
+    /// <summary>
+    /// A usercmd's `random_seed`, which no demo carries: `MD5_PseudoRandom( command_number ) &amp; 0x7fffffff`
+    /// (`usercmd.cpp:280`), the MD5 of the number's four bytes read as an unsigned int at digest offset 6
+    /// (`checksum_md5.cpp:259-271`).
+    /// </summary>
+    /// <param name="commandNumber">The command's number.</param>
+    /// <returns>The seed.</returns>
+    public static int CommandSeed(int commandNumber)
+    {
+        Span<byte> number = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(number, commandNumber);
+
+        // Not cryptography: the engine's own seed derivation, which must be MD5 to agree with it.
+#pragma warning disable CA5351, S4790
+        Span<byte> digest = stackalloc byte[System.Security.Cryptography.MD5.HashSizeInBytes];
+        System.Security.Cryptography.MD5.HashData(number, digest);
+#pragma warning restore CA5351, S4790
+
+        return (int)(BinaryPrimitives.ReadUInt32LittleEndian(digest[6..]) & 0x7fffffffu);
+    }
+
     /// <summary>`SharedRandomInt` (`util_shared.cpp:166-173`).</summary>
     /// <param name="seed">The command's `random_seed`.</param>
     /// <param name="name">The shared name.</param>

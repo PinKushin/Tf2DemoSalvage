@@ -26,6 +26,19 @@ public sealed class SharedRandomConformanceTests
         Assert.That(SharedRandom.SeedHash(seed, "9", additional), Is.EqualTo(unchecked((int)0xCBF43926)));
     }
 
+    /// <remarks>
+    /// `MD5_PseudoRandom` hashes the number's four bytes (`checksum_md5.cpp:259-271`). The int whose bytes are "test"
+    /// hashes to the published 098f6bcd4621d373cade4e832627b4f6; bytes 6 to 9 are d3 73 ca de, read little-endian
+    /// 0xdeca73d3, and `usercmd.cpp:280` masks the sign bit away.
+    /// </remarks>
+    [Test]
+    public void CommandSeed_TheNumberSpellingTest_IsTheMiddleOfItsMd5()
+    {
+        int number = BitConverter.ToInt32(Encoding.ASCII.GetBytes("test"));
+
+        Assert.That(SharedRandom.CommandSeed(number), Is.EqualTo(0x5eca73d3));
+    }
+
     /// <remarks>`RandomSeed( seed ); return RandomInt( min, max )` (`:170-172`): one fresh stream, one draw.</remarks>
     [Test]
     public void RandomInt_ANameAndSeed_IsRandomIntFromTheHashedSeed()
