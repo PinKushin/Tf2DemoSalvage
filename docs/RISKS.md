@@ -50514,9 +50514,12 @@ move parent turns (`baseplayer_shared.cpp:312-321`). `DemoTimeline.LocalPlayer` 
 `TimelineMoments.PlayPlayers` replaces the timeline's player with the host's (B936) except where `Advance` does not land:
 a paused frame, and a jump the walk has yet to reach (`IMomentSource.cs:587`). Those frames draw the timeline's player,
 so on a parented recorder they draw his old eyes. Shows only for a recorder parented to something turned, on those frames.
-**Not a design yet.** Rebuilding the parent rotation in the timeline would be a second copy of the host's; the engine's
-own shape is one client whose paused frame is the held one (D279), so the likely fix is that those frames take the host's
-player, and the owner thinks it may be designed around or optimised away (2026-12-14). Split from B936 (D289).
+The observer views' `RecorderEyeAngles` (B936) has the same gap on a jump not yet reached: it turns the new frame's
+`pl.v_angle` by the host's old frame's parent (Sonnet, B936 review 5); a paused frame reads the held one, which is right.
+**Not a design yet, and probably none needed.** Rebuilding the parent rotation in the timeline would be a second copy of
+the host's. The owner, 2026-12-14: *"the timeline shoiuld be coming out for the most part isnt it? ... like we were
+redoing it, thats what we have been building towards"*: D283 moves every reader off the timeline onto the host, so this
+closes when the players' paused and not-yet-landed frames stop falling back to the timeline. Split from B936 (D289).
 
 ## B943 — a bone-merged parent's frame is the base `GetAimEntOrigin`, not `C_BaseAnimating`'s (2026-12-14) — OPEN
 
@@ -50587,7 +50590,11 @@ missed; `EyeAngles_WithAndWithoutAParent_KeepTheRoll`, red with the roll zeroed.
 with no entity was dead (`TryLocal` holds the entity at `_playerSlot + 1`, which is `LocalPlayer` wherever either is set)
 and is deleted.
 **Split off at the owner's direction (2026-12-14, D289)**: the attachment fall-through is B942, the animating bone-merge
-override B943, the timeline's own local player B944, each on its own branch. The loop guard is a flag on the entity, written while reading, so it needs one walker at a time per entity. Each
+override B943, the timeline's own local player B944, each on its own branch. `C_TFPlayer::EyeAngles`
+(`c_tf_player.cpp:7280-7290`) answers `m_angEyeAngles` instead while `g_nKillCamMode` is set; the SDK only ever
+initialises it to `OBS_MODE_NONE` (`c_baseplayer.cpp:72`), so the branch is not taken here.
+
+The loop guard is a flag on the entity, written while reading, so it needs one walker at a time per entity. Each
 host has its own entities (the walk and recorder hosts through `StateCopy`), and every reader runs on the thread that
 drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:585-603`), on the frame thread, and the
 off-thread checkpoint pass binds no playback, so it never gets there. Read 2026-12-14 (Fable, review round 4). No demo with a parented recorder has been measured.

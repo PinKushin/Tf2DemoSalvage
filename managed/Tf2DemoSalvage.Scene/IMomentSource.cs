@@ -605,8 +605,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>
     /// The recorder's `EyeAngles()` on <paramref name="viewAngles"/>, his `pl.v_angle`: turned by his move parent's
     /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
-    /// <see cref="PlayPlayers"/> lands it. A paused frame reads the host's last frame, which is the frame being held; with
-    /// no host, or no local player in it, the angles themselves.
+    /// <see cref="PlayPlayers"/> lands it. A paused frame reads the host's last frame, which is the frame being held; a jump
+    /// the walk has yet to reach reads the frame before it (B944); with no host, or no local player in it, the angles
+    /// themselves.
     /// </summary>
     /// <param name="tick">The drawn frame's playback position.</param>
     /// <param name="viewAngles">His `pl.v_angle` this frame.</param>

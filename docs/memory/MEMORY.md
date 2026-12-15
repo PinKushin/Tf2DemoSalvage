@@ -4,6 +4,7 @@
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs.
 - [[a-reentry-keeps-what-its-buffer-omits]] (B895, B896 closed) — forget only for a new object or a full packet.
 - [[old-client-parity-is-parity]] (D288) — feature today's TF2 dropped (Speex voice) follows the old client; show diff table first.
+- [[the-timeline-is-coming-out]] — timeline-only gaps close by D283, not fixed in place; every review brief says so.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
 - [[handoff-2026-12-14]] — D283 head `6df7b2278`: B935 and B938 merged, B929 skip falsified (docs only); next B936.
@@ -31,7 +32,7 @@
 - [[no-task-cards]] (D169/D171); [[no-interim-status-replies]]; [[spend-fewer-tokens]]; [[push-when-work-piles-up]]; [[verify-origin-main-after-push]]; [[check-at-the-owners-moment]].
 - [[one-run-at-a-time]]; [[parallel-agents-lock-the-gate-too]]; [[a-lock-holder-must-time-itself-out]]; [[a-gui-exe-does-not-hold-the-lock]]; [[my-own-processes-are-mine]]; [[take-the-desktop-lock-dont-defer]]; [[announce-before-launching]].
 - [[never-stop-a-working-subagent]]; [[one-subagent-and-prefer-cheap-models]] (D196); [[review-subagents-deeply]]; [[read-the-diff-before-merging-agent-work]]; [[review-for-recall]]; [[one-lsp-instance-is-shared-by-every-agent]].
-- [[steerable-work-is-done-inline]]; [[agents-ask-the-owner-client-questions]]; [[engine-reader-before-implementer]]; [[port-the-engines-bottom-layer-first]]; [[ask-what-the-request-is-for]].
+- [[steerable-work-is-done-inline]]; [[agents-ask-the-owner-client-questions]]; [[engine-reader-before-implementer]]; [[port-the-engines-bottom-layer-first]]; [[ask-what-the-request-is-for]]; [[ask-the-owner-in-plain-words]] — what he sees first, internals after.
 - [[a-picked-option-is-not-a-voiced-decision]] (D183); [[thinking-aloud-is-not-a-decision]]; [[owner-narration-is-not-an-instruction]]; [[owner-input-does-not-affect-rcon-driven-runs]]; [[quote-the-owner-explicitly-in-the-record]].
 - [[grok-reviews-and-docs]] — code reviews only, not docs (2026-11-22); `grok --prompt-file` headless from Bash.
 - [[never-use-fable]] — reviews only, never implementer; [[use-bash-not-powershell-tool]]; [[debug-is-what-the-owner-runs]] (D176); [[defaults-are-highest-quality]]; [[unread-by-production-is-dead]] (D180).

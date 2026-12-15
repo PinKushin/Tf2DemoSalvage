@@ -12504,7 +12504,14 @@ like something we might be able to design around though or optiomize away someho
 **So.** B942 (the attachment) and B943 (the bone-merge override) are filed, each for its own branch, and need a way for
 the host to read a model's bones. B944 (the timeline's player on a paused or not-yet-landed frame) is filed as its own
 bug with no design chosen; the owner's "design around or optimise away" is his thinking aloud, not a decision, so B944
-records it as a lead only. The observer views' eyes and the dead fallback were finished on B936.
+records it as a lead only. After the lead explained it, he added: *"the timeline shoiuld be coming out for the most part
+isnt it? ... like we were redoing it, thats what we have been building towards, because we fucked it up earlier"*: B944
+needs no timeline fix, and closes as D283 moves the players' remaining timeline frames onto the host. The observer views' eyes and the dead fallback were finished on B936.
+
+**A correction to how the lead works, same day.** *"You are getting in the weeds on the old timeline i think, the reviews
+may have caused that so make sure they know whats going on"*. Review findings about the timeline's own path had grown
+B936; from here every review and implementer brief says the timeline is being replaced (D283), so a timeline-only gap is
+one line pointing at the step that removes it, not work (memory `the-timeline-is-coming-out`).
 
 **Why this does not break D261** (a filed part is not split off to merge): that rule is the lead's; here the owner made
 the split himself, and each split-off part is a bug of its own, filed and open, not a part quietly dropped. The lead
