@@ -50379,10 +50379,12 @@ Review 1 (Fable) found the hold's first form wrong across the replay's skipped t
 for up to four ticks, as a drawn frame's, so a stretch inside the gap was missed where the walk saw it. A replay entry
 now holds unscanned only from the whole tick before, from its own entry or the drawn frame's (review 2, Fable and
 Gemini: the replay's first tick still held the drawn entry four ticks unscanned), and a longer gap scans the ticks
-since the entry (`HoldsAcross`), at most one sample per tick of the replay's span per player, 1,626 on z1800
-(*arithmetic*), against 2,048 per replayed tick before. Also held by
-`MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks`. Held by `MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks`
-(red at variant 2 against 7 on the first form) and `…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The
+since the entry (`HoldsAcross`). Per player that is at most one sample per tick of the replay's span, 1,626 on z1800,
+plus the first replayed tick's scan back to the drawn frame, at most 2,048 (`ActivityScanTicks`), against 2,048 per
+replayed tick before (*arithmetic*). Held by
+`MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks` (red at variant
+2 against 7 on the first form), `…_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks` and
+`…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The
 second form's replay (`9f29156ea`) takes 1,307 ms (measurements/2026-12-14-b938-replay-scans-its-gaps.md), with the same
 decal counts; review 2's change, which scans at most one more gap per player at the replay's first tick, is not measured.
 **What would falsify the equivalence**: a stretch of one activity begun more than 2,048 ticks before the replay's first

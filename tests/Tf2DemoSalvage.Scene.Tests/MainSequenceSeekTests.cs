@@ -200,6 +200,7 @@ public sealed class MainSequenceSeekTests
         Show(models, 39d, blip);
 
         Replay(models, 42d, blip)[5].ShouldBe(StandKeyedOn(5, 42));
+        StandKeyedOn(5, 42).ShouldNotBe(StandKeyedOn(5, 0), "the control: the two keys pick different variants");
     }
 
     /// <summary>
