@@ -722,6 +722,23 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
+    /// `EyeAngles()` is a whole `QAngle` (`baseplayer_shared.cpp:303-321`): unparented, `pl.v_angle` roll and all; on a
+    /// parent turned 90, `MatrixAngles` gives the roll back with the yaw turned, 30 of roll still 30.
+    /// </summary>
+    [Test]
+    public void EyeAngles_WithAndWithoutAParent_KeepTheRoll()
+    {
+        ClientEntity parented = new(Local) { MoveParent = Turned(pitch: 0f, yaw: 90f) };
+
+        (float Pitch, float Yaw, float Roll) turned = ClientEntityList.EyeAngles(parented, (0f, 0f, 30f));
+
+        ClientEntityList.EyeAngles(new ClientEntity(Local), (5f, -170f, 12f)).ShouldBe((5f, -170f, 12f));
+        turned.Pitch.ShouldBe(0f, 0.001f);
+        turned.Yaw.ShouldBe(90f, 0.001f);
+        turned.Roll.ShouldBe(30f, 0.001f);
+    }
+
+    /// <summary>
     /// Unparented, `CalcAbsolutePosition` takes the local angles through `NormalizeAngles` (`cdll_util.cpp:181-197`): one
     /// step of 360 toward −180 to 180, so 270 is −90 and −200 is 160, while 180 and −180 stay.
     /// </summary>

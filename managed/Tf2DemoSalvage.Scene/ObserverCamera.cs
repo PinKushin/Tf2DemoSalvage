@@ -386,7 +386,7 @@ public sealed class RecordedObserverRagdolls(
 /// <param name="IsAlive">Its <c>IsAlive()</c>.</param>
 /// <param name="Ducking"><c>FL_DUCKING</c>.</param>
 /// <param name="ModelScale"><c>GetModelScale()</c>.</param>
-/// <param name="EyeAngles"><c>EyeAngles()</c>: the recorder's <c>pl.v_angle</c>, anyone else's <c>m_angEyeAngles</c>.</param>
+/// <param name="EyeAngles"><c>EyeAngles()</c>: the recorder's <c>pl.v_angle</c> turned by his move parent (<c>IEyeSource.RecorderEyeAngles</c>, B936), anyone else's <c>m_angEyeAngles</c>.</param>
 /// <param name="ViewOffsetZ">
 /// <c>GetViewOffset().z</c>. **Zero for anyone but the recorder**: <c>m_vecViewOffset</c> is received only in
 /// <c>DT_LocalPlayerExclusive</c> (<c>c_baseplayer.cpp:219-273</c>) and <c>C_BaseEntity::Clear</c> zeroes it, so another

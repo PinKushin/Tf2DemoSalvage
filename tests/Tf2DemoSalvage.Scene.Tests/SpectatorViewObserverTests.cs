@@ -137,6 +137,24 @@ public sealed class SpectatorViewObserverTests
         (eye.Origin.X, eye.Origin.Z).ShouldBe((40f, PlayerEye.Standing(3)));
     }
 
+    /// <summary>
+    /// `CalcChaseCamView` with no target copies the player's own `EyeAngles()` (`c_baseplayer.cpp:1487`), which a move
+    /// parent turns (`baseplayer_shared.cpp:312-321`, B936): the eyes the source answers, not the recorded `pl.v_angle`.
+    /// </summary>
+    [Test]
+    public void Eye_AChaseWithNoTarget_TakesTheRecordersEyesInTheWorld()
+    {
+        SpectatorView view = new(new RecordingLogger())
+        {
+            Eyes = new Demo(ObserverModes.Chase, target: 99, eyesTurn: 40f),
+            SecondsPerTick = 0.015f,
+        };
+
+        FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();
+
+        eye.Angles.Yaw.ShouldBe(40f);
+    }
+
     [Test]
     public void Eye_InEyeOnAMovingTargetBetweenTicks_FollowsHimAsDrawn()
     {
@@ -328,9 +346,15 @@ public sealed class SpectatorViewObserverTests
         int target = Killer,
         float viewX = 0f,
         bool moving = false,
-        int noViewFrom = int.MaxValue) : IEyeSource
+        int noViewFrom = int.MaxValue,
+        float eyesTurn = 0f) : IEyeSource
     {
         private readonly (float X, float Y, float Z) _killer = killerAt ?? (500f, 0f, 0f);
+
+        /// <remarks>A move parent turned by <c>eyesTurn</c>.</remarks>
+        public (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+            double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating = true) =>
+            (viewAngles.Pitch, viewAngles.Yaw + eyesTurn, viewAngles.Roll);
 
         public bool HasRecordedView => true;
 

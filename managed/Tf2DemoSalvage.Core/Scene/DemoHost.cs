@@ -498,13 +498,10 @@ public sealed class DemoHost : IDisposable
 
         bool hasLocal = TryLocal(out EntityState? local);
         // `GetFogColor`'s `pbp->EyeVectors` (`viewrender.cpp:1560`, `:1764`): `EyeAngles()`, in the world (B936).
-        (float Pitch, float Yaw) eye = default;
-        if (hasLocal)
-        {
-            eye = Entities!.Get(Entities.LocalPlayer) is { } player
-                ? Entities.LocalEyeAngles(player)
-                : (Entities.LocalViewAngles.Pitch, Entities.LocalViewAngles.Yaw);
-        }
+        // `hasLocal` holds the entity at `_playerSlot + 1`, which is `LocalPlayer` wherever either is set.
+        (float Pitch, float Yaw) eye = hasLocal && Entities!.Get(Entities.LocalPlayer) is { } player
+            ? Entities.LocalEyeAngles(player)
+            : default;
         _monitorsDrawn = gates.DrawMonitors ? DrawMonitors(hasLocal, CurTime, eye) : [];
         SkyFog = hasLocal && gates.Skybox3dVisible && local!.Skybox3dArea() != NoSkyArea
             ? _fog.Sky(local.SkyboxFogParams(), eye)

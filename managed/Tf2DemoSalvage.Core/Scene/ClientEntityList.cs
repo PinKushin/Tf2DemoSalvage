@@ -176,20 +176,33 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <returns>His eyes in the world.</returns>
     internal (float Pitch, float Yaw) LocalEyeAngles(ClientEntity local)
     {
-        (float pitch, float yaw, float roll) = LocalViewAngles;
+        (float pitch, float yaw, float _) = EyeAngles(local, LocalViewAngles);
+        return (pitch, yaw);
+    }
+
+    /// <summary>
+    /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`) on a given `pl.v_angle`, roll included: the angles
+    /// themselves without a move parent, else `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(),
+    /// AngleMatrix( pl.v_angle ) ) )`.
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <param name="viewAngles">His `pl.v_angle`.</param>
+    /// <returns>His eyes in the world.</returns>
+    public static (float Pitch, float Yaw, float Roll) EyeAngles(ClientEntity local, (float Pitch, float Yaw, float Roll) viewAngles)
+    {
+        ArgumentNullException.ThrowIfNull(local);
         if (local.MoveParent is not { } parent)
         {
-            return (pitch, yaw);
+            return viewAngles;
         }
 
         Span<float> parentFrame = stackalloc float[ValveMatrix.Length];
         Span<float> eyes = stackalloc float[ValveMatrix.Length];
         Span<float> world = stackalloc float[ValveMatrix.Length];
         parent.EntityToWorld(parentFrame);
-        ValveMatrix.AngleMatrix(pitch, yaw, roll, eyes);
+        ValveMatrix.AngleMatrix(viewAngles.Pitch, viewAngles.Yaw, viewAngles.Roll, eyes);
         ValveMatrix.ConcatTransforms(parentFrame, eyes, world);
-        (float worldPitch, float worldYaw, float _) = ValveMatrix.MatrixAngles(world);
-        return (worldPitch, worldYaw);
+        return ValveMatrix.MatrixAngles(world);
     }
 
     /// <summary>`C_TFPlayer::EyeAngles()` (`c_tf_player.cpp:7280-7290`): the local player's <see cref="LocalEyeAngles"/> outside a kill cam, anyone else's `m_angEyeAngles`.</summary>

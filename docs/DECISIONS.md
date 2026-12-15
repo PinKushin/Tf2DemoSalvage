@@ -12489,3 +12489,24 @@ timeline's props, as the bullet above says it does until the port lands. Both mo
 lands: the arrivals already reach `HudHeard.Precaches` as the host reads them, which is the loader's input. The
 look-ahead (`ItemLookAhead.Collect`) reads the demo's bytes through the entity decoder, not the timeline.
 
+## D289 — B936's parts that need bones or a new design get their own bugs and branches (2026-12-14)
+
+**What was asked.** B936 was reviewed clean and its suites passed, but the merge hook refused it (D258): RISKS still
+listed five open parts. The lead asked how to handle the two that need bones on the host, which Core's host cannot read
+today: a parent hung on an attachment, and the animating bone-merge override.
+
+**What the owner said.** He picked "Separate bug, merge B936" from the options offered, then added in his own words:
+*"we will be fixing that, but they need their own branches i think"*. Asked which parts that covered, he picked "Bones
+only; small here": the bone parts get their own branches, and the small ones are finished on B936 first. Asked about the
+timeline's own local player, which turned out not to be small, he said: *"wtf does this mean? probably its own bug, seems
+like something we might be able to design around though or optiomize away somehow"*.
+
+**So.** B942 (the attachment) and B943 (the bone-merge override) are filed, each for its own branch, and need a way for
+the host to read a model's bones. B944 (the timeline's player on a paused or not-yet-landed frame) is filed as its own
+bug with no design chosen; the owner's "design around or optimise away" is his thinking aloud, not a decision, so B944
+records it as a lead only. The observer views' eyes and the dead fallback were finished on B936.
+
+**Why this does not break D261** (a filed part is not split off to merge): that rule is the lead's; here the owner made
+the split himself, and each split-off part is a bug of its own, filed and open, not a part quietly dropped. The lead
+should have explained the timeline question in plainer words; the owner had to ask what it meant.
+

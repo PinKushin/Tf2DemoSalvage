@@ -602,6 +602,25 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         }
     }
 
+    /// <summary>
+    /// The recorder's `EyeAngles()` on <paramref name="viewAngles"/>, his `pl.v_angle`: turned by his move parent's
+    /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
+    /// <see cref="PlayPlayers"/> lands it. A paused frame reads the host's last frame, which is the frame being held; with
+    /// no host, or no local player in it, the angles themselves.
+    /// </summary>
+    /// <param name="tick">The drawn frame's playback position.</param>
+    /// <param name="viewAngles">His `pl.v_angle` this frame.</param>
+    /// <param name="interpolating">False while paused.</param>
+    /// <returns>His eyes in the world.</returns>
+    internal (float Pitch, float Yaw, float Roll) RecorderEyeAngles(
+        double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating)
+    {
+        _ = Advance(tick, interpolating);
+        return Playback is { Host.Entities: { } list } && list.Get(list.LocalPlayer) is { } local
+            ? ClientEntityList.EyeAngles(local, viewAngles)
+            : viewAngles;
+    }
+
     private const string PlayerClass = "CTFPlayer";
 
     /// <summary>
