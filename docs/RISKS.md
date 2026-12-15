@@ -50381,7 +50381,7 @@ now holds unscanned only from the tick before, and a longer gap scans the ticks 
 costs at most one sample per skipped tick per player over the replay (*arithmetic*), against 2,048 per replayed tick
 before. Held by `MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks`
 (red at variant 2 against 7 on the first form) and `…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The
-measured 1.2 s is the first form's; the second's scan is not measured.
+second form's replay takes 1,307 ms (measurements/2026-12-14-b938-replay-scans-its-gaps.md), with the same decal counts.
 **What would falsify the equivalence**: a stretch of one activity begun more than 2,048 ticks before the replay's first
 tick, where the old walk keyed the roll on a tick that moved with each replayed tick and the hold keeps the first.
 *Not established*: why two base runs of one command held 75 and 67 model decals (measurements/2026-12-14-b938-decal-replay-profile.md),

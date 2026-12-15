@@ -28,4 +28,19 @@ from 18374, or its workload is not theirs.
 
 ## Result
 
+Run at 19:19 on `aeaecf33c` (the record's commit on `9f29156ea`; code as `9f29156ea`), after a build that reported
+0 errors, nothing else holding the lock:
+
+- `model decals: a seek to 20000 replayed ticks 18374-19999, posing 834 of them, in 1307 ms (lookback 159, skipped
+  ticks 17, building 470, posing 286 of which simulate 149, bones 1, skin 0; the rest placing decals); 67 held`
+- `static prop decals by tick 20000: 868 prop hits due, 91 props and 9 entities decaled, 67 model decals held in all;
+  refused 30 took no triangle; 13 player or no decal material`
+
+An earlier run at 19:13 (`in 1540 ms`, `building 560`, 67 held, the same static line) followed a build that reported
+1 error, most likely a reviewer's build holding a file, so which binary it ran is not known; it is not counted.
+
 ## Verdict
+
+**Confirmed**: 1,307 ms, below the predicted 2,000, over the same 834 posed ticks from 18374; against the first form's
+1,200-1,211 ms, about 100 ms more (arithmetic, one run). The held count, 67, and every count on the static prop decals
+line are the first form's.
