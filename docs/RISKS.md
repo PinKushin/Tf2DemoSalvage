@@ -58221,6 +58221,37 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
 - Only his origin is set from the command; his other latched variables keep their networked values.
 - The timeline's interim, below, until step 6 retires it.
 
+**`CheckError`'s reset, the engine's structure (read 2026-12-14, for `fix/b862-prediction-error`).** Published source
+unless marked engine.dll:
+1. `CClientState::PacketStart( incoming_sequence, outgoing_acknowledged )` (engine.dll `0x1801f9070`) sets
+   `command_ack = outgoing_acknowledged`: the packet header's second sequence number, which
+   `RecordedUserCommand.Acknowledged` reads from a demo packet's prologue.
+2. `CClientState::PacketEnd` (engine.dll `0x1801f9010`) runs only when the packet carried the entity update
+   (`m_nServerTick == m_nDeltaTick`, offsets `0x1b0`, `0x1b8`). It takes `commands_acknowledged = command_ack −
+   last_command_ack` (offsets `0x8c80`, `0x8c7c`), sets `last_command_ack = command_ack`, then calls
+   `g_pClientSidePrediction->PostNetworkDataReceived( commands_acknowledged )` (vtable `+0x30`, global `0x180522898`).
+3. `CPrediction::PostNetworkDataReceived` (`prediction.cpp:415-560`) adds the count to `m_nServerCommandsAcknowledged`,
+   clears `m_bPreviousAckHadErrors`, and only under `cl_predict` asks each predictable
+   `C_BaseEntity::PostNetworkDataReceived( m_nServerCommandsAcknowledged )` (`c_baseentity.cpp:4666-4717`). Where the
+   count is above 0, that compares every `PC_NETWORKED_ONLY` field of the predicted frame in slot
+   `m_nServerCommandsAcknowledged − 1` against the networked data. A vector differs when any component is off by more
+   than the field's tolerance (`predictioncopy.cpp:900-934`): `m_vecNetworkOrigin` `2 / 32` units
+   (`c_baseentity.cpp:487`, `:519`), `m_vecVelocity` `0.5` (`:498`). Any difference sets `m_bPreviousAckHadErrors`, ORs in
+   `PredictionErrorShouldResetLatchedForAllPredictables()` (base `true`, `c_baseentity.h:819`; the weapon's override
+   returns false only under `HL2MP`, `c_basecombatweapon.cpp:520-535`), and lists the entity.
+   `CPrediction::CheckError` (`:128-200`) then notes the local player's origin error between `MIN_PREDICTION_EPSILON`
+   and `MAX_PREDICTION_ERROR` as view smoothing (`NotePredictionError`, `c_baseplayer.cpp:2641-2660`), which itself calls
+   `ResetLatched` while he is alive.
+4. The next `CPrediction::_Update` (`prediction.cpp:1465-1563`), where there were errors (so not `cl_pred_optimize 2`'s
+   restore): `curtime = GetTimeBase() − TICK_INTERVAL` (`m_nTickBase · TICK_INTERVAL`, `baseplayer_shared.cpp:143-146`),
+   then `ResetLatched` on every predictable when any entity asked for the full reset (or `cl_pred_doresetlatch 2`, default
+   1) and the local player has no observer target, otherwise on the listed entities alone. `ResetLatched`
+   (`c_baseentity.cpp:5879-5885`) is `Interp_Reset`: every watcher cleared and seeded with three entries of the current
+   value at that `curtime` (`interpolatedvar.h:740-752`). Then the commands are predicted again and latched.
+
+The slot a command's prediction sits in counts from the acknowledgement it was predicted from. So slot
+`acknowledged − 1` is the state after the command numbered the new `command_ack`, and the port can key it by sequence.
+
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with
 `localplayer->GetFinalPredictedTime() − TICK_INTERVAL + interpolation_amount × TICK_INTERVAL` (`c_baseentity.cpp:2853-2862`,
