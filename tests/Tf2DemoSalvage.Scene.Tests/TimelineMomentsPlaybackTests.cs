@@ -66,7 +66,7 @@ public sealed class TimelineMomentsPlaybackTests
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
         TimelineMoments hosted = new(DemoTimeline.Build(demo)) { Playback = playback };
 
-        (float Pitch, float Yaw, float Roll) eyes = hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: true);
+        (float Pitch, float Yaw, float Roll) eyes = hosted.RecorderEyeAngles(3, (0f, 10f, 5f), interpolating: true);
 
         new TimelineMoments(DemoTimeline.Build(demo)).RecorderEyeAngles(3, (0f, 10f, 5f), interpolating: true)
             .ShouldBe((0f, 10f, 5f));
@@ -74,7 +74,25 @@ public sealed class TimelineMomentsPlaybackTests
             .MoveParent.ShouldNotBeNull().Index.ShouldBe(SyntheticFog.ParentIndex);
         eyes.Pitch.ShouldBe(0f, 0.001f);
         eyes.Yaw.ShouldBe(-170f, 0.001f);
-        eyes.Roll.ShouldBe(0f, 0.001f);
+        eyes.Roll.ShouldBe(5f, 0.001f);
+    }
+
+    /// <summary>
+    /// The host turns the eyes only on the tick it landed on: a frame it has not reached (a jump the walk has yet to reach
+    /// leaves it on the frame before, B944) gets the `pl.v_angle` it was handed, since the parent there is another frame's.
+    /// The paused frame on the tick landed is the control, turned as playing turned it.
+    /// </summary>
+    [Test]
+    public void RecorderEyeAngles_OnATickTheHostHasNotLanded_AreTheAnglesHanded()
+    {
+        byte[] demo = SyntheticFog.Demo([SyntheticFog.A], SyntheticFog.ControllerA, null, parentYaw: 180f);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
+        TimelineMoments hosted = new(DemoTimeline.Build(demo)) { Playback = playback };
+        _ = hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: true);
+
+        hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: false).Yaw.ShouldBe(-170f, 0.001f);
+        hosted.RecorderEyeAngles(4, (0f, 10f, 0f), interpolating: false).ShouldBe((0f, 10f, 0f));
     }
 
     private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null) =>

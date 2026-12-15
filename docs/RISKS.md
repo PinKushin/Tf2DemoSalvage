@@ -50514,8 +50514,10 @@ move parent turns (`baseplayer_shared.cpp:312-321`). `DemoTimeline.LocalPlayer` 
 `TimelineMoments.PlayPlayers` replaces the timeline's player with the host's (B936) except where `Advance` does not land:
 a paused frame, and a jump the walk has yet to reach (`IMomentSource.cs:587`). Those frames draw the timeline's player,
 so on a parented recorder they draw his old eyes. Shows only for a recorder parented to something turned, on those frames.
-The observer views' `RecorderEyeAngles` (B936) has the same gap on a jump not yet reached: it turns the new frame's
-`pl.v_angle` by the host's old frame's parent (Sonnet, B936 review 5); a paused frame reads the held one, which is right.
+The observer views' `RecorderEyeAngles` (B936) has the same gap on a jump not yet reached: it reads the host only on the
+tick the host last landed on (a paused frame holds that one), so on the frames before the walk arrives it hands back the
+unturned `pl.v_angle`, the observer views' old eyes, rather than turning them by the old frame's parent (Sonnet, Gemini,
+Fable, B936 review 5).
 **Not a design yet, and probably none needed.** Rebuilding the parent rotation in the timeline would be a second copy of
 the host's. The owner, 2026-12-14: *"the timeline shoiuld be coming out for the most part isnt it? ... like we were
 redoing it, thats what we have been building towards"*: D283 moves every reader off the timeline onto the host, so this
@@ -50586,7 +50588,8 @@ with none and the death cam read the player's `EyeAngles()` (`c_baseplayer.cpp:1
 them the recorded `pl.v_angle`. It now asks `IEyeSource.RecorderEyeAngles`, which `TimelineMoments` answers from the host
 (`ClientEntityList.EyeAngles`, roll kept). *Tested*: `Eye_AChaseWithNoTarget_TakesTheRecordersEyesInTheWorld`, red with
 the recorded angles; `RecorderEyeAngles_OnAParentTurned180_TurnWithTheParentInTheHost`, red with the host's local player
-missed; `EyeAngles_WithAndWithoutAParent_KeepTheRoll`, red with the roll zeroed. `DemoHost`'s fallback for a local player
+missed; `RecorderEyeAngles_OnATickTheHostHasNotLanded_AreTheAnglesHanded`, red with the landed-tick check loosened to
+any landing; `EyeAngles_WithAndWithoutAParent_KeepTheRoll`, red with the roll zeroed. `DemoHost`'s fallback for a local player
 with no entity was dead (`TryLocal` holds the entity at `_playerSlot + 1`, which is `LocalPlayer` wherever either is set)
 and is deleted.
 **Split off at the owner's direction (2026-12-14, D289)**: the attachment fall-through is B942, the animating bone-merge
@@ -50596,8 +50599,9 @@ initialises it to `OBS_MODE_NONE` (`c_baseplayer.cpp:72`), so the branch is not 
 
 The loop guard is a flag on the entity, written while reading, so it needs one walker at a time per entity. Each
 host has its own entities (the walk and recorder hosts through `StateCopy`), and every reader runs on the thread that
-drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:585-603`), on the frame thread, and the
-off-thread checkpoint pass binds no playback, so it never gets there. Read 2026-12-14 (Fable, review round 4). No demo with a parented recorder has been measured.
+drives its host: `Placed` is reached only through `PlayPlayers` (`IMomentSource.cs:585-603`) and the observer eyes only
+through `RecorderEyeAngles`, both on the frame thread, and the off-thread checkpoint pass binds no playback, so it reaches
+neither. Read 2026-12-14 (Fable, review round 4). No demo with a parented recorder has been measured.
 
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — FIXED IN CODE 2026-12-14 (not reproduced; the instrument reports at the next phase 2)
 

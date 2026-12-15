@@ -568,8 +568,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         }
 
         _jumps = jumps;
+        _landedTick = BitConverter.DoubleToInt64Bits(tick);
         return true;
     }
+
+    /// <summary>The bits of the drawn tick the host last landed on, which a paused frame holds; null before the first.</summary>
+    private long? _landedTick;
 
     /// <summary>
     /// Puts each player the host holds where it draws him, with the eyes it sees through (step 5, `ClientEntityList.Placed`),
@@ -605,8 +609,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>
     /// The recorder's `EyeAngles()` on <paramref name="viewAngles"/>, his `pl.v_angle`: turned by his move parent's
     /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
-    /// <see cref="PlayPlayers"/> lands it. A paused frame reads the host's last frame, which is the frame being held; a jump
-    /// the walk has yet to reach reads the frame before it (B944); with no host, or no local player in it, the angles
+    /// <see cref="PlayPlayers"/> lands it. Read only where the host last landed on <paramref name="tick"/>, which a paused
+    /// frame holds (the view's own <c>ViewpointAt</c> lands it first, B944): a jump the walk has yet to reach leaves the host
+    /// on the frame before it, whose parent is not this frame's, so it, no host, or no local player in it gives the angles
     /// themselves.
     /// </summary>
     /// <param name="tick">The drawn frame's playback position.</param>
@@ -617,7 +622,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         double tick, (float Pitch, float Yaw, float Roll) viewAngles, bool interpolating)
     {
         _ = Advance(tick, interpolating);
-        return Playback is { Host.Entities: { } list } && list.Get(list.LocalPlayer) is { } local
+
+        // The same value the landing frame was handed, not a computed one, so identity of its bits and not a tolerance.
+        return _landedTick == BitConverter.DoubleToInt64Bits(tick) && Playback is { Host.Entities: { } list } && list.Get(list.LocalPlayer) is { } local
             ? ClientEntityList.EyeAngles(local, viewAngles)
             : viewAngles;
     }
