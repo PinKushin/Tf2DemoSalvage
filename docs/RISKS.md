@@ -50382,8 +50382,8 @@ Gemini: the replay's first tick still held the drawn entry four ticks unscanned)
 does after a gap. Its cost is measured, not bounded here (reviews 2-5 found each stated bound incomplete). Held by
 `MainSequenceSeekTests.UpdateClientSideAnimations_ADecalReplayAcrossAShortStretch_PicksWhatASeekPicks` (red at variant
 2 against 7 on the first form), `…_ADecalReplaysFirstTickJustAfterADrawnFrame_PicksWhatASeekPicks` and
-`…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`. The form that merges (`dbccda848`) replays in 1,206 ms
-(measurements/2026-12-14-b938-replay-final-form.md), the second form (`9f29156ea`) in 1,307 ms
+`…_ADecalReplayBehindAnEarlierReplay_PicksWhatASeekPicks`.
+The form that merges (`dbccda848`) replays in 1,206 ms (measurements/2026-12-14-b938-replay-final-form.md), the second form (`9f29156ea`) in 1,307 ms
 (measurements/2026-12-14-b938-replay-scans-its-gaps.md), both with the same decal counts.
 **What would falsify the equivalence**: a stretch of one activity begun more than 2,048 ticks before the replay's first
 tick, where the old walk keyed the roll on a tick that moved with each replayed tick and the hold keeps the first.
