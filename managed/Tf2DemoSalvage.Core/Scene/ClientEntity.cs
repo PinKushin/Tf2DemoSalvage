@@ -543,7 +543,12 @@ public sealed class ClientEntity
     /// <summary>`EF_BONEMERGE` (`const.h`).</summary>
     internal const int BoneMergeEffect = 0x001;
 
-    /// <summary>True while <see cref="EntityToWorld"/> walks this entity's parents: the clear `EFL_DIRTY_ABSTRANSFORM`.</summary>
+    /// <summary>
+    /// True while <see cref="EntityToWorld"/> walks this entity's parents: the clear `EFL_DIRTY_ABSTRANSFORM`. Written on a
+    /// read, so it holds only while one thread walks an entity at a time. The walkers are `LocalEyeAngles`'s three callers:
+    /// the host's fog and anim state inside its frame, and `Placed`, reached only through `TimelineMoments.PlayPlayers`,
+    /// which advances the host first in the same call, so on the thread that runs the frame.
+    /// </summary>
     private bool _calculatingAbsolute;
 
     /// <summary>
