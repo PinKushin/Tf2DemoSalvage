@@ -58282,10 +58282,30 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `FTYPEDESC_INSENDTABLE`) and the player's `m_flNextAttack`, `m_iAmmo` and button state, received with the
      constructors' values kept for a field never sent, and copied by the layer-1 slots. `PredictedCommand` carries its
      usercmd. His weapons keep their econ item and he his own attribute list, so an item's hook runs on the host
-     (`AttributeHooks.OnOwnedItem`: the item's attributes, then his list, `attribute_manager.cpp:730-745`). Not yet: a
-     hook that starts on him (`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER( pPlayer, … )`), which reads every provider and so needs his
-     wearables found on the host; the machine itself (`UpdateButtonState`, `ItemPreFrame`, `ItemBusyFrame`, `ItemPostFrame`), and
-     `PostNetworkDataReceived`'s error check over these fields.
+     (`AttributeHooks.OnOwnedItem`: the item's attributes, then his list, `attribute_manager.cpp:730-745`).
+     **The machine landed 2026-12-15** (`Scene/Prediction/TfWeaponPrediction.cs`, set as `CommandSimulation` by
+     `ViewerPresenter.WeaponPrediction`, one per entity list). Also landed for it: a usercmd's `random_seed`
+     (`SharedRandom.CommandSeed`, `MD5_PseudoRandom` of the number), `m_bReloadsSingly` from the weapon's class,
+     `m_nInspectStage`, `m_hOffHandWeapon` and `m_nNumHealers` on the host, and `TfAmmo.MaxClip1` with the rune scaling,
+     shared with the HUD. It runs `UpdateButtonState` (`baseplayer_shared.cpp:752-765`) for every command, then for the
+     eleven classes with no frame function of their own (`TfWeaponPrediction.Supported`) the holster frames'
+     `CheckEffectBarRegen`, `ItemBusyFrame`, `ItemPostFrame` over the base's, reloading in both forms (the scattergun's
+     whole-clip `FinishReload` included), `WeaponIdle` and the view model sequences each sends. A command reaching a path
+     not ported is refused: it commits nothing but the buttons. Refused: firing (layer 3), a weapon switch,
+     `DoClassSpecialSkill` for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar, an inspect,
+     underwater fire, metal ammo, `auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`, `last_shot_crits`, an
+     activity outside the shared list. Not ported, since nothing here reads what they write: `WeaponSound`,
+     `DoAnimationEvent`, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`, `m_iConsecutiveShots`, the view
+     model event `AE_WPN_INCREMENTAMMO`. *Interpolated:* the weapon's sequences are asked of his view model's model with
+     empty pose parameters; `m_iWeaponMode` is primary; `m_nViewModelIndex` is 0; a hook that starts on him
+     (`AttributeHooks.OnOwner`) reads his own list and his weapons, not his wearables; movement leaves `m_nButtons` as
+     the command set it. Open: the machine's unpredicted fields (`m_iReloadStartClipAmount`, `m_IdealActivity`,
+     `m_nIdealSequence`) are not in the host snapshot a seek lands from (D283 step 4), so a seek starts them from zero;
+     the scripts are read at the first predicted command, where the engine precaches them at level start
+     (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`); `PostNetworkDataReceived`'s error check over the weapon
+     fields. Tests: `TfWeaponPredictionConformanceTests` (15) and
+     `ViewerPresenterTests.WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt`, each branch
+     sabotaged one at a time. No predicted reload has been drawn: the test install has no scripts.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
      impacts.
   4. Melee. 5. Each weapon with its own `ItemPostFrame` or attack (minigun, flamethrower, sniper rifle, medigun, sticky
