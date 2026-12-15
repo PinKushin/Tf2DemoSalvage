@@ -58299,9 +58299,10 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      model event `AE_WPN_INCREMENTAMMO`. *Interpolated:* the weapon's sequences are asked of his view model's model with
      empty pose parameters; `m_iWeaponMode` is primary; `m_nViewModelIndex` is 0; a hook that starts on him
      (`AttributeHooks.OnOwner`) reads his own list and his weapons, not his wearables; movement leaves `m_nButtons` as
-     the command set it. Open: the machine's unpredicted fields (`m_iReloadStartClipAmount`, `m_IdealActivity`,
-     `m_nIdealSequence`) are not in the host snapshot a seek lands from (D283 step 4), so a seek starts them from zero;
-     the scripts are read at the first predicted command, where the engine precaches them at level start
+     the command set it. The fields prediction writes but never restores (`m_iReloadStartClipAmount`, `m_IdealActivity`,
+     `m_nIdealSequence`) are on the entity (`ClientEntity.WeaponUnpredicted`), so a host checkpoint carries them. The
+     machine itself is shared by every copy of the host, since a checkpoint hands delegates over as they are, so the walk
+     ahead and the recorder run it on their threads; a lock guards its caches. Open: the scripts are read at the first predicted command, where the engine precaches them at level start
      (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`); `PostNetworkDataReceived`'s error check over the weapon
      fields. Tests: `TfWeaponPredictionConformanceTests` (15) and
      `ViewerPresenterTests.WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt`, each branch

@@ -500,6 +500,12 @@ public sealed class ClientEntity
     /// <summary>A TF weapon's predicted fields that are not networked (B862).</summary>
     public ref WeaponHeld WeaponLocal => ref _weaponLocal;
 
+    /// <summary>
+    /// A TF weapon's fields that prediction writes but neither sends nor restores (B862): on the entity, as the engine's
+    /// are, so a host's checkpoint carries them.
+    /// </summary>
+    public WeaponUnpredicted WeaponUnpredicted { get; set; }
+
     /// <summary>A player's networked predicted fields the weapons read (B862).</summary>
     public ref PlayerSent PlayerNetworked => ref _player;
 

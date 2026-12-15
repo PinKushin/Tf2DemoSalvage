@@ -59,9 +59,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     private readonly AttributeHooks? _hooks = hooks;
     private readonly ItemSchema? _items = items;
 
-    /// <summary>The weapon fields neither networked nor predicted, which persist from one run to the next as the engine's do.</summary>
-    private readonly Dictionary<int, Unpredicted> _held = [];
-
     /// <summary>`ShouldAutoReload()`: the watcher's `cl_autoreload`, 1 by default.</summary>
     public Func<bool> AutoReload { get; init; } = static () => true;
 
@@ -136,8 +133,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
     private static int Int(float value) => AttributeHooks.RoundFloatToInt(value);
 
-    /// <summary>`m_iReloadStartClipAmount`, `m_IdealActivity` and `m_nIdealSequence`.</summary>
-    private readonly record struct Unpredicted(int ReloadStartClipAmount, int IdealActivity, int IdealSequence);
 
     /// <summary>The weapon's model's answers the animation reads.</summary>
     private sealed record SequenceFacts(
@@ -178,7 +173,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private PlayerSent _playerSent;
         private PlayerHeld _buttons;
         private int _sequence;
-        private Unpredicted _unpredicted;
+        private WeaponUnpredicted _unpredicted;
         private bool _refused;
 
         public WeaponCommand(
@@ -200,7 +195,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sequence = weapon.Sequence;
             _playerSent = player.PlayerNetworked;
             _buttons = player.PlayerLocal;
-            _unpredicted = owner._held.GetValueOrDefault(weapon.Index);
+            _unpredicted = weapon.WeaponUnpredicted;
         }
 
         /// <summary>`CBasePlayer::ItemPostFrame`'s dispatch (`baseplayer_shared.cpp:268-288`); false when refused.</summary>
@@ -234,7 +229,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _weapon.Sequence = _sequence;
             _player.PlayerNetworked = _playerSent;
             _player.PlayerLocal = _buttons;
-            _owner._held[_weapon.Index] = _unpredicted;
+            _weapon.WeaponUnpredicted = _unpredicted;
             foreach (Action send in _viewModelSends)
             {
                 send();

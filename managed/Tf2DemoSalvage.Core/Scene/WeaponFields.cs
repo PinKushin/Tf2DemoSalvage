@@ -71,6 +71,15 @@ public record struct WeaponHeld(
     int CurrentSeed,
     bool ReloadsSingly);
 
+/// <summary>
+/// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
+/// its send table: the predicted commands write them and no restore puts them back.
+/// </summary>
+/// <param name="ReloadStartClipAmount">`m_iReloadStartClipAmount`, set as a single reload starts (`tf_weaponbase.cpp:1985`).</param>
+/// <param name="IdealActivity">`m_IdealActivity` (`SetIdealActivity`, `basecombatweapon_shared.cpp:2393-2427`).</param>
+/// <param name="IdealSequence">`m_nIdealSequence`, from the same.</param>
+public readonly record struct WeaponUnpredicted(int ReloadStartClipAmount, int IdealActivity, int IdealSequence);
+
 /// <summary>`m_iAmmo`, `MAX_AMMO_SLOTS` of them (`shareddefs.h`), held by value so a slot is a copy.</summary>
 [InlineArray(ClientEntity.MaxAmmoSlots)]
 public struct AmmoCounts : IEquatable<AmmoCounts>

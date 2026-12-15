@@ -1699,23 +1699,32 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoPlayback? _playback;
 
     /// <summary>
-    /// What one entity list's predicted commands do to the local weapon (B862): one machine per list, since its unpredicted
-    /// fields are that list's, made at the first command, since the install can arrive after the demo. Without an install
-    /// nothing runs, and the weapon keeps what the packets said.
+    /// What one entity list's predicted commands do to the local weapon (B862), made at the first command, since the install
+    /// can arrive after the demo. Without an install nothing runs, and the weapon keeps what the packets said.
     /// </summary>
+    /// <remarks>
+    /// **Shared by every copy of the list, on every thread**: a host's checkpoint hands delegates over as they are
+    /// (<c>StateCopy.Immutable</c>), so the walk ahead and the recorder run this same machine. Its state is all on the
+    /// entities, which each copy has its own of; the scripts and hooks it caches are not thread-safe, hence the lock.
+    /// </remarks>
     internal Action<ClientEntityList, PredictedCommand, bool> WeaponPrediction()
     {
+        // ponytail: one lock over the whole run; per-cache locks if three threads predicting ever shows in a measure.
+        Lock gate = new();
         Scene.Prediction.TfWeaponPrediction? machine = null;
         return (list, command, firstTime) =>
         {
-            if (machine is null && _game is { } game)
+            lock (gate)
             {
-                ItemSchema? items = game.Weapons.Items;
-                machine = new Scene.Prediction.TfWeaponPrediction(
-                    new TfWeaponData(path => game.HudArchives?.Read(path)), items is null ? null : new AttributeHooks(items), items);
-            }
+                if (machine is null && _game is { } game)
+                {
+                    ItemSchema? items = game.Weapons.Items;
+                    machine = new Scene.Prediction.TfWeaponPrediction(
+                        new TfWeaponData(path => game.HudArchives?.Read(path)), items is null ? null : new AttributeHooks(items), items);
+                }
 
-            machine?.Run(list, command, firstTime);
+                machine?.Run(list, command, firstTime);
+            }
         };
     }
 

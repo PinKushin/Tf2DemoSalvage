@@ -60,6 +60,9 @@ public sealed class TfWeaponPredictionConformanceTests
         player.PlayerNetworked.NextAttack.ShouldBe(10.5f);
         player.PlayerNetworked.Ammo[PrimaryAmmo].ShouldBe(32);
 
+        // On the entity, where a host's checkpoint copies them (`tf_weaponbase.cpp:1991`, `basecombatweapon_shared.cpp:2402-2403`).
+        weapon.WeaponUnpredicted.ShouldBe(new WeaponUnpredicted(ReloadStartClipAmount: 2, IdealActivity: SharedActivities.IndexOf("ACT_RELOAD_START"), IdealSequence: ReloadStart));
+
         // `CTFPlayer::ItemPostFrame` restores the buttons the autoreload's IN_RELOAD was added to.
         player.PlayerLocal.Buttons.ShouldBe(0);
     }
