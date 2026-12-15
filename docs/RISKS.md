@@ -58404,8 +58404,15 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `DoMeleeDamage` (`:81-118`) counts a head on an enemy hit under `add_head_on_hit` or
      `ubercharge_preserved_on_spawn_max`, which needs the trace, so a smack with either refuses. The bottle's test is
      now `Run_ASmackThatNeedsTheTrace_IsRefused` (5 cases), red first for the bonesaw, both attributes sabotaged.
-     Left: minigun, flamethrower, sniper rifle, medigun, sticky launcher, bow, PDAs and builders, knife, sword, wrench,
-     fists, and the rest.
+     **The fists landed 2026-12-15**: `CTFFists::PrimaryAttack` and `SecondaryAttack` (`tf_weapon_fists.cpp:52-96`)
+     punch with either button through `Swing` in the button's mode, swapped by `IsViewModelFlipped`
+     (`tf_weaponbase.cpp:5685-5704`), the item's `flip_viewmodel` against `TeamFortress_ShouldFlipClientViewModel`, which
+     for a player not spectating is the watcher's `cl_flipviewmodels` (`c_baseviewmodel.cpp:96-109`), now
+     `TfWeaponPrediction.FlipViewModels`, false until the host hands it the setting. The mode picks the script's
+     delays and `ACT_VM_HITLEFT` or `ACT_VM_HITRIGHT` (`:154-178`); a control stun refuses only the secondary punch;
+     there is no `EndClassSpecialSkill` or `OnAttack`. Tests: `Run_AFistsPunch_SwingsTheHandItsModeNames` (5),
+     `Run_AFistsPunch_CritsHardAndStunsOnlyTheSecondary` (3), red first, sabotaged in two disjoint runs. Left: minigun,
+     flamethrower, sniper rifle, medigun, sticky launcher, bow, PDAs and builders, knife, sword, wrench, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

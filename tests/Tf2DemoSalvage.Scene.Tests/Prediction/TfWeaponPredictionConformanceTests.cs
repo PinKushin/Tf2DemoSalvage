@@ -34,7 +34,11 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_VM_PRIMARYATTACK"] = (Fire, 0.4f),
         ["ACT_VM_HITCENTER"] = (HitCenter, 0.6f),
         ["ACT_VM_SWINGHARD"] = (SwingHard, 0.7f),
+        ["ACT_VM_HITLEFT"] = (HitLeft, 0.6f),
+        ["ACT_VM_HITRIGHT"] = (HitRight, 0.6f),
     };
+
+    private const int HitLeft = 12, HitRight = 13;
 
     private const int Fire = 6, HitCenter = 7, SwingHard = 8, Damage = 6, Bullets = 10, MeleeDamage = 35;
     private const int MeleeCrit = 2; // MELEE_CRIT, tf_player_shared.h:53
@@ -299,6 +303,64 @@ public sealed class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
 
         weapon.Weapon.NextPrimaryAttack.ShouldBe(nextPrimary);
+    }
+
+    public enum Flip
+    {
+        None,
+        Watcher,
+        Item,
+        Both,
+    }
+
+    /// <summary>
+    /// `CTFFists::PrimaryAttack` and `SecondaryAttack` (`tf_weapon_fists.cpp:52-96`) punch through `Swing` in the primary or
+    /// secondary mode, swapped when `IsViewModelFlipped` (`tf_weaponbase.cpp:5685-5704`): the item's `flip_viewmodel` against
+    /// the watcher's `cl_flipviewmodels`. The mode picks `DoViewModelAnimation`'s `ACT_VM_HITLEFT` or `ACT_VM_HITRIGHT`
+    /// (`:154-178`) and the script's delays, the secondary's 0.8 against the primary's 0.5; `Punch` (`:109-132`) sets the
+    /// next secondary to the next primary. Flipped both ways is not flipped.
+    /// </summary>
+    [TestCase(InAttack, Flip.None, HitLeft, 10.5f)]
+    [TestCase(InAttack2, Flip.None, HitRight, 10.8f)]
+    [TestCase(InAttack, Flip.Watcher, HitRight, 10.8f)]
+    [TestCase(InAttack2, Flip.Item, HitLeft, 10.5f)]
+    [TestCase(InAttack2, Flip.Both, HitRight, 10.8f)]
+    public void Run_AFistsPunch_SwingsTheHandItsModeNames(int buttons, Flip flip, int sequence, float next)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: 6, className: "CTFFists");
+        weapon.Item = weapon.Item! with { DefinitionIndex = 5 };
+        Content.Assets.ItemSchema items = Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes($$"""
+            "items_game" { "items" { "5" { "name" "fists" "flip_viewmodel" "{{(flip is Flip.Item or Flip.Both ? 1 : 0)}}" } } }
+            """));
+        TfWeaponPrediction prediction = new(Scripts(), hooks: null, items) { FlipViewModels = () => flip is Flip.Watcher or Flip.Both };
+
+        prediction.Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack, weapon.WeaponUnpredicted.SmackTime)
+            .ShouldBe((sequence, next, next, 10.2f));
+    }
+
+    /// <summary>
+    /// A fists crit sends `ACT_VM_SWINGHARD` (`tf_weapon_fists.cpp:158-161`); a control stun refuses the secondary punch
+    /// (`:80-83`) but not the primary, which `CanAttack` alone guards.
+    /// </summary>
+    [TestCase(InAttack, false, true, SwingHard)]
+    [TestCase(InAttack2, true, false, 0)]
+    [TestCase(InAttack, true, false, HitLeft)]
+    public void Run_AFistsPunch_CritsHardAndStunsOnlyTheSecondary(int buttons, bool stunned, bool boosted, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 6, className: "CTFFists");
+        int conditions = (boosted ? 1 << CritBoosted : 0) | (stunned ? 1 << 15 : 0);
+        player.Conditions = new PlayerConditions(conditions, 0, 0, 0, 0);
+        if (stunned)
+        {
+            player.StunIndex = 0;
+            player.StunFlags = 1 << 1; // TF_STUN_CONTROLS, tf_shareddefs.h
+        }
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
     }
 
     /// <summary>
@@ -706,6 +768,20 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_bottle.txt"] = melee;
         files["scripts/tf_weapon_shovel.txt"] = melee;
         files["scripts/tf_weapon_bonesaw.txt"] = melee;
+        files["scripts/tf_weapon_fists.txt"] = Encoding.UTF8.GetBytes($$"""
+            WeaponData
+            {
+                "MeleeWeapon" "1"
+                "primary_ammo" "None"
+                "secondary_ammo" "None"
+                "TimeFireDelay" "0.5"
+                "Secondary_TimeFireDelay" "0.8"
+                "TimeIdleEmpy" "1"
+                "SmackDelay" "0.2"
+                "Secondary_SmackDelay" "0.2"
+                "Damage" "{{MeleeDamage}}"
+            }
+            """);
         return new TfWeaponData(files.GetValueOrDefault);
     }
 

@@ -68,7 +68,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     {
         "CTFShotgun", "CTFShotgun_Soldier", "CTFShotgun_HWG", "CTFShotgun_Pyro", "CTFShotgunBuildingRescue", "CTFScatterGun",
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists",
         "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -78,11 +78,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// deflection is the server's (`tf_weapon_bat.cpp:149-167`). The <see cref="Breakable"/> classes override `Smack` alone.
     /// `CTFShovel` overrides `PrimaryAttack` for `air_jump_on_attack` alone (`tf_weapon_shovel.cpp:49-91`); its `GetSpeedMod`
     /// is the movement's maximum speed, set by a think (`:123-188`). `CTFBonesaw`'s `SecondaryAttack` taunts on the server
-    /// alone (`tf_weapon_bonesaw.cpp:45-61`); its `DoMeleeDamage` counts a head on a hit.
+    /// alone (`tf_weapon_bonesaw.cpp:45-61`); its `DoMeleeDamage` counts a head on a hit. `CTFFists` punches with either
+    /// button (<c>Punch</c>).
     /// </summary>
     private static readonly FrozenSet<string> Melee = new[]
     {
-        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw",
+        "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -111,6 +112,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
     /// <summary>`ShouldAutoReload()`: the watcher's `cl_autoreload`, 1 by default.</summary>
     public Func<bool> AutoReload { get; init; } = static () => true;
+
+    /// <summary>
+    /// `TeamFortress_ShouldFlipClientViewModel()` for a player who is not spectating: the watcher's `cl_flipviewmodels`,
+    /// 0 by default (`c_baseviewmodel.cpp:96-109`).
+    /// </summary>
+    public Func<bool> FlipViewModels { get; init; } = static () => false;
 
     /// <summary>One command, as <see cref="ClientEntityList.CommandSimulation"/> runs it.</summary>
     /// <param name="list">The entities.</param>
@@ -208,6 +215,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
+        private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
 
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
@@ -239,6 +247,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private int _nextMeleeCrit;
         private readonly bool _melee;
         private readonly bool _grenade;
+        private readonly bool _fists;
         private bool _refused;
 
         public WeaponCommand(
@@ -251,6 +260,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _nextMeleeCrit = player.NextMeleeCrit;
             _melee = Melee.Contains(item.ClassName ?? string.Empty);
             _grenade = item.ClassName == "CTFGrenadeLauncher";
+            _fists = item.ClassName == "CTFFists";
             _owner = owner;
             _list = list;
             _player = player;
@@ -454,7 +464,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 else if (_sent.NextSecondaryAttack <= _now)
                 {
                     // `ShouldBlockPrimaryFire` is false (`basecombatweapon_shared.h:253`), so the primary may fire after it.
-                    MeleeSecondaryAttack();
+                    if (_fists)
+                    {
+                        Punch(secondary: true);
+                    }
+                    else
+                    {
+                        MeleeSecondaryAttack();
+                    }
                 }
             }
 
@@ -488,7 +505,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                             return;
                         }
 
-                        MeleePrimaryAttack();
+                        if (_fists)
+                        {
+                            Punch(secondary: false);
+                        }
+                        else
+                        {
+                            MeleePrimaryAttack();
+                        }
                     }
                     else if (_grenade)
                     {
@@ -635,29 +659,54 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            Swing();
+            Swing(secondaryMode: false);
             OnAttack();
         }
 
         /// <summary>
-        /// `CTFWeaponBaseMelee::Swing` (`:272-323`), primary mode. `SendPlayerAnimEvent` and `PlaySwingSound` are the swing
-        /// drawn; `SetNextStealthTime` writes `m_flStealthNextChangeTime`, which nothing here reads.
+        /// `CTFFists::PrimaryAttack` and `SecondaryAttack` (`tf_weapon_fists.cpp:52-96`) and `Punch` (`:109-132`): the mode
+        /// is the button's, swapped by `IsViewModelFlipped` (`tf_weaponbase.cpp:5685-5704`). No `EndClassSpecialSkill` and no
+        /// `OnAttack`; `Punch`'s next secondary is the next primary `Swing` already wrote.
         /// </summary>
-        private void Swing()
+        private void Punch(bool secondary)
+        {
+            // `IsControlStunned` (`tf_player_shared.h`): an active stun, `TF_COND_STUNNED` and `TF_STUN_CONTROLS`.
+            if (!CanAttack() || (secondary && _player.StunIndex >= 0 && _player.Conditions.Has(CondStunned) && (_player.StunFlags & StunControls) != 0))
+            {
+                return;
+            }
+
+            bool itemFlips = _item.DefinitionIndex is { } definition && _owner._items?.FlipsViewmodel(definition) is true;
+            Swing(secondaryMode: secondary ^ (itemFlips != _owner.FlipViewModels()));
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseMelee::Swing` (`:272-323`) in a mode's script data. `SendPlayerAnimEvent` and `PlaySwingSound` are
+        /// the swing drawn; `SetNextStealthTime` writes `m_flStealthNextChangeTime`, which nothing here reads.
+        /// </summary>
+        private void Swing(bool secondaryMode)
         {
             CalcIsAttackCritical();
 
-            // `DoViewModelAnimation` (`:328-342`): a crit's `ACT_VM_SWINGHARD` if the weapon has it.
-            if (!(_local.CurrentAttackIsCrit && SendWeaponAnim("ACT_VM_SWINGHARD")))
+            if (_fists)
             {
+                // `CTFFists::DoViewModelAnimation` (`tf_weapon_fists.cpp:154-178`).
+                string hand = secondaryMode ? "ACT_VM_HITRIGHT" : "ACT_VM_HITLEFT";
+                SendWeaponAnim(_local.CurrentAttackIsCrit ? "ACT_VM_SWINGHARD" : hand);
+            }
+            else if (!(_local.CurrentAttackIsCrit && SendWeaponAnim("ACT_VM_SWINGHARD")))
+            {
+                // `DoViewModelAnimation` (`:328-342`): a crit's `ACT_VM_SWINGHARD` if the weapon has it. Only the fists swing
+                // in the secondary mode here.
                 SendWeaponAnim("ACT_VM_HITCENTER");
             }
 
-            float delay = ApplyFireDelay(_script.Primary.TimeFireDelay);
+            TfWeaponMode mode = secondaryMode ? _script.Secondary : _script.Primary;
+            float delay = ApplyFireDelay(mode.TimeFireDelay);
             _sent.NextPrimaryAttack = _now + delay;
             _sent.NextSecondaryAttack = _now + delay;
-            _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + _script.Primary.TimeIdleEmpty;
-            _unpredicted = _unpredicted with { SmackTime = _now + _script.Primary.SmackDelay };
+            _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + mode.TimeIdleEmpty;
+            _unpredicted = _unpredicted with { SmackTime = _now + mode.SmackDelay };
         }
 
         /// <summary>
