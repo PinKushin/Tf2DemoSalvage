@@ -102,4 +102,73 @@ public sealed class ClientEntityPredictionConformanceTests
 
         (entity.OriginWatcher.Count, entity.FinalPredictedTime).ShouldBe((before, (float?)null));
     }
+
+    /// <summary>
+    /// `CPrediction::PostNetworkDataReceived` and the next `_Update` (B862; `prediction.cpp:415-560`, `:1495-1553`). A frame
+    /// predicts commands 10 and 11, leaving x = 100 and 200 at velocity 5. A packet then acknowledges command 10 with the
+    /// networked state given here and a tick base of 101, and the next frame predicts 11 and 12. Where any component of the
+    /// origin is more than `2 / 32` off command 10's (`c_baseentity.cpp:487`, `:519`), or of the velocity more than 0.5
+    /// (`:498`; `predictioncopy.cpp:900-934`), the history is reset before the latch: three entries of the networked origin at
+    /// `101 · TICK_INTERVAL − TICK_INTERVAL` (`interpolatedvar.h:740-752`), then 11 and 12, five in all, the oldest at tick 100
+    /// holding the networked x. Within both tolerances nothing is reset, so the oldest entry is still the one he entered with.
+    /// </summary>
+    [TestCase(100.07f, 5f, true)]
+    [TestCase(100.05f, 5f, false)]
+    [TestCase(100f, 5.6f, true)]
+    [TestCase(100f, 5.4f, false)]
+    public void RunPrediction_AfterAPacketThatAcknowledgesACommand_ResetsTheHistoryOnlyWhereThePredictionWasOff(
+        float networkX, float networkVelocityX, bool reset)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))],
+            102 * Tick,
+            (5f, 0f, 0f)));
+
+        Send(packets, table, new ClientFrameClock(2f, 0.1f, 2f), new DecodedEntity(Local, 1, 0, EntityUpdateType.Delta, [Origin(networkX)]));
+        list.PostNetworkDataReceived(10, (networkX, 0f, 0f), (networkVelocityX, 0f, 0f), 101);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))],
+            103 * Tick,
+            (5f, 0f, 0f)));
+
+        int oldest = entity.OriginWatcher.Count - 1;
+        if (reset)
+        {
+            (entity.OriginWatcher.Count, entity.OriginWatcher.ChangeTimeAt(oldest)).ShouldBe((5, 100 * Tick));
+            entity.OriginWatcher.ValuesAt(oldest)[0].ShouldBe(networkX);
+        }
+        else
+        {
+            entity.OriginWatcher.ChangeTimeAt(oldest).ShouldBe(entered);
+        }
+    }
+
+    /// <summary>
+    /// `commands_acknowledged` is `command_ack − last_command_ack` (`CClientState::PacketEnd`, engine.dll `0x1801f9010`): a
+    /// second packet acknowledging the same command acknowledges none, so it checks nothing (`c_baseentity.cpp:4672`) and a
+    /// networked origin far off resets nothing. The control: the same packet acknowledging command 11 instead resets.
+    /// </summary>
+    [TestCase(10, false)]
+    [TestCase(11, true)]
+    public void RunPrediction_AfterASecondPacket_ResetsOnlyWhereItAcknowledgesANewCommand(int acknowledged, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        PredictedFrame frame = new(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))],
+            102 * Tick,
+            (5f, 0f, 0f));
+        list.RunPrediction(frame);
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.RunPrediction(frame);
+
+        list.PostNetworkDataReceived(acknowledged, (900f, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))], 103 * Tick, (5f, 0f, 0f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
 }

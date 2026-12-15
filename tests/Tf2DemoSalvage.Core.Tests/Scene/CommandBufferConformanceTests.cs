@@ -136,6 +136,50 @@ public sealed class CommandBufferConformanceTests
         handed.ShouldBeSameAs(host.Input);
     }
 
+    /// <summary>
+    /// `CClientState::PacketEnd` hands the packet's `command_ack` to `CPrediction::PostNetworkDataReceived` (engine.dll
+    /// `0x1801f9010`, B862). Prediction here predicts every buffered usercmd at the state the packet acknowledging it will
+    /// network — the recorder at (4·tick, 100, 0), velocity (0, 300, 0), the packet at tick t acknowledging the command written
+    /// at t − 1 — or one unit off along X. Off, the next frame resets his history at the networked tick base (none sent, so 0)
+    /// times the interval less one interval (`prediction.cpp:1495-1553`, `interpolatedvar.h:740-752`); exact, it never does.
+    /// </summary>
+    [TestCase(1f, true)]
+    [TestCase(0f, false)]
+    public void RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory(float offX, bool reset)
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input) => new PredictedFrame(
+                    [.. input.Commands.Select(command => new PredictedCommand(
+                        (command.Sequence - 4900) * 0.015f,
+                        ((4f * (command.Sequence - 4900)) + offX, 100f, 0f),
+                        command.Sequence,
+                        (0f, 300f, 0f)))],
+                    0f,
+                    (0f, 300f, 0f)),
+            });
+
+        bool resetSeen = false;
+        for (int frame = 0; frame < 115 && !host.Stopped; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            ClientEntity recorder = host.Entities!.Get(1)!;
+            for (int entry = 0; entry < recorder.OriginWatcher.Count; entry++)
+            {
+                resetSeen |= BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry)) ==
+                    BitConverter.SingleToInt32Bits(-host.IntervalPerTick);
+            }
+        }
+
+        resetSeen.ShouldBe(reset);
+    }
+
     [Test]
     public void Commands_MoreThanTheRingHolds_AreTheLast90InSequenceOrder()
     {

@@ -859,11 +859,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </remarks>
     public void RunPrediction(PredictedFrame? frame)
     {
-        if (frame is null || frame.Commands.Count == 0 || Get(LocalPlayer) is not { Predictable: true } local)
+        if (Get(LocalPlayer) is not { Predictable: true } local)
         {
             return;
         }
 
+        ResetAfterAckErrors(local);
+        if (frame is null || frame.Commands.Count == 0)
+        {
+            return;
+        }
+
+        _predicted = [.. frame.Commands];
         foreach (PredictedCommand command in frame.Commands)
         {
             local.Origin[0] = command.Origin.X;
@@ -880,6 +887,98 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         local.Velocity[0] = frame.Velocity.X;
         local.Velocity[1] = frame.Velocity.Y;
         local.Velocity[2] = frame.Velocity.Z;
+    }
+
+    /// <summary>The commands the last <see cref="RunPrediction"/> ran, which the next packet's state is checked against.</summary>
+    private PredictedCommand[] _predicted = [];
+
+    /// <summary>`last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); null before the first packet.</summary>
+    private int? _lastCommandAck;
+
+    /// <summary>`m_bPreviousAckHadErrors` (`prediction.cpp:435`, `:474`).</summary>
+    private bool _previousAckHadErrors;
+
+    /// <summary>`pLocalPlayer->GetObserverTarget() != nullptr` as of that packet, which keeps the reset to the erring entity (`:1508`).</summary>
+    private bool _observing;
+
+    /// <summary>The networked tick base of the packet the errors came in, whose time the reset is stamped at (`:1505`).</summary>
+    private int _errorTickBase;
+
+    /// <summary>
+    /// `CClientState::PacketEnd` (engine.dll `0x1801f9010`) for a packet that carried the entity update, into
+    /// `CPrediction::PostNetworkDataReceived` (`prediction.cpp:415-560`): `command_ack − last_command_ack` commands
+    /// acknowledged, and where that is above 0 the local player's networked state checked against the state his prediction
+    /// left after the newest of them (`C_BaseEntity::PostNetworkDataReceived`, `c_baseentity.cpp:4666-4717`). A component of
+    /// `m_vecNetworkOrigin` more than `2 / 32` off, or of `m_vecVelocity` more than 0.5 (`:487`, `:498`, `:519`;
+    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction"/> answers.
+    /// </summary>
+    /// <param name="commandAck">`command_ack`: the packet's acknowledged sequence (`CClientState::PacketStart`, `0x1801f9070`).</param>
+    /// <param name="origin">His networked `m_vecOrigin`.</param>
+    /// <param name="velocity">His networked `m_vecVelocity`.</param>
+    /// <param name="tickBase">His networked `m_nTickBase`.</param>
+    /// <param name="observing">Whether he has an observer target.</param>
+    /// <remarks>
+    /// **Not ported:** every other `PC_NETWORKED_ONLY` field the engine compares, because this port predicts only the origin
+    /// and velocity; the slot the engine reads wraps at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`), so a command
+    /// acknowledged past the ones last predicted is compared with a slot an earlier frame left, where this checks nothing; and
+    /// `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`).
+    /// </remarks>
+    public void PostNetworkDataReceived(
+        int commandAck, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity, int tickBase, bool observing = false)
+    {
+        int acknowledged = commandAck - (_lastCommandAck ?? 0);
+        _lastCommandAck = commandAck;
+        if (!ClientPredicts || acknowledged <= 0 || Get(LocalPlayer) is not { Predictable: true })
+        {
+            return;
+        }
+
+        foreach (PredictedCommand command in _predicted)
+        {
+            if (command.Sequence == commandAck &&
+                (Differs(command.Origin, origin, CoordTolerance) || Differs(command.Velocity, velocity, VelocityTolerance)))
+            {
+                _previousAckHadErrors = true;
+                _observing = observing;
+                _errorTickBase = tickBase;
+            }
+        }
+    }
+
+    /// <summary>`coordTolerance`, `2.0f / ( 1 &lt;&lt; COORD_FRACTIONAL_BITS )` (`c_baseentity.cpp:487`, `coordsize.h:17`).</summary>
+    private const float CoordTolerance = 2f / (1 << 5);
+
+    /// <summary>`m_vecVelocity`'s tolerance (`c_baseentity.cpp:498`).</summary>
+    private const float VelocityTolerance = 0.5f;
+
+    /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
+    private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
+        MathF.Abs(predicted.X - networked.X) > tolerance || MathF.Abs(predicted.Y - networked.Y) > tolerance ||
+        MathF.Abs(predicted.Z - networked.Z) > tolerance;
+
+    /// <summary>
+    /// `CPrediction::ComputeFirstCommandToExecute`'s reset after an acknowledgement with errors (`prediction.cpp:1495-1553`):
+    /// at `GetTimeBase() − TICK_INTERVAL`, every predictable's history reset to its last received state, or only the local
+    /// player's while he has an observer target. `_Update` restores the networked state first, so each is moved there before
+    /// its history is seeded (as `ProcessTeleportList` does, `MoveToLastReceivedPosition`).
+    /// </summary>
+    private void ResetAfterAckErrors(ClientEntity local)
+    {
+        if (!_previousAckHadErrors)
+        {
+            return;
+        }
+
+        _previousAckHadErrors = false;
+        float curtime = (_errorTickBase * IntervalPerTick) - IntervalPerTick;
+        foreach (ClientEntity entity in All)
+        {
+            if (entity.Predictable && (!_observing || entity == local))
+            {
+                entity.MoveToLastReceivedPosition(true);
+                ResetLatched(entity, curtime);
+            }
+        }
     }
 
     /// <summary>

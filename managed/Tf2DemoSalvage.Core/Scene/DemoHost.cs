@@ -99,6 +99,14 @@ public sealed class DemoHost : IDisposable
     private int? _firstPacketSoundTick;
     private float _interpolation;
 
+    /// <summary>`command_ack` (`CClientState`, offset `0x8c80`): the last packet's acknowledgement; null before one (B862).</summary>
+    private int? _commandAck;
+
+    /// <summary>Entity updates applied, so a packet's end can tell whether it carried one: `m_nServerTick == m_nDeltaTick`.</summary>
+    private int _entityUpdates;
+
+    private const string TickBaseProperty = "DT_LocalPlayerExclusive.m_nTickBase";
+
     /// <summary>Starts playback of a demo's commands.</summary>
     /// <param name="commands">The commands, in file order.</param>
     /// <param name="protocol">The header's network protocol.</param>
@@ -702,14 +710,30 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
+        // `CClientState::PacketStart` (engine.dll `0x1801f9070`): `command_ack` is the packet's acknowledgement.
+        int updatesBefore = _entityUpdates;
         if (command.Type == DemoCommandType.Packet && RecordedUserCommand.Acknowledged(command.Prologue.Span) is { } acknowledged)
         {
             Input.ReadPacket(readAt, acknowledged);
+            _commandAck = acknowledged;
         }
 
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
         {
             Process(message, command);
+        }
+
+        // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update hands prediction its
+        // acknowledgement, with the local player's state as the packet left it (B862).
+        if (_entityUpdates != updatesBefore && _commandAck is { } commandAck && Entities is { } list && list.Get(list.LocalPlayer) is { } local &&
+            _table!.TryGet(list.LocalPlayer, out EntityState? state))
+        {
+            list.PostNetworkDataReceived(
+                commandAck,
+                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]),
+                state.LocalVelocity() ?? default,
+                state.Integer(TickBaseProperty) ?? 0,
+                state.ObserverTarget() is not null);
         }
     }
 
@@ -855,6 +879,7 @@ public sealed class DemoHost : IDisposable
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
+        _entityUpdates++;
         NoteReceived(applied);
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each

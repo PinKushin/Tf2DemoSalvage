@@ -58215,7 +58215,7 @@ origin at its `curtime`. `PostDataUpdate` latches nothing for him once he is pre
 the final predicted time. Tests: `ClientEntityPredictionConformanceTests`. Measured in finding 118: his position against
 the timeline went from a mean of 51.6 units to 6.35. Still open:
 - His weapons and view models.
-- `CheckError`'s `ResetLatched`.
+- ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - `ShutdownPredictables`.
 - Frames the port declines.
 - Only his origin is set from the command; his other latched variables keep their networked values.
@@ -58251,6 +58251,27 @@ unless marked engine.dll:
 
 The slot a command's prediction sits in counts from the acknowledgement it was predicted from. So slot
 `acknowledged − 1` is the state after the command numbered the new `command_ack`, and the port can key it by sequence.
+
+**Fixed, 2026-12-14 (`fix/b862-prediction-error`).** `DemoHost` keeps `command_ack` from each packet's prologue and, at
+the end of a packet that applied an entity update, hands it to `ClientEntityList.PostNetworkDataReceived` with the local
+player's networked origin, velocity, `m_nTickBase` and whether he has an observer target. That method takes the count
+from the last acknowledgement and compares the command whose sequence is the new acknowledgement (each
+`PredictedCommand` now carries its sequence and velocity) against the two tolerances. The next `RunPrediction` resets
+every predictable, or only the local player while he observes, at `m_nTickBase · TI − TI` before latching. Tests:
+- `ClientEntityPredictionConformanceTests.RunPrediction_AfterAPacketThatAcknowledgesACommand_…`: each tolerance, either
+  side of it. Sabotage: the reset removed reddened the three reset cases.
+- `…RunPrediction_AfterASecondPacket_ResetsOnlyWhereItAcknowledgesANewCommand`: the count from the last acknowledgement.
+  Sabotage: the count taken from 0 reddened the no-reset case only.
+- `CommandBufferConformanceTests.RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory`: the host's
+  wiring on a played synthetic point-of-view demo, one unit off against exact. Sabotage: the `PacketEnd` gate inverted
+  reddened the off case.
+
+Not ported in this part, each a known difference from the engine:
+- Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared.
+- The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
+  occupant of a wrapped slot.
+- `CheckError`'s view smoothing (`NotePredictionError`) and its own `ResetLatched`.
+- `cl_pred_optimize 2` keeps a command's first latch where the port replaces it on every frame.
 
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with

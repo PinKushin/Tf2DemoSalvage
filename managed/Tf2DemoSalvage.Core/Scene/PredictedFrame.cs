@@ -8,7 +8,13 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <c>GetLastChangeTime</c> gives a predictable (<c>c_baseentity.cpp:5966-5968</c>) and so the time its latch is noted at.
 /// </param>
 /// <param name="Origin">His <c>m_vecOrigin</c> after the command, which <c>OnLatchInterpolatedVariables</c> latches (<c>:1276</c>).</param>
-public readonly record struct PredictedCommand(float ChangeTime, (float X, float Y, float Z) Origin);
+/// <param name="Sequence">
+/// The command's number, which a later packet's <c>command_ack</c> names when its state includes it; null where unknown, which
+/// no packet checks (B862).
+/// </param>
+/// <param name="Velocity">His <c>m_vecVelocity</c> after the command, checked against that packet's (B862).</param>
+public readonly record struct PredictedCommand(
+    float ChangeTime, (float X, float Y, float Z) Origin, int? Sequence = null, (float X, float Y, float Z) Velocity = default);
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>
 /// <param name="Commands">The commands it ran, oldest first; empty when every command read is already acknowledged.</param>
