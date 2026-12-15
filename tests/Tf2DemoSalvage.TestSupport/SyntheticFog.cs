@@ -31,6 +31,11 @@ internal static class SyntheticFog
 
     public const int CameraClass = 2;
 
+    public const int ParentClass = 3;
+
+    /// <summary>The entity <see cref="Demo"/>'s <c>parentYaw</c> enters and parents the player to.</summary>
+    public const int ParentIndex = 120;
+
     public const int Unsigned = 1 << 0;
 
     public const int NoScaleFlag = 1 << 2;
@@ -82,10 +87,12 @@ internal static class SyntheticFog
     /// `m_skybox3d.fog` written as a controller's, which the change's delta can carry again; the player can be left out.
     /// <paramref name="skyArea"/> sends `m_skybox3d.area` on the enter and again on the change's delta; unsent it reads 0.
     /// <paramref name="recreated"/> sends the change as a new player, an enter with the next serial.
+    /// <paramref name="parentYaw"/> enters <see cref="ParentIndex"/> turned by it and sends the player's <c>moveparent</c> as it.
     /// </summary>
     public static byte[] Demo(
         Controller[] controllers, int? first, (int Tick, int Index)? change, Controller? sky = null, Camera[]? cameras = null,
-        bool resendSky = false, bool withPlayer = true, (int Entered, int Changed)? skyArea = null, bool recreated = false)
+        bool resendSky = false, bool withPlayer = true, (int Entered, int Changed)? skyArea = null, bool recreated = false,
+        float? parentYaw = null)
     {
         DemoSchema schema = new(
             [
@@ -109,7 +116,17 @@ internal static class SyntheticFog
                 ]),
                 new SendTable("DT_TFPlayer", NeedsDecoder: true,
                 [
+                    new SendProperty(SendPropType.DataTable, "baseclass", 0, "DT_BaseEntity", 0f, 0f, 0, 0),
                     new SendProperty(SendPropType.DataTable, "localdata", 0, "DT_Local", 0f, 0f, 0, 0),
+                ]),
+                new SendTable("DT_BaseEntity", NeedsDecoder: false,
+                [
+                    Int("moveparent", 21),
+                    new SendProperty(SendPropType.Vector, "m_angRotation", NoScaleFlag, string.Empty, 0f, 0f, 0, 0),
+                ]),
+                new SendTable("DT_Parent", NeedsDecoder: true,
+                [
+                    new SendProperty(SendPropType.DataTable, "baseclass", 0, "DT_BaseEntity", 0f, 0f, 0, 0),
                 ]),
                 new SendTable(PointCameraFeed.Table, NeedsDecoder: true,
                 [
@@ -121,6 +138,7 @@ internal static class SyntheticFog
                 new ServerClass(PlayerClass, "CTFPlayer", "DT_TFPlayer"),
                 new ServerClass(ControllerClass, "CFogController", "DT_FogController"),
                 new ServerClass(CameraClass, PointCameraFeed.ClassName, PointCameraFeed.Table),
+                new ServerClass(ParentClass, "CFuncTrackTrain", "DT_Parent"),
             ]);
 
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -149,7 +167,19 @@ internal static class SyntheticFog
             ]);
         }
 
-        List<DecodedEntity> entered = withPlayer ? [new(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Enter, local)] : [];
+        List<DecodedEntity> entered = [];
+        if (parentYaw is { } yaw)
+        {
+            local.Add(Property(player, "moveparent", PropertyValue.FromInt(ParentIndex | (Serial << EdictBits))));
+            entered.Add(new DecodedEntity(ParentIndex, ParentClass, Serial, EntityUpdateType.Enter,
+                [Property(decoder.FlattenedFor(ParentClass), "m_angRotation", PropertyValue.FromVector(0f, yaw, 0f))]));
+        }
+
+        if (withPlayer)
+        {
+            entered.Add(new DecodedEntity(PlayerIndex, PlayerClass, Serial, EntityUpdateType.Enter, local));
+        }
+
         foreach (Controller controller in controllers)
         {
             entered.Add(new DecodedEntity(controller.Index, ControllerClass, Serial, EntityUpdateType.Enter,

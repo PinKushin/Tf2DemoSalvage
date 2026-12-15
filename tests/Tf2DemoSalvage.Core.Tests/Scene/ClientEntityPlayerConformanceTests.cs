@@ -546,13 +546,166 @@ public sealed class ClientEntityPlayerConformanceTests
                     Property(2, "DT_TFLocalPlayerExclusive", "m_angEyeAngles[0]", PropertyValue.FromFloat(45f), SendPropType.Float),
                     Property(3, "DT_TFLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float),
                 ]));
-        list.LocalViewAngles = (0f, 30f);
+        list.LocalViewAngles = (0f, 30f, 0f);
 
         list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
 
         ClientEntity entity = list.Get(index)!;
         (entity.PoseParameters[0], entity.AnimState!.RenderYaw).ShouldBe((pitch, yaw));
     }
+
+    /// <summary>
+    /// `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-321`) with a move parent: `pl.v_angle` is relative to the
+    /// parent, so the eyes are `MatrixAngles( ConcatTransforms( parent->EntityToWorldTransform(), AngleMatrix( v_angle ) ) )`.
+    /// The local player looks 30 to the left on a parent turned 90: his anim state turns to 120, and stays level.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_AnimatesOnHisEyesInTheWorld()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = AnimatedSpy();
+        Send(packets, table, Clock, LocalSpy());
+        ClientEntity local = list.Get(Local)!;
+        local.MoveParent = Turned(pitch: 0f, yaw: 90f);
+        list.LocalViewAngles = (0f, 30f, 0f);
+
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+
+        local.PoseParameters[0].ShouldBe(0.5f, 0.001f);
+        local.AnimState!.RenderYaw.ShouldBe(120f, 0.001f);
+    }
+
+    /// <summary>
+    /// The parent's whole rotation reaches the eyes, not its yaw alone: on a parent pitched 30 down, looking straight
+    /// ahead is looking 30 down, which `body_pitch` reads as (90 − 30) / 180. A yaw-only port would leave him level.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_OnAPitchedParent_TakeTheParentsPitch()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity local = new(Local) { MoveParent = Turned(pitch: 30f, yaw: 0f) };
+        list.LocalViewAngles = (0f, 0f, 0f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(30f, 0.001f);
+        yaw.ShouldBe(0f, 0.001f);
+    }
+
+    /// <summary>
+    /// `EyeAngles` concatenates the parent's `EntityToWorldTransform`, which `CalcAbsolutePosition`
+    /// (`c_baseentity.cpp:4350-4427`) builds from the parent's own parent: a chain of two 45-degree turns turns the eyes 90.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_OnAParentOfAParent_TakeBothTurns()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity parent = Turned(pitch: 0f, yaw: 45f);
+        parent.MoveParent = Turned(pitch: 0f, yaw: 45f);
+        ClientEntity local = new(Local) { MoveParent = parent };
+        list.LocalViewAngles = (0f, 10f, 0f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(0f, 0.001f);
+        yaw.ShouldBe(100f, 0.001f);
+    }
+
+    /// <summary>
+    /// A bone-merged parent's frame is `MoveToAimEnt` (`c_baseentity.cpp:4294-4301`): its own parent's abs angles, its own
+    /// angles ignored. The merged parent claims a yaw of 170 it does not take; its aim entity's 60 is what turns the eyes.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_OnABoneMergedParent_TakeItsAimEntitysTurn()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity merged = Turned(pitch: 0f, yaw: 170f);
+        merged.Effects = BoneMerge;
+        merged.MoveParent = Turned(pitch: 0f, yaw: 60f);
+        ClientEntity local = new(Local) { MoveParent = merged };
+        list.LocalViewAngles = (0f, 10f, 0f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(0f, 0.001f);
+        yaw.ShouldBe(70f, 0.001f);
+    }
+
+    /// <summary>Without a move parent `EyeAngles` returns `pl.v_angle` itself (`baseplayer_shared.cpp:308-311`).</summary>
+    [Test]
+    public void LocalEyeAngles_WithNoParent_AreTheViewAngles()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+
+        (float pitch, float yaw) = list.LocalEyeAngles(new ClientEntity(Local));
+
+        (pitch, yaw).ShouldBe((0f, 0f));
+        list.LocalViewAngles = (12f, -170f, 5f);
+        list.LocalEyeAngles(new ClientEntity(Local)).ShouldBe((12f, -170f));
+    }
+
+    /// <summary>
+    /// `EyeAngles` reads the parent's `EntityToWorldTransform()`, not `GetParentToWorldTransform` (`baseplayer_shared.cpp:316`):
+    /// the player's own parent attachment plays no part, so his eyes turn with the parent's 90 whatever it names.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_WithHisOwnParentAttachment_IgnoreIt()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity local = new(Local) { MoveParent = Turned(pitch: 0f, yaw: 90f), ParentAttachment = 2 };
+        list.LocalViewAngles = (0f, 0f, 0f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(0f, 0.001f);
+        yaw.ShouldBe(90f, 0.001f);
+    }
+
+    /// <summary>
+    /// A parent hung on its own parent's attachment takes `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`), which
+    /// falls through to that parent's `EntityToWorldTransform()` when `GetAttachment` answers nothing. The host has no bones
+    /// to answer it with, so it takes the fall-through: 60 from the grandparent plus 10 of his own.
+    /// </summary>
+    [Test]
+    public void LocalEyeAngles_OnAParentHungOnAnAttachment_TakeTheFallThroughToTheGrandparent()
+    {
+        ClientEntityList list = new(_ => true, _ => null) { LocalPlayer = Local };
+        ClientEntity parent = Turned(pitch: 0f, yaw: 0f);
+        parent.MoveParent = Turned(pitch: 0f, yaw: 60f);
+        parent.ParentAttachment = 2;
+        ClientEntity local = new(Local) { MoveParent = parent };
+        list.LocalViewAngles = (0f, 10f, 0f);
+
+        (float pitch, float yaw) = list.LocalEyeAngles(local);
+
+        pitch.ShouldBe(0f, 0.001f);
+        yaw.ShouldBe(70f, 0.001f);
+    }
+
+    /// <summary>`EF_BONEMERGE` (`const.h`).</summary>
+    private const int BoneMerge = 0x001;
+
+    /// <summary>An unparented entity at the given angles, as `CalcAbsolutePosition` reads its `GetLocalAngles()`.</summary>
+    private static ClientEntity Turned(float pitch, float yaw)
+    {
+        ClientEntity entity = new(Local + 10);
+        entity.Angles[0] = pitch;
+        entity.Angles[1] = yaw;
+        return entity;
+    }
+
+    /// <summary>The local spy entering client-animated, his received eyes 45 down at 90.</summary>
+    private static DecodedEntity LocalSpy() =>
+        new(
+            Local,
+            1,
+            Serial,
+            EntityUpdateType.Enter,
+            [
+                Class(Spy),
+                Property(1, "DT_BaseAnimating", "m_bClientSideAnimation", PropertyValue.FromInt(1)),
+                Property(2, "DT_TFLocalPlayerExclusive", "m_angEyeAngles[0]", PropertyValue.FromFloat(45f), SendPropType.Float),
+                Property(3, "DT_TFLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float),
+            ]);
 
     /// <summary>A spy with a `body_pitch` pose, client-animated, looking 45 down, entered with the given extra properties.</summary>
     private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) AnimatedSpy(params DecodedProperty[] extra)

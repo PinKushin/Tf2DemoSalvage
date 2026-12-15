@@ -50506,7 +50506,7 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
-## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — OPEN, ceiling
+## B936 — a parented local player's fog blend reads his un-rotated `v_angle` (2026-12-12) — FIXED 2026-12-14 (attachment fall-through open)
 
 **Read** (published source): `GetFogColor` and `GetSkyboxFogColor` take `forward` from `pbp->EyeVectors`
 (`viewrender.cpp:1560`, `:1764`), and `CBasePlayer::EyeAngles` (`baseplayer_shared.cpp:303-319`) returns `pl.v_angle` only
@@ -50517,6 +50517,23 @@ AngleMatrix( v_angle ) ) )`. The host's `PlayerFog` (D283 group B, finding 118) 
 host; the anim state's eye angles carry the same gap (`ClientEntityList.UpdateClientSideAnimations`). Shows only for a
 recorder parented to a moving entity with a `blend` fog controller. Next step: the host's `CalcAbsolutePosition`, then
 both readers through it.
+
+**Fixed, 2026-12-14** (read from published source): `ClientEntity.EntityToWorld` ports `CalcAbsolutePosition`'s rotation
+(`c_baseentity.cpp:4350-4427`): no parent, `AngleMatrix( GetLocalAngles() )` and `NormalizeAngles` (`cdll_util.cpp:181-197`)
+for the abs angles; `EF_BONEMERGE`, `MoveToAimEnt` (`:4294-4301`), the parent's abs angles; otherwise
+`ConcatTransforms( GetParentToWorldTransform(), AngleMatrix( GetLocalAngles() ) )` with the zero-angle copy shortcut.
+`ClientEntityList.LocalEyeAngles` is `EyeAngles()` (`baseplayer_shared.cpp:303-321`) through it, and both readers take it:
+the fog's eye in `DemoHost` and the local player's anim state through `EyeAnglesOf`. `LocalViewAngles` now carries
+`v_angle`'s roll, which reaches the result only in `MatrixAngles`' gimbal branch. `AngleMatrix`, `ConcatTransforms` and
+`MatrixAngles` are one copy in `Core.Primitives.ValveMatrix`, which `PropTransform`, the bone derivatives, the corpse
+placement and `SceneFlags` now share (`SceneFlags`' own copy multiplied `sr*sp*cy` where the engine has `sp*(sr*cy)`).
+*Tested*: the five parented `LocalEyeAngles_*` cases and `UpdateClientSideAnimations_TheLocalPlayerOnATurnedParent_*`, all red with
+the parent's frame replaced by the identity, the bone-merge case alone red with its branch disabled; and
+`RunFrame_ABlendingControllerOnATurnedParent_MixesByTheEyesInTheWorld` through `DemoHost` (the primary colour on a parent
+turned 180, with a control that the host linked the parent), red with the eyes taken from an unparented entity.
+**Still open**: a parent hung on its own parent's attachment needs `GetAttachment`, which reads bones the host does not
+have; the host takes `GetParentToWorldTransform`'s own fall-through to the parent's transform (`:4336-4342`), which the
+engine takes only when the attachment is not found. No demo with a parented recorder has been measured.
 
 ## B935 — a skip's starts are refused for want of an OpenAL source (2026-12-09) — FIXED IN CODE 2026-12-14 (not reproduced; the instrument reports at the next phase 2)
 

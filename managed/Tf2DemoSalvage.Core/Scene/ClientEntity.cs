@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -538,6 +539,58 @@ public sealed class ClientEntity
 
     /// <summary>`m_pMoveParent`: the entity `HierarchySetParent` linked this one under (`:2385-2408`).</summary>
     public ClientEntity? MoveParent { get; internal set; }
+
+    /// <summary>`EF_BONEMERGE` (`const.h`).</summary>
+    internal const int BoneMergeEffect = 0x001;
+
+    /// <summary>
+    /// `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) for the rotation: `m_rgflCoordinateFrame`'s 3×3 into
+    /// <paramref name="frame"/> and `m_angAbsRotation` returned. No parent: `AngleMatrix( GetLocalAngles() )` and the angles
+    /// through `NormalizeAngles`. `EF_BONEMERGE`: `MoveToAimEnt` (`:4294-4301`), the parent's abs angles, through
+    /// `SetAbsAngles`. Otherwise `ConcatTransforms( GetParentToWorldTransform(), AngleMatrix( GetLocalAngles() ) )`, and the
+    /// parent's abs angles copied when the local angles are zero and no attachment is named, else `MatrixAngles`.
+    /// </summary>
+    /// <param name="frame">Twelve floats, written; the translation column is not carried and stays zero.</param>
+    /// <returns>The absolute angles.</returns>
+    /// <remarks>
+    /// `GetParentToWorldTransform` (`:4320-4343`) reads an attachment through `GetAttachment`, which needs the parent's
+    /// bones; the host has none, so it takes the function's own fall-through to the parent's `EntityToWorldTransform()`
+    /// (B936). The origin is not carried because no reader of this needs it.
+    /// </remarks>
+    internal (float Pitch, float Yaw, float Roll) EntityToWorld(Span<float> frame)
+    {
+        if (MoveParent is not { } parent)
+        {
+            ValveMatrix.AngleMatrix(Angles[0], Angles[1], Angles[2], frame);
+            return (Normalized(Angles[0]), Normalized(Angles[1]), Normalized(Angles[2]));
+        }
+
+        Span<float> parentFrame = stackalloc float[ValveMatrix.Length];
+        (float Pitch, float Yaw, float Roll) parentAngles = parent.EntityToWorld(parentFrame);
+        if ((Effects & BoneMergeEffect) != 0)
+        {
+            ValveMatrix.AngleMatrix(parentAngles.Pitch, parentAngles.Yaw, parentAngles.Roll, frame);
+            return parentAngles;
+        }
+
+        Span<float> local = stackalloc float[ValveMatrix.Length];
+        ValveMatrix.AngleMatrix(Angles[0], Angles[1], Angles[2], local);
+        ValveMatrix.ConcatTransforms(parentFrame, local, frame);
+        return Angles[0] == 0f && Angles[1] == 0f && Angles[2] == 0f && ParentAttachment == 0
+            ? parentAngles
+            : ValveMatrix.MatrixAngles(frame[..ValveMatrix.Length]);
+    }
+
+    /// <summary>`NormalizeAngles` (`cdll_util.cpp:181-197`): one step of 360 toward −180 to 180, in double.</summary>
+    private static float Normalized(float angle)
+    {
+        if (angle > 180.0)
+        {
+            return (float)(angle - 360.0);
+        }
+
+        return angle < -180.0 ? (float)(angle + 360.0) : angle;
+    }
 
     /// <summary>The move children, `FirstMoveChild` then each `NextMovePeer`.</summary>
     internal List<ClientEntity> MoveChildren { get; } = [];

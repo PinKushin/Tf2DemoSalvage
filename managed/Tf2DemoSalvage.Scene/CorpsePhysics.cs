@@ -4,6 +4,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
@@ -538,7 +539,7 @@ public sealed class CorpsePhysics
         float[] matrix = StudioBones.FromQuaternion(
             (orientation.X, orientation.Y, orientation.Z, orientation.W), (position.X, position.Y, position.Z));
 
-        _placements[corpse.EntityIndex] = (position, StudioBones.ToAngles(matrix));
+        _placements[corpse.EntityIndex] = (position, ValveMatrix.MatrixAngles(matrix));
 
         // `GetMassCenterLocalSpace()` carried to the world by `CollisionToWorldSpace`, the prop's own transform (B746).
         if (corpse.Ragdoll.Elements.Count > 0)

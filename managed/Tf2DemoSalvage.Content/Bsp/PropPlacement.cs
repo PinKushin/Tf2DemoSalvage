@@ -1,6 +1,7 @@
 using System;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Content.Bsp;
 
@@ -82,26 +83,11 @@ public readonly record struct PropTransform
         _originZ = z;
         _scale = scale;
 
-        (float sinYaw, float cosYaw) = MathF.SinCos(Radians(yaw));
-        (float sinPitch, float cosPitch) = MathF.SinCos(Radians(pitch));
-        (float sinRoll, float cosRoll) = MathF.SinCos(Radians(roll));
-
-        _m00 = cosPitch * cosYaw;
-        _m10 = cosPitch * sinYaw;
-        _m20 = -sinPitch;
-
-        float cosRollCosYaw = cosRoll * cosYaw;
-        float cosRollSinYaw = cosRoll * sinYaw;
-        float sinRollCosYaw = sinRoll * cosYaw;
-        float sinRollSinYaw = sinRoll * sinYaw;
-
-        _m01 = (sinPitch * sinRollCosYaw) - cosRollSinYaw;
-        _m11 = (sinPitch * sinRollSinYaw) + cosRollCosYaw;
-        _m21 = sinRoll * cosPitch;
-
-        _m02 = (sinPitch * cosRollCosYaw) + sinRollSinYaw;
-        _m12 = (sinPitch * cosRollSinYaw) - sinRollCosYaw;
-        _m22 = cosRoll * cosPitch;
+        Span<float> m = stackalloc float[ValveMatrix.Length];
+        ValveMatrix.AngleMatrix(pitch, yaw, roll, m);
+        (_m00, _m01, _m02) = (m[0], m[1], m[2]);
+        (_m10, _m11, _m12) = (m[4], m[5], m[6]);
+        (_m20, _m21, _m22) = (m[8], m[9], m[10]);
     }
 
     /// <summary>Places one of the model's vertices in the world.</summary>
@@ -312,7 +298,7 @@ public readonly record struct PropTransform
     {
         // **One `MatrixAngles`, not two.** This used to carry its own copy of the branch above, and
         // `CalcBoneDerivatives` needed the same function on a bone matrix — so the arithmetic now
-        // lives in `StudioBones.ToAngles` and this lays its rotation out as the twelve floats that
+        // lives in `ValveMatrix.MatrixAngles` and this lays its rotation out as the twelve floats that
         // takes. The translation and scale a `PropPlacement` also holds are not part of the
         // question, so they are left out rather than zeroed into a shared type.
         Span<float> matrix =
@@ -322,7 +308,7 @@ public readonly record struct PropTransform
             _m20, _m21, _m22, 0f,
         ];
 
-        return StudioBones.ToAngles(matrix);
+        return ValveMatrix.MatrixAngles(matrix);
     }
 
     /// <summary>A parented entity's absolute angles, as <c>CalcAbsolutePosition</c> decides them.</summary>
@@ -371,6 +357,4 @@ public readonly record struct PropTransform
                 0f, 0f, 0f, localAngles.Pitch, localAngles.Yaw, localAngles.Roll, 1f))
             .Angles();
     }
-
-    private static float Radians(float degrees) => degrees * (MathF.PI / 180f);
 }

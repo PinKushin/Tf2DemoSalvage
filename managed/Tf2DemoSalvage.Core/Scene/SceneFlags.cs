@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -214,17 +215,14 @@ public sealed record SceneFlags(IReadOnlyList<SceneFlag> Flags, IReadOnlyList<Sc
         return (origin.X + turned.X, origin.Y + turned.Y, origin.Z + turned.Z);
     }
 
-    /// <summary>`AngleMatrix` (mathlib_base.cpp) applied to a vector: `VectorRotate`.</summary>
+    /// <summary>`AngleMatrix` (mathlib_base.cpp) applied to a vector: `VectorRotate`, `out[i] = DotProduct( in1, in2[i] )`.</summary>
     private static (float X, float Y, float Z) Rotate((float X, float Y, float Z) v, (float Pitch, float Yaw, float Roll) angles)
     {
-        const float toRadians = MathF.PI / 180f;
-        (float sp, float cp) = MathF.SinCos(angles.Pitch * toRadians);
-        (float sy, float cy) = MathF.SinCos(angles.Yaw * toRadians);
-        (float sr, float cr) = MathF.SinCos(angles.Roll * toRadians);
-
+        Span<float> m = stackalloc float[ValveMatrix.Length];
+        ValveMatrix.AngleMatrix(angles.Pitch, angles.Yaw, angles.Roll, m);
         return (
-            (cp * cy * v.X) + (((sr * sp * cy) - (cr * sy)) * v.Y) + (((cr * sp * cy) + (sr * sy)) * v.Z),
-            (cp * sy * v.X) + (((sr * sp * sy) + (cr * cy)) * v.Y) + (((cr * sp * sy) - (sr * cy)) * v.Z),
-            (-sp * v.X) + (sr * cp * v.Y) + (cr * cp * v.Z));
+            (v.X * m[0]) + (v.Y * m[1]) + (v.Z * m[2]),
+            (v.X * m[4]) + (v.Y * m[5]) + (v.Z * m[6]),
+            (v.X * m[8]) + (v.Y * m[9]) + (v.Z * m[10]));
     }
 }

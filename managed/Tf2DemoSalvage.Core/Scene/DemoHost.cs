@@ -379,7 +379,7 @@ public sealed class DemoHost : IDisposable
         Viewpoint = _view?.InterpolateViewpoint(DrawnTick);
         if (Viewpoint is { } viewpoint && Entities is { } list)
         {
-            list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw);
+            list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw, viewpoint.LocalAngles.Roll);
         }
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
@@ -497,7 +497,14 @@ public sealed class DemoHost : IDisposable
         }
 
         bool hasLocal = TryLocal(out EntityState? local);
-        (float Pitch, float Yaw) eye = hasLocal ? Entities!.LocalViewAngles : default;
+        // `GetFogColor`'s `pbp->EyeVectors` (`viewrender.cpp:1560`, `:1764`): `EyeAngles()`, in the world (B936).
+        (float Pitch, float Yaw) eye = default;
+        if (hasLocal)
+        {
+            eye = Entities!.Get(Entities.LocalPlayer) is { } player
+                ? Entities.LocalEyeAngles(player)
+                : (Entities.LocalViewAngles.Pitch, Entities.LocalViewAngles.Yaw);
+        }
         _monitorsDrawn = gates.DrawMonitors ? DrawMonitors(hasLocal, CurTime, eye) : [];
         SkyFog = hasLocal && gates.Skybox3dVisible && local!.Skybox3dArea() != NoSkyArea
             ? _fog.Sky(local.SkyboxFogParams(), eye)

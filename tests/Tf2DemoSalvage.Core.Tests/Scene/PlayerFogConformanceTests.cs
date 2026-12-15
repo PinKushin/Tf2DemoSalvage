@@ -112,6 +112,25 @@ public sealed class PlayerFogConformanceTests
     }
 
     /// <summary>
+    /// The eye is `EyeAngles()` (`viewrender.cpp:1560`), which a move parent turns into the world
+    /// (`baseplayer_shared.cpp:312-320`): the same view on a parent turned 180 faces -X, along the normalised direction, a
+    /// blend factor of 1, the primary colour. Unturned it would draw the secondary, as above (B936).
+    /// </summary>
+    [Test]
+    public void RunFrame_ABlendingControllerOnATurnedParent_MixesByTheEyesInTheWorld()
+    {
+        Controller blending = A with { Blend = 1, Secondary = Azure, Direction = (-2f, 0f, 0f) };
+        using DemoHost host = Host(Demo([blending], ControllerA, null, parentYaw: 180f));
+
+        SceneFog? drawn = Play(host, 3)[2];
+
+        // The control: the host linked the local player under the turned parent, so a secondary colour is the eyes' fault.
+        ClientEntity player = host.Entities!.Get(PlayerIndex).ShouldNotBeNull();
+        (player.MoveParent?.Index, player.MoveParent?.Angles[1], host.Entities.LocalPlayer).ShouldBe((ParentIndex, 180f, PlayerIndex));
+        ShouldMatch(drawn, Fog(100f, 1100f, 200, 100, 0));
+    }
+
+    /// <summary>
     /// `UpdateFogController`'s copy (`c_baseplayer.cpp:2807-2822`): with the handle unchanged since `OnPreDataChanged` and no
     /// transition running, a controller whose `m_fog` changed is copied into `m_CurrentFog`. Mid-transition it is not (the
     /// blend's start, 325, a quarter of the way from 100 to 1000), nor while `m_hOldFogController` still names the old
