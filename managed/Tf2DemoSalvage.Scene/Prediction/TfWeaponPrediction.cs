@@ -72,7 +72,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// at its conditions. And `CTFCompoundBow`, whose frame is <c>BowPostFrame</c>: a held or lowered arrow, while
     /// nocking, releasing and lowering a drawn arrow refuse at `TF_COND_AIMING`. And `CTFKnife`, whose frame is
     /// <c>KnifePostFrame</c> over the melee one: the hand lowered when it cannot attack, the raised hand's idle and the
-    /// taunt's latch, while the swing trace, the stab, the cloak and a disguise refuse.
+    /// taunt's latch, while the swing trace, the stab, the cloak and a disguise refuse. And the Gunslinger's `CTFRobotArm`, a
+    /// wrench whose swing counts a combo (`tf_weapon_wrench.cpp:468-542`), while its smack refuses at the trace that counts it.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -81,7 +82,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
-        "CTFCompoundBow", "CTFKnife",
+        "CTFCompoundBow", "CTFKnife", "CTFRobotArm",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>`KNIFE_DISGUISE_ONKILL`, Your Eternal Reward's `set_weapon_mode` (`tf_weapon_knife.h:20-26`).</summary>
@@ -95,7 +96,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// is the movement's maximum speed, set by a think (`:123-188`). `CTFBonesaw`'s `SecondaryAttack` taunts on the server
     /// alone (`tf_weapon_bonesaw.cpp:45-61`); its `DoMeleeDamage` counts a head on a hit. `CTFFists` punches with either
     /// button (<c>Punch</c>). `CTFWrench`'s client `Smack` traces for a building and plays effects
-    /// (`tf_weapon_wrench.cpp:145-199`); the Gunslinger's `CTFRobotArm` has its own attack and is not run.
+    /// (`tf_weapon_wrench.cpp:145-199`); the Gunslinger's `CTFRobotArm` has its own attack and is run apart.
     /// </summary>
     private static readonly FrozenSet<string> Melee = new[]
     {
@@ -257,6 +258,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
+        private const float RoboArmComboTimeout = 1f; // ROBOARM_COMBO_TIMEOUT, tf_weapon_wrench.cpp:32
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
 
         // MinigunState_t (tf_weapon_minigun.h:27-35).
@@ -325,6 +327,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _medigun;
         private readonly bool _bow;
         private readonly bool _knife;
+        private readonly bool _robotArm;
         private bool _refused;
 
         public WeaponCommand(
@@ -336,7 +339,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _consecutiveShots = weapon.ConsecutiveShots;
             _nextMeleeCrit = player.NextMeleeCrit;
             _knife = item.ClassName == "CTFKnife";
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife;
+            _robotArm = item.ClassName == "CTFRobotArm";
+            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm;
             _grenade = item.ClassName == "CTFGrenadeLauncher";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -370,7 +374,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
                 || (_melee && WeaponHook("self_mark_for_death")) || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once"))
                 // `CTFWrench::ItemPostFrame` opens the teleport menu on a reload (`tf_weapon_wrench.cpp:205-240`).
-                || (_className == "CTFWrench" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn"))
+                || (_className is "CTFWrench" or "CTFRobotArm" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn"))
                 // The minigun's ring of fire and ammo drain time themselves on fields the client neither predicts nor
                 // receives (`tf_weapon_minigun.cpp:438-467`).
                 || (_minigun && (WeaponHook("ring_of_fire_while_aiming") || Int(OnWeapon("uses_ammo_while_aiming", 0f)) > 0))
@@ -507,9 +511,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_melee && _unpredicted.SmackTime > 0f && _now > _unpredicted.SmackTime)
             {
                 // A smack whose client effect needs the trace: `CTFBreakableMelee::Smack` breaks on a crit's `ConnectedHit`
-                // (`tf_weapon_bottle.cpp:176-184`), and `CTFBonesaw::DoMeleeDamage` takes a head on an enemy hit
-                // (`tf_weapon_bonesaw.cpp:81-118`).
-                if (((Breakable.Contains(_className) && _local.CurrentAttackIsCrit)
+                // (`tf_weapon_bottle.cpp:176-184`), `CTFBonesaw::DoMeleeDamage` takes a head on an enemy hit
+                // (`tf_weapon_bonesaw.cpp:81-118`), and `CTFRobotArm::Smack` counts its combo on one
+                // (`tf_weapon_wrench.cpp:490-527`).
+                if (((Breakable.Contains(_className) && _local.CurrentAttackIsCrit) || _robotArm
                         || (_className == "CTFBonesaw" && (WeaponHook("add_head_on_hit") || OnWeapon("ubercharge_preserved_on_spawn_max", 0f) is not 0f)))
                     && Refuse())
                 {
@@ -1666,6 +1671,21 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void MeleePrimaryAttack()
         {
+            // `CTFRobotArm::PrimaryAttack` (`tf_weapon_wrench.cpp:468-485`): a stale combo restarts, and a third hit due
+            // makes a melee crit, before the base asks `CanAttack`.
+            if (_robotArm)
+            {
+                if (_now - _local.LastComboHit > RoboArmComboTimeout)
+                {
+                    _local.ComboCount = 0;
+                }
+
+                if (_local.ComboCount == 2 && CanAttack())
+                {
+                    _nextMeleeCrit = MeleeCrit;
+                }
+            }
+
             if (!CanAttack())
             {
                 return;
@@ -1711,6 +1731,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 // `CTFFists::DoViewModelAnimation` (`tf_weapon_fists.cpp:154-178`).
                 string hand = secondaryMode ? "ACT_VM_HITRIGHT" : "ACT_VM_HITLEFT";
                 SendWeaponAnim(_local.CurrentAttackIsCrit ? "ACT_VM_SWINGHARD" : hand);
+            }
+            else if (_robotArm)
+            {
+                // `CTFRobotArm::DoViewModelAnimation` (`tf_weapon_wrench.cpp:532-542`), by the combo and not the crit.
+                SendWeaponAnim(_local.ComboCount == 2 ? "ACT_ITEM2_VM_SWINGHARD" : "ACT_ITEM2_VM_HITCENTER");
             }
             else if (!(_local.CurrentAttackIsCrit && SendWeaponAnim("ACT_VM_SWINGHARD")))
             {

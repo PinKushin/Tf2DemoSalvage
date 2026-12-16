@@ -44,9 +44,12 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_MP_ATTACK_STAND_POSTFIRE"] = (PostFire, 0.3f),
         ["ACT_BACKSTAB_VM_DOWN"] = (BackstabDown, 0.4f),
         ["ACT_BACKSTAB_VM_IDLE"] = (BackstabIdle, 2f),
+        ["ACT_ITEM2_VM_SWINGHARD"] = (ArmSwingHard, 0.7f),
+        ["ACT_ITEM2_VM_HITCENTER"] = (ArmHitCenter, 0.6f),
     };
 
     private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
+    private const int ArmSwingHard = 23, ArmHitCenter = 24;
     private const int ClassSpy = 8; // TF_CLASS_SPY
 
     // TF_COND_TAUNTING, TF_COND_MEDIGUN_UBER_BULLET_RESIST (tf_shareddefs.h:697, :748); WEAPON_IS_ACTIVE (shareddefs.h:298).
@@ -1232,6 +1235,30 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.WeaponUnpredicted.WasTaunting, weapon.Sequence).ShouldBe((false, Idle));
     }
 
+    /// <summary>
+    /// `CTFRobotArm::PrimaryAttack` (`tf_weapon_wrench.cpp:468-485`): a combo older than `ROBOARM_COMBO_TIMEOUT` (1 second,
+    /// `:32`) restarts, and a third hit due makes the swing a melee crit. `DoViewModelAnimation` (`:532-542`) plays
+    /// `ACT_ITEM2_VM_SWINGHARD` on that third hit and `ACT_ITEM2_VM_HITCENTER` otherwise, whatever the crit.
+    /// </summary>
+    [TestCase(2, 9.5f, 2, ArmSwingHard, true)]
+    [TestCase(2, 8.5f, 0, ArmHitCenter, false)]
+    [TestCase(1, 9.5f, 1, ArmHitCenter, false)]
+    public void Run_ARobotArmSwing_PlaysTheCombosAnimation(int combo, float lastHit, int comboAfter, int sequence, bool thirdHit)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRobotArm", reloadsSingly: false, clip: -1);
+        player.PlayerClass = 9;
+        weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = -1 };
+        weapon.WeaponLocal = weapon.WeaponLocal with { ComboCount = combo, LastComboHit = lastHit };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.ComboCount, weapon.Sequence).ShouldBe((comboAfter, sequence));
+        if (thirdHit)
+        {
+            weapon.WeaponLocal.CurrentAttackIsCrit.ShouldBeTrue();
+        }
+    }
+
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildKnife()
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFKnife", reloadsSingly: false, clip: -1);
@@ -1440,6 +1467,8 @@ public sealed class TfWeaponPredictionConformanceTests
         KnifeCloak,
         KnifeMeltedAfterATaunt,
         KnifeDisguiseImpulse,
+        RobotArmSmack,
+        RobotArmTeleport,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1476,6 +1505,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.KnifeCloak)]
     [TestCase(Refusal.KnifeMeltedAfterATaunt)]
     [TestCase(Refusal.KnifeDisguiseImpulse)]
+    [TestCase(Refusal.RobotArmSmack)]
+    [TestCase(Refusal.RobotArmTeleport)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1496,6 +1527,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
                     >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
                     >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
+                    Refusal.RobotArmSmack or Refusal.RobotArmTeleport => "CTFRobotArm",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1523,10 +1555,10 @@ public sealed class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
-        if (refusal is >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse)
+        if (refusal is >= Refusal.KnifeStab and <= Refusal.RobotArmTeleport)
         {
-            // A spy's knife due its idle, so an unrefused frame would send it.
-            player.PlayerClass = ClassSpy;
+            // A spy's knife or an engineer's arm due its idle, so an unrefused frame would send it.
+            player.PlayerClass = refusal is Refusal.RobotArmSmack or Refusal.RobotArmTeleport ? 9 : ClassSpy;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
@@ -1680,6 +1712,17 @@ public sealed class TfWeaponPredictionConformanceTests
                 player.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
                 impulse = 221;
                 break;
+            case Refusal.RobotArmSmack:
+                // `CTFRobotArm::Smack` counts the combo from its swing trace (`tf_weapon_wrench.cpp:490-527`).
+                weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.5f };
+                break;
+            case Refusal.RobotArmTeleport:
+                // `CTFWrench::ItemPostFrame`, which the arm inherits, opens the teleport menu on a reload (`:205-240`). The
+                // reload held skips the idle, so attack2's latch is what an unrefused frame would clear.
+                buttons = 1 << 13;
+                hooks = OwnAttribute(player, "alt_fire_teleport_to_spawn", 1f);
+                weapon.WeaponLocal = weapon.WeaponLocal with { InAttack2 = true };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1766,6 +1809,7 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_bonesaw.txt"] = melee;
         files["scripts/tf_weapon_wrench.txt"] = melee;
         files["scripts/tf_weapon_knife.txt"] = melee;
+        files["scripts/tf_weapon_robot_arm.txt"] = melee;
         files["scripts/tf_weapon_sword.txt"] = Encoding.UTF8.GetBytes("""
             WeaponData
             {

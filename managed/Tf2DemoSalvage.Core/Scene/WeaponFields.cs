@@ -111,6 +111,11 @@ public record struct WeaponSent(
 /// A medigun's `m_bCanChangeTarget` (`tf_weapon_medigun.cpp:180`), the autoheal's latch on the attack button: true at
 /// `WeaponReset` (`:286`), which every weapon is given here; only the medigun reads it.
 /// </param>
+/// <param name="ComboCount">
+/// The Gunslinger's `m_iComboCount`, predicted and not sent (`tf_weapon_wrench.cpp:64-68`): hits in a row. 0 at
+/// construction (`:379`) and for any other class.
+/// </param>
+/// <param name="LastComboHit">The Gunslinger's `m_flLastComboHit`, likewise: when the last hit of the combo landed.</param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -126,7 +131,9 @@ public record struct WeaponHeld(
     float UnzoomTime = -1f,
     float RezoomTime = -1f,
     bool RezoomAfterShot = false,
-    bool CanChangeTarget = true);
+    bool CanChangeTarget = true,
+    int ComboCount = 0,
+    float LastComboHit = 0f);
 
 /// <summary>
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and

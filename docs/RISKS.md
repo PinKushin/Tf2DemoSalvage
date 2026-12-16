@@ -58591,7 +58591,23 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      passed while red, because an unsupported class refuses everything. Sabotage: eleven sabotages over three runs,
      every one reddening a test. In one run I predicted five reddened tests and got six. The regrown test's activity is
      not an idle, so it depends on the idle gate too.
-     Left: PDAs and builders, robot arm, and the rest.
+
+     **The Gunslinger (2026-12-15):** `CTFRobotArm`, a `CTFWrench`, is ported (`tf_weapon_wrench.cpp:468-593`; read
+     from published source). What runs:
+     - `PrimaryAttack` restarts a combo older than `ROBOARM_COMBO_TIMEOUT` (1 second, `:32`). A third hit due makes the
+       swing a melee crit before the base asks `CanAttack`.
+     - `DoViewModelAnimation` plays `ACT_ITEM2_VM_SWINGHARD` on the third hit and `ACT_ITEM2_VM_HITCENTER` otherwise.
+       The crit does not choose the animation.
+     - The wrench's teleport refusal now covers the arm, which inherits `CTFWrench::ItemPostFrame`.
+
+     What refuses: every smack. `Smack` counts the combo from the swing trace (`:490-527`).
+     `WeaponIdle`'s big idle is `GAME_DLL` alone, so the client runs the base idle.
+
+     New fields: `WeaponHeld.ComboCount` and `LastComboHit`, predicted and not sent (`:64-68`). Not held: `m_bBigIdle` and
+     `m_bBigHit`, written only by the refused smack and read only by the server.
+     Tests: one Scene test (3 cases) and two refusal cases. Red first. Sabotage: five sabotages over two runs, each
+     reddening a test. The teleport case was vacuous until given attack2's latch, because a held reload skips the idle.
+     Left: PDAs and builders, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
