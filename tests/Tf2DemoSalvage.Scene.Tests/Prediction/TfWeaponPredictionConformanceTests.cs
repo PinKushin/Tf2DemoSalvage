@@ -554,22 +554,33 @@ public sealed class TfWeaponPredictionConformanceTests
     /// `FireArrow`'s client body only plays the shoot sound (`tf_weaponbase_gun.cpp:775-807`), for every kind the switch
     /// sends it but the grappling hook, whose class overrides `FireProjectile` (`:313-321`, `tf_weapon_grapplinghook.h:36`):
     /// `override_projectile_type` 8, 11, 18, 19 and 23 are `TF_PROJECTILE_ARROW`, `_HEALING_BOLT`, `_BUILDING_REPAIR_BOLT`,
-    /// `_FESTIVE_ARROW` and `_FESTIVE_HEALING_BOLT` (`tf_shareddefs.h:546-571`). The control, a projectile not ported, is the
-    /// refusal test's `SyringeProjectile`.
+    /// `_FESTIVE_ARROW` and `_FESTIVE_HEALING_BOLT` (`tf_shareddefs.h:546-571`). The `FireJar` kinds, 7, 10, 15, 20, 22, 24,
+    /// 25 and 29, go to the base `FireJar` on a class that is not a jar, which returns null (`tf_weaponbase_gun.cpp:813-816`),
+    /// so they take the shot and start no recharge. The control, a projectile not ported, is the refusal test's
+    /// `SyringeProjectile`.
     /// </summary>
     [TestCase(8f)]
     [TestCase(11f)]
     [TestCase(18f)]
     [TestCase(19f)]
     [TestCase(23f)]
-    public void Run_ALauncherFiringAnArrowKind_TakesAShotAndWaitsItsFireDelay(float projectile)
+    [TestCase(7f)]
+    [TestCase(10f)]
+    [TestCase(15f)]
+    [TestCase(20f)]
+    [TestCase(22f)]
+    [TestCase(24f)]
+    [TestCase(25f)]
+    [TestCase(29f)]
+    public void Run_ALauncherFiringAKindTheClientOnlySounds_TakesAShotAndStartsNoRecharge(float projectile)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketLauncher", reloadsSingly: true, clip: 4);
 
         new TfWeaponPrediction(Scripts(), OwnAttribute(player, "override_projectile_type", projectile), items: null)
             .Run(list, Command(10f, InAttack), firstTime: true);
 
-        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((3, 10.8f, 10f));
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime, weapon.Weapon.EffectBarRegenTime)
+            .ShouldBe((3, 10.8f, 10f, 0f));
     }
 
     /// <summary>
@@ -604,6 +615,28 @@ public sealed class TfWeaponPredictionConformanceTests
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
         (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((0, 12f, 10f));
+    }
+
+    /// <summary>
+    /// `CTFJar::PrimaryAttack` is the base attack while a jar is left (`tf_weapon_jar.cpp:114-128`). Its `FireJar` starts
+    /// the effect bar's recharge and schedules `TossJarThink`, whose client body is the shoot sound (`:133-139`, `:163-221`).
+    /// The timer is zero here, or the frame's `CheckEffectBarRegen` would have refused, so `StartEffectBarRegen` always
+    /// sets it to now plus `InternalGetEffectBarRechargeTime`: 20.1 for a jar and 5.1 for the cleaver (`tf_weapon_jar.h:59`,
+    /// `:120`, `tf_weaponbase.cpp:6525-6539`). The cleaver's `SecondaryAttack` is its `PrimaryAttack` (`:936-940`). The
+    /// control for the secondary is the refusal test's `JarSpecialSkill`.
+    /// </summary>
+    [TestCase("CTFJar", InAttack, 30.1f)]
+    [TestCase("CTFJarMilk", InAttack, 30.1f)]
+    [TestCase("CTFCleaver", InAttack, 15.1f)]
+    [TestCase("CTFCleaver", InAttack2, 15.1f)]
+    public void Run_AJarThrown_TakesAJarAndStartsItsRecharge(string className, int buttons, float regen)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1, ammo: 1);
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (player.PlayerNetworked.Ammo[PrimaryAmmo], weapon.Weapon.NextPrimaryAttack, weapon.Weapon.EffectBarRegenTime)
+            .ShouldBe((0, 12f, regen));
     }
 
     /// <summary>
@@ -1689,6 +1722,8 @@ public sealed class TfWeaponPredictionConformanceTests
         ChargedSmgMinicrit,
         CrossbowMilkBolt,
         FlareGunCharging,
+        JarSpecialSkill,
+        JarRecharging,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1742,6 +1777,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ChargedSmgMinicrit)]
     [TestCase(Refusal.CrossbowMilkBolt)]
     [TestCase(Refusal.FlareGunCharging)]
+    [TestCase(Refusal.JarSpecialSkill)]
+    [TestCase(Refusal.JarRecharging)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1773,6 +1810,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     Refusal.FlareGunCharging => "CTFFlareGun",
+                    Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2055,6 +2093,18 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
                 break;
+            case Refusal.JarSpecialSkill:
+                // A jar keeps `CTFWeaponBaseGun::SecondaryAttack`, whose `DoClassSpecialSkill` this port does not run
+                // (`tf_weaponbase_gun.cpp:234-252`). The primary is held, so an unrefused frame would throw.
+                buttons = InAttack | InAttack2;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+                break;
+            case Refusal.JarRecharging:
+                // A recharge running: the frame's `CheckEffectBarRegen` gives the jar back when it ends, on the server
+                // alone (`tf_weaponbase.cpp:6544-6590`). The primary is held, so an unrefused frame would throw.
+                buttons = InAttack;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1, EffectBarRegenTime = 20f };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2117,6 +2167,9 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_charged_smg.txt"] = Script(25, "0.1"),
             ["scripts/tf_weapon_crossbow.txt"] = Script(1, "0.24", projectile: "projectile_healing_bolt"),
             ["scripts/tf_weapon_flaregun.txt"] = Script(1, "2", projectile: "projectile_flare"),
+            ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar"),
+            ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
+            ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

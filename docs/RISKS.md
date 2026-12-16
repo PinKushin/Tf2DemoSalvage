@@ -58755,6 +58755,23 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Not run: `Holster` and `Deploy`, because a switch refuses the whole command.
      Tests: two firing cases and one refusal case. Red first (Scene 2 of 259). Sabotage: three runs, 6 reds against 6
      predicted.
+
+     **Jarate, Mad Milk and the cleaver (2026-12-16):** `CTFJar`, `CTFJarMilk` and `CTFCleaver` are ported
+     (`tf_weapon_jar.cpp:106-232`, `:863-957`; read from published source). `CTFJar::FireJar` starts the effect bar's
+     recharge and schedules `TossJarThink`, whose client body is the shoot sound. `StartEffectBarRegen` sets the timer
+     when it has run out or the bar was full (`tf_weaponbase.cpp:6525-6539`). The frame's `CheckEffectBarRegen` runs before
+     the attack, and this port refuses at any running timer. So on a frame that throws, the timer is always zero and is
+     always set. Its length is 20.1 seconds, or 5.1 for the cleaver, scaled by `effectbar_recharge_rate`. The cleaver's
+     secondary is its primary (`:936-940`).
+     Every `FireJar` kind is now a predicted shot. On a class that is not a jar, the base `FireJar` returns null
+     (`tf_weaponbase_gun.cpp:813-816`).
+     What refuses: a jar's secondary, which is the base gun's `DoClassSpecialSkill` (`:234-252`), and every frame while the
+     recharge runs. The recharge gives the jar back on the server alone (`tf_weaponbase.cpp:6567-6590`), so only the
+     throw frame itself is predicted.
+     Not run: the Gas Passer's `CTFJarGas`, whose `CanAttack` reads the item charge meter (`tf_weapon_jar_gas.cpp:278-290`).
+     Tests: four throw cases, eight `FireJar`-kind cases and two refusal cases. Red first (Scene 12 of 273). Sabotage:
+     three runs, 17 reds against 17 predicted. The two refusal cases pass through paths that were there before this
+     port, and their paths were not sabotaged.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

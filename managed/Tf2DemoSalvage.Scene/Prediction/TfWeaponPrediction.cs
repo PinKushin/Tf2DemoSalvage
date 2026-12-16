@@ -82,7 +82,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules. And the Cleaner's
     /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's. And the Crusader's
     /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses. And
-    /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses.
+    /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses. And <see cref="Jars"/>, whose
+    /// throw starts the effect bar's recharge.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -93,7 +94,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
-        "CTFCrossbow", "CTFFlareGun",
+        "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -110,6 +111,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// </summary>
     private static readonly FrozenSet<string> Pdas =
         new[] { "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy", "CTFWeaponPDA_Spy" }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// `CTFJar` and the subclasses that change nothing in a frame on the client: Mad Milk's `CTFJarMilk` only stops
+    /// particles (`tf_weapon_jar.cpp:863-898`), and `CTFCleaver` changes the speed, the recharge and the secondary
+    /// (`:931-957`). The Gas Passer's `CTFJarGas::CanAttack` reads the item charge meter (`tf_weapon_jar_gas.cpp:278-290`)
+    /// and is not run.
+    /// </summary>
+    private static readonly FrozenSet<string> Jars = new[] { "CTFJar", "CTFJarMilk", "CTFCleaver" }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>`KNIFE_DISGUISE_ONKILL`, Your Eternal Reward's `set_weapon_mode` (`tf_weapon_knife.h:20-26`).</summary>
     private const int KnifeDisguiseOnKill = 1;
@@ -290,6 +299,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         // TF_PROJECTILE_FLARE, `FireFlare`; TF_PROJECTILE_ARROW, _HEALING_BOLT, _BUILDING_REPAIR_BOLT, _FESTIVE_ARROW,
         // _FESTIVE_HEALING_BOLT (tf_shareddefs.h:554-571), every one `FireArrow`.
+        // TF_PROJECTILE_JAR, _JAR_MILK, _CLEAVER, _THROWABLE, _FESTIVE_JAR, _BREADMONSTER_JARATE, _BREADMONSTER_MADMILK,
+        // _JAR_GAS (tf_shareddefs.h:555-577), every one `FireJar`.
+        private const int ProjectileJar = 7, ProjectileJarMilk = 10, ProjectileCleaver = 15, ProjectileThrowable = 20, ProjectileFestiveJar = 22,
+            ProjectileBreadJarate = 24, ProjectileBreadMadMilk = 25, ProjectileJarGas = 29;
+
         private const int ProjectileFlare = 6, ProjectileArrow = 8, ProjectileHealingBolt = 11, ProjectileRepairBolt = 18, ProjectileFestiveArrow = 19, ProjectileFestiveHealingBolt = 23;
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
@@ -677,6 +691,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         {
                             return;
                         }
+                    }
+                }
+                else if (_className == "CTFCleaver")
+                {
+                    // `CTFCleaver::SecondaryAttack` is `PrimaryAttack()` (`tf_weapon_jar.cpp:936-940`), `CTFJar`'s, which
+                    // returns with no jar left (`:114-128`). Underwater was refused above. `ShouldBlockPrimaryFire` is false,
+                    // and the primary after it waits the time this one set.
+                    if (_sent.NextSecondaryAttack <= _now && AmmoCount(_sent.PrimaryAmmoType) != 0)
+                    {
+                        PrimaryAttack();
                     }
                 }
                 else if (_className == "CTFFlareGun")
@@ -2301,14 +2325,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             // The client's `FireRocket`, `FirePipeBomb`, `FireFlare` and `FireArrow` only play the shoot sound (`:512-546`,
             // `:647-649`, `:737-770`, `:775-807`); the projectile is the server's. The grappling hook's own `FireProjectile`
-            // is not run.
+            // is not run. The base `FireJar` returns null (`:813-816`).
             int projectile = Int(OnWeapon("override_projectile_type", 0f));
-            if ((projectile == 0 ? _script.Primary.ProjectileType : projectile)
+            projectile = projectile == 0 ? _script.Primary.ProjectileType : projectile;
+            bool jar = projectile is ProjectileJar or ProjectileJarMilk or ProjectileCleaver or ProjectileThrowable or ProjectileFestiveJar
+                or ProjectileBreadJarate or ProjectileBreadMadMilk or ProjectileJarGas;            if (!jar && projectile
                     is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball
                         or ProjectileFlare or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt)
                 && Refuse())
             {
                 return;
+            }
+
+            // `CTFJar::FireJar` starts the effect bar's recharge; its `TossJarThink` is the shoot sound on the client
+            // (`tf_weapon_jar.cpp:133-139`, `:163-221`). `StartEffectBarRegen` sets the timer when it has run out or the bar
+            // was full (`tf_weaponbase.cpp:6525-6539`), and a timer that has not refused this frame is zero, so it always
+            // does. `InternalGetEffectBarRechargeTime` is 20.1, the cleaver's 5.1 (`tf_weapon_jar.h:59`, `:120`).
+            if (jar && Jars.Contains(_className))
+            {
+                _sent.EffectBarRegenTime = _now + OnWeapon("effectbar_recharge_rate", _className == "CTFCleaver" ? 5.1f : 20.1f);
             }
 
             // `RemoveProjectileAmmo` (`:373-412`), primary mode.
