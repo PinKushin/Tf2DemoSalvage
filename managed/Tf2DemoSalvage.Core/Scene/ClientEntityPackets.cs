@@ -400,6 +400,7 @@ public sealed class ClientEntityPackets(
         weapon.HealingTarget = state.Integer("DT_WeaponMedigun.m_hHealingTarget") is { } target ? table.Resolve(target) : weapon.HealingTarget;
         weapon.NoFire = state.Integer("DT_WeaponCompoundBow.m_bNoFire") is { } noFire ? noFire != 0 : weapon.NoFire;
         weapon.ReadyToBackstab = state.Integer("DT_TFWeaponKnife.m_bReadyToBackstab") is { } ready ? ready != 0 : weapon.ReadyToBackstab;
+        weapon.DetonateTime = state.Number("DT_WeaponGrenadeLauncher.m_flDetonateTime") ?? weapon.DetonateTime;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);

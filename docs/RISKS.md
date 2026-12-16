@@ -58657,6 +58657,22 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      New field: `ClientEntity.RevengeCrits`, received from `DT_TFPlayerShared.m_iRevengeCrits` (`:382`).
      Tests: one shotgun case, two refusal cases and one Core field. Red first (Core 1 of 32; the Scene case reddened with
      the class removed). Sabotage: three runs, 4 reds against 4 predicted.
+
+     **The Loose Cannon (2026-12-15):** `CTFCannon` is ported (`tf_weapon_grenadelauncher.cpp:50-67`, `:176-253`,
+     `:347-431`, `:518-564`; read from published source). It is the grenade launcher with `CanCharge`, which holds with
+     `grenade_launcher_mortar_mode`.
+     What runs:
+     - The press lights the fuse, `m_flDetonateTime = curtime + length`, and plays the pull-back. Once lit, the press
+       plays only the client's charge effects.
+     - After the base frame, a lit fuse launches on attack's release with a pipe loaded. Past its time it misfires,
+       rolling the crit, and launches.
+     - `PostFire` puts the fuse out, and so does a press that cannot attack.
+     - Without the attribute it fires as the grenade launcher does.
+     New field: `WeaponSent.DetonateTime`, received from `DT_WeaponGrenadeLauncher.m_flDetonateTime`.
+     Not held: the charge sound and fuse effects, which are the client's alone.
+     Tests: three Scene tests (7 cases, three of them controls) and one Core field. Red first (Scene 4 of 228, Core 1 of
+     34). The cannot-attack test was written after the code; its red came from sabotage. Sabotage: three runs, 6 reds
+     against 6 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

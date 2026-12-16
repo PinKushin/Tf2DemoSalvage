@@ -543,6 +543,61 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Loose Cannon's `CTFCannon` is the grenade launcher with `CanCharge` (`:518-526`): with
+    /// `grenade_launcher_mortar_mode` the press lights the fuse, `m_flDetonateTime = curtime + length`, and plays the
+    /// pull-back instead of launching (`:194-203`). The control is the cannon without the attribute, which fires.
+    /// </summary>
+    [TestCase(1f, 11f, 4, Pullback)]
+    [TestCase(0f, 0f, 3, Fire)]
+    public void Run_ALooseCannonPressed_LightsTheFuseWhenItCharges(float mortar, float detonate, int clip, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFCannon", reloadsSingly: true, clip: 4);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "grenade_launcher_mortar_mode", mortar), items: null)
+            .Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.DetonateTime, weapon.Weapon.Clip1, weapon.Sequence).ShouldBe((detonate, clip, sequence));
+    }
+
+    /// <summary>
+    /// `CTFGrenadeLauncher::ItemPostFrame` (`:220-243`) after the base frame: a lit fuse launches when attack is released
+    /// with a pipe loaded, and past its time misfires (`Misfire`, `:248-253`, whose base only rolls the crit,
+    /// `tf_weaponbase.cpp:1470-1473`) and launches whatever is held. `PostFire` puts the fuse out (`:375`). Held and lit, the
+    /// press only plays the client's charge effects (`:204-209`).
+    /// </summary>
+    [TestCase(11f, 0, 3, 0f)]
+    [TestCase(11f, InAttack, 4, 11f)]
+    [TestCase(9.9f, InAttack, 3, 0f)]
+    public void Run_ALooseCannonFuseLit_LaunchesOnReleaseOrMisfire(float detonate, int buttons, int clip, float detonateAfter)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFCannon", reloadsSingly: true, clip: 4);
+        weapon.Weapon = weapon.Weapon with { DetonateTime = detonate };
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "grenade_launcher_mortar_mode", 1f), items: null)
+            .Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.DetonateTime).ShouldBe((clip, detonateAfter));
+    }
+
+    /// <summary>
+    /// `CTFGrenadeLauncher::PrimaryAttack`'s `CanAttack` saying no puts a lit fuse out (`ResetDetonateTime`, `:186-190`), so
+    /// the frame after launches nothing; the control is the same held press uncloaked, which keeps it lit.
+    /// </summary>
+    [TestCase(true, 0f)]
+    [TestCase(false, 11f)]
+    public void Run_ALooseCannonThatCannotAttack_PutsTheFuseOut(bool cloaked, float detonateAfter)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFCannon", reloadsSingly: true, clip: 4);
+        player.Conditions = cloaked ? new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0) : default;
+        weapon.Weapon = weapon.Weapon with { DetonateTime = 11f };
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "grenade_launcher_mortar_mode", 1f), items: null)
+            .Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.DetonateTime).ShouldBe((4, detonateAfter));
+    }
+
+    /// <summary>
     /// `CTFGrenadeLauncher::SendWeaponAnim` (`:320-341`) lets a fire animation already playing continue: `GetActivity()`
     /// against the untranslated `ACT_VM_PRIMARYATTACK` skips the send, so the sequence stays and `PostFire`'s idle is the
     /// current sequence's length. The control is any other activity, which sends the fire animation.
@@ -1868,6 +1923,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
+            ["scripts/tf_weapon_cannon.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_pipebomblauncher.txt"] = Script(8, "0.6", projectile: "projectile_pipe_remote"),
             ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
             ["scripts/tf_weapon_flamethrower.txt"] = Script(-1, "0.04", rapid: 1),

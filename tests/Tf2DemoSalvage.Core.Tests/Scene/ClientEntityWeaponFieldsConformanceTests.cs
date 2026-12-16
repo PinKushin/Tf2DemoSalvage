@@ -335,6 +335,24 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A grenade launcher's `m_flDetonateTime` is predicted and sent (`DT_WeaponGrenadeLauncher`,
+    /// `tf_weapon_grenadelauncher.cpp:50-67`), the Loose Cannon's fuse; the control sends another field and keeps 0.
+    /// </summary>
+    [TestCase(true, 11.5f)]
+    [TestCase(false, 0f)]
+    public void Apply_AGrenadeLauncher_TakesDetonateTime(bool sent, float detonate)
+    {
+        ClientEntity cannon = Received(
+            Weapon,
+            player: false,
+            sent
+                ? Property(0, "DT_WeaponGrenadeLauncher", "m_flDetonateTime", PropertyValue.FromFloat(11.5f), SendPropType.Float)
+                : Property(0, "DT_WeaponGrenadeLauncher", "m_iGoalTube", PropertyValue.FromInt(1)));
+
+        cannon.Weapon.DetonateTime.ShouldBe(detonate);
+    }
+
+    /// <summary>
     /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
     /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
     /// </summary>

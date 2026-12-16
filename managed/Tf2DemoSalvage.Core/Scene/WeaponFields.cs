@@ -58,6 +58,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// A knife's `m_bReadyToBackstab`, predicted and sent (`DT_TFWeaponKnife`, `tf_weapon_knife.cpp:30-48`): the hand raised
 /// for a backstab. False at construction (`:64`) and for any other class.
 /// </param>
+/// <param name="DetonateTime">
+/// A grenade launcher's `m_flDetonateTime`, predicted and sent (`DT_WeaponGrenadeLauncher`,
+/// `tf_weapon_grenadelauncher.cpp:50-67`): the Loose Cannon's lit fuse, 0 when unlit (`ResetDetonateTime`, `:549-556`).
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -84,7 +88,8 @@ public record struct WeaponSent(
     float ChargeLevel = 0f,
     int? HealingTarget = null,
     bool NoFire = false,
-    bool ReadyToBackstab = false);
+    bool ReadyToBackstab = false,
+    float DetonateTime = 0f);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>

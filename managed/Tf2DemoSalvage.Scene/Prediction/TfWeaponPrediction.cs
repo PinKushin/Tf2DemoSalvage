@@ -76,7 +76,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// wrench whose swing counts a combo (`tf_weapon_wrench.cpp:468-542`), while its smack refuses at the trace that counts it.
     /// And <see cref="Pdas"/>, whose attack switches away and refuses, and `CTFWeaponBuilder` and `CTFWeaponSapper`, whose
     /// attack is the server's placement and refuses, and whose secondary latches like a PDA's (`c_tf_weapon_builder.cpp:143-158`).
-    /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit.
+    /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit, and
+    /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -86,7 +87,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -366,7 +367,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _builder = Builders.Contains(item.ClassName ?? string.Empty);
             _pda = Pdas.Contains(item.ClassName ?? string.Empty) || _builder;
             _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm;
-            _grenade = item.ClassName == "CTFGrenadeLauncher";
+            _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
             _minigun = item.ClassName == "CTFMinigun";
@@ -442,6 +443,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 if (_sticky && !_refused)
                 {
                     StickyPostFrame();
+                }
+                else if (_grenade && !_refused)
+                {
+                    GrenadePostFrame();
                 }
             }
 
@@ -854,21 +859,68 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFGrenadeLauncher::PrimaryAttack` (`tf_weapon_grenadelauncher.cpp:176-215`) without a charge (`CanCharge` is the
-        /// cannon's, `:518-526`), `LaunchGrenade` (`:381-431`) and `PostFire` (`:347-376`). `ResetDetonateTime` writes the
-        /// cannon's zero. `SetAnimation`, `DoAnimationEvent` and the statistics change nothing here.
+        /// `CTFGrenadeLauncher::PrimaryAttack` (`tf_weapon_grenadelauncher.cpp:176-215`). `CanCharge` is the Loose Cannon's
+        /// with `grenade_launcher_mortar_mode` (`:518-526`, `:559-564`): its press lights the fuse, and once lit only plays
+        /// the client's charge effects. The charge sound is the client's too.
+        /// </summary>
+        private void GrenadePrimaryAttack()
+        {
+            if ((_sent.Clip1 <= 0 && _sent.Clip1 != -1) || _sent.NextPrimaryAttack > _now)
+            {
+                return;
+            }
+
+            if (!CanAttack())
+            {
+                _sent.DetonateTime = 0f;
+                return;
+            }
+
+            float mortar = _className == "CTFCannon" ? OnWeapon("grenade_launcher_mortar_mode", 0f) : 0f;
+            if (mortar <= 0f)
+            {
+                LaunchPipe();
+            }
+            else if (_sent.DetonateTime is 0f)
+            {
+                _sent.DetonateTime = _now + mortar;
+                SendWeaponAnim("ACT_VM_PULLBACK");
+            }
+        }
+
+        /// <summary>
+        /// `CTFGrenadeLauncher::ItemPostFrame` after the base frame (`:220-243`): a lit fuse launches on attack's release
+        /// with a pipe loaded, and past its time `Misfire`s (`:248-253`), whose base rolls the crit
+        /// (`tf_weaponbase.cpp:1470-1473`) before launching. Unlit, as every launcher but a charging cannon is, it does nothing.
+        /// </summary>
+        private void GrenadePostFrame()
+        {
+            if (_sent.DetonateTime <= 0f)
+            {
+                return;
+            }
+
+            if (_sent.DetonateTime <= _now)
+            {
+                CalcIsAttackCritical();
+                LaunchPipe();
+            }
+            else if (_sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0)
+            {
+                LaunchPipe();
+            }
+        }
+
+        /// <summary>
+        /// `CTFGrenadeLauncher::LaunchGrenade` (`:381-431`) and `PostFire` (`:347-376`), which puts the fuse out (`ResetDetonateTime`,
+        /// `:549-556`). `SetAnimation`, `DoAnimationEvent` and the statistics change nothing here.
         /// </summary>
         /// <remarks>
         /// `SendWeaponAnim`'s override also sets `m_iGoalTube` and `m_flBarrelRotateBeginTime` (`:320-327`); only the
         /// timeline draws the chamber from them, so nothing here reads a predicted copy.
         /// </remarks>
-        private void GrenadePrimaryAttack()
+        private void LaunchPipe()
         {
-            if ((_sent.Clip1 <= 0 && _sent.Clip1 != -1) || _sent.NextPrimaryAttack > _now || !CanAttack())
-            {
-                return;
-            }
-
             CalcIsAttackCritical();
 
             // "If we're already playing the fire anim, let it continue. It loops." `GetActivity()` is the translated
@@ -886,6 +938,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 _sent.ReloadMode = ReloadStart;
             }
+
+            _sent.DetonateTime = 0f;
         }
 
         /// <summary>
