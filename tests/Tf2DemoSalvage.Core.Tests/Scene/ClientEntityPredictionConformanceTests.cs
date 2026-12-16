@@ -59,6 +59,29 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// On his creation `C_BasePlayer::PostDataUpdate` also sets his `pl.v_angle` to the engine's view angles
+    /// (`c_baseplayer.cpp:869-871`). He enters under a view of 30 and takes it; a delta after a view of 60 leaves it at 30.
+    /// </summary>
+    [TestCase(false, 30f)]
+    [TestCase(true, 30f)]
+    public void PostDataUpdate_HisCreation_TakesTheViewAngles(bool delta, float yaw)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        Send(packets, table, new ClientFrameClock(0.1f, 0.1f, 0.1f), new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        list.ProcessOnDataChangedEvents(0.1f);
+        if (delta)
+        {
+            list.FixAngles((0f, 60f, 0f));
+            Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Local, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
+        }
+
+        list.LocalViewAngles.Yaw.ShouldBe(yaw);
+    }
+
+    /// <summary>
     /// After his first `OnDataChanged` the local player is predictable, so a move the wire carries latches nothing; anyone
     /// else's, and his with prediction off, latches.
     /// </summary>
@@ -293,7 +316,9 @@ public sealed class ClientEntityPredictionConformanceTests
     /// The error branch's `ResetLatched` is `Interp_Reset` alone (`prediction.cpp:1495-1553`, `c_baseentity.cpp:5879-5885`):
     /// it seeds his history from the origin the original's restore left (`:1783`) and moves nothing. Command 10 predicts
     /// him to 100; the packet acknowledging 10 networks 900, an error, with his origin still the predicted 100. The next
-    /// frame's reset seeds 100, not the networked 900 (B862 round 8, Sonnet).
+    /// frame's reset seeds 100, not the networked 900 (B862 round 8, Sonnet). The two origins are set apart by hand here; on
+    /// the packet path they part for a predictable the packet omits after an acknowledgement, which `PreEntityPacketReceived`
+    /// gives the slot's `m_vecOrigin` and the original's `m_vecNetworkOrigin` (`c_baseentity.cpp:4622-4631`).
     /// </summary>
     [Test]
     public void RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim()
@@ -634,12 +659,15 @@ public sealed class ClientEntityPredictionConformanceTests
     /// acknowledgement that goes back takes past 89: 89 predicted and −1 acknowledged start `i` at 91, so `PerformPrediction`
     /// returns false (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the rotation the
     /// shift's restore put back (`:1478`): slot 88's, which the first frame's commands stored from the original that frame
-    /// restored (`:1783`), 0, as no command writes `m_angRotation` (`:937` sets only the view angles), under a view of 45.
-    /// The control: a packet acknowledging nothing new skips at most 89, and he ends at 45. When the first packet carried his
-    /// delta under a view of 20, `C_BasePlayer::PostDataUpdate` set his rotation to the view first (`c_baseplayer.cpp:883`),
-    /// so the original, slot 88 and the shift's restore hold 20.
+    /// restored (`:1783`), 0, as these commands write no `m_angRotation` (`:937` sets only the view angles; a moving taunt's
+    /// `SetTauntYaw` would), under a view of 45. The control: a packet acknowledging nothing new skips at most 89, and he
+    /// ends at 45. When the first packet carried his delta under a view of 20, `C_BasePlayer::PostDataUpdate` set his
+    /// rotation to the view first (`c_baseplayer.cpp:883`), so the original, slot 88 and the shift's restore hold 20. Before
+    /// that delta a frame ran its pass with the network angles restored to 0; through the packets they are the wire's 0 at
+    /// every update, as a player's rotation is never sent (`tf_player.cpp:773`).
     /// </summary>
     [TestCase(8, false, 0f)]
+    [TestCase(9, false, 45f)]
     [TestCase(8, true, 20f)]
     [TestCase(9, true, 45f)]
     public void RunPrediction_AShiftPastTheBackup_LeavesHisAngles(int acknowledged, bool delta, float yaw)

@@ -795,7 +795,17 @@ public sealed class DemoHost : IDisposable
                     _table.Clock.IntervalPerTick = IntervalPerTick;
                 }
 
+                // Prediction reads `gpGlobals->interval_per_tick`, so the pass before the next delta must see it too.
+                if (Entities is not null)
+                {
+                    Entities.IntervalPerTick = IntervalPerTick;
+                }
+
                 return;
+
+            case FixAngleMessage { IsRelative: false } fix:
+                Entities?.FixAngles((fix.Pitch, fix.Yaw, fix.Roll));
+                break;
 
             case SetViewMessage view:
                 _viewEntity = view.EntityIndex;

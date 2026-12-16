@@ -766,6 +766,85 @@ public sealed class DemoHostConformanceTests
         seen.Distinct().ShouldBe([0.01f]);
     }
 
+    /// <summary>
+    /// A `svc_ServerInfo` read after the list exists sets its interval as well (B862 round 9, Sonnet and Gemini): here
+    /// `dem_datatables` comes first, so the list is created at the default 0.015, and the pass before the deltas still
+    /// predicts at the 0.01 that follows.
+    /// </summary>
+    [Test]
+    public void RunFrame_AServerInfoAfterTheList_SetsItsInterval()
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.01f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        (commands[0], commands[1]) = (commands[1], commands[0]);
+        List<float> seen = [];
+        ClientEntityList? list = null;
+        using DemoHost host = new(
+            commands,
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => list = new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _) =>
+                {
+                    seen.Add(list!.IntervalPerTick);
+                    return null;
+                },
+            });
+
+        host.RunFrame(0.05);
+
+        seen.ShouldNotBeEmpty();
+        seen.Distinct().ShouldBe([0.01f]);
+    }
+
+    /// <summary>
+    /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), and the local player's next update sets
+    /// his rotation from it (`c_baseplayer.cpp:883`): a fix to a yaw of 45 (8192 of 65536, exact on the
+    /// wire) before the delta at tick 2 leaves him at 45 when the frame predicts. The control: a relative fix is not an
+    /// assignment, and he stays at 0.
+    /// </summary>
+    [TestCase(false, 45f)]
+    [TestCase(true, 0f)]
+    public void RunFrame_AFixAngleBeforeHisDelta_SetsHisRotation(bool relative, float yaw)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        // Before the delta's packet, which the stop command follows.
+        commands.Insert(
+            commands.Count - 2,
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 2, new FixAngleMessage(relative, 0f, 45f, 0f)));
+        List<float> seen = [];
+        ClientEntityList? list = null;
+        using DemoHost host = new(
+            commands,
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => list = new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _) =>
+                {
+                    if (list!.Get(list.LocalPlayer) is { } local)
+                    {
+                        seen.Add(local.Angles[1]);
+                    }
+
+                    return null;
+                },
+            });
+
+        host.RunFrame(0.05);
+
+        seen.ShouldNotBeEmpty();
+        seen[^1].ShouldBe(yaw);
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {

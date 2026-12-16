@@ -59340,8 +59340,9 @@ there and no test could redden on it (D180).
 the angles beside them in the same table: `m_angNetworkAngles` (networked, `FTYPEDESC_NOERRORCHECK`,
 `c_baseentity.cpp:520`) and `m_angRotation` (`DEFINE_FIELD`, `:524`). The slot now holds both and restores them by part.
 One expectation moved with it: in a frame whose prediction returns false, the engine has set his rotation to the view
-(`prediction.cpp:1754`) and then restored it from the original (`:1783`) and the shift's slot (`:1478`), and no command
-writes `m_angRotation` (`:937` sets only the view angles), so `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` now
+(`prediction.cpp:1754`) and then restored it from the original (`:1783`) and the shift's slot (`:1478`), and that test's
+commands write no `m_angRotation` (`:937` sets only the view angles; *corrected in round 9, Fable*: a moving taunt or
+kart does, `SetTauntYaw`, `tf_gamemovement.cpp:641`, `:742`), so `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` now
 expects the slot's 0 where it expected the first frame's view of 30. Tests: both part tests now assert the angles, and
 removing the two angle restores reddens them and the shift test.
 
@@ -59358,18 +59359,40 @@ demo; the timeline still draws the recorder (D283), so no rendered artefact read
 **Round 8 (2026-12-16; the lead's pass, Sonnet, Gemini, GLM), fixed.** Restoring the angles from the original made the
 packet's own write to them matter, and it was missing: `C_BasePlayer::PostDataUpdate`, after the base, sets the local
 player's rotation to the engine's view angles (`c_baseplayer.cpp:865-883`), and `PostNetworkDataReceived` saves the
-original after it. Here the rotation came from `MoveToLastReceivedPosition`'s copy of the network angles, which `SetView`
-had set to the view but a frame's restore puts back to the original's, so a packet after a frame saved a stale rotation.
-`ClientEntityList.PostDataUpdate` now writes it for the local player; the creation's `SetLocalViewAngles` (`:870`) is
-not ported. `C_TFPlayer::OnDataChanged`'s `SetNetworkAngles( GetLocalAngles() )` (`c_tf_player.cpp:4415`) is not ported
-either: it runs from `ProcessOnDataChangedEvents` at render start, after the original is saved, and `SetView` rewrites the
-local player's network angles each frame. Tests: `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` gains a case where
+original after it. Here the rotation came from `MoveToLastReceivedPosition`'s copy of the network angles, and the
+packets write those from the wire on every update (`ClientEntityPackets`), where a player's rotation is never sent
+(`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`): every packet saved 0. *Corrected in round
+9 (Fable):* this block first blamed a frame's restore for a stale value, which is not the production mechanism.
+`ClientEntityList.PostDataUpdate` now writes it for the local player. `C_TFPlayer::OnDataChanged`'s
+`SetNetworkAngles( GetLocalAngles() )` (`c_tf_player.cpp:4415`) is not ported: it runs from `ProcessOnDataChangedEvents`
+at render start (`cdll_client_int.cpp:2194`), after the packet's save. *Corrected in round 9 (Fable):* the first save,
+`InitPredictable`'s `PostNetworkDataReceived( 0 )` (`c_baseentity.cpp:4576`), is reached from the same `OnDataChanged`
+after `:4415`; no value changes, as `SetView` has made both angles the view that frame. Remote players: no client code
+writes their rotation, so the engine's echo and the port both hold 0 (Gemini raised `m_vecOldAngRotation`; Fable traced
+it, no value moves). Tests: `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` gains a case where
 the first packet carries his delta after a frame under a view of 20, expecting 20 (red without the write);
 `PostDataUpdate_AfterAView_TakesTheViewOnlyForTheLocalPlayer` (another player keeps 0; red with the local check
 removed); `RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim` (Sonnet: red with round 7's deleted move reinstated);
 and the frame-runs-nothing velocity test now copies the slot at 5, so it no longer passes through the error branch.
-Checked, no change: `svc_ServerInfo` no longer writes the interval to the list, which is safe because
-`DemoHost.RunFrame` writes it before every prediction pass as well as at the list's creation.
+The block also said `svc_ServerInfo` need not write the interval to the list because `DemoHost.RunFrame` writes it
+before every pass. That was false (round 9, Sonnet, Gemini, Fable): the pass before a delta (`CL_PreprocessEntities`)
+runs inside the packet read, before the frame's own write.
+
+**Round 9 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `svc_ServerInfo` writes the interval to the list again when the list exists.
+  `RunFrame_AServerInfoAfterTheList_SetsItsInterval` puts `dem_datatables` first; it is red without the write.
+- An absolute `svc_FixAngle` now sets the engine view angles that `:883` reads (Fable). The engine writes `cl.viewangles`
+  with no demo gate (engine.dll `0x1801f9360`, *decompiled*). `RunFrame_AFixAngleBeforeHisDelta_SetsHisRotation`: a fix
+  to 45 before his delta leaves him at 45, red without the handler. Its control: a relative fix leaves 0.
+- **Not ported: the relative form**, which goes through `CL_ApplyAddAngle` (`0x18019eee0`) and was not traced.
+- His creation sets `pl.v_angle` to the view (`c_baseplayer.cpp:871`; the lead). `PostDataUpdate_HisCreation_TakesTheViewAngles`:
+  the delta case is red when the write runs on every update.
+- The shift test has its no-delta control back: `(9, false, 45)`.
+- Comments now say where a test builds a state by hand, and how the packets reach that state.
+- **Checked, not changed: a SourceTV demo** (the lead). There `_engineViewAngles` stays 0, where the engine's follows the
+  HLTV camera (`c_baseplayer.cpp:1786`). The local slot there is the SourceTV bot. HLTV does not predict. The bot is not
+  drawn. So no saved or drawn value reads it. *Interpolated, not read*: the last three sentences.
+- The engine behaviour is now in finding 118.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

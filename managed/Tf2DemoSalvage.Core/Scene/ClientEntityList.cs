@@ -201,6 +201,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
+    /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), which the packet's own player update
+    /// then reads (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>. The relative form is not ported.
+    /// </summary>
+    /// <param name="angles">The message's angles.</param>
+    public void FixAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
+
+    /// <summary>
     /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
     /// one, `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(), AngleMatrix( pl.v_angle ) ) )`.
     /// </summary>
@@ -701,10 +708,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         // `C_BasePlayer::PostDataUpdate`, after the base: the local player's rotation is the engine's view angles
-        // (`c_baseplayer.cpp:865-883`), before `PostNetworkDataReceived` saves the original. The creation's
-        // `SetLocalViewAngles` (`:870`) is not ported.
+        // (`c_baseplayer.cpp:865-883`), before `PostNetworkDataReceived` saves the original, and on creation his
+        // `pl.v_angle` too (`:871`).
         if (entity.IsPlayer && entity.Index == LocalPlayer)
         {
+            if (created)
+            {
+                LocalViewAngles = _engineViewAngles;
+            }
+
             SetLocalAngles(entity, _engineViewAngles);
         }
 
