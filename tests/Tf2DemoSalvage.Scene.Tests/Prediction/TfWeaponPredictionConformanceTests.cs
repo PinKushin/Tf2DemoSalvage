@@ -40,9 +40,13 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_MELEE_VM_IDLE"] = (15, 2f),
         ["ACT_MELEE_ALLCLASS_VM_IDLE"] = (16, 2f),
         ["ACT_VM_PULLBACK"] = (Pullback, 0.3f),
+        ["ACT_VM_SECONDARYATTACK"] = (Spin, 0.5f),
     };
 
-    private const int HitLeft = 12, HitRight = 13, Pullback = 17;
+    private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18;
+
+    // MinigunState_t (tf_weapon_minigun.h:27-35).
+    private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3;
 
     private const int Fire = 6, HitCenter = 7, SwingHard = 8, Damage = 6, Bullets = 10, MeleeDamage = 35;
     private const int MeleeCrit = 2; // MELEE_CRIT, tf_player_shared.h:53
@@ -631,6 +635,122 @@ public sealed class TfWeaponPredictionConformanceTests
         weapon.Weapon.ChargeBeginTime.ShouldBe(charge);
     }
 
+    /// <summary>
+    /// A firing minigun's `SharedAttack` (`tf_weapon_minigun.cpp:308-395`) fires through `CTFWeaponBaseGun::PrimaryAttack`
+    /// (`tf_weaponbase_gun.cpp:77-216`): a round from the reserve, the script's 0.1 to the next, the fire animation, and
+    /// an idle a fifth of a second away. Its `ItemPostFrame` holds the empty sound a second off (`:191-194`). A weapon
+    /// without a clip takes `fast_reload` into the delay and plays its view models at the ratio (`:165-181`): an additive
+    /// 0.1 doubles the delay and halves the rate.
+    /// </summary>
+    [TestCase(0f, 10.1f, 1f)]
+    [TestCase(0.1f, 10.2f, 0.5f)]
+    public void Run_AMinigunFiring_TakesARoundAndIdlesAFifthLater(float fastReload, float next, float rate)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildMinigun(MinigunFiring);
+        viewModel.PlaybackRate = 1f;
+        AttributeHooks hooks = OwnAttribute(player, "fast_reload", fastReload);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (player.PlayerNetworked.Ammo[PrimaryAmmo], weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, weapon.Sequence)
+            .ShouldBe((199, next, 10.2f, Fire));
+        (weapon.WeaponLocal.NextEmptySoundTime, viewModel.PlaybackRate, weapon.Weapon.WeaponState).ShouldBe((11f, rate, MinigunFiring));
+    }
+
+    /// <summary>
+    /// `CTFMinigun::SendWeaponAnim` (`:961-970`) lets a fire animation already playing loop on, so the sequence stays; the
+    /// control sends it.
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, Fire)]
+    public void Run_AMinigunAlreadyFiring_LetsTheFireAnimationLoop(bool firing, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(MinigunFiring);
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = firing ? SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK") : 0 };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.WeaponState).ShouldBe((sequence, MinigunFiring));
+    }
+
+    /// <summary>
+    /// `AC_STATE_STARTFIRING` waits for the spin-up's next attack, then fires on attack or spins on attack2 alone, a tenth
+    /// of a second to every timer (`:279-307`). `SecondaryAttack` falls through to the same (`:489-496`). The control
+    /// spins before its next attack and stays.
+    /// </summary>
+    [TestCase(InAttack, 0f, MinigunFiring, 10.1f)]
+    [TestCase(InAttack2, 0f, MinigunSpinning, 10.1f)]
+    [TestCase(InAttack2, 10.5f, MinigunStarting, 10.5f)]
+    public void Run_AMinigunStartingToFire_FiresOrSpinsOnItsButtons(int buttons, float nextAttack, int state, float next)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(MinigunStarting);
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = nextAttack };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Weapon.NextPrimaryAttack).ShouldBe((state, next));
+    }
+
+    /// <summary>
+    /// A spinning minigun (`:413-435`) fires on attack and keeps spinning on attack2, on the spin animation either way. A
+    /// firing one let go of attack spins (`:308-323`). Attack2 waits for `m_flNextSecondaryAttack`, the base's
+    /// `CanPerformSecondaryAttack` (`basecombatweapon_shared.cpp:1730`).
+    /// </summary>
+    [TestCase(MinigunSpinning, InAttack, 0f, MinigunFiring, Spin)]
+    [TestCase(MinigunSpinning, InAttack2, 0f, MinigunSpinning, Spin)]
+    [TestCase(MinigunSpinning, InAttack2, 10.5f, MinigunSpinning, 0)]
+    [TestCase(MinigunFiring, InAttack2, 0f, MinigunSpinning, 0)]
+    public void Run_AMinigunSpinning_FiresOnAttackAndSpinsOnAttack2(int from, int buttons, float nextSecondary, int state, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from);
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = nextSecondary };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Sequence).ShouldBe((state, sequence));
+    }
+
+    /// <summary>
+    /// `WindUp` and `WindDown` add and remove `TF_COND_AIMING` (`:749-778`, `:848-894`), a condition this port does not
+    /// predict, so an attack from idle and an idle past its time while spinning (`WeaponIdle`, `:899-920`) refuse. The
+    /// control idles at rest: the base idle, then 12.5 seconds to the next.
+    /// </summary>
+    [TestCase(MinigunIdle, InAttack, 0f)]
+    [TestCase(MinigunSpinning, 0, 0f)]
+    [TestCase(MinigunIdle, 0, 22.5f)]
+    public void Run_AMinigunWindingUpOrDown_IsRefusedForTheAimingCondition(int from, int buttons, float idle)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from);
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Weapon.TimeWeaponIdle).ShouldBe((from, idle));
+    }
+
+    /// <summary>
+    /// Out of ammo, the primary is `CTFMinigun::HandleFireOnEmpty` (`:978-991`), which calls no base: a firing or spinning
+    /// minigun dry-fires, then spins in the last command's mode, which the client keeps and this port does not, so it
+    /// refuses. At rest it does nothing, and `ItemPostFrame`'s empty sound time still moves.
+    /// </summary>
+    [TestCase(MinigunFiring, 0f)]
+    [TestCase(MinigunIdle, 11f)]
+    public void Run_AMinigunOutOfAmmo_IsRefusedOnlyWhileSpun(int from, float emptySound)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from, ammo: 0);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.WeaponLocal.NextEmptySoundTime).ShouldBe((from, emptySound));
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMinigun(int state, int ammo = 200)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFMinigun", reloadsSingly: false, clip: -1, ammo: ammo);
+        player.PlayerClass = 6;
+        weapon.Weapon = weapon.Weapon with { WeaponState = state };
+        return (list, player, weapon, viewModel);
+    }
+
     /// <summary>Hooks over one additive attribute in the player's own list, which every hook he owns reads.</summary>
     private static AttributeHooks OwnAttribute(ClientEntity player, string attributeClass, float value)
     {
@@ -782,6 +902,8 @@ public sealed class TfWeaponPredictionConformanceTests
         SelfMarkForDeath,
         SyringeProjectile,
         FullClipAllAtOnce,
+        RingOfFire,
+        AmmoWhileAiming,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -794,6 +916,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SelfMarkForDeath)]
     [TestCase(Refusal.SyringeProjectile)]
     [TestCase(Refusal.FullClipAllAtOnce)]
+    [TestCase(Refusal.RingOfFire)]
+    [TestCase(Refusal.AmmoWhileAiming)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -802,7 +926,16 @@ public sealed class TfWeaponPredictionConformanceTests
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) =
-            Build(refusal switch { Refusal.UnsupportedClass => "CTFMinigun", Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat", Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher", _ => "CTFShotgun_Soldier" }, reloadsSingly: true);
+            Build(
+                refusal switch
+                {
+                    Refusal.UnsupportedClass => "CTFLaserPointer",
+                    Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat",
+                    Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
+                    Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
+                    _ => "CTFShotgun_Soldier",
+                },
+                reloadsSingly: true);
         AttributeHooks? hooks = null;
         int buttons = 0, select = 0;
         switch (refusal)
@@ -822,6 +955,15 @@ public sealed class TfWeaponPredictionConformanceTests
                 // `LaunchGrenade` reseeds the stream once per pipe for the whole clip (`tf_weapon_grenadelauncher.cpp:395-414`).
                 buttons = InAttack;
                 hooks = OwnAttribute(player, "auto_fires_full_clip_all_at_once", 1f);
+                break;
+            case Refusal.RingOfFire:
+                // The Huo-Long Heater's ring (`tf_weapon_minigun.cpp:438-448`, `:498-558`) times itself on fields the
+                // client neither predicts nor receives; with no button held an unrefused frame would idle.
+                hooks = OwnAttribute(player, "ring_of_fire_while_aiming", 12f);
+                break;
+            case Refusal.AmmoWhileAiming:
+                // The drain (`:450-467`) removes ammo by a time the client neither predicts nor receives.
+                hooks = OwnAttribute(player, "uses_ammo_while_aiming", 1f);
                 break;
             case Refusal.DemomanSwing:
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
@@ -893,6 +1035,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_pipebomblauncher.txt"] = Script(8, "0.6", projectile: "projectile_pipe_remote"),
+            ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""

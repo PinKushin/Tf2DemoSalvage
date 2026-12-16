@@ -29,6 +29,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// A pipebomb launcher's (and so a bow's) `m_flChargeBeginTime`, predicted (`tf_weapon_pipebomblauncher.cpp:59-63`) and sent
 /// to its owner alone (`DT_PipebombLauncherLocalData`, `:40-48`); 0, the constructor's, for any other class.
 /// </param>
+/// <param name="WeaponState">
+/// A minigun's `m_iWeaponState`, `MinigunState_t` (`tf_weapon_minigun.h:27-35`): predicted (`tf_weapon_minigun.cpp:56-60`)
+/// and sent to everyone (`DT_WeaponMinigun`, `:44-54`); 0, `AC_STATE_IDLE`, for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -46,7 +50,8 @@ public record struct WeaponSent(
     float LastFireTime,
     float Energy,
     float EffectBarRegenTime,
-    float ChargeBeginTime = 0f);
+    float ChargeBeginTime = 0f,
+    int WeaponState = 0);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>

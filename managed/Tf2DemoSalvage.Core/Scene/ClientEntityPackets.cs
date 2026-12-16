@@ -379,6 +379,7 @@ public sealed class ClientEntityPackets(
         weapon.Energy = state.Number("DT_TFWeaponBase.m_flEnergy") ?? weapon.Energy;
         weapon.EffectBarRegenTime = state.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? weapon.EffectBarRegenTime;
         weapon.ChargeBeginTime = state.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime") ?? weapon.ChargeBeginTime;
+        weapon.WeaponState = state.MinigunWeaponState() ?? weapon.WeaponState;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);

@@ -58437,8 +58437,30 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `Run_AStickyLauncherPressed_BeginsTheChargeOnThePullback`, `Run_AStickyLauncherReleased_LaunchesTheCharge` (3),
      `Run_AStickyLauncherHeld_LaunchesAtItsMaximumCharge` (4, including the lowered weapon, whose launch can only be
      the post-frame's), `Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut` (2), and two more fields in
-     `Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads`. All red first, sabotaged in two disjoint runs. Left:
-     minigun, flamethrower, sniper rifle, medigun, bow, PDAs and builders, knife, robot arm, and the rest.
+     `Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads`. All red first, sabotaged in two disjoint runs.
+     **The minigun landed 2026-12-15** (`CTFMinigun`). Core receives `m_iWeaponState` (predicted, `DT_WeaponMinigun`)
+     into `WeaponSent.WeaponState`. `SharedAttack` (`tf_weapon_minigun.cpp:226-469`) is ported: the start-up wait, firing
+     through the gun's `PrimaryAttack` and an idle 0.2 s later, spinning, and dry fire. Its `ItemPostFrame` empty-sound
+     hold, its fire-loop `SendWeaponAnim`, and the gun's no-clip `fast_reload` playback rate (`tf_weaponbase_gun.cpp:165-181`,
+     which earlier refused) are ported too. These refuse:
+     - `WindUp` and `WindDown`, which add and remove `TF_COND_AIMING`, so every spin-up from idle and every wind-down
+       refuses.
+     - `HandleFireOnEmpty` on a spun gun, which reads the last command's `m_iWeaponMode`, a value the client keeps and we
+       do not.
+     - The Huo-Long Heater's ring of fire and `uses_ammo_while_aiming`, which time themselves on client-only fields.
+
+     So the predicted frames are the ones between wind-up and wind-down. Not held, because only effects read them:
+     `m_bCritShot` (the muzzle effect), `m_flStartedFiringAt` and `m_flStartedWindUpAt` (the shot's spread and damage),
+     and the barrel's target velocity that `SendWeaponAnim` sets (`:945-958`). The timeline draws the barrel from the
+     state, so the host's barrel needs that velocity when it draws one. Tests: `Run_AMinigunFiring_TakesARoundAndIdlesAFifthLater`
+     (2), `Run_AMinigunAlreadyFiring_LetsTheFireAnimationLoop` (2), `Run_AMinigunStartingToFire_FiresOrSpinsOnItsButtons`
+     (3), `Run_AMinigunSpinning_FiresOnAttackAndSpinsOnAttack2` (4), `Run_AMinigunWindingUpOrDown_IsRefusedForTheAimingCondition`
+     (3), `Run_AMinigunOutOfAmmo_IsRefusedOnlyWhileSpun` (2), and two refusal cases. The unsupported-class case is now the
+     Wrangler. All red first, sabotaged in two disjoint runs (twelve sabotages).
+     **The bow was read and deferred**: every pull-back adds `TF_COND_AIMING` and every launch removes it
+     (`tf_weapon_compound_bow.cpp:105-264`), so all its attack frames would refuse. It also reads
+     `IsViewModelSequenceFinished` and `m_bNoFire`. Left: flamethrower, sniper rifle, medigun, bow, PDAs and builders,
+     knife, robot arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

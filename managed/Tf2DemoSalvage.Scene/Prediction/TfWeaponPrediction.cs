@@ -63,7 +63,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// (`auto_fires_full_clip`, `can_overload`) or play sounds (`tf_weapon_rocketlauncher.cpp:195-372`). The Beggar's
     /// Bazooka is the first of those; the Mortar has its own attack and frames. And `CTFGrenadeLauncher`, whose own attack is
     /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run. And `CTFPipebombLauncher`, whose charge is
-    /// <c>StickyPrimaryAttack</c>; its subclass the bow is not run.
+    /// <c>StickyPrimaryAttack</c>; its subclass the bow is not run. And `CTFMinigun`, whose state machine is
+    /// <c>SharedAttack</c>.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -71,7 +72,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
-        "CTFPipebombLauncher",
+        "CTFPipebombLauncher", "CTFMinigun",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -227,11 +228,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
 
+        // MinigunState_t (tf_weapon_minigun.h:27-35).
+        private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3, MinigunDryFire = 4;
+
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
         private static readonly int ActVmIdleLowered = SharedActivities.IndexOf("ACT_VM_IDLE_LOWERED");
         private static readonly int ActVmIdleToLowered = SharedActivities.IndexOf("ACT_VM_IDLE_TO_LOWERED");
         private static readonly int ActVmLoweredToIdle = SharedActivities.IndexOf("ACT_VM_LOWERED_TO_IDLE");
+        private static readonly int ActVmPrimaryAttack = SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK");
 
         private readonly TfWeaponPrediction _owner;
         private readonly ClientEntityList _list;
@@ -259,6 +264,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _grenade;
         private readonly bool _fists;
         private readonly bool _sticky;
+        private readonly bool _minigun;
         private bool _refused;
 
         public WeaponCommand(
@@ -273,6 +279,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _grenade = item.ClassName == "CTFGrenadeLauncher";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
+            _minigun = item.ClassName == "CTFMinigun";
             _owner = owner;
             _list = list;
             _player = player;
@@ -298,7 +305,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
                 || (_melee && WeaponHook("self_mark_for_death")) || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once"))
                 // `CTFWrench::ItemPostFrame` opens the teleport menu on a reload (`tf_weapon_wrench.cpp:205-240`).
-                || (_className == "CTFWrench" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn")))
+                || (_className == "CTFWrench" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn"))
+                // The minigun's ring of fire and ammo drain time themselves on fields the client neither predicts nor
+                // receives (`tf_weapon_minigun.cpp:438-467`).
+                || (_minigun && (WeaponHook("ring_of_fire_while_aiming") || Int(OnWeapon("uses_ammo_while_aiming", 0f)) > 0)))
             {
                 return false;
             }
@@ -396,6 +406,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFWeaponBase::ItemPostFrame` (`tf_weaponbase.cpp:2443-2497`).</summary>
         private void ItemPostFrame()
         {
+            // `CTFMinigun::ItemPostFrame` keeps the base from playing an empty sound (`tf_weapon_minigun.cpp:191-213`); its
+            // attack3 is the server's.
+            if (_minigun)
+            {
+                _local.NextEmptySoundTime = _now + 1f;
+            }
+
             // `CTFWeaponBaseMelee::ItemPostFrame` (`tf_weaponbase_melee.cpp:374-389`). The client's `Smack` traces, plays and
             // decals (`:702-790`, `OnSwingHit` `:553-694`, `DoMeleeDamage` `:959-966`): the swing drawn, and `m_bConnected` has
             // no reader here.
@@ -473,6 +490,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // `CTFGrenadeLauncher::SecondaryAttack` is `GAME_DLL` alone (`tf_weapon_grenadelauncher.cpp:491-502`) and
                     // `ShouldBlockPrimaryFire` is false, so whether `CanPerformSecondaryAttack` says yes changes nothing.
                 }
+                else if (_minigun)
+                {
+                    // `CTFMinigun::SecondaryAttack` (`tf_weapon_minigun.cpp:489-496`); `ShouldBlockPrimaryFire` is false.
+                    if (_sent.NextSecondaryAttack <= _now)
+                    {
+                        SharedAttack();
+                    }
+                }
                 else if (_sticky)
                 {
                     // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) detonates through the
@@ -509,7 +534,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 if (!_script.MeleeWeapon && ((UsesClipsForAmmo1() && _sent.Clip1 <= 0) || (!UsesClipsForAmmo1() && AmmoCount(_sent.PrimaryAmmoType) <= 0)))
                 {
-                    HandleFireOnEmpty();
+                    // `CTFMinigun::HandleFireOnEmpty` (`tf_weapon_minigun.cpp:978-991`) calls no base. A spun minigun dry-fires
+                    // and then spins in `m_iWeaponMode`, the last attack's, which the client keeps and this port does not.
+                    if (!_minigun)
+                    {
+                        HandleFireOnEmpty();
+                    }
+                    else if (_sent.WeaponState is MinigunFiring or MinigunSpinning)
+                    {
+                        Refuse();
+                        return;
+                    }
                 }
                 else if (_player.WaterLevel == 3)
                 {
@@ -552,6 +587,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         StickyPrimaryAttack();
                     }
+                    else if (_minigun)
+                    {
+                        SharedAttack();
+                    }
                     else
                     {
                         PrimaryAttack();
@@ -573,7 +612,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             // `CanReload()` is true without `auto_fires_full_clip` (`:1579-1587`).
             if ((_buttons.Buttons & (InAttack | InAttack2 | InReload)) == 0 && !ReloadOrSwitchWeapons() && !_local.InReload)
             {
-                WeaponIdle();
+                if (_minigun)
+                {
+                    MinigunWeaponIdle();
+                }
+                else
+                {
+                    WeaponIdle();
+                }
 
                 // `CTFSword::WeaponIdle` rolls `RandomFloat` for a sound when it can decapitate (`tf_weapon_sword.cpp:472-511`).
                 if (_className == "CTFSword" && WeaponHook("decapitate_type"))
@@ -612,13 +658,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             CalcIsAttackCritical();
 
             // `Event_PlayerFiredWeapon` keeps statistics; `C_TFPlayer::SetAnimation` does nothing (`c_tf_player.cpp:7262-7269`).
-            SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+            // `CTFMinigun::SendWeaponAnim` lets a fire animation already playing loop on (`tf_weapon_minigun.cpp:961-970`).
+            if (!_minigun || _local.Activity != ActVmPrimaryAttack)
+            {
+                SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+            }
+
             FireProjectile();
 
-            // A weapon without a clip sets its view models' playback rate from `fast_reload`; every class run has a clip.
-            if (!UsesClipsForAmmo1() && Refuse())
+            // "Sniper rifles and such don't actually reload, so we hook reduced reload here."
+            if (!UsesClipsForAmmo1())
             {
-                return;
+                float baseDelay = delay;
+                delay = OnWeapon("fast_reload", delay);
+                SetViewModelsPlaybackRate(delay is 0f ? 0f : baseDelay / delay);
             }
 
             _sent.NextPrimaryAttack = _now + delay;
@@ -658,7 +711,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             // "If we're already playing the fire anim, let it continue. It loops." `GetActivity()` is the translated
             // `m_Activity`, against the untranslated activity.
-            if (_local.Activity != SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK"))
+            if (_local.Activity != ActVmPrimaryAttack)
             {
                 SendWeaponAnim("ACT_VM_PRIMARYATTACK");
             }
@@ -747,6 +800,103 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             _sent.ChargeBeginTime = 0f;
+        }
+
+        /// <summary>
+        /// `CTFMinigun::SharedAttack` (`tf_weapon_minigun.cpp:226-469`), whose `m_iWeaponMode` is attack's over attack2's;
+        /// one of them is always held here. `m_bRageDraining` is read by sounds. `m_flStartedFiringAt` and
+        /// `m_flStartedWindUpAt` are read by the shot's spread and damage alone, and `m_bCritShot` by the muzzle effect
+        /// (`:1413`); none is held. The ring of fire and the ammo drain were refused before the frame ran.
+        /// </summary>
+        /// <remarks>The timers add a double to curtime and store a float, as `gpGlobals->curtime + 0.1` does.</remarks>
+        private void SharedAttack()
+        {
+            if (!CanAttack())
+            {
+                MinigunWeaponIdle();
+                return;
+            }
+
+            bool secondaryMode = (_buttons.Buttons & InAttack) == 0;
+            switch (_sent.WeaponState)
+            {
+                case MinigunStarting:
+                    if (_sent.NextPrimaryAttack <= _now)
+                    {
+                        _sent.WeaponState = secondaryMode ? MinigunSpinning : MinigunFiring;
+                        _sent.NextSecondaryAttack = _sent.NextPrimaryAttack = _sent.TimeWeaponIdle = (float)(_now + 0.1);
+                    }
+
+                    break;
+                case MinigunFiring:
+                    if (secondaryMode)
+                    {
+                        _sent.WeaponState = MinigunSpinning;
+                        _sent.NextSecondaryAttack = _sent.NextPrimaryAttack = _sent.TimeWeaponIdle = (float)(_now + 0.1);
+                    }
+                    else if (AmmoCount(_sent.PrimaryAmmoType) <= 0)
+                    {
+                        _sent.WeaponState = MinigunDryFire;
+                    }
+                    else
+                    {
+                        PrimaryAttack();
+                        if (_refused)
+                        {
+                            return;
+                        }
+
+                        CalcIsAttackCritical();
+                        _sent.TimeWeaponIdle = (float)(_now + 0.2);
+                    }
+
+                    break;
+                case MinigunDryFire:
+                    if (AmmoCount(_sent.PrimaryAmmoType) > 0)
+                    {
+                        _sent.WeaponState = MinigunFiring;
+                    }
+                    else if (secondaryMode)
+                    {
+                        _sent.WeaponState = MinigunSpinning;
+                    }
+
+                    SendWeaponAnim("ACT_VM_SECONDARYATTACK");
+                    break;
+                case MinigunSpinning:
+                    if (!secondaryMode)
+                    {
+                        _sent.WeaponState = AmmoCount(_sent.PrimaryAmmoType) > 0 ? MinigunFiring : MinigunDryFire;
+                    }
+
+                    SendWeaponAnim("ACT_VM_SECONDARYATTACK");
+                    break;
+                default:
+                    // `AC_STATE_IDLE` and any other value wind up, which adds `TF_COND_AIMING` (`:749-778`).
+                    Refuse();
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// `CTFMinigun::WeaponIdle` (`tf_weapon_minigun.cpp:899-920`). Its `WindDown` removes `TF_COND_AIMING`
+        /// (`:848-894`), which refuses.
+        /// </summary>
+        private void MinigunWeaponIdle()
+        {
+            if (_now < _sent.TimeWeaponIdle)
+            {
+                return;
+            }
+
+            if (_sent.WeaponState != MinigunIdle)
+            {
+                Refuse();
+                return;
+            }
+
+            WeaponIdle();
+            _sent.TimeWeaponIdle = _now + 12.5f;
         }
 
         /// <summary>`CTFPlayerShared::OnAttack`'s mark for death (`tf_player_shared.cpp:4641-4655`), refused.</summary>
@@ -1434,7 +1584,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             reloadTime = Math.Max(reloadTime, 0.00001f);
-            float rate = baseReloadTime / reloadTime;
+            SetViewModelsPlaybackRate(baseReloadTime / reloadTime);
+
+            _sent.ReloadPriorNextFire = _sent.NextPrimaryAttack;
+            float time = _now + reloadTime;
+            _playerSent.NextAttack = time;
+            _sent.NextPrimaryAttack = Math.Max(time, _sent.ReloadPriorNextFire);
+            _sent.TimeWeaponIdle = time;
+        }
+
+        /// <summary>`GetViewModel( 0 )` and `( 1 )`'s `SetPlaybackRate`, sent at the commit.</summary>
+        private void SetViewModelsPlaybackRate(float rate)
+        {
             foreach (ClientEntity? viewModel in (ClientEntity?[])[ViewModelOf(_list, _player, 0), ViewModelOf(_list, _player, 1)])
             {
                 if (viewModel is not null)
@@ -1442,12 +1603,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     _viewModelSends.Add(() => viewModel.PlaybackRate = rate);
                 }
             }
-
-            _sent.ReloadPriorNextFire = _sent.NextPrimaryAttack;
-            float time = _now + reloadTime;
-            _playerSent.NextAttack = time;
-            _sent.NextPrimaryAttack = Math.Max(time, _sent.ReloadPriorNextFire);
-            _sent.TimeWeaponIdle = time;
         }
 
         /// <summary>`CTFWeaponBase::ReloadSinglyPostFrame` (`:2657-2674`).</summary>
