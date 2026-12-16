@@ -58716,6 +58716,14 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `CTFRevolver_Secondary` has no link of its own in the SDK, so no demo names it.
      Tests: two Scene tests (5 cases, three of them controls that passed while red) and two refusal cases. Red first
      (Scene 2 of 244). Sabotage: one run, 5 reds against 5 predicted.
+
+     **The Cleaner's Carbine (2026-12-16):** `CTFChargedSMG` is ported (`tf_weapon_smg.cpp:83-172`; read from published
+     source). It is the SMG, whose `CanFireCriticalShot` it inherits.
+     What refuses: every secondary. `SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`, which is
+     not held, so it refuses with every gun's. Below a full charge the real secondary does nothing: refusing is more than
+     needed, never less.
+     Tests: one reload case, two crit cases and one refusal case. Red first (Scene 2 of 248). Sabotage: two runs, 4 reds
+     against 4 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

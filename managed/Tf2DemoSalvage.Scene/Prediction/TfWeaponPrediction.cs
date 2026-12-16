@@ -79,7 +79,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit, and
     /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot makes
     /// a client projectile and refuses (<c>FireProjectile</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
-    /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules.
+    /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules. And the Cleaner's
+    /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -89,7 +90,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -2224,13 +2225,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and with no headshot `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`),
+        /// `CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and with no headshot `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`,
+        /// the Cleaner's Carbine's too),
         /// `CTFRevolver`'s (`tf_weapon_revolver.cpp:97-118`, no target so no distance) and `CTFSniperRifle`'s
         /// (`tf_weapon_sniperrifle.cpp:1004-1060`), which crits only when boosted. The rifle's clear of
         /// `m_bCurrentAttackIsCrit` is overwritten by the caller's result.
         /// </summary>
         private bool CanFireCriticalShot() =>
-            _sniper ? IsCritBoosted() : _className is not ("CTFSMG" or "CTFRevolver") || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
+            _sniper ? IsCritBoosted() : _className is not ("CTFSMG" or "CTFChargedSMG" or "CTFRevolver") || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
 
         /// <summary>`CBaseCombatWeapon::AddToCritBucket` (`basecombatweapon_shared.cpp:1589-1600`).</summary>
         private void AddToCritBucket(float amount)

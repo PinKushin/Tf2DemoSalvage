@@ -193,11 +193,14 @@ public sealed class TfWeaponPredictionConformanceTests
     /// only when it cannot headshot, "Base revolver still randomly crits. Ambassador doesn't." `CanHeadshot` is
     /// `set_weapon_mode` 1 (`tf_weapon_revolver.h:49`). The control is the stock revolver on the same critting roll.
     /// </summary>
-    [TestCase(1f, false)]
-    [TestCase(0f, true)]
-    public void Run_AnAmbassadorRoll_NeverCritsUnboosted(float mode, bool crits)
+    /// The Cleaner's Carbine inherits `CTFSMG`'s, the same rule (`tf_weapon_smg.cpp:83-96`).
+    [TestCase("CTFRevolver", 1f, false)]
+    [TestCase("CTFRevolver", 0f, true)]
+    [TestCase("CTFChargedSMG", 1f, false)]
+    [TestCase("CTFChargedSMG", 0f, true)]
+    public void Run_AHeadshotWeaponRoll_NeverCritsUnboosted(string className, float mode, bool crits)
     {
-        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false);
         int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate) < 200);
 
         new TfWeaponPrediction(Scripts(), OwnAttribute(player, "set_weapon_mode", mode), items: null)
@@ -1529,6 +1532,7 @@ public sealed class TfWeaponPredictionConformanceTests
     /// </summary>
     [TestCase("CTFSMG")]
     [TestCase("CTFSyringeGun")]
+    [TestCase("CTFChargedSMG")]
     public void Run_AClipGunReload_WaitsTheAnimationLessAFifthThenFillsTheClip(string className)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: 0, ammo: 75);
@@ -1626,6 +1630,7 @@ public sealed class TfWeaponPredictionConformanceTests
         SodaPopperHype,
         RevolverLastShotCrits,
         RevolverSapperCrit,
+        ChargedSmgMinicrit,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1676,6 +1681,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SodaPopperHype)]
     [TestCase(Refusal.RevolverLastShotCrits)]
     [TestCase(Refusal.RevolverSapperCrit)]
+    [TestCase(Refusal.ChargedSmgMinicrit)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1704,6 +1710,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.SyringeShot or Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
                     Refusal.SodaPopperHype => "CTFSodaPopper",
                     Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
+                    Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1967,6 +1974,11 @@ public sealed class TfWeaponPredictionConformanceTests
                 hooks = OwnAttribute(player, "sapper_kills_collect_crits", 1f);
                 player.RevengeCrits = 2;
                 break;
+            case Refusal.ChargedSmgMinicrit:
+                // `CTFChargedSMG::SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`, a field not
+                // held, so every secondary refuses with every gun's (`tf_weapon_smg.cpp:101-172`).
+                buttons = InAttack2;
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2026,6 +2038,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
             ["scripts/tf_weapon_soda_popper.txt"] = Script(6),
             ["scripts/tf_weapon_revolver.txt"] = Script(6),
+            ["scripts/tf_weapon_charged_smg.txt"] = Script(25, "0.1"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
