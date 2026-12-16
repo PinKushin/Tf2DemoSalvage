@@ -76,6 +76,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// wrench whose swing counts a combo (`tf_weapon_wrench.cpp:468-542`), while its smack refuses at the trace that counts it.
     /// And <see cref="Pdas"/>, whose attack switches away and refuses, and `CTFWeaponBuilder` and `CTFWeaponSapper`, whose
     /// attack is the server's placement and refuses, and whose secondary latches like a PDA's (`c_tf_weapon_builder.cpp:143-158`).
+    /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -85,7 +86,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -744,6 +745,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_minigun)
                     {
                         SharedAttack();
+                    }
+                    else if (_className == "CTFShotgun_Revenge" && (_player.RevengeCrits > 0 || _player.Conditions.Has(PlayerConditions.CritBoosted)) && CanAttack())
+                    {
+                        // `CTFShotgun_Revenge::PrimaryAttack`'s `SetRevengeCrits( n - 1 )` after the shot (`tf_weapon_shotgun.cpp:132-146`)
+                        // spends a crit the prediction does not hold, or removes `TF_COND_CRITBOOSTED` with none left
+                        // (`tf_player_shared.cpp:14472-14488`). With neither it clamps to 0 and changes nothing.
+                        Refuse();
                     }
                     else
                     {

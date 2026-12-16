@@ -552,6 +552,12 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_iDecapitations` (`DT_TFPlayerShared`, `tf_player_shared.cpp:381`), which a kill-grown clip adds.</summary>
     public int Decapitations { get; set; }
 
+    /// <summary>
+    /// A TF player's `m_iRevengeCrits` (`DT_TFPlayerShared`, `tf_player_shared.cpp:382`), not predicted: the Frontier
+    /// Justice's shot refuses on it (<c>TfWeaponPrediction</c>).
+    /// </summary>
+    public int RevengeCrits { get; set; }
+
     /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
     public bool HasPasstimeBall { get; set; }
 

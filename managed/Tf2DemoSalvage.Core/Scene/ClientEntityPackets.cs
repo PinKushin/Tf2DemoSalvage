@@ -329,6 +329,7 @@ public sealed class ClientEntityPackets(
             entity.HasPasstimeBall = state.Integer("DT_TFPlayerShared.m_bHasPasstimeBall") is { } ball ? ball != 0 : entity.HasPasstimeBall;
             entity.ViewingCyoaPda = state.Integer("DT_TFPlayer.m_bViewingCYOAPDA") is { } pda ? pda != 0 : entity.ViewingCyoaPda;
             entity.Decapitations = state.Integer("DT_TFPlayerShared.m_iDecapitations") ?? entity.Decapitations;
+            entity.RevengeCrits = state.Integer("DT_TFPlayerShared.m_iRevengeCrits") ?? entity.RevengeCrits;
             if (sent.NextMeleeCrit)
             {
                 entity.NextMeleeCrit = state.Integer(EntityState.NextMeleeCritKey) ?? entity.NextMeleeCrit;

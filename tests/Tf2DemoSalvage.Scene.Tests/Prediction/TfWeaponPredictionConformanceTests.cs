@@ -74,13 +74,17 @@ public sealed class TfWeaponPredictionConformanceTests
     /// A shot (`CTFWeaponBaseGun::PrimaryAttack`, `tf_weaponbase_gun.cpp:74-216`): the button's press resets the next attack
     /// to now, one shell leaves the clip (`RemoveProjectileAmmo`), the next attack waits the script's 0.625 through
     /// `ApplyFireDelay` (a king's buff takes a quarter off, `tf_weaponbase.cpp:1922-1925`), idle waits the fire animation's
-    /// 0.4, a single reloader goes back to the reload's start, and the shot is counted.
+    /// 0.4, a single reloader goes back to the reload's start, and the shot is counted. The Frontier Justice's
+    /// `CTFShotgun_Revenge::PrimaryAttack` (`tf_weapon_shotgun.cpp:132-146`) is the shotgun's with no revenge crits and no
+    /// crit boost, where `SetRevengeCrits( -1 )` clamps to the 0 it holds and changes no condition
+    /// (`tf_player_shared.cpp:14472-14488`).
     /// </summary>
-    [TestCase(false, 10.625f)]
-    [TestCase(true, 10f + (0.625f * 0.75f))]
-    public void Run_AShotgunFiring_TakesAShellAndWaitsItsFireDelay(bool kingBuffed, float nextAttack)
+    [TestCase(false, 10.625f, "CTFShotgun_Soldier")]
+    [TestCase(true, 10f + (0.625f * 0.75f), "CTFShotgun_Soldier")]
+    [TestCase(false, 10.625f, "CTFShotgun_Revenge")]
+    public void Run_AShotgunFiring_TakesAShellAndWaitsItsFireDelay(bool kingBuffed, float nextAttack, string className)
     {
-        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build(className, reloadsSingly: true);
         weapon.Weapon = weapon.Weapon with { ReloadMode = 1 };
         if (kingBuffed)
         {
@@ -1496,6 +1500,8 @@ public sealed class TfWeaponPredictionConformanceTests
         PdaDisguiseImpulse,
         BuilderPrimary,
         SapperCloak,
+        RevengeCritSpent,
+        RevengeCritBoostRemoved,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1539,6 +1545,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.PdaDisguiseImpulse)]
     [TestCase(Refusal.BuilderPrimary)]
     [TestCase(Refusal.SapperCloak)]
+    [TestCase(Refusal.RevengeCritSpent)]
+    [TestCase(Refusal.RevengeCritBoostRemoved)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1563,6 +1571,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     >= Refusal.PdaCancel and <= Refusal.PdaDisguiseImpulse => "CTFWeaponPDA_Spy",
                     Refusal.BuilderPrimary => "CTFWeaponBuilder",
                     Refusal.SapperCloak => "CTFWeaponSapper",
+                    Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1788,6 +1797,17 @@ public sealed class TfWeaponPredictionConformanceTests
                 player.PlayerClass = ClassSpy;
                 weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
                 break;
+            case Refusal.RevengeCritSpent:
+                // `SetRevengeCrits` spends one, a field the prediction does not hold, and may change `TF_COND_CRITBOOSTED`
+                // (`tf_weapon_shotgun.cpp:140-145`, `tf_player_shared.cpp:14472-14488`).
+                buttons = InAttack;
+                player.RevengeCrits = 2;
+                break;
+            case Refusal.RevengeCritBoostRemoved:
+                // With none left, a crit boost from anywhere is removed by the shot.
+                buttons = InAttack;
+                player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1843,6 +1863,7 @@ public sealed class TfWeaponPredictionConformanceTests
         Dictionary<string, byte[]> files = new()
         {
             ["scripts/tf_weapon_shotgun_soldier.txt"] = Script(6),
+            ["scripts/tf_weapon_sentry_revenge.txt"] = Script(6),
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),

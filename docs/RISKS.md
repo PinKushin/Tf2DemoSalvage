@@ -58642,6 +58642,21 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: two cases added to the PDA test (the builder's latched case is a control that passed while red) and two
      refusal cases. Red first. Sabotage: three sabotages in one run, 6 reds against 6 predicted. The shared cloak
      sabotage also reddened the knife's and the PDA's cloak cases.
+
+     **The Frontier Justice (2026-12-15):** `CTFShotgun_Revenge` is ported (`tf_weapon_shotgun.cpp:132-146`,
+     `tf_player_shared.cpp:14472-14488`, `tf_weaponbase.cpp:6647`; read from published source). Its shot is the
+     shotgun's, then `SetRevengeCrits( n - 1 )`.
+     What runs:
+     - The shot with no revenge crits and no `TF_COND_CRITBOOSTED`. The decrement clamps to the 0 it holds and changes no
+       condition.
+     What refuses:
+     - A shot with revenge crits. `m_iRevengeCrits` is not predicted (absent from `CTFPlayerShared`'s prediction data,
+       `tf_player_shared.cpp:444-469`), and spending the last one removes the condition.
+     - A shot with none left and `TF_COND_CRITBOOSTED` from anywhere, which the shot removes when
+       `CanHaveRevengeCrits` holds. That hook reads attributes, so the refusal covers more than it needs to and never less.
+     New field: `ClientEntity.RevengeCrits`, received from `DT_TFPlayerShared.m_iRevengeCrits` (`:382`).
+     Tests: one shotgun case, two refusal cases and one Core field. Red first (Core 1 of 32; the Scene case reddened with
+     the class removed). Sabotage: three runs, 4 reds against 4 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
