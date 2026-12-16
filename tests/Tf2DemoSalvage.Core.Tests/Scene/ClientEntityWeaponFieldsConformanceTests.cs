@@ -353,6 +353,24 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A flare gun's `m_flChargeBeginTime` is sent and not predicted (`DT_WeaponFlareGun`, `tf_weapon_flaregun.cpp:26-35`),
+    /// the Manmelter's charge, which stops a flare gun's attack; the control sends no field and keeps 0.
+    /// </summary>
+    [TestCase(true, 7.5f)]
+    [TestCase(false, 0f)]
+    public void Apply_AFlareGun_TakesChargeBeginTime(bool sent, float charge)
+    {
+        ClientEntity flareGun = Received(
+            Weapon,
+            player: false,
+            sent
+                ? Property(0, "DT_WeaponFlareGun", "m_flChargeBeginTime", PropertyValue.FromFloat(7.5f), SendPropType.Float)
+                : Property(0, "DT_WeaponGrenadeLauncher", "m_iGoalTube", PropertyValue.FromInt(1)));
+
+        flareGun.Weapon.ChargeBeginTime.ShouldBe(charge);
+    }
+
+    /// <summary>
     /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
     /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
     /// </summary>

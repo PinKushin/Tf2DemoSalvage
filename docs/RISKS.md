@@ -58750,8 +58750,11 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      does not stop the shot.
      What refuses: a lit `m_flChargeBeginTime`. It is received and not predicted (`:28-35`). It stops the attack, and the
      frame stops the charge (`:115-142`, `:248-276`).
-     Not checked: whether a flare gun's `m_flChargeBeginTime` lands in `WeaponSent.ChargeBeginTime` on a real demo. Only
-     the Manmelter's secondary lights it, so on this class the guard is defensive.
+     At first the field was not received. `WeaponSent.ChargeBeginTime` is read by table-qualified name, and only the
+     pipebomb launcher's and the flamethrower's tables were named, so the guard could never fire on a real demo. The
+     follow-up commit receives `DT_WeaponFlareGun.m_flChargeBeginTime` too
+     (`Apply_AFlareGun_TakesChargeBeginTime`; red first, Core 1 of 36). Only the Manmelter's secondary lights it, so on
+     this class the guard is defensive.
      Not run: `Holster` and `Deploy`, because a switch refuses the whole command.
      Tests: two firing cases and one refusal case. Red first (Scene 2 of 259). Sabotage: three runs, 6 reds against 6
      predicted.

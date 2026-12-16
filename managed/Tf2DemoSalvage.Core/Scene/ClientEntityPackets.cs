@@ -389,7 +389,8 @@ public sealed class ClientEntityPackets(
         weapon.Energy = state.Number("DT_TFWeaponBase.m_flEnergy") ?? weapon.Energy;
         weapon.EffectBarRegenTime = state.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? weapon.EffectBarRegenTime;
         weapon.ChargeBeginTime = state.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime")
-            ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? weapon.ChargeBeginTime;
+            ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? state.Number("DT_WeaponFlareGun.m_flChargeBeginTime")
+            ?? weapon.ChargeBeginTime;
         weapon.WeaponState = state.MinigunWeaponState() ?? state.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? weapon.WeaponState;
         weapon.ChargedDamage = state.Number("DT_SniperRifleLocalData.m_flChargedDamage") ?? weapon.ChargedDamage;
         weapon.Healing = state.Integer("DT_WeaponMedigun.m_bHealing") is { } healing ? healing != 0 : weapon.Healing;

@@ -28,7 +28,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="ChargeBeginTime">
 /// A pipebomb launcher's (and so a bow's) `m_flChargeBeginTime`, predicted (`tf_weapon_pipebomblauncher.cpp:59-63`) and sent
 /// to its owner alone (`DT_PipebombLauncherLocalData`, `:40-48`); a flamethrower's, predicted and sent to everyone
-/// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); 0, the constructors', for any other class.
+/// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); a flare gun's, sent and not predicted
+/// (`DT_WeaponFlareGun`, `tf_weapon_flaregun.cpp:26-35`); 0, the constructors', for any other class.
 /// </param>
 /// <param name="WeaponState">
 /// A minigun's `m_iWeaponState`, `MinigunState_t` (`tf_weapon_minigun.h:27-35`): predicted (`tf_weapon_minigun.cpp:56-60`)
