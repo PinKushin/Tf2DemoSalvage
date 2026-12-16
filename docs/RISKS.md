@@ -58926,6 +58926,19 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: two idle cases (the jar is the reference), one refusal case. Red first (1 of 329). Sabotage: 1 red against 1
      predicted.
      Left: the rest.
+
+     **The Wrangler (2026-12-16):** `CTFLaserPointer` is ported (`tf_weapon_laser_pointer.cpp`,
+     `tf_weapon_laser_pointer.h`; read from published source). On the client both attacks are `CanAttack` alone; the
+     sentry's orders, the laser dot and the `ACT_ITEM1_VM_RELOAD` firing animation are `GAME_DLL`. So the base frame runs
+     with attacks that change nothing. Its secondary is not a gun's refused one. `UsesClipsForAmmo1` is overridden false,
+     so an empty clip with reserve attacks rather than firing on empty. Its post-frame return to idle reads an ideal
+     activity that only the server sets, and its hand idle is `GAME_DLL`, so neither runs on the client.
+     `m_bDeployed` gates the frame. It is client-local, set by `Deploy` and cleared by `Holster`, so it is taken as
+     true for the active weapon.
+     The refusal test's unsupported class is now the grappling hook.
+     Tests: three Wrangler cases, the rocket launcher as the control. Red first (2 of 332). Sabotage: two runs, 4 red
+     against 4 predicted.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

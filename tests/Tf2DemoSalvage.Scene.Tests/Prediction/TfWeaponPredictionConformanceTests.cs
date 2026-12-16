@@ -810,6 +810,30 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Wrangler's `CTFLaserPointer` attacks are `CanAttack` alone on the client; the sentry's orders are `GAME_DLL`
+    /// (`tf_weapon_laser_pointer.cpp`, `PrimaryAttack`, `SecondaryAttack`). So the base frame runs (`m_fFireDuration`
+    /// grows, a press resets the next attack to now) and the secondary is not a gun's refused one. Its `UsesClipsForAmmo1`
+    /// is false whatever the script's clip, so an empty clip with reserve still attacks rather than firing on empty. The
+    /// control is the rocket launcher, whose secondary refuses.
+    /// </summary>
+    [TestCase("CTFLaserPointer", InAttack, 4, 0.25f, 10f, false)]
+    [TestCase("CTFLaserPointer", InAttack | InAttack2, 4, 0.25f, 10f, false)]
+    [TestCase("CTFLaserPointer", InAttack, 0, 0.25f, 10f, false)]
+    [TestCase("CTFRocketLauncher", InAttack | InAttack2, 4, 0f, 5f, false)]
+    public void Run_AWranglerAttacking_RunsTheBaseFrameAndOrdersNothing(
+        string className, int buttons, int clip, float fireDuration, float nextAttack, bool fireOnEmpty)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: clip);
+        list.IntervalPerTick = 0.25f;
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 5f };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.WeaponLocal.FireDuration, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.Clip1, weapon.WeaponLocal.FireOnEmpty)
+            .ShouldBe((fireDuration, nextAttack, clip, fireOnEmpty));
+    }
+
+    /// <summary>
     /// The Gas Passer's `CTFJarGas` changes nothing in a frame with both attacks up (`tf_weapon_jar_gas.cpp`): its
     /// `CanAttack` is asked only by an attack, so with no button it idles as `CTFJar` does, the reference case.
     /// </summary>
@@ -2090,7 +2114,7 @@ public sealed class TfWeaponPredictionConformanceTests
             Build(
                 refusal switch
                 {
-                    Refusal.UnsupportedClass => "CTFLaserPointer",
+                    Refusal.UnsupportedClass => "CTFGrapplingHook",
                     Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat",
                     Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
@@ -2595,6 +2619,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_flaregun.txt"] = Script(1, "2", projectile: "projectile_flare"),
             ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar"),
             ["scripts/tf_weapon_jar_gas.txt"] = Script(-1, "2", projectile: "projectile_jar_gas"),
+            ["scripts/tf_weapon_laser_pointer.txt"] = Script(4),
             ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),

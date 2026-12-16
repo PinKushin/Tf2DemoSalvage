@@ -92,7 +92,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// predicted only idling: its zoom, charge and shot refuse. And the Dragon's Fury's `CTFWeaponFlameBall`, likewise
     /// predicted only idling. And the Manmelter's `CTFFlareGun_Revenge`, an energy weapon at the base's shot cost whose
     /// flare is the flare gun's, and whose vacuum and revenge crit refuse. And the Gas Passer's `CTFJarGas`, predicted only
-    /// with both attacks up.
+    /// with both attacks up. And the Wrangler's `CTFLaserPointer`, whose attacks order the sentry on the server alone.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -105,7 +105,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
-        "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge", "CTFJarGas",
+        "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge", "CTFJarGas", "CTFLaserPointer",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -752,6 +752,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         PrimaryAttack();
                     }
                 }
+                else if (_className == "CTFLaserPointer")
+                {
+                    // `CTFLaserPointer::SecondaryAttack` is `CanAttack` alone on the client; the sentry's rocket is
+                    // `GAME_DLL` (`tf_weapon_laser_pointer.cpp`). `ShouldBlockPrimaryFire` is the base's false.
+                }
                 else if (_className == "CTFFlareGun")
                 {
                     // `CTFFlareGun::SecondaryAttack` is the Detonator's guards on the client; the detonation is `GAME_DLL`
@@ -892,6 +897,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_grenade)
                     {
                         GrenadePrimaryAttack();
+                    }
+                    else if (_className == "CTFLaserPointer")
+                    {
+                        // `CTFLaserPointer::PrimaryAttack` is `CanAttack` alone on the client; the sentry's order is
+                        // `GAME_DLL` (`tf_weapon_laser_pointer.cpp`).
                     }
                     else if (_sticky)
                     {
@@ -2964,7 +2974,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return hasPrimary || hasSecondary;
         }
 
-        private bool UsesClipsForAmmo1() => MaxClip1() != -1;
+        /// <summary>`UsesClipsForAmmo1`: the Wrangler's is false (`tf_weapon_laser_pointer.h`).</summary>
+        private bool UsesClipsForAmmo1() => _className != "CTFLaserPointer" && MaxClip1() != -1;
 
         private int MaxClip1() => _energy
             ? (int)MaxEnergy()
