@@ -810,6 +810,21 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Gas Passer's `CTFJarGas` changes nothing in a frame with both attacks up (`tf_weapon_jar_gas.cpp`): its
+    /// `CanAttack` is asked only by an attack, so with no button it idles as `CTFJar` does, the reference case.
+    /// </summary>
+    [TestCase("CTFJarGas")]
+    [TestCase("CTFJar")]
+    public void Run_AGasPasserDueItsIdle_IdlesAsAJar(string className)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1);
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Sequence.ShouldBe(Idle);
+    }
+
+    /// <summary>
     /// The Manmelter's `CTFFlareGun_Revenge::PrimaryAttack` (`tf_weapon_flaregun.cpp`) is the flare gun's with no revenge
     /// crit to spend. Its shot takes nothing from the clip, since an energy weapon's `GetAmmoPerShot` is 0
     /// (`tf_weaponbase_gun.cpp:455-471`), and nothing drains its energy. Its ID is `TF_WEAPON_FLAREGUN_REVENGE`, so a
@@ -1975,6 +1990,7 @@ public sealed class TfWeaponPredictionConformanceTests
         FlareGunCharging,
         JarSpecialSkill,
         JarRecharging,
+        GasPasserThrow,
         CaberSmack,
         SandmanBall,
         BannerHorn,
@@ -2046,6 +2062,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.FlareGunCharging)]
     [TestCase(Refusal.JarSpecialSkill)]
     [TestCase(Refusal.JarRecharging)]
+    [TestCase(Refusal.GasPasserThrow)]
     [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.SandmanBall)]
     [TestCase(Refusal.BannerHorn)]
@@ -2094,6 +2111,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     Refusal.FlareGunCharging => "CTFFlareGun",
                     Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
+                    Refusal.GasPasserThrow => "CTFJarGas",
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
                     Refusal.BannerHorn => "CTFBuffItem",
@@ -2414,6 +2432,12 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack | InAttack2;
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
                 break;
+            case Refusal.GasPasserThrow:
+                // `CTFJarGas::CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
+                // which the prediction does not hold. The primary is held, so an unrefused frame would throw.
+                buttons = InAttack;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+                break;
             case Refusal.JarRecharging:
                 // A recharge running: the frame's `CheckEffectBarRegen` gives the jar back when it ends, on the server
                 // alone (`tf_weaponbase.cpp:6544-6590`). The primary is held, so an unrefused frame would throw.
@@ -2570,6 +2594,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_crossbow.txt"] = Script(1, "0.24", projectile: "projectile_healing_bolt"),
             ["scripts/tf_weapon_flaregun.txt"] = Script(1, "2", projectile: "projectile_flare"),
             ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar"),
+            ["scripts/tf_weapon_jar_gas.txt"] = Script(-1, "2", projectile: "projectile_jar_gas"),
             ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),

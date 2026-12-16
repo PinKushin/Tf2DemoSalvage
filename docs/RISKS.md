@@ -58906,6 +58906,26 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: two shot cases, three idle cases, three refusal cases. Red first (4 of 326). Sabotage: one run, 5 red against
      5 predicted. Neighbours: Scene 1075.
      Left: the rest.
+
+     **The grappling hook stays refused (2026-12-16):** `CTFGrapplingHook` (`tf_weapon_grapplinghook.cpp`,
+     `ItemPostFrame`, `PrimaryAttack`, `SendWeaponAnim`, `OnHookReleased`; read from published source). On the client,
+     the held-attack path fires only when a function-`static bool bFired` is false. That static is client-process
+     state: it survives every re-prediction and is never sent, so no recording can supply it. The anim remap also reads
+     `m_startFiringTimer` and `m_startPullingTimer`, `CountdownTimer`s that are neither sent nor predicted. Only the
+     release path (no attack, no action slot, or a jump while latched) is determined by received fields. Porting it would
+     need the player's `m_hGrapplingHookTarget` and `m_bUsingActionSlot` on the weapon's player, plus six `ACT_GRAPPLE_*`
+     activities, for a weapon that exists only in Mannpower. The class stays outside `Supported`, so its frames refuse
+     as an unsupported class. That is more than needed on the release path, never less.
+     Left: the rest.
+
+     **The Gas Passer (2026-12-16):** `CTFJarGas` is ported (`tf_weapon_jar_gas.cpp`, `tf_weapon_jar_gas.h`; read from
+     published source). Its `CanAttack` asks for a full secondary item charge meter, which the predicted player does not
+     hold. Only an attack asks it, so a frame with either attack button down refuses and one with both up runs as
+     `CTFJar`. The throw would refuse anyway: its `projectile_jar_gas` is not in the allowed list. Its effect bar never
+     recharges on the client (`InternalGetEffectBarRechargeTime` 0); the meter refills the jar on the server.
+     Tests: two idle cases (the jar is the reference), one refusal case. Red first (1 of 329). Sabotage: 1 red against 1
+     predicted.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

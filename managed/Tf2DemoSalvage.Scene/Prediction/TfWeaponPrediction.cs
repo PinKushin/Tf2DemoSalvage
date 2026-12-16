@@ -91,7 +91,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// at a full charge, the Mangler's only with no charged shot under way. And the Classic's `CTFSniperRifleClassic`,
     /// predicted only idling: its zoom, charge and shot refuse. And the Dragon's Fury's `CTFWeaponFlameBall`, likewise
     /// predicted only idling. And the Manmelter's `CTFFlareGun_Revenge`, an energy weapon at the base's shot cost whose
-    /// flare is the flare gun's, and whose vacuum and revenge crit refuse.
+    /// flare is the flare gun's, and whose vacuum and revenge crit refuse. And the Gas Passer's `CTFJarGas`, predicted only
+    /// with both attacks up.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -104,7 +105,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
-        "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge",
+        "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge", "CTFJarGas",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -125,8 +126,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <summary>
     /// `CTFJar` and the subclasses that change nothing in a frame on the client: Mad Milk's `CTFJarMilk` only stops
     /// particles (`tf_weapon_jar.cpp:863-898`), and `CTFCleaver` changes the speed, the recharge and the secondary
-    /// (`:931-957`). The Gas Passer's `CTFJarGas::CanAttack` reads the item charge meter (`tf_weapon_jar_gas.cpp:278-290`)
-    /// and is not run.
+    /// (`:931-957`). The Gas Passer's `CTFJarGas` never throws here: its attacks refuse.
     /// </summary>
     private static readonly FrozenSet<string> Jars = new[] { "CTFJar", "CTFJarMilk", "CTFCleaver" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -463,6 +463,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
                 // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
                 || (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _sent.ChargeBeginTime > 0f)
+                // The Gas Passer's `CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
+                // which the prediction does not hold; only an attack asks it.
+                || (_className == "CTFJarGas" && (_buttons.Buttons & (InAttack | InAttack2)) != 0)
                 // A particle cannon's charged shot, received and not predicted, fires from its frame when the charge runs
                 // out (`tf_weapon_particle_cannon.cpp`, `ItemPostFrame`, `FireChargedShot`).
                 || (_className == "CTFParticleCannon" && _sent.ChargeBeginTime > 0f)
