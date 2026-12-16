@@ -58300,8 +58300,9 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      (`:1632`, `:1675`; `OnReceivedUncompressedPacket` zeroes only `m_nCommandsPredicted`, `:276-283`). Only a view
      model's fields are copied so far: `m_nSequence`, `m_nAnimationParity`, `m_flPlaybackRate` networked and
      `m_flAnimTime` not (`baseviewmodel_shared.cpp:601-620`; `m_flCycle` is `FTYPEDESC_PRIVATE`, skipped by the copy,
-     `predictioncopy.cpp:1047`). Slots are kept by sequence: where the newest acknowledged command was never predicted,
-     the engine reads whatever its ring slot last held, and this port restores the original instead. Nothing runs on
+     `predictioncopy.cpp:1047`). ~~Slots are kept by sequence: where the newest acknowledged command was never predicted,
+     the engine reads whatever its ring slot last held, and this port restores the original instead.~~ Replaced
+     2026-12-16 by the engine's positional slots (the slots paragraph, after `ShutdownPredictables`). Nothing runs on
      the hook yet; layer 2 is the first that does. Tests: `ClientEntityPredictedFieldsConformanceTests`, five cases,
      each branch sabotaged and reddened.
   2. `CBaseCombatWeapon`/`CTFWeaponBase`'s shared state machine: fire timing, clip, reload, idle, deploy and holster.
@@ -58329,9 +58330,9 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      the command set it. The fields prediction writes but never restores (`m_iReloadStartClipAmount`, `m_IdealActivity`,
      `m_nIdealSequence`) are on the entity (`ClientEntity.WeaponUnpredicted`), so a host checkpoint carries them. The
      machine itself is shared by every copy of the host, since a checkpoint hands delegates over as they are, so the walk
-     ahead and the recorder run it on their threads; a lock guards its caches. Open: the scripts are read at the first predicted command, where the engine precaches them at level start
-     (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`); `PostNetworkDataReceived`'s error check over the weapon
-     fields, split off as B946 (D290). Tests: `TfWeaponPredictionConformanceTests` (15) and
+     ahead and the recorder run it on their threads; a lock guards its caches. ~~Open: the scripts are read at the first predicted command, where the engine precaches them at level start
+     (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`)~~: fixed 2026-12-16 (the weapon scripts paragraph).
+     `PostNetworkDataReceived`'s error check over the weapon fields is split off as B946 (D290). Tests: `TfWeaponPredictionConformanceTests` (15) and
      `ViewerPresenterTests.WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt`, each branch
      sabotaged one at a time. No predicted reload has been drawn: the test install has no scripts.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
@@ -59262,6 +59263,11 @@ predicted** (B860 review 15, Sonnet): prediction is only initialised per entity 
 changes owner is not measured. Fix shape: model the swap as a step of the
 entity's own schedule, which B860's hold then sees; and run the recorded user commands through the weapons' prediction as D205 does the recorder's movement, keep the history it latches,
 and sample it at the predicted time; a conformance test predicting a weapon's cycle at a frame first. *Not fixed*.
+**Checked 2026-12-16: the two schedule items are the timeline's alone (D283).** The host keeps a predictable predicted
+until the wholesale shutdown: `ClientEntityList` clears `Predictable` only in `PreEntityPacketReceived`'s
+`ShutdownPredictables`, and never on an owner change, as in the engine. That shutdown keeps the history, as
+`SetPredictable( false )` does. The weapon taken from the recorder and prediction turning off both live only in
+`DemoTimeline.ScheduleFor`, which the host replaces.
 
 ## B860 — after the interpolation delay rises, the viewer re-blends what the engine holds (2026-11-25) — FIXED (2026-11-25; predicted entities' drawn values interim, B862)
 
