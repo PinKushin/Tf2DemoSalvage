@@ -58510,8 +58510,38 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      The zoomed rifle that cannot attack has no test: its refusal and its absence leave the same output, because the
      frame returns there either way. The movement half of `m_bJumping` is
      `TfGameMovementModeConformanceTests.ProcessMovement_JumpingFromTheGround_SetsJumping` and
-     `ProcessMovement_AJumpThatLandsOrMeetsWater_ClearsJumping`. Left: medigun, bow, PDAs and builders, knife, robot arm,
-     and the rest.
+     `ProcessMovement_AJumpThatLandsOrMeetsWater_ClearsJumping`.
+
+     **The medigun (2026-12-15):** `CWeaponMedigun`'s frame is ported (`tf_weapon_medigun.cpp:1531-1631`; read from
+     published source). It calls no base frame. What runs:
+     - A gun that cannot attack detaches and returns (`RemoveHealingTarget`, `:1655-1746`): the target is cleared, and a
+       healing gun sends `ACT_MP_ATTACK_STAND_POSTFIRE` and stops healing.
+     - With the attack up, a healing gun detaches the same way. `m_bAttacking` is false at the start of every frame.
+     - `tf_medigun_autoheal` (a client convar, 0 by default; `TfWeaponPrediction.MedigunAutoHeal`) latches the button in
+       `m_bCanChangeTarget`, and a healing gun that is no longer the active weapon detaches.
+     - The übercharge is denied when the charge is short of full, or short of the Vaccinator's quarter chunk, or already
+       draining. A Vaccinator already under its resist's übercharge returns, unless a patient lacks that condition.
+     - `CWeaponMedigun::WeaponIdle` waits for the idle time before the base's lowered branches.
+
+     What refuses:
+     - Every heal. `PrimaryAttack` finds its patient with traces this machine does not run, and with autoheal a healing
+       gun heals with the button up.
+     - Every release, because it adds conditions. `CanRecieveMedigunChargeEffect`'s deny only plays a sound, but this
+       port refuses it too, which refuses more than the engine changes, never less.
+     - A holstered medigun with a released charge, whose `ItemHolsterFrame` runs `DrainCharge`, which is not ported.
+
+     New fields: `WeaponSent.Healing`, `Attacking`, `ChargeRelease`, `ChargeLevel` (the local or the non-local table) and
+     `HealingTarget` (resolved through its serial); `WeaponHeld.CanChangeTarget`, true at creation; and
+     `ClientEntity.MedigunResistType`, networked and not predicted. Not held: `m_bHolstered`, which no frame here
+     writes; `m_bAttack2Down`, `m_bAttack3Down` and `m_bReloadDown`, whose only readers are the server's or the drain;
+     `m_hLastHealingTarget`, which only the server reads; and `m_DetachedTargets`, whose only reader is `DrainCharge`.
+     **Porting `DrainCharge` (from `ConditionThink` or the holster frame) must add that list first.** The active gun's
+     drain runs in the player's condition think, outside the weapon command, so the predicted charge is the received one.
+     Tests: five Scene tests (17 cases), three refusal cases, and one Core receive test (3). The refusal and release
+     cases passed while red, because an unsupported class refuses everything. Sabotage covered them: four disjoint
+     runs, thirteen sabotages, every one reddening a test. In one run I predicted four reddened tests and got one. The
+     prediction was wrong, not the suite: the base idle checks the time itself except on the lowered-activity branch.
+     Left: bow, PDAs and builders, knife, robot arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

@@ -170,6 +170,9 @@ public sealed class ClientEntityPackets(
                         // reads the two.
                         UnzoomTime = -1f,
                         RezoomTime = -1f,
+
+                        // A medigun's `WeaponReset` (`tf_weapon_medigun.cpp:286`).
+                        CanChangeTarget = true,
                     };
 
                     // `CBaseCombatWeapon::CBaseCombatWeapon` (`basecombatweapon_shared.cpp:104-106`), the bucket at the
@@ -344,7 +347,8 @@ public sealed class ClientEntityPackets(
         if (entity.IsTfWeapon)
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
-            ReceiveWeapon(ref entity.Weapon, state);
+            ReceiveWeapon(ref entity.Weapon, state, table);
+            entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.ConsecutiveShots = state.Integer("DT_TFWeaponBase.m_iConsecutiveShots") ?? entity.ConsecutiveShots;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
@@ -361,7 +365,7 @@ public sealed class ClientEntityPackets(
     /// leaves a field its update does not name; one it sent once is the last value, which is what the restore before each
     /// unpack (`c_baseentity.cpp:4613-4639`) and the unpack together leave.
     /// </summary>
-    private static void ReceiveWeapon(ref WeaponSent weapon, EntityState state)
+    private static void ReceiveWeapon(ref WeaponSent weapon, EntityState state, EntityStateTable table)
     {
         weapon.NextPrimaryAttack = state.Number("DT_LocalActiveWeaponData.m_flNextPrimaryAttack") ?? weapon.NextPrimaryAttack;
         weapon.NextSecondaryAttack = state.Number("DT_LocalActiveWeaponData.m_flNextSecondaryAttack") ?? weapon.NextSecondaryAttack;
@@ -387,6 +391,12 @@ public sealed class ClientEntityPackets(
             ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? weapon.ChargeBeginTime;
         weapon.WeaponState = state.MinigunWeaponState() ?? state.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? weapon.WeaponState;
         weapon.ChargedDamage = state.Number("DT_SniperRifleLocalData.m_flChargedDamage") ?? weapon.ChargedDamage;
+        weapon.Healing = state.Integer("DT_WeaponMedigun.m_bHealing") is { } healing ? healing != 0 : weapon.Healing;
+        weapon.Attacking = state.Integer("DT_WeaponMedigun.m_bAttacking") is { } attacking ? attacking != 0 : weapon.Attacking;
+        weapon.ChargeRelease = state.Integer("DT_WeaponMedigun.m_bChargeRelease") is { } release ? release != 0 : weapon.ChargeRelease;
+        weapon.ChargeLevel = state.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel")
+            ?? state.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel") ?? weapon.ChargeLevel;
+        weapon.HealingTarget = state.Integer("DT_WeaponMedigun.m_hHealingTarget") is { } target ? table.Resolve(target) : weapon.HealingTarget;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);

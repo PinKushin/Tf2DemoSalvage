@@ -519,6 +519,12 @@ public sealed class ClientEntity
     public int PipebombCount { get; set; }
 
     /// <summary>
+    /// A medigun's `m_nChargeResistType` (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-170`), networked and not predicted:
+    /// the client never cycles it (`CycleResistType` is the server's, `:1618-1622`); 0 until sent.
+    /// </summary>
+    public int MedigunResistType { get; set; }
+
+    /// <summary>
     /// A TF weapon's `m_iConsecutiveShots` (`DT_TFWeaponBase`), networked and not predicted, so a predicted shot adds to it
     /// until the next packet sets it.
     /// </summary>

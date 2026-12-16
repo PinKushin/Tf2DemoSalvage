@@ -67,7 +67,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <c>SharedAttack</c>. And `CTFFlameThrower`, whose frame is <c>FlamePostFrame</c>: its airblasts and idles, while
     /// a due flame refuses at its wall trace. And `CTFSniperRifle` with the Bazaar Bargain's `CTFSniperRifleDecap`, whose
     /// frame is <c>SniperPostFrame</c>: the charge, the shot and the rezoom's timers, while every zoom refuses;
-    /// `CTFSniperRifleClassic` has its own frame and is not run.
+    /// `CTFSniperRifleClassic` has its own frame and is not run. And `CWeaponMedigun`, whose frame is <c>MedigunPostFrame</c>:
+    /// detaching, the autoheal latch, the übercharge's denial and the idle, while a heal refuses at its trace and a release
+    /// at its conditions.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -75,7 +77,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
-        "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap",
+        "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -133,6 +135,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// </summary>
     public Func<bool> FlipViewModels { get; init; } = static () => false;
 
+    /// <summary>
+    /// `GetMedigunAutoHeal()` on the client: the watcher's `tf_medigun_autoheal`, 0 by default
+    /// (`tf_weapon_medigun.cpp:82`, `c_tf_player.h:297`).
+    /// </summary>
+    public Func<bool> MedigunAutoHeal { get; init; } = static () => false;
+
     /// <summary>One command, as <see cref="ClientEntityList.CommandSimulation"/> runs it.</summary>
     /// <param name="list">The entities.</param>
     /// <param name="command">The command.</param>
@@ -176,7 +184,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
 
-        if (weapons.Any(weapon => weapon != active && weapon.Weapon.EffectBarRegenTime != 0f)
+        // A holstered medigun's `ItemHolsterFrame` drains a released übercharge (`DrainCharge`, `tf_weapon_medigun.cpp:1422-1432`),
+        // which this port does not run.
+        if (weapons.Any(weapon => weapon != active
+                && (weapon.Weapon.EffectBarRegenTime != 0f || (weapon.Weapon.ChargeRelease && weapon.Item?.ClassName == "CWeaponMedigun")))
             || player.LifeState != LifeAlive
             || player.OffHandWeapon is not null
             || weapons.Any(weapon => weapon.Item is { } item && Int(OnItem(player, item, "is_passive_weapon", 0f)) != 0))
@@ -245,6 +256,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const double ChargePerSec = 50.0, UnchargePerSec = 75.0;
         private const float ChargedDamageMax = 150f, ZoomTime = 0.3f;
 
+        // WEAPON_IS_ACTIVE (shareddefs.h:298); MEDIGUN_RESIST (tf_weapon_medigun.h:23-29); MEDIGUN_CHARGE_BULLET_RESIST,
+        // MEDIGUN_NUM_RESISTS (tf_shareddefs.h:588-597, tf_weapon_medigun.h:31-37); TF_COND_MEDIGUN_UBER_BULLET_RESIST, the
+        // first of three in g_MedigunResistConditions' order (tf_shareddefs.h:748-750, tf_weapon_medigun.cpp:66-71).
+        private const int WeaponIsActive = 2, MedigunResist = 3, ChargeBulletResist = 3, NumResists = 3, UberBulletResist = 58;
+
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
         private static readonly int ActVmIdleLowered = SharedActivities.IndexOf("ACT_VM_IDLE_LOWERED");
@@ -281,6 +297,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _minigun;
         private readonly bool _flame;
         private readonly bool _sniper;
+        private readonly bool _medigun;
         private bool _refused;
 
         public WeaponCommand(
@@ -298,6 +315,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _minigun = item.ClassName == "CTFMinigun";
             _flame = item.ClassName == "CTFFlameThrower";
             _sniper = item.ClassName is "CTFSniperRifle" or "CTFSniperRifleDecap";
+            _medigun = item.ClassName == "CWeaponMedigun";
             _owner = owner;
             _list = list;
             _player = player;
@@ -347,6 +365,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_sniper)
             {
                 SniperPostFrame();
+            }
+            else if (_medigun)
+            {
+                MedigunPostFrame();
             }
             else
             {
@@ -1120,6 +1142,120 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             _sent.WeaponState = state;
+        }
+
+        /// <summary>
+        /// `CWeaponMedigun::ItemPostFrame` (`tf_weapon_medigun.cpp:1531-1631`), which calls no base. `PrimaryAttack`
+        /// (`:1752-1802`) finds its patient by `FindAndHealTargets`' traces, which this machine does not run, so every heal
+        /// refuses; the heal sounds are effects. The shield (`CreateMedigunShield`) and `CycleResistType` are the server's,
+        /// so `m_bAttack3Down` and `m_bReloadDown` change nothing here, and `m_bAttack2Down` is read only by the
+        /// Vaccinator's drain.
+        /// </summary>
+        private void MedigunPostFrame()
+        {
+            if (!CanAttack())
+            {
+                RemoveHealingTarget();
+                return;
+            }
+
+            _sent.Attacking = false;
+            bool attack = (_buttons.Buttons & InAttack) != 0;
+            if (_owner.MedigunAutoHeal())
+            {
+                if (!attack)
+                {
+                    _local.CanChangeTarget = true;
+                }
+                else if (_local.CanChangeTarget)
+                {
+                    // "can't change again until we release the attack button".
+                    RemoveHealingTarget();
+                    _local.CanChangeTarget = false;
+                }
+
+                if (_sent.Healing && (_sent.State != WeaponIsActive || _player.Conditions.Has(PlayerConditions.Taunting)))
+                {
+                    RemoveHealingTarget();
+                }
+                else if (_sent.Healing || attack)
+                {
+                    Refuse();
+                    return;
+                }
+            }
+            else if (attack)
+            {
+                Refuse();
+                return;
+            }
+            else if (_sent.Healing)
+            {
+                // "Detach from the player if they release the attack button."
+                RemoveHealingTarget();
+            }
+
+            if ((_buttons.Buttons & InAttack2) != 0)
+            {
+                MedigunSecondaryAttack();
+                if (_refused)
+                {
+                    return;
+                }
+            }
+
+            // `CWeaponMedigun::WeaponIdle` (`:2017-2030`). Its welding loop needs `m_bHealing`, which only a refused heal
+            // leaves set, so the base's idle is all that is reached.
+            if (_now > _sent.TimeWeaponIdle)
+            {
+                WeaponIdle();
+            }
+        }
+
+        /// <summary>
+        /// `CWeaponMedigun::RemoveHealingTarget` (`:1655-1746`) on the client. `DoAnimationEvent` is the player drawn.
+        /// </summary>
+        /// <remarks>
+        /// ponytail: a released charge's `m_DetachedTargets` (`:1663-1680`) and `m_hLastHealingTarget` (`:1726`) are not held:
+        /// the list's one reader is `DrainCharge`, and the handle's are the server's. Porting `DrainCharge` needs the list.
+        /// </remarks>
+        private void RemoveHealingTarget()
+        {
+            _sent.HealingTarget = null;
+            if (_sent.Healing)
+            {
+                SendWeaponAnim("ACT_MP_ATTACK_STAND_POSTFIRE");
+            }
+
+            _sent.Healing = false;
+        }
+
+        /// <summary>
+        /// `CWeaponMedigun::SecondaryAttack` (`:1807-1877`), behind the frame's `CanAttack`. A denied übercharge flashes and
+        /// sounds alone; a release adds conditions, through `CanRecieveMedigunChargeEffect` or after it, so it refuses.
+        /// </summary>
+        private void MedigunSecondaryAttack()
+        {
+            bool resist = Int(OnWeapon("set_weapon_mode", 0f)) == MedigunResist;
+            if (resist)
+            {
+                // `GetResistType` (`:906-915`) of `GetChargeType` (`:818-833`), as C++'s `%` truncates.
+                int uber = UberBulletResist + ((Int(OnWeapon("set_charge_type", 0f)) + _weapon.MedigunResistType - ChargeBulletResist) % NumResists);
+                if (_player.Conditions.Has(uber)
+                    && (_sent.HealingTarget is not { } target || _list.Get(target) is not { IsPlayer: true } patient || patient.Conditions.Has(uber)))
+                {
+                    return;
+                }
+            }
+
+            // `GetMinChargeAmount` (`:803-813`): the whole bar, or the Vaccinator's chunk.
+            float needed = resist ? 1f / (_list.ConVars?.GetInt("weapon_medigun_resist_num_chunks") ?? 4) : 1f;
+            if (_sent.ChargeLevel < needed || _sent.ChargeRelease)
+            {
+                return;
+            }
+
+            Refuse();
         }
 
         /// <summary>

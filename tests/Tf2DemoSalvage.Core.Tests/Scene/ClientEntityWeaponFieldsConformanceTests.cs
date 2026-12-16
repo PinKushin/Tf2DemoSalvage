@@ -255,6 +255,49 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A medigun's `m_bHealing`, `m_bAttacking`, `m_bChargeRelease` and `m_hHealingTarget` are predicted and sent to
+    /// everyone (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-190`), its `m_flChargeLevel` in full to the owner and at 12
+    /// bits to the rest (`:124-141`), and `m_nChargeResistType` is networked alone. The handle resolves through its serial
+    /// (5 here, the weapon's own slot): a stale serial names nothing. `m_bCanChangeTarget` is predicted, never sent, and
+    /// `WeaponReset`'s true (`:286`). The control sends none of them and keeps the constructor's values.
+    /// </summary>
+    [TestCase(0, true, 0.75f)]
+    [TestCase(1, false, 0.5f)]
+    [TestCase(2, false, 0f)]
+    public void Apply_AMedigun_TakesItsHealingChargeAndTarget(int sent, bool resolved, float charge)
+    {
+        const int Handle = Weapon | (5 << 11);
+        List<DecodedProperty> properties = sent switch
+        {
+            0 =>
+            [
+                Property(0, "DT_WeaponMedigun", "m_bHealing", PropertyValue.FromInt(1)),
+                Property(1, "DT_WeaponMedigun", "m_bAttacking", PropertyValue.FromInt(1)),
+                Property(2, "DT_WeaponMedigun", "m_bChargeRelease", PropertyValue.FromInt(1)),
+                Property(3, "DT_WeaponMedigun", "m_hHealingTarget", PropertyValue.FromInt(Handle)),
+                Property(4, "DT_WeaponMedigun", "m_nChargeResistType", PropertyValue.FromInt(2)),
+                Property(5, "DT_LocalTFWeaponMedigunData", "m_flChargeLevel", PropertyValue.FromFloat(0.75f), SendPropType.Float),
+            ],
+            1 =>
+            [
+                Property(0, "DT_WeaponMedigun", "m_bHealing", PropertyValue.FromInt(1)),
+                Property(1, "DT_WeaponMedigun", "m_bAttacking", PropertyValue.FromInt(1)),
+                Property(2, "DT_WeaponMedigun", "m_bChargeRelease", PropertyValue.FromInt(1)),
+                Property(3, "DT_WeaponMedigun", "m_hHealingTarget", PropertyValue.FromInt(Weapon | (4 << 11))),
+                Property(4, "DT_WeaponMedigun", "m_nChargeResistType", PropertyValue.FromInt(2)),
+                Property(5, "DT_TFWeaponMedigunDataNonLocal", "m_flChargeLevel", PropertyValue.FromFloat(0.5f), SendPropType.Float),
+            ],
+            _ => [Property(0, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(1))],
+        };
+
+        ClientEntity held = Received(Weapon, player: false, [.. properties]);
+
+        bool on = sent != 2;
+        (held.Weapon.Healing, held.Weapon.Attacking, held.Weapon.ChargeRelease, held.Weapon.ChargeLevel).ShouldBe((on, on, on, charge));
+        (held.Weapon.HealingTarget, held.MedigunResistType, held.WeaponLocal.CanChangeTarget).ShouldBe((resolved ? Weapon : (int?)null, on ? 2 : 0, true));
+    }
+
+    /// <summary>
     /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
     /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
     /// </summary>

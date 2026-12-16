@@ -39,6 +39,17 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// A sniper rifle's `m_flChargedDamage`, predicted and sent to its owner alone (`DT_SniperRifleLocalData`,
 /// `tf_weapon_sniperrifle.cpp:59-65`, `:75-82`); 0, the constructor's (`:148`), for any other class.
 /// </param>
+/// <param name="Healing">
+/// A medigun's `m_bHealing`, predicted and sent to everyone (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-190`); false at
+/// `WeaponReset` (`:280`) and for any other class. Likewise the next four.
+/// </param>
+/// <param name="Attacking">A medigun's `m_bAttacking`.</param>
+/// <param name="ChargeRelease">A medigun's `m_bChargeRelease`: an übercharge draining.</param>
+/// <param name="ChargeLevel">
+/// A medigun's `m_flChargeLevel`, 0 to 1, sent in full to its owner (`DT_LocalTFWeaponMedigunData`) and at 12 bits to
+/// everyone else (`DT_TFWeaponMedigunDataNonLocal`, `:124-141`).
+/// </param>
+/// <param name="HealingTarget">A medigun's `m_hHealingTarget`, resolved; null for none.</param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -58,7 +69,12 @@ public record struct WeaponSent(
     float EffectBarRegenTime,
     float ChargeBeginTime = 0f,
     int WeaponState = 0,
-    float ChargedDamage = 0f);
+    float ChargedDamage = 0f,
+    bool Healing = false,
+    bool Attacking = false,
+    bool ChargeRelease = false,
+    float ChargeLevel = 0f,
+    int? HealingTarget = null);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
@@ -81,6 +97,10 @@ public record struct WeaponSent(
 /// </param>
 /// <param name="RezoomTime">A sniper rifle's `m_flRezoomTime`, likewise -1 at `Spawn`.</param>
 /// <param name="RezoomAfterShot">A sniper rifle's `m_bRezoomAfterShot`, false at `Spawn`.</param>
+/// <param name="CanChangeTarget">
+/// A medigun's `m_bCanChangeTarget` (`tf_weapon_medigun.cpp:180`), the autoheal's latch on the attack button: true at
+/// `WeaponReset` (`:286`), which every weapon is given here; only the medigun reads it.
+/// </param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -95,7 +115,8 @@ public record struct WeaponHeld(
     bool ReloadsSingly,
     float UnzoomTime = -1f,
     float RezoomTime = -1f,
-    bool RezoomAfterShot = false);
+    bool RezoomAfterShot = false,
+    bool CanChangeTarget = true);
 
 /// <summary>
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and

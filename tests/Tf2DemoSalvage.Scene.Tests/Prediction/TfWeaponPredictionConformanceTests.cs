@@ -41,9 +41,13 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_MELEE_ALLCLASS_VM_IDLE"] = (16, 2f),
         ["ACT_VM_PULLBACK"] = (Pullback, 0.3f),
         ["ACT_VM_SECONDARYATTACK"] = (Spin, 0.5f),
+        ["ACT_MP_ATTACK_STAND_POSTFIRE"] = (PostFire, 0.3f),
     };
 
-    private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18;
+    private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19;
+
+    // TF_COND_TAUNTING, TF_COND_MEDIGUN_UBER_BULLET_RESIST (tf_shareddefs.h:697, :748); WEAPON_IS_ACTIVE (shareddefs.h:298).
+    private const int Taunting = 7, UberBulletResist = 58, WeaponIsActive = 2;
 
     // MinigunState_t (tf_weapon_minigun.h:27-35).
     private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3;
@@ -1024,6 +1028,127 @@ public sealed class TfWeaponPredictionConformanceTests
         return (list, player, weapon, viewModel);
     }
 
+    /// <summary>
+    /// `CWeaponMedigun::ItemPostFrame` (`tf_weapon_medigun.cpp:1531-1631`) with the attack released: a healing gun detaches
+    /// (`RemoveHealingTarget`, `:1655-1746`), clearing the target and `m_bHealing` and sending the post-fire, whose length
+    /// times the next idle; `m_bAttacking` is false at every frame's start (`:1552`). The control is not healing: its target
+    /// stays, and its idle is not due.
+    /// </summary>
+    [TestCase(true, null, PostFire, 10.3f)]
+    [TestCase(false, Player, 0, 20f)]
+    public void Run_AMedigunWithTheAttackReleased_DetachesWithThePostFire(bool healing, int? target, int sequence, float idle)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMedigun();
+        weapon.Weapon = weapon.Weapon with { Healing = healing, Attacking = true, HealingTarget = Player, TimeWeaponIdle = 20f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.Healing, weapon.Weapon.Attacking, weapon.Weapon.HealingTarget).ShouldBe((false, false, target));
+        (weapon.Sequence, weapon.Weapon.TimeWeaponIdle).ShouldBe((sequence, idle));
+    }
+
+    /// <summary>
+    /// A medigun that cannot attack, here taunting, detaches and returns before anything else (`:1538-1542`): the target goes
+    /// even when not healing, `m_bAttacking` keeps its value, and neither attack is reached, so the frame commits.
+    /// </summary>
+    [TestCase(true, PostFire)]
+    [TestCase(false, 0)]
+    public void Run_AMedigunThatCannotAttack_DetachesAndReturns(bool healing, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMedigun();
+        player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
+        weapon.Weapon = weapon.Weapon with { Healing = healing, Attacking = true, HealingTarget = Player, ChargeLevel = 1f, TimeWeaponIdle = 9f };
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        (weapon.Weapon.Healing, weapon.Weapon.Attacking, weapon.Weapon.HealingTarget, weapon.Sequence).ShouldBe((false, true, (int?)null, sequence));
+        player.PlayerLocal.Buttons.ShouldBe(InAttack | InAttack2);
+    }
+
+    /// <summary>
+    /// `tf_medigun_autoheal` (`:82`, 0 by default) makes the attack a toggle (`:1553-1584`): a released button lets the next
+    /// press change target, and a healing gun no longer the active weapon detaches. The control is the default, which reads
+    /// no latch.
+    /// </summary>
+    [TestCase(true, false, WeaponIsActive, true, false, 0)]
+    [TestCase(true, true, 1, true, false, PostFire)]
+    [TestCase(false, false, WeaponIsActive, false, false, 0)]
+    public void Run_AMedigunOnAutoHeal_LatchesTheButtonAndDetachesWhenPutAway(
+        bool autoHeal, bool healing, int state, bool canChange, bool healingAfter, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMedigun();
+        weapon.Weapon = weapon.Weapon with { Healing = healing, State = state, TimeWeaponIdle = 20f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { CanChangeTarget = false };
+
+        new TfWeaponPrediction(Scripts(), hooks: null, items: null) { MedigunAutoHeal = () => autoHeal }.Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.WeaponLocal.CanChangeTarget, weapon.Weapon.Healing, weapon.Sequence).ShouldBe((canChange, healingAfter, sequence));
+    }
+
+    /// <summary>
+    /// `CWeaponMedigun::WeaponIdle` (`:2017-2030`) asks `HasWeaponIdleTimeElapsed` before the base, whose lowered branches
+    /// do not wait for it (`tf_weaponbase.cpp:2758-2796`): an idle left on the lowered activity returns to idle only when due.
+    /// </summary>
+    [TestCase(20f, 0, 20f)]
+    [TestCase(9f, Idle, 12f)]
+    public void Run_AMedigunIdle_WaitsForTheIdleTimeFirst(float timeIdle, int sequence, float idleAfter)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMedigun();
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = timeIdle };
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_VM_IDLE_LOWERED") };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.TimeWeaponIdle).ShouldBe((sequence, idleAfter));
+    }
+
+    /// <summary>
+    /// `CWeaponMedigun::SecondaryAttack` (`:1807-1877`): an übercharge short of full, or of the Vaccinator's quarter chunk
+    /// (`GetMinChargeAmount`, `:803-813`, `weapon_medigun_resist_num_chunks` 4), or already draining, is denied with a flash
+    /// and a sound alone; a Vaccinator (`set_weapon_mode` 3) already under its resist's übercharge (58 plus the resist,
+    /// `:66-71`, `:818-833`, `:906-915`) returns unless a patient lacks it. Those frames commit, so the due idle is sent; a
+    /// release adds conditions this port does not predict, so it refuses and nothing is sent.
+    /// </summary>
+    [TestCase(false, 0.5f, false, false, false, Idle)]
+    [TestCase(false, 1f, true, false, false, Idle)]
+    [TestCase(false, 1f, false, false, false, 0)]
+    [TestCase(true, 0.2f, false, false, false, Idle)]
+    [TestCase(true, 0.3f, false, false, false, 0)]
+    [TestCase(true, 0.3f, false, true, null, Idle)]
+    [TestCase(true, 0.3f, false, true, true, Idle)]
+    [TestCase(true, 0.3f, false, true, false, 0)]
+    public void Run_AMedigunUber_IsDeniedOrRefused(bool resist, float charge, bool release, bool ownerUber, bool? patientUber, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMedigun();
+        PlayerConditions uber = new(0, 1 << (UberBulletResist - 32), 0, 0, 0);
+        player.Conditions = ownerUber ? uber : default;
+        int? target = null;
+        if (patientUber is { } patientInUber)
+        {
+            ClientEntity patient = list.Create(2);
+            patient.IsPlayer = true;
+            patient.Conditions = patientInUber ? uber : default;
+            target = 2;
+        }
+
+        weapon.Weapon = weapon.Weapon with { ChargeLevel = charge, ChargeRelease = release, HealingTarget = target, TimeWeaponIdle = 9f };
+        AttributeHooks? hooks = resist ? OwnAttribute(player, "set_weapon_mode", 3f) : null;
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack2), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
+        weapon.Weapon.ChargeRelease.ShouldBe(release);
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMedigun()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CWeaponMedigun", reloadsSingly: false, clip: -1);
+        player.PlayerClass = 5;
+        weapon.Weapon = weapon.Weapon with { State = WeaponIsActive };
+        weapon.WeaponLocal = weapon.WeaponLocal with { CanChangeTarget = true };
+        return (list, player, weapon, viewModel);
+    }
+
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildFlamethrower(int state, int ammo = 200)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFFlameThrower", reloadsSingly: false, clip: -1, ammo: ammo);
@@ -1193,6 +1318,9 @@ public sealed class TfWeaponPredictionConformanceTests
         SniperJumpWhileZoomed,
         SniperEnemyUnderCrosshair,
         SniperRage,
+        MedigunHeal,
+        MedigunAutoHealing,
+        MedigunDrainingHolstered,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1215,6 +1343,9 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SniperJumpWhileZoomed)]
     [TestCase(Refusal.SniperEnemyUnderCrosshair)]
     [TestCase(Refusal.SniperRage)]
+    [TestCase(Refusal.MedigunHeal)]
+    [TestCase(Refusal.MedigunAutoHealing)]
+    [TestCase(Refusal.MedigunDrainingHolstered)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1232,6 +1363,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
                     >= Refusal.SniperZoom and <= Refusal.SniperRage => "CTFSniperRifle",
+                    Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1243,7 +1375,16 @@ public sealed class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, UnzoomTime = -1f, RezoomTime = -1f };
         }
 
+        if (refusal is Refusal.MedigunHeal or Refusal.MedigunAutoHealing)
+        {
+            // Active and due its idle, so an unrefused frame would send it.
+            player.PlayerClass = 5;
+            weapon.Weapon = weapon.Weapon with { Clip1 = -1, State = WeaponIsActive };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, CanChangeTarget = true };
+        }
+
         AttributeHooks? hooks = null;
+        bool autoHeal = false;
         int buttons = 0, select = 0;
         switch (refusal)
         {
@@ -1304,6 +1445,22 @@ public sealed class TfWeaponPredictionConformanceTests
                 player.Conditions = new PlayerConditions(Aiming, 0, 0, 0, 0);
                 hooks = OwnAttribute(player, "mult_sniper_charge_per_sec_with_enemy_under_crosshair", 1f);
                 break;
+            case Refusal.MedigunHeal:
+                // `PrimaryAttack`'s `FindAndHealTargets` traces for a patient (`tf_weapon_medigun.cpp:1752-1802`).
+                buttons = InAttack;
+                break;
+            case Refusal.MedigunAutoHealing:
+                // On autoheal a healing gun keeps healing with the button up (`:1579-1583`), which is the same trace.
+                autoHeal = true;
+                weapon.Weapon = weapon.Weapon with { Healing = true };
+                break;
+            case Refusal.MedigunDrainingHolstered:
+                // A holstered medigun drains its übercharge in `ItemHolsterFrame` (`:1422-1427`), by targets `DrainCharge`
+                // counts (`:1432`), which this port does not hold.
+                ClientEntity medigun = list.Get(OtherWeapon)!;
+                medigun.Item = new SceneItem(OtherWeapon, "CWeaponMedigun", null, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true);
+                medigun.Weapon = medigun.Weapon with { ChargeRelease = true };
+                break;
             case Refusal.SniperRage:
                 // `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held (`:419-431`).
                 buttons = 1 << 13;
@@ -1340,7 +1497,7 @@ public sealed class TfWeaponPredictionConformanceTests
         WeaponHeld localBefore = weapon.WeaponLocal;
         PlayerSent playerBefore = player.PlayerNetworked;
 
-        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, buttons, select), firstTime: true);
+        new TfWeaponPrediction(Scripts(), hooks, items: null) { MedigunAutoHeal = () => autoHeal }.Run(list, Command(10f, buttons, select), firstTime: true);
 
         // An attack's refusal comes after `m_fFireDuration` has grown, so the held copy is the one a partial commit moves.
         weapon.Weapon.ShouldBe(before);
@@ -1384,6 +1541,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
             ["scripts/tf_weapon_sniperrifle.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),
+            ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""
             WeaponData
