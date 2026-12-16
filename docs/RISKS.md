@@ -58742,6 +58742,19 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      first held only the secondary, and an unrefused frame changed nothing there, so its sabotage did not redden it. It now
      also holds the primary, so an unrefused frame moves the fire duration. Sabotage: three runs, 8 reds against 8
      predicted. Run one had two sabotages in at once, so its milk-bolt red is not counted; run two checked that case alone.
+
+     **The flare gun (2026-12-16):** `CTFFlareGun` is ported (`tf_weapon_flaregun.cpp:115-383`; read from published
+     source). The client's `FireFlare` only plays the shoot sound (`tf_weaponbase_gun.cpp:737-770`), so the flare kind
+     joins the predicted shots. On the client, `SecondaryAttack` is only the Detonator's guards. The detonation is
+     `GAME_DLL` alone (`:147-173`). The class keeps the base `ShouldBlockPrimaryFire`, which is false, so a held secondary
+     does not stop the shot.
+     What refuses: a lit `m_flChargeBeginTime`. It is received and not predicted (`:28-35`). It stops the attack, and the
+     frame stops the charge (`:115-142`, `:248-276`).
+     Not checked: whether a flare gun's `m_flChargeBeginTime` lands in `WeaponSent.ChargeBeginTime` on a real demo. Only
+     the Manmelter's secondary lights it, so on this class the guard is defensive.
+     Not run: `Holster` and `Deploy`, because a switch refuses the whole command.
+     Tests: two firing cases and one refusal case. Red first (Scene 2 of 259). Sabotage: three runs, 6 reds against 6
+     predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

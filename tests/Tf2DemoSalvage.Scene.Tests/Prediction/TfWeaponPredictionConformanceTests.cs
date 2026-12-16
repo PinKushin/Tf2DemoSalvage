@@ -590,6 +590,23 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFFlareGun::PrimaryAttack` is the base attack out of water (`tf_weapon_flaregun.cpp:115-142`), and the client's
+    /// `FireFlare` only plays the shoot sound (`tf_weaponbase_gun.cpp:737-770`). Its `SecondaryAttack` is the Detonator's
+    /// guards on the client, the detonation being the server's (`tf_weapon_flaregun.cpp:147-173`), and it keeps the base
+    /// `ShouldBlockPrimaryFire`, false, so a held secondary does not stop the shot. The control is the primary alone.
+    /// </summary>
+    [TestCase(InAttack)]
+    [TestCase(InAttack | InAttack2)]
+    public void Run_AFlareGunFiring_TakesAFlareWhateverTheSecondary(int buttons)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFFlareGun", reloadsSingly: false, clip: 1);
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((0, 12f, 10f));
+    }
+
+    /// <summary>
     /// `clipsize_increase_on_kill` (`tf_weaponbase.cpp:594-600`): two kills grow a full Air Strike's clip of 4 to 6, so the
     /// autoreload starts a reload; the control is no kills, a full clip.
     /// </summary>
@@ -1671,6 +1688,7 @@ public sealed class TfWeaponPredictionConformanceTests
         RevolverSapperCrit,
         ChargedSmgMinicrit,
         CrossbowMilkBolt,
+        FlareGunCharging,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1723,6 +1741,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.RevolverSapperCrit)]
     [TestCase(Refusal.ChargedSmgMinicrit)]
     [TestCase(Refusal.CrossbowMilkBolt)]
+    [TestCase(Refusal.FlareGunCharging)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1753,6 +1772,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
                     Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
+                    Refusal.FlareGunCharging => "CTFFlareGun",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2028,6 +2048,13 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack | InAttack2;
                 hooks = OwnAttribute(player, "fires_milk_bolt", 10f);
                 break;
+            case Refusal.FlareGunCharging:
+                // A lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops the attack
+                // and its frame stops the charge (`:115-142`, `:248-276`). The primary is held, so an unrefused frame would
+                // move the fire duration.
+                buttons = InAttack;
+                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2089,6 +2116,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_revolver.txt"] = Script(6),
             ["scripts/tf_weapon_charged_smg.txt"] = Script(25, "0.1"),
             ["scripts/tf_weapon_crossbow.txt"] = Script(1, "0.24", projectile: "projectile_healing_bolt"),
+            ["scripts/tf_weapon_flaregun.txt"] = Script(1, "2", projectile: "projectile_flare"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

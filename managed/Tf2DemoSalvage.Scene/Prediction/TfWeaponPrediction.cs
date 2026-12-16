@@ -81,7 +81,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// a client projectile and refuses (<c>FireProjectile</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
     /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules. And the Cleaner's
     /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's. And the Crusader's
-    /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses.
+    /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses. And
+    /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -92,7 +93,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
-        "CTFCrossbow",
+        "CTFCrossbow", "CTFFlareGun",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -287,9 +288,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         // TF_PROJECTILE_PIPEBOMB, _REMOTE, _PRACTICE, CANNONBALL (tf_shareddefs.h:551-565), every one `FirePipeBomb`.
         private const int ProjectilePipe = 3, ProjectilePipeRemote = 4, ProjectilePipePractice = 14, ProjectileCannonball = 17;
 
-        // TF_PROJECTILE_ARROW, _HEALING_BOLT, _BUILDING_REPAIR_BOLT, _FESTIVE_ARROW, _FESTIVE_HEALING_BOLT
-        // (tf_shareddefs.h:556-571), every one `FireArrow`.
-        private const int ProjectileArrow = 8, ProjectileHealingBolt = 11, ProjectileRepairBolt = 18, ProjectileFestiveArrow = 19, ProjectileFestiveHealingBolt = 23;
+        // TF_PROJECTILE_FLARE, `FireFlare`; TF_PROJECTILE_ARROW, _HEALING_BOLT, _BUILDING_REPAIR_BOLT, _FESTIVE_ARROW,
+        // _FESTIVE_HEALING_BOLT (tf_shareddefs.h:554-571), every one `FireArrow`.
+        private const int ProjectileFlare = 6, ProjectileArrow = 8, ProjectileHealingBolt = 11, ProjectileRepairBolt = 18, ProjectileFestiveArrow = 19, ProjectileFestiveHealingBolt = 23;
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
@@ -424,7 +425,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 // (`tf_weapon_flamethrower.cpp:664-699`, `:597-627`).
                 || (_flame && OnWeapon("mod_flamethrower_spinup_time", 0f) > 0f)
                 // `ubercharge_ammo` makes the syringe gun's ammo the medigun's charge (`tf_weapon_syringegun.cpp:83-122`).
-                || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f))
+                || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f)
+                // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
+                // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
+                || (_className == "CTFFlareGun" && _sent.ChargeBeginTime > 0f))
             {
                 return false;
             }
@@ -674,6 +678,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                             return;
                         }
                     }
+                }
+                else if (_className == "CTFFlareGun")
+                {
+                    // `CTFFlareGun::SecondaryAttack` is the Detonator's guards on the client; the detonation is `GAME_DLL`
+                    // alone (`tf_weapon_flaregun.cpp:147-173`). `ShouldBlockPrimaryFire` is the base's false.
                 }
                 else if (_pda)
                 {
@@ -2290,12 +2299,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void FireProjectile()
         {
-            // The client's `FireRocket`, `FirePipeBomb` and `FireArrow` only play the shoot sound (`:512-546`, `:647-649`,
-            // `:775-807`); the projectile is the server's. The grappling hook's own `FireProjectile` is not run.
+            // The client's `FireRocket`, `FirePipeBomb`, `FireFlare` and `FireArrow` only play the shoot sound (`:512-546`,
+            // `:647-649`, `:737-770`, `:775-807`); the projectile is the server's. The grappling hook's own `FireProjectile`
+            // is not run.
             int projectile = Int(OnWeapon("override_projectile_type", 0f));
             if ((projectile == 0 ? _script.Primary.ProjectileType : projectile)
                     is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball
-                        or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt)
+                        or ProjectileFlare or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt)
                 && Refuse())
             {
                 return;
