@@ -238,7 +238,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
     /// <summary>
     /// `CBasePlayer::ItemPreFrame` (`baseplayer_shared.cpp:161-195`), whose holster frames are `CheckEffectBarRegen`
-    /// (`tf_weaponbase.cpp:2647-2652`) and whose active `ItemPreFrame` changes nothing here; then what `CTFPlayer::ItemPostFrame`
+    /// (`tf_weaponbase.cpp:2647-2652`) and whose active `ItemPreFrame` is `MaintainIdealActivity`, which acts only in
+    /// `ACT_TRANSITION`, never held here because a transition refuses; then what `CTFPlayer::ItemPostFrame`
     /// runs before the active weapon (`tf_player_shared.cpp:11617-11680`), only while alive (`c_baseplayer.cpp:2082-2097`).
     /// </summary>
     /// <returns>The active weapon's command, or null when nothing runs or a refusal is reached.</returns>
@@ -2552,10 +2553,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             int projectile = Int(OnWeapon("override_projectile_type", 0f));
             projectile = projectile == 0 ? _script.Primary.ProjectileType : projectile;
             bool jar = projectile is ProjectileJar or ProjectileJarMilk or ProjectileCleaver or ProjectileThrowable or ProjectileFestiveJar
-                or ProjectileBreadJarate or ProjectileBreadMadMilk or ProjectileJarGas;            if (!jar && projectile
+                or ProjectileBreadJarate or ProjectileBreadMadMilk or ProjectileJarGas;
+            if (!jar && projectile
                     is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball
                         or ProjectileFlare or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt)
                 && Refuse())
+            {
+                return;
+            }
+
+            // `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` pushes an airborne firer back, stuns him and sets
+            // `m_bScattergunJump` (`tf_weapon_shotgun.cpp:317-361`), on the client too: not ported (B947).
+            if (projectile == ProjectileBullet && ScatterGuns.Contains(_className) &&
+                Int(OnWeapon("set_scattergun_has_knockback", 0f)) == 1 && Refuse())
             {
                 return;
             }
@@ -2783,8 +2793,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         return false;
                     }
 
+                    // A grenade launcher's loop is its script's time (`tf_weaponbase.cpp:2013-2021`).
                     _sent.ReloadedThroughAnimEvent = false;
-                    SetReloadTimer(SendWeaponAnim("ACT_VM_RELOAD") ? SequenceDuration() : _script.Primary.TimeReload);
+                    float loop = _script.Primary.TimeReload;
+                    if (SendWeaponAnim("ACT_VM_RELOAD") && _className != "CTFGrenadeLauncher")
+                    {
+                        loop = SequenceDuration();
+                    }
+
+                    SetReloadTimer(loop);
                     _sent.ReloadMode = ReloadingContinue;
                     return true;
                 case ReloadingContinue:
@@ -2836,7 +2853,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             float reloadTime;
             if (SendWeaponAnim(activity))
             {
-                reloadTime = SequenceDuration() - 0.2f;
+                // `SequenceDuration() - 0.2`, a double, then stored as a float.
+                reloadTime = (float)(SequenceDuration() - 0.2);
             }
             else
             {
@@ -2998,16 +3016,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _unpredicted = _unpredicted with { IdealActivity = ideal, IdealSequence = idealSequence };
             int next = _facts.FindTransitionSequence(_sequence, idealSequence);
             bool visible = ViewModelOf(_list, _player, 0) is { } viewModel && (viewModel.Effects & EffectNoDraw) == 0;
+            // Through a transition sequence the activity is `ACT_TRANSITION`, which only `MaintainIdealActivity` in the
+            // active `ItemPreFrame` moves on once the view model's sequence ends (`basecombatweapon_shared.cpp:1642-1644`,
+            // `:2370-2386`): not ported (B947).
             if (ideal != ActVmDraw && visible && next != idealSequence)
             {
-                _local.Activity = ActTransition;
-                _sequence = next;
+                return !Refuse();
             }
-            else
-            {
-                _local.Activity = ideal;
-                _sequence = idealSequence;
-            }
+
+            _local.Activity = ideal;
+            _sequence = idealSequence;
 
             SendViewModelAnim(_sequence);
             _sent.TimeWeaponIdle = _now + SequenceDuration();

@@ -229,6 +229,20 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `DefaultReload` finishes "0.2 sec before the anim is": `SequenceDuration() - 0.2`, a double (`tf_weaponbase.cpp:2226`).
+    /// The 0.25 reload at time 0 is 0.05000000075 in the float; subtracting a float 0.2 would give 0.04999999702.
+    /// </summary>
+    [Test]
+    public void Run_ARevolverReloading_FinishesTwoTenthsBeforeTheAnimationInDouble()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false, clip: 0, ammo: 24);
+
+        Prediction().Run(list, Command(0f, 0), firstTime: true);
+
+        (weapon.WeaponLocal.InReload, weapon.Weapon.NextPrimaryAttack).ShouldBe((true, (float)(0.25f - 0.2)));
+    }
+
+    /// <summary>
     /// A roll that misses changes the bucket by the damage alone; a re-prediction (`IsFirstTimePredicted` false) adds no check
     /// (`tf_weaponbase.cpp:1730-1737`); and a second shot in the frame that already rolled keeps the frame's answer
     /// (`:1535-1537`), so its bucket and checks stay too.
@@ -1949,6 +1963,58 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.Weapon.ReloadMode, weapon.Weapon.NextPrimaryAttack, player.PlayerNetworked.NextAttack).ShouldBe((2, 11f, 11f));
     }
 
+    /// <summary>
+    /// `ReloadSingly`'s loop times a grenade launcher by its script's `TimeReload`, 0.5, and every other class by the loop
+    /// animation's length, 0.25 (`tf_weaponbase.cpp:2013-2021`).
+    /// </summary>
+    [TestCase("CTFGrenadeLauncher", 11f)]
+    [TestCase("CTFShotgun_Soldier", 10.75f)]
+    public void Run_ASingleReloadsLoop_TimesAGrenadeLauncherByItsScript(string className, float nextAttack)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: true);
+        TfWeaponPrediction prediction = Prediction();
+
+        prediction.Run(list, Command(10f, 0), firstTime: true);
+        prediction.Run(list, Command(10.5f, 0), firstTime: true);
+
+        (weapon.Weapon.ReloadMode, weapon.Weapon.NextPrimaryAttack).ShouldBe((2, nextAttack));
+    }
+
+    /// <summary>
+    /// `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` pushes an airborne firer back and stuns him
+    /// (`tf_weapon_shotgun.cpp:317-361`), on the client too; not ported, so the shot refuses and nothing moves. The control:
+    /// without the attribute it fires, one shell gone.
+    /// </summary>
+    [TestCase(1f, 2)]
+    [TestCase(0f, 1)]
+    public void Run_AScattergunWithKnockbackFiring_Refuses(float knockback, int clip)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFScatterGun", reloadsSingly: true);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = 1 };
+        AttributeHooks hooks = OwnAttribute(player, "set_scattergun_has_knockback", knockback);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        weapon.Weapon.Clip1.ShouldBe(clip);
+    }
+
+    /// <summary>
+    /// An activity reached through a transition sequence leaves `ACT_TRANSITION`, which only `MaintainIdealActivity` in the
+    /// active `ItemPreFrame` moves on once the view model's sequence ends (`basecombatweapon_shared.cpp:1642-1644`,
+    /// `:2370-2386`); not ported, so the animation refuses and the reload does not start. The control: no transition, it starts.
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Run_AnAnimationThroughATransitionSequence_Refuses(bool transition, int reloadMode)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(
+            "CTFShotgun_Soldier", reloadsSingly: true, transition: transition ? (_, _) => 99 : null);
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Weapon.ReloadMode.ShouldBe(reloadMode);
+    }
+
     [Test]
     public void Run_TheLastShellOfAShotgun_FinishesAndReturnsToStart()
     {
@@ -2843,7 +2909,7 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) Build(
-        string className, bool reloadsSingly, int clip = 2, int ammo = 32)
+        string className, bool reloadsSingly, int clip = 2, int ammo = 32, Func<int, int, int>? transition = null)
     {
         ClientEntityList list = new(_ => true) { LocalPlayer = Player, ClientPredicts = true };
 
@@ -2873,7 +2939,7 @@ public sealed class TfWeaponPredictionConformanceTests
         viewModel.Model = new ModelFacts([], StaticProp: false, SequenceLoops: null)
         {
             SelectWeightedSequence = (activity, _, _) => Sequences.TryGetValue(activity, out (int Sequence, float Duration) found) ? found.Sequence : -1,
-            FindTransitionSequence = (_, to) => to,
+            FindTransitionSequence = transition ?? ((_, to) => to),
             SequenceDuration = (sequence, _) => Sequences.Values.FirstOrDefault(entry => entry.Sequence == sequence).Duration,
             ActivityTotalWeight = _ => 1,
         };

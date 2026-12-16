@@ -50525,6 +50525,13 @@ paragraphs; each paragraph holds the actual reason):
 - **Weapon-level state**: `Switch` (`weaponselect` through `SelectItem`, `prediction.cpp:903-910`), `Inspect`, an effect
   bar on another weapon, the bow's draw and release, energy weapons, charging (flare gun, particle cannon, Manmelter), the
   banner's horn, the rocket pack's transitions, `FullClipAllAtOnce`, `RingOfFire`, and the Classic's charge.
+- **Added by B862's merge review (2026-12-16)**, two paths found neither ported nor refused, now refused, each with its
+  test: the Force-A-Nature's knockback (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`: an airborne firer's
+  velocity, a stun and `m_bScattergunJump`; `Run_AScattergunWithKnockbackFiring_Refuses`), and an activity reached through a
+  transition sequence, which leaves `ACT_TRANSITION` for `MaintainIdealActivity` in the active `ItemPreFrame` to move on
+  (`basecombatweapon_shared.cpp:1642-1644`, `:2370-2386`; `Run_AnAnimationThroughATransitionSequence_Refuses`). Whether a
+  shipped view model has a transition sequence is not measured. The knockback refuses on the ground too, where the engine
+  changes nothing, because the machine does not hold the ground flag.
 `Dead` and `UnsupportedClass` stay refused by design: a dead player runs no `ItemPostFrame`, and the unsupported classes
 are the census's, each filed with its reason. Fix shape: conditions and traces first, since most paths need one of them.
 Then each refusal is removed by its own conformance test.
