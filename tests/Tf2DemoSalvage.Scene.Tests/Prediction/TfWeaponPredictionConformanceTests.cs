@@ -551,6 +551,45 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `FireArrow`'s client body only plays the shoot sound (`tf_weaponbase_gun.cpp:775-807`), for every kind the switch
+    /// sends it but the grappling hook, whose class overrides `FireProjectile` (`:313-321`, `tf_weapon_grapplinghook.h:36`):
+    /// `override_projectile_type` 8, 11, 18, 19 and 23 are `TF_PROJECTILE_ARROW`, `_HEALING_BOLT`, `_BUILDING_REPAIR_BOLT`,
+    /// `_FESTIVE_ARROW` and `_FESTIVE_HEALING_BOLT` (`tf_shareddefs.h:546-571`). The control, a projectile not ported, is the
+    /// refusal test's `SyringeProjectile`.
+    /// </summary>
+    [TestCase(8f)]
+    [TestCase(11f)]
+    [TestCase(18f)]
+    [TestCase(19f)]
+    [TestCase(23f)]
+    public void Run_ALauncherFiringAnArrowKind_TakesAShotAndWaitsItsFireDelay(float projectile)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketLauncher", reloadsSingly: true, clip: 4);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "override_projectile_type", projectile), items: null)
+            .Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((3, 10.8f, 10f));
+    }
+
+    /// <summary>
+    /// The Crusader's Crossbow's `CTFCrossbow` is a rocket launcher (`tf_weapon_rocketlauncher.h:166`) firing a healing bolt.
+    /// Its `SecondaryAttack` acts only with `fires_milk_bolt` (`tf_weapon_rocketlauncher.cpp:699-726`), but
+    /// `CTFRocketLauncher::ShouldBlockPrimaryFire` is `!AutoFiresFullClip()` (`:283-286`), so a held secondary keeps the
+    /// primary from firing that frame (`basecombatweapon_shared.cpp:1730-1757`). The control is the primary alone.
+    /// </summary>
+    [TestCase(InAttack, 0, 10.24f)]
+    [TestCase(InAttack | InAttack2, 1, 0f)]
+    public void Run_ACrossbowFiring_TakesABoltUnlessTheSecondaryIsHeld(int buttons, int clip, float nextPrimaryAttack)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFCrossbow", reloadsSingly: true, clip: 1);
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack).ShouldBe((clip, nextPrimaryAttack));
+    }
+
+    /// <summary>
     /// `clipsize_increase_on_kill` (`tf_weaponbase.cpp:594-600`): two kills grow a full Air Strike's clip of 4 to 6, so the
     /// autoreload starts a reload; the control is no kills, a full clip.
     /// </summary>
@@ -1631,6 +1670,7 @@ public sealed class TfWeaponPredictionConformanceTests
         RevolverLastShotCrits,
         RevolverSapperCrit,
         ChargedSmgMinicrit,
+        CrossbowMilkBolt,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1682,6 +1722,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.RevolverLastShotCrits)]
     [TestCase(Refusal.RevolverSapperCrit)]
     [TestCase(Refusal.ChargedSmgMinicrit)]
+    [TestCase(Refusal.CrossbowMilkBolt)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1711,6 +1752,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.SodaPopperHype => "CTFSodaPopper",
                     Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
                     Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
+                    Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1979,6 +2021,13 @@ public sealed class TfWeaponPredictionConformanceTests
                 // held, so every secondary refuses with every gun's (`tf_weapon_smg.cpp:101-172`).
                 buttons = InAttack2;
                 break;
+            case Refusal.CrossbowMilkBolt:
+                // `fires_milk_bolt` fires and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not
+                // predicted (`tf_weapon_rocketlauncher.cpp:128-141`, `:699-726`), behind a progress read from them. The
+                // primary is held too, so an unrefused frame would move the fire duration.
+                buttons = InAttack | InAttack2;
+                hooks = OwnAttribute(player, "fires_milk_bolt", 10f);
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2039,6 +2088,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_soda_popper.txt"] = Script(6),
             ["scripts/tf_weapon_revolver.txt"] = Script(6),
             ["scripts/tf_weapon_charged_smg.txt"] = Script(25, "0.1"),
+            ["scripts/tf_weapon_crossbow.txt"] = Script(1, "0.24", projectile: "projectile_healing_bolt"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

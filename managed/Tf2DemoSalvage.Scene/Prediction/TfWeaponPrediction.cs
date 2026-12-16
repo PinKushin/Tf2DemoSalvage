@@ -80,7 +80,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot makes
     /// a client projectile and refuses (<c>FireProjectile</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
     /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules. And the Cleaner's
-    /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's.
+    /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's. And the Crusader's
+    /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -91,6 +92,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
+        "CTFCrossbow",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -284,6 +286,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         // TF_PROJECTILE_PIPEBOMB, _REMOTE, _PRACTICE, CANNONBALL (tf_shareddefs.h:551-565), every one `FirePipeBomb`.
         private const int ProjectilePipe = 3, ProjectilePipeRemote = 4, ProjectilePipePractice = 14, ProjectileCannonball = 17;
+
+        // TF_PROJECTILE_ARROW, _HEALING_BOLT, _BUILDING_REPAIR_BOLT, _FESTIVE_ARROW, _FESTIVE_HEALING_BOLT
+        // (tf_shareddefs.h:556-571), every one `FireArrow`.
+        private const int ProjectileArrow = 8, ProjectileHealingBolt = 11, ProjectileRepairBolt = 18, ProjectileFestiveArrow = 19, ProjectileFestiveHealingBolt = 23;
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
@@ -605,6 +611,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 CheckReload();
             }
 
+            // `bFired`, which only the crossbow's `ShouldBlockPrimaryFire` sets among the classes run.
+            bool blocked = false;
             if ((_buttons.Buttons & InAttack2) != 0)
             {
                 if (_sent.SecondaryAmmoType >= 0 && AmmoCount(_sent.SecondaryAmmoType) <= 0)
@@ -652,6 +660,21 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         _sent.NextSecondaryAttack = _now + ShortstopShoveDelay;
                     }
                 }
+                else if (_className == "CTFCrossbow")
+                {
+                    // `CTFRocketLauncher::ShouldBlockPrimaryFire` is `!AutoFiresFullClip()`, refused before the frame
+                    // (`tf_weapon_rocketlauncher.cpp:283-286`). `CTFCrossbow::SecondaryAttack`'s milk bolt (`:699-726`) fires
+                    // and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not predicted
+                    // (`:128-141`), behind a progress read from them. Without it the secondary does nothing.
+                    if (_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now)
+                    {
+                        blocked = true;
+                        if (WeaponHook("fires_milk_bolt") && CanAttack() && _sent.NextPrimaryAttack <= _now && Refuse())
+                        {
+                            return;
+                        }
+                    }
+                }
                 else if (_pda)
                 {
                     if (_sent.NextSecondaryAttack <= _now)
@@ -695,7 +718,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
             }
 
-            if ((_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now)
+            if (!blocked && (_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now)
             {
                 if (!_script.MeleeWeapon && ((UsesClipsForAmmo1() && _sent.Clip1 <= 0) || (!UsesClipsForAmmo1() && AmmoCount(_sent.PrimaryAmmoType) <= 0)))
                 {
@@ -2267,11 +2290,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void FireProjectile()
         {
-            // The client's `FireRocket` and `FirePipeBomb` only play the shoot sound (`:512-546`, `:647-649`); the projectile
-            // is the server's.
+            // The client's `FireRocket`, `FirePipeBomb` and `FireArrow` only play the shoot sound (`:512-546`, `:647-649`,
+            // `:775-807`); the projectile is the server's. The grappling hook's own `FireProjectile` is not run.
             int projectile = Int(OnWeapon("override_projectile_type", 0f));
             if ((projectile == 0 ? _script.Primary.ProjectileType : projectile)
-                    is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball)
+                    is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball
+                        or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt)
                 && Refuse())
             {
                 return;

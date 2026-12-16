@@ -58724,6 +58724,24 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      needed, never less.
      Tests: one reload case, two crit cases and one refusal case. Red first (Scene 2 of 248). Sabotage: two runs, 4 reds
      against 4 predicted.
+
+     **The Crusader's Crossbow and the arrow kinds (2026-12-16):** `CTFCrossbow` is ported
+     (`tf_weapon_rocketlauncher.cpp:673-787`; read from published source). It is a rocket launcher firing a healing bolt.
+     The client's `FireArrow` only plays the shoot sound (`tf_weaponbase_gun.cpp:775-807`). So every kind the switch sends
+     to it is now a predicted shot: the arrow, the healing bolt, the repair bolt, the festive arrow and the festive healing
+     bolt. The grappling hook is the exception, because it overrides `FireProjectile`. This also predicts the Rescue
+     Ranger's shot. Its class overrides only the projectile's speed, its gravity and the view model's flip
+     (`tf_weapon_shotgun.cpp:507-523`), and the server alone reads all three.
+     A held secondary blocks the shot. `CTFRocketLauncher::ShouldBlockPrimaryFire` is `!AutoFiresFullClip()` (`:283-286`),
+     and the base frame skips the primary after it (`basecombatweapon_shared.cpp:1730-1757`). Among the classes run, only
+     the crossbow's secondary reaches that line without refusing.
+     What refuses: the milk bolt (`fires_milk_bolt`). It fires and writes `m_flRegenerateDuration` and
+     `m_flLastUsedTimestamp`. Both are received but not predicted (`:128-141`).
+     Not run: `Holster`, because a switch refuses the whole command.
+     Tests: five arrow-kind cases, two crossbow cases and one refusal case. Red first (Scene 6 of 256). The refusal case at
+     first held only the secondary, and an unrefused frame changed nothing there, so its sabotage did not redden it. It now
+     also holds the primary, so an unrefused frame moves the fire duration. Sabotage: three runs, 8 reds against 8
+     predicted. Run one had two sabotages in at once, so its milk-bolt red is not counted; run two checked that case alone.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
