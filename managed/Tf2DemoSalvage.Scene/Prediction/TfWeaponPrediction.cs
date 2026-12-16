@@ -77,7 +77,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// And <see cref="Pdas"/>, whose attack switches away and refuses, and `CTFWeaponBuilder` and `CTFWeaponSapper`, whose
     /// attack is the server's placement and refuses, and whose secondary latches like a PDA's (`c_tf_weapon_builder.cpp:143-158`).
     /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit, and
-    /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse.
+    /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot makes
+    /// a client projectile and refuses (<c>FireProjectile</c>).
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -87,7 +88,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -406,7 +407,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 || (_minigun && (WeaponHook("ring_of_fire_while_aiming") || Int(OnWeapon("uses_ammo_while_aiming", 0f)) > 0))
                 // A flamethrower's spin-up times itself on `m_flSpinupBeginTime`, which is neither sent nor received
                 // (`tf_weapon_flamethrower.cpp:664-699`, `:597-627`).
-                || (_flame && OnWeapon("mod_flamethrower_spinup_time", 0f) > 0f))
+                || (_flame && OnWeapon("mod_flamethrower_spinup_time", 0f) > 0f)
+                // `ubercharge_ammo` makes the syringe gun's ammo the medigun's charge (`tf_weapon_syringegun.cpp:83-122`).
+                || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f))
             {
                 return false;
             }

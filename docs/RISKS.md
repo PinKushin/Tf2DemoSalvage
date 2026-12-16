@@ -58673,6 +58673,16 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: three Scene tests (7 cases, three of them controls) and one Core field. Red first (Scene 4 of 228, Core 1 of
      34). The cannot-attack test was written after the code; its red came from sabotage. Sabotage: three runs, 6 reds
      against 6 predicted.
+
+     **The syringe gun (2026-12-15):** `CTFSyringeGun` is ported (`tf_weapon_syringegun.cpp:58-122`; read from published
+     source). It overrides only the switch's speed, the shot's ammo and `HasPrimaryAmmo`.
+     What runs: the base frame, reload and idle included.
+     What refuses:
+     - The shot. `FireNail` makes a client `CTFProjectile_Syringe` and draws spread from the random stream
+       (`tf_weaponbase_gun.cpp:604-642`).
+     - Every frame under `ubercharge_ammo`, whose ammo is the medigun's charge rather than the clip.
+     Tests: one reload case, two refusal cases. Red first (Scene 1 of 233; the refusals passed while the class was
+     unsupported). Sabotage: one run, 3 reds against 3 predicted, the existing `SyringeProjectile` case among them.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

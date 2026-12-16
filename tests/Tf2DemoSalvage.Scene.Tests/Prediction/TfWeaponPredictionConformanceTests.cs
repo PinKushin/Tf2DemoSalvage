@@ -1465,10 +1465,15 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.Weapon.ReloadMode, weapon.Sequence, weapon.Weapon.TimeWeaponIdle).ShouldBe((0, ReloadFinish, 10.5f));
     }
 
-    [Test]
-    public void Run_AnSmgReload_WaitsTheAnimationLessAFifthThenFillsTheClip()
+    /// <summary>
+    /// The syringe gun reloads as the base does: `CTFSyringeGun` overrides only the switch's speed, the shot's ammo and
+    /// `HasPrimaryAmmo` under `ubercharge_ammo` (`tf_weapon_syringegun.cpp:58-122`).
+    /// </summary>
+    [TestCase("CTFSMG")]
+    [TestCase("CTFSyringeGun")]
+    public void Run_AClipGunReload_WaitsTheAnimationLessAFifthThenFillsTheClip(string className)
     {
-        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFSMG", reloadsSingly: false, clip: 0, ammo: 75);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: 0, ammo: 75);
         TfWeaponPrediction prediction = Prediction();
 
         prediction.Run(list, Command(10f, 0), firstTime: true);
@@ -1557,6 +1562,8 @@ public sealed class TfWeaponPredictionConformanceTests
         SapperCloak,
         RevengeCritSpent,
         RevengeCritBoostRemoved,
+        SyringeShot,
+        SyringeUberChargeAmmo,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1602,6 +1609,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SapperCloak)]
     [TestCase(Refusal.RevengeCritSpent)]
     [TestCase(Refusal.RevengeCritBoostRemoved)]
+    [TestCase(Refusal.SyringeShot)]
+    [TestCase(Refusal.SyringeUberChargeAmmo)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1627,6 +1636,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.BuilderPrimary => "CTFWeaponBuilder",
                     Refusal.SapperCloak => "CTFWeaponSapper",
                     Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
+                    Refusal.SyringeShot or Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1863,6 +1873,16 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
                 break;
+            case Refusal.SyringeShot:
+                // The script's own projectile, `TF_PROJECTILE_SYRINGE`: `FireNail` makes a client projectile
+                // (`tf_weaponbase_gun.cpp:604-642`).
+                buttons = InAttack;
+                break;
+            case Refusal.SyringeUberChargeAmmo:
+                // `ubercharge_ammo` spends the medigun's charge, not the clip, and its `HasPrimaryAmmo` reads that charge
+                // (`tf_weapon_syringegun.cpp:83-122`, `tf_weaponbase.h:299`); with no button an unrefused frame would idle.
+                hooks = OwnAttribute(player, "ubercharge_ammo", 10f);
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1928,6 +1948,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
             ["scripts/tf_weapon_flamethrower.txt"] = Script(-1, "0.04", rapid: 1),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
+            ["scripts/tf_weapon_syringegun_medic.txt"] = Script(25, "0.1", rapid: 1, projectile: "projectile_syringe"),
             ["scripts/tf_weapon_sniperrifle.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
