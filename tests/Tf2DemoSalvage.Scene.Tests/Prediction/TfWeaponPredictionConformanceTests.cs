@@ -1506,6 +1506,7 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     [TestCase("CTFScatterGun", 26)]
+    [TestCase("CTFSodaPopper", 26)]
     [TestCase("CTFShotgun_Soldier", 27)]
     public void Run_AClipReloadFinishing_TakesWhatTheClassTakes(string className, int ammoAfter)
     {
@@ -1585,6 +1586,7 @@ public sealed class TfWeaponPredictionConformanceTests
         RevengeCritBoostRemoved,
         SyringeShot,
         SyringeUberChargeAmmo,
+        SodaPopperHype,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1632,6 +1634,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.RevengeCritBoostRemoved)]
     [TestCase(Refusal.SyringeShot)]
     [TestCase(Refusal.SyringeUberChargeAmmo)]
+    [TestCase(Refusal.SodaPopperHype)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1658,6 +1661,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.SapperCloak => "CTFWeaponSapper",
                     Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
                     Refusal.SyringeShot or Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
+                    Refusal.SodaPopperHype => "CTFSodaPopper",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1904,6 +1908,11 @@ public sealed class TfWeaponPredictionConformanceTests
                 // (`tf_weapon_syringegun.cpp:83-122`, `tf_weaponbase.h:299`); with no button an unrefused frame would idle.
                 hooks = OwnAttribute(player, "ubercharge_ammo", 10f);
                 break;
+            case Refusal.SodaPopperHype:
+                // `CTFSodaPopper::SecondaryAttack` adds `TF_COND_SODAPOPPER_HYPE` on a full meter
+                // (`tf_weapon_shotgun.cpp:484-494`); the meter is the movement's, so every secondary refuses.
+                buttons = InAttack2;
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1961,6 +1970,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_shotgun_soldier.txt"] = Script(6),
             ["scripts/tf_weapon_sentry_revenge.txt"] = Script(6),
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
+            ["scripts/tf_weapon_soda_popper.txt"] = Script(6),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

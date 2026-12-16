@@ -58691,6 +58691,16 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Not held: `m_flPushTime`. Only its own `Push` reads it, and that body counts a statistic on the client (D180).
      Tests: one Scene test (2 cases, the cloaked one a control that passed while red). Red first (Scene 1 of 235).
      Sabotage: one run, 2 reds against 2 predicted.
+
+     **The Soda Popper (2026-12-15):** `CTFSodaPopper` is ported (`tf_weapon_shotgun.h:154-167`,
+     `tf_weapon_shotgun.cpp:459-494`; read from published source). It inherits the scattergun's `Reload`, `FireBullet`
+     and `FinishReload` unchanged, so it joins the scattergun set. Its client `ItemBusyFrame` is the base's.
+     What refuses: every secondary. `SecondaryAttack` adds `TF_COND_SODAPOPPER_HYPE` on a full hype meter, which is the
+     movement's and not the weapon command's to read, so it refuses with every gun's secondary. A hype-buffed scout's
+     secondary changes nothing and refuses too: more than needed, never less.
+     Tests: one reload case, one refusal case. Not run red before the code; the reload case reddened with the class out
+     of the scattergun set. Sabotage: two runs, 3 reds against 3 predicted (the gun-secondary sabotage also reddened the
+     rocket launcher's existing case).
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

@@ -89,7 +89,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -138,7 +138,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// </summary>
     private static readonly FrozenSet<string> Decapitation = new[] { "CTFSword", "CTFKatana" }.ToFrozenSet(StringComparer.Ordinal);
 
-    private static readonly FrozenSet<string> ScatterGuns = new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster" }.ToFrozenSet(StringComparer.Ordinal);
+    /// <summary>
+    /// `CTFScatterGun` and the classes that inherit its `Reload`, `FireBullet` and `FinishReload` unchanged
+    /// (`tf_weapon_shotgun.h:112-164`). `CTFSodaPopper`'s own `SecondaryAttack` adds the hype condition on the movement's
+    /// meter (`tf_weapon_shotgun.cpp:484-494`), and refuses with every gun's secondary.
+    /// </summary>
+    private static readonly FrozenSet<string> ScatterGuns =
+        new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster", "CTFSodaPopper" }.ToFrozenSet(StringComparer.Ordinal);
 
     private const int LifeAlive = 0;
 
