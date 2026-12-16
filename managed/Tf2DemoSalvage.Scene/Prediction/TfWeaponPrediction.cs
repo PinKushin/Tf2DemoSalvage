@@ -94,7 +94,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// flare is the flare gun's, and whose vacuum and revenge crit refuse. And the Gas Passer's `CTFJarGas`, predicted only
     /// with both attacks up. And the Wrangler's `CTFLaserPointer`, whose attacks order the sentry on the server alone.
     /// And the lunchboxes, `CTFLunchBox` and the drink's `CTFLunchBox_Drink`, whose eating is the server's taunt and whose
-    /// sandvich drop refuses.
+    /// sandvich drop refuses. And the Short Circuit's `CTFMechanicalArm`, the one class run with metal ammo, which it
+    /// takes on the server alone.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -108,7 +109,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
         "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge", "CTFJarGas", "CTFLaserPointer",
-        "CTFLunchBox", "CTFLunchBox_Drink",
+        "CTFLunchBox", "CTFLunchBox_Drink", "CTFMechanicalArm",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -324,6 +325,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float EnergyMaxCharge = 20f, RaygunShotCost = 5f, BaseShotCost = 4f; // tf_weaponbase.h:254, :509; tf_weapon_raygun.h
         private const float BuilderSecondaryAttackDelay = 0.2f; // c_tf_weapon_builder.cpp:157
         private const float ShortstopShoveShotDelay = 0.6f, ShortstopShoveDelay = 1.5f; // tf_weapon_pistol.cpp:109-110
+        private const float MechanicalArmShockDelay = 0.67f; // tf_weapon_mechanical_arm.cpp, SecondaryAttack
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
         private const float RoboArmComboTimeout = 1f; // ROBOARM_COMBO_TIMEOUT, tf_weapon_wrench.cpp:32
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
@@ -451,7 +453,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         public bool Run()
         {
             // A melee weapon's `ItemPreFrame` adds `self_mark_for_death`'s condition (`tf_weaponbase_melee.cpp:354-368`).
-            if (_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
+            // A gun's `RemoveProjectileAmmo` takes metal on both sides (`tf_weaponbase_gun.cpp:376-410`); the Short Circuit's
+            // attacks take it on the server alone.
+            if ((_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal && _className != "CTFMechanicalArm") || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
                 || (_melee && WeaponHook("self_mark_for_death")) || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once"))
                 // `CTFWrench::ItemPostFrame` opens the teleport menu on a reload (`tf_weapon_wrench.cpp:205-240`).
                 || (_className is "CTFWrench" or "CTFRobotArm" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn"))
@@ -760,6 +764,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // `CTFLaserPointer::SecondaryAttack` is `CanAttack` alone on the client; the sentry's rocket is
                     // `GAME_DLL` (`tf_weapon_laser_pointer.cpp`). `ShouldBlockPrimaryFire` is the base's false.
                 }
+                else if (_className == "CTFMechanicalArm")
+                {
+                    // `CTFMechanicalArm::SecondaryAttack` (`tf_weapon_mechanical_arm.cpp`): the metal guard never returns,
+                    // since `GetAmmoPerShot` is 0 and underwater was refused above. `ShockAttack`'s metal, the orb and the
+                    // fizzle are the server's or effects, so with or without the orb's cost the frame is the same.
+                    if (_sent.NextSecondaryAttack <= _now && CanAttack())
+                    {
+                        SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+                        _sent.NextPrimaryAttack = _sent.NextSecondaryAttack = _now + MechanicalArmShockDelay;
+                    }
+                }
                 else if (_className is "CTFLunchBox" or "CTFLunchBox_Drink")
                 {
                     // `CTFLunchBox::SecondaryAttack` (`tf_weapon_lunchbox.cpp`) returns while `DropAllowed` is false, the
@@ -917,6 +932,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         // `CTFLaserPointer::PrimaryAttack` is `CanAttack` alone on the client; the sentry's order is
                         // `GAME_DLL` (`tf_weapon_laser_pointer.cpp`).
+                    }
+                    else if (_className == "CTFMechanicalArm")
+                    {
+                        // `CTFMechanicalArm::PrimaryAttack` (`tf_weapon_mechanical_arm.cpp`): no crit roll and no clip; the
+                        // metal, the statistic and the projectile are `GAME_DLL`. Its metal guard never returns, as the
+                        // secondary's does not. `m_iWeaponMode` is the primary, which is the only mode read here.
+                        float delay = ApplyFireDelay(_script.Primary.TimeFireDelay);
+                        if (_sent.NextPrimaryAttack <= _now && CanAttack())
+                        {
+                            SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+                            _sent.NextPrimaryAttack = _now + delay;
+                            _sent.TimeWeaponIdle = _now + SequenceDuration();
+                        }
                     }
                     else if (_className is "CTFLunchBox" or "CTFLunchBox_Drink")
                     {

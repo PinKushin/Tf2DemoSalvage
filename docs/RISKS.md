@@ -58954,6 +58954,19 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: six lunchbox cases and a drop refusal. Red first (6 of 340). Sabotage: two runs, 5 and 3 red against 5 and
      3 predicted.
      Left: the rest.
+
+     **The Short Circuit (2026-12-16):** `CTFMechanicalArm` is ported (`tf_weapon_mechanical_arm.cpp`,
+     `tf_weapon_mechanical_arm.h`; read from published source). It is the one class run with metal ammo. Metal still
+     refuses every other class, because a gun's `RemoveProjectileAmmo` takes metal on both sides
+     (`tf_weaponbase_gun.cpp:376-410`). That refusal had no test until this change; it has one now.
+     On the client the arm takes no metal. The primary's `mod_ammo_per_shot`, the projectile and `ShockAttack`'s 65
+     metal (`tf_mecharm_orb_cost`, a constant) are all `GAME_DLL`. `GetAmmoPerShot` is 0, so the metal guard in both
+     attacks never returns where it is reached. The primary waits its fire delay after `CanAttack`, with no crit roll and
+     no clip. The secondary sets both attack times to 0.67 with or without the orb's cost; only the sound differs, and
+     the prediction holds no weapon sounds.
+     Tests: six Short Circuit cases and a metal refusal. Red first (6 of 347; the metal refusal passed, as a
+     characterisation of existing code). Sabotage: three runs, 5, 6 and 1 red against 5, 6 and 1 predicted.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

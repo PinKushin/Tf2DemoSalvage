@@ -874,6 +874,37 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Short Circuit's `CTFMechanicalArm` (`tf_weapon_mechanical_arm.cpp`) fires metal, and takes none on the client:
+    /// the primary's `mod_ammo_per_shot` and the orb's cost are `GAME_DLL`, and `GetAmmoPerShot` is 0. Its primary waits
+    /// its fire delay after `CanAttack`; with no metal the base frame fires on empty first. Its secondary waits 0.67 for
+    /// both attacks, with or without the orb's 65 metal, and the primary after it is not yet due. A taunt stops the
+    /// primary after the base's press reset.
+    /// </summary>
+    [TestCase(InAttack, 200, false, 0.25f, -1f, Fire, false)]
+    [TestCase(InAttack, 0, false, -1f, -1f, 0, true)]
+    [TestCase(InAttack, 200, true, 0f, -1f, 0, false)]
+    [TestCase(InAttack2, 200, false, 0.67f, 0.67f, Fire, false)]
+    [TestCase(InAttack2, 10, false, 0.67f, 0.67f, Fire, false)]
+    [TestCase(InAttack | InAttack2, 200, false, 0.67f, 0.67f, Fire, false)]
+    public void Run_AShortCircuitAttacking_WaitsItsDelayAndTakesNoMetal(
+        int buttons, int metal, bool taunting, float primaryDelay, float secondaryDelay, int sequence, bool fireOnEmpty)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFMechanicalArm", reloadsSingly: false, clip: -1, ammo: 0);
+        player.PlayerClass = 9;
+        player.Conditions = new PlayerConditions(taunting ? 1 << Taunting : 0, 0, 0, 0, 0);
+        AmmoCounts counts = default;
+        counts[TfWeaponData.AmmoMetal] = metal;
+        player.PlayerNetworked = new PlayerSent(0f, counts);
+        weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        static float After(float delay) => delay < 0f ? 0f : 10f + delay;
+        (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack, weapon.Sequence, weapon.WeaponLocal.FireOnEmpty, player.PlayerNetworked.Ammo[TfWeaponData.AmmoMetal])
+            .ShouldBe((After(primaryDelay), After(secondaryDelay), sequence, fireOnEmpty, metal));
+    }
+
+    /// <summary>
     /// The Manmelter's `CTFFlareGun_Revenge::PrimaryAttack` (`tf_weapon_flaregun.cpp`) is the flare gun's with no revenge
     /// crit to spend. Its shot takes nothing from the clip, since an energy weapon's `GetAmmoPerShot` is 0
     /// (`tf_weaponbase_gun.cpp:455-471`), and nothing drains its energy. Its ID is `TF_WEAPON_FLAREGUN_REVENGE`, so a
@@ -2057,6 +2088,7 @@ public sealed class TfWeaponPredictionConformanceTests
         ManmelterCharging,
         ManmelterVacuum,
         LunchboxDrop,
+        MetalAmmo,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -2130,6 +2162,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ManmelterCharging)]
     [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.LunchboxDrop)]
+    [TestCase(Refusal.MetalAmmo)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2236,6 +2269,13 @@ public sealed class TfWeaponPredictionConformanceTests
         int buttons = 0, select = 0, impulse = 0;
         switch (refusal)
         {
+            case Refusal.MetalAmmo:
+                // `CTFWeaponBaseGun::RemoveProjectileAmmo` takes metal from the owner on both sides
+                // (`tf_weaponbase_gun.cpp:376-410`); only the Short Circuit's frame is ported with metal. The primary is
+                // held, so an unrefused frame would fire.
+                buttons = InAttack;
+                weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
+                break;
             case Refusal.SelfMarkForDeath:
                 // A melee weapon's `ItemPreFrame` adds `TF_COND_MARKEDFORDEATH_SILENT` (`tf_weaponbase_melee.cpp:354-368`),
                 // with no button held, so an unrefused frame would send the idle animation.
@@ -2657,6 +2697,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_laser_pointer.txt"] = Script(4),
             ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5"),
+            ["scripts/tf_weapon_mechanical_arm.txt"] = Script(-1, "0.25"),
             ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
