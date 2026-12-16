@@ -104,7 +104,8 @@ public static class TfAmmo
     /// <param name="decapitations">The owner's `m_iDecapitations`, which `clipsize_increase_on_kill` adds.</param>
     /// <returns>The clip, `WEAPON_NOCLIP` (-1) for none.</returns>
     /// <remarks>
-    /// **Not modelled:** an energy weapon's `Energy_GetMaxEnergy`, which the caller refuses. The HUD's caller passes no
+    /// **Not modelled:** an energy weapon's `Energy_GetMaxEnergy`, which the weapon prediction computes for itself and the
+    /// HUD does not. The HUD's caller passes no
     /// decapitations: the timeline's player does not carry them (D283 replaces it).
     /// </remarks>
     public static int MaxClip1(Func<string, float, float> onWeapon, string className, int scriptClip, PlayerConditions conditions, int decapitations = 0)

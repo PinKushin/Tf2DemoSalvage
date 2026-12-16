@@ -86,7 +86,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// throw starts the effect bar's recharge. And the Hot Hand's `CTFSlap`, a melee weapon whose first smack schedules a
     /// second. And the Ullapool Caber's `CTFStickBomb`, whose smack refuses. And the Sandman's `CTFBat_Wood` and the Wrap
     /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses. And the
-    /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands.
+    /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands. And the Righteous Bison's
+    /// `CTFRaygun` and the Pomson's `CTFDRGPomson`, energy weapons predicted only at a full charge with no button.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -98,7 +99,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
-        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem",
+        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -312,6 +313,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
+        private const float EnergyMaxCharge = 20f, RaygunShotCost = 5f; // tf_weaponbase.h:254; tf_weapon_raygun.h
         private const float BuilderSecondaryAttackDelay = 0.2f; // c_tf_weapon_builder.cpp:157
         private const float ShortstopShoveShotDelay = 0.6f, ShortstopShoveDelay = 1.5f; // tf_weapon_pistol.cpp:109-110
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
@@ -390,6 +392,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _slap;
         private readonly bool _sandman;
         private readonly bool _buffItem;
+        private readonly bool _energy;
         private bool _refused;
 
         public WeaponCommand(
@@ -407,6 +410,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _slap = item.ClassName == "CTFSlap";
             _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
             _buffItem = item.ClassName == "CTFBuffItem";
+            _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson";
             _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || _buffItem
                 || item.ClassName == "CTFStickBomb";
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
@@ -453,7 +457,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f)
                 // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
                 // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
-                || (_className == "CTFFlareGun" && _sent.ChargeBeginTime > 0f))
+                || (_className == "CTFFlareGun" && _sent.ChargeBeginTime > 0f)
+                // An energy weapon short of its most charge presses reload and recharges (`tf_weaponbase.cpp:2451`,
+                // `:2663-2669`, `:2104-2108`), and its reload ends in `CheckReload`'s own branch (`:6466-6497`); neither is
+                // run. At a full charge its `Reload` is the base's. `energy_weapon_no_drain` makes the shot cost 0, which
+                // `Energy_GetMaxEnergy` divides by. A shot refuses at its energy ring, a client projectile.
+                || (_energy && (WeaponHook("energy_weapon_no_drain") || _local.InReload || _sent.Energy < MaxEnergy())))
             {
                 return false;
             }
@@ -2863,7 +2872,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CBaseCombatWeapon::HasAnyAmmo` (`basecombatweapon_shared.cpp:1239-1247`) and its halves.</summary>
         private bool HasAnyAmmo()
         {
-            if (_sent.PrimaryAmmoType < 0 && _sent.SecondaryAmmoType < 0)
+            // `CTFWeaponBase::UsesPrimaryAmmo` is false for an energy weapon (`tf_weaponbase.cpp:640-646`).
+            if ((_energy || _sent.PrimaryAmmoType < 0) && _sent.SecondaryAmmoType < 0)
             {
                 return true;
             }
@@ -2875,7 +2885,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         private bool UsesClipsForAmmo1() => MaxClip1() != -1;
 
-        private int MaxClip1() => TfAmmo.MaxClip1(OnWeapon, _className, _script.MaxClip1, _player.Conditions, _player.Decapitations);
+        private int MaxClip1() => _energy
+            ? (int)MaxEnergy()
+            : TfAmmo.MaxClip1(OnWeapon, _className, _script.MaxClip1, _player.Conditions, _player.Decapitations);
+
+        /// <summary>
+        /// `Energy_GetMaxEnergy` (`tf_weaponbase.cpp:6356-6366`) at `CTFRaygun`'s shot cost, 5 (`tf_weapon_raygun.h`):
+        /// whole shots of `ENERGY_WEAPON_MAX_CHARGE`, 20 (`tf_weaponbase.h:254`). `CALL_ATTRIB_HOOK_FLOAT` assigns its float
+        /// to the int `iNumShots` (`attribute_manager.h:44-48`), which truncates rather than rounds.
+        /// </summary>
+        private float MaxEnergy() => (int)OnWeapon("mult_clipsize_upgrade", (int)(EnergyMaxCharge / RaygunShotCost)) * RaygunShotCost;
 
         /// <summary>`GetAmmoCount`: 0 for an index outside the slots (`basecombatcharacter_shared.cpp:173`).</summary>
         private int AmmoCount(int ammoType) => ammoType is >= 0 and < ClientEntity.MaxAmmoSlots ? _playerSent.Ammo[ammoType] : 0;

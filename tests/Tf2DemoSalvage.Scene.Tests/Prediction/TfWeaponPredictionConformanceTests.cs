@@ -465,6 +465,48 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.Sequence, weapon.Weapon.TimeWeaponIdle).ShouldBe((sequence, timeWeaponIdle));
     }
 
+    /// <summary>
+    /// An energy weapon's charge is `m_flEnergy` (`tf_weaponbase.cpp:6356-6420`): the most is `ENERGY_WEAPON_MAX_CHARGE` 20
+    /// over the shot cost, 5 for `CTFRaygun` (`tf_weapon_raygun.h`), as whole shots times `mult_clipsize_upgrade`, times
+    /// the cost. Short of it, `ItemPostFrame` presses reload and `ReloadSinglyPostFrame` reloads (`:2451`, `:2663-2669`), a
+    /// recharge this port does not run, so the frame refuses and is left as it came. At the most, a frame with no button
+    /// idles. The fixture's attribute adds: 1.5 makes 5.5 shots, held as 5, so 25 and not 27.5. An empty clip with no
+    /// reserve still idles, since `UsesPrimaryAmmo` is false (`:640-646`) and so `HasAnyAmmo` is true: no switch.
+    /// </summary>
+    [TestCase("CTFRaygun", 4, 20f, 0f, Idle)]
+    [TestCase("CTFDRGPomson", 4, 20f, 0f, Idle)]
+    [TestCase("CTFRaygun", 4, 15f, 0f, 0)]
+    [TestCase("CTFRaygun", 4, 20f, 1.5f, 0)]
+    [TestCase("CTFRaygun", 4, 25f, 1.5f, Idle)]
+    [TestCase("CTFRaygun", 0, 20f, 0f, Idle)]
+    public void Run_AnEnergyWeaponDueItsIdle_IdlesOnlyFullyCharged(string className, int clip, float energy, float upgrade, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: clip, ammo: 0);
+        weapon.Weapon = weapon.Weapon with { Energy = energy, TimeWeaponIdle = 9f };
+        AttributeHooks? hooks = upgrade is 0f ? null : OwnAttribute(player, "mult_clipsize_upgrade", upgrade);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
+    }
+
+    /// <summary>
+    /// A fully charged energy weapon's `Reload` is the base's (`tf_weaponbase.cpp:1812-1836`), but `GetMaxClip1` is its most
+    /// charge, 20 (`:563-569`), so four rounds of reserve-backed clip are short of it and the reload starts. The control is
+    /// the rocket launcher, whose four of four are full.
+    /// </summary>
+    [TestCase("CTFRaygun", ReloadStart)]
+    [TestCase("CTFRocketLauncher", 0)]
+    public void Run_AReloadFullyCharged_TakesTheChargeAsTheClip(string className, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4, ammo: 32);
+        weapon.Weapon = weapon.Weapon with { Energy = 20f };
+
+        Prediction().Run(list, Command(10f, 1 << 13), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
+    }
+
     private static Content.Assets.ItemSchema BannerInHands(ClientEntity weapon, bool hands)
     {
         weapon.Item = weapon.Item! with { DefinitionIndex = 5 };
@@ -1865,6 +1907,9 @@ public sealed class TfWeaponPredictionConformanceTests
         CaberSmack,
         SandmanBall,
         BannerHorn,
+        EnergyShot,
+        EnergyNoDrain,
+        EnergyInReload,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1923,6 +1968,9 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.SandmanBall)]
     [TestCase(Refusal.BannerHorn)]
+    [TestCase(Refusal.EnergyShot)]
+    [TestCase(Refusal.EnergyNoDrain)]
+    [TestCase(Refusal.EnergyInReload)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1958,6 +2006,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
                     Refusal.BannerHorn => "CTFBuffItem",
+                    Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2274,6 +2323,24 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
                 break;
+            case Refusal.EnergyShot:
+                // Fully charged, the shot fires an energy ring, a client projectile, and drains the charge through
+                // `ModifyProjectile` (`tf_weaponbase_gun.cpp:332-338`, `tf_weapon_raygun.cpp:98-120`).
+                buttons = InAttack;
+                weapon.Weapon = weapon.Weapon with { Energy = 20f };
+                break;
+            case Refusal.EnergyNoDrain:
+                // `energy_weapon_no_drain` makes the shot cost 0, and `Energy_GetMaxEnergy` divides by it
+                // (`tf_weapon_raygun.h`, `tf_weaponbase.cpp:6356-6366`). Due its idle, so an unrefused frame would send it.
+                weapon.Weapon = weapon.Weapon with { Energy = 20f };
+                hooks = OwnAttribute(player, "energy_weapon_no_drain", 1f);
+                break;
+            case Refusal.EnergyInReload:
+                // Fully charged mid-reload, `CheckReload`'s energy branch finishes the reload and resets both attacks to now
+                // (`tf_weaponbase.cpp:6466-6497`), so an unrefused frame would end the reload.
+                weapon.Weapon = weapon.Weapon with { Energy = 20f };
+                weapon.WeaponLocal = weapon.WeaponLocal with { InReload = true };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2340,6 +2407,8 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
+            ["scripts/tf_weapon_raygun.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
+            ["scripts/tf_weapon_drg_pomson.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_cannon.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

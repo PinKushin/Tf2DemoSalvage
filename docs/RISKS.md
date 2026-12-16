@@ -58826,6 +58826,30 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      idle, plus the dropped map's test, 2 of 292. The in-hands idle and the refusal case were green then, since the class
      refused whole. Sabotage: two runs, 2 red against 2 predicted. Neighbours: Scene 1039.
      Left: the rest.
+
+     **The parachute (2026-12-16):** `CTFParachute` and its two subclasses need no port. `CanDeploy` and
+     `CanBeSelected` are false (`tf_weapon_parachute.h`), so the parachute is never the active weapon, and the machine
+     runs only the active weapon.
+
+     **The Righteous Bison and the Pomson (2026-12-16):** `CTFRaygun` and `CTFDRGPomson` are ported
+     (`tf_weapon_raygun.cpp`, `tf_weapon_raygun.h`; read from published source). Both are energy weapons on the rocket
+     launcher. `IsEnergyWeapon` turns eleven branches of `CTFWeaponBase` (found by reference, `tf_weaponbase.cpp`); this
+     port runs only the state where they agree with the base or are small:
+     - `GetMaxClip1` is the most charge (`:563-569`): `ENERGY_WEAPON_MAX_CHARGE` 20 over the shot cost 5, as whole shots
+       through `mult_clipsize_upgrade`, times the cost (`:6356-6366`). The hook is `CALL_ATTRIB_HOOK_FLOAT` into the int
+       `iNumShots`, so the float truncates (`attribute_manager.h:44-48`). The first draft rounded it; a 1.5 case caught it.
+     - `UsesPrimaryAmmo` is false (`:640-646`), so `HasAnyAmmo` is true and an empty clip never switches.
+     - What refuses: a charge short of the most, since `ItemPostFrame` then presses reload and the reload recharges
+       (`:2451`, `:2104-2108`); a reload in progress, which ends in `CheckReload`'s own branch (`:6466-6497`); and
+       `energy_weapon_no_drain`, whose shot cost of 0 `Energy_GetMaxEnergy` divides by. A shot already refused: the
+       energy ring is a client projectile (`tf_weaponbase_gun.cpp:332-338`).
+     - At a full charge `Reload` is the base's. `ReloadSinglyPostFrame`'s energy branch calls `Reload` (`:2663-2669`);
+       it is not written, because at a full charge it reaches no state the base branch does not.
+     `m_flEnergy` is received (`DT_TFWeaponBase.m_flEnergy`). The client's `ItemPostFrame` override starts an effects
+     think with `rand()`, outside the prediction stream; nothing predicted reads it.
+     Tests: six idle cases, two reload cases and three refusal cases. Red first (Scene 3 of 297). Sabotage: six runs,
+     one per piece, 7 red against 7 predicted. Neighbours: Scene 1050.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
