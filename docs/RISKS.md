@@ -59321,16 +59321,30 @@ outlived a frame that ran nothing. Now `PredictedSlot` holds all three, `SavePre
 and the original, and `RestorePredicted(PredictedSlot, part)` writes the networked two for a networked part and
 `m_vecOrigin` for a non-networked one (`predictioncopy.cpp:1050-1056`). A run command writes his recorded origin to both
 origins, as `FinishMove` does (`prediction.cpp:710`, `:721`), and the acknowledgement's check compares the slot's
-networked origin. Tests: `RestorePredicted_NetworkedOnly_TakesOnlyTheSentHalf` and
-`RestorePredicted_NonNetworkedOnlyOnAPlayer_TakesOnlyTheButtons` now assert the three by part (each red with the
-networked-origin write removed); the backup test sets his velocity to 40 between its frames (red with the velocity
-restore removed); and removing the run command's `NetworkOrigin` write reddens eleven acknowledgement-check tests.
+networked origin. Tests: `RestorePredicted_NetworkedOnly_TakesOnlyTheSentHalf` asserts the networked fields restored
+and the others kept (red with the networked-origin restore removed), and
+`RestorePredicted_NonNetworkedOnlyOnAPlayer_TakesTheButtonsOriginAndRotation` the reverse (red with the origin restore
+removed); the backup test sets his velocity to 40 between its frames (red with the velocity restore removed); and
+removing the run command's `NetworkOrigin` write reddens eleven acknowledgement-check tests (corrected in round 7,
+Sonnet, Gemini, GLM: this said both part tests reddened on the networked origin).
 
 Also round 6: the lead's round 5 interval finding was real, and round 5 filed it as false on a test that never reached a
 delta (Fable, Gemini: its deltas sat at ticks 1002 and 1003, past the first frame). The list now takes the host's
-interval when `dem_datatables` makes it and when `svc_ServerInfo` sets it, as `gpGlobals->interval_per_tick` would be.
+interval when `dem_datatables` makes it, as `gpGlobals->interval_per_tick` would already be.
 `RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval` now reads deltas at ticks 2 and 3 in its first frame and
-is red, at 0.015 then 0.01, with the write at creation removed.
+is red, at 0.015 then 0.01, with that write removed. A second write at `svc_ServerInfo` was added in round 6 and taken
+out in round 7 (the lead's pass, Sonnet): the server info comes before `dem_datatables`, so the list never existed
+there and no test could redden on it (D180).
+
+**Round 7 (2026-12-16; the lead's pass, Sonnet, Gemini, GLM), fixed.** Round 6 gave the slot the origins and left out
+the angles beside them in the same table: `m_angNetworkAngles` (networked, `FTYPEDESC_NOERRORCHECK`,
+`c_baseentity.cpp:520`) and `m_angRotation` (`DEFINE_FIELD`, `:524`). The slot now holds both and restores them by part.
+One expectation moved with it: in a frame whose prediction returns false, the engine has set his rotation to the view
+(`prediction.cpp:1754`) and then restored it from the original (`:1783`) and the shift's slot (`:1478`), and no command
+writes `m_angRotation` (`:937` sets only the view angles), so `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` now
+expects the slot's 0 where it expected the first frame's view of 30. Tests: both part tests now assert the angles, and
+removing the two angle restores reddens them and the shift test. Not changed: an output-level assertion on a real
+demo, which the merge's gate phases carry; the timeline still draws the recorder (D283).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

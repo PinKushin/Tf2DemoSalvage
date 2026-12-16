@@ -543,10 +543,12 @@ public sealed class ClientEntityPredictionConformanceTests
     /// <summary>
     /// The shift's `skipahead` is `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), which an
     /// acknowledgement that goes back takes past 89: 89 predicted and −1 acknowledged start `i` at 91, so `PerformPrediction`
-    /// returns false (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the first frame's
-    /// yaw 30 under a view of 45. The control: a packet acknowledging nothing new skips at most 89, and he ends at 45.
+    /// returns false (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the rotation the
+    /// shift's restore put back (`:1478`): slot 88's, which the first frame's commands stored from the original that frame
+    /// restored (`:1783`), 0, as no command writes `m_angRotation` (`:937` sets only the view angles), under a view of 45.
+    /// The control: a packet acknowledging nothing new skips at most 89, and he ends at 45.
     /// </summary>
-    [TestCase(8, 30f)]
+    [TestCase(8, 0f)]
     [TestCase(9, 45f)]
     public void RunPrediction_AShiftPastTheBackup_LeavesHisAngles(int acknowledged, float yaw)
     {

@@ -795,12 +795,6 @@ public sealed class DemoHost : IDisposable
                     _table.Clock.IntervalPerTick = IntervalPerTick;
                 }
 
-                // `gpGlobals->interval_per_tick` is the one the next prediction reads, before the frame ends (B862 round 6).
-                if (Entities is { } list)
-                {
-                    list.IntervalPerTick = IntervalPerTick;
-                }
-
                 return;
 
             case SetViewMessage view:

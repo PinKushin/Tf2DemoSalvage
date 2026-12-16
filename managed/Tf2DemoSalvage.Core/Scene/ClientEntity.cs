@@ -935,11 +935,18 @@ public sealed class ClientEntity
 
     /// <summary>`SaveData( PC_EVERYTHING )`: everything a slot holds, as it is now.</summary>
     internal PredictedSlot SavePredictedSlot() =>
-        new(SavePredicted(), (Origin[0], Origin[1], Origin[2]), (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]), (Velocity[0], Velocity[1], Velocity[2]));
+        new(
+            SavePredicted(),
+            (Origin[0], Origin[1], Origin[2]),
+            (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]),
+            (Velocity[0], Velocity[1], Velocity[2]),
+            (Angles[0], Angles[1], Angles[2]),
+            (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]));
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): its copied fields, its networked
-    /// origin and velocity (`FTYPEDESC_INSENDTABLE`) for a networked part, its origin for a non-networked one.
+    /// origin, angles and velocity (`FTYPEDESC_INSENDTABLE`) for a networked part, its origin and rotation for a
+    /// non-networked one.
     /// </summary>
     internal void RestorePredicted(PredictedSlot from, PredictionCopy part)
     {
@@ -947,12 +954,14 @@ public sealed class ClientEntity
         if (part != PredictionCopy.NonNetworkedOnly)
         {
             (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]) = from.NetworkOrigin;
+            (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]) = from.NetworkAngles;
             (Velocity[0], Velocity[1], Velocity[2]) = from.Velocity;
         }
 
         if (part != PredictionCopy.NetworkedOnly)
         {
             (Origin[0], Origin[1], Origin[2]) = from.Origin;
+            (Angles[0], Angles[1], Angles[2]) = from.Angles;
         }
     }
 
