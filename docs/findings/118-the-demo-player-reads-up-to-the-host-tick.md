@@ -928,15 +928,19 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   `C_BasePlayer::PostDataUpdate`, after the base, sets the local player's rotation to the engine's view angles
   (`engine->GetViewAngles`, then `SetLocalAngles`, `c_baseplayer.cpp:865-883`), and on his creation his `pl.v_angle` too
   (`:871`). That runs before `PostNetworkDataReceived` saves the prediction original (`c_baseentity.cpp:4675`), so the
-  original and every slot copied from it hold the view, not the network angles: TF2 never sends a player's rotation
-  (`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`), so without that write they would hold 0.
+  original and every slot copied from it hold the view. TF2 never sends a player's rotation (`SendPropExclude(
+  "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`), so the network angles are never received and keep whatever
+  the client last wrote there (`SetViewAngles`, `c_baseplayer.cpp:709`, or the echo below). *Corrected the same day
+  (round 10, Sonnet):* this first said they would hold 0 without the write, which was the port's own zeroing of an unsent
+  field, not the engine.
   `C_TFPlayer::OnDataChanged`'s "pretend that it networked the same value we already have", `SetNetworkAngles(
   GetLocalAngles() )` (`c_tf_player.cpp:4415`), runs at `FRAME_RENDER_START` (`cdll_client_int.cpp:2194`), after the
   packet's save; only the first save, inside `InitPredictable` from the same `OnDataChanged` (`c_baseentity.cpp:4576`),
   follows it. And the view those writes read is `cl.viewangles`, which an absolute `svc_FixAngle` sets with no demo
-  gate (engine.dll `0x1801f9360`, *decompiled*: the relative flag at message `+0x28` tested, the angles at `+0x2c` copied
-  to client state `+0x8cc4`), so a fix read before a player update in the same packet reaches his saved rotation. *Read*,
-  all of it; not measured on a demo.
+  gate (engine.dll `0x1801f9360`, *decompiled*: each component above 180 brought down by 360 first, then the relative
+  flag at message `+0x28` tested, the angles at `+0x2c` copied to client state `+0x8cc4`), so a fix read before a player
+  update in the same packet reaches his saved rotation, and one read before `dem_datatables` is still there when he is
+  created. *Read* from source, except the FixAngle handler, which is decompiled; not measured on a demo.
 - **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
   are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the

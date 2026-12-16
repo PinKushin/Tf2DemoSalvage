@@ -77,6 +77,12 @@ public sealed class DemoHost : IDisposable
     private int _playerSlot;
     private int _viewEntity;
 
+    /// <summary>
+    /// `cl.viewangles` as an absolute `svc_FixAngle` left it, which the client state holds before the entity list exists.
+    /// A viewpoint before `dem_datatables` is not copied here: a signon's `democmdinfo` is taken to be zero, which answers nothing (interpolated, not measured).
+    /// </summary>
+    private (float Pitch, float Yaw, float Roll) _viewAngles;
+
     /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
     private int _reads;
 
@@ -693,6 +699,9 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>`svc_FixAngle`'s handler: a component above 180 comes down by 360 (engine.dll `0x1801f9360`).</summary>
+    private static float Wrap180(float angle) => angle > 180f ? angle - 360f : angle;
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -804,7 +813,10 @@ public sealed class DemoHost : IDisposable
                 return;
 
             case FixAngleMessage { IsRelative: false } fix:
-                Entities?.FixAngles((fix.Pitch, fix.Yaw, fix.Roll));
+                // The handler (engine.dll `0x1801f9360`) brings each component above 180 down by 360 before it writes
+                // `cl.viewangles`; the wire's are 0 to 360.
+                _viewAngles = (Wrap180(fix.Pitch), Wrap180(fix.Yaw), Wrap180(fix.Roll));
+                Entities?.SetEngineViewAngles(_viewAngles);
                 break;
 
             case SetViewMessage view:
@@ -1263,6 +1275,7 @@ public sealed class DemoHost : IDisposable
         Entities = _entities(schema);
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
+        Entities.SetEngineViewAngles(_viewAngles);
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(

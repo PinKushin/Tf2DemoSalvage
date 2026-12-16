@@ -168,7 +168,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public (float Pitch, float Yaw, float Roll) LocalViewAngles { get; set; }
 
-    /// <summary>`cl.viewangles` (engine.dll `0x18053f4e4`), what `engine->GetViewAngles` answers; zero until a view sets it.</summary>
+    /// <summary>`cl.viewangles` (engine.dll `0x18053f4e4`), what `engine->GetViewAngles` answers: set by <see cref="SetView"/> and <see cref="SetEngineViewAngles"/>.</summary>
     private (float Pitch, float Yaw, float Roll) _engineViewAngles;
 
     /// <summary>
@@ -201,11 +201,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
-    /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), which the packet's own player update
-    /// then reads (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>. The relative form is not ported.
+    /// `cl.viewangles` written without a view: by an absolute `svc_FixAngle` (engine.dll `0x1801f9360`), or the host's copy
+    /// handed to a list created after it. The packet's own player update then reads it (`c_baseplayer.cpp:868`) until the
+    /// next <see cref="SetView"/>.
     /// </summary>
-    /// <param name="angles">The message's angles.</param>
-    public void FixAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
+    /// <param name="angles">`cl.viewangles`.</param>
+    public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
 
     /// <summary>
     /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with

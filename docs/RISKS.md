@@ -59361,15 +59361,17 @@ packet's own write to them matter, and it was missing: `C_BasePlayer::PostDataUp
 player's rotation to the engine's view angles (`c_baseplayer.cpp:865-883`), and `PostNetworkDataReceived` saves the
 original after it. Here the rotation came from `MoveToLastReceivedPosition`'s copy of the network angles, and the
 packets write those from the wire on every update (`ClientEntityPackets`), where a player's rotation is never sent
-(`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`): every packet saved 0. *Corrected in round
+(`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`): every packet saved 0 in the port. The
+engine keeps an unsent field at the client's value; the port's 0 was its own, and round 10 removed it. *Corrected in round
 9 (Fable):* this block first blamed a frame's restore for a stale value, which is not the production mechanism.
 `ClientEntityList.PostDataUpdate` now writes it for the local player. `C_TFPlayer::OnDataChanged`'s
 `SetNetworkAngles( GetLocalAngles() )` (`c_tf_player.cpp:4415`) is not ported: it runs from `ProcessOnDataChangedEvents`
 at render start (`cdll_client_int.cpp:2194`), after the packet's save. *Corrected in round 9 (Fable):* the first save,
 `InitPredictable`'s `PostNetworkDataReceived( 0 )` (`c_baseentity.cpp:4576`), is reached from the same `OnDataChanged`
-after `:4415`; no value changes, as `SetView` has made both angles the view that frame. Remote players: no client code
-writes their rotation, so the engine's echo and the port both hold 0 (Gemini raised `m_vecOldAngRotation`; Fable traced
-it, no value moves). Tests: `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` gains a case where
+after `:4415`; no value changes, as `SetView` has made both angles the view that frame. Remote players: the only client
+write to their rotation found is `C_TFPlayer::ValidateModelIndex`'s `SetAbsAngles( vec3_angle )` for an enemy disguised
+as a dispenser (`c_tf_player.cpp:8994-8996`, round 10, Fable), which writes 0, so the engine's echo and the port both
+hold 0 for an unparented player (Gemini raised `m_vecOldAngRotation`; Fable traced it, no value moves). Tests: `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` gains a case where
 the first packet carries his delta after a frame under a view of 20, expecting 20 (red without the write);
 `PostDataUpdate_AfterAView_TakesTheViewOnlyForTheLocalPlayer` (another player keeps 0; red with the local check
 removed); `RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim` (Sonnet: red with round 7's deleted move reinstated);
@@ -59380,19 +59382,37 @@ runs inside the packet read, before the frame's own write.
 
 **Round 9 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
 - `svc_ServerInfo` writes the interval to the list again when the list exists.
-  `RunFrame_AServerInfoAfterTheList_SetsItsInterval` puts `dem_datatables` first; it is red without the write.
+  `RunFrame_AServerInfoAfterTheList_SetsItsInterval` puts `dem_datatables` first, an authored order: a recording writes
+  the server info first, and the case it can reach is a second `svc_ServerInfo` while the list exists, which no specimen
+  shows. Red without the write.
 - An absolute `svc_FixAngle` now sets the engine view angles that `:883` reads (Fable). The engine writes `cl.viewangles`
-  with no demo gate (engine.dll `0x1801f9360`, *decompiled*). `RunFrame_AFixAngleBeforeHisDelta_SetsHisRotation`: a fix
-  to 45 before his delta leaves him at 45, red without the handler. Its control: a relative fix leaves 0.
-- **Not ported: the relative form**, which goes through `CL_ApplyAddAngle` (`0x18019eee0`) and was not traced.
+  with no demo gate (engine.dll `0x1801f9360`, *decompiled*). `RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute`:
+  a fix to 45 before his delta leaves him at 45, red without the handler. Its control: a relative fix leaves 0.
+- **Not ported: the relative form.** *Decompiled (Fable, round 10):* the handler adds the yaw to a running total and
+  appends it with a time, and `CL_ApplyAddAngle` (`0x18019eee0`) later blends it into `cl.viewangles` yaw, then calls a
+  prediction method at vtable `+0x68`. Whether that runs during demo playback is not traced.
 - His creation sets `pl.v_angle` to the view (`c_baseplayer.cpp:871`; the lead). `PostDataUpdate_HisCreation_TakesTheViewAngles`:
   the delta case is red when the write runs on every update.
 - The shift test has its no-delta control back: `(9, false, 45)`.
 - Comments now say where a test builds a state by hand, and how the packets reach that state.
-- **Checked, not changed: a SourceTV demo** (the lead). There `_engineViewAngles` stays 0, where the engine's follows the
-  HLTV camera (`c_baseplayer.cpp:1786`). The local slot there is the SourceTV bot. HLTV does not predict. The bot is not
-  drawn. So no saved or drawn value reads it. *Interpolated, not read*: the last three sentences.
+- **Checked, not changed: a SourceTV demo** (the lead). There no viewpoint answers, so `_engineViewAngles` changes only
+  by an absolute `svc_FixAngle`. The engine's view there comes from `HLTVCamera()->CalcView( ... )` (`view.cpp:660-662`),
+  whose `C_HLTVCamera::CalcInEyeCamView` (`hltvcamera.cpp:300-340`) calls no `engine->SetViewAngles`; only a cameraman's
+  `CalcView` (`hltvcamera.cpp:525`) reaches `C_BasePlayer::CalcInEyeCamView`'s `SetViewAngles` (`c_baseplayer.cpp:1786`)
+  (round 10, Sonnet, Fable, GLM corrected the first citation). The local slot there is the SourceTV bot, which does not
+  predict and is not drawn, so no saved or drawn value reads it. *Interpolated, not read*: that last sentence.
 - The engine behaviour is now in finding 118.
+
+**Round 10 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- The `svc_FixAngle` handler brings a component above 180 down by 360 before it writes (engine.dll `0x1801f9360`,
+  *decompiled*, the lead and Fable). The wire's angles are 0 to 360, so a fix of 270 is now −90. The FixAngle test's
+  270 case is red without the wrap.
+- `cl.viewangles` is the client state's, so a fix read before `dem_datatables` was lost while the list did not exist (the
+  lead). The host keeps it and hands it to the list at creation. The test's before-the-list case is red without the
+  hand-over.
+- A property the update does not carry is no longer written as 0 (Sonnet). `ClientEntityPackets` wrote the network angles
+  from `state.Angles() ?? default`, so a TF2 player's never-sent rotation was zeroed on every update, where the engine
+  keeps the client's value. `Apply_ADeltaWithoutHisAngles_KeepsHisNetworkAngles` is red with the zeroing back.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

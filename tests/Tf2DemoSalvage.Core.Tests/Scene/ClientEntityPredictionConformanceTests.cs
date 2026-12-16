@@ -59,6 +59,23 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// A property the update does not carry is not received, so the field keeps the client's value: a TF2 player's rotation
+    /// is never sent (`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`), and network angles of 30
+    /// the client set survive a delta that carries only his origin (B862 round 10, Sonnet).
+    /// </summary>
+    [Test]
+    public void Apply_ADeltaWithoutHisAngles_KeepsHisNetworkAngles()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(Other);
+        ClientEntity entity = list.Get(Other)!;
+        entity.NetworkAngles[1] = 30f;
+
+        Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Other, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
+
+        entity.NetworkAngles[1].ShouldBe(30f);
+    }
+
+    /// <summary>
     /// On his creation `C_BasePlayer::PostDataUpdate` also sets his `pl.v_angle` to the engine's view angles
     /// (`c_baseplayer.cpp:869-871`). He enters under a view of 30 and takes it; a delta after a view of 60 leaves it at 30.
     /// </summary>
@@ -74,7 +91,7 @@ public sealed class ClientEntityPredictionConformanceTests
         list.ProcessOnDataChangedEvents(0.1f);
         if (delta)
         {
-            list.FixAngles((0f, 60f, 0f));
+            list.SetEngineViewAngles((0f, 60f, 0f));
             Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Local, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
         }
 

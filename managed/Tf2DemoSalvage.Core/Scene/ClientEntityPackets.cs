@@ -268,10 +268,14 @@ public sealed class ClientEntityPackets(
         entity.NetworkOrigin[1] = y;
         entity.NetworkOrigin[2] = z;
 
-        (float pitch, float yaw, float roll) = state.Angles() ?? default;
-        entity.NetworkAngles[0] = pitch;
-        entity.NetworkAngles[1] = yaw;
-        entity.NetworkAngles[2] = roll;
+        // A property the class never sends is never received, so the field keeps the client's value: a TF2 player's
+        // rotation is excluded (`tf_player.cpp:773`), and his network angles are what the client last set.
+        if (state.Angles() is (float pitch, float yaw, float roll))
+        {
+            entity.NetworkAngles[0] = pitch;
+            entity.NetworkAngles[1] = yaw;
+            entity.NetworkAngles[2] = roll;
+        }
 
         // `RecvProxy_SimulationTime` (`:344-370`) stores a time; an entity never sent one holds the zeroed field.
         float interval = table.Clock.IntervalPerTick;
