@@ -50945,6 +50945,10 @@ viewer cancels classification without waiting for it, unlike the checkpoint pass
 a closed presenter's timeline, touching only that timeline's memory (review round 3, Fable). The opening seek's own
 stalls are B933.
 
+**Dropped 2026-12-16**: a fair-lock variant (classification yielding the sampling lock to a waiting frame, in slices of
+256 listings) was built in a scratch worktree but never measured. It touched only `DemoTimeline`'s sampling lock, which
+D283 removes with the timeline, so it was discarded rather than measured. Both open parts above close with D283.
+
 ## B931 — a played frame longer than a quarter second replays instead of running as one frame (2026-12-09) — FIXED 2026-12-09
 
 **Found** reading `Host_FilterTime` (engine.dll x64 `0x1801a1920`, read 2026-12-09 for D283 step 6). In demo playback,
