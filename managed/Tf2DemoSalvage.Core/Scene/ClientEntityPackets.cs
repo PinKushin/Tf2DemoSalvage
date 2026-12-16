@@ -405,6 +405,9 @@ public sealed class ClientEntityPackets(
         weapon.DetonateTime = state.Number("DT_WeaponGrenadeLauncher.m_flDetonateTime") ?? weapon.DetonateTime;
         weapon.FirstHit = state.Integer("DT_TFWeaponSlap.m_bFirstHit") is { } firstHit ? firstHit != 0 : weapon.FirstHit;
         weapon.Charging = state.Integer("DT_TFSniperRifleClassic.m_bCharging") is { } charging ? charging != 0 : weapon.Charging;
+        weapon.InitLaunchTime = state.Number("DT_TFWeaponRocketPack.m_flInitLaunchTime") ?? weapon.InitLaunchTime;
+        weapon.LaunchTime = state.Number("DT_TFWeaponRocketPack.m_flLaunchTime") ?? weapon.LaunchTime;
+        weapon.ToggleEndTime = state.Number("DT_TFWeaponRocketPack.m_flToggleEndTime") ?? weapon.ToggleEndTime;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);

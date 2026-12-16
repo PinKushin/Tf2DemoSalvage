@@ -874,6 +874,25 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Thermal Thruster's `CTFRocketPack::ItemPostFrame` (`tf_weapon_rocketpack.cpp`) replaces the base frame: out of
+    /// transition, with no launch waiting or due and neither attack pressed, it is `WeaponIdle` alone. A launch not yet
+    /// due waits. The attack held from an earlier command is not a press.
+    /// </summary>
+    [TestCase(0f, 0)]
+    [TestCase(12f, 0)]
+    [TestCase(0f, InAttack | InAttack2)]
+    public void Run_AThermalThrusterAtRest_Idles(float launchTime, int held)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketPack", reloadsSingly: false, clip: -1);
+        player.PlayerLocal = player.PlayerLocal with { Buttons = held };
+        weapon.Weapon = weapon.Weapon with { ToggleEndTime = -1f, LaunchTime = launchTime };
+
+        Prediction().Run(list, Command(10f, held), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.LaunchTime).ShouldBe((Idle, launchTime));
+    }
+
+    /// <summary>
     /// The Short Circuit's `CTFMechanicalArm` (`tf_weapon_mechanical_arm.cpp`) fires metal, and takes none on the client:
     /// the primary's `mod_ammo_per_shot` and the orb's cost are `GAME_DLL`, and `GetAmmoPerShot` is 0. Its primary waits
     /// its fire delay after `CanAttack`; with no metal the base frame fires on empty first. Its secondary waits 0.67 for
@@ -2089,6 +2108,10 @@ public sealed class TfWeaponPredictionConformanceTests
         ManmelterVacuum,
         LunchboxDrop,
         MetalAmmo,
+        RocketPackTransition,
+        RocketPackWaiting,
+        RocketPackLaunch,
+        RocketPackPress,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -2163,6 +2186,10 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.LunchboxDrop)]
     [TestCase(Refusal.MetalAmmo)]
+    [TestCase(Refusal.RocketPackTransition)]
+    [TestCase(Refusal.RocketPackWaiting)]
+    [TestCase(Refusal.RocketPackLaunch)]
+    [TestCase(Refusal.RocketPackPress)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2205,6 +2232,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
                     >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     Refusal.LunchboxDrop => "CTFLunchBox",
+                    >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress => "CTFRocketPack",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2229,6 +2257,13 @@ public sealed class TfWeaponPredictionConformanceTests
             // A sniper's Classic due its idle, so an unrefused frame would send it.
             player.PlayerClass = 2;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+        }
+
+        if (refusal is >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress)
+        {
+            // A Thermal Thruster out of transition and due its idle, so an unrefused frame would send it.
+            weapon.Weapon = weapon.Weapon with { Clip1 = -1, ToggleEndTime = -1f };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
@@ -2275,6 +2310,24 @@ public sealed class TfWeaponPredictionConformanceTests
                 // held, so an unrefused frame would fire.
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
+                break;
+            case Refusal.RocketPackTransition:
+                // A toggle running: the frame zeroes `m_flLaunchTime`, and at its end `ResetTransition`
+                // (`tf_weapon_rocketpack.cpp`, `ItemPostFrame`).
+                weapon.Weapon = weapon.Weapon with { ToggleEndTime = 12f };
+                break;
+            case Refusal.RocketPackWaiting:
+                // A launch waiting: `PreLaunch` pushes the owner and adds conditions, or a jump cancels it.
+                weapon.Weapon = weapon.Weapon with { InitLaunchTime = 9f };
+                break;
+            case Refusal.RocketPackLaunch:
+                // A launch due: `Launch` pushes the owner.
+                weapon.Weapon = weapon.Weapon with { LaunchTime = 9f };
+                break;
+            case Refusal.RocketPackPress:
+                // `InitiateLaunch`'s `CanFire` reads `m_flRefireTime`, client-local and not held, the rocket pack meter,
+                // the game rules' state and whether the owner can move.
+                buttons = InAttack;
                 break;
             case Refusal.SelfMarkForDeath:
                 // A melee weapon's `ItemPreFrame` adds `TF_COND_MARKEDFORDEATH_SILENT` (`tf_weaponbase_melee.cpp:354-368`),
@@ -2698,6 +2751,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_mechanical_arm.txt"] = Script(-1, "0.25"),
+            ["scripts/tf_weapon_rocketpack.txt"] = Script(-1),
             ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),

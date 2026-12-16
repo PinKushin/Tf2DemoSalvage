@@ -72,6 +72,15 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// The Classic's `m_bCharging`, predicted and sent (`DT_TFSniperRifleClassic`, `tf_weapon_sniperrifle.cpp`): the attack button
 /// held down since the charge began; false at `WeaponReset` and for any other class.
 /// </param>
+/// <param name="InitLaunchTime">
+/// The Thermal Thruster's `m_flInitLaunchTime`, predicted and sent (`DT_TFWeaponRocketPack`, `tf_weapon_rocketpack.cpp:34-56`):
+/// when the launch was asked for, 0 when none is waiting.
+/// </param>
+/// <param name="LaunchTime">The Thermal Thruster's `m_flLaunchTime`, likewise: when a pre-launched pack fires, 0 when none.</param>
+/// <param name="ToggleEndTime">
+/// The Thermal Thruster's `m_flToggleEndTime`, likewise: `IsInTransition` while at or above 0. The constructor's -1
+/// (`:81-99`) arrives on the wire; a weapon that never sends it reads 0.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -101,7 +110,10 @@ public record struct WeaponSent(
     bool ReadyToBackstab = false,
     float DetonateTime = 0f,
     bool FirstHit = false,
-    bool Charging = false);
+    bool Charging = false,
+    float InitLaunchTime = 0f,
+    float LaunchTime = 0f,
+    float ToggleEndTime = 0f);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>

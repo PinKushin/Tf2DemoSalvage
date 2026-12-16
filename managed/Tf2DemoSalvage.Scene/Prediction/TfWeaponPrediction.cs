@@ -95,7 +95,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// with both attacks up. And the Wrangler's `CTFLaserPointer`, whose attacks order the sentry on the server alone.
     /// And the lunchboxes, `CTFLunchBox` and the drink's `CTFLunchBox_Drink`, whose eating is the server's taunt and whose
     /// sandvich drop refuses. And the Short Circuit's `CTFMechanicalArm`, the one class run with metal ammo, which it
-    /// takes on the server alone.
+    /// takes on the server alone. And the Thermal Thruster's `CTFRocketPack`, predicted only idling.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -109,7 +109,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
         "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge", "CTFJarGas", "CTFLaserPointer",
-        "CTFLunchBox", "CTFLunchBox_Drink", "CTFMechanicalArm",
+        "CTFLunchBox", "CTFLunchBox_Drink", "CTFMechanicalArm", "CTFRocketPack",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -506,6 +506,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_className == "CTFWeaponFlameBall")
             {
                 FlameBallPostFrame();
+            }
+            else if (_className == "CTFRocketPack")
+            {
+                RocketPackPostFrame();
             }
             else if (_medigun)
             {
@@ -1765,6 +1769,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 WeaponIdle();
                 SetFlameState(FlameIdle);
             }
+        }
+
+        /// <summary>
+        /// `CTFRocketPack::ItemPostFrame` (`tf_weapon_rocketpack.cpp`), which calls no base. A transition writes
+        /// `m_flLaunchTime` and ends in `ResetTransition`; a waiting launch is `PreLaunch` or a cancel that removes
+        /// `TF_COND_PARACHUTE_ACTIVE`; a due one is `Launch`; a press is `InitiateLaunch`, whose `CanFire` reads
+        /// `m_flRefireTime`, client-local and not held, and the rocket pack meter. Each refuses. Anything else is
+        /// `WeaponIdle`. The buttons it clears are restored after the frame.
+        /// </summary>
+        private void RocketPackPostFrame()
+        {
+            if (_sent.ToggleEndTime >= 0f || _sent.InitLaunchTime > 0f || (_sent.LaunchTime > 0f && _sent.LaunchTime <= _now)
+                || (_buttons.ButtonPressed & (InAttack | InAttack2)) != 0)
+            {
+                Refuse();
+                return;
+            }
+
+            WeaponIdle();
         }
 
         /// <summary>

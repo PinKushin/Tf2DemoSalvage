@@ -403,6 +403,22 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// The Thermal Thruster's launch and toggle times are sent and predicted (`DT_TFWeaponRocketPack`,
+    /// `tf_weapon_rocketpack.cpp:34-56`); each is its own property, so three distinct values tell them apart.
+    /// </summary>
+    [Test]
+    public void Apply_AThermalThruster_TakesItsLaunchAndToggleTimes()
+    {
+        ClientEntity pack = Received(
+            Weapon, player: false,
+            Property(0, "DT_TFWeaponRocketPack", "m_flInitLaunchTime", PropertyValue.FromFloat(3f)),
+            Property(1, "DT_TFWeaponRocketPack", "m_flLaunchTime", PropertyValue.FromFloat(4f)),
+            Property(2, "DT_TFWeaponRocketPack", "m_flToggleEndTime", PropertyValue.FromFloat(-1f)));
+
+        (pack.Weapon.InitLaunchTime, pack.Weapon.LaunchTime, pack.Weapon.ToggleEndTime).ShouldBe((3f, 4f, -1f));
+    }
+
+    /// <summary>
     /// The Hot Hand's `m_bFirstHit` is predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): whether the
     /// next smack is the slap's first; the control sends another field and keeps false.
     /// </summary>

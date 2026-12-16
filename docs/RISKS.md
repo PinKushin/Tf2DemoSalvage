@@ -58967,6 +58967,23 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: six Short Circuit cases and a metal refusal. Red first (6 of 347; the metal refusal passed, as a
      characterisation of existing code). Sabotage: three runs, 5, 6 and 1 red against 5, 6 and 1 predicted.
      Left: the rest.
+
+     **The Thermal Thruster (2026-12-16):** `CTFRocketPack` is ported, predicted only idling
+     (`tf_weapon_rocketpack.cpp`, `tf_weapon_rocketpack.h`; read from published source). Its `ItemPostFrame` calls no
+     base. Core now decodes `m_flInitLaunchTime`, `m_flLaunchTime` and `m_flToggleEndTime` from `DT_TFWeaponRocketPack`.
+     They are sent and predicted. The constructor's -1 for the toggle arrives on the wire. A weapon that never sends it
+     reads 0, which counts as in transition and refuses, the safe side.
+     Every branch other than the idle refuses:
+     - A transition writes `m_flLaunchTime` and ends in `ResetTransition`.
+     - A waiting launch runs `PreLaunch`, or a cancel that removes `TF_COND_PARACHUTE_ACTIVE`.
+     - A due launch runs `Launch`.
+     - A press of either attack runs `InitiateLaunch`. Its `CanFire` reads `m_flRefireTime` (client-local, not held),
+       the rocket pack meter, the game rules' state and `CanPlayerMove`.
+     Not ported: `m_bEnabled`, which would let a press on a disabled pack run, since `CanFire` returns false on it
+     first. Refusing that press is more than needed, never less.
+     Tests: one Core decode test, three idle cases and four refusals. Red first (Core 1 of 43, Scene 3 of 354).
+     Sabotage: Scene two runs, 4 and 2 red against 4 and 2 predicted; Core 1 of 1.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
