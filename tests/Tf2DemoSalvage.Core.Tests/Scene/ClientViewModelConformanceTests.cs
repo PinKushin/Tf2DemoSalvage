@@ -73,7 +73,7 @@ public sealed class ClientViewModelConformanceTests
         list.ProcessOnDataChangedEvents(100 * Tick);
         entity.AnimationParity = 1;
         list.InterpolationFraction = 0.5f;
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (0f, 0f, 0f))], 103 * Tick, (0f, 0f, 0f)));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (0f, 0f, 0f))]));
 
         Frame(list, 2f);
 

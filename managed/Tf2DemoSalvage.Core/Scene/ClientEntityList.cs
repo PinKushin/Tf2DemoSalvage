@@ -945,10 +945,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // past the outgoing command (`:1615-1617`).
         for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
         {
+            // A skipped command's state is the slot the restore put back, which this port holds as that command's recorded
+            // motion; a run command's is what it left.
             PredictedCommand command = predicted.Commands[index];
             local.Origin[0] = command.Origin.X;
             local.Origin[1] = command.Origin.Y;
             local.Origin[2] = command.Origin.Z;
+            local.Velocity[0] = command.Velocity.X;
+            local.Velocity[1] = command.Velocity.Y;
+            local.Velocity[2] = command.Velocity.Z;
             if (index < skip)
             {
                 continue;
@@ -991,17 +996,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             _commandsPredicted = index + 1;
 
-            // `m_nFinalPredictedTick` only at the outgoing command (`:1650-1653`): the frame's last when every outstanding
-            // command is in it, none when the loop stops short.
+            // `m_nFinalPredictedTick = m_nTickBase` at the outgoing command (`:1650-1653`): his tick base after it, one tick
+            // past the time it ran at; none when the loop stops short.
             if (index == predicted.Outstanding - 1)
             {
-                local.FinalPredictedTime = predicted.FinalPredictedTime;
+                local.FinalPredictedTime = command.ChangeTime + IntervalPerTick;
             }
         }
-
-        local.Velocity[0] = predicted.Velocity.X;
-        local.Velocity[1] = predicted.Velocity.Y;
-        local.Velocity[2] = predicted.Velocity.Z;
     }
 
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>

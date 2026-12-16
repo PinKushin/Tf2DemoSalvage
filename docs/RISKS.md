@@ -59283,13 +59283,27 @@ Found false:
   for it in the re-review and taken out in round 3 (Sonnet, Fable, GLM): `GameArchives.Read` already answers an
   `IOException`, `UnauthorizedAccessException` or `InvalidDataException` from a source with a miss
   (`GameArchives.cs:458-462`), so no script read reaches the level load as a throw.
-- The lead's round 3 "the velocity is written when no command ran". With every command skipped, the frame's velocity is
-  the recorded motion of the newest command, the one whose slot the engine restores, so the value is the same.
+- The lead's round 3 "the velocity is written when no command ran" was filed here as false and is superseded by round 4
+  below: the frame-level velocity it was about is gone, and the velocity is now the command's own.
+
+**Round 4 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini), fixed.** The cause, named under D269: `PredictedFrame`
+carried a final tick and a velocity for the whole frame beside its commands, and both described `Commands[^1]` rather
+than the command the loop last ran, so every loop that stopped short (the backup, a missing command, a command past the
+outgoing one) read the wrong one. The frame-level fields are deleted; the frame is its commands and the outstanding
+count. `Perform` reads the velocity off each command it reaches, and sets the final tick off the command it runs at the
+outgoing index (`:1650-1653`). Test: `RunPrediction_ACommandPastTheOutgoing_DoesNotRun` now asserts origin, velocity and
+final tick, and its case with one outstanding of two commands reddens on either field read from the newest command.
+A skipped command's velocity is that command's recorded motion. The engine restores it from the slot it saved; the port
+re-simulates from the newest packet. The two agree within the check's tolerances, not by construction. This is the
+timeline's interim and is closed by D283 (Sonnet, Fable: the earlier "the value is the same" overclaimed).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
 gets depends on how many frames run before its acknowledgement. A seek that predicts fewer frames than the playthrough
-could leave a different stream position (D270). *Interpolated*, not measured: it needs two rolls on one seed.
+could leave a different stream position (D270). *Interpolated*, not measured: for the stream, it needs two rolls on one
+seed. The crit bucket, `m_nCritChecks` and `m_nCritSeedRequests` are not predicted fields either (absent from `BEGIN_PREDICTION_DATA( CTFWeaponBase )`,
+`tf_weaponbase.cpp:231-247`, *read from published source*), so they also move once
+per re-prediction and depend on the frame count the same way (Fable, round 4).
 
 
 **The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs

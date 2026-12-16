@@ -29,7 +29,7 @@ public sealed class RecorderPredictionInputTests
     {
         RecorderPrediction prediction = Prediction();
 
-        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Velocity.Z).ShouldBe((2, -12f));
+        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Commands[^1].Velocity.Z).ShouldBe((2, -12f));
     }
 
     /// <summary>
@@ -59,7 +59,7 @@ public sealed class RecorderPredictionInputTests
     [TestCase(7, 6, -12f)]
     [TestCase(6, 7, -24f)]
     public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen) =>
-        (Prediction().FrameThrough(102, Buffer(first, second))?.Velocity.Z).ShouldBe(fallen);
+        (Prediction().FrameThrough(102, Buffer(first, second))?.Commands[^1].Velocity.Z).ShouldBe(fallen);
 
     /// <summary>
     /// `skipahead` counts from `outgoing_command − incoming_acknowledged` (`prediction.cpp:1448-1450`), not from the commands

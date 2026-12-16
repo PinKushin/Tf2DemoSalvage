@@ -199,9 +199,7 @@ public sealed class CommandBufferConformanceTests
                         (command.Sequence - 4900) * 0.015f,
                         ((4f * (command.Sequence - 4900)) + offX, 100f, 0f),
                         command.Sequence,
-                        (0f, 300f, 0f)))],
-                    0f,
-                    (0f, 300f, 0f)),
+                        (0f, 300f, 0f)))]),
             });
 
         bool resetSeen = false;

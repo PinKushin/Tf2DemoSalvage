@@ -307,13 +307,11 @@ public sealed class RecorderPrediction
             : queued.Count;
         if (queued.Count == 0)
         {
-            return new PredictedFrame([], 0f, default, outstanding);
+            return new PredictedFrame([], outstanding);
         }
 
         List<PredictedCommand> commands = [];
-        return PredictFrom(packet, tick, null, commands, read) is { } motion
-            ? new PredictedFrame(commands, commands[^1].ChangeTime + _timeline.IntervalPerTick, motion.Velocity, outstanding)
-            : null;
+        return PredictFrom(packet, tick, null, commands, read) is not null ? new PredictedFrame(commands, outstanding) : null;
     }
 
     private PredictedMotion? Predict(int tick, Inputs read) =>

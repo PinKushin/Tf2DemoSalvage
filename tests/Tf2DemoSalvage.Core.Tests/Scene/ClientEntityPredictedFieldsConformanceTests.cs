@@ -41,7 +41,7 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
             commands.Add(new PredictedCommand(sequence * Tick, (0f, 0f, 0f), sequence));
         }
 
-        return new PredictedFrame(commands, (sequences[^1] + 1) * Tick, default);
+        return new PredictedFrame(commands);
     }
 
     /// <summary>
