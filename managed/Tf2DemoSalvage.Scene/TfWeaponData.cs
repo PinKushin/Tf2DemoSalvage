@@ -53,31 +53,11 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     {
         if (!_scripts.TryGetValue(name, out KeyValuesTree? data))
         {
-            data = Readable(() => WeaponScript.Read(read, name)) is { } script
-                ? KeyValuesTree.Load(script.Text.ToArray(), name, _ => null)
-                : null;
+            data = WeaponScript.Read(read, name) is { } script ? KeyValuesTree.Load(script.Text.ToArray(), name, _ => null) : null;
             _scripts[name] = data;
         }
 
         return data;
-    }
-
-    /// <summary>
-    /// What <paramref name="reading"/> gives, or its default where the archives cannot read the file: a read the game's
-    /// filesystem fails is a file it does not have, so `LoadFromFile` skips the manifest (`weapon_parse.cpp:169`) and
-    /// `ReadWeaponDataFromFileForSlot` leaves the weapon without an entry (`:179`). Handled, not logged: the engine says
-    /// nothing either, and the weapon's prediction then refuses for want of a script.
-    /// </summary>
-    private static T? Readable<T>(Func<T> reading)
-    {
-        try
-        {
-            return reading();
-        }
-        catch (Exception failure) when (failure is System.IO.IOException or System.IO.InvalidDataException)
-        {
-            return default;
-        }
     }
 
     /// <summary>
@@ -87,7 +67,7 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     /// </summary>
     public void Precache()
     {
-        foreach (string name in Readable(() => WeaponScript.Manifest(read)) ?? [])
+        foreach (string name in WeaponScript.Manifest(read))
         {
             Script(name);
         }

@@ -57,25 +57,6 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
             .ShouldBe((90, 0.25f, 0.92f, 2, 0.5f, true, false));
     }
 
-    /// <summary>
-    /// A file the game cannot read is one it does not have: `LoadFromFile` failing skips the manifest
-    /// (`weapon_parse.cpp:169`), and `ReadWeaponDataFromFileForSlot` failing leaves that weapon without an entry (`:179`).
-    /// So an archive that throws on both leaves the precache done and the rocket launcher with no script. The control: the
-    /// same files readable give it its script.
-    /// </summary>
-    [TestCase(true, false)]
-    [TestCase(false, true)]
-    public void Precache_AFileTheArchivesCannotRead_IsAMiss(bool unreadable, bool found)
-    {
-        TfWeaponData data = new(path => unreadable && path.StartsWith("scripts/", System.StringComparison.Ordinal)
-            ? throw new System.IO.IOException("locked")
-            : Files.GetValueOrDefault(path));
-
-        data.Precache();
-
-        (data.WeaponInfo("CTFRocketLauncher", 3) is not null).ShouldBe(found);
-    }
-
     [Test]
     public void WeaponInfo_SecondaryProjectileNone_KeepsThePrimarys()
     {

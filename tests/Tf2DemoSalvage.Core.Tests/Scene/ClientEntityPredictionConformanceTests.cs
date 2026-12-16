@@ -528,6 +528,28 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// The loop breaks past the outgoing command (`current_command > outgoing_command`, `prediction.cpp:1615-1617`), so a
+    /// frame holding two commands with one outstanding runs the first alone: he ends at 100. The control: two outstanding
+    /// run both, and he ends at 200.
+    /// </summary>
+    [TestCase(1, 100f)]
+    [TestCase(2, 200f)]
+    public void RunPrediction_ACommandPastTheOutgoing_DoesNotRun(int outstanding, float x)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))],
+            102 * Tick,
+            (5f, 0f, 0f),
+            outstanding));
+
+        entity.Origin[0].ShouldBe(x);
+    }
+
+    /// <summary>
     /// The shift's `skipahead` is `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), which an
     /// acknowledgement that goes back takes past 89: 89 predicted and −1 acknowledged start `i` at 91, so `PerformPrediction`
     /// returns false (`:1694-1697`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the first frame's

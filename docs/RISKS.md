@@ -59271,14 +59271,25 @@ Sonnet: this said the engine skipped such a command.)
   the other host's roll left. vstdlib's stream is one per client (`random.h:17-115`): its position is now on each host's
   list (`ClientEntityList.RandomStream`), moved to at each run and left there. Test:
   `Run_TwoHostsOnOneMachine_EachRollsFromItsOwnStream` (Fable, the lead's pass).
-- A weapon script or manifest the archives cannot read threw out of the level load, which then reported the map
-  unreadable. The engine's filesystem failing is a file it does not have: the manifest is skipped (`weapon_parse.cpp:169`)
-  and the weapon has no entry (`:179`). `TfWeaponData` now treats the read error as that miss. Test:
-  `Precache_AFileTheArchivesCannotRead_IsAMiss` (the lead's pass).
+- The loop now also stops at the outgoing command (`current_command > outgoing_command`, `:1615-1617`), which the port
+  held only because no producer gives more commands than are outstanding (round 3, GLM). Test:
+  `RunPrediction_ACommandPastTheOutgoing_DoesNotRun`.
 
-Found false: GLM's "the single-reload loop's failed animation should call `UpdateReloadTimers( false )`". It does, in
-effect: that is `SetReloadTimer( TimeReload )` of the weapon mode (`tf_weaponbase.cpp:2248-2261`), the port's default when
-`SendWeaponAnim` fails, with `m_iWeaponMode` the primary as everywhere in the machine.
+Found false:
+- GLM's "the single-reload loop's failed animation should call `UpdateReloadTimers( false )`". It does, in effect: that is
+  `SetReloadTimer( TimeReload )` of the weapon mode (`tf_weaponbase.cpp:2248-2261`), the port's default when
+  `SendWeaponAnim` fails, with `m_iWeaponMode` the primary as everywhere in the machine.
+- The lead's "a weapon script the archives cannot read throws out of the level load and fails the map". A catch was added
+  for it in the re-review and taken out in round 3 (Sonnet, Fable, GLM): `GameArchives.Read` already answers an
+  `IOException`, `UnauthorizedAccessException` or `InvalidDataException` from a source with a miss
+  (`GameArchives.cs:458-462`), so no script read reaches the level load as a throw.
+- The lead's round 3 "the velocity is written when no command ran". With every command skipped, the frame's velocity is
+  the recorded motion of the newest command, the one whose slot the engine restores, so the value is the same.
+
+**Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
+roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
+gets depends on how many frames run before its acknowledgement. A seek that predicts fewer frames than the playthrough
+could leave a different stream position (D270). *Interpolated*, not measured: it needs two rolls on one seed.
 
 
 **The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs

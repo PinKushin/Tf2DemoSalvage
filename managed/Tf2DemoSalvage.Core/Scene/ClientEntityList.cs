@@ -941,8 +941,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>.</summary>
     private void Perform(ClientEntity local, PredictedFrame predicted, int skip)
     {
-        // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`.
-        for (int index = 0; index < predicted.Commands.Count; index++)
+        // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
+        // past the outgoing command (`:1615-1617`).
+        for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
         {
             PredictedCommand command = predicted.Commands[index];
             local.Origin[0] = command.Origin.X;

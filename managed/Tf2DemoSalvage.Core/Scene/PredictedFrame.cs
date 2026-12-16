@@ -25,7 +25,8 @@ public readonly record struct PredictedCommand(
 /// <param name="Commands">The commands it ran, oldest first; empty when every command read is already acknowledged.</param>
 /// <param name="FinalPredictedTime">
 /// <c>GetFinalPredictedTime()</c>: <c>m_nFinalPredictedTick · TICK_INTERVAL</c>, his tick base after the last command
-/// (<c>prediction.cpp:1650-1653</c>, <c>c_baseplayer.cpp:2636-2639</c>). Read only when a command ran.
+/// (<c>prediction.cpp:1650-1653</c>, <c>c_baseplayer.cpp:2636-2639</c>). Read only when the loop runs the outgoing command,
+/// the <paramref name="Outstanding"/>th.
 /// </param>
 /// <param name="Velocity">His <c>m_vecVelocity</c> after the last command (<c>CPrediction::FinishMove</c>).</param>
 /// <param name="Outstanding">

@@ -36,7 +36,8 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// <para>
 /// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a):** the clip, the fire delay, the crit roll and
 /// its bucket and the fire animation. What it draws or plays (`FireBullet`'s sound and `FX_FireBullets`, `DoFireEffects`)
-/// is layer 3b's, and so are `m_flLastFireTime` and `m_iConsecutiveShots`, which only those read (B945).
+/// is layer 3b's, and so are `m_flLastFireTime` and `m_iConsecutiveShots`, which only those read (B945), with the
+/// revolver's crosshair, which reads the packets' `m_flLastFireTime` for now.
 /// </para>
 /// <para>
 /// **Not ported, and not refused, because nothing this port holds reads what they write:** `WeaponSound` (no predicted
