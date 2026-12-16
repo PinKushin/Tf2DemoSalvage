@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
-/// <summary>`CTFWeaponInfo::Parse` (tf_weapon_parse.cpp:68-132) and `FileWeaponInfo_t::Parse`'s `SoundData` (weapon_parse.cpp:20-38, 437-460).</summary>
+/// <summary>`CTFWeaponInfo::Parse` (tf_weapon_parse.cpp:68-132), the keys weapon prediction reads.</summary>
 public sealed class TfWeaponDataWeaponInfoConformanceTests
 {
     private static readonly Dictionary<string, byte[]> Files = new()
@@ -12,8 +12,6 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
             WeaponData
             {
                 "clip_size" "4"
-                "primary_ammo" "TF_AMMO_PRIMARY"
-                "secondary_ammo" "None"
                 "Damage" "90"
                 "TimeFireDelay" "0.8"
                 "TimeIdleEmpy" "0.25"
@@ -21,11 +19,6 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
                 "ProjectileType" "PROJECTILE_ROCKET"
                 "Secondary_TimeFireDelay" "0.5"
                 "Secondary_UseRapidFireCrits" "1"
-                "SoundData"
-                {
-                    "single_shot" "Weapon_RPG.Single"
-                    "burst" "Weapon_RPG.SingleCrit"
-                }
             }
             """),
         ["scripts/tf_weapon_minigun.txt"] = Encoding.UTF8.GetBytes("""
@@ -46,15 +39,15 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
     {
         TfWeaponScript info = new TfWeaponData(Files.GetValueOrDefault).WeaponInfo("CTFRocketLauncher", 3).ShouldNotBeNull();
 
-        // `TimeIdleEmpy` is Valve's spelling (:75); Range 8192, AmmoPerShot 1, SmackDelay 0.2 are the defaults (:69, :79, :96).
+        // `TimeIdleEmpy` is Valve's spelling (:75); AmmoPerShot 1 and SmackDelay 0.2 are the defaults (:79, :96).
         // `FStrEq` is case-insensitive (cdll_util.h:162), so "PROJECTILE_ROCKET" is `TF_PROJECTILE_ROCKET`, 2.
-        (info.Primary.Damage, info.Primary.TimeFireDelay, info.Primary.TimeIdleEmpty, info.Primary.Range, info.Primary.AmmoPerShot,
-                info.Primary.SmackDelay, info.Primary.ProjectileType, info.MaxClip1, info.MaxClip2, info.PrimaryAmmo, info.SecondaryAmmo)
-            .ShouldBe((90, 0.8f, 0.25f, 8192f, 1, 0.2f, 2, 4, -1, 1, -1));
+        (info.Primary.Damage, info.Primary.TimeFireDelay, info.Primary.TimeIdleEmpty, info.Primary.AmmoPerShot,
+                info.Primary.SmackDelay, info.Primary.ProjectileType, info.MaxClip1, info.MaxClip2)
+            .ShouldBe((90, 0.8f, 0.25f, 1, 0.2f, 2, 4, -1));
     }
 
     [Test]
-    public void WeaponInfo_SecondaryKeys_InheritThePrimaryButTheCritsAndSpeed()
+    public void WeaponInfo_SecondaryKeys_InheritThePrimaryButTheFireDelayAndCrits()
     {
         TfWeaponScript info = new TfWeaponData(Files.GetValueOrDefault).WeaponInfo("CTFRocketLauncher", 3).ShouldNotBeNull();
 
@@ -71,15 +64,6 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
 
         // `g_szProjectileNames[0]` is "", so "projectile_none" matches nothing and the inherited value stays (:122-132).
         (info.Primary.ProjectileType, info.Secondary.ProjectileType).ShouldBe((1, 1));
-    }
-
-    [Test]
-    public void WeaponInfo_SoundData_IsByWeaponSoundCategory()
-    {
-        TfWeaponScript info = new TfWeaponData(Files.GetValueOrDefault).WeaponInfo("CTFRocketLauncher", 3).ShouldNotBeNull();
-
-        (info.ShootSounds[(int)WeaponSound.SingleShot], info.ShootSounds[(int)WeaponSound.Burst], info.ShootSounds[(int)WeaponSound.Empty])
-            .ShouldBe(("Weapon_RPG.Single", "Weapon_RPG.SingleCrit", string.Empty));
     }
 
     [Test]

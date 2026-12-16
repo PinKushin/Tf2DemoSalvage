@@ -96,7 +96,7 @@ public sealed class TfWeaponPredictionConformanceTests
         Prediction().Run(list, Command(10f, InAttack), firstTime: true);
 
         (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, weapon.Weapon.ReloadMode).ShouldBe((1, nextAttack, 10.4f, 0));
-        (weapon.Weapon.LastFireTime, weapon.ConsecutiveShots, weapon.Sequence, viewModel.Sequence).ShouldBe((10f, 1, Fire, Fire));
+        (weapon.Sequence, viewModel.Sequence).ShouldBe((Fire, Fire));
     }
 
     /// <summary>
@@ -184,7 +184,6 @@ public sealed class TfWeaponPredictionConformanceTests
             Checks = 2,
             SeedRequests = crits ? 1 : 0,
             LastCritCheckFrame = 1,
-            CurrentCritIsRandom = true,
         });
     }
 
@@ -746,8 +745,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
         Prediction().Run(list, Command(10f, InAttack), firstTime: true);
 
-        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime, weapon.ConsecutiveShots, weapon.Sequence)
-            .ShouldBe((3, 10.8f, 10f, 1, Fire));
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Sequence).ShouldBe((3, 10.8f, Fire));
     }
 
     /// <summary>
@@ -779,8 +777,7 @@ public sealed class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Scripts(), OwnAttribute(player, "override_projectile_type", projectile), items: null)
             .Run(list, Command(10f, InAttack), firstTime: true);
 
-        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime, weapon.Weapon.EffectBarRegenTime)
-            .ShouldBe((3, 10.8f, 10f, 0f));
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.EffectBarRegenTime).ShouldBe((3, 10.8f, 0f));
     }
 
     /// <summary>
@@ -820,7 +817,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((0, nextAttack, 10f));
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack).ShouldBe((0, nextAttack));
     }
 
     /// <summary>
@@ -883,8 +880,8 @@ public sealed class TfWeaponPredictionConformanceTests
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        (weapon.Weapon.NextPrimaryAttack, weapon.WeaponLocal.FireOnEmpty, weapon.Weapon.LastFireTime, player.PlayerNetworked.Ammo[PrimaryAmmo])
-            .ShouldBe((nextAttack, fireOnEmpty, 0f, ammo));
+        (weapon.Weapon.NextPrimaryAttack, weapon.WeaponLocal.FireOnEmpty, player.PlayerNetworked.Ammo[PrimaryAmmo])
+            .ShouldBe((nextAttack, fireOnEmpty, ammo));
     }
 
     /// <summary>
@@ -954,7 +951,7 @@ public sealed class TfWeaponPredictionConformanceTests
 
         Prediction().Run(list, Command(10f, InAttack), firstTime: true);
 
-        (weapon.Weapon.Clip1, weapon.Weapon.Energy, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((1, 20f, nextAttack, 10f));
+        (weapon.Weapon.Clip1, weapon.Weapon.Energy, weapon.Weapon.NextPrimaryAttack).ShouldBe((1, 20f, nextAttack));
     }
 
     /// <summary>
@@ -1941,7 +1938,7 @@ public sealed class TfWeaponPredictionConformanceTests
         player.PlayerNetworked.Ammo[PrimaryAmmo].ShouldBe(32);
 
         // On the entity, where a host's checkpoint copies them (`tf_weaponbase.cpp:1991`, `basecombatweapon_shared.cpp:2402-2403`).
-        weapon.WeaponUnpredicted.ShouldBe(new WeaponUnpredicted(ReloadStartClipAmount: 2, IdealActivity: SharedActivities.IndexOf("ACT_RELOAD_START"), IdealSequence: ReloadStart));
+        weapon.WeaponUnpredicted.ShouldBe(new WeaponUnpredicted(IdealActivity: SharedActivities.IndexOf("ACT_RELOAD_START")));
 
         // `CTFPlayer::ItemPostFrame` restores the buttons the autoreload's IN_RELOAD was added to.
         player.PlayerLocal.Buttons.ShouldBe(0);

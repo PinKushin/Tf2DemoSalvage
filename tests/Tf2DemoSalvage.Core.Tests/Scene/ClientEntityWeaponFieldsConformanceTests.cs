@@ -143,7 +143,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     /// <summary>
     /// What `CTFWeaponBaseGun::PrimaryAttack` reads past the refusals (B862 layer 3a): the player's `m_iCritMult`
     /// (`tf_player_shared.cpp:362`), `m_flStealthNoAttackExpire` (`:337`), `m_bFeignDeathReady` (`:406`),
-    /// `m_bHasPasstimeBall` (`:430`) and `m_bViewingCYOAPDA` (`c_tf_player.cpp:3834`); the weapon's `m_iConsecutiveShots`,
+    /// `m_bHasPasstimeBall` (`:430`) and `m_bViewingCYOAPDA` (`c_tf_player.cpp:3834`); the weapon's
     /// `m_nKillComboCount` (`tf_weaponbase.cpp:206-209`) and `m_flObservedCritChance` (`:175`). None is in the prediction
     /// data (`:231-248`), so each is a plain field. The control sends none, which leaves the constructors' zeros.
     /// </summary>
@@ -161,7 +161,6 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
             EntityUpdateType.Enter,
             sent
                 ? [
-                    Property(0, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(4)),
                     Property(1, "DT_TFWeaponBase", "m_nKillComboCount", PropertyValue.FromInt(2)),
                     Property(2, "DT_LocalTFWeaponData", "m_flObservedCritChance", PropertyValue.FromFloat(0.125f), SendPropType.Float),
                     Property(3, "DT_PipebombLauncherLocalData", "m_iPipebombCount", PropertyValue.FromInt(5)),
@@ -191,8 +190,8 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
 
         ClientEntity held = list.Get(Weapon)!;
         ClientEntity owner = list.Get(Player)!;
-        (held.ConsecutiveShots, held.KillComboCount, held.ObservedCritChance, held.PipebombCount, held.Weapon.ChargeBeginTime, held.Weapon.WeaponState)
-            .ShouldBe(sent ? (4, 2, 0.125f, 5, 9.25f, 3) : (0, 0, 0f, 0, 0f, 0));
+        (held.KillComboCount, held.ObservedCritChance, held.PipebombCount, held.Weapon.ChargeBeginTime, held.Weapon.WeaponState)
+            .ShouldBe(sent ? (2, 0.125f, 5, 9.25f, 3) : (0, 0f, 0, 0f, 0));
         (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda, owner.Decapitations, owner.RevengeCrits)
             .ShouldBe(sent ? (160, 7.5f, true, true, true, 3, 6) : (0, 0f, false, false, false, 0, 0));
     }

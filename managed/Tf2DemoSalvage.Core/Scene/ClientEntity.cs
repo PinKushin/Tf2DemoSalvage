@@ -524,12 +524,6 @@ public sealed class ClientEntity
     /// </summary>
     public int MedigunResistType { get; set; }
 
-    /// <summary>
-    /// A TF weapon's `m_iConsecutiveShots` (`DT_TFWeaponBase`), networked and not predicted, so a predicted shot adds to it
-    /// until the next packet sets it.
-    /// </summary>
-    public int ConsecutiveShots { get; set; }
-
     /// <summary>A TF weapon's `m_nKillComboCount` (`DT_TFWeaponBase`), which `ApplyFireDelay` reads.</summary>
     public int KillComboCount { get; set; }
 

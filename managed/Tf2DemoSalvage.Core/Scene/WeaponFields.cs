@@ -22,7 +22,6 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="ReloadedThroughAnimEvent">`m_bReloadedThroughAnimEvent`.</param>
 /// <param name="LastCritCheckTime">`m_flLastCritCheckTime`.</param>
 /// <param name="ReloadPriorNextFire">`m_flReloadPriorNextFire`.</param>
-/// <param name="LastFireTime">`m_flLastFireTime`.</param>
 /// <param name="Energy">`m_flEnergy`.</param>
 /// <param name="EffectBarRegenTime">`m_flEffectBarRegenTime`.</param>
 /// <param name="ChargeBeginTime">
@@ -95,7 +94,6 @@ public record struct WeaponSent(
     bool ReloadedThroughAnimEvent,
     float LastCritCheckTime,
     float ReloadPriorNextFire,
-    float LastFireTime,
     float Energy,
     float EffectBarRegenTime,
     float ChargeBeginTime = 0f,
@@ -118,7 +116,6 @@ public record struct WeaponSent(
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
 /// <param name="FireOnEmpty">`m_bFireOnEmpty`.</param>
-/// <param name="FiringWholeClip">`m_bFiringWholeClip`.</param>
 /// <param name="NextEmptySoundTime">`m_flNextEmptySoundTime`.</param>
 /// <param name="Activity">`m_Activity`.</param>
 /// <param name="FireDuration">`m_fFireDuration`.</param>
@@ -148,7 +145,6 @@ public record struct WeaponSent(
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
-    bool FiringWholeClip,
     float NextEmptySoundTime,
     int Activity,
     float FireDuration,
@@ -168,9 +164,7 @@ public record struct WeaponHeld(
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
 /// its send table: the predicted commands write them and no restore puts them back.
 /// </summary>
-/// <param name="ReloadStartClipAmount">`m_iReloadStartClipAmount`, set as a single reload starts (`tf_weaponbase.cpp:1985`).</param>
 /// <param name="IdealActivity">`m_IdealActivity` (`SetIdealActivity`, `basecombatweapon_shared.cpp:2393-2427`).</param>
-/// <param name="IdealSequence">`m_nIdealSequence`, from the same.</param>
 /// <param name="SmackTime">
 /// A melee weapon's `m_flSmackTime` (`tf_weaponbase_melee.cpp:322`): -1 at `WeaponReset` (`:78`), and 0 here, which the
 /// smack's `> 0` test reads the same (`:377`).
@@ -183,8 +177,12 @@ public record struct WeaponHeld(
 /// A knife's `m_bWasTaunting` (`tf_weapon_knife.cpp:560-590`): the owner taunted on an earlier frame. False at
 /// `ResetVars` (`:75-82`).
 /// </param>
+/// <remarks>
+/// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
+/// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
+/// </remarks>
 public readonly record struct WeaponUnpredicted(
-    int ReloadStartClipAmount, int IdealActivity, int IdealSequence, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
+    int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
     bool WasTaunting = false);
 
 /// <summary>The game rules the weapons read (B862).</summary>
@@ -203,15 +201,17 @@ public readonly record struct GameRulesState(int RoundState, int WinningTeam, bo
 /// <param name="CritTime">`m_flCritTime`: a rapid-fire weapon crits until it.</param>
 /// <param name="LastCritCheckFrame">`m_iLastCritCheckFrame`: one check per `gpGlobals->framecount`.</param>
 /// <param name="LastRapidFireCritCheckTime">`m_flLastRapidFireCritCheckTime`, under `tf_weapon_criticals_nopred`.</param>
-/// <param name="CurrentCritIsRandom">`m_bCurrentCritIsRandom`.</param>
+/// <remarks>
+/// `m_bCurrentCritIsRandom` is not kept: only `IsCurrentAttackARandomCrit` reads it (`tf_weaponbase.h:365`), and nothing
+/// this port runs asks that (D180).
+/// </remarks>
 public readonly record struct WeaponCrits(
     float TokenBucket,
     int Checks,
     int SeedRequests,
     float CritTime,
     int LastCritCheckFrame,
-    float LastRapidFireCritCheckTime,
-    bool CurrentCritIsRandom);
+    float LastRapidFireCritCheckTime);
 
 /// <summary>`m_iAmmo`, `MAX_AMMO_SLOTS` of them (`shareddefs.h`), held by value so a slot is a copy.</summary>
 [InlineArray(ClientEntity.MaxAmmoSlots)]

@@ -302,13 +302,6 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
             : null;
     }
 
-    // `pWeaponSoundCategories` (weapon_parse.cpp:20-38), in `WeaponSound_t` order.
-    private static readonly string[] SoundCategories =
-    [
-        "empty", "single_shot", "single_shot_npc", "double_shot", "double_shot_npc", "burst", "reload", "reload_npc",
-        "melee_miss", "melee_hit", "melee_hit_world", "special1", "special2", "special3", "taunt", "deploy",
-    ];
-
     private readonly Dictionary<(string ServerClass, int PlayerClass), TfWeaponScript?> _infos = [];
 
     /// <summary>`GetTFWpnData()`: what prediction reads of the weapon's script (B862), parsed once per name.</summary>
@@ -343,10 +336,7 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     {
         TfWeaponMode primary = new(
             Int(data.Find("Damage")?.Value, 0),
-            Float(data, "Range", 8192f),
             Int(data.Find("BulletsPerShot")?.Value, 0),
-            Float(data, "Spread", 0f),
-            Float(data, "PunchAngle", 0f),
             Float(data, "TimeFireDelay", 0f),
             Float(data, "TimeIdle", 0f),
             Float(data, "TimeIdleEmpy", 0f),
@@ -355,16 +345,12 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
             Int(data.Find("AmmoPerShot")?.Value, 1),
             Int(data.Find("UseRapidFireCrits")?.Value, 0) != 0,
             Projectile(data.Find("ProjectileType")?.Value ?? "projectile_none", ProjectileNone),
-            Float(data, "ProjectileSpeed", 0f),
             Float(data, "SmackDelay", 0.2f));
 
-        // The secondary inherits each primary value but the crits, the speed and the smack delay (tf_weapon_parse.cpp).
+        // The secondary inherits each primary value but the crits and the smack delay (tf_weapon_parse.cpp).
         TfWeaponMode secondary = new(
             Int(data.Find("Secondary_Damage")?.Value, primary.Damage),
-            Float(data, "Secondary_Range", primary.Range),
             Int(data.Find("Secondary_BulletsPerShot")?.Value, primary.BulletsPerShot),
-            Float(data, "Secondary_Spread", primary.Spread),
-            Float(data, "Secondary_PunchAngle", primary.PunchAngle),
             Float(data, "Secondary_TimeFireDelay", primary.TimeFireDelay),
             Float(data, "Secondary_TimeIdle", primary.TimeIdle),
             Float(data, "Secondary_TimeIdleEmpy", primary.TimeIdleEmpty),
@@ -373,25 +359,13 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
             Int(data.Find("Secondary_AmmoPerShot")?.Value, primary.AmmoPerShot),
             Int(data.Find("Secondary_UseRapidFireCrits")?.Value, 0) != 0,
             Projectile(data.Find("Secondary_ProjectileType")?.Value ?? "projectile_none", primary.ProjectileType),
-            0f,
             Float(data, "Secondary_SmackDelay", 0.2f));
-
-        string[] sounds = new string[SoundCategories.Length];
-        KeyValuesTree? soundData = data.Find("SoundData");
-        for (int sound = 0; sound < sounds.Length; sound++)
-        {
-            sounds[sound] = soundData?.Find(SoundCategories[sound])?.Value ?? string.Empty;
-        }
 
         return new TfWeaponScript(
             primary,
             secondary,
             Int(data.Find("clip_size")?.Value, -1),
             Int(data.Find("clip2_size")?.Value, -1),
-            AmmoIndex(data.Find("primary_ammo")?.Value),
-            AmmoIndex(data.Find("secondary_ammo")?.Value),
-            sounds,
-            Int(data.Find("LowerMainWeapon")?.Value, 0) != 0,
             ItemFlags(data),
             Int(data.Find("MeleeWeapon")?.Value, 0) != 0);
     }

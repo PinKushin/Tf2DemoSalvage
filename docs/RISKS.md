@@ -59276,6 +59276,15 @@ one lock every host's prediction takes. Test: `ViewerPresenterTests.LoadDemo_Two
 through the `WeaponMachineBuilt` seam; sabotaged twice (no build at the load; a rebuild at every load), each red. The
 reads themselves are still observed only in Scene, as above.
 
+**Deleted in the merge review (2026-12-16; Gemini, GLM, Fable), D180.** Fields the port wrote and nothing read: the
+script's `Range`, `Spread`, `PunchAngle`, `ProjectileSpeed`, `PrimaryAmmo`, `SecondaryAmmo`, `ShootSounds` and
+`LowerMainWeapon` (with the `WeaponSound` enum and the `SoundData` parse); the weapon's `FiringWholeClip`,
+`ReloadStartClipAmount`, `IdealSequence`, `CurrentCritIsRandom`, `m_flLastFireTime` and `m_iConsecutiveShots`. The engine's
+readers of the last two, and of the script's spread, range and sounds, are the shot's effects and spread
+(`FX_FireBullets`, `GetWeaponSpread`), which is the drawing B945 covers; each comes back with that reader. Fable's
+finding that the consecutive-shot count was never reset goes with the field. The tests that asserted only these fields'
+values lost those columns, and `WeaponInfo_SoundData_IsByWeaponSoundCategory` is deleted.
+
 **Fixed 2026-12-15: the `CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities**
 (`0x1800881c0`). Read 2026-12-15, all engine.dll:
 - The condition is `FUN_1801d60d0() || lastoutgoingcommand == command_ack` (`0x18053f484`, `0x18053f490`).

@@ -385,7 +385,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private int _sequence;
         private WeaponUnpredicted _unpredicted;
         private WeaponCrits _crits;
-        private int _consecutiveShots;
         private int _nextMeleeCrit;
         private readonly bool _melee;
         private readonly bool _grenade;
@@ -412,7 +411,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             _firstTime = firstTime;
             _crits = weapon.WeaponCrits;
-            _consecutiveShots = weapon.ConsecutiveShots;
             _nextMeleeCrit = player.NextMeleeCrit;
             _knife = item.ClassName == "CTFKnife";
             _robotArm = item.ClassName == "CTFRobotArm";
@@ -551,7 +549,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _player.PlayerLocal = _buttons;
             _weapon.WeaponUnpredicted = _unpredicted;
             _weapon.WeaponCrits = _crits;
-            _weapon.ConsecutiveShots = _consecutiveShots;
             _player.NextMeleeCrit = _nextMeleeCrit;
             foreach (Action send in _viewModelSends)
             {
@@ -2296,7 +2293,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            _crits = _crits with { LastCritCheckFrame = _list.FrameCount, CurrentCritIsRandom = false };
+            _crits = _crits with { LastCritCheckFrame = _list.FrameCount };
 
             GameRulesState rules = _list.GameRules;
             if (rules.RoundState == RoundStateTeamWin && rules.WinningTeam == _player.Team)
@@ -2414,7 +2411,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             bool crit = false;
             float critChance = 0f;
-            _crits = _crits with { CurrentCritIsRandom = true };
             if (rapidFire)
             {
                 if (_list.ConVars?.GetBool("tf_weapon_criticals_nopred") ?? true)
@@ -2589,8 +2585,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 RemoveAmmo(AmmoPerShot(), _sent.PrimaryAmmoType);
             }
 
-            _sent.LastFireTime = _now;
-            _consecutiveShots++;
         }
 
         /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`): 0 for an energy weapon.</summary>
@@ -2785,7 +2779,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 case ReloadStart:
                     SetReloadTimer(SendWeaponAnim("ACT_RELOAD_START") ? SequenceDuration() : _script.Primary.TimeReloadStart);
                     _sent.ReloadMode = Reloading;
-                    _unpredicted = _unpredicted with { ReloadStartClipAmount = _sent.Clip1 };
                     return true;
                 case Reloading:
                     if (_sent.TimeWeaponIdle > _now)
@@ -3013,7 +3006,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return false;
             }
 
-            _unpredicted = _unpredicted with { IdealActivity = ideal, IdealSequence = idealSequence };
+            _unpredicted = _unpredicted with { IdealActivity = ideal };
             int next = _facts.FindTransitionSequence(_sequence, idealSequence);
             bool visible = ViewModelOf(_list, _player, 0) is { } viewModel && (viewModel.Effects & EffectNoDraw) == 0;
             // Through a transition sequence the activity is `ACT_TRANSITION`, which only `MaintainIdealActivity` in the

@@ -351,7 +351,6 @@ public sealed class ClientEntityPackets(
             ReceiveWeapon(ref entity.Weapon, state, table);
             entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
-            entity.ConsecutiveShots = state.Integer("DT_TFWeaponBase.m_iConsecutiveShots") ?? entity.ConsecutiveShots;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
             entity.ObservedCritChance = state.Number("DT_LocalTFWeaponData.m_flObservedCritChance") ?? entity.ObservedCritChance;
             entity.PipebombCount = state.Integer("DT_PipebombLauncherLocalData.m_iPipebombCount") ?? entity.PipebombCount;
@@ -385,7 +384,6 @@ public sealed class ClientEntityPackets(
             : weapon.ReloadedThroughAnimEvent;
         weapon.LastCritCheckTime = state.Number("DT_LocalTFWeaponData.m_flLastCritCheckTime") ?? weapon.LastCritCheckTime;
         weapon.ReloadPriorNextFire = state.Number("DT_LocalTFWeaponData.m_flReloadPriorNextFire") ?? weapon.ReloadPriorNextFire;
-        weapon.LastFireTime = state.Number("DT_LocalTFWeaponData.m_flLastFireTime") ?? weapon.LastFireTime;
         weapon.Energy = state.Number("DT_TFWeaponBase.m_flEnergy") ?? weapon.Energy;
         weapon.EffectBarRegenTime = state.Number("DT_LocalTFWeaponData.m_flEffectBarRegenTime") ?? weapon.EffectBarRegenTime;
         weapon.ChargeBeginTime = state.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime")
