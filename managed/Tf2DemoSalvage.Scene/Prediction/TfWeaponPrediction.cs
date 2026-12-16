@@ -74,7 +74,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <c>KnifePostFrame</c> over the melee one: the hand lowered when it cannot attack, the raised hand's idle and the
     /// taunt's latch, while the swing trace, the stab, the cloak and a disguise refuse. And the Gunslinger's `CTFRobotArm`, a
     /// wrench whose swing counts a combo (`tf_weapon_wrench.cpp:468-542`), while its smack refuses at the trace that counts it.
-    /// And <see cref="Pdas"/>, whose attack switches away and refuses.
+    /// And <see cref="Pdas"/>, whose attack switches away and refuses, and `CTFWeaponBuilder` and `CTFWeaponSapper`, whose
+    /// attack is the server's placement and refuses, and whose secondary latches like a PDA's (`c_tf_weapon_builder.cpp:143-158`).
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -84,8 +85,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper",
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// `C_TFWeaponBuilder` and its `C_TFWeaponSapper` (`c_tf_weapon_builder.h`), whose client overrides no `PrimaryAttack`
+    /// or frame; `SecondaryAttack` is the PDA's body with 0.2 for its delay (`c_tf_weapon_builder.cpp:143-158`).
+    /// </summary>
+    private static readonly FrozenSet<string> Builders =
+        new[] { "CTFWeaponBuilder", "CTFWeaponSapper" }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// `CTFWeaponPDA`'s classes (`tf_weapon_pda.h`), which differ on the client only in their menu: `PrimaryAttack`'s
@@ -268,6 +276,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
+        private const float BuilderSecondaryAttackDelay = 0.2f; // c_tf_weapon_builder.cpp:157
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
         private const float RoboArmComboTimeout = 1f; // ROBOARM_COMBO_TIMEOUT, tf_weapon_wrench.cpp:32
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
@@ -340,6 +349,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _knife;
         private readonly bool _robotArm;
         private readonly bool _pda;
+        private readonly bool _builder;
         private bool _refused;
 
         public WeaponCommand(
@@ -352,7 +362,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _nextMeleeCrit = player.NextMeleeCrit;
             _knife = item.ClassName == "CTFKnife";
             _robotArm = item.ClassName == "CTFRobotArm";
-            _pda = Pdas.Contains(item.ClassName ?? string.Empty);
+            _builder = Builders.Contains(item.ClassName ?? string.Empty);
+            _pda = Pdas.Contains(item.ClassName ?? string.Empty) || _builder;
             _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm;
             _grenade = item.ClassName == "CTFGrenadeLauncher";
             _fists = item.ClassName == "CTFFists";
@@ -616,7 +627,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 {
                     if (_sent.NextSecondaryAttack <= _now)
                     {
-                        SpecialSkillSecondaryAttack();
+                        SpecialSkillSecondaryAttack(_builder ? BuilderSecondaryAttackDelay : NextSecondaryAttackDelay);
                     }
                 }
                 else if (_sticky)
@@ -646,7 +657,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else if (_knife)
                     {
-                        SpecialSkillSecondaryAttack();
+                        SpecialSkillSecondaryAttack(NextSecondaryAttackDelay);
                     }
                     else
                     {
@@ -726,7 +737,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else if (_pda)
                     {
-                        // `CTFWeaponPDA::PrimaryAttack`'s `SelectLastItem` (`tf_weapon_pda.cpp:89-98`).
+                        // `CTFWeaponPDA::PrimaryAttack`'s `SelectLastItem` (`tf_weapon_pda.cpp:89-98`), or the builder's base
+                        // attack, which the server's `CTFWeaponBuilder::PrimaryAttack` replaces with the placement.
                         Refuse();
                     }
                     else if (_minigun)
@@ -1800,10 +1812,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// `CTFKnife::SecondaryAttack` (`tf_weapon_knife.cpp:295-310`), which unlike the melee base asks no `CanAttack`, and
-        /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`), the same body with the knife's delay written out.
-        /// `DoClassSpecialSkill` acts for a spy or engineer; a demoman was refused before.
+        /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`), the same body with the knife's delay written out,
+        /// and `C_TFWeaponBuilder::SecondaryAttack` (`c_tf_weapon_builder.cpp:143-158`), which latches before the skill and
+        /// waits 0.2; a refusal discards the latch, so the order changes nothing. `DoClassSpecialSkill` acts for a spy or
+        /// engineer; a demoman was refused before.
         /// </summary>
-        private void SpecialSkillSecondaryAttack()
+        private void SpecialSkillSecondaryAttack(float delay)
         {
             if (_local.InAttack2 || (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse()))
             {
@@ -1811,7 +1825,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             _local.InAttack2 = true;
-            _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+            _sent.NextSecondaryAttack = _now + delay;
         }
 
         /// <summary>

@@ -1261,12 +1261,15 @@ public sealed class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`) is semi-automatic: it latches attack2 and waits half
-    /// a second, and with the latch already set it does nothing. `DoClassSpecialSkill` acts only for a spy, demoman or
-    /// engineer (`tf_player_shared.cpp:12311-12384`), so a scout's frame has nothing to refuse.
+    /// a second, and with the latch already set it does nothing. `C_TFWeaponBuilder::SecondaryAttack`, the sapper's too,
+    /// waits 0.2 (`c_tf_weapon_builder.cpp:143-158`). `DoClassSpecialSkill` acts only for a spy, demoman or engineer
+    /// (`tf_player_shared.cpp:12311-12384`), so a scout's frame has nothing to refuse.
     /// </summary>
     [TestCase("CTFWeaponPDA_Spy", false, true, 10.5f)]
     [TestCase("CTFWeaponPDA_Spy", true, true, 0f)]
     [TestCase("CTFWeaponPDA_Engineer_Build", false, true, 10.5f)]
+    [TestCase("CTFWeaponSapper", false, true, 10.2f)]
+    [TestCase("CTFWeaponBuilder", true, true, 0f)]
     public void Run_APdaSecondary_LatchesUntilReleased(string className, bool latched, bool latchedAfter, float nextSecondary)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1);
@@ -1491,6 +1494,8 @@ public sealed class TfWeaponPredictionConformanceTests
         PdaCancel,
         PdaCloak,
         PdaDisguiseImpulse,
+        BuilderPrimary,
+        SapperCloak,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1532,6 +1537,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.PdaCancel)]
     [TestCase(Refusal.PdaCloak)]
     [TestCase(Refusal.PdaDisguiseImpulse)]
+    [TestCase(Refusal.BuilderPrimary)]
+    [TestCase(Refusal.SapperCloak)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1554,6 +1561,8 @@ public sealed class TfWeaponPredictionConformanceTests
                     >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
                     Refusal.RobotArmSmack or Refusal.RobotArmTeleport => "CTFRobotArm",
                     >= Refusal.PdaCancel and <= Refusal.PdaDisguiseImpulse => "CTFWeaponPDA_Spy",
+                    Refusal.BuilderPrimary => "CTFWeaponBuilder",
+                    Refusal.SapperCloak => "CTFWeaponSapper",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1767,6 +1776,18 @@ public sealed class TfWeaponPredictionConformanceTests
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
                 weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
                 break;
+            case Refusal.BuilderPrimary:
+                // The client builder has no `PrimaryAttack` of its own (`c_tf_weapon_builder.h`), so `CTFWeaponBase`'s runs,
+                // whose base fires bullets; the server's places the building.
+                buttons = InAttack;
+                weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+                break;
+            case Refusal.SapperCloak:
+                // `DoClassSpecialSkill` cloaks a spy (`c_tf_weapon_builder.cpp:143-158`).
+                buttons = InAttack2;
+                player.PlayerClass = ClassSpy;
+                weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1836,6 +1857,8 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_compound_bow.txt"] = Script(1, "0.5"),
             ["scripts/tf_weapon_pda_spy.txt"] = Script(-1),
             ["scripts/tf_weapon_pda_engineer_build.txt"] = Script(-1),
+            ["scripts/tf_weapon_builder.txt"] = Script(-1),
+            ["scripts/tf_weapon_sapper.txt"] = Script(-1),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""
             WeaponData

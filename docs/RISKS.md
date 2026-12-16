@@ -58626,7 +58626,23 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      received `m_iPrimaryAmmoType` is metal is refused at the frame's start whatever its frame does.
      Tests: one Scene test (3 cases, one a control that passed while red) and three refusal cases. Red first. Sabotage:
      four sabotages over two runs, each reddening a test.
-     Left: the builder and sapper (`CTFWeaponBuilder`, `CTFWeaponSapper`), and the rest.
+
+     **The builder and sapper (2026-12-15):** `CTFWeaponBuilder` and `CTFWeaponSapper` are ported
+     (`c_tf_weapon_builder.cpp:143-158`, `c_tf_weapon_builder.h`; read from published source). The client overrides no
+     `PrimaryAttack` and no frame.
+     What runs:
+     - `SecondaryAttack` latches attack2 and waits 0.2 seconds. This is the PDA's body with the latch set before the skill.
+       A refusal discards the latch, so the order changes nothing.
+     What refuses:
+     - The attack. The client runs the base attack, and the server's `CTFWeaponBuilder::PrimaryAttack` replaces it with
+       the placement.
+     - The cloak, in `DoClassSpecialSkill`.
+     Not checked: the sapper's `sapper_deploy_time` and `m_flChargeBeginTime`. The server sets both, and no client frame
+     reads them.
+     Tests: two cases added to the PDA test (the builder's latched case is a control that passed while red) and two
+     refusal cases. Red first. Sabotage: three sabotages in one run, 6 reds against 6 predicted. The shared cloak
+     sabotage also reddened the knife's and the PDA's cloak cases.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
