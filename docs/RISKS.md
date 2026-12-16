@@ -50512,8 +50512,9 @@ Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a
 `dem_datatables`. The demo player's case for that block only parses it (`CDemoPlayer::ReadPacket`, engine.dll
 `0x180072ee0`, *decompiled*, B862 round 13), so the engine's client entities and their prediction slots outlive it. The
 port loses them. B862 now keeps every engine global across the rebuild: `ClientEntityList.TakeClientState` carries
-them, except the `gpGlobals` members (framecount, interval), which the host sets on every list. Both sides are held by
-`ClientEntityListClientStateConformanceTests`. The entities themselves still go, so prediction counters are carried
+them, except those the host sets on every list (the `gpGlobals` members, the player slot, the view entity, the
+convars). `ClientEntityListClientStateConformanceTests` names both sides and holds the carried one; the frame count's
+hand-over is held by `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still go, so prediction counters are carried
 without the slots they index.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
@@ -59529,6 +59530,11 @@ one fails until it is put on a side, and gives every carried one a value and che
 - *Not changed:* a list built without a host keeps a count of 0, so its crit check never runs (the lead, pre-existing).
   One Scene test sets the count itself (`TfWeaponPredictionConformanceTests`); whether any other test reaches the roll
   on a list of its own was not checked.
+
+**Round 17 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.** Wording only: B948 said one suite held
+both sides of the partition, where it holds the carried side and the ring test holds the frame count's hand-over, and
+it named only two of the host-set members (Sonnet, Fable, the lead). The ring test now asserts no list is built in its
+second frame, which its count assertion relies on (the lead).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

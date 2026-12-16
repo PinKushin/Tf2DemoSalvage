@@ -931,7 +931,8 @@ public sealed class DemoHostConformanceTests
     /// the demo player decodes each `dem_usercmd` into (`in_main.cpp:1313-1319`): so the list predicts into the host's
     /// ring, the first list and one built for a second `dem_datatables` alike. `gpGlobals->framecount` is a global too:
     /// a list built in the first frame starts at that frame's count, 1, not at 0, which a new weapon's
-    /// `LastCritCheckFrame` also holds and so would skip that frame's crit check (`TfWeaponPrediction`).
+    /// `LastCritCheckFrame` also holds and so would skip that frame's crit check (`TfWeaponPrediction`). A frame that
+    /// builds no list hands the existing one the new count.
     /// </summary>
     [TestCase(false)]
     [TestCase(true)]
@@ -963,6 +964,7 @@ public sealed class DemoHostConformanceTests
 
         host.RunFrame(0.05);
 
+        lists.Count.ShouldBe(secondList ? 2 : 1);
         lists[^1].FrameCount.ShouldBe(2);
     }
 

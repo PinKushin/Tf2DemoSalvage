@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// an engine global — `CClientState`, `CPrediction` (`prediction.h:130-148`), vstdlib's stream, the usercmd ring — outlives
 /// the list, and <see cref="ClientEntityList.TakeClientState"/> must take it over. Every other member is the list's own
 /// (its entities and their lists) or the host sets it again before it is read, as it does the `gpGlobals` members
-/// (framecount, interval). Six rounds of review each
+/// (framecount, interval, interpolation amount), the player slot, the view entity and the convars. Six rounds of review each
 /// found one more global the new list lost; this partition names every member, so a new one fails here until it is put
 /// on a side.
 /// </summary>
