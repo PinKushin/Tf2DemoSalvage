@@ -58811,6 +58811,21 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      green already, since the class refused whole). Sabotage: three runs, one per piece, 6 red against 6 predicted.
      Neighbours: Scene 1036.
      Left: the rest.
+
+     **The banners (2026-12-16):** `CTFBuffItem` is ported (`tf_weapon_buff_item.cpp:28-479`; read from published source).
+     It is a melee weapon whose `PrimaryAttack` replaces the swing. The horn blows only at a full rage meter, through a
+     context think, and `GetRageMeter` is not held, so the primary refuses once `CanAttack` allows it. The secondary is
+     the melee base's latch; a soldier's `DoClassSpecialSkill` does nothing.
+     In the hands, `TranslateViewmodelHandActivityInternal` raises the flag on an idle while `m_bPlayingHorn`. That flag
+     is client state, neither sent nor predicted (`:28-34`), so this port cannot hold it, and the idle refuses. The rest
+     of its `ACT_ITEM1_` map reaches no activity this port sends: a lowered frame stops before the idle, and a switch
+     refuses. So every animation in the hands refuses, and the map was not written (an earlier draft wrote it; its test
+     could not reach it, so it was deleted). Out of the hands no internal translation runs, and the banner idles as any
+     melee does.
+     Tests: two idle cases and one refusal case. Red first, with the class taken out of `Supported`: the out-of-hands
+     idle, plus the dropped map's test, 2 of 292. The in-hands idle and the refusal case were green then, since the class
+     refused whole. Sabotage: two runs, 2 red against 2 predicted. Neighbours: Scene 1039.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

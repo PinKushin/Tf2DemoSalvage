@@ -85,7 +85,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses. And <see cref="Jars"/>, whose
     /// throw starts the effect bar's recharge. And the Hot Hand's `CTFSlap`, a melee weapon whose first smack schedules a
     /// second. And the Ullapool Caber's `CTFStickBomb`, whose smack refuses. And the Sandman's `CTFBat_Wood` and the Wrap
-    /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses.
+    /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses. And the
+    /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -97,7 +98,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
-        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap",
+        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -388,6 +389,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _builder;
         private readonly bool _slap;
         private readonly bool _sandman;
+        private readonly bool _buffItem;
         private bool _refused;
 
         public WeaponCommand(
@@ -404,7 +406,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _pda = Pdas.Contains(item.ClassName ?? string.Empty) || _builder;
             _slap = item.ClassName == "CTFSlap";
             _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || item.ClassName == "CTFStickBomb";
+            _buffItem = item.ClassName == "CTFBuffItem";
+            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || _buffItem
+                || item.ClassName == "CTFStickBomb";
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -833,6 +837,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                                 _sent.FirstHit = true;
                                 Swing(secondaryMode: false);
                                 _sent.NextSecondaryAttack = _sent.NextPrimaryAttack;
+                            }
+                        }
+                        else if (_buffItem)
+                        {
+                            // `CTFBuffItem::PrimaryAttack` (`tf_weapon_buff_item.cpp:96-115`) blows the horn at a full rage
+                            // meter, which is not held, through a context think, so it refuses once it can attack.
+                            if (CanAttack())
+                            {
+                                Refuse();
                             }
                         }
                         else if (_knife)
@@ -2767,10 +2780,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             // `CTFDecapitationMeleeWeaponBase` maps a demoman's activity first (`tf_weapon_sword.cpp:89-151`); outside the
             // hands no internal translation runs (`econ_entity.cpp:333-346`), which `Translate` returns unchanged.
+            bool attaches = definition is { } hands && schema?.AttachesToHands(hands) is true;
+
+            // `CTFBuffItem::TranslateViewmodelHandActivityInternal` (`tf_weapon_buff_item.cpp:381-425`) raises the flag on an
+            // idle while `m_bPlayingHorn`, neither sent nor predicted (`:28-34`), so the idle refuses. Its `ACT_ITEM1_` map
+            // reaches no other activity this port sends: a lowered frame stops before the idle, a switch refuses. So all
+            // refuse in the hands.
+            if (_buffItem && attaches)
+            {
+                return !Refuse();
+            }
+
             string asked = Decapitation.Contains(_className) && _player.PlayerClass == ClassDemoman
                 ? ViewModelActivities.ForDemomanDecapitation(activity, animSlot)
                 : activity;
-            bool attaches = definition is { } hands && schema?.AttachesToHands(hands) is true;
             string translated = ViewModelActivities.Translate(
                 attaches ? asked : activity,
                 attaches,

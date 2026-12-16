@@ -448,6 +448,32 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.WeaponLocal.InAttack2, weapon.Weapon.NextPrimaryAttack).ShouldBe((false, 10.5f));
     }
 
+    /// <summary>
+    /// `CTFBuffItem::TranslateViewmodelHandActivityInternal` (`tf_weapon_buff_item.cpp:381-425`) runs only in the hands
+    /// (`econ_entity.cpp:333-346`). There an idle raises the flag while `m_bPlayingHorn`, which is neither sent nor
+    /// predicted, so the idle refuses and the frame is left as it came. Out of the hands the banner idles as any melee does.
+    /// </summary>
+    [TestCase(false, Idle, 12f)]
+    [TestCase(true, 0, 9f)]
+    public void Run_ABannerDueItsIdle_IdlesUnlessItIsInTheHands(bool hands, int sequence, float timeWeaponIdle)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: 3, className: "CTFBuffItem");
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+
+        new TfWeaponPrediction(Scripts(), hooks: null, BannerInHands(weapon, hands)).Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.TimeWeaponIdle).ShouldBe((sequence, timeWeaponIdle));
+    }
+
+    private static Content.Assets.ItemSchema BannerInHands(ClientEntity weapon, bool hands)
+    {
+        weapon.Item = weapon.Item! with { DefinitionIndex = 5 };
+        string attach = hands ? "\"attach_to_hands\" \"1\"" : string.Empty;
+        return Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes($$"""
+            "items_game" { "items" { "5" { "name" "banner" {{attach}} } } }
+            """));
+    }
+
     private static void GiveBalls(ClientEntity player, int balls)
     {
         AmmoCounts counts = player.PlayerNetworked.Ammo;
@@ -1838,6 +1864,7 @@ public sealed class TfWeaponPredictionConformanceTests
         JarRecharging,
         CaberSmack,
         SandmanBall,
+        BannerHorn,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1895,6 +1922,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.JarRecharging)]
     [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.SandmanBall)]
+    [TestCase(Refusal.BannerHorn)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1929,6 +1957,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
+                    Refusal.BannerHorn => "CTFBuffItem",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2239,6 +2268,12 @@ public sealed class TfWeaponPredictionConformanceTests
                 GiveBalls(player, 1);
                 hooks = OwnAttribute(player, "set_weapon_mode", 1f);
                 break;
+            case Refusal.BannerHorn:
+                // `CTFBuffItem::PrimaryAttack` blows the horn at a full rage meter, not held, through a context think
+                // (`tf_weapon_buff_item.cpp:96-115`). The press would move the next attack to now in an unrefused frame.
+                buttons = InAttack;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2345,6 +2380,7 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_stickbomb.txt"] = melee;
         files["scripts/tf_weapon_bat_wood.txt"] = melee;
         files["scripts/tf_weapon_bat_giftwrap.txt"] = melee;
+        files["scripts/tf_weapon_buff_item.txt"] = melee;
         files["scripts/tf_weapon_slap.txt"] = Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
