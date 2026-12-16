@@ -20,6 +20,9 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     /// <summary>`TF_AMMO_METAL`.</summary>
     public const int AmmoMetal = 3;
 
+    /// <summary>`TF_AMMO_GRENADES1`, a Sandman's ball.</summary>
+    public const int AmmoGrenades1 = 4;
+
     // `g_aAmmoNames`' order, which is `ETFAmmoType`'s (tf_shareddefs.h:357).
     private static readonly string[] AmmoNames =
     [

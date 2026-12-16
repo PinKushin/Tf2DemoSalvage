@@ -58797,6 +58797,20 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `m_iDetonated` is not received, so this port cannot tell the two apart. That refuses more than needed, never less.
      Tests: one idle case and one refusal case. Red first (Scene 1 of 280). Sabotage: one run, 1 red against 1 predicted.
      Left: the rest.
+
+     **The Sandman and the Wrap Assassin (2026-12-16):** `CTFBat_Wood` and its `CTFBat_Giftwrap` are ported
+     (`tf_weapon_bat.cpp:181-592`, `tf_weapon_bat.h:71-205`; read from published source). The primary is the plain bat's
+     melee swing. Two overrides matter on the client:
+     - `SendWeaponAnim` asks for the `_SPECIAL` activity while the owner holds a ball, `TF_AMMO_GRENADES1`. The map is
+       the sword's demoman map, so `ViewModelActivities.Special` now serves both.
+     - `SecondaryAttack` replaces the melee base's, so it never latches. It launches only with a ball and `CanCreateBall`.
+       `CanCreateBall` is false without `set_weapon_mode`; otherwise it is a hull trace, and the launch schedules
+       `LaunchBallThink`, a context think. The launch refuses. With no ball or no weapon mode the secondary does nothing.
+     The ball's recharge is the effect bar's, whose running timer already refuses (`CheckEffectBarRegen`).
+     Tests: four idle cases, two no-launch cases and one refusal case. Red first (Scene 5 of 287; the refusal case was
+     green already, since the class refused whole). Sabotage: three runs, one per piece, 6 red against 6 predicted.
+     Neighbours: Scene 1036.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

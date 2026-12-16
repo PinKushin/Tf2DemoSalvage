@@ -84,7 +84,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses. And
     /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses. And <see cref="Jars"/>, whose
     /// throw starts the effect bar's recharge. And the Hot Hand's `CTFSlap`, a melee weapon whose first smack schedules a
-    /// second. And the Ullapool Caber's `CTFStickBomb`, whose smack refuses.
+    /// second. And the Ullapool Caber's `CTFStickBomb`, whose smack refuses. And the Sandman's `CTFBat_Wood` and the Wrap
+    /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -96,7 +97,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
-        "CTFSlap", "CTFStickBomb",
+        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -386,6 +387,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _pda;
         private readonly bool _builder;
         private readonly bool _slap;
+        private readonly bool _sandman;
         private bool _refused;
 
         public WeaponCommand(
@@ -401,7 +403,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _builder = Builders.Contains(item.ClassName ?? string.Empty);
             _pda = Pdas.Contains(item.ClassName ?? string.Empty) || _builder;
             _slap = item.ClassName == "CTFSlap";
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || item.ClassName == "CTFStickBomb";
+            _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
+            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || item.ClassName == "CTFStickBomb";
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -757,6 +760,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_knife)
                     {
                         SpecialSkillSecondaryAttack(NextSecondaryAttackDelay);
+                    }
+                    else if (_sandman)
+                    {
+                        // `CTFBat_Wood::SecondaryAttack` (`tf_weapon_bat.cpp:255-287`) launches only with a ball and
+                        // `CanCreateBall`, false without `set_weapon_mode` (`:422-427`) and otherwise a hull trace and a
+                        // context think; it never latches.
+                        if (CanAttack() && _sent.NextPrimaryAttack <= _now && AmmoCount(TfWeaponData.AmmoGrenades1) > 0
+                            && Int(OnWeapon("set_weapon_mode", 0f)) != 0 && Refuse())
+                        {
+                            return;
+                        }
                     }
                     else if (!_slap)
                     {
@@ -2739,6 +2753,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_knife && _sent.ReadyToBackstab && activity is "ACT_VM_IDLE" or "ACT_ITEM1_VM_IDLE" or "ACT_ITEM2_VM_IDLE")
             {
                 activity = "ACT_BACKSTAB_VM_IDLE";
+            }
+
+            // `CTFBat_Wood::SendWeaponAnim` (`tf_weapon_bat.cpp:543-592`): a ball in hand asks for the `_SPECIAL` activity.
+            if (_sandman && AmmoCount(TfWeaponData.AmmoGrenades1) > 0)
+            {
+                activity = ViewModelActivities.Special(activity);
             }
 
             ItemSchema? schema = _owner._items;

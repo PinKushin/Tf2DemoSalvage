@@ -110,7 +110,16 @@ public static class ViewModelActivities
     /// <param name="animSlot">The item's `GetAnimationSlot()`.</param>
     /// <returns>The `_SPECIAL` activity, or the activity itself.</returns>
     public static string ForDemomanDecapitation(string activity, int animSlot) =>
-        animSlot != MeleeAllClass && DemomanSpecial.TryGetValue(activity, out string? special) ? special : activity;
+        animSlot != MeleeAllClass ? Special(activity) : activity;
+
+    /// <summary>
+    /// The `_SPECIAL` activity, the same map in `CTFBat_Wood::SendWeaponAnim` (`tf_weapon_bat.cpp:543-592`), or the activity
+    /// itself.
+    /// </summary>
+    /// <param name="activity">The base activity.</param>
+    /// <returns>The `_SPECIAL` activity, or the activity itself.</returns>
+    public static string Special(string activity) =>
+        DemomanSpecial.TryGetValue(activity, out string? special) ? special : activity;
 
     /// <summary>`s_viewmodelacttable`'s answer for an activity and a role, or the activity itself where no row matches.</summary>
     /// <param name="activity">The base activity.</param>

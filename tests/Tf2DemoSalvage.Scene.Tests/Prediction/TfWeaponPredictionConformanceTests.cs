@@ -412,6 +412,52 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFBat_Wood::SendWeaponAnim` (`tf_weapon_bat.cpp:543-592`), the Wrap Assassin's too, asks for the `_SPECIAL`
+    /// activity while the owner holds a ball, `TF_AMMO_GRENADES1`. The controls are the empty hand and the plain bat.
+    /// </summary>
+    [TestCase("CTFBat_Wood", 1, 14)]
+    [TestCase("CTFBat_Giftwrap", 1, 14)]
+    [TestCase("CTFBat_Wood", 0, Idle)]
+    [TestCase("CTFBat", 1, Idle)]
+    public void Run_ASandmanIdling_IdlesTheSpecialActivityWhileItHoldsABall(string className, int balls, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 1, className: className);
+        GiveBalls(player, balls);
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
+    }
+
+    /// <summary>
+    /// `CTFBat_Wood::SecondaryAttack` (`tf_weapon_bat.cpp:255-287`) replaces the melee base's, so it never latches; it
+    /// launches only with a ball and `CanCreateBall`, which is false without `set_weapon_mode` (`:422-427`). With neither
+    /// it does nothing, no latch, and the held primary swings. The launch is the refusal test's `SandmanBall`.
+    /// </summary>
+    [TestCase(1, false)]
+    [TestCase(0, true)]
+    public void Run_ASandmanSecondary_DoesNothingWithoutABallItCanLaunch(int balls, bool weaponMode)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 1, className: "CTFBat_Wood");
+        GiveBalls(player, balls);
+        AttributeHooks? hooks = weaponMode ? OwnAttribute(player, "set_weapon_mode", 1f) : null;
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        (weapon.WeaponLocal.InAttack2, weapon.Weapon.NextPrimaryAttack).ShouldBe((false, 10.5f));
+    }
+
+    private static void GiveBalls(ClientEntity player, int balls)
+    {
+        AmmoCounts counts = player.PlayerNetworked.Ammo;
+        counts[AmmoGrenades1] = balls;
+        player.PlayerNetworked = player.PlayerNetworked with { Ammo = counts };
+    }
+
+    private const int AmmoGrenades1 = 4; // TF_AMMO_GRENADES1, tf_shareddefs.h
+
+    /// <summary>
     /// `CTFSlap::SecondaryAttack` asks `CanAttack` and does nothing (`tf_weapon_slap.cpp:113-117`). The control is the bat,
     /// whose melee base `SecondaryAttack` latches and waits 0.5 (`tf_weaponbase_melee.cpp:234-250`).
     /// </summary>
@@ -1791,6 +1837,7 @@ public sealed class TfWeaponPredictionConformanceTests
         JarSpecialSkill,
         JarRecharging,
         CaberSmack,
+        SandmanBall,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1847,6 +1894,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.JarSpecialSkill)]
     [TestCase(Refusal.JarRecharging)]
     [TestCase(Refusal.CaberSmack)]
+    [TestCase(Refusal.SandmanBall)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1880,6 +1928,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.FlareGunCharging => "CTFFlareGun",
                     Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
                     Refusal.CaberSmack => "CTFStickBomb",
+                    Refusal.SandmanBall => "CTFBat_Wood",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2181,6 +2230,15 @@ public sealed class TfWeaponPredictionConformanceTests
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
                 weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.5f };
                 break;
+            case Refusal.SandmanBall:
+                // `CTFBat_Wood::SecondaryAttack` traces a hull for the ball and schedules `LaunchBallThink`, a context think
+                // (`tf_weapon_bat.cpp:255-287`, `:422-453`). The primary is held too, so an unrefused frame would swing.
+                buttons = InAttack | InAttack2;
+                player.PlayerClass = 1;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
+                GiveBalls(player, 1);
+                hooks = OwnAttribute(player, "set_weapon_mode", 1f);
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2285,6 +2343,8 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_knife.txt"] = melee;
         files["scripts/tf_weapon_robot_arm.txt"] = melee;
         files["scripts/tf_weapon_stickbomb.txt"] = melee;
+        files["scripts/tf_weapon_bat_wood.txt"] = melee;
+        files["scripts/tf_weapon_bat_giftwrap.txt"] = melee;
         files["scripts/tf_weapon_slap.txt"] = Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
