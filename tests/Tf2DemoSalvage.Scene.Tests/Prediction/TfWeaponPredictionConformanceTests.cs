@@ -396,6 +396,22 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Ullapool Caber's `CTFStickBomb` overrides no frame or attack on the client, only `Smack`
+    /// (`tf_weapon_bottle.cpp:219-274`), so a demoman's frame with no button idles once due like any melee weapon's. The
+    /// smack is the refusal test's `CaberSmack`.
+    /// </summary>
+    [Test]
+    public void Run_ACaberDueItsIdle_Idles()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: 4, className: "CTFStickBomb");
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Sequence.ShouldBe(Idle);
+    }
+
+    /// <summary>
     /// `CTFSlap::SecondaryAttack` asks `CanAttack` and does nothing (`tf_weapon_slap.cpp:113-117`). The control is the bat,
     /// whose melee base `SecondaryAttack` latches and waits 0.5 (`tf_weaponbase_melee.cpp:234-250`).
     /// </summary>
@@ -1774,6 +1790,7 @@ public sealed class TfWeaponPredictionConformanceTests
         FlareGunCharging,
         JarSpecialSkill,
         JarRecharging,
+        CaberSmack,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1829,6 +1846,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.FlareGunCharging)]
     [TestCase(Refusal.JarSpecialSkill)]
     [TestCase(Refusal.JarRecharging)]
+    [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1861,6 +1879,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     Refusal.FlareGunCharging => "CTFFlareGun",
                     Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
+                    Refusal.CaberSmack => "CTFStickBomb",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2155,6 +2174,13 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1, EffectBarRegenTime = 20f };
                 break;
+            case Refusal.CaberSmack:
+                // `CTFStickBomb::Smack` detonates on the first `ConnectedHit`, which needs the swing trace, and writes
+                // `m_iDetonated`, sent and not predicted (`tf_weapon_bottle.cpp:83-92`, `:219-274`). An unrefused frame would
+                // clear the smack's time.
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
+                weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.5f };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2258,6 +2284,7 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_wrench.txt"] = melee;
         files["scripts/tf_weapon_knife.txt"] = melee;
         files["scripts/tf_weapon_robot_arm.txt"] = melee;
+        files["scripts/tf_weapon_stickbomb.txt"] = melee;
         files["scripts/tf_weapon_slap.txt"] = Encoding.UTF8.GetBytes($$"""
             WeaponData
             {

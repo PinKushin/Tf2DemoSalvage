@@ -58787,6 +58787,15 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Not held: `m_nNumKills`. Only `Deploy` and `Holster` write it on the client, and a switch refuses the whole command.
      Tests: one swing case, two smack cases and two secondary cases (one is the bat, as a control). Red first (Scene 3 of
      278). Sabotage: one run with three independent breaks, 3 reds against 3 predicted.
+
+     **The Ullapool Caber (2026-12-16):** `CTFStickBomb` is ported (`tf_weapon_bottle.cpp:82-353`; read from published
+     source). On the client it overrides no frame or attack, only `Smack`. Its owner is a demoman, and a demoman's melee
+     swing already refuses at `EndClassSpecialSkill`. So what this port gains is the caber's frames without an attack:
+     idles, latches and the lowered hand.
+     What refuses: every smack. The first `ConnectedHit` detonates, which needs the swing trace, and writes
+     `m_iDetonated`, sent and not predicted (`:83-92`, `:219-274`). After detonation the smack is the base's. But
+     `m_iDetonated` is not received, so this port cannot tell the two apart. That refuses more than needed, never less.
+     Tests: one idle case and one refusal case. Red first (Scene 1 of 280). Sabotage: one run, 1 red against 1 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

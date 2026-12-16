@@ -84,7 +84,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses. And
     /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses. And <see cref="Jars"/>, whose
     /// throw starts the effect bar's recharge. And the Hot Hand's `CTFSlap`, a melee weapon whose first smack schedules a
-    /// second.
+    /// second. And the Ullapool Caber's `CTFStickBomb`, whose smack refuses.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -96,7 +96,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
-        "CTFSlap",
+        "CTFSlap", "CTFStickBomb",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -401,7 +401,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _builder = Builders.Contains(item.ClassName ?? string.Empty);
             _pda = Pdas.Contains(item.ClassName ?? string.Empty) || _builder;
             _slap = item.ClassName == "CTFSlap";
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap;
+            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || item.ClassName == "CTFStickBomb";
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -583,8 +583,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 // A smack whose client effect needs the trace: `CTFBreakableMelee::Smack` breaks on a crit's `ConnectedHit`
                 // (`tf_weapon_bottle.cpp:176-184`), `CTFBonesaw::DoMeleeDamage` takes a head on an enemy hit
                 // (`tf_weapon_bonesaw.cpp:81-118`), and `CTFRobotArm::Smack` counts its combo on one
-                // (`tf_weapon_wrench.cpp:490-527`).
-                if (((Breakable.Contains(_className) && _local.CurrentAttackIsCrit) || _robotArm
+                // (`tf_weapon_wrench.cpp:490-527`). `CTFStickBomb::Smack` detonates on the first one and writes `m_iDetonated`,
+                // sent and not predicted (`tf_weapon_bottle.cpp:83-92`, `:219-274`); once detonated its smack is the base's,
+                // but `m_iDetonated` is not received, so every one refuses.
+                if (((Breakable.Contains(_className) && _local.CurrentAttackIsCrit) || _robotArm || _className == "CTFStickBomb"
                         || (_className == "CTFBonesaw" && (WeaponHook("add_head_on_hit") || OnWeapon("ubercharge_preserved_on_spawn_max", 0f) is not 0f)))
                     && Refuse())
                 {
