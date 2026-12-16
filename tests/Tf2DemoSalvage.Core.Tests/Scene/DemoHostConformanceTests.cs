@@ -960,6 +960,10 @@ public sealed class DemoHostConformanceTests
 
         lists.Count.ShouldBe(secondList ? 2 : 1);
         lists.ShouldAllBe(list => ReferenceEquals(list.Input, host.Input) && list.FrameCount == 1);
+
+        host.RunFrame(0.05);
+
+        lists[^1].FrameCount.ShouldBe(2);
     }
 
     /// <summary>What follows the acknowledged packet in <see cref="RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo"/>.</summary>

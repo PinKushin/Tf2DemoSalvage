@@ -50511,8 +50511,9 @@ case.
 Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a new `ClientEntityList` for each
 `dem_datatables`. The demo player's case for that block only parses it (`CDemoPlayer::ReadPacket`, engine.dll
 `0x180072ee0`, *decompiled*, B862 round 13), so the engine's client entities and their prediction slots outlive it. The
-port loses them. B862 now carries every engine global across the rebuild (`ClientEntityList.TakeClientState`, held by
-`ClientEntityListClientStateConformanceTests`). The entities themselves still go, so prediction counters are carried
+port loses them. B862 now keeps every engine global across the rebuild: `ClientEntityList.TakeClientState` carries
+them, except the `gpGlobals` members (framecount, interval), which the host sets on every list. Both sides are held by
+`ClientEntityListClientStateConformanceTests`. The entities themselves still go, so prediction counters are carried
 without the slots they index.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
@@ -59497,7 +59498,8 @@ one fails until it is put on a side, and gives every carried one a value and che
   predicted. Now `CommandBuffer` holds it per slot, set when a command is predicted (`prediction.cpp:1675`) and cleared
   when a command is decoded into the slot (`in_main.cpp:1313-1319`), and every list predicts into the host's ring.
   `HasBeenPredicted_AfterOneIsPredicted_HoldsOnlyForThatCommandUntilItIsReadAgain` is red with the clear removed or with
-  any held slot answering; `RunFrame_EveryList_PredictsIntoTheHostsUsercmdRing` is red without the host's ring.
+  any held slot answering; `RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount` (renamed in round 15) is red
+  without the host's ring.
   *Interpolated*: no demo with a sequence restart was searched.
 - *Rejected:* `ConVars` null for a frame after a new list (Gemini): the host sets it each packet before the packet's
   entities are read (`DemoHost`, the `PacketEntities` case), which is before any read.
@@ -59516,6 +59518,17 @@ one fails until it is put on a side, and gives every carried one a value and che
   `DemoTimeline`.
 - *Not changed:* a list built without a host predicts into its own ring (the lead). Unit tests build lists that way, and
   the host's two paths are held by the ring test.
+
+**Round 16 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- The per-frame hand-over of the count to an existing list was untested (all five): the ring test built every list in
+  one frame, so only `ReadDataTables`' hand-over was held. It now runs a second frame and expects 2; red with the
+  `RunFrame` hand-over removed.
+- Comments: the count's comment said only its change is read, but its first value is compared with a new weapon's 0
+  (the lead, Fable); the partition test's summary and B948 said `TakeClientState` carries the `gpGlobals` members,
+  which the host sets (the lead, Fable, Sonnet, GLM); round 14 named the ring test by its old name (Fable).
+- *Not changed:* a list built without a host keeps a count of 0, so its crit check never runs (the lead, pre-existing).
+  One Scene test sets the count itself (`TfWeaponPredictionConformanceTests`); whether any other test reaches the roll
+  on a list of its own was not checked.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

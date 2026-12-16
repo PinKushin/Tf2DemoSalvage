@@ -354,8 +354,9 @@ public sealed class DemoHost : IDisposable
         _preRender = null;
 
         // `gpGlobals->framecount`, `host_framecount`, once a host frame: `CalcIsAttackCritical` rolls once per value
-        // (`tf_weaponbase.cpp`). Only its change per frame is read, so where in the frame it moves is not (interpolated). An
-        // engine global, so the host counts it from the first frame and a list built later starts from it.
+        // (`tf_weaponbase.cpp`), comparing it with the weapon's last check frame, 0 on a new weapon. So the first frame's
+        // count is 1, not 0, and every list takes the host's count, including one built later in the frame (an engine
+        // global). Where in the frame it moves is not read (interpolated).
         _frameCount++;
         if (Entities is { } counted)
         {

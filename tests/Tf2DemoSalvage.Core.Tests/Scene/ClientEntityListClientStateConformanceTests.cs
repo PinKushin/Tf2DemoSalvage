@@ -11,9 +11,10 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <summary>
 /// Which of <see cref="ClientEntityList"/>'s members a second `dem_datatables` keeps (B862 rounds 9 to 14). The demo
 /// player's `dem_datatables` case only parses the block (engine.dll `0x180072ee0`, *decompiled*), so a member standing for
-/// an engine global — `CClientState`, `CPrediction` (`prediction.h:130-148`), `gpGlobals`, vstdlib's stream, the usercmd
-/// ring — outlives the list, and <see cref="ClientEntityList.TakeClientState"/> must take it over. Every other member is
-/// the list's own (its entities and their lists) or the host sets it again before it is read. Six rounds of review each
+/// an engine global — `CClientState`, `CPrediction` (`prediction.h:130-148`), vstdlib's stream, the usercmd ring — outlives
+/// the list, and <see cref="ClientEntityList.TakeClientState"/> must take it over. Every other member is the list's own
+/// (its entities and their lists) or the host sets it again before it is read, as it does the `gpGlobals` members
+/// (framecount, interval). Six rounds of review each
 /// found one more global the new list lost; this partition names every member, so a new one fails here until it is put
 /// on a side.
 /// </summary>
