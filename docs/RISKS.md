@@ -58273,7 +58273,7 @@ value after an unchanged latch, `ScenePropTrack.LiveDrawn`); origin and angles, 
 Fix shape: apply B860's per-variable armed state (`LatestChange`, `SettleFrame`) in `At` generally — a variable not re-armed
 since it settled is sampled at its last change — with a conformance test predicting 400 at 50-57. *Not fixed*.
 
-## B863 — a bone-merged follower's variables are interpolated, where the engine interpolates none of them (2026-11-25) — OPEN
+## B863 — a bone-merged follower's variables are interpolated, where the engine interpolates none of them (2026-11-25) — FIXED on the host (2026-12-15; the timeline's origin closes with D283)
 
 Found on B860's branch (review 2). `C_BaseEntity::BaseInterpolatePart1` returns `INTERPOLATE_STOP` after
 `MoveToLastReceivedPosition()` for an entity that `IsFollowingEntity() || !IsInterpolationEnabled()`
@@ -58292,7 +58292,8 @@ before the blend with a conformance test predicting a follower's held cycle. *No
 - **The timeline's animation variables:** fixed by B876 review 3 item 7 (`76d8c86c6`,
   `AnimationReview3ConformanceTests.At_ABoneMergedFollower_DrawsItsLiveValue`).
 - **The timeline's origin** still blends. That gap is in the timeline's own path, so it closes when the host replaces
-  the timeline (D283), not in place. The heading stays OPEN until then.
+  the timeline (D283), not in place. The heading says fixed on the host, as B862's does; the timeline's gap closes
+  with D283.
 
 ## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — FIXED on the host (2026-12-16; the timeline's interim closes with D283; B945, B946, B947 split by the owner, D290, D291)
 
