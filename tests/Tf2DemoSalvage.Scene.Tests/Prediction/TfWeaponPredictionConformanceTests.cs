@@ -42,9 +42,12 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_VM_PULLBACK"] = (Pullback, 0.3f),
         ["ACT_VM_SECONDARYATTACK"] = (Spin, 0.5f),
         ["ACT_MP_ATTACK_STAND_POSTFIRE"] = (PostFire, 0.3f),
+        ["ACT_BACKSTAB_VM_DOWN"] = (BackstabDown, 0.4f),
+        ["ACT_BACKSTAB_VM_IDLE"] = (BackstabIdle, 2f),
     };
 
-    private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19;
+    private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
+    private const int ClassSpy = 8; // TF_CLASS_SPY
 
     // TF_COND_TAUNTING, TF_COND_MEDIGUN_UBER_BULLET_RESIST (tf_shareddefs.h:697, :748); WEAPON_IS_ACTIVE (shareddefs.h:298).
     private const int Taunting = 7, UberBulletResist = 58, WeaponIsActive = 2;
@@ -1175,6 +1178,68 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.WeaponLocal.FireDuration, weapon.Weapon.ChargeBeginTime).ShouldBe((fireDuration, chargeBegin));
     }
 
+    /// <summary>
+    /// `CTFKnife::BackstabVMThink` (`tf_weapon_knife.cpp:637-692`): a raised hand on an idling knife that cannot attack
+    /// (a taunt) comes down with `ACT_BACKSTAB_VM_DOWN`, without the swing trace mattering. A knife busy with another
+    /// activity, or with its hand down, is left alone. The taunt latches `m_bWasTaunting` (`:565-568`) in every case.
+    /// </summary>
+    [TestCase("ACT_VM_IDLE", true, false, BackstabDown)]
+    [TestCase("ACT_VM_IDLE", false, false, 0)]
+    [TestCase("ACT_VM_HITCENTER", true, true, 0)]
+    public void Run_AKnifeThatCannotAttack_LowersARaisedHandWhileIdling(string activity, bool ready, bool readyAfter, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildKnife();
+        player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
+        weapon.Weapon = weapon.Weapon with { ReadyToBackstab = ready, TimeWeaponIdle = 20f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf(activity) };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.ReadyToBackstab, weapon.Sequence, weapon.WeaponUnpredicted.WasTaunting).ShouldBe((readyAfter, sequence, true));
+    }
+
+    /// <summary>
+    /// `CTFKnife::SendWeaponAnim` (`:697-716`): with the hand raised, the base idle's `ACT_VM_IDLE` is played as
+    /// `ACT_BACKSTAB_VM_IDLE`. `ACT_BACKSTAB_VM_UP` is not one of the think's idles (`:651-654`), so no trace runs.
+    /// </summary>
+    [TestCase(true, BackstabIdle)]
+    [TestCase(false, Idle)]
+    public void Run_AKnifeWithTheHandRaised_IdlesAsABackstabIdle(bool ready, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildKnife();
+        weapon.Weapon = weapon.Weapon with { ReadyToBackstab = ready, TimeWeaponIdle = 9f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_BACKSTAB_VM_UP") };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.ReadyToBackstab, weapon.Sequence).ShouldBe((ready, sequence));
+    }
+
+    /// <summary>
+    /// The frame a taunt ends (`:569-589`) clears the latch and asks `CanDeploy` (`:521-532`): a Spy-cicle regrown since
+    /// its melt (1.5 seconds against a 1 second regrowth) stays out, and the frame goes on to the base idle. One not yet
+    /// regrown switches away, which refuses (a refusal case).
+    /// </summary>
+    [Test]
+    public void Run_AKnifeRegrownAfterATaunt_ClearsTheLatchAndStaysOut()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildKnife();
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { WasTaunting = true };
+        weapon.Item = weapon.Item! with { KnifeExists = false, KnifeMeltTimestamp = 8.5f, KnifeRegenerateDuration = 1f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.WeaponUnpredicted.WasTaunting, weapon.Sequence).ShouldBe((false, Idle));
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildKnife()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFKnife", reloadsSingly: false, clip: -1);
+        player.PlayerClass = ClassSpy;
+        weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = -1 };
+        return (list, player, weapon, viewModel);
+    }
+
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildBow()
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFCompoundBow", reloadsSingly: false, clip: 1, ammo: 12);
@@ -1370,6 +1435,11 @@ public sealed class TfWeaponPredictionConformanceTests
         BowLowerWhenUnable,
         BowOutOfArrows,
         BowShotPlaying,
+        KnifeStab,
+        KnifeBackstabTrace,
+        KnifeCloak,
+        KnifeMeltedAfterATaunt,
+        KnifeDisguiseImpulse,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1401,6 +1471,11 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.BowLowerWhenUnable)]
     [TestCase(Refusal.BowOutOfArrows)]
     [TestCase(Refusal.BowShotPlaying)]
+    [TestCase(Refusal.KnifeStab)]
+    [TestCase(Refusal.KnifeBackstabTrace)]
+    [TestCase(Refusal.KnifeCloak)]
+    [TestCase(Refusal.KnifeMeltedAfterATaunt)]
+    [TestCase(Refusal.KnifeDisguiseImpulse)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1420,6 +1495,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     >= Refusal.SniperZoom and <= Refusal.SniperRage => "CTFSniperRifle",
                     Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
                     >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
+                    >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1447,9 +1523,17 @@ public sealed class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
+        if (refusal is >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse)
+        {
+            // A spy's knife due its idle, so an unrefused frame would send it.
+            player.PlayerClass = ClassSpy;
+            weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+        }
+
         AttributeHooks? hooks = null;
         bool autoHeal = false;
-        int buttons = 0, select = 0;
+        int buttons = 0, select = 0, impulse = 0;
         switch (refusal)
         {
             case Refusal.SelfMarkForDeath:
@@ -1572,6 +1656,30 @@ public sealed class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 player.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
                 break;
+            case Refusal.KnifeStab:
+                // `CTFKnife::PrimaryAttack` traces for a backstab and removes the disguise (`tf_weapon_knife.cpp:176-290`).
+                buttons = InAttack;
+                break;
+            case Refusal.KnifeBackstabTrace:
+                // An idling knife that can attack traces for a backstab every frame (`:650-686`).
+                weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_VM_IDLE") };
+                break;
+            case Refusal.KnifeCloak:
+                // `CTFKnife::SecondaryAttack`'s `DoClassSpecialSkill` cloaks a spy (`:295-310`).
+                buttons = InAttack2;
+                break;
+            case Refusal.KnifeMeltedAfterATaunt:
+                // A taunt's end on a Spy-cicle not yet regrown switches to the sapper (`:569-589`).
+                weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { WasTaunting = true };
+                weapon.Item = weapon.Item! with { KnifeExists = false, KnifeMeltTimestamp = 9.5f, KnifeRegenerateDuration = 1f };
+                break;
+            case Refusal.KnifeDisguiseImpulse:
+                // Your Eternal Reward's `ProcessDisguiseImpulse` disguises on an impulse above 200 (`:617-632`,
+                // `tf_player_shared.cpp:8686-8725`), which the frames before the knife's own latch (`prediction.cpp:912-923`).
+                hooks = OwnAttribute(player, "set_weapon_mode", 1f);
+                player.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
+                impulse = 221;
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1593,7 +1701,7 @@ public sealed class TfWeaponPredictionConformanceTests
         WeaponHeld localBefore = weapon.WeaponLocal;
         PlayerSent playerBefore = player.PlayerNetworked;
 
-        new TfWeaponPrediction(Scripts(), hooks, items: null) { MedigunAutoHeal = () => autoHeal }.Run(list, Command(10f, buttons, select), firstTime: true);
+        new TfWeaponPrediction(Scripts(), hooks, items: null) { MedigunAutoHeal = () => autoHeal }.Run(list, Command(10f, buttons, select, impulse: impulse), firstTime: true);
 
         // An attack's refusal comes after `m_fFireDuration` has grown, so the held copy is the one a partial commit moves.
         weapon.Weapon.ShouldBe(before);
@@ -1657,6 +1765,7 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_shovel.txt"] = melee;
         files["scripts/tf_weapon_bonesaw.txt"] = melee;
         files["scripts/tf_weapon_wrench.txt"] = melee;
+        files["scripts/tf_weapon_knife.txt"] = melee;
         files["scripts/tf_weapon_sword.txt"] = Encoding.UTF8.GetBytes("""
             WeaponData
             {
@@ -1722,6 +1831,6 @@ public sealed class TfWeaponPredictionConformanceTests
         return (list, player, weapon, viewModel);
     }
 
-    private static PredictedCommand Command(float now, int buttons, int select = 0, int number = 5) =>
-        new(now, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, 0, select, 0, 0, 0, 0));
+    private static PredictedCommand Command(float now, int buttons, int select = 0, int number = 5, int impulse = 0) =>
+        new(now, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, (byte)impulse, select, 0, 0, 0, 0));
 }

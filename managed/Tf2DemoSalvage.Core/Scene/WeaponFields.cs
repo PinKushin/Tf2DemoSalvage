@@ -54,6 +54,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// A bow's `m_bNoFire`, predicted and sent to everyone (`DT_WeaponCompoundBow`, `tf_weapon_compound_bow.cpp:31-46`): set
 /// as a drawn arrow is lowered, until both attack buttons are up. False at construction (`:70`) and for any other class.
 /// </param>
+/// <param name="ReadyToBackstab">
+/// A knife's `m_bReadyToBackstab`, predicted and sent (`DT_TFWeaponKnife`, `tf_weapon_knife.cpp:30-48`): the hand raised
+/// for a backstab. False at construction (`:64`) and for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -79,7 +83,8 @@ public record struct WeaponSent(
     bool ChargeRelease = false,
     float ChargeLevel = 0f,
     int? HealingTarget = null,
-    bool NoFire = false);
+    bool NoFire = false,
+    bool ReadyToBackstab = false);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
@@ -138,8 +143,13 @@ public record struct WeaponHeld(
 /// A flamethrower's `m_flSecondaryAnimTime`, the airblast's end (`tf_weapon_flamethrower.cpp:982`), 0 at construction (`:257`).
 /// </param>
 /// <param name="FiredBothAttacks">A flamethrower's `m_bFiredBothAttacks` (`tf_weapon_flamethrower.cpp:563-589`).</param>
+/// <param name="WasTaunting">
+/// A knife's `m_bWasTaunting` (`tf_weapon_knife.cpp:560-590`): the owner taunted on an earlier frame. False at
+/// `ResetVars` (`:75-82`).
+/// </param>
 public readonly record struct WeaponUnpredicted(
-    int ReloadStartClipAmount, int IdealActivity, int IdealSequence, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false);
+    int ReloadStartClipAmount, int IdealActivity, int IdealSequence, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
+    bool WasTaunting = false);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>

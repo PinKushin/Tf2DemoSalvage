@@ -316,6 +316,24 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A knife's `m_bReadyToBackstab` is predicted and sent (`DT_TFWeaponKnife`, `tf_weapon_knife.cpp:30-48`); the control
+    /// sends another field and keeps the constructor's false (`:64`).
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Apply_AKnife_TakesReadyToBackstab(bool sent, bool ready)
+    {
+        ClientEntity knife = Received(
+            Weapon,
+            player: false,
+            sent
+                ? Property(0, "DT_TFWeaponKnife", "m_bReadyToBackstab", PropertyValue.FromInt(1))
+                : Property(0, "DT_TFWeaponKnife", "m_bKnifeExists", PropertyValue.FromInt(1)));
+
+        knife.Weapon.ReadyToBackstab.ShouldBe(ready);
+    }
+
+    /// <summary>
     /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
     /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
     /// </summary>

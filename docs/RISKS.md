@@ -58564,7 +58564,34 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      sabotages over three runs, every one reddening a test. Two cases were found vacuous on the way and fixed:
      `BowLower` changed nothing when not lowered until the bow was given `NoFire`, so the frame idles; and the
      shot-playing refusal was masked in a grouped run by the `NoFire` sabotage beside it, so it ran alone.
-     Left: PDAs and builders, knife, robot arm, and the rest.
+
+     **The knife (2026-12-15):** `CTFKnife`'s frame is ported over the melee one (`tf_weapon_knife.cpp:560-594`; read
+     from published source). What runs:
+     - `m_bWasTaunting` latches while the owner taunts. The frame the taunt ends clears it, and `CanDeploy`
+       (`:521-532`) lets a regrown Spy-cicle stay out.
+     - `BackstabVMThink` (`:637-692`) runs only in its seven idle activities. A knife that cannot attack lowers a raised
+       hand with `ACT_BACKSTAB_VM_DOWN`, and the trace's answer does not matter there.
+     - With the hand raised, `SendWeaponAnim` (`:697-716`) plays an idle as `ACT_BACKSTAB_VM_IDLE`.
+     - `SecondaryAttack` (`:295-310`) asks no `CanAttack`, unlike the melee base, and returns while attack2 is held.
+
+     What refuses:
+     - An idling knife that can attack, at the swing trace, every frame.
+     - The stab (`:176-290`), at the same trace and at `RemoveDisguise`.
+     - The cloak, in `DoClassSpecialSkill`.
+     - A taunt's end on a Spy-cicle not yet regrown, which switches to the sapper.
+     - Your Eternal Reward's disguise impulse above 200 while disguised (`:617-632`, `tf_player_shared.cpp:8686-8725`).
+       It runs in the pre, busy and holster frames, so it refuses for a holstered knife too. The impulse is the
+       command's, latched before the frames (`prediction.cpp:912-923`).
+
+     New fields: `WeaponSent.ReadyToBackstab` (`DT_TFWeaponKnife.m_bReadyToBackstab`) and
+     `WeaponUnpredicted.WasTaunting`. `CanDeploy`'s write of `m_bKnifeExists` is not made: `ClientEntity.Item` is rebuilt
+     from the received state, and nothing in prediction reads the field. The crit helpers and `SendPlayerAnimEvent` run
+     only in the refused stab.
+     Tests: three Scene tests (6 cases), five refusal cases, and one Core receive test (2). Red first; the refusal cases
+     passed while red, because an unsupported class refuses everything. Sabotage: eleven sabotages over three runs,
+     every one reddening a test. In one run I predicted five reddened tests and got six. The regrown test's activity is
+     not an idle, so it depends on the idle gate too.
+     Left: PDAs and builders, robot arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

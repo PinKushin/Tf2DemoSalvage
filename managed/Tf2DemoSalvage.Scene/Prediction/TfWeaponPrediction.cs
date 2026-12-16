@@ -63,14 +63,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// (`auto_fires_full_clip`, `can_overload`) or play sounds (`tf_weapon_rocketlauncher.cpp:195-372`). The Beggar's
     /// Bazooka is the first of those; the Mortar has its own attack and frames. And `CTFGrenadeLauncher`, whose own attack is
     /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run. And `CTFPipebombLauncher`, whose charge is
-    /// <c>StickyPrimaryAttack</c>; its subclass the bow is not run. And `CTFMinigun`, whose state machine is
+    /// <c>StickyPrimaryAttack</c>; its subclass the bow is below. And `CTFMinigun`, whose state machine is
     /// <c>SharedAttack</c>. And `CTFFlameThrower`, whose frame is <c>FlamePostFrame</c>: its airblasts and idles, while
     /// a due flame refuses at its wall trace. And `CTFSniperRifle` with the Bazaar Bargain's `CTFSniperRifleDecap`, whose
     /// frame is <c>SniperPostFrame</c>: the charge, the shot and the rezoom's timers, while every zoom refuses;
     /// `CTFSniperRifleClassic` has its own frame and is not run. And `CWeaponMedigun`, whose frame is <c>MedigunPostFrame</c>:
     /// detaching, the autoheal latch, the übercharge's denial and the idle, while a heal refuses at its trace and a release
     /// at its conditions. And `CTFCompoundBow`, whose frame is <c>BowPostFrame</c>: a held or lowered arrow, while
-    /// nocking, releasing and lowering a drawn arrow refuse at `TF_COND_AIMING`.
+    /// nocking, releasing and lowering a drawn arrow refuse at `TF_COND_AIMING`. And `CTFKnife`, whose frame is
+    /// <c>KnifePostFrame</c> over the melee one: the hand lowered when it cannot attack, the raised hand's idle and the
+    /// taunt's latch, while the swing trace, the stab, the cloak and a disguise refuse.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -79,8 +81,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
-        "CTFCompoundBow",
+        "CTFCompoundBow", "CTFKnife",
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>`KNIFE_DISGUISE_ONKILL`, Your Eternal Reward's `set_weapon_mode` (`tf_weapon_knife.h:20-26`).</summary>
+    private const int KnifeDisguiseOnKill = 1;
 
     /// <summary>
     /// The `CTFWeaponBaseMelee` classes run: none overrides a frame, attack or crit function on the client
@@ -169,7 +174,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         buttons.ButtonPressed = changed & buttons.Buttons;
         buttons.ButtonReleased = changed & ~buttons.Buttons;
 
-        if (!switches && Prepare(list, player, command.ChangeTime, SharedRandom.CommandSeed(usercmd.CommandNumber), firstTime) is { } run && run.Run())
+        if (!switches && Prepare(list, player, command.ChangeTime, SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
         {
             run.Commit();
         }
@@ -181,10 +186,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// runs before the active weapon (`tf_player_shared.cpp:11617-11680`), only while alive (`c_baseplayer.cpp:2082-2097`).
     /// </summary>
     /// <returns>The active weapon's command, or null when nothing runs or a refusal is reached.</returns>
-    private WeaponCommand? Prepare(ClientEntityList list, ClientEntity player, float now, int seed, bool firstTime)
+    private WeaponCommand? Prepare(ClientEntityList list, ClientEntity player, float now, int seed, int impulse, bool firstTime)
     {
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
+
+        // Your Eternal Reward's `ProcessDisguiseImpulse` runs in its pre, busy and holster frames alike, so for the active
+        // knife or a holstered one, and disguises on an impulse above 200 (`tf_weapon_knife.cpp:551-632`,
+        // `tf_player_shared.cpp:8686-8725`): a condition, not predicted. The impulse is the command's
+        // (`prediction.cpp:912-923`).
+        if (impulse > 200 && player.Conditions.Has(PlayerConditions.Disguised)
+            && weapons.Any(weapon => weapon.Item is { ClassName: "CTFKnife" } knife && Int(OnItem(player, knife, "set_weapon_mode", 0f)) == KnifeDisguiseOnKill))
+        {
+            return null;
+        }
 
         // A holstered medigun's `ItemHolsterFrame` drains a released übercharge (`DrainCharge`, `tf_weapon_medigun.cpp:1422-1432`),
         // which this port does not run.
@@ -271,6 +286,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private static readonly int ActVmPrimaryAttack = SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK");
         private static readonly int ActItem2VmPrimaryAttack = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK");
 
+        /// <summary>The activities `CTFKnife::BackstabVMThink` runs in (`tf_weapon_knife.cpp:650-654`).</summary>
+        private static readonly FrozenSet<int> KnifeIdles = new[]
+        {
+            "ACT_VM_IDLE", "ACT_BACKSTAB_VM_IDLE", "ACT_MELEE_VM_IDLE", "ACT_ITEM1_VM_IDLE", "ACT_ITEM1_BACKSTAB_VM_IDLE",
+            "ACT_ITEM2_VM_IDLE", "ACT_ITEM2_BACKSTAB_VM_IDLE",
+        }.Select(SharedActivities.IndexOf).ToFrozenSet();
+
         private readonly TfWeaponPrediction _owner;
         private readonly ClientEntityList _list;
         private readonly ClientEntity _player;
@@ -302,6 +324,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _sniper;
         private readonly bool _medigun;
         private readonly bool _bow;
+        private readonly bool _knife;
         private bool _refused;
 
         public WeaponCommand(
@@ -312,7 +335,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _crits = weapon.WeaponCrits;
             _consecutiveShots = weapon.ConsecutiveShots;
             _nextMeleeCrit = player.NextMeleeCrit;
-            _melee = Melee.Contains(item.ClassName ?? string.Empty);
+            _knife = item.ClassName == "CTFKnife";
+            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife;
             _grenade = item.ClassName == "CTFGrenadeLauncher";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -378,6 +402,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_bow)
             {
                 BowPostFrame();
+            }
+            else if (_knife)
+            {
+                KnifePostFrame();
             }
             else
             {
@@ -591,6 +619,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         Punch(secondary: true);
                     }
+                    else if (_knife)
+                    {
+                        KnifeSecondaryAttack();
+                    }
                     else
                     {
                         MeleeSecondaryAttack();
@@ -641,6 +673,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         if (_fists)
                         {
                             Punch(secondary: false);
+                        }
+                        else if (_knife)
+                        {
+                            // `CTFKnife::PrimaryAttack` traces for a backstab and removes the disguise (`tf_weapon_knife.cpp:176-290`).
+                            if (CanAttack())
+                            {
+                                Refuse();
+                            }
                         }
                         else
                         {
@@ -1708,6 +1748,64 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
         }
 
+        /// <summary>
+        /// `CTFKnife::SecondaryAttack` (`tf_weapon_knife.cpp:295-310`), which unlike the melee base asks no `CanAttack`.
+        /// `DoClassSpecialSkill` acts for a spy or engineer; a demoman was refused before.
+        /// </summary>
+        private void KnifeSecondaryAttack()
+        {
+            if (_local.InAttack2 || (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse()))
+            {
+                return;
+            }
+
+            _local.InAttack2 = true;
+            _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+        }
+
+        /// <summary>
+        /// `CTFKnife::ItemPostFrame` (`tf_weapon_knife.cpp:560-594`): the taunt's latch, then `BackstabVMThink`
+        /// (`:637-692`), then the melee frame.
+        /// </summary>
+        /// <remarks>
+        /// ponytail: `CanDeploy`'s write of `m_bKnifeExists` (`:521-532`) is not made, because <see cref="ClientEntity.Item"/>
+        /// is rebuilt from the received state and nothing in prediction reads the field.
+        /// </remarks>
+        private void KnifePostFrame()
+        {
+            if (_player.Conditions.Has(PlayerConditions.Taunting))
+            {
+                _unpredicted = _unpredicted with { WasTaunting = true };
+            }
+            else if (_unpredicted.WasTaunting)
+            {
+                // A Spy-cicle not regrown switches to the sapper (`CanDeploy`; the base's is true, `basecombatweapon_shared.h:230`).
+                _unpredicted = _unpredicted with { WasTaunting = false };
+                if (!(_now - _item.KnifeMeltTimestamp > _item.KnifeRegenerateDuration) && Refuse())
+                {
+                    return;
+                }
+            }
+
+            // Only an idling knife thinks, and one that can attack traces for a backstab first; only one that cannot
+            // has an answer without the trace (`:657-691`).
+            if (KnifeIdles.Contains(_local.Activity))
+            {
+                if (CanAttack() && Refuse())
+                {
+                    return;
+                }
+
+                if (_sent.ReadyToBackstab)
+                {
+                    SendWeaponAnim("ACT_BACKSTAB_VM_DOWN");
+                    _sent.ReadyToBackstab = false;
+                }
+            }
+
+            ItemPostFrame();
+        }
+
         /// <summary>`CTFPlayer::CanAttack` (`tf_player_shared.cpp:12208-12271`), with no grappling hook flag.</summary>
         private bool CanAttack()
         {
@@ -2370,6 +2468,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_refused)
             {
                 return false;
+            }
+
+            // `CTFKnife::SendWeaponAnim` (`tf_weapon_knife.cpp:697-716`): a raised hand idles as a backstab idle.
+            if (_knife && _sent.ReadyToBackstab && activity is "ACT_VM_IDLE" or "ACT_ITEM1_VM_IDLE" or "ACT_ITEM2_VM_IDLE")
+            {
+                activity = "ACT_BACKSTAB_VM_IDLE";
             }
 
             ItemSchema? schema = _owner._items;
