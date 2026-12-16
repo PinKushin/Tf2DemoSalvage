@@ -46,8 +46,10 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_BACKSTAB_VM_IDLE"] = (BackstabIdle, 2f),
         ["ACT_ITEM2_VM_SWINGHARD"] = (ArmSwingHard, 0.7f),
         ["ACT_ITEM2_VM_HITCENTER"] = (ArmHitCenter, 0.6f),
+        ["ACT_SECONDARY_VM_ALTATTACK"] = (Shove, 0.5f),
     };
 
+    private const int Shove = 25;
     private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
     private const int ArmSwingHard = 23, ArmHitCenter = 24;
     private const int ClassSpy = 8; // TF_CLASS_SPY
@@ -1466,6 +1468,25 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Shortstop's shove (`CTFPistol_ScoutPrimary::SecondaryAttack`, `tf_weapon_pistol.cpp:94-114`): the alt-attack
+    /// animation, 0.6 to the next shot and 1.5 to the next shove. `m_flPushTime` is read only by its own `Push`, whose
+    /// client body counts a statistic (`:119-213`), so nothing here holds it. Cloaked, `CanAttack` says no and nothing moves.
+    /// </summary>
+    [TestCase(false, Shove, 10.6f, 11.5f)]
+    [TestCase(true, 0, 0f, 0f)]
+    public void Run_AShortstopShove_WaitsItsOwnTimes(bool cloaked, int sequence, float nextPrimary, float nextSecondary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFPistol_ScoutPrimary", reloadsSingly: false);
+        player.PlayerClass = 1;
+        player.Conditions = cloaked ? new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0) : default;
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 20f };
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack).ShouldBe((sequence, nextPrimary, nextSecondary));
+    }
+
+    /// <summary>
     /// The syringe gun reloads as the base does: `CTFSyringeGun` overrides only the switch's speed, the shot's ammo and
     /// `HasPrimaryAmmo` under `ubercharge_ammo` (`tf_weapon_syringegun.cpp:58-122`).
     /// </summary>
@@ -1948,6 +1969,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
             ["scripts/tf_weapon_flamethrower.txt"] = Script(-1, "0.04", rapid: 1),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
+            ["scripts/tf_weapon_handgun_scout_primary.txt"] = Script(4, "0.36"),
             ["scripts/tf_weapon_syringegun_medic.txt"] = Script(25, "0.1", rapid: 1, projectile: "projectile_syringe"),
             ["scripts/tf_weapon_sniperrifle.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),

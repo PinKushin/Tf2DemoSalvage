@@ -58683,6 +58683,14 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      - Every frame under `ubercharge_ammo`, whose ammo is the medigun's charge rather than the clip.
      Tests: one reload case, two refusal cases. Red first (Scene 1 of 233; the refusals passed while the class was
      unsupported). Sabotage: one run, 3 reds against 3 predicted, the existing `SyringeProjectile` case among them.
+
+     **The Shortstop (2026-12-15):** `CTFPistol_ScoutPrimary` is ported (`tf_weapon_pistol.cpp:94-223`; read from
+     published source). It is the pistol with a shove.
+     What runs: the shove, if `CanAttack` says yes. It plays `ACT_SECONDARY_VM_ALTATTACK` and waits 0.6 to the next shot
+     and 1.5 to the next shove.
+     Not held: `m_flPushTime`. Only its own `Push` reads it, and that body counts a statistic on the client (D180).
+     Tests: one Scene test (2 cases, the cloaked one a control that passed while red). Red first (Scene 1 of 235).
+     Sabotage: one run, 2 reds against 2 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

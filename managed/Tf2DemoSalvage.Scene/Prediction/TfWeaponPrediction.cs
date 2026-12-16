@@ -78,7 +78,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// attack is the server's placement and refuses, and whose secondary latches like a PDA's (`c_tf_weapon_builder.cpp:143-158`).
     /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit, and
     /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot makes
-    /// a client projectile and refuses (<c>FireProjectile</c>).
+    /// a client projectile and refuses (<c>FireProjectile</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
+    /// whose secondary shoves.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -88,7 +89,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -280,6 +281,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
         private const float BuilderSecondaryAttackDelay = 0.2f; // c_tf_weapon_builder.cpp:157
+        private const float ShortstopShoveShotDelay = 0.6f, ShortstopShoveDelay = 1.5f; // tf_weapon_pistol.cpp:109-110
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
         private const float RoboArmComboTimeout = 1f; // ROBOARM_COMBO_TIMEOUT, tf_weapon_wrench.cpp:32
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
@@ -630,6 +632,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     if (_sent.NextSecondaryAttack <= _now && BowLower())
                     {
                         return;
+                    }
+                }
+                else if (_className == "CTFPistol_ScoutPrimary")
+                {
+                    // The Shortstop's shove (`tf_weapon_pistol.cpp:94-114`). `m_flPushTime` is read only by its `Push`, whose
+                    // client body counts a statistic (`:119-213`), so it is not held (D180).
+                    if (_sent.NextSecondaryAttack <= _now && CanAttack())
+                    {
+                        SendWeaponAnim("ACT_SECONDARY_VM_ALTATTACK");
+                        _sent.NextPrimaryAttack = _now + ShortstopShoveShotDelay;
+                        _sent.NextSecondaryAttack = _now + ShortstopShoveDelay;
                     }
                 }
                 else if (_pda)
