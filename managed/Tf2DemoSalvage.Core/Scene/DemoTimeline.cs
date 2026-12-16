@@ -1915,7 +1915,7 @@ public sealed class DemoTimeline
     }
 
     /// <summary>One item entity as a <see cref="SceneItem"/>, with its quality and `m_bDisguiseWearable` (tf_item_wearable.cpp:33).</summary>
-    private static SceneItem ItemOf(int slot, EntityState item, bool isWeapon) =>
+    internal static SceneItem ItemOf(int slot, EntityState item, bool isWeapon) =>
         new(slot, item.ClassName, item.ItemDefinitionIndex(), EconWire(item), isWeapon)
         {
             Quality = item.Integer("DT_ScriptCreatedItem.m_iEntityQuality"),

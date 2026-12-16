@@ -908,6 +908,49 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   - `CheckError`'s `ResetLatched` (`prediction.cpp:128-200`).
   - `ShutdownPredictables` when `sv_client_predict` goes to 0.
   - Frames the port declines, which latch nothing.
+- **Corrected 2026-12-15 (B862): on a POV demo the recorder's body is at the recorded view, not the predicted origin.**
+  The item above concluded that "neither is the engine's" and that his body belongs on the predicted origin. That missed
+  what `InterpolateViewpoint` does with its answer. Its tail (engine.dll `0x180072180`) calls, every frame the current
+  `democmdinfo` is not all zero, `SetViewOrigin`, `SetViewAngles` and `SetLocalViewAngles` on the client's prediction
+  (vtable `+0x48`, `+0x58`, `+0x68`). `CPrediction::SetViewOrigin` sets his origin and network origin to the view and
+  calls `m_iv_vecOrigin.Reset()` (`prediction.cpp:1837-1847`). `SetViewAngles` does the same for his angles and
+  `m_iv_angRotation` (`:1870-1878`, `c_baseplayer.cpp:706-710`). This runs in `SCR_UpdateScreen`, after
+  `CL_RunPrediction` and before `FRAME_RENDER_START`'s interpolation, so the history prediction latched is replaced by
+  three entries of the view each frame, and the interpolation returns the view whatever time it samples. *Read*: the
+  order and the reset. So the timeline's placement at the view was the engine's. *Interpolated, not measured:* the "one
+  tick of motion" residual above was then the host drawing prediction where the engine draws the view. The host now does the same (`ClientEntityList.SetView`,
+  `DemoHostConformanceTests.RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin`). The 6.35-unit figure was not
+  measured again. Prediction still matters for him where there is no view, and for what it writes besides his
+  origin: his velocity, and the error check against the next packet.
+  The smoothing worry above is settled by the same function's neighbour: `GetPredictionErrorSmoothingVector` returns zero
+  while a demo plays (`c_baseplayer.cpp:2715-2720`).
+- **Added 2026-12-16 (B862 rounds 8 and 9): what the packet writes into his rotation before prediction saves it.**
+  `C_BasePlayer::PostDataUpdate`, after the base, sets the local player's rotation to the engine's view angles
+  (`engine->GetViewAngles`, then `SetLocalAngles`, `c_baseplayer.cpp:865-883`), and on his creation his `pl.v_angle` too
+  (`:871`). That runs before `PostNetworkDataReceived` saves the prediction original (`c_baseentity.cpp:4675`), so the
+  original and every slot copied from it hold the view. TF2 never sends a player's rotation (`SendPropExclude(
+  "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`), so the network angles are never received and keep whatever
+  the client last wrote there (`SetViewAngles`, `c_baseplayer.cpp:709`, or the echo below). *Corrected the same day
+  (round 10, Sonnet):* this first said they would hold 0 without the write, which was the port's own zeroing of an unsent
+  field, not the engine.
+  `C_TFPlayer::OnDataChanged`'s "pretend that it networked the same value we already have", `SetNetworkAngles(
+  GetLocalAngles() )` (`c_tf_player.cpp:4415`), runs at `FRAME_RENDER_START` (`cdll_client_int.cpp:2194`), after the
+  packet's save; only the first save, inside `InitPredictable` from the same `OnDataChanged` (`c_baseentity.cpp:4576`),
+  follows it. And the view those writes read is `cl.viewangles`, which an absolute `svc_FixAngle` sets with no demo
+  gate (engine.dll `0x1801f9360`, *decompiled*: each component above 180 brought down by 360 first, then the relative
+  flag at message `+0x28` tested, the angles at `+0x2c` copied to client state `+0x8cc4`), so a fix read before a player
+  update in the same packet reaches his saved rotation, and one read before `dem_datatables` is still there when he is
+  created, unless a later `svc_ServerInfo` clears it: `ProcessServerInfo` (`0x1801f9720`) clears the client state
+  first, `cl.viewangles` with it (`0x1800a1be0`, *decompiled*). The same clear zeroes `last_command_ack` and
+  `command_ack` with one 8-byte write at `+0x8c7c`, so the packet carrying the server info ends on an acknowledgement
+  of 0, and prediction's next count starts from 0. *Read* from source, except the FixAngle handler and the clear, which
+  are decompiled; not measured on a demo.
+- **A second `dem_datatables` resets no client state** (B862 round 13, Fable). The demo player's case for it only reads
+  the block and hands it to the parser (`CDemoPlayer::ReadPacket`, engine.dll `0x180072ee0`, *decompiled*). So everything
+  the engine keeps in a global outlives it: `CClientState`'s view angles and acknowledgements, `CPrediction`'s counts and
+  error flags, `gpGlobals->framecount`, vstdlib's random stream, and the usercmd ring, which carries each command's
+  `hasbeenpredicted`. A port that rebuilds its entity list for the new schema has to take all of these over. Six review
+  rounds each found one more that was lost, until every member of the list was put on one side or the other by a test.
 - **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
   are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the

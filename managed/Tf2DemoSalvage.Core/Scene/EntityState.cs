@@ -977,6 +977,9 @@ public sealed partial class EntityState
     /// <summary>`m_flSimulationTime`'s key.</summary>
     internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
 
+    /// <summary>`m_iNextMeleeCrit`'s key (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`).</summary>
+    internal const string NextMeleeCritKey = "DT_TFPlayerShared.m_iNextMeleeCrit";
+
     /// <summary>`m_flCycle`'s key.</summary>
     private const string CycleKey = $"{ServerAnimationTable}.{CycleProperty}";
 
@@ -1008,6 +1011,11 @@ public sealed partial class EntityState
         if (key.Equals(NewSequenceParityKey, StringComparison.Ordinal))
         {
             return sent with { NewSequenceParity = true };
+        }
+
+        if (key.Equals(NextMeleeCritKey, StringComparison.Ordinal))
+        {
+            return sent with { NextMeleeCrit = true };
         }
 
         // Either table `Effects()` reads: a viewmodel declares its own copy.
@@ -2173,6 +2181,9 @@ public sealed partial class EntityState
 
     /// <summary>A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial; null when none (B69).</summary>
     public (int Entity, int Serial)? ExtraWearableViewModel() => Handle($"{TfWeaponTable}.m_hExtraWearableViewModel");
+
+    /// <summary>A TF player's raw <c>m_hOffHandWeapon</c> (<c>c_tf_player.cpp:3836</c>), as <see cref="WeaponOwnerHandle"/>; null when unsent (B862).</summary>
+    public int? OffHandWeaponHandle() => Integer("DT_TFPlayer.m_hOffHandWeapon");
 
     /// <summary>A networked <c>EHANDLE</c> as slot and serial, or null for none or the invalid handle.</summary>
     private (int Entity, int Serial)? Handle(string property) =>

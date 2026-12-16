@@ -21,6 +21,26 @@ public sealed class CommandBufferConformanceTests
     private static RecordedUserCommand Command(int tick, int sequence) =>
         new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
 
+    /// <summary>
+    /// `cmd->hasbeenpredicted` is on the command in its slot (`prediction.cpp:1632`, `:1675`), and a command decoded into
+    /// the slot starts from `nullcmd` (`in_main.cpp:1313-1319`). So after 5000 is predicted, 5000 is predicted and a lower
+    /// sequence is not, even one in the same slot; and 5000 read again is not, as a sequence restart after a new level
+    /// would read it. A high-water mark would answer every one but the first the other way.
+    /// </summary>
+    [Test]
+    public void HasBeenPredicted_AfterOneIsPredicted_HoldsOnlyForThatCommandUntilItIsReadAgain()
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadUserCmd(Command(1, 5000));
+        buffer.MarkPredicted(5000);
+        (bool, bool, bool) before = (
+            buffer.HasBeenPredicted(5000), buffer.HasBeenPredicted(100), buffer.HasBeenPredicted(5000 - CommandBuffer.MultiplayerBackup));
+
+        buffer.ReadUserCmd(Command(2, 5000));
+
+        (before, buffer.HasBeenPredicted(5000)).ShouldBe(((true, false, false), false));
+    }
+
     [Test]
     public void Get_ASequenceANewerCommandOverwrote_IsNull()
     {
@@ -134,6 +154,115 @@ public sealed class CommandBufferConformanceTests
         host.RunFrame(host.IntervalPerTick);
 
         handed.ShouldBeSameAs(host.Input);
+    }
+
+    /// <summary>
+    /// A frame reading one delta predicts twice (B862). First, `CL_PreprocessEntities` runs `CL_RunPrediction` before the
+    /// delta's entities: `NET_IsMultiplayer()` holds while a client plays a demo (engine.dll `0x1800881c0`; the flag read
+    /// 1 live during `playdemo` on 2026-12-15). That pass reads `last_command_ack`, which only `PacketEnd` moves to the
+    /// packet's `command_ack` (`0x1801f9010`), so it holds the previous packet's acknowledgement. The frame's own pass
+    /// comes after, at the new one. Each packet here acknowledges one command more than the last.
+    /// </summary>
+    [Test]
+    public void RunFrame_AFrameReadingADelta_PredictsBeforeItsEntitiesAtThePreviousAcknowledgement()
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        List<int> acknowledged = [];
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input) =>
+                {
+                    acknowledged.Add(input.Packets.Count > 0 ? input.Packets[^1].Acknowledged : -1);
+                    return null;
+                },
+            });
+
+        while (host.PlaybackTick < 105)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        acknowledged.Clear();
+        host.RunFrame(host.IntervalPerTick);
+
+        acknowledged.Count.ShouldBe(2);
+        acknowledged[0].ShouldBe(acknowledged[1] - 1);
+    }
+
+    /// <summary>
+    /// `CClientState::PacketEnd` hands the packet's `command_ack` to `CPrediction::PostNetworkDataReceived` (engine.dll
+    /// `0x1801f9010`, B862). Prediction here predicts every buffered usercmd past the last acknowledgement, as
+    /// `PerformPrediction` runs them from `incoming_acknowledged + 1` (`prediction.cpp:1611-1628`), at the state the packet acknowledging it will
+    /// network — the recorder at (4·tick, 100, 0), velocity (0, 300, 0), the packet at tick t acknowledging the command written
+    /// at t − 1 — or one unit off along X. Off, the next frame resets his history at the networked tick base (none sent, so 0)
+    /// times the interval less one interval (`prediction.cpp:1495-1553`, `interpolatedvar.h:740-752`); exact, it never does.
+    /// </summary>
+    [TestCase(1f, true)]
+    [TestCase(0f, false)]
+    public void RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory(float offX, bool reset)
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input) => new PredictedFrame(
+                    [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged).Select(command => new PredictedCommand(
+                        (command.Sequence - 4900) * 0.015f,
+                        ((4f * (command.Sequence - 4900)) + offX, 100f, 0f),
+                        command.Sequence,
+                        (0f, 300f, 0f)))]),
+            });
+
+        bool resetSeen = false;
+        for (int frame = 0; frame < 115 && !host.Stopped; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            ClientEntity recorder = host.Entities!.Get(1)!;
+            for (int entry = 0; entry < recorder.OriginWatcher.Count; entry++)
+            {
+                resetSeen |= BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry)) ==
+                    BitConverter.SingleToInt32Bits(-host.IntervalPerTick);
+            }
+        }
+
+        resetSeen.ShouldBe(reset);
+    }
+
+    /// <summary>
+    /// `sv_client_predict 0` read at tick 105 turns `cl_predict` off (`cdll_bounded_cvars.cpp:36-48`), and the next delta's
+    /// `CL_PreprocessEntities` (engine.dll `0x1800881c0`) shuts the predictables down (`prediction.cpp:304-310`, B862): by
+    /// tick 112 the recorder is no longer predicted. The control: without it he still is.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void RunFrame_AServerTurningPredictionOff_ShutsTheRecorderDown(bool turnedOff, bool predictable)
+    {
+        ReadOnlyMemory<byte> input = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(input[DemoHeader.SizeBytes..])];
+        if (turnedOff)
+        {
+            int at = commands.FindIndex(command => command.Type == DemoCommandType.Packet && command.Tick == 105);
+            commands.Insert(at, SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, 105, new SetConVarMessage([new KeyValuePair<string, string>("sv_client_predict", "0")])));
+        }
+
+        using DemoHost host = new(
+            commands, SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f), _ => new ClientEntityList(_ => false));
+        while (host.PlaybackTick < 112)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Entities!.Get(1)!.Predictable.ShouldBe(predictable);
     }
 
     [Test]

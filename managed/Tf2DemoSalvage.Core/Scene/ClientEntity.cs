@@ -226,6 +226,26 @@ public sealed class ClientEntity
         NewSequenceParity = (NewSequenceParity + 1) & ParityMask;
     }
 
+    /// <summary>`VIEWMODEL_ANIMATION_PARITY_BITS` (`baseviewmodel_shared.cpp:33`): three.</summary>
+    private const int ViewModelParityMask = (1 << 3) - 1;
+
+    /// <summary>
+    /// `CBaseViewModel::SendViewModelMatchingSequence` on the client (`baseviewmodel_shared.cpp:357-379`), which a predicted
+    /// weapon's `SendViewModelAnim` calls (B862): the sequence, the animation parity stepped and caught up, `m_flAnimTime`
+    /// the curtime so the cycle restarts from it, the cycle 0, then <see cref="ResetSequence"/>.
+    /// </summary>
+    /// <param name="sequence">The sequence.</param>
+    /// <param name="curtime">`gpGlobals->curtime`: the command's.</param>
+    public void SendViewModelMatchingSequence(int sequence, float curtime)
+    {
+        Sequence = sequence;
+        AnimationParity = (AnimationParity + 1) & ViewModelParityMask;
+        OldAnimationParity = AnimationParity;
+        AnimTime = curtime;
+        Cycle[0] = 0f;
+        ResetSequence(sequence);
+    }
+
     /// <summary>`m_vecOrigin`: what is drawn, written by interpolation.</summary>
     internal float[] Origin { get; } = new float[3];
 
@@ -438,6 +458,114 @@ public sealed class ClientEntity
 
     /// <summary>A viewmodel's `m_hOwner.Get()`'s index; null for none.</summary>
     public int? ViewModelOwner { get; set; }
+
+    /// <summary>A `C_TFWeaponBase`: its send table descends from `DT_TFWeaponBase`.</summary>
+    public bool IsTfWeapon { get; internal set; }
+
+    /// <summary>A TF weapon's `m_hOwner.Get()`'s index (`DT_BaseCombatWeapon`), `GetOwner()`; null for none.</summary>
+    public int? WeaponOwner { get; set; }
+
+    /// <summary>
+    /// A TF weapon's `m_nInspectStage`, networked and not predicted (`tf_weaponbase.cpp:208`); `INSPECT_INVALID` (-1) from
+    /// its constructor (`:352`) until sent (B862).
+    /// </summary>
+    public int InspectStage { get; set; } = -1;
+
+    /// <summary>A TF player's `m_hOffHandWeapon.Get()`'s index (`c_tf_player.cpp:3836`); null for none (B862).</summary>
+    public int? OffHandWeapon { get; set; }
+
+    /// <summary>A TF player's `m_Shared.m_nNumHealers` (`tf_player_shared.cpp:361`), 0 until sent (B862).</summary>
+    public int NumHealers { get; set; }
+
+    /// <summary>
+    /// A local player's TF weapon as an econ item: its class, definition and attributes, which its attribute hooks read
+    /// (`CAttributeContainer::ApplyAttributeFloat`, `attribute_manager.cpp:730-745`); null for anyone else's (B862).
+    /// </summary>
+    public SceneItem? Item { get; set; }
+
+    /// <summary>The local player's own `m_AttributeList` (`DT_AttributeList`), which every hook he owns reads; null for anyone else.</summary>
+    public IReadOnlyList<EconAttributeValue>? OwnAttributes { get; set; }
+
+    /// <summary>`MAX_AMMO_SLOTS` (`shareddefs.h`).</summary>
+    public const int MaxAmmoSlots = 32;
+
+    private WeaponSent _weapon;
+    private WeaponHeld _weaponLocal;
+    private PlayerSent _player;
+    private PlayerHeld _playerLocal;
+
+    /// <summary>A TF weapon's networked predicted fields (B862).</summary>
+    public ref WeaponSent Weapon => ref _weapon;
+
+    /// <summary>A TF weapon's predicted fields that are not networked (B862).</summary>
+    public ref WeaponHeld WeaponLocal => ref _weaponLocal;
+
+    /// <summary>
+    /// A TF weapon's fields that prediction writes but neither sends nor restores (B862): on the entity, as the engine's
+    /// are, so a host's checkpoint carries them.
+    /// </summary>
+    public WeaponUnpredicted WeaponUnpredicted { get; set; }
+
+    /// <summary>A TF weapon's crit roll state, the client's own (B862).</summary>
+    public WeaponCrits WeaponCrits { get; set; }
+
+    /// <summary>A TF weapon's `m_flObservedCritChance` (`DT_LocalTFWeaponData`, `tf_weaponbase.cpp:175`), 0 until sent.</summary>
+    public float ObservedCritChance { get; set; }
+
+    /// <summary>
+    /// A pipebomb launcher's `m_iPipebombCount` (`DT_PipebombLauncherLocalData`, `tf_weapon_pipebomblauncher.cpp:40-48`),
+    /// networked "for prediction purposes" and not predicted (`tf_weapon_pipebomblauncher.h:100-105`); 0 until sent.
+    /// </summary>
+    public int PipebombCount { get; set; }
+
+    /// <summary>
+    /// A medigun's `m_nChargeResistType` (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-170`), networked and not predicted:
+    /// the client never cycles it (`CycleResistType` is the server's, `:1618-1622`); 0 until sent.
+    /// </summary>
+    public int MedigunResistType { get; set; }
+
+    /// <summary>A TF weapon's `m_nKillComboCount` (`DT_TFWeaponBase`), which `ApplyFireDelay` reads.</summary>
+    public int KillComboCount { get; set; }
+
+    /// <summary>A TF player's `m_iCritMult` (`DT_TFPlayerShared`, `tf_player_shared.cpp:362`), 0 until sent.</summary>
+    public int CritMult { get; set; }
+
+    /// <summary>A TF player's `m_flStealthNoAttackExpire` (`DT_TFPlayerSharedLocal`, `tf_player_shared.cpp:337`).</summary>
+    public float StealthNoAttackExpire { get; set; }
+
+    /// <summary>A TF player's `m_bFeignDeathReady` (`DT_TFPlayerShared`, `tf_player_shared.cpp:406`).</summary>
+    public bool FeignDeathReady { get; set; }
+
+    /// <summary>
+    /// A TF player's `m_iNextMeleeCrit` (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`): `MELEE_NOCRIT` 0, `MELEE_MINICRIT`
+    /// 1, `MELEE_CRIT` 2 (`tf_player_shared.h:51-53`). Written only by an update that carries it, so a predicted smack's
+    /// reset holds until the server's arrives.
+    /// </summary>
+    public int NextMeleeCrit { get; set; }
+
+    /// <summary>A TF player's `m_iDecapitations` (`DT_TFPlayerShared`, `tf_player_shared.cpp:381`), which a kill-grown clip adds.</summary>
+    public int Decapitations { get; set; }
+
+    /// <summary>
+    /// A TF player's `m_iRevengeCrits` (`DT_TFPlayerShared`, `tf_player_shared.cpp:382`), not predicted: the Frontier
+    /// Justice's shot refuses on it (<c>TfWeaponPrediction</c>).
+    /// </summary>
+    public int RevengeCrits { get; set; }
+
+    /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
+    public bool HasPasstimeBall { get; set; }
+
+    /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
+    public bool ViewingCyoaPda { get; set; }
+
+    /// <summary>Whether this is the game rules proxy, whose rules <see cref="ClientEntityList.GameRules"/> holds.</summary>
+    public bool IsGameRules { get; internal set; }
+
+    /// <summary>A player's networked predicted fields the weapons read (B862).</summary>
+    public ref PlayerSent PlayerNetworked => ref _player;
+
+    /// <summary>A player's button state (B862).</summary>
+    public ref PlayerHeld PlayerLocal => ref _playerLocal;
 
     /// <summary>A viewmodel's `m_nViewModelIndex`: 0 the weapon's hand, 1 the off hand.</summary>
     public int ViewModelSlot { get; set; }
@@ -734,6 +862,172 @@ public sealed class ClientEntity
         return ReferenceEquals(data, EncodedControllers) ? _encodedControllers : null;
     }
 
+    /// <summary>`SLOT_ORIGINALDATA`, saved as a packet ends (`c_baseentity.cpp:4675`); null before one.</summary>
+    internal PredictedSlot? OriginalPredicted { get; set; }
+
+    /// <summary>
+    /// `m_pIntermediateData` (`c_baseentity.h:109`): `MULTIPLAYER_BACKUP` slots, slot `i − 1` filled by the `i`th command a
+    /// frame predicts (`StorePredictionResults`, `prediction.cpp:1646`), so counted from the acknowledgement that frame
+    /// predicted from, and holding whatever last filled it. Each keeps the copied fields, both origins and the velocity
+    /// (`c_baseentity.cpp:498`, `:519`, `:523`). Null until `InitPredictable` fills
+    /// them; an entity made predictable without it restores the original from one. These are the buffers; a slot reaches
+    /// one through <see cref="_slotBuffers"/>.
+    /// </summary>
+    private readonly PredictedSlot?[] _predictedFrames = new PredictedSlot?[CommandBuffer.MultiplayerBackup];
+
+    /// <summary>
+    /// Which buffer each slot points at: `m_pIntermediateData` is an array of pointers that the shift moves
+    /// (`c_baseentity.cpp:5227-5256`), so two slots can share one buffer. Each its own at `AllocateIntermediateData`.
+    /// </summary>
+    private readonly int[] _slotBuffers = [.. System.Linq.Enumerable.Range(0, CommandBuffer.MultiplayerBackup)];
+
+    /// <summary>The fields prediction copies, as they are now.</summary>
+    internal PredictedFields SavePredicted() =>
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity);
+
+    /// <summary>
+    /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
+    /// or a player's fields, by what this entity is.
+    /// </summary>
+    private void RestoreFields(PredictedFields from, PredictionCopy part)
+    {
+        bool networked = part != PredictionCopy.NonNetworkedOnly;
+        bool local = part != PredictionCopy.NetworkedOnly;
+        if (IsViewModel)
+        {
+            if (networked)
+            {
+                Sequence = from.Sequence;
+                AnimationParity = from.AnimationParity;
+                PlaybackRate = from.PlaybackRate;
+            }
+
+            if (local)
+            {
+                AnimTime = from.AnimTime;
+            }
+        }
+
+        // `C_BaseAnimating`'s copied fields, in its send table, for both (`c_baseanimating.cpp`, `BEGIN_PREDICTION_DATA`).
+        if ((IsViewModel || IsTfWeapon) && networked)
+        {
+            NewSequenceParity = from.NewSequenceParity;
+        }
+
+        if (IsTfWeapon)
+        {
+            if (networked)
+            {
+                Sequence = from.Sequence;
+                PlaybackRate = from.PlaybackRate;
+            }
+
+            _weapon = networked ? from.Weapon : _weapon;
+            _weaponLocal = local ? from.WeaponLocal : _weaponLocal;
+        }
+
+        if (IsPlayer)
+        {
+            _player = networked ? from.Player : _player;
+            _playerLocal = local ? from.PlayerLocal : _playerLocal;
+        }
+    }
+
+    /// <summary>`SaveData( PC_EVERYTHING )`: everything a slot holds, as it is now.</summary>
+    internal PredictedSlot SavePredictedSlot() =>
+        new(
+            SavePredicted(),
+            (Origin[0], Origin[1], Origin[2]),
+            (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]),
+            (Velocity[0], Velocity[1], Velocity[2]),
+            (Angles[0], Angles[1], Angles[2]),
+            (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]));
+
+    /// <summary>
+    /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): its copied fields, its networked
+    /// origin, angles and velocity (`FTYPEDESC_INSENDTABLE`) for a networked part, its origin and rotation for a
+    /// non-networked one.
+    /// </summary>
+    internal void RestorePredicted(PredictedSlot from, PredictionCopy part)
+    {
+        RestoreFields(from.Fields, part);
+        if (part != PredictionCopy.NonNetworkedOnly)
+        {
+            (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]) = from.NetworkOrigin;
+            (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]) = from.NetworkAngles;
+            (Velocity[0], Velocity[1], Velocity[2]) = from.Velocity;
+        }
+
+        if (part != PredictionCopy.NetworkedOnly)
+        {
+            (Origin[0], Origin[1], Origin[2]) = from.Origin;
+            (Angles[0], Angles[1], Angles[2]) = from.Angles;
+        }
+    }
+
+    /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>
+    internal void StorePredicted(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]] = SavePredictedSlot();
+
+    /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
+    internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
+
+    /// <summary>
+    /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we
+    /// don't get an error saying we mispredicted any values which are still at their initial values".
+    /// </summary>
+    internal void InitPredicted()
+    {
+        PredictedSlot initial = SavePredictedSlot();
+        OriginalPredicted = initial;
+        ResetSlotBuffers();
+        System.Array.Fill(_predictedFrames, initial);
+    }
+
+    /// <summary>
+    /// `ShiftIntermediateDataForward( slots_to_remove, number_of_commands_run )` (`c_baseentity.cpp:5227-5256`), its three
+    /// loops as written: the first slots' pointers saved, the rest moved forward, the saved put after them. A negative
+    /// <paramref name="remove"/>, from an acknowledgement that went back, saves nothing and copies each pointer up one, so
+    /// the slots it passes share slot 0's buffer. A slot past the array, which the engine would write outside it, is not.
+    /// </summary>
+    internal void ShiftPredicted(int remove, int run)
+    {
+        System.Span<int> saved = stackalloc int[System.Math.Max(0, remove)];
+        int i = 0;
+        for (; i < remove; i++)
+        {
+            saved[i] = _slotBuffers[i];
+        }
+
+        for (; i < run; i++)
+        {
+            if (i - remove < _slotBuffers.Length)
+            {
+                _slotBuffers[i - remove] = _slotBuffers[i];
+            }
+        }
+
+        for (i = 0; i < remove; i++)
+        {
+            _slotBuffers[run - remove + i] = saved[i];
+        }
+    }
+
+    /// <summary>`DestroyIntermediateData` (`c_baseentity.cpp:4547-4556`): every slot, the original too.</summary>
+    internal void DestroyPredicted()
+    {
+        ResetSlotBuffers();
+        System.Array.Clear(_predictedFrames);
+        OriginalPredicted = null;
+    }
+
+    private void ResetSlotBuffers()
+    {
+        for (int slot = 0; slot < _slotBuffers.Length; slot++)
+        {
+            _slotBuffers[slot] = slot;
+        }
+    }
+
     /// <summary>`MoveToLastReceivedPosition` (`:3020-3027`).</summary>
     internal void MoveToLastReceivedPosition(bool force)
     {
@@ -762,4 +1056,10 @@ internal sealed class VarMapEntry(InterpolatedVar watcher, float[] data, int typ
 
     /// <summary>`m_bNeedsToInterpolate`, true when added (`c_baseentity.cpp:6404`).</summary>
     public bool NeedsToInterpolate { get; set; } = true;
+
+    /// <summary>
+    /// The data's part of `SLOT_ORIGINALDATA`, saved for a predictable when a packet ends (`SaveData`, `c_baseentity.cpp:4675`);
+    /// null until then.
+    /// </summary>
+    public float[]? Original { get; set; }
 }

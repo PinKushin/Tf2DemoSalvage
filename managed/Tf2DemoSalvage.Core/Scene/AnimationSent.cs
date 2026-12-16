@@ -55,9 +55,15 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// </summary>
     public bool NewSequenceParity { get; init; }
 
+    /// <summary>
+    /// Whether <c>m_iNextMeleeCrit</c> was carried: networked and not predicted (<c>tf_player_shared.cpp:380</c>), so the
+    /// <c>MELEE_NOCRIT</c> a predicted smack writes (<c>tf_weaponbase_melee.cpp:384</c>) survives an update without it (B862).
+    /// </summary>
+    public bool NextMeleeCrit { get; init; }
+
     /// <summary>Every field sent: a creation, a re-entry, or a pose that states them all.</summary>
     public static AnimationSent Everything { get; } =
-        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true };
+        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>
     public bool Controller(int element) => (Controllers & (1 << element)) != 0;

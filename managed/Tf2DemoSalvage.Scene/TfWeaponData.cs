@@ -20,6 +20,9 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     /// <summary>`TF_AMMO_METAL`.</summary>
     public const int AmmoMetal = 3;
 
+    /// <summary>`TF_AMMO_GRENADES1`, a Sandman's ball.</summary>
+    public const int AmmoGrenades1 = 4;
+
     // `g_aAmmoNames`' order, which is `ETFAmmoType`'s (tf_shareddefs.h:357).
     private static readonly string[] AmmoNames =
     [
@@ -55,6 +58,19 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         }
 
         return data;
+    }
+
+    /// <summary>
+    /// `PrecacheFileWeaponInfoDatabase` (`weapon_parse.cpp:163-194`), which `W_Precache` runs at level start
+    /// (`c_world.cpp:149`): every script `scripts/weapon_manifest.txt` names, read and parsed now rather than at its weapon's
+    /// first frame.
+    /// </summary>
+    public void Precache()
+    {
+        foreach (string name in WeaponScript.Manifest(read))
+        {
+            Script(name);
+        }
     }
 
     /// <summary>A weapon's script: its `clip_size` and its primary ammo type.</summary>
@@ -285,6 +301,130 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
                 Int(info.Find("UseItemInfo")?.Value, 0) > 0)
             : null;
     }
+
+    private readonly Dictionary<(string ServerClass, int PlayerClass), TfWeaponScript?> _infos = [];
+
+    /// <summary>`GetTFWpnData()`: what prediction reads of the weapon's script (B862), parsed once per name.</summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it, for the per-class script names.</param>
+    /// <returns>The script's data, or null when no script is found.</returns>
+    public TfWeaponScript? WeaponInfo(string serverClass, int? playerClass)
+    {
+        ArgumentNullException.ThrowIfNull(serverClass);
+
+        (string, int) key = (serverClass, playerClass ?? 0);
+        if (_infos.TryGetValue(key, out TfWeaponScript? known))
+        {
+            return known;
+        }
+
+        TfWeaponScript? found = null;
+        foreach (string candidate in WeaponScriptName.Candidates(serverClass, playerClass))
+        {
+            if (Script(candidate) is { } data)
+            {
+                found = Parse(data);
+                break;
+            }
+        }
+
+        _infos[key] = found;
+        return found;
+    }
+
+    private static TfWeaponScript Parse(KeyValuesTree data)
+    {
+        TfWeaponMode primary = new(
+            Int(data.Find("Damage")?.Value, 0),
+            Int(data.Find("BulletsPerShot")?.Value, 0),
+            Float(data, "TimeFireDelay", 0f),
+            Float(data, "TimeIdle", 0f),
+            Float(data, "TimeIdleEmpy", 0f),
+            Float(data, "TimeReloadStart", 0f),
+            Float(data, "TimeReload", 0f),
+            Int(data.Find("AmmoPerShot")?.Value, 1),
+            Int(data.Find("UseRapidFireCrits")?.Value, 0) != 0,
+            Projectile(data.Find("ProjectileType")?.Value ?? "projectile_none", ProjectileNone),
+            Float(data, "SmackDelay", 0.2f));
+
+        // The secondary inherits each primary value but the crits and the smack delay (tf_weapon_parse.cpp).
+        TfWeaponMode secondary = new(
+            Int(data.Find("Secondary_Damage")?.Value, primary.Damage),
+            Int(data.Find("Secondary_BulletsPerShot")?.Value, primary.BulletsPerShot),
+            Float(data, "Secondary_TimeFireDelay", primary.TimeFireDelay),
+            Float(data, "Secondary_TimeIdle", primary.TimeIdle),
+            Float(data, "Secondary_TimeIdleEmpy", primary.TimeIdleEmpty),
+            Float(data, "Secondary_TimeReloadStart", primary.TimeReloadStart),
+            Float(data, "Secondary_TimeReload", primary.TimeReload),
+            Int(data.Find("Secondary_AmmoPerShot")?.Value, primary.AmmoPerShot),
+            Int(data.Find("Secondary_UseRapidFireCrits")?.Value, 0) != 0,
+            Projectile(data.Find("Secondary_ProjectileType")?.Value ?? "projectile_none", primary.ProjectileType),
+            Float(data, "Secondary_SmackDelay", 0.2f));
+
+        return new TfWeaponScript(
+            primary,
+            secondary,
+            Int(data.Find("clip_size")?.Value, -1),
+            Int(data.Find("clip2_size")?.Value, -1),
+            ItemFlags(data),
+            Int(data.Find("MeleeWeapon")?.Value, 0) != 0);
+    }
+
+    // `g_ItemFlags` (weapon_parse.cpp:61-71): bit i is named by entry i.
+    private static readonly string[] ItemFlagNames =
+    [
+        "ITEM_FLAG_SELECTONEMPTY", "ITEM_FLAG_NOAUTORELOAD", "ITEM_FLAG_NOAUTOSWITCHEMPTY", "ITEM_FLAG_LIMITINWORLD",
+        "ITEM_FLAG_EXHAUSTIBLE", "ITEM_FLAG_DOHITLOCATIONDMG", "ITEM_FLAG_NOAMMOPICKUPS", "ITEM_FLAG_NOITEMPICKUP",
+    ];
+
+    /// <summary>`iFlags` (`weapon_parse.cpp:392-405`): `item_flags`, then a named key of 0 clears its bit and 1 sets it.</summary>
+    private static int ItemFlags(KeyValuesTree data)
+    {
+        int flags = Int(data.Find("item_flags")?.Value, 1 << 3);
+
+        for (int bit = 0; bit < ItemFlagNames.Length; bit++)
+        {
+            int named = Int(data.Find(ItemFlagNames[bit])?.Value, -1);
+            flags = named switch
+            {
+                0 => flags & ~(1 << bit),
+                1 => flags | (1 << bit),
+                _ => flags,
+            };
+        }
+
+        return flags;
+    }
+
+    /// <summary>`TF_PROJECTILE_NONE`.</summary>
+    public const int ProjectileNone = 0;
+
+    // `g_szProjectileNames` (tf_shareddefs.cpp:943-975), by `ProjectileType_t`; the misspelt "projectfile_" are Valve's.
+    private static readonly string[] ProjectileNames =
+    [
+        "", "projectile_bullet", "projectile_rocket", "projectile_pipe", "projectile_pipe_remote", "projectile_syringe",
+        "projectile_flare", "projectile_jar", "projectile_arrow", "projectile_flame_rocket", "projectile_jar_milk",
+        "projectile_healing_bolt", "projectile_energy_ball", "projectile_energy_ring", "projectile_pipe_remote_practice",
+        "projectile_cleaver", "projectile_sticky_ball", "projectile_cannonball", "projectile_building_repair_bolt",
+        "projectile_festive_arrow", "projectile_throwable", "projectile_spellfireball", "projectile_festive_urine",
+        "projectile_festive_healing_bolt", "projectfile_breadmonster_jarate", "projectfile_breadmonster_madmilk",
+        "projectile_grapplinghook", "projectile_sentry_rocket", "projectile_bread_monster", "projectile_jar_gas",
+        "tf_projectile_balloffire",
+    ];
+
+    /// <summary>
+    /// The parser's loop over `g_szProjectileNames` with `FStrEq` (`cdll_util.h:162`, case-insensitive): the first name it
+    /// matches, else <paramref name="unmatched"/> — so the default `projectile_none`, which no entry spells, keeps it.
+    /// </summary>
+    private static int Projectile(string name, int unmatched)
+    {
+        int index = Array.FindIndex(ProjectileNames, known => string.Equals(known, name, StringComparison.OrdinalIgnoreCase));
+        return index >= 0 ? index : unmatched;
+    }
+
+    /// <summary>`KeyValues::GetFloat`: `atof` of the value narrowed to a float, or the default when the key is absent.</summary>
+    private static float Float(KeyValuesTree data, string key, float fallback) =>
+        data.Find(key)?.Value is { } value ? (float)Core.Primitives.CStdlib.Atof(value) : fallback;
 
     /// <summary>`KeyValues::GetInt`: the value's leading integer, or the default when the key is absent.</summary>
     private static int Int(string? value, int fallback) => value is null ? fallback : Hud.PanelLayout.Atoi(value);

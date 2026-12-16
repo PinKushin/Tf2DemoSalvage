@@ -455,6 +455,28 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// The host's half of `CTFWeaponBase::ShouldPredict` (`tf_weaponbase.cpp:3433-3441`, B862): a class whose table descends
+    /// from `DT_TFWeaponBase`, owned by the recorder, is predicted once played. The controls: owned by entity 2, whom no
+    /// packet holds, and a weapon descending only from `DT_BaseCombatWeapon`.
+    /// </summary>
+    [TestCase(1, true, true)]
+    [TestCase(2, true, false)]
+    [TestCase(1, false, false)]
+    public void RunFrame_ATfWeaponTheRecorderOwns_IsPredicted(int owner, bool tfWeapon, bool predictable)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoWithOwnedWeapon(owner, tfWeapon);
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])], SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false));
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Entities!.Get(SyntheticPlayer.OwnedWeaponEntityIndex)!.Predictable.ShouldBe(predictable);
+    }
+
+    /// <summary>
     /// Voice is read as it arrives (D283 group C): `CClientState::ProcessVoiceData` (engine.dll x64 `0x1801fa0d0`) hands each
     /// packet with a body to its channel in the same call, and `ProcessVoiceInit` (`0x1801fa2b0`) runs `Voice_Init` as it is
     /// read. The host keeps each as the timeline records it: tick, client, proximity, body, the init in force by stream
@@ -708,6 +730,276 @@ public sealed class DemoHostConformanceTests
         host.IntervalPerTick.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// Prediction reads `gpGlobals->interval_per_tick`, which `svc_ServerInfo` sets before any entity (B862 round 6), so the
+    /// pass before a delta's entities, in the frame that reads them, already predicts at the demo's 0.01. The first frame
+    /// here reads the full snapshot at tick 1 and the deltas at 2 and 3, and every call in it sees 0.01; the list's own
+    /// default is 0.015.
+    /// </summary>
+    [Test]
+    public void RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.01f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(3, Updated: true, NoInterp: 0));
+        ReadOnlyMemory<byte> file = demo;
+        List<float> seen = [];
+        ClientEntityList? list = null;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => list = new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _) =>
+                {
+                    seen.Add(list!.IntervalPerTick);
+                    return null;
+                },
+            });
+
+        host.RunFrame(0.05);
+
+        seen.ShouldNotBeEmpty();
+        seen.Distinct().ShouldBe([0.01f]);
+    }
+
+    /// <summary>
+    /// A `svc_ServerInfo` read after the list exists sets its interval as well (B862 round 9, Sonnet and Gemini): the order
+    /// here is authored, `dem_datatables` first, so the list is created at the default 0.015, and the pass before the
+    /// deltas still predicts at the 0.01 that follows. A recorded demo writes the server info first; the case a recording
+    /// can reach is a second `svc_ServerInfo` while the list exists, which no specimen was searched for (interpolated).
+    /// </summary>
+    [Test]
+    public void RunFrame_AServerInfoAfterTheList_SetsItsInterval()
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.01f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        (commands[0], commands[1]) = (commands[1], commands[0]);
+        commands[0].Type.ShouldBe(DemoCommandType.DataTables);
+        List<float> seen = [];
+        ClientEntityList? list = null;
+        using DemoHost host = new(
+            commands,
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => list = new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _) =>
+                {
+                    seen.Add(list!.IntervalPerTick);
+                    return null;
+                },
+            });
+
+        host.RunFrame(0.05);
+
+        seen.ShouldNotBeEmpty();
+        seen.Distinct().ShouldBe([0.01f]);
+    }
+
+    /// <summary>
+    /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), and the local player's next update sets
+    /// his rotation from it (`c_baseplayer.cpp:883`): a fix before the delta at tick 2 leaves him at its angles when the
+    /// frame predicts, each component in its own place, so the three are sent distinct (multiples of 45, exact in 16 bits on
+    /// the wire). The handler brings a component above 180 down by 360 first, strictly, on every component: 270 is −90 as pitch and as roll, 225 is −135 as yaw, and 180 stays
+    /// 180 as yaw.
+    /// `cl.viewangles` is the client state's: a fix read before `dem_datatables` still reaches him, and so does one read
+    /// while a first list existed when a second `dem_datatables` makes a new one; `svc_ServerInfo` clears it
+    /// (`0x1801f9720`, `0x1800a1be0`, *decompiled*), so one read before a server info does not, with a list or without.
+    /// The control: a relative fix is not an assignment, and he stays at 0.
+    /// </summary>
+    [TestCase(false, FixAt.BeforeHisDelta, 45f, 225f, 270f, 45f, -135f, -90f)]
+    [TestCase(false, FixAt.BeforeHisDelta, 270f, 180f, 45f, -90f, 180f, 45f)]
+    [TestCase(false, FixAt.BeforeTheList, 45f, 90f, 135f, 45f, 90f, 135f)]
+    [TestCase(false, FixAt.BeforeASecondList, 45f, 90f, 135f, 45f, 90f, 135f)]
+    [TestCase(false, FixAt.BeforeTheServerInfo, 45f, 90f, 135f, 0f, 0f, 0f)]
+    [TestCase(false, FixAt.BeforeASecondServerInfo, 45f, 90f, 135f, 0f, 0f, 0f)]
+    [TestCase(true, FixAt.BeforeHisDelta, 45f, 90f, 135f, 0f, 0f, 0f)]
+    public void RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared(
+        bool relative, FixAt at, float sentPitch, float sentYaw, float sentRoll, float expectedPitch, float expectedYaw, float expectedRoll)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
+        DemoCommand fix = SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            at == FixAt.BeforeHisDelta ? 2 : 0,
+            new FixAngleMessage(relative, sentPitch, sentYaw, sentRoll));
+        switch (at)
+        {
+            case FixAt.BeforeTheServerInfo:
+                commands.Insert(0, fix);
+                break;
+            case FixAt.BeforeASecondServerInfo:
+                commands.InsertRange(2, [fix, commands[0]]);
+                break;
+            case FixAt.BeforeTheList:
+                commands.Insert(1, fix);
+                break;
+            case FixAt.BeforeASecondList:
+                commands.InsertRange(2, [fix, commands[1]]);
+                break;
+            default:
+                // Before the delta's packet, which the stop command follows.
+                commands.Insert(commands.Count - 2, fix);
+                break;
+        }
+
+        List<(float, float, float)> seen = [];
+        ClientEntityList? list = null;
+        using DemoHost host = new(
+            commands,
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => list = new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _) =>
+                {
+                    if (list!.Get(list.LocalPlayer) is { } local)
+                    {
+                        seen.Add((local.Angles[0], local.Angles[1], local.Angles[2]));
+                    }
+
+                    return null;
+                },
+            });
+
+        host.RunFrame(0.05);
+
+        seen.ShouldNotBeEmpty();
+        (float pitch, float yaw, float roll) = seen[^1];
+        seen.ShouldSatisfyAllConditions(
+            () => pitch.ShouldBe(expectedPitch),
+            () => yaw.ShouldBe(expectedYaw),
+            () => roll.ShouldBe(expectedRoll));
+    }
+
+    /// <summary>
+    /// `last_command_ack` is client state: a list built for a second `dem_datatables` keeps it, and `svc_ServerInfo`'s clear
+    /// (engine.dll `0x1800a1be0`, *decompiled*: one 8-byte write at `+0x8c7c`) zeroes it with `command_ack`, so a later
+    /// update whose packet names no acknowledgement moves it to 0, not to the one before the clear. That update is the
+    /// full one again, in a packet whose prologue stops before the acknowledgement.
+    /// </summary>
+    [TestCase(AckThen.ASecondList, 7)]
+    [TestCase(AckThen.AServerInfo, 0)]
+    [TestCase(AckThen.AServerInfoAndAnUpdate, 0)]
+    public void RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo(AckThen then, int expected)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        // Server info, datatables, a signon packet, the full update at tick 1, the delta at tick 2, the stop.
+        commands.Select(command => (command.Type, command.Tick)).ToArray()[..5].ShouldBe(
+            [(DemoCommandType.Packet, 0), (DemoCommandType.DataTables, 0), (DemoCommandType.Packet, 0), (DemoCommandType.Packet, 1), (DemoCommandType.Packet, 2)]);
+
+        // Every synthetic packet names an acknowledgement of 0, so the server info's and the repeated update's are cut
+        // off: they name none, and only the clear can move `command_ack` from 7.
+        DemoCommand update = commands[3] with { Prologue = commands[3].Prologue[..RecordedView.SizeBytes] };
+        byte[] prologue = new byte[RecordedView.SizeBytes + 8];
+        commands[3].Prologue.Span.CopyTo(prologue);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(prologue.AsSpan(RecordedView.SizeBytes + 4), 7);
+        commands[3] = commands[3] with { Prologue = prologue };
+        DemoCommand serverInfo = commands[0] with { Prologue = commands[0].Prologue[..RecordedView.SizeBytes] };
+        commands.RemoveAt(4);
+        commands.Insert(4, then == AckThen.ASecondList ? commands[1] : serverInfo);
+        if (then == AckThen.AServerInfoAndAnUpdate)
+        {
+            commands.Insert(5, update);
+        }
+
+        ClientEntityList? list = null;
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ => list = new ClientEntityList(_ => false));
+
+        host.RunFrame(0.05);
+
+        list.ShouldNotBeNull().LastCommandAck.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// `cmd->hasbeenpredicted` is on the command in the client's one usercmd ring (`prediction.cpp:1632`, `:1675`), which
+    /// the demo player decodes each `dem_usercmd` into (`in_main.cpp:1313-1319`): so the list predicts into the host's
+    /// ring, the first list and one built for a second `dem_datatables` alike. `gpGlobals->framecount` is a global too:
+    /// a list built in the first frame starts at that frame's count, 1, not at 0, which a new weapon's
+    /// `LastCritCheckFrame` also holds and so would skip that frame's crit check (`TfWeaponPrediction`). A frame that
+    /// builds no list hands the existing one the new count.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount(bool secondList)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
+        if (secondList)
+        {
+            commands.Insert(4, commands[1]);
+        }
+
+        List<ClientEntityList> lists = [];
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ =>
+        {
+            ClientEntityList list = new(_ => false);
+            lists.Add(list);
+            return list;
+        });
+
+        host.RunFrame(0.05);
+
+        lists.Count.ShouldBe(secondList ? 2 : 1);
+        lists.ShouldAllBe(list => ReferenceEquals(list.Input, host.Input) && list.FrameCount == 1);
+
+        host.RunFrame(0.05);
+
+        lists.Count.ShouldBe(secondList ? 2 : 1);
+        lists[^1].FrameCount.ShouldBe(2);
+    }
+
+    /// <summary>What follows the acknowledged packet in <see cref="RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo"/>.</summary>
+    public enum AckThen
+    {
+        /// <summary>A second `dem_datatables`, and nothing after it.</summary>
+        ASecondList,
+
+        /// <summary>A second server info, and nothing after it.</summary>
+        AServerInfo,
+
+        /// <summary>A second server info, then the full update again, in a packet that names no acknowledgement.</summary>
+        AServerInfoAndAnUpdate,
+    }
+
+    /// <summary>Where <see cref="RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared"/> puts its fix.</summary>
+    public enum FixAt
+    {
+        /// <summary>In a packet of its own before the delta at tick 2.</summary>
+        BeforeHisDelta,
+
+        /// <summary>After the server info, before `dem_datatables`.</summary>
+        BeforeTheList,
+
+        /// <summary>After the first `dem_datatables`, before a second one.</summary>
+        BeforeASecondList,
+
+        /// <summary>Before the server info.</summary>
+        BeforeTheServerInfo,
+
+        /// <summary>After `dem_datatables`, before a second server info: the clear with a list present.</summary>
+        BeforeASecondServerInfo,
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {
@@ -897,6 +1189,41 @@ public sealed class DemoHostConformanceTests
             {
                 expected.Add(held);
                 seen.Add(list.LocalViewAngles.Yaw);
+            }
+        }
+
+        (seen.SequenceEqual(expected), expected.Distinct().Count() > 10).ShouldBe((true, true), string.Join(' ', seen));
+    }
+
+    /// <summary>
+    /// `InterpolateViewpoint`'s `SetViewOrigin` resets the local player's origin history to the view every frame before
+    /// `FRAME_RENDER_START` (`prediction.cpp:1837-1847`; engine.dll `0x180072180`, B862), so the interpolation that follows
+    /// draws him exactly at the frame's view origin, which moves between packets. The recorder runs four units a tick, the
+    /// frames are two thirds of a tick.
+    /// </summary>
+    [Test]
+    public void RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true);
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false),
+            new DemoPlayer(timeline));
+        DemoPlayer control = new(timeline);
+        List<float> seen = [];
+        List<float> expected = [];
+
+        for (int frame = 0; frame < 180; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 2f / 3f);
+            if (control.InterpolateViewpoint(host.DrawnTick) is { } view && host.Entities?.Get(1) is { } recorder)
+            {
+                expected.Add(view.Origin.X);
+                seen.Add(recorder.Origin[0]);
             }
         }
 

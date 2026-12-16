@@ -185,6 +185,56 @@ public sealed class ViewerPresenterTests
     }
 
     /// <remarks>
+    /// **The demo player's commands run the weapon machine once the install is open** (B862): `UpdateButtonState`
+    /// (`baseplayer_shared.cpp:752-765`) is the one thing it does for every command, refused or not, so the buttons are what
+    /// shows it ran. The control: the same command before any install moves nothing.
+    /// </remarks>
+    [Test]
+    public void WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            ClientEntityList list = new(_ => true) { LocalPlayer = 1 };
+            ClientEntity player = list.Create(1);
+            PredictedCommand command = new(1f, default, Command: new Core.Container.UserCommand(5, 5, 0f, 0f, 0f, 0f, 0f, 0f, 1u << 13, 0, 0, 0, 0, 0, 0));
+
+            loader.WeaponPrediction()(list, command, true);
+            player.PlayerLocal.Buttons.ShouldBe(0, "no install, no machine");
+
+            loader.LoadDemo(WriteDemo("weapons")).Loaded.ShouldBeTrue();
+            loader.WeaponPrediction()(list, command, true);
+            player.PlayerLocal.Buttons.ShouldBe(1 << 13);
+        }
+    }
+
+    /// <remarks>
+    /// **The weapon scripts are read once an install, at level start** (B862): `W_Precache` reads them as a level loads
+    /// (`c_world.cpp:149`), and `PrecacheFileWeaponInfoDatabase` returns once the database holds anything
+    /// (`weapon_parse.cpp:165`). So the machine exists when the first demo has loaded, before any command, and a second demo
+    /// of the same install keeps it. The control: before any load there is none.
+    /// </remarks>
+    [Test]
+    public void LoadDemo_TwoDemosOfOneInstall_BuildTheWeaponMachineOnceAtTheLoad()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.WeaponMachineBuilt.ShouldBeNull();
+            loader.LoadDemo(WriteDemo("first")).Loaded.ShouldBeTrue();
+            Scene.Prediction.TfWeaponPrediction first = loader.WeaponMachineBuilt.ShouldNotBeNull();
+
+            loader.LoadDemo(WriteDemo("second")).Loaded.ShouldBeTrue();
+
+            loader.WeaponMachineBuilt.ShouldBeSameAs(first);
+        }
+    }
+
+    /// <remarks>
     /// **The install holds the HUD choice the HUD and the level's preload both read** (B779 review 20 item 1;
     /// `GameContent.ChosenHud`): a choice made before the install opens reaches it when it opens, and one made after reaches
     /// the open install. The control: a different choice after the load replaced the first.

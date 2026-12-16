@@ -79,6 +79,33 @@ public sealed class ClientEntityListConformanceTests
         (before, child.IsFollowingEntity).ShouldBe((true, false));
     }
 
+    /// <summary>
+    /// `BaseInterpolatePart1` returns `INTERPOLATE_STOP` after `MoveToLastReceivedPosition()` for `IsFollowingEntity()`
+    /// (`c_baseentity.cpp:2845-2850`), before `Interp_Interpolate`: a bone-merged child of a held parent draws its last
+    /// received origin and leaves the list. The control, the same child with no move parent, blends and stays listed.
+    /// </summary>
+    [TestCase(true, 10f, false)]
+    [TestCase(false, 6f, true)]
+    public void InterpolateServerEntities_ABoneMergedFollower_DrawsItsLastReceivedOrigin(bool parented, float x, bool listed)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntity parent = list.Create(3);
+        ClientEntityList.PreDataUpdate(parent, created: true);
+        list.PostDataUpdate(parent, created: true, Start);
+        ClientEntity child = list.Create(5);
+        ClientEntityList.PreDataUpdate(child, created: true);
+        child.BoneMergedWithoutMoveType = true;
+        child.NetworkMoveParent = parented ? 3 : ClientEntity.NoParent;
+        child.ResolvedMoveParent = parented ? 3 : ClientEntity.NoParent;
+        child.SimulationTime = 1f;
+        list.PostDataUpdate(child, created: true, Start);
+        Packet(list, child, 10f, 2f);
+
+        list.InterpolateServerEntities(new ClientFrameClock(1.7f, 0.1f, 2f), interpolate: true, extrapolate: false);
+
+        (child.Origin[0], list.InterpolationList.Count).ShouldBe((x, listed ? 1 : 0));
+    }
+
     [Test]
     public void PostDataUpdate_Created_ResetsToThreeEntriesAtCurtime()
     {

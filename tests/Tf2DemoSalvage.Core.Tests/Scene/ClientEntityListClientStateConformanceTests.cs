@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+using Tf2DemoSalvage.Core.Primitives;
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// Which of <see cref="ClientEntityList"/>'s members a second `dem_datatables` keeps (B862 rounds 9 to 14). The demo
+/// player's `dem_datatables` case only parses the block (engine.dll `0x180072ee0`, *decompiled*), so a member standing for
+/// an engine global — `CClientState`, `CPrediction` (`prediction.h:130-148`), vstdlib's stream, the usercmd ring — outlives
+/// the list, and <see cref="ClientEntityList.TakeClientState"/> must take it over. Every other member is the list's own
+/// (its entities and their lists), given by its factory, set again by the host before it is read (the `gpGlobals`
+/// members, the player slot, the view entity, the convars), or brought by the first full packet (the local view angles,
+/// the game rules). Six rounds of review each
+/// found one more global the new list lost; this partition names every member, so a new one fails here until it is put
+/// on a side.
+/// </summary>
+public sealed class ClientEntityListClientStateConformanceTests
+{
+    /// <summary>Members standing for an engine global, which the new list takes over.</summary>
+    private static readonly string[] Carried =
+    [
+        "_engineViewAngles",
+        "<LastCommandAck>k__BackingField",
+        "_oldClientPredicts",
+        "_commandsPredicted",
+        "_serverCommandsAcknowledged",
+        "_previousAckHadErrors",
+        "_observing",
+        "_errorTickBase",
+        "<RandomStream>k__BackingField",
+        "<Input>k__BackingField",
+    ];
+
+    /// <summary>The list's own, or set by the host before it is read.</summary>
+    private static readonly string[] NotCarried =
+    [
+        // The entities, and what hangs off them: each player's anim state is the player's own (`m_PlayerAnimState`).
+        "_entities",
+        "_interpolationList",
+        "_teleportList",
+        "_clientSideAnimationList",
+        "<Gestures>k__BackingField",
+
+        // Given by the factory that builds every list.
+        "<alwaysInterpolates>P",
+        "<modelFacts>P",
+        "<ClassModel>k__BackingField",
+        "<ClassScripts>k__BackingField",
+        "<TranslateActivity>k__BackingField",
+        "<WeaponPoseParameters>k__BackingField",
+        "<LocalPrediction>k__BackingField",
+        "<CommandSimulation>k__BackingField",
+        "<ScenePlans>k__BackingField",
+        "<ItemDefinitionAttribute>k__BackingField",
+
+        // Set by the host when it builds the list (`ReadDataTables`), each packet before its entities, or each frame.
+        "<LocalPlayer>k__BackingField",
+        "<ViewEntity>k__BackingField",
+        "<IntervalPerTick>k__BackingField",
+        "<InterpolateAll>k__BackingField",
+        "<ClientPredicts>k__BackingField",
+        "<ConVars>k__BackingField",
+        "<InterpolationFraction>k__BackingField",
+        "<FrameCount>k__BackingField", // `gpGlobals->framecount`, which the host counts and hands every list
+
+        // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity, which the new
+        // list's first full packet carries.
+        "<LocalViewAngles>k__BackingField",
+        "<GameRules>k__BackingField",
+    ];
+
+    private static FieldInfo[] Fields() =>
+        typeof(ClientEntityList).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    [Test]
+    public void Fields_EveryMember_IsOnOneSide()
+    {
+        string[] names = [.. Fields().Select(field => field.Name).Order(StringComparer.Ordinal)];
+
+        names.Except(Carried).Except(NotCarried).ShouldBeEmpty();
+        Carried.Concat(NotCarried).Except(names).ShouldBeEmpty();
+        Carried.Intersect(NotCarried).ShouldBeEmpty();
+    }
+
+    /// <summary>Each carried member, given a value no new list starts with, arrives on the new list.</summary>
+    [Test]
+    public void TakeClientState_EveryCarriedMember_ArrivesOnTheNewList()
+    {
+        ClientEntityList previous = new(_ => false);
+        Dictionary<string, object> sent = [];
+        foreach (FieldInfo field in Fields().Where(field => Carried.Contains(field.Name)))
+        {
+            object value = Distinct(field.FieldType);
+            field.SetValue(previous, value);
+            sent[field.Name] = value;
+        }
+
+        ClientEntityList list = new(_ => false);
+        list.TakeClientState(previous);
+
+        Fields().Where(field => Carried.Contains(field.Name)).ShouldAllBe(field => Equals(field.GetValue(list), sent[field.Name]));
+    }
+
+    private static object Distinct(Type type) => type switch
+    {
+        _ when type == typeof(bool) || type == typeof(bool?) => true,
+        _ when type == typeof(int) || type == typeof(int?) => 41,
+        _ when type == typeof((float, float, float)) => (1f, 2f, 3f),
+        _ when type == typeof(RandomStreamPosition) => new RandomStreamPosition(7, 3),
+        _ when type == typeof(CommandBuffer) => new CommandBuffer(),
+        _ => throw new NotSupportedException(type.Name),
+    };
+}

@@ -58,6 +58,12 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     public Func<string, int, ulong, int>? SelectWeightedSequence { get; init; }
 
     /// <summary>
+    /// An activity's total weight (`animation.cpp:312`), the range prediction's `SharedRandomInt` draws the roll from; 0
+    /// when no sequence answers to it (B862).
+    /// </summary>
+    public Func<string, long>? ActivityTotalWeight { get; init; }
+
+    /// <summary>
     /// Whether the merged model declares an activity name, which registers it when the model loads: what
     /// `TranslateActivity` asks of an item's `animation_replacement` outside the shared list (`econ_item_schema.cpp:3582-3590`).
     /// </summary>
@@ -74,6 +80,12 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
 
     /// <summary>`SequenceDuration( sequence )` with the pose parameters given, normalised: 0.1 for none, 0 for a cps of 0.</summary>
     public Func<int, IReadOnlyList<float>, float>? SequenceDuration { get; init; }
+
+    /// <summary>
+    /// `FindTransitionSequence( current, goal, NULL )` (`c_baseanimating.cpp:5614-5634`): the next sequence through the node
+    /// graph, the goal where none lies between, −1 for a backward step (B862).
+    /// </summary>
+    public Func<int, int, int>? FindTransitionSequence { get; init; }
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>

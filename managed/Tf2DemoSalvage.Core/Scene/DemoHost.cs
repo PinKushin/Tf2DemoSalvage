@@ -77,6 +77,16 @@ public sealed class DemoHost : IDisposable
     private int _playerSlot;
     private int _viewEntity;
 
+    /// <summary>
+    /// `cl.viewangles` before any entity list exists; once one does, the list holds it
+    /// (<see cref="ClientEntityList.SetEngineViewAngles"/>). A viewpoint before `dem_datatables` is not copied here: a signon's
+    /// `democmdinfo` is taken to be zero, which answers nothing (interpolated, not measured).
+    /// </summary>
+    private (float Pitch, float Yaw, float Roll) _viewAngles;
+
+    /// <summary>`gpGlobals->framecount`: the host frames run so far.</summary>
+    private int _frameCount;
+
     /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
     private int _reads;
 
@@ -98,6 +108,17 @@ public sealed class DemoHost : IDisposable
     /// <summary>The first packet sound's tick, or null before one is read.</summary>
     private int? _firstPacketSoundTick;
     private float _interpolation;
+
+    /// <summary>
+    /// `command_ack` (`CClientState`, offset `0x8c80`): the last packet's acknowledgement, 0 after `svc_ServerInfo`'s clear;
+    /// null only before both, so a packet that names none ends without one (B862).
+    /// </summary>
+    private int? _commandAck;
+
+    /// <summary>Entity updates applied, so a packet's end can tell whether it carried one: `m_nServerTick == m_nDeltaTick`.</summary>
+    private int _entityUpdates;
+
+    private const string TickBaseProperty = "DT_LocalPlayerExclusive.m_nTickBase";
 
     /// <summary>Starts playback of a demo's commands.</summary>
     /// <param name="commands">The commands, in file order.</param>
@@ -332,6 +353,17 @@ public sealed class DemoHost : IDisposable
         _rendered = null;
         _preRender = null;
 
+        // `gpGlobals->framecount`, `host_framecount`, once a host frame: `CalcIsAttackCritical` rolls once per value
+        // (`tf_weaponbase.cpp`), comparing it with the weapon's last check frame, 0 on a new weapon. So the first frame's
+        // count is 1, not 0, and every list takes the host's count, including one built later in the frame (an engine
+        // global). Where in the frame it moves is not read (interpolated).
+        _frameCount++;
+        if (Entities is { } counted)
+        {
+            counted.FrameCount = _frameCount;
+            counted.ConVars = _conVars;
+        }
+
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
         // `CheckCLInterpChanged` hands every variable the amount (`cdll_client_int.cpp:2344`, `c_baseentity.cpp:6443-6465`):
         // a bound read by this frame's packets applies from the next frame.
@@ -374,17 +406,21 @@ public sealed class DemoHost : IDisposable
             }
         }
 
-        // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68); its `SetLocalViewAngles`
-        // is the local player's `pl.v_angle`. While it answers nothing the engine sets nothing.
+        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
+        CurTime = frame.CurTime;
+
+        // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68): `SetViewOrigin`,
+        // `SetViewAngles`, then `SetLocalViewAngles`, the local player's `pl.v_angle` (engine.dll `0x180072180`, vtable
+        // `+0x48`, `+0x58`, `+0x68`). While it answers nothing the engine sets nothing.
         Viewpoint = _view?.InterpolateViewpoint(DrawnTick);
         if (Viewpoint is { } viewpoint && Entities is { } list)
         {
+            list.SetView(viewpoint.Origin, viewpoint.Angles, frame.CurTime);
             list.LocalViewAngles = (viewpoint.LocalAngles.Pitch, viewpoint.LocalAngles.Yaw, viewpoint.LocalAngles.Roll);
         }
+
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
-        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
-        CurTime = frame.CurTime;
         Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
 
         // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`
@@ -673,6 +709,22 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>`svc_FixAngle`'s handler: a component above 180 comes down by 360 (engine.dll `0x1801f9360`).</summary>
+    private static float Wrap180(float angle) => angle > 180f ? angle - 360f : angle;
+
+    /// <summary>Writes `cl.viewangles` where it lives: the entity list once there is one, the host before.</summary>
+    private void SetViewAngles((float Pitch, float Yaw, float Roll) angles)
+    {
+        if (Entities is { } list)
+        {
+            list.SetEngineViewAngles(angles);
+        }
+        else
+        {
+            _viewAngles = angles;
+        }
+    }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -702,14 +754,35 @@ public sealed class DemoHost : IDisposable
             return;
         }
 
+        // `CClientState::PacketStart` (engine.dll `0x1801f9070`): `command_ack` is the packet's acknowledgement.
+        int updatesBefore = _entityUpdates;
         if (command.Type == DemoCommandType.Packet && RecordedUserCommand.Acknowledged(command.Prologue.Span) is { } acknowledged)
         {
-            Input.ReadPacket(readAt, acknowledged);
+            _commandAck = acknowledged;
         }
 
         foreach (INetMessage message in DemoStringTables.MessagesOf(command, _state) ?? [])
         {
             Process(message, command);
+        }
+
+        // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
+        // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the
+        // packet left it (B862). So a delta's own `CL_PreprocessEntities` pass still reads the previous one.
+        if (_entityUpdates == updatesBefore || _commandAck is not { } commandAck)
+        {
+            return;
+        }
+
+        Input.ReadPacket(readAt, commandAck);
+        if (Entities is { } list && list.Get(list.LocalPlayer) is { } local && _table!.TryGet(list.LocalPlayer, out EntityState? state))
+        {
+            list.PostNetworkDataReceived(
+                commandAck,
+                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]),
+                state.LocalVelocity() ?? default,
+                state.Integer(TickBaseProperty) ?? 0,
+                state.ObserverTarget() is not null);
         }
     }
 
@@ -734,7 +807,17 @@ public sealed class DemoHost : IDisposable
         switch (message)
         {
             case ServerInfoMessage info:
-                // `CClientState::ProcessServerInfo`: the player slot, and the view entity from it until `svc_SetView`.
+                // `CClientState::ProcessServerInfo` (`0x1801f9720`) clears the client state first (`0x1800a1be0`,
+                // *decompiled*): `cl.viewangles`, `command_ack` and `last_command_ack` with it, so this packet's own
+                // `PacketEnd` reads 0 rather than what its `PacketStart` set. Then the player slot, and the view entity from
+                // it until `svc_SetView`.
+                SetViewAngles(default);
+                _commandAck = 0;
+                if (Entities is { } cleared)
+                {
+                    cleared.LastCommandAck = 0;
+                }
+
                 _playerSlot = info.PlayerSlot;
                 _viewEntity = info.PlayerSlot + 1;
                 if (Entities is not null)
@@ -754,7 +837,19 @@ public sealed class DemoHost : IDisposable
                     _table.Clock.IntervalPerTick = IntervalPerTick;
                 }
 
+                // Prediction reads `gpGlobals->interval_per_tick`, so the pass before the next delta must see it too.
+                if (Entities is not null)
+                {
+                    Entities.IntervalPerTick = IntervalPerTick;
+                }
+
                 return;
+
+            case FixAngleMessage { IsRelative: false } fix:
+                // The handler (engine.dll `0x1801f9360`) brings each component above 180 down by 360 before it writes
+                // `cl.viewangles`; the wire's are 0 to 360.
+                SetViewAngles((Wrap180(fix.Pitch), Wrap180(fix.Yaw), Wrap180(fix.Roll)));
+                break;
 
             case SetViewMessage view:
                 _viewEntity = view.EntityIndex;
@@ -851,10 +946,35 @@ public sealed class DemoHost : IDisposable
         IReadOnlyList<DecodedEntity> wire = _decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
         List<DecodedEntity> applied = _table.ApplySnapshot(wire, snapshot.IsDelta).ToList();
 
+        // `cl_predict` as this packet reads it, and before a delta's entities `CL_PreprocessEntities` (engine.dll
+        // `0x1800881c0`, from `ProcessPacketEntities`, `0x1801f9620`), which shuts prediction down where it is off (B862).
+        if (Entities is { } predicting)
+        {
+            predicting.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
+            predicting.ConVars = _conVars;
+            if (snapshot.IsDelta)
+            {
+                // First `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
+                // while a client plays a demo (read live during `playdemo`, 2026-12-15), so every delta not read by a skip.
+                // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
+                if (!_reader.IsSkipping)
+                {
+                    predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input));
+                }
+
+                predicting.PreEntityPacketReceived(_commandAck);
+            }
+            else
+            {
+                predicting.OnReceivedUncompressedPacket();
+            }
+        }
+
         // A packet is read on the server's clock: `CClientState::ProcessTick` (engine.dll x64 `0x1801fb8c0`) sets
         // `gpGlobals->curtime` to `net_Tick · interval` before the packet's entities are read, so a latch's fallback
         // changetime and its prune are the server tick's, not the client tick's.
         _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp));
+        _entityUpdates++;
         NoteReceived(applied);
 
         // Each corpse its packet creates, built at the frame's data-change events (`RunFrame`, D283 group F), and each
@@ -1112,6 +1232,8 @@ public sealed class DemoHost : IDisposable
         HashSet<int> animating = [];
         HashSet<int> players = [];
         HashSet<int> viewModels = [];
+        HashSet<int> tfWeapons = [];
+        HashSet<int> reloadsSingly = [];
         Dictionary<int, ProjectileKind> projectiles = [];
         Dictionary<int, ArrowFamily> arrows = [];
         foreach (ServerClass serverClass in schema.ServerClasses)
@@ -1145,6 +1267,15 @@ public sealed class DemoHost : IDisposable
                 animating.Add(serverClass.Id);
             }
 
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.TfWeaponTable))
+            {
+                tfWeapons.Add(serverClass.Id);
+                if (SchemaClasses.ReloadsSingly(schema, serverClass.TableName))
+                {
+                    reloadsSingly.Add(serverClass.Id);
+                }
+            }
+
             // The pipebomb's table descends from the grenade's, so the more derived is asked first.
             foreach ((string table, ProjectileKind kind) in ProjectileKinds.Tables)
             {
@@ -1172,9 +1303,24 @@ public sealed class DemoHost : IDisposable
         _shared.UnionWith(_decoder.SchemaDerived());
         _shared.Add(_shared);
 
-        // The callbacks hold nothing of the host's, which a copy would share and so read the original's.
+        // The callbacks hold nothing of the host's, which a copy would share and so read the original's. What the client
+        // keeps across a schema, a new list takes over from the old one; before any, `cl.viewangles` is the host's, and the
+        // usercmd ring always is.
+        ClientEntityList? previous = Entities;
         Entities = _entities(schema);
+        if (previous is not null)
+        {
+            Entities.TakeClientState(previous);
+        }
+        else
+        {
+            Entities.SetEngineViewAngles(_viewAngles);
+            Entities.Input = Input;
+        }
+
         Entities.LocalPlayer = _playerSlot + 1;
+        Entities.IntervalPerTick = IntervalPerTick;
+        Entities.FrameCount = _frameCount;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(
@@ -1187,7 +1333,9 @@ public sealed class DemoHost : IDisposable
             state => viewModels.Contains(state.ClassId),
             state => projectiles.GetValueOrDefault(state.ClassId),
             state => arrows.GetValueOrDefault(state.ClassId),
-            _scenes);
+            _scenes,
+            state => tfWeapons.Contains(state.ClassId),
+            state => reloadsSingly.Contains(state.ClassId));
 
         foreach (INetMessage early in _earlyBaselines)
         {

@@ -105,10 +105,12 @@ public sealed class StudioModelFacts(
             SequenceCount = table.Count,
             SequenceActivity = rates.ActivityOf,
             SelectWeightedSequence = rates.SelectWeightedSequence,
+            ActivityTotalWeight = rates.ActivityTotalWeight,
             DeclaresActivity = activity => rates.ForActivity(activity) >= 0,
             SequenceGroundSpeed = rates.GroundSpeed,
             LookupSequence = rates.Find,
             SequenceDuration = rates.SequenceDuration,
+            FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }
 

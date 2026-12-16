@@ -53,6 +53,12 @@ public record struct PredictedPlayer
 
     public float JumpTime { get; set; }
 
+    /// <summary>
+    /// <c>m_Shared.m_bJumping</c>, predicted and sent (<c>tf_player_shared.cpp:360</c>, <c>:454</c>): set as a jump leaves
+    /// the ground, cleared on landing or in water. The sniper rifle reads it.
+    /// </summary>
+    public bool Jumping { get; set; }
+
     public uint OldButtons { get; set; }
 
     public float OldForwardMove { get; set; }

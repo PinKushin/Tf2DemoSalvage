@@ -339,6 +339,19 @@ public record StudioMergedModel(
         return tuples.Sequences[index];
     }
 
+    /// <summary>
+    /// `actData->totalWeight` (`animation.cpp:312`): what `RandomInt( 0, total - 1 )` or prediction's
+    /// `SharedRandomInt( "SelectWeightedSequence", 0, total - 1 )` draws below; 0 when no sequence answers to the activity.
+    /// </summary>
+    /// <param name="activity">The activity's name.</param>
+    /// <returns>The total weight.</returns>
+    public long ActivityTotalWeight(string activity)
+    {
+        ArgumentNullException.ThrowIfNull(activity);
+
+        return Activities().TryGetValue(activity, out ActivityTuples? tuples) ? tuples.Total : 0;
+    }
+
     /// <summary>The map, built on first use and rebuilt if a `with` copy replaced the tables.</summary>
     private Dictionary<string, ActivityTuples> Activities()
     {

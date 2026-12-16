@@ -1,0 +1,268 @@
+using System;
+using System.Runtime.CompilerServices;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>
+/// A TF weapon's predicted fields that are in its send table (`FTYPEDESC_INSENDTABLE`): `CBaseCombatWeapon`'s
+/// (`basecombatweapon_shared.cpp`, `BEGIN_PREDICTION_DATA`) and `CTFWeaponBase`'s (`tf_weaponbase.cpp:231-248`). All but
+/// `m_iState`, `m_bLowered`, `m_iReloadMode`, `m_bReloadedThroughAnimEvent` and `m_flEnergy` are sent to the owner alone
+/// (`DT_LocalWeaponData`, `DT_LocalActiveWeaponData`, `DT_LocalTFWeaponData`), so only the recorder's weapons hold them.
+/// </summary>
+/// <param name="NextPrimaryAttack">`m_flNextPrimaryAttack`.</param>
+/// <param name="NextSecondaryAttack">`m_flNextSecondaryAttack`.</param>
+/// <param name="TimeWeaponIdle">`m_flTimeWeaponIdle`.</param>
+/// <param name="Clip1">`m_iClip1`, -1 for a weapon without a clip (`SendPropIntWithMinusOneFlag` sends it plus one).</param>
+/// <param name="Clip2">`m_iClip2`, likewise.</param>
+/// <param name="PrimaryAmmoType">`m_iPrimaryAmmoType`, -1 for none.</param>
+/// <param name="SecondaryAmmoType">`m_iSecondaryAmmoType`, -1 for none.</param>
+/// <param name="State">`m_iState`: `WEAPON_NOT_CARRIED`, `WEAPON_IS_CARRIED_BY_PLAYER` or `WEAPON_IS_ACTIVE`.</param>
+/// <param name="Lowered">`m_bLowered`.</param>
+/// <param name="ReloadMode">`m_iReloadMode`.</param>
+/// <param name="ReloadedThroughAnimEvent">`m_bReloadedThroughAnimEvent`.</param>
+/// <param name="LastCritCheckTime">`m_flLastCritCheckTime`.</param>
+/// <param name="ReloadPriorNextFire">`m_flReloadPriorNextFire`.</param>
+/// <param name="Energy">`m_flEnergy`.</param>
+/// <param name="EffectBarRegenTime">`m_flEffectBarRegenTime`.</param>
+/// <param name="ChargeBeginTime">
+/// A pipebomb launcher's (and so a bow's) `m_flChargeBeginTime`, predicted (`tf_weapon_pipebomblauncher.cpp:59-63`) and sent
+/// to its owner alone (`DT_PipebombLauncherLocalData`, `:40-48`); a flamethrower's, predicted and sent to everyone
+/// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); a flare gun's, sent and not predicted
+/// (`DT_WeaponFlareGun`, `tf_weapon_flaregun.cpp:26-35`); a particle cannon's, likewise (`DT_ParticleCannon`,
+/// `tf_weapon_particle_cannon.cpp`); 0, the constructors', for any other class.
+/// </param>
+/// <param name="WeaponState">
+/// A minigun's `m_iWeaponState`, `MinigunState_t` (`tf_weapon_minigun.h:27-35`): predicted (`tf_weapon_minigun.cpp:56-60`)
+/// and sent to everyone (`DT_WeaponMinigun`, `:44-54`); a flamethrower's, `FlameThrowerState_t`, likewise
+/// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); 0, idle in both, for any other class.
+/// </param>
+/// <param name="ChargedDamage">
+/// A sniper rifle's `m_flChargedDamage`, predicted and sent to its owner alone (`DT_SniperRifleLocalData`,
+/// `tf_weapon_sniperrifle.cpp:59-65`, `:75-82`); 0, the constructor's (`:148`), for any other class.
+/// </param>
+/// <param name="Healing">
+/// A medigun's `m_bHealing`, predicted and sent to everyone (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-190`); false at
+/// `WeaponReset` (`:280`) and for any other class. Likewise the next four.
+/// </param>
+/// <param name="Attacking">A medigun's `m_bAttacking`.</param>
+/// <param name="ChargeRelease">A medigun's `m_bChargeRelease`: an übercharge draining.</param>
+/// <param name="ChargeLevel">
+/// A medigun's `m_flChargeLevel`, 0 to 1, sent in full to its owner (`DT_LocalTFWeaponMedigunData`) and at 12 bits to
+/// everyone else (`DT_TFWeaponMedigunDataNonLocal`, `:124-141`).
+/// </param>
+/// <param name="HealingTarget">A medigun's `m_hHealingTarget`, resolved; null for none.</param>
+/// <param name="NoFire">
+/// A bow's `m_bNoFire`, predicted and sent to everyone (`DT_WeaponCompoundBow`, `tf_weapon_compound_bow.cpp:31-46`): set
+/// as a drawn arrow is lowered, until both attack buttons are up. False at construction (`:70`) and for any other class.
+/// </param>
+/// <param name="ReadyToBackstab">
+/// A knife's `m_bReadyToBackstab`, predicted and sent (`DT_TFWeaponKnife`, `tf_weapon_knife.cpp:30-48`): the hand raised
+/// for a backstab. False at construction (`:64`) and for any other class.
+/// </param>
+/// <param name="DetonateTime">
+/// A grenade launcher's `m_flDetonateTime`, predicted and sent (`DT_WeaponGrenadeLauncher`,
+/// `tf_weapon_grenadelauncher.cpp:50-67`): the Loose Cannon's lit fuse, 0 when unlit (`ResetDetonateTime`, `:549-556`).
+/// </param>
+/// <param name="FirstHit">
+/// The Hot Hand's `m_bFirstHit`, predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): the next smack is
+/// the slap's first, which schedules its second (`:146-156`). False for any other class.
+/// </param>
+/// <param name="Charging">
+/// The Classic's `m_bCharging`, predicted and sent (`DT_TFSniperRifleClassic`, `tf_weapon_sniperrifle.cpp`): the attack button
+/// held down since the charge began; false at `WeaponReset` and for any other class.
+/// </param>
+/// <param name="InitLaunchTime">
+/// The Thermal Thruster's `m_flInitLaunchTime`, predicted and sent (`DT_TFWeaponRocketPack`, `tf_weapon_rocketpack.cpp:34-56`):
+/// when the launch was asked for, 0 when none is waiting.
+/// </param>
+/// <param name="LaunchTime">The Thermal Thruster's `m_flLaunchTime`, likewise: when a pre-launched pack fires, 0 when none.</param>
+/// <param name="ToggleEndTime">
+/// The Thermal Thruster's `m_flToggleEndTime`, likewise: `IsInTransition` while at or above 0. The constructor's -1
+/// (`:81-99`) arrives on the wire; a weapon that never sends it reads 0.
+/// </param>
+public record struct WeaponSent(
+    float NextPrimaryAttack,
+    float NextSecondaryAttack,
+    float TimeWeaponIdle,
+    int Clip1,
+    int Clip2,
+    int PrimaryAmmoType,
+    int SecondaryAmmoType,
+    int State,
+    bool Lowered,
+    int ReloadMode,
+    bool ReloadedThroughAnimEvent,
+    float LastCritCheckTime,
+    float ReloadPriorNextFire,
+    float Energy,
+    float EffectBarRegenTime,
+    float ChargeBeginTime = 0f,
+    int WeaponState = 0,
+    float ChargedDamage = 0f,
+    bool Healing = false,
+    bool Attacking = false,
+    bool ChargeRelease = false,
+    float ChargeLevel = 0f,
+    int? HealingTarget = null,
+    bool NoFire = false,
+    bool ReadyToBackstab = false,
+    float DetonateTime = 0f,
+    bool FirstHit = false,
+    bool Charging = false,
+    float InitLaunchTime = 0f,
+    float LaunchTime = 0f,
+    float ToggleEndTime = 0f);
+
+/// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
+/// <param name="InReload">`m_bInReload`.</param>
+/// <param name="FireOnEmpty">`m_bFireOnEmpty`.</param>
+/// <param name="NextEmptySoundTime">`m_flNextEmptySoundTime`.</param>
+/// <param name="Activity">`m_Activity`.</param>
+/// <param name="FireDuration">`m_fFireDuration`.</param>
+/// <param name="InAttack">`m_bInAttack`.</param>
+/// <param name="InAttack2">`m_bInAttack2`.</param>
+/// <param name="CurrentAttackIsCrit">`m_bCurrentAttackIsCrit`.</param>
+/// <param name="CurrentSeed">`m_iCurrentSeed`.</param>
+/// <param name="ReloadsSingly">
+/// `m_bReloadsSingly` (`basecombatweapon_shared.cpp:2604`), never sent: the class's constructor sets it, and the scattergun's
+/// `Reload` clears it under an attribute (`tf_weapon_shotgun.cpp:299-307`).
+/// </param>
+/// <param name="UnzoomTime">
+/// A sniper rifle's `m_flUnzoomTime` (`tf_weapon_sniperrifle.cpp:75-82`): when a zoomed shot unzooms. -1 at `Spawn`'s
+/// `ResetTimers` (`:168-195`), which every weapon is given here; only the rifle reads it.
+/// </param>
+/// <param name="RezoomTime">A sniper rifle's `m_flRezoomTime`, likewise -1 at `Spawn`.</param>
+/// <param name="RezoomAfterShot">A sniper rifle's `m_bRezoomAfterShot`, false at `Spawn`.</param>
+/// <param name="CanChangeTarget">
+/// A medigun's `m_bCanChangeTarget` (`tf_weapon_medigun.cpp:180`), the autoheal's latch on the attack button: true at
+/// `WeaponReset` (`:286`), which every weapon is given here; only the medigun reads it.
+/// </param>
+/// <param name="ComboCount">
+/// The Gunslinger's `m_iComboCount`, predicted and not sent (`tf_weapon_wrench.cpp:64-68`): hits in a row. 0 at
+/// construction (`:379`) and for any other class.
+/// </param>
+/// <param name="LastComboHit">The Gunslinger's `m_flLastComboHit`, likewise: when the last hit of the combo landed.</param>
+public record struct WeaponHeld(
+    bool InReload,
+    bool FireOnEmpty,
+    float NextEmptySoundTime,
+    int Activity,
+    float FireDuration,
+    bool InAttack,
+    bool InAttack2,
+    bool CurrentAttackIsCrit,
+    int CurrentSeed,
+    bool ReloadsSingly,
+    float UnzoomTime = -1f,
+    float RezoomTime = -1f,
+    bool RezoomAfterShot = false,
+    bool CanChangeTarget = true,
+    int ComboCount = 0,
+    float LastComboHit = 0f);
+
+/// <summary>
+/// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
+/// its send table: the predicted commands write them and no restore puts them back.
+/// </summary>
+/// <param name="IdealActivity">`m_IdealActivity` (`SetIdealActivity`, `basecombatweapon_shared.cpp:2393-2427`).</param>
+/// <param name="SmackTime">
+/// A melee weapon's `m_flSmackTime` (`tf_weaponbase_melee.cpp:322`): -1 at `WeaponReset` (`:78`), and 0 here, which the
+/// smack's `> 0` test reads the same (`:377`).
+/// </param>
+/// <param name="SecondaryAnimTime">
+/// A flamethrower's `m_flSecondaryAnimTime`, the airblast's end (`tf_weapon_flamethrower.cpp:982`), 0 at construction (`:257`).
+/// </param>
+/// <param name="FiredBothAttacks">A flamethrower's `m_bFiredBothAttacks` (`tf_weapon_flamethrower.cpp:563-589`).</param>
+/// <param name="WasTaunting">
+/// A knife's `m_bWasTaunting` (`tf_weapon_knife.cpp:560-590`): the owner taunted on an earlier frame. False at
+/// `ResetVars` (`:75-82`).
+/// </param>
+/// <remarks>
+/// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
+/// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
+/// </remarks>
+public readonly record struct WeaponUnpredicted(
+    int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
+    bool WasTaunting = false);
+
+/// <summary>The game rules the weapons read (B862).</summary>
+/// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
+/// <param name="WinningTeam">`m_iWinningTeam`.</param>
+/// <param name="PowerupMode">`m_bPowerupMode`.</param>
+public readonly record struct GameRulesState(int RoundState, int WinningTeam, bool PowerupMode);
+
+/// <summary>
+/// A TF weapon's crit roll state the client keeps for itself (B862): neither sent nor in the prediction data
+/// (`basecombatweapon_shared.cpp:564-574`; `tf_weaponbase.h:682-730`), so a re-predicted command moves it again.
+/// </summary>
+/// <param name="TokenBucket">`m_flCritTokenBucket`: `tf_weapon_criticals_bucket_default` at construction (`:104`).</param>
+/// <param name="Checks">`m_nCritChecks`, 1 at construction (`:105`).</param>
+/// <param name="SeedRequests">`m_nCritSeedRequests`, 0 at construction (`:106`).</param>
+/// <param name="CritTime">`m_flCritTime`: a rapid-fire weapon crits until it.</param>
+/// <param name="LastCritCheckFrame">`m_iLastCritCheckFrame`: one check per `gpGlobals->framecount`.</param>
+/// <param name="LastRapidFireCritCheckTime">`m_flLastRapidFireCritCheckTime`, under `tf_weapon_criticals_nopred`.</param>
+/// <remarks>
+/// `m_bCurrentCritIsRandom` is not kept: only `IsCurrentAttackARandomCrit` reads it (`tf_weaponbase.h:365`), and nothing
+/// this port runs asks that (D180).
+/// </remarks>
+public readonly record struct WeaponCrits(
+    float TokenBucket,
+    int Checks,
+    int SeedRequests,
+    float CritTime,
+    int LastCritCheckFrame,
+    float LastRapidFireCritCheckTime);
+
+/// <summary>`m_iAmmo`, `MAX_AMMO_SLOTS` of them (`shareddefs.h`), held by value so a slot is a copy.</summary>
+[InlineArray(ClientEntity.MaxAmmoSlots)]
+public struct AmmoCounts : IEquatable<AmmoCounts>
+{
+    // The inline array's storage: the compiler reads it as every element, which Sonar does not see.
+#pragma warning disable S1144
+    private int _element;
+#pragma warning restore S1144
+
+    /// <summary>Two equal when every slot is.</summary>
+    public static bool operator ==(AmmoCounts left, AmmoCounts right) => left.Equals(right);
+
+    /// <summary>Two unequal when any slot is.</summary>
+    public static bool operator !=(AmmoCounts left, AmmoCounts right) => !left.Equals(right);
+
+    /// <inheritdoc/>
+    public readonly bool Equals(AmmoCounts other) => ((ReadOnlySpan<int>)this).SequenceEqual(other);
+
+    /// <inheritdoc/>
+    public override readonly bool Equals(object? obj) => obj is AmmoCounts other && Equals(other);
+
+    /// <inheritdoc/>
+    public override readonly int GetHashCode()
+    {
+        HashCode hash = default;
+        foreach (int count in (ReadOnlySpan<int>)this)
+        {
+            hash.Add(count);
+        }
+
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>
+/// The player's predicted fields in his send table that the weapons read: `C_BaseCombatCharacter`'s
+/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`), and
+/// `m_Shared.m_bJumping`.
+/// </summary>
+/// <param name="NextAttack">`m_flNextAttack`.</param>
+/// <param name="Ammo">`m_iAmmo`.</param>
+/// <param name="Jumping">
+/// `m_Shared.m_bJumping`, predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`). The
+/// movement writes it (<c>PredictedPlayer.Jumping</c>); the sniper rifle reads it.
+/// </param>
+public record struct PlayerSent(float NextAttack, AmmoCounts Ammo, bool Jumping = false);
+
+/// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
+/// <param name="Buttons">`m_nButtons`.</param>
+/// <param name="ButtonLast">`m_afButtonLast`.</param>
+/// <param name="ButtonPressed">`m_afButtonPressed`.</param>
+/// <param name="ButtonReleased">`m_afButtonReleased`.</param>
+public record struct PlayerHeld(int Buttons, int ButtonLast, int ButtonPressed, int ButtonReleased);

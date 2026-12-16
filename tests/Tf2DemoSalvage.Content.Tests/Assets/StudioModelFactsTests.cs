@@ -206,6 +206,8 @@ public sealed class StudioModelFactsTests
         read.SelectWeightedSequence.ShouldNotBeNull()("ACT_MP_STAND_PRIMARY", -1, 7UL).ShouldBe(1);
         read.SelectWeightedSequence("ACT_MP_RUN", -1, 0UL).ShouldBe(0);
         read.SelectWeightedSequence("ACT_NOPE", -1, 0UL).ShouldBe(-1);
+        read.ActivityTotalWeight.ShouldNotBeNull()("ACT_MP_RUN").ShouldBe(1L);
+        read.ActivityTotalWeight("ACT_NOPE").ShouldBe(0L);
 
         List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups = [(0, StudioSequences.Read(file))];
         StudioMergedModel bytes = new(

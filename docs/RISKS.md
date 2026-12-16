@@ -50506,6 +50506,82 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B948 — a second `dem_datatables` rebuilds the host's entities, where the engine keeps its own (2026-12-16) — OPEN
+
+Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a new `ClientEntityList` for each
+`dem_datatables`. The demo player's case for that block only parses it (`CDemoPlayer::ReadPacket`, engine.dll
+`0x180072ee0`, *decompiled*, B862 round 13), so the engine's client entities and their prediction slots outlive it. The
+port loses them. B862 now keeps every engine global across the rebuild: `ClientEntityList.TakeClientState` carries
+them, except those the host sets again before they are read, at the build, before each packet's entities or each
+frame (the `gpGlobals` members, the player slot, the view entity, the convars). The game rules are neither: the new
+list holds defaults until the proxy entity's next full packet. `ClientEntityListClientStateConformanceTests` names
+every side and holds the carried one; the frame count's hand-over is held by
+`DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
+go, so prediction counters are carried without the slots they index.
+
+The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
+the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is
+known with a second `dem_datatables`; every corpus demo read so far has one, at the start. Not tested on a real demo.
+The fix is to keep the list and its entities across the block and rebuild only what the schema feeds, the decoder and
+its caches.
+
+## B947 — the recorder's weapon prediction refuses about 75 paths the engine predicts (2026-12-16) — OPEN
+
+Split from B862 by the owner (D291); it blocks D283's main merge and any release (D285). B862's weapon machine
+(`Scene/Prediction/TfWeaponPrediction.cs`) runs a command only along paths it ports. On any other path it calls
+`Refuse()`, so that command commits nothing but the buttons, and the weapon and view model keep what the packets said.
+In the engine the client predicts the command whole. The list is `TfWeaponPredictionConformanceTests.Refusal`, each
+with a test and a reason in B862's weapon paragraphs. Grouped by what each needs (*interpolated* from the names and those
+paragraphs; each paragraph holds the actual reason):
+- **Player conditions predicted on the host**, which nothing here predicts yet: zoom and aiming (`SniperZoom`,
+  `SniperUnzoom`, `SniperRezoom`, `AmmoWhileAiming`, `ClassicZoom`), disguise and cloak (`AttackWhileDisguised`,
+  `KnifeCloak`, `PdaCloak`, `SapperCloak`, the disguise impulses), mark for death, crit boosts (`RevengeCritBoostRemoved`,
+  `RevolverLastShotCrits`), the soda popper's hype, and the medigun's heal and uber.
+- **World traces**: a melee smack (`RobotArmSmack`, `CaberSmack`, B862's smack test), a backstab
+  (`KnifeBackstabTrace`), the enemy under the sniper's crosshair, and the flamethrower's wall trace.
+- **Projectiles and throws**, created by the client while predicting: the syringe, the jar, the gas passer, the
+  Sandman's ball, the milk bolt, and the flame ball.
+- **Weapon-level state**: `Switch` (`weaponselect` through `SelectItem`, `prediction.cpp:903-910`), `Inspect`, an effect
+  bar on another weapon, the bow's draw and release, energy weapons, charging (flare gun, particle cannon, Manmelter), the
+  banner's horn, the rocket pack's transitions, `FullClipAllAtOnce`, `RingOfFire`, and the Classic's charge.
+- **Added by B862's merge review (2026-12-16)**, two paths found neither ported nor refused, now refused, each with its
+  test: the Force-A-Nature's knockback (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`: an airborne firer's
+  velocity, a stun and `m_bScattergunJump`; `Run_AScattergunWithKnockbackFiring_Refuses`), and an activity reached through a
+  transition sequence, which leaves `ACT_TRANSITION` for `MaintainIdealActivity` in the active `ItemPreFrame` to move on
+  (`basecombatweapon_shared.cpp:1642-1644`, `:2370-2386`; `Run_AnAnimationThroughATransitionSequence_Refuses`). Whether a
+  shipped view model has a transition sequence is not measured. The knockback refuses on the ground too, where the engine
+  changes nothing, because the machine does not hold the ground flag.
+`Dead` and `UnsupportedClass` stay refused by design: a dead player runs no `ItemPostFrame`, and the unsupported classes
+are the census's, each filed with its reason. Fix shape: conditions and traces first, since most paths need one of them.
+Then each refusal is removed by its own conformance test.
+
+## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
+
+**Read** (published source): `C_BaseEntity::PostNetworkDataReceived` (`c_baseentity.cpp:4666-4717`) compares every
+`PC_NETWORKED_ONLY` field of each predictable's predicted frame against the networked data, each within its own
+tolerance (`predictioncopy.cpp:900-934`). Any difference lists the entity, and `PredictionErrorShouldResetLatchedForAllPredictables`
+(base `true`, `c_baseentity.h:819`) makes the next `_Update` reset every predictable's history (`prediction.cpp:1465-1563`).
+`ClientEntityList.PostNetworkDataReceived` compares the local player's origin and velocity only (B862's `CheckError`
+paragraph). Since B862 his TF weapons and view models are predicted too, so a weapon timer the client got wrong resets
+the engine's histories, a small snap, and ours does not.
+**Why it is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
+command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so its slot holds the packet's old values, and a
+comparison would see an error where the engine predicted correctly. It becomes faithful once refused paths are rare
+enough to measure. Split from B862 by the owner (D290); must be fixed before the main merge and any release.
+
+## B945 — a point-of-view demo draws none of the recorder's own shots (2026-12-16) — OPEN
+
+**Read** (published source): the server's `TEFireBullets` uses `UsePredictionRules`, so it leaves out the shooter, and
+`WeaponSound` emits through a filter with the same rules (`basecombatweapon_shared.cpp:1902-1959`). His own client draws
+and plays them while predicting: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and
+`CTFPlayer::FireBullet` (`tf_player_shared.cpp:10273-10616`), with the tracers, impacts, sound and muzzle flash, played
+only the first time a command is predicted (`SuppressEvents( !IsFirstTimePredicted() )`, `prediction.cpp:1208`). So a
+point-of-view demo carries none of his gunshots, and the viewer shows and plays none.
+**What it needs.** B862 predicts his weapons' shots (`TfWeaponPrediction.PrimaryAttack`, with the seed and the first-time
+flag on the host), but the only shot path is the timeline's (`ShotFeed`, B415), and the host has none. The host's shot
+path is D283's step; this draws the predicted shots through it. Split from B862's layer 3b by the owner (D290); must be
+fixed before the main merge and any release.
+
 ## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 
 **Read** (published source): the local player's anim state runs on `EyeAngles()` (`c_tf_player.cpp:4279-4284`), which a
@@ -58197,7 +58273,7 @@ value after an unchanged latch, `ScenePropTrack.LiveDrawn`); origin and angles, 
 Fix shape: apply B860's per-variable armed state (`LatestChange`, `SettleFrame`) in `At` generally — a variable not re-armed
 since it settled is sampled at its last change — with a conformance test predicting 400 at 50-57. *Not fixed*.
 
-## B863 — a bone-merged follower's variables are interpolated, where the engine interpolates none of them (2026-11-25) — OPEN
+## B863 — a bone-merged follower's variables are interpolated, where the engine interpolates none of them (2026-11-25) — FIXED on the host (2026-12-15; the timeline's origin closes with D283)
 
 Found on B860's branch (review 2). `C_BaseEntity::BaseInterpolatePart1` returns `INTERPOLATE_STOP` after
 `MoveToLastReceivedPosition()` for an entity that `IsFollowingEntity() || !IsInterpolationEnabled()`
@@ -58208,18 +58284,1340 @@ variables. *Not measured* how much of a follower's drawing reads them (its merge
 read `IsFollowingEntity` (`EF_BONEMERGE`, `MOVETYPE_NONE`, a move parent) for every era's property names, add the clause
 before the blend with a conformance test predicting a follower's held cycle. *Not fixed*.
 
-## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — OPEN
+**Checked 2026-12-15 (`fix/b862-prediction-error`).** Two of the three paths already have the clause:
+- **The host (D283):** `ClientEntityList.BaseInterpolate` stops a follower at its last received position before any
+  variable is sampled, since `a0f242a22`. It was untested; now
+  `ClientEntityListConformanceTests.InterpolateServerEntities_ABoneMergedFollower_DrawsItsLastReceivedOrigin` covers it.
+  Sabotage: the clause removed reddened the follower case only.
+- **The timeline's animation variables:** fixed by B876 review 3 item 7 (`76d8c86c6`,
+  `AnimationReview3ConformanceTests.At_ABoneMergedFollower_DrawsItsLiveValue`).
+- **The timeline's origin** still blends. That gap is in the timeline's own path, so it closes when the host replaces
+  the timeline (D283), not in place. The heading says fixed on the host, as B862's does; the timeline's gap closes
+  with D283.
+
+## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — FIXED on the host (2026-12-16; the timeline's interim closes with D283; B945, B946, B947 split by the owner, D290, D291)
+
+**Closed 2026-12-16.** On the host, prediction now runs as `CPrediction` does: the latches, the positional slots and
+counts, the acknowledgement's check and reset, the shutdown and re-init, both prediction passes a frame, and the TF weapon
+machine with its scripts read at level start. Every part below is fixed, the timeline's (D283), or split off: the
+recorder's own shots (B945), the weapon-field error check (B946), and the weapon machine's refusals (B947).
 
 **The recorder himself, on the host (D283), 2026-12-11.** `ClientEntityList.RunPrediction` latches each predicted command's
 origin at its `curtime`. `PostDataUpdate` latches nothing for him once he is predictable, and `Interpolate` samples him at
 the final predicted time. Tests: `ClientEntityPredictionConformanceTests`. Measured in finding 118: his position against
 the timeline went from a mean of 51.6 units to 6.35. Still open:
-- His weapons and view models.
-- `CheckError`'s `ResetLatched`.
-- `ShutdownPredictables`.
-- Frames the port declines.
+- His weapons and view models. **The weapon half no longer waits on B863 on the host** (checked 2026-12-15): a carried
+  TF weapon follows, and the host stops a follower before the predictable branch (B863's host paragraph), so a
+  predicted weapon's history cannot reach the screen. **Fixed 2026-12-15: his TF weapons are predicted.** Every TF
+  weapon is prediction-eligible from its constructor (`tf_weaponbase.cpp:289`) and `CTFWeaponBase::ShouldPredict` is
+  true while `GetOwner()` is the local player (`:3433-3441`), so `CheckInitPredictable` (`c_baseentity.cpp:2674-2712`)
+  predicts each weapon he owns. The host now marks a class descending from `DT_TFWeaponBase` and receives its
+  `m_hOwner`. Tests: `ClientEntityPredictionConformanceTests.OnDataChanged_ATfWeaponTheLocalPlayerOwns_IsPredictable`
+  and `DemoHostConformanceTests.RunFrame_ATfWeaponTheRecorderOwns_IsPredicted`. Sabotages, one at a time: the clause,
+  the owner receive, and the host's class predicate each reddened only the owned TF weapon case.
+  **Fixed 2026-12-15: every predictable is latched at each command.** `RunSimulation` latches every predictable, him
+  first, skipping only a player-simulated one (`prediction.cpp:1223-1277`), and only a beam is player-simulated
+  (`beam_shared.cpp:570`). The port latched him alone, and `PostDataUpdate` latches no predictable, so a predicted view
+  model or weapon was never latched at all. Test:
+  `ClientEntityPredictionConformanceTests.RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`. Sabotage: the loop
+  never firing reddened the predictable case only. Still open: what simulation would change on them before the latch;
+  the port runs no weapon or view model simulation, so each latch holds the values the packet left. *Read 2026-12-15:*
+  their own `PhysicsSimulate` (`physics_main_shared.cpp:1766-1874`) is `PhysicsRigidChild` for a carried weapon
+  (`MOVETYPE_NONE`, parented) and `PhysicsNone` for an unparented view model, each only running thinks. A view model's
+  predicted animation comes from the player's own simulation instead: his weapon's `ItemPostFrame` and
+  `SendWeaponAnim`. Porting that is porting each TF weapon's predicted firing code, beyond D205's movement.
+  **Weapon prediction, the plan (2026-12-15; owner: *"Keep going till it's done"*).** What it owns, read:
+  - The view model the viewer draws is already the host's (`IMomentSource.HostViewmodel`: sequence, rate and
+    `C_BaseViewModel::Interpolate`'s cycle), so predicted `SendWeaponAnim` reaches the screen. The cycle of a predicted
+    view model runs from `m_flAnimTime`, which `SendViewModelMatchingSequence` sets to the command's curtime
+    (`baseviewmodel_shared.cpp:357-379`; `c_baseviewmodel.cpp:166-212`). `RecvProxy_SequenceNum` restamps it only when
+    the network's sequence differs from the predicted one (`:622-633`).
+  - **A POV demo carries none of his own weapon sounds.** `WeaponSound` emits through a filter with
+    `UsePredictionRules` (`basecombatweapon_shared.cpp:1902-1959`), so the server leaves out the shooter, and his client
+    plays them while predicting. The same holds for his tracers and impacts (`TE_FireBullets`). Nothing in the port plays
+    them today; checked 2026-12-15, no reader of a weapon's `single_shot` sound.
+  - Per command, `RunCommand` (`prediction.cpp:882-980`): `curtime = m_nTickBase · TI`; `weaponselect` through
+    `SelectItem` (`:903-910`; TF's is `tf_player_shared.cpp:11756-11784`, `Weapon_Switch` `:11790-…`); buttons
+    (`UpdateButtonState`); `PreThink` (`ItemPreFrame`); movement; `PostThink`, whose `ItemPostFrame` runs the off hand,
+    the passive weapons and then the active weapon (`CTFPlayer::ItemPostFrame`, `:11617-11680`; `CBaseCombatWeapon`'s
+    `basecombatweapon_shared.cpp:1692-1821`; `CTFWeaponBase`'s `tf_weaponbase.cpp:2443-…`). Effects play only the first
+    time a command is predicted (`SuppressEvents( !IsFirstTimePredicted() )`, `prediction.cpp:1208`).
+  - Size: 67 weapon files, about 56,000 lines (`src/game/shared/tf/tf_weapon*.cpp`).
+  Layers, each with its conformance tests first, committed as it lands:
+  1. The run: each predicted command's weapon steps on the host's entities (his active weapon, its networked state,
+     his view models), with first-time-predicted tracked per command. **Landed 2026-12-15:** the copied-field slots and
+     the hook each command runs (`ClientEntityList.CommandSimulation`, flag `IsFirstTimePredicted`). The original is
+     saved in `PostNetworkDataReceived` (`c_baseentity.cpp:4675`); each command's fields are stored after its latch
+     (`StorePredictionResults( i − 1 )`, `prediction.cpp:1646`); a frame starts from the last predicted command's slot,
+     else the original (`:1445-1485`, `:1781-1784`); before a delta's unpack the non-networked fields come from the
+     newest acknowledged command's slot and the networked ones from the original (`c_baseentity.cpp:4613-4639`), with
+     the engine's "no local player" early return (`prediction.cpp:312-315`). `hasbeenpredicted` survives a full packet
+     (`:1632`, `:1675`; `OnReceivedUncompressedPacket` zeroes only `m_nCommandsPredicted`, `:276-283`). Only a view
+     model's fields are copied so far: `m_nSequence`, `m_nAnimationParity`, `m_flPlaybackRate` networked and
+     `m_flAnimTime` not (`baseviewmodel_shared.cpp:601-620`; `m_flCycle` is `FTYPEDESC_PRIVATE`, skipped by the copy,
+     `predictioncopy.cpp:1047`). ~~Slots are kept by sequence: where the newest acknowledged command was never predicted,
+     the engine reads whatever its ring slot last held, and this port restores the original instead.~~ Replaced
+     2026-12-16 by the engine's positional slots (the slots paragraph, after `ShutdownPredictables`). Nothing runs on
+     the hook yet; layer 2 is the first that does. Tests: `ClientEntityPredictedFieldsConformanceTests`, five cases,
+     each branch sabotaged and reddened.
+  2. `CBaseCombatWeapon`/`CTFWeaponBase`'s shared state machine: fire timing, clip, reload, idle, deploy and holster.
+     **Its fields landed 2026-12-15:** a TF weapon's prediction data (`WeaponSent`/`WeaponHeld`, split by
+     `FTYPEDESC_INSENDTABLE`) and the player's `m_flNextAttack`, `m_iAmmo` and button state, received with the
+     constructors' values kept for a field never sent, and copied by the layer-1 slots. `PredictedCommand` carries its
+     usercmd. His weapons keep their econ item and he his own attribute list, so an item's hook runs on the host
+     (`AttributeHooks.OnOwnedItem`: the item's attributes, then his list, `attribute_manager.cpp:730-745`).
+     **The machine landed 2026-12-15** (`Scene/Prediction/TfWeaponPrediction.cs`, set as `CommandSimulation` by
+     `ViewerPresenter.WeaponPrediction`, one per entity list). Also landed for it: a usercmd's `random_seed`
+     (`SharedRandom.CommandSeed`, `MD5_PseudoRandom` of the number), `m_bReloadsSingly` from the weapon's class,
+     `m_nInspectStage`, `m_hOffHandWeapon` and `m_nNumHealers` on the host, and `TfAmmo.MaxClip1` with the rune scaling,
+     shared with the HUD. It runs `UpdateButtonState` (`baseplayer_shared.cpp:752-765`) for every command, then for the
+     eleven classes with no frame function of their own (`TfWeaponPrediction.Supported`) the holster frames'
+     `CheckEffectBarRegen`, `ItemBusyFrame`, `ItemPostFrame` over the base's, reloading in both forms (the scattergun's
+     whole-clip `FinishReload` included), `WeaponIdle` and the view model sequences each sends. A command reaching a path
+     not ported is refused: it commits nothing but the buttons. Refused: `SecondaryAttack` (firing is 3a's, below), a weapon switch,
+     `DoClassSpecialSkill` for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar, an inspect,
+     underwater fire, metal ammo, `auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`, `last_shot_crits`, an
+     activity outside the shared list. Not ported, since nothing here reads what they write: `WeaponSound`,
+     `DoAnimationEvent`, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`, `m_iConsecutiveShots`, the view
+     model event `AE_WPN_INCREMENTAMMO`. *Interpolated:* the weapon's sequences are asked of his view model's model with
+     empty pose parameters; `m_iWeaponMode` is primary; `m_nViewModelIndex` is 0; a hook that starts on him
+     (`AttributeHooks.OnOwner`) reads his own list and his weapons, not his wearables; movement leaves `m_nButtons` as
+     the command set it. The fields prediction writes but never restores (`m_iReloadStartClipAmount`, `m_IdealActivity`,
+     `m_nIdealSequence`) are on the entity (`ClientEntity.WeaponUnpredicted`), so a host checkpoint carries them. The
+     machine itself is shared by every copy of the host, since a checkpoint hands delegates over as they are, so the walk
+     ahead and the recorder run it on their threads; a lock guards its caches. ~~Open: the scripts are read at the first predicted command, where the engine precaches them at level start
+     (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`)~~: fixed 2026-12-16 (the weapon scripts paragraph).
+     `PostNetworkDataReceived`'s error check over the weapon fields is split off as B946 (D290). Tests: `TfWeaponPredictionConformanceTests` (15) and
+     `ViewerPresenterTests.WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt`, each branch
+     sabotaged one at a time. No predicted reload has been drawn: the test install has no scripts.
+  3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
+     impacts. **Read 2026-12-15**, split in two:
+     - 3a, the weapon state `PrimaryAttack` (`tf_weaponbase_gun.cpp:74-216`) writes: `CanAttack`
+       (`tf_player_shared.cpp:12208-12271`: CYOA PDA, passtime ball, `m_flStealthNoAttackExpire`, stealth, feign death,
+       taunt, phase, a lost round, kart, `no_attack`), `ApplyFireDelay` (`tf_weaponbase.cpp:1895-1929`), the crit roll
+       (`CalcIsAttackCritical`, `:1526-1577`, and its helper, `:1605-1783`), `RemoveProjectileAmmo`
+       (`tf_weaponbase_gun.cpp:373-412`), `m_flLastFireTime`, `m_iConsecutiveShots`, the punch angle (the BASE
+       `UpdatePunchAngles`, `:473-487`, since `FireProjectile` binds it non-virtually, so `CTFShotgun`'s is never reached
+       from there), the idle time, `m_iReloadMode`, `m_flLastPrimaryAttackTime`. Inputs the host lacks: the game rules'
+       `m_iRoundState`, `m_iWinningTeam`, `m_bPowerupMode`; `tf_weapon_criticals` (a demo's client is never connected to a
+       match server, so `GetCurrentMatchGroup` is invalid and `AreRandomCritsEnabled` is that convar unless powerup
+       mode, `tf_gamerules.cpp:2262-2275`, `tf_weaponbase.cpp:5862-5878`); `m_iCritMult`, `m_flObservedCritChance`; and
+       `gpGlobals->framecount`, which lets one crit check run per frame. The crit bucket, `m_nCritChecks`,
+       `m_nCritSeedRequests`, `m_flCritTime`, `m_iLastCritCheckFrame` and `m_flLastRapidFireCritCheckTime` are neither
+       sent nor predicted (`basecombatweapon_shared.cpp:564-574`, `:65-110`, `:1589-1637`): the client's own copy,
+       which re-prediction moves again. The roll's stream is the global `CUniformRandomStream`
+       (`Core/Primitives/UniformRandomStream.cs`, B415), reseeded only when the seed changes.
+       **Landed 2026-12-15** for the same eleven classes. The inputs are on the host: the game rules proxy's three
+       fields into `ClientEntityList.GameRules`, the player's `m_iCritMult`, `m_flStealthNoAttackExpire`,
+       `m_bFeignDeathReady`, `m_bHasPasstimeBall` and `m_bViewingCYOAPDA`, the weapon's `m_iConsecutiveShots`,
+       `m_nKillComboCount` and `m_flObservedCritChance` (none in the prediction data, `tf_weaponbase.cpp:231-248`, so
+       plain fields), the unsent crit state on the entity (`ClientEntity.WeaponCrits`, its bucket from
+       `tf_weapon_criticals_bucket_default` when the weapon is made), the server's convars and `FrameCount`, which
+       `DemoHost` counts once a host frame. `TfWeaponPrediction.PrimaryAttack` runs the press edge, `CanAttack`,
+       `ApplyFireDelay`, the blast-jump hooks, the crit roll, the fire animation, `RemoveProjectileAmmo`, the shot count,
+       the next attack, the idle time and the reload start. Refused in a shot: a projectile other than a bullet (the
+       building-rescue shotgun's bolt), a disguise the shot removes and `OnAttack`'s mark for death (both change
+       conditions, which nothing predicts here), and the two health-scaled attributes, whose `HealthFraction` the list
+       does not hold. *Not ported, no reader:* the punch angle, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`.
+       *Interpolated:* a demo's client is in no match group; `FrameCount` moves at the start of the host frame, where
+       only its change is read. *Ceiling:* the machine holds one global stream and mirrors none of the client's other
+       draws from it (`FX_FireBullets`, particles), which matters only to a roll whose seed matches the weapon's last.
+       Tests: `TfWeaponPredictionConformanceTests` (30), `ClientEntityWeaponFieldsConformanceTests` (17), sabotaged.
+     - 3b, the shot drawn: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and `CTFPlayer::FireBullet`
+       (`tf_player_shared.cpp:10273-10616`): tracers, impacts, sound, muzzle flash. The server's `TEFireBullets` leaves
+       the shooter out, so a point-of-view demo carries none of the recorder's own shots; the shot feed that draws the
+       others' is the timeline's (B415). **Split off as B945 by the owner (D290).**
+  4. Melee. **Landed 2026-12-15** for the `CTFWeaponBaseMelee` classes that override no frame, attack or crit function
+     on the client: `CTFBat`, `CTFBat_Fish`, `CTFClub`, `CTFFireAxe`, `CTFCrowbar` (`CTFBat::Smack`'s deflection is
+     `GAME_DLL`, `tf_weapon_bat.cpp:149-167`). `PrimaryAttack` and `Swing` (`tf_weaponbase_melee.cpp:187-323`): the
+     next primary and secondary attacks after `ApplyFireDelay`, idle at that plus `TimeIdleEmpy`, `m_flSmackTime` at
+     `SmackDelay`, `DoViewModelAnimation`'s `ACT_VM_HITCENTER` or a crit's `ACT_VM_SWINGHARD` (`:328-342`). The melee crit
+     helpers (`:1040-1132`) differ from the gun's in five ways: the mask is `( entindex() << 16 ) | ( player << 8 )`, the
+     chance 0.15, `m_nCritChecks` counts every prediction (no first-time test), `m_iNextMeleeCrit` at `MELEE_CRIT` crits
+     before the bucket, and the withdrawal multiplier is a fixed 0.5 (`basecombatweapon_shared.cpp:1621`);
+     `tf_weapon_criticals_melee` 0 sends the helper to the no-crits one and 2 the reverse. `ItemPostFrame`'s smack
+     (`:374-389`) puts the time back to -1 and `m_iNextMeleeCrit` to `MELEE_NOCRIT`; the client's `Smack` otherwise only
+     traces, plays and decals. `SecondaryAttack` (`:234-250`) holds attack 2 and waits 0.5. **`m_iNextMeleeCrit` is
+     networked and not predicted** (`tf_player_shared.cpp:380`, absent from the prediction data), so the receive writes
+     it only when an update carries it (`AnimationSent.NextMeleeCrit`), as `m_fEffects` is written; a plain
+     latest-value receive would undo the predicted smack's reset at the next packet. `m_flSmackTime` is neither sent nor
+     predicted, so it sits with `WeaponUnpredicted`, at 0 where `WeaponReset` writes -1 (the smack tests `> 0`, so the
+     two read alike). Refused: a demoman's swing (`EndClassSpecialSkill` may end a shield charge,
+     `tf_player_shared.cpp:12389-12416`), a spy's or engineer's secondary (`DoClassSpecialSkill`), and
+     `self_mark_for_death` (`ItemPreFrame` adds a condition, `:354-368`). *Not ported, no reader:*
+     `SetNextStealthTime`'s `m_flStealthNextChangeTime` (predicted, `tf_player_shared.cpp:460`, read only by the cloak),
+     `SendPlayerAnimEvent`, `PlaySwingSound`, `m_bConnected`, `m_bCurrentAttackIsDuringDemoCharge`, `m_bMiniCrit`.
+     Tests: `TfWeaponPredictionConformanceTests` (46), `ClientEntityWeaponFieldsConformanceTests` (19), sabotaged in
+     disjoint pairs. 5. Each weapon with its own `ItemPostFrame` or attack, one at a time. **The rocket launcher landed
+     2026-12-15** with the Direct Hit and the Air Strike: the client's `FireRocket` only plays the shoot sound
+     (`tf_weaponbase_gun.cpp:512-546`), and `CTFRocketLauncher`'s overrides (`tf_weapon_rocketlauncher.cpp:195-372`) act only
+     under `auto_fires_full_clip` or `can_overload`, both refused, or play sounds; `ShouldBlockPrimaryFire` matters only
+     after a gun's `SecondaryAttack`, also refused. So a rocket is the gun's shot with `TF_PROJECTILE_ROCKET` accepted.
+     The Air Strike needed `GetMaxClip1`'s `clipsize_increase_on_kill` (`tf_weaponbase.cpp:594-600`), which adds the
+     owner's `m_iDecapitations` (networked, `tf_player_shared.cpp:381`, not predicted and never written by the client),
+     now received and passed to `TfAmmo.MaxClip1`. The HUD's caller still passes none: the timeline's player does not
+     carry it. Not run: the Mortar (its own `SecondaryAttack` and frames), the crossbow, and the Beggar's Bazooka
+     (`auto_fires_full_clip`). Tests: `Run_ARocketLauncherFiring_TakesARocketAndWaitsItsFireDelay`,
+     `Run_AFullAirStrikeAfterKills_ReloadsIntoTheClipTheKillsGrew`, the refusal test's `SyringeProjectile`, and
+     `TfAmmoConformanceTests.MaxClip1_KillsWithClipSizeIncreaseOnKill_AddUpToTheAttribute`, sabotaged. **The grenade
+     launcher landed 2026-12-15** (`CTFGrenadeLauncher` alone; `CTFCannon` charges and is not run). Its `PrimaryAttack`
+     (`tf_weapon_grenadelauncher.cpp:176-215`) without a charge, since `CanCharge` is the cannon's (`:518-526`), is
+     `LaunchGrenade` (`:381-431`): the crit, `SendWeaponAnim(ACT_VM_PRIMARYATTACK)`, whose override skips the send while
+     `GetActivity()` (the translated `m_Activity`) already equals the untranslated activity (`:320-341`), the shot
+     (`FirePipeBomb` on the client is the shoot sound alone, `tf_weaponbase_gun.cpp:647-649`, so the pipe family 3, 4,
+     14 and 17 is accepted), then `PostFire` (`:347-376`) with no health, Halloween or blast-jump hook. It has no
+     `OnAttack` or `RemoveDisguise`. Attack2 does nothing on the client (`SecondaryAttack` is `GAME_DLL`, `:491-502`),
+     so a demoman's attack2 no longer refuses with it. Refused: `auto_fires_full_clip_all_at_once`, whose loop reseeds
+     per pipe. Skipped with a reader check: `m_flDetonateTime` (the cannon's), and `m_iGoalTube` and
+     `m_flBarrelRotateBeginTime`, which the override writes and only the timeline's chamber reads; when the host draws
+     the chamber it needs the predicted goal tube. Tests: `Run_AGrenadeLauncherFiring_TakesAPipeAndWaitsItsFireDelay`,
+     `Run_AGrenadeLauncherAlreadyFiring_LetsTheFireAnimationContinue`,
+     `Run_AttackWithAttack2_FiresAGrenadeLauncherButRefusesAGunsSecondary`, the refusal test's `FullClipAllAtOnce`,
+     sabotaged in two disjoint runs and a third. **The bottle and the breakable sign landed 2026-12-15**
+     (`CTFBreakableMelee`, `tf_weapon_bottle.h:18-75`): their only frame override is `Smack`, which breaks the weapon on
+     a crit's `ConnectedHit` (`tf_weapon_bottle.cpp:176-184`), set by the swing trace (`tf_weaponbase_melee.cpp:959-966`)
+     that this machine cannot run, so a crit's smack refuses; any other smack is the bat's. The Caber
+     (`CTFStickBomb`) detonates on any connected smack and is not run. Test:
+     `Run_ASmackThatNeedsTheTrace_IsRefused`'s bottle cases, both halves sabotaged. **The shovel landed 2026-12-15**: `CTFShovel`
+     overrides `PrimaryAttack` only for `air_jump_on_attack`, an impulse on an airborne owner
+     (`tf_weapon_shovel.cpp:49-91`), which refuses whatever the ground flag says; `GetSpeedMod` is the movement's
+     maximum speed, set by a think (`:123-188`), and not this machine's. Test:
+     `Run_AShovelSwing_IsTheMeleeSwingUnlessItAirJumps`, red first, the refusal sabotaged. **The bonesaw landed
+     2026-12-15**: its `SecondaryAttack` taunts on the server alone (`tf_weapon_bonesaw.cpp:45-61`), and its
+     `DoMeleeDamage` (`:81-118`) counts a head on an enemy hit under `add_head_on_hit` or
+     `ubercharge_preserved_on_spawn_max`, which needs the trace, so a smack with either refuses. The bottle's test is
+     now `Run_ASmackThatNeedsTheTrace_IsRefused` (5 cases), red first for the bonesaw, both attributes sabotaged.
+     **The fists landed 2026-12-15**: `CTFFists::PrimaryAttack` and `SecondaryAttack` (`tf_weapon_fists.cpp:52-96`)
+     punch with either button through `Swing` in the button's mode, swapped by `IsViewModelFlipped`
+     (`tf_weaponbase.cpp:5685-5704`), the item's `flip_viewmodel` against `TeamFortress_ShouldFlipClientViewModel`, which
+     for a player not spectating is the watcher's `cl_flipviewmodels` (`c_baseviewmodel.cpp:96-109`), now
+     `TfWeaponPrediction.FlipViewModels`, false until the host hands it the setting. The mode picks the script's
+     delays and `ACT_VM_HITLEFT` or `ACT_VM_HITRIGHT` (`:154-178`); a control stun refuses only the secondary punch;
+     there is no `EndClassSpecialSkill` or `OnAttack`. Tests: `Run_AFistsPunch_SwingsTheHandItsModeNames` (5),
+     `Run_AFistsPunch_CritsHardAndStunsOnlyTheSecondary` (3), red first, sabotaged in two disjoint runs. **The wrench
+     landed 2026-12-15**: `CTFWrench`'s client `Smack` traces for a building and plays effects
+     (`tf_weapon_wrench.cpp:145-199`), and its client `ItemPostFrame` (`:205-240`) opens the Eureka Effect's teleport
+     menu on a reload under `alt_fire_teleport_to_spawn`, which refuses; the Gunslinger (`CTFRobotArm`) is not run.
+     Test: `Run_AWrenchSwingWithReload_SwingsUnlessReloadOpensTheTeleportMenu`, red first, the reload check sabotaged.
+     **The swords landed 2026-12-15** (`CTFSword`, `CTFKatana`): `CTFDecapitationMeleeWeaponBase`'s
+     `TranslateViewmodelHandActivityInternal` (`tf_weapon_sword.cpp:89-151`) maps a demoman's activities to their
+     `_SPECIAL` forms before the base translation unless the item's slot is the all-class melee, now
+     `ViewModelActivities.ForDemomanDecapitation`, applied only inside the hands (`econ_entity.cpp:333-346`).
+     `CTFSword::WeaponIdle` (`:472-511`) rolls `RandomFloat` for a sound when it can decapitate, which refuses. A
+     demoman's swing still refuses at `EndClassSpecialSkill`, so his sword runs only its other frames.
+     `CTFKatana::GetActivityWeaponRole` is the player's animation's. Tests:
+     `Run_ASwordIdling_AsksADemomansHandsForTheSpecialActivity` (3),
+     `Run_ASwordThatDecapitatesIdling_IsRefusedForItsSoundRoll` (2), red first, sabotaged in two runs.
+     **The sticky launcher landed 2026-12-15** (`CTFPipebombLauncher`). Core now receives `m_flChargeBeginTime` (predicted,
+     into `WeaponSent`) and `m_iPipebombCount` (networked only) from `DT_PipebombLauncherLocalData`
+     (`tf_weapon_pipebomblauncher.cpp:40-63`). A press begins the charge on `ACT_VM_PULLBACK` (`:185-232`). A release, or a
+     held charge at `GetChargeMaxTime` (4 s through `stickybomb_charge_rate`), launches it through `LaunchGrenade`
+     (`:278-351`). `Reload` refuses while charging (`:643-649`). The engine's `WeaponIdle` launch (`:251-273`) is folded
+     into the post-frame launch: it has the same condition, and the launch writes over all the idle writes, so a test cannot
+     tell them apart. `SecondaryAttack` (`:428-469`) refuses when bombs are out, because it detonates through the client's
+     bomb list, which we do not hold. A demoman is taken to wear a shield there. The charge sound, the statistics and the
+     Scottish Resistance's bomb highlight think (`:224-248`, drawn on the bombs) are effects that are not ported. Tests:
+     `Run_AStickyLauncherPressed_BeginsTheChargeOnThePullback`, `Run_AStickyLauncherReleased_LaunchesTheCharge` (3),
+     `Run_AStickyLauncherHeld_LaunchesAtItsMaximumCharge` (4, including the lowered weapon, whose launch can only be
+     the post-frame's), `Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut` (2), and two more fields in
+     `Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads`. All red first, sabotaged in two disjoint runs.
+     **The minigun landed 2026-12-15** (`CTFMinigun`). Core receives `m_iWeaponState` (predicted, `DT_WeaponMinigun`)
+     into `WeaponSent.WeaponState`. `SharedAttack` (`tf_weapon_minigun.cpp:226-469`) is ported: the start-up wait, firing
+     through the gun's `PrimaryAttack` and an idle 0.2 s later, spinning, and dry fire. Its `ItemPostFrame` empty-sound
+     hold, its fire-loop `SendWeaponAnim`, and the gun's no-clip `fast_reload` playback rate (`tf_weaponbase_gun.cpp:165-181`,
+     which earlier refused) are ported too. These refuse:
+     - `WindUp` and `WindDown`, which add and remove `TF_COND_AIMING`, so every spin-up from idle and every wind-down
+       refuses.
+     - `HandleFireOnEmpty` on a spun gun, which reads the last command's `m_iWeaponMode`, a value the client keeps and we
+       do not.
+     - The Huo-Long Heater's ring of fire and `uses_ammo_while_aiming`, which time themselves on client-only fields.
+
+     So the predicted frames are the ones between wind-up and wind-down. Not held, because only effects read them:
+     `m_bCritShot` (the muzzle effect), `m_flStartedFiringAt` and `m_flStartedWindUpAt` (the shot's spread and damage),
+     and the barrel's target velocity that `SendWeaponAnim` sets (`:945-958`). The timeline draws the barrel from the
+     state, so the host's barrel needs that velocity when it draws one. Tests: `Run_AMinigunFiring_TakesARoundAndIdlesAFifthLater`
+     (2), `Run_AMinigunAlreadyFiring_LetsTheFireAnimationLoop` (2), `Run_AMinigunStartingToFire_FiresOrSpinsOnItsButtons`
+     (3), `Run_AMinigunSpinning_FiresOnAttackAndSpinsOnAttack2` (4), `Run_AMinigunWindingUpOrDown_IsRefusedForTheAimingCondition`
+     (3), `Run_AMinigunOutOfAmmo_IsRefusedOnlyWhileSpun` (2), and two refusal cases. The unsupported-class case is now the
+     Wrangler. All red first, sabotaged in two disjoint runs (twelve sabotages).
+     **The bow was read and deferred**: every pull-back adds `TF_COND_AIMING` and every launch removes it
+     (`tf_weapon_compound_bow.cpp:105-264`), so all its attack frames would refuse. It also reads
+     `IsViewModelSequenceFinished` and `m_bNoFire`.
+     **The flamethrower landed 2026-12-15** (`CTFFlameThrower`), for its airblasts and idles. Core receives
+     `DT_WeaponFlameThrower`'s `m_iWeaponState` and `m_flChargeBeginTime` (both predicted) into the minigun's and the
+     sticky launcher's fields. Its `ItemPostFrame` (`tf_weapon_flamethrower.cpp:536-657`) calls no base. These parts are
+     ported: `SecondaryAttack` (`:1152-1224`), `FireAirBlast` (`:965-1049`) with its refire scales and ammo cost, the
+     both-attacks exploit fix, the idle gate on the airblast animation's end, and the charged airblast. Two client fields
+     the engine neither sends nor restores sit in `WeaponUnpredicted`: `m_flSecondaryAnimTime` and `m_bFiredBothAttacks`.
+     These refuse:
+     - A due flame. `PrimaryAttack` traces from the eye to the muzzle against the world and its entities, and holds its
+       fire behind a wall (`:723-741`). This machine has no trace with that filter, so a due flame refuses, and so does
+       every frame that starts with the flame lit. A lit flame is forced to fire for 0.2 s by
+       `m_flMinPrimaryAttackBurstTime`, and only the refused lighting frame sets it (`:757-760`, `:591-593`).
+     - `mod_flamethrower_spinup_time`, whose `m_flSpinupBeginTime` is client-only.
+     - `set_buff_type`'s `UseRage`, which asks `IsAllowedToTaunt`.
+     - `firing_forward_pull`, whose idle removes `TF_COND_SPEED_BOOST`.
+
+     *Interpolated:* the airblast state is taken to hold no burst window. It is entered here only from idle or from
+     itself, but a received airblast state that the server reached from a lit flame would hold one for at most 0.2 s.
+     Not held, because only effects read them: `m_bCritFire`, `m_bHitTarget`, the flame manager, and the sounds.
+     Tests: `Run_AFlamethrowerAirblast_BlastsAndWaitsItsRefire` (7), `Run_AFlamethrowerAirblastNotYetDue_DoesNothing` (2),
+     `Run_AFlamethrowerFlame_IsRefusedAtTheWallTrace` (3), `Run_AFlamethrowerAfterBothAttacks_DropsAttackForAFrame` (2),
+     `Run_AFlamethrowerAfterAnAirblast_IdlesOnceItsAnimationEnds` (3), `Run_AChargedFlamethrower_BlastsOnRelease` (3),
+     two refusal cases, and `ClientEntityWeaponFieldsConformanceTests.Apply_AFlamethrower_TakesItsStateAndCharge` (2).
+     All red first, sabotaged in two disjoint runs (fourteen sabotages).
+     **The sniper rifle landed 2026-12-15** (`CTFSniperRifle` and the Bazaar Bargain's `CTFSniperRifleDecap`; the
+     Classic has its own frame and is not run). Core receives `DT_SniperRifleLocalData.m_flChargedDamage` into
+     `WeaponSent.ChargedDamage` and `DT_TFPlayerShared.m_bJumping` into `PlayerSent.Jumping`. `m_flUnzoomTime`,
+     `m_flRezoomTime` and `m_bRezoomAfterShot` are predicted and never sent, so they sit in `WeaponHeld`, made at
+     `ResetTimers`' -1 (`tf_weapon_sniperrifle.cpp:168-195`). Its `ItemPostFrame` (`:329-432`) calls no base. These parts
+     are ported: the charge and uncharge with `ApplyChargeSpeedModifications` and `SniperRifleChargeRateMod`, the jump's
+     reset, `Fire` (`:784-854`) with `ApplyScopeSpeedModifications` and `SetRezoom`, `HandleNoScopeFireDeny`, a
+     cancelled rezoom, a rezoom with no ammo, and `CanFireCriticalShot` with no headshot (a crit boost only). These refuse:
+     - Every zoom: `Zoom`, `ZoomIn`, `ZoomOut`, `ZoomOutIn` and `ToggleZoom` add or remove `TF_COND_ZOOMED` and
+       `TF_COND_AIMING` and move the field of view. So a due unzoom, a due rezoom with ammo, a due attack2 with no timer
+       waiting, a zoomed jump, and a zoomed rifle that cannot attack all refuse. `Zoom`'s jump test reads the field of
+       view, which is not held either.
+     - `mult_sniper_charge_per_sec_with_enemy_under_crosshair` unless it is 1, whose trace for an enemy is not run.
+     - A reload with `set_buff_type`: `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held, so it refuses
+       whatever the meter says. This refuses more than the engine changes, never less.
+
+     **Host wiring (D283):** the movement writes `PredictedPlayer.Jumping`, and the weapon reads `PlayerSent.Jumping`.
+     The host must copy the first into the second between the movement and the weapon frame of each command, as
+     `m_Shared.m_bJumping` is one field in the engine. Nothing in production runs the machine yet, so nothing copies it.
+     Not held, because only effects read them: `m_bPlayedBell`, `m_bWasAimedAtEnemy` (the beep), and the sniper dot.
+     Tests: `Run_ASniperRifle_ChargesWhileAimingAndUnchargesOtherwise` (11), `Run_ASniperRifleJumpingOrNotDue_HoldsNoChargeOrKeepsIt`
+     (3), `Run_ASniperRifleShot_SpendsTheChargeAndTimesTheRezoom` (6), `Run_ASniperRifleShot_RollsNoRandomCrit` (2),
+     `Run_ASniperRifleThatMustBeZoomed_DeniesAnUnzoomedShot` (3), `Run_ASniperRifleRezoom_IsCancelledOrEndsWithoutAmmo` (4),
+     six refusal cases, and two Core receive tests (4). Red first, sabotaged in two disjoint runs (seventeen sabotages).
+     The zoomed rifle that cannot attack has no test: its refusal and its absence leave the same output, because the
+     frame returns there either way. The movement half of `m_bJumping` is
+     `TfGameMovementModeConformanceTests.ProcessMovement_JumpingFromTheGround_SetsJumping` and
+     `ProcessMovement_AJumpThatLandsOrMeetsWater_ClearsJumping`.
+
+     **The medigun (2026-12-15):** `CWeaponMedigun`'s frame is ported (`tf_weapon_medigun.cpp:1531-1631`; read from
+     published source). It calls no base frame. What runs:
+     - A gun that cannot attack detaches and returns (`RemoveHealingTarget`, `:1655-1746`): the target is cleared, and a
+       healing gun sends `ACT_MP_ATTACK_STAND_POSTFIRE` and stops healing.
+     - With the attack up, a healing gun detaches the same way. `m_bAttacking` is false at the start of every frame.
+     - `tf_medigun_autoheal` (a client convar, 0 by default; `TfWeaponPrediction.MedigunAutoHeal`) latches the button in
+       `m_bCanChangeTarget`, and a healing gun that is no longer the active weapon detaches.
+     - The übercharge is denied when the charge is short of full, or short of the Vaccinator's quarter chunk, or already
+       draining. A Vaccinator already under its resist's übercharge returns, unless a patient lacks that condition.
+     - `CWeaponMedigun::WeaponIdle` waits for the idle time before the base's lowered branches.
+
+     What refuses:
+     - Every heal. `PrimaryAttack` finds its patient with traces this machine does not run, and with autoheal a healing
+       gun heals with the button up.
+     - Every release, because it adds conditions. `CanRecieveMedigunChargeEffect`'s deny only plays a sound, but this
+       port refuses it too, which refuses more than the engine changes, never less.
+     - A holstered medigun with a released charge, whose `ItemHolsterFrame` runs `DrainCharge`, which is not ported.
+
+     New fields: `WeaponSent.Healing`, `Attacking`, `ChargeRelease`, `ChargeLevel` (the local or the non-local table) and
+     `HealingTarget` (resolved through its serial); `WeaponHeld.CanChangeTarget`, true at creation; and
+     `ClientEntity.MedigunResistType`, networked and not predicted. Not held: `m_bHolstered`, which no frame here
+     writes; `m_bAttack2Down`, `m_bAttack3Down` and `m_bReloadDown`, whose only readers are the server's or the drain;
+     `m_hLastHealingTarget`, which only the server reads; and `m_DetachedTargets`, whose only reader is `DrainCharge`.
+     **Porting `DrainCharge` (from `ConditionThink` or the holster frame) must add that list first.** The active gun's
+     drain runs in the player's condition think, outside the weapon command, so the predicted charge is the received one.
+     Tests: five Scene tests (17 cases), three refusal cases, and one Core receive test (3). The refusal and release
+     cases passed while red, because an unsupported class refuses everything. Sabotage covered them: four disjoint
+     runs, thirteen sabotages, every one reddening a test. In one run I predicted four reddened tests and got one. The
+     prediction was wrong, not the suite: the base idle checks the time itself except on the lowered-activity branch.
+
+     **The compound bow (2026-12-15):** `CTFCompoundBow`'s frame is ported (`tf_weapon_compound_bow.cpp:435-477`, over
+     `CTFPipebombLauncher`'s; read from published source). What runs:
+     - After a lower, `m_bNoFire` holds the arrow back: `PrimaryAttack` (`:179-264`) returns while it is set, and the
+       bow idles. It clears only when both buttons are up.
+     - A drawn arrow held short of full charge changes nothing (`GetCurrentCharge`, `:281-287`).
+     - `SecondaryAttack` (`:330-333`) and a bow that cannot attack reach `LowerBow` (`:338-358`), which does nothing with
+       no arrow nocked.
+     - `Reload`'s wait for the next attack (`:621-626`) is met by every caller, so only the pipebomb launcher's charge
+       guard is extended to the bow.
+
+     What refuses:
+     - Nocking an arrow, a release (`LaunchGrenade`, `:105-174`), and a lower of a nocked arrow.
+     - The switch once the last arrow is gone (`:449-453`).
+     - Three idles that wait on `IsViewModelSequenceFinished`, which this port does not hold: the shot's, once both
+       buttons are up, and a full charge's (`:462-471`).
+
+     New field: `WeaponSent.NoFire` (`DT_WeaponCompoundBow.m_bNoFire`). The `SendWeaponAnim` remaps for the pull-back and
+     the drawn idle are unreachable by a frame that does not refuse, so they are not ported.
+     Tests: two Scene tests (5 cases), six refusal cases, and one Core receive test (2). Red first. Sabotage: nine
+     sabotages over three runs, every one reddening a test. Two cases were found vacuous on the way and fixed:
+     `BowLower` changed nothing when not lowered until the bow was given `NoFire`, so the frame idles; and the
+     shot-playing refusal was masked in a grouped run by the `NoFire` sabotage beside it, so it ran alone.
+
+     **The knife (2026-12-15):** `CTFKnife`'s frame is ported over the melee one (`tf_weapon_knife.cpp:560-594`; read
+     from published source). What runs:
+     - `m_bWasTaunting` latches while the owner taunts. The frame the taunt ends clears it, and `CanDeploy`
+       (`:521-532`) lets a regrown Spy-cicle stay out.
+     - `BackstabVMThink` (`:637-692`) runs only in its seven idle activities. A knife that cannot attack lowers a raised
+       hand with `ACT_BACKSTAB_VM_DOWN`, and the trace's answer does not matter there.
+     - With the hand raised, `SendWeaponAnim` (`:697-716`) plays an idle as `ACT_BACKSTAB_VM_IDLE`.
+     - `SecondaryAttack` (`:295-310`) asks no `CanAttack`, unlike the melee base, and returns while attack2 is held.
+
+     What refuses:
+     - An idling knife that can attack, at the swing trace, every frame.
+     - The stab (`:176-290`), at the same trace and at `RemoveDisguise`.
+     - The cloak, in `DoClassSpecialSkill`.
+     - A taunt's end on a Spy-cicle not yet regrown, which switches to the sapper.
+     - Your Eternal Reward's disguise impulse above 200 while disguised (`:617-632`, `tf_player_shared.cpp:8686-8725`).
+       It runs in the pre, busy and holster frames, so it refuses for a holstered knife too. The impulse is the
+       command's, latched before the frames (`prediction.cpp:912-923`).
+
+     New fields: `WeaponSent.ReadyToBackstab` (`DT_TFWeaponKnife.m_bReadyToBackstab`) and
+     `WeaponUnpredicted.WasTaunting`. `CanDeploy`'s write of `m_bKnifeExists` is not made: `ClientEntity.Item` is rebuilt
+     from the received state, and nothing in prediction reads the field. The crit helpers and `SendPlayerAnimEvent` run
+     only in the refused stab.
+     Tests: three Scene tests (6 cases), five refusal cases, and one Core receive test (2). Red first; the refusal cases
+     passed while red, because an unsupported class refuses everything. Sabotage: eleven sabotages over three runs,
+     every one reddening a test. In one run I predicted five reddened tests and got six. The regrown test's activity is
+     not an idle, so it depends on the idle gate too.
+
+     **The Gunslinger (2026-12-15):** `CTFRobotArm`, a `CTFWrench`, is ported (`tf_weapon_wrench.cpp:468-593`; read
+     from published source). What runs:
+     - `PrimaryAttack` restarts a combo older than `ROBOARM_COMBO_TIMEOUT` (1 second, `:32`). A third hit due makes the
+       swing a melee crit before the base asks `CanAttack`.
+     - `DoViewModelAnimation` plays `ACT_ITEM2_VM_SWINGHARD` on the third hit and `ACT_ITEM2_VM_HITCENTER` otherwise.
+       The crit does not choose the animation.
+     - The wrench's teleport refusal now covers the arm, which inherits `CTFWrench::ItemPostFrame`.
+
+     What refuses: every smack. `Smack` counts the combo from the swing trace (`:490-527`).
+     `WeaponIdle`'s big idle is `GAME_DLL` alone, so the client runs the base idle.
+
+     New fields: `WeaponHeld.ComboCount` and `LastComboHit`, predicted and not sent (`:64-68`). Not held: `m_bBigIdle` and
+     `m_bBigHit`, written only by the refused smack and read only by the server.
+     Tests: one Scene test (3 cases) and two refusal cases. Red first. Sabotage: five sabotages over two runs, each
+     reddening a test. The teleport case was vacuous until given attack2's latch, because a held reload skips the idle.
+
+     **The PDAs (2026-12-15):** the engineer's build and destroy PDAs and the spy's disguise kit are ported
+     (`tf_weapon_pda.cpp:89-119`, `:263-294`; read from published source). On the client they differ only in their menu.
+     What runs:
+     - `SecondaryAttack` latches attack2 and waits half a second. With the latch set it does nothing. This is the
+       knife's body with its delay written out, so the two share one method.
+     - A PDA's attack with no primary ammo reaches `HandleFireOnEmpty`, as the base frame does
+       (`basecombatweapon_shared.cpp:1758-1764`).
+
+     What refuses:
+     - `PrimaryAttack`'s `SelectLastItem`, a switch.
+     - The cloak, in `DoClassSpecialSkill`.
+     - The disguise kit's `ProcessDisguiseImpulse` on any impulse above 200, disguised or not, in its pre, busy and
+       holster frames. A holstered kit refuses too.
+
+     Not checked: the PDAs' own script keys. The shipped scripts are encrypted, so grep cannot read them. A PDA whose
+     received `m_iPrimaryAmmoType` is metal is refused at the frame's start whatever its frame does.
+     Tests: one Scene test (3 cases, one a control that passed while red) and three refusal cases. Red first. Sabotage:
+     four sabotages over two runs, each reddening a test.
+
+     **The builder and sapper (2026-12-15):** `CTFWeaponBuilder` and `CTFWeaponSapper` are ported
+     (`c_tf_weapon_builder.cpp:143-158`, `c_tf_weapon_builder.h`; read from published source). The client overrides no
+     `PrimaryAttack` and no frame.
+     What runs:
+     - `SecondaryAttack` latches attack2 and waits 0.2 seconds. This is the PDA's body with the latch set before the skill.
+       A refusal discards the latch, so the order changes nothing.
+     What refuses:
+     - The attack. The client runs the base attack, and the server's `CTFWeaponBuilder::PrimaryAttack` replaces it with
+       the placement.
+     - The cloak, in `DoClassSpecialSkill`.
+     Not checked: the sapper's `sapper_deploy_time` and `m_flChargeBeginTime`. The server sets both, and no client frame
+     reads them.
+     Tests: two cases added to the PDA test (the builder's latched case is a control that passed while red) and two
+     refusal cases. Red first. Sabotage: three sabotages in one run, 6 reds against 6 predicted. The shared cloak
+     sabotage also reddened the knife's and the PDA's cloak cases.
+
+     **The Frontier Justice (2026-12-15):** `CTFShotgun_Revenge` is ported (`tf_weapon_shotgun.cpp:132-146`,
+     `tf_player_shared.cpp:14472-14488`, `tf_weaponbase.cpp:6647`; read from published source). Its shot is the
+     shotgun's, then `SetRevengeCrits( n - 1 )`.
+     What runs:
+     - The shot with no revenge crits and no `TF_COND_CRITBOOSTED`. The decrement clamps to the 0 it holds and changes no
+       condition.
+     What refuses:
+     - A shot with revenge crits. `m_iRevengeCrits` is not predicted (absent from `CTFPlayerShared`'s prediction data,
+       `tf_player_shared.cpp:444-469`), and spending the last one removes the condition.
+     - A shot with none left and `TF_COND_CRITBOOSTED` from anywhere, which the shot removes when
+       `CanHaveRevengeCrits` holds. That hook reads attributes, so the refusal covers more than it needs to and never less.
+     New field: `ClientEntity.RevengeCrits`, received from `DT_TFPlayerShared.m_iRevengeCrits` (`:382`).
+     Tests: one shotgun case, two refusal cases and one Core field. Red first (Core 1 of 32; the Scene case reddened with
+     the class removed). Sabotage: three runs, 4 reds against 4 predicted.
+
+     **The Loose Cannon (2026-12-15):** `CTFCannon` is ported (`tf_weapon_grenadelauncher.cpp:50-67`, `:176-253`,
+     `:347-431`, `:518-564`; read from published source). It is the grenade launcher with `CanCharge`, which holds with
+     `grenade_launcher_mortar_mode`.
+     What runs:
+     - The press lights the fuse, `m_flDetonateTime = curtime + length`, and plays the pull-back. Once lit, the press
+       plays only the client's charge effects.
+     - After the base frame, a lit fuse launches on attack's release with a pipe loaded. Past its time it misfires,
+       rolling the crit, and launches.
+     - `PostFire` puts the fuse out, and so does a press that cannot attack.
+     - Without the attribute it fires as the grenade launcher does.
+     New field: `WeaponSent.DetonateTime`, received from `DT_WeaponGrenadeLauncher.m_flDetonateTime`.
+     Not held: the charge sound and fuse effects, which are the client's alone.
+     Tests: three Scene tests (7 cases, three of them controls) and one Core field. Red first (Scene 4 of 228, Core 1 of
+     34). The cannot-attack test was written after the code; its red came from sabotage. Sabotage: three runs, 6 reds
+     against 6 predicted.
+
+     **The syringe gun (2026-12-15):** `CTFSyringeGun` is ported (`tf_weapon_syringegun.cpp:58-122`; read from published
+     source). It overrides only the switch's speed, the shot's ammo and `HasPrimaryAmmo`.
+     What runs: the base frame, reload and idle included.
+     What refuses:
+     - The shot. `FireNail` makes a client `CTFProjectile_Syringe` and draws spread from the random stream
+       (`tf_weaponbase_gun.cpp:604-642`).
+     - Every frame under `ubercharge_ammo`, whose ammo is the medigun's charge rather than the clip.
+     Tests: one reload case, two refusal cases. Red first (Scene 1 of 233; the refusals passed while the class was
+     unsupported). Sabotage: one run, 3 reds against 3 predicted, the existing `SyringeProjectile` case among them.
+
+     **The Shortstop (2026-12-15):** `CTFPistol_ScoutPrimary` is ported (`tf_weapon_pistol.cpp:94-223`; read from
+     published source). It is the pistol with a shove.
+     What runs: the shove, if `CanAttack` says yes. It plays `ACT_SECONDARY_VM_ALTATTACK` and waits 0.6 to the next shot
+     and 1.5 to the next shove.
+     Not held: `m_flPushTime`. Only its own `Push` reads it, and that body counts a statistic on the client (D180).
+     Tests: one Scene test (2 cases, the cloaked one a control that passed while red). Red first (Scene 1 of 235).
+     Sabotage: one run, 2 reds against 2 predicted.
+
+     **The Soda Popper (2026-12-15):** `CTFSodaPopper` is ported (`tf_weapon_shotgun.h:154-167`,
+     `tf_weapon_shotgun.cpp:459-494`; read from published source). It inherits the scattergun's `Reload`, `FireBullet`
+     and `FinishReload` unchanged, so it joins the scattergun set. Its client `ItemBusyFrame` is the base's.
+     What refuses: every secondary. `SecondaryAttack` adds `TF_COND_SODAPOPPER_HYPE` on a full hype meter, which is the
+     movement's and not the weapon command's to read, so it refuses with every gun's secondary. A hype-buffed scout's
+     secondary changes nothing and refuses too: more than needed, never less.
+     Tests: one reload case, one refusal case. Not run red before the code; the reload case reddened with the class out
+     of the scattergun set. Sabotage: two runs, 3 reds against 3 predicted (the gun-secondary sabotage also reddened the
+     rocket launcher's existing case).
+
+     **The revolver (2026-12-15):** `CTFRevolver` is ported (`tf_weapon_revolver.cpp:58-182`, `tf_weapon_revolver.h:49-51`;
+     read from published source).
+     What runs:
+     - The shot, the gun's.
+     - `CanFireCriticalShot` with no headshot and no target: unboosted, it crits only when `set_weapon_mode` is not 1.
+       "Base revolver still randomly crits. Ambassador doesn't." This is the SMG's rule, so the two share it.
+     - `DefaultReload`, which does not reload a cloaked spy's revolver or one whose feign-death watch is raised.
+     What refuses:
+     - A shot under `last_shot_crits` while `TF_COND_CRITBOOSTED` is held, which the shot removes.
+     - The Diamondback's shot (`sapper_kills_collect_crits` 1) with revenge crits, one of which it spends.
+     Not held: `m_flLastAccuracyCheck`, read only by the spread and the damage type (D180).
+     `CTFRevolver_Secondary` has no link of its own in the SDK, so no demo names it.
+     Tests: two Scene tests (5 cases, three of them controls that passed while red) and two refusal cases. Red first
+     (Scene 2 of 244). Sabotage: one run, 5 reds against 5 predicted.
+
+     **The Cleaner's Carbine (2026-12-16):** `CTFChargedSMG` is ported (`tf_weapon_smg.cpp:83-172`; read from published
+     source). It is the SMG, whose `CanFireCriticalShot` it inherits.
+     What refuses: every secondary. `SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`, which is
+     not held, so it refuses with every gun's. Below a full charge the real secondary does nothing: refusing is more than
+     needed, never less.
+     Tests: one reload case, two crit cases and one refusal case. Red first (Scene 2 of 248). Sabotage: two runs, 4 reds
+     against 4 predicted.
+
+     **The Crusader's Crossbow and the arrow kinds (2026-12-16):** `CTFCrossbow` is ported
+     (`tf_weapon_rocketlauncher.cpp:673-787`; read from published source). It is a rocket launcher firing a healing bolt.
+     The client's `FireArrow` only plays the shoot sound (`tf_weaponbase_gun.cpp:775-807`). So every kind the switch sends
+     to it is now a predicted shot: the arrow, the healing bolt, the repair bolt, the festive arrow and the festive healing
+     bolt. The grappling hook is the exception, because it overrides `FireProjectile`. This also predicts the Rescue
+     Ranger's shot. Its class overrides only the projectile's speed, its gravity and the view model's flip
+     (`tf_weapon_shotgun.cpp:507-523`), and the server alone reads all three.
+     A held secondary blocks the shot. `CTFRocketLauncher::ShouldBlockPrimaryFire` is `!AutoFiresFullClip()` (`:283-286`),
+     and the base frame skips the primary after it (`basecombatweapon_shared.cpp:1730-1757`). Among the classes run, only
+     the crossbow's secondary reaches that line without refusing.
+     What refuses: the milk bolt (`fires_milk_bolt`). It fires and writes `m_flRegenerateDuration` and
+     `m_flLastUsedTimestamp`. Both are received but not predicted (`:128-141`).
+     Not run: `Holster`, because a switch refuses the whole command.
+     Tests: five arrow-kind cases, two crossbow cases and one refusal case. Red first (Scene 6 of 256). The refusal case at
+     first held only the secondary, and an unrefused frame changed nothing there, so its sabotage did not redden it. It now
+     also holds the primary, so an unrefused frame moves the fire duration. Sabotage: three runs, 8 reds against 8
+     predicted. Run one had two sabotages in at once, so its milk-bolt red is not counted; run two checked that case alone.
+
+     **The flare gun (2026-12-16):** `CTFFlareGun` is ported (`tf_weapon_flaregun.cpp:115-383`; read from published
+     source). The client's `FireFlare` only plays the shoot sound (`tf_weaponbase_gun.cpp:737-770`), so the flare kind
+     joins the predicted shots. On the client, `SecondaryAttack` is only the Detonator's guards. The detonation is
+     `GAME_DLL` alone (`:147-173`). The class keeps the base `ShouldBlockPrimaryFire`, which is false, so a held secondary
+     does not stop the shot.
+     What refuses: a lit `m_flChargeBeginTime`. It is received and not predicted (`:28-35`). It stops the attack, and the
+     frame stops the charge (`:115-142`, `:248-276`).
+     At first the field was not received. `WeaponSent.ChargeBeginTime` is read by table-qualified name, and only the
+     pipebomb launcher's and the flamethrower's tables were named, so the guard could never fire on a real demo. The
+     follow-up commit receives `DT_WeaponFlareGun.m_flChargeBeginTime` too
+     (`Apply_AFlareGun_TakesChargeBeginTime`; red first, Core 1 of 36). Only the Manmelter's secondary lights it, so on
+     this class the guard is defensive.
+     Not run: `Holster` and `Deploy`, because a switch refuses the whole command.
+     Tests: two firing cases and one refusal case. Red first (Scene 2 of 259). Sabotage: three runs, 6 reds against 6
+     predicted.
+
+     **Jarate, Mad Milk and the cleaver (2026-12-16):** `CTFJar`, `CTFJarMilk` and `CTFCleaver` are ported
+     (`tf_weapon_jar.cpp:106-232`, `:863-957`; read from published source). `CTFJar::FireJar` starts the effect bar's
+     recharge and schedules `TossJarThink`, whose client body is the shoot sound. `StartEffectBarRegen` sets the timer
+     when it has run out or the bar was full (`tf_weaponbase.cpp:6525-6539`). The frame's `CheckEffectBarRegen` runs before
+     the attack, and this port refuses at any running timer. So on a frame that throws, the timer is always zero and is
+     always set. Its length is 20.1 seconds, or 5.1 for the cleaver, scaled by `effectbar_recharge_rate`. The cleaver's
+     secondary is its primary (`:936-940`).
+     Every `FireJar` kind is now a predicted shot. On a class that is not a jar, the base `FireJar` returns null
+     (`tf_weaponbase_gun.cpp:813-816`).
+     What refuses: a jar's secondary, which is the base gun's `DoClassSpecialSkill` (`:234-252`), and every frame while the
+     recharge runs. The recharge gives the jar back on the server alone (`tf_weaponbase.cpp:6567-6590`), so only the
+     throw frame itself is predicted.
+     Not run: the Gas Passer's `CTFJarGas`, whose `CanAttack` reads the item charge meter (`tf_weapon_jar_gas.cpp:278-290`).
+     Tests: four throw cases, eight `FireJar`-kind cases and two refusal cases. Red first (Scene 12 of 273). Sabotage:
+     three runs, 17 reds against 17 predicted. The two refusal cases pass through paths that were there before this
+     port, and their paths were not sabotaged.
+
+     **The Hot Hand (2026-12-16):** `CTFSlap` is ported (`tf_weapon_slap.cpp:102-173`; read from published source). Its
+     `PrimaryAttack` replaces the melee base's attack, so there is no `EndClassSpecialSkill` and no `OnAttack`. It asks
+     `CanAttack`, then `Slap` sets `m_bFirstHit`, swings, and sets the next secondary equal to the next primary. Its
+     `Smack` runs after the base's. On the first hit it clears the mark and schedules a second smack at now plus the
+     secondary mode's smack delay. The base sets the smack time to -1 before it smacks (`tf_weaponbase_melee.cpp:374-389`),
+     so that second time stands. `SecondaryAttack` only asks `CanAttack`.
+     Core: `m_bFirstHit` is predicted and sent (`DT_TFWeaponSlap`, `:34-50`). It is now received as `WeaponSent.FirstHit`
+     (`Apply_ASlap_TakesFirstHit`; red first, Core 1 of 38).
+     Not held: `m_nNumKills`. Only `Deploy` and `Holster` write it on the client, and a switch refuses the whole command.
+     Tests: one swing case, two smack cases and two secondary cases (one is the bat, as a control). Red first (Scene 3 of
+     278). Sabotage: one run with three independent breaks, 3 reds against 3 predicted.
+
+     **The Ullapool Caber (2026-12-16):** `CTFStickBomb` is ported (`tf_weapon_bottle.cpp:82-353`; read from published
+     source). On the client it overrides no frame or attack, only `Smack`. Its owner is a demoman, and a demoman's melee
+     swing already refuses at `EndClassSpecialSkill`. So what this port gains is the caber's frames without an attack:
+     idles, latches and the lowered hand.
+     What refuses: every smack. The first `ConnectedHit` detonates, which needs the swing trace, and writes
+     `m_iDetonated`, sent and not predicted (`:83-92`, `:219-274`). After detonation the smack is the base's. But
+     `m_iDetonated` is not received, so this port cannot tell the two apart. That refuses more than needed, never less.
+     Tests: one idle case and one refusal case. Red first (Scene 1 of 280). Sabotage: one run, 1 red against 1 predicted.
+     Left: the rest.
+
+     **The Sandman and the Wrap Assassin (2026-12-16):** `CTFBat_Wood` and its `CTFBat_Giftwrap` are ported
+     (`tf_weapon_bat.cpp:181-592`, `tf_weapon_bat.h:71-205`; read from published source). The primary is the plain bat's
+     melee swing. Two overrides matter on the client:
+     - `SendWeaponAnim` asks for the `_SPECIAL` activity while the owner holds a ball, `TF_AMMO_GRENADES1`. The map is
+       the sword's demoman map, so `ViewModelActivities.Special` now serves both.
+     - `SecondaryAttack` replaces the melee base's, so it never latches. It launches only with a ball and `CanCreateBall`.
+       `CanCreateBall` is false without `set_weapon_mode`; otherwise it is a hull trace, and the launch schedules
+       `LaunchBallThink`, a context think. The launch refuses. With no ball or no weapon mode the secondary does nothing.
+     The ball's recharge is the effect bar's, whose running timer already refuses (`CheckEffectBarRegen`).
+     Tests: four idle cases, two no-launch cases and one refusal case. Red first (Scene 5 of 287; the refusal case was
+     green already, since the class refused whole). Sabotage: three runs, one per piece, 6 red against 6 predicted.
+     Neighbours: Scene 1036.
+     Left: the rest.
+
+     **The banners (2026-12-16):** `CTFBuffItem` is ported (`tf_weapon_buff_item.cpp:28-479`; read from published source).
+     It is a melee weapon whose `PrimaryAttack` replaces the swing. The horn blows only at a full rage meter, through a
+     context think, and `GetRageMeter` is not held, so the primary refuses once `CanAttack` allows it. The secondary is
+     the melee base's latch; a soldier's `DoClassSpecialSkill` does nothing.
+     In the hands, `TranslateViewmodelHandActivityInternal` raises the flag on an idle while `m_bPlayingHorn`. That flag
+     is client state, neither sent nor predicted (`:28-34`), so this port cannot hold it, and the idle refuses. The rest
+     of its `ACT_ITEM1_` map reaches no activity this port sends: a lowered frame stops before the idle, and a switch
+     refuses. So every animation in the hands refuses, and the map was not written (an earlier draft wrote it; its test
+     could not reach it, so it was deleted). Out of the hands no internal translation runs, and the banner idles as any
+     melee does.
+     Tests: two idle cases and one refusal case. Red first, with the class taken out of `Supported`: the out-of-hands
+     idle, plus the dropped map's test, 2 of 292. The in-hands idle and the refusal case were green then, since the class
+     refused whole. Sabotage: two runs, 2 red against 2 predicted. Neighbours: Scene 1039.
+     Left: the rest.
+
+     **The parachute (2026-12-16):** `CTFParachute` and its two subclasses need no port. `CanDeploy` and
+     `CanBeSelected` are false (`tf_weapon_parachute.h`), so the parachute is never the active weapon, and the machine
+     runs only the active weapon.
+
+     **The Righteous Bison and the Pomson (2026-12-16):** `CTFRaygun` and `CTFDRGPomson` are ported
+     (`tf_weapon_raygun.cpp`, `tf_weapon_raygun.h`; read from published source). Both are energy weapons on the rocket
+     launcher. `IsEnergyWeapon` turns eleven branches of `CTFWeaponBase` (found by reference, `tf_weaponbase.cpp`); this
+     port runs only the state where they agree with the base or are small:
+     - `GetMaxClip1` is the most charge (`:563-569`): `ENERGY_WEAPON_MAX_CHARGE` 20 over the shot cost 5, as whole shots
+       through `mult_clipsize_upgrade`, times the cost (`:6356-6366`). The hook is `CALL_ATTRIB_HOOK_FLOAT` into the int
+       `iNumShots`, so the float truncates (`attribute_manager.h:44-48`). The first draft rounded it; a 1.5 case caught it.
+     - `UsesPrimaryAmmo` is false (`:640-646`), so `HasAnyAmmo` is true and an empty clip never switches.
+     - What refuses: a charge short of the most, since `ItemPostFrame` then presses reload and the reload recharges
+       (`:2451`, `:2104-2108`); a reload in progress, which ends in `CheckReload`'s own branch (`:6466-6497`); and
+       `energy_weapon_no_drain`, whose shot cost of 0 `Energy_GetMaxEnergy` divides by. A shot already refused: the
+       energy ring is a client projectile (`tf_weaponbase_gun.cpp:332-338`).
+     - At a full charge `Reload` is the base's. `ReloadSinglyPostFrame`'s energy branch calls `Reload` (`:2663-2669`);
+       it is not written, because at a full charge it reaches no state the base branch does not.
+     `m_flEnergy` is received (`DT_TFWeaponBase.m_flEnergy`). The client's `ItemPostFrame` override starts an effects
+     think with `rand()`, outside the prediction stream; nothing predicted reads it.
+     Tests: six idle cases, two reload cases and three refusal cases. Red first (Scene 3 of 297). Sabotage: six runs,
+     one per piece, 7 red against 7 predicted. Neighbours: Scene 1050.
+     Left: the rest.
+
+     **The Cow Mangler (2026-12-16):** `CTFParticleCannon` is ported (`tf_weapon_particle_cannon.cpp`,
+     `tf_weapon_particle_cannon.h`; read from published source). It is an energy weapon on the rocket launcher at the same
+     shot cost, 5, so the Bison's energy rules hold. Two of its own: the secondary starts a charged shot, and a gun's
+     secondary already refuses; and its `ItemPostFrame` fires that shot when the charge runs out. The charge is
+     `m_flChargeBeginTime` in `DT_ParticleCannon`, sent and not predicted. Core did not receive it, so Core now does,
+     and a lit charge refuses. The ordinary shot is an energy ball, which the client does not create, but the kind is
+     not in the allowed list, so it refuses; that refuses more than needed, never less.
+     Tests: one idle case, one refusal case, one Core case. Red first (Scene 1 of 303, Core 1 of 40). Sabotage: one run
+     per assembly, 2 red against 2 predicted. Neighbours: Scene 1052; Core 586 passed, 1 skipped.
+     Left: the rest.
+
+     **The Classic (2026-12-16):** `CTFSniperRifleClassic` is ported (`tf_weapon_sniperrifle.cpp`,
+     `tf_weapon_sniperrifle.h`; read from published source). It overrides `ItemPostFrame` and `HandleZooms` and calls
+     neither of the modern rifle's. Its frame does five things. A frame that cannot attack (a taunt is one) toggles the
+     zoom and runs `WeaponReset`. The secondary zooms. A due attack starts the charge and adds `TF_COND_AIMING`. Releasing
+     the attack mid-charge fires a hitscan shot. Anything else idles, even with the attack held. Conditions and the field
+     of view are not held here, so each of the first four refuses. Its `m_bCharging` is sent and predicted in
+     `DT_TFSniperRifleClassic`. Core did not receive it, so Core now does. The idle with the attack held is the Classic's
+     own: the modern rifle idles only with both attacks up, and that is the test's control.
+     Tests: three idle cases, four refusal cases, two Core cases. Red first (Scene 2 of 310, Core 1 of 42); the refusals
+     passed while the class was unsupported, as predicted. Sabotage: one run per assembly, 5 red against 5 predicted.
+     Neighbours: Scene 1059; Core 588 passed, 1 skipped.
+     Left: the rest.
+
+     **The Dragon's Fury (2026-12-16):** `CTFWeaponFlameBall` is ported (`tf_weapon_dragons_fury.cpp`,
+     `tf_weapon_dragons_fury.h`; read from published source). Its `ItemPostFrame` calls no base, so it never asks
+     `m_bLowered` or `m_bInReload`, and it idles with the attack held before it is due. The secondary (when it can attack)
+     and the due attack both need full pressure. The pressure is `m_flItemChargeMeter` on the player, which only the
+     timeline reads; the predicted player does not hold it. So both refuse whatever the pressure. That refuses more than
+     needed (a press between shots), never less. The idle is the flamethrower's, which also idles `m_iWeaponState`.
+     Tests: three idle cases with the lowered flamethrower as the control, two refusal cases. Red first (3 of 316).
+     Sabotage: one run, 5 red against 5 predicted. Neighbours: Scene 1065.
+     Left: the rest.
+
+     **The flare gun's haste delay (2026-12-16):** found while reading for the Manmelter. `ApplyFireDelay`
+     (`tf_weaponbase.cpp:1906-1921`) gives a pyro's `TF_WEAPON_FLAREGUN` under the haste rune a quarter of its delay. Every
+     other weapon gets a half, or three quarters under `TF_COND_POWERUPMODE_DOMINANT`. Our port's comment said no class it
+     ran was a flare gun. That stopped being true when `CTFFlareGun` joined, so a hasted pyro's flare was predicted to wait
+     twice as long as the engine's. Fixed. The Manmelter's ID is `TF_WEAPON_FLAREGUN_REVENGE`, so it takes the half.
+     Tests: two flare gun shot cases, the hasted pyro and the hasted soldier as its control. Red first (1 of 4).
+     Sabotage: 1 red against 1 predicted.
+     Left: the rest.
+
+     **The Manmelter (2026-12-16):** `CTFFlareGun_Revenge` is ported (`tf_weapon_flaregun.cpp`, `tf_weapon_flaregun.h`;
+     read from published source). It is an energy weapon (`IsEnergyWeapon`), so the Bison's energy rules hold: predicted
+     only at a full charge, never in a reload. Its shot cost is the base's 4, not the Bison's 5. The cost decides the most
+     charge under `mult_clipsize_upgrade`: 1.5 makes 24 here and 25 on the Bison. Nothing drains its energy; only the
+     Bison, the Pomson, the Mangler and `tf_weapon_raygun_revenge.cpp` call `Energy_DrainEnergy`. An energy weapon's
+     `GetAmmoPerShot` is 0 (`tf_weaponbase_gun.cpp:455-471`). Our port's comment there said no class it ran was an energy
+     weapon. That was harmless while every energy shot refused, but the Manmelter's flare is predicted, so it now takes 0.
+     The shot then spends a revenge crit, which refuses as on the Frontier Justice. A lit vacuum (`m_flChargeBeginTime`)
+     refuses as on the flare gun. The secondary that lights it is a gun's secondary, which already refuses.
+     Tests: two shot cases, three idle cases, three refusal cases. Red first (4 of 326). Sabotage: one run, 5 red against
+     5 predicted. Neighbours: Scene 1075.
+     Left: the rest.
+
+     **The grappling hook stays refused (2026-12-16):** `CTFGrapplingHook` (`tf_weapon_grapplinghook.cpp`,
+     `ItemPostFrame`, `PrimaryAttack`, `SendWeaponAnim`, `OnHookReleased`; read from published source). On the client,
+     the held-attack path fires only when a function-`static bool bFired` is false. That static is client-process
+     state: it survives every re-prediction and is never sent, so no recording can supply it. The anim remap also reads
+     `m_startFiringTimer` and `m_startPullingTimer`, `CountdownTimer`s that are neither sent nor predicted. Only the
+     release path (no attack, no action slot, or a jump while latched) is determined by received fields. Porting it would
+     need the player's `m_hGrapplingHookTarget` and `m_bUsingActionSlot` on the weapon's player, plus six `ACT_GRAPPLE_*`
+     activities, for a weapon that exists only in Mannpower. The class stays outside `Supported`, so its frames refuse
+     as an unsupported class. That is more than needed on the release path, never less.
+     Left: the rest.
+
+     **The Gas Passer (2026-12-16):** `CTFJarGas` is ported (`tf_weapon_jar_gas.cpp`, `tf_weapon_jar_gas.h`; read from
+     published source). Its `CanAttack` asks for a full secondary item charge meter, which the predicted player does not
+     hold. Only an attack asks it, so a frame with either attack button down refuses and one with both up runs as
+     `CTFJar`. The throw would refuse anyway: its `projectile_jar_gas` is not in the allowed list. Its effect bar never
+     recharges on the client (`InternalGetEffectBarRechargeTime` 0); the meter refills the jar on the server.
+     Tests: two idle cases (the jar is the reference), one refusal case. Red first (1 of 329). Sabotage: 1 red against 1
+     predicted.
+     Left: the rest.
+
+     **The Wrangler (2026-12-16):** `CTFLaserPointer` is ported (`tf_weapon_laser_pointer.cpp`,
+     `tf_weapon_laser_pointer.h`; read from published source). On the client both attacks are `CanAttack` alone; the
+     sentry's orders, the laser dot and the `ACT_ITEM1_VM_RELOAD` firing animation are `GAME_DLL`. So the base frame runs
+     with attacks that change nothing. Its secondary is not a gun's refused one. `UsesClipsForAmmo1` is overridden false,
+     so an empty clip with reserve attacks rather than firing on empty. Its post-frame return to idle reads an ideal
+     activity that only the server sets, and its hand idle is `GAME_DLL`, so neither runs on the client.
+     `m_bDeployed` gates the frame. It is client-local, set by `Deploy` and cleared by `Holster`, so it is taken as
+     true for the active weapon.
+     The refusal test's unsupported class is now the grappling hook.
+     Tests: three Wrangler cases, the rocket launcher as the control. Red first (2 of 332). Sabotage: two runs, 4 red
+     against 4 predicted.
+     Left: the rest.
+
+     **The lunchboxes (2026-12-16):** `CTFLunchBox` and `CTFLunchBox_Drink` are ported (`tf_weapon_lunchbox.cpp`,
+     `tf_weapon_lunchbox.h`; read from published source). Both share the weapon ID `TF_WEAPON_LUNCHBOX`, but each has
+     its own shipped script (`tf_weapon_lunchbox`, `tf_weapon_lunchbox_drink`; measured in `tf2_misc_dir.vpk`).
+     On the client, `PrimaryAttack` sets `m_flNextPrimaryAttack = curtime + 2.0f` when `HasAmmo` is true. Nothing else
+     happens: the taunt that eats is the server's, and the server corrects the time. `DrainAmmo` runs from the taunt's
+     condition (`tf_player_shared.cpp:4022`), not from the frame.
+     `SecondaryAttack` returns while `DropAllowed` is false, or without `HasAmmo`. `DropAllowed` is always false for the
+     drink, and false for the sandvich while its owner taunts. Past those checks it throws on the server. On both sides
+     it then takes the ammo, switches weapon and empties the secondary item charge meter, so the drop refuses.
+     `HasAmmo` is now ported whole, including `ITEM_FLAG_SELECTONEMPTY`. Its check in the primary can never be false
+     where it is reached, because the base frame fires on empty first. It stays because it is Valve's guard.
+     Tests: six lunchbox cases and a drop refusal. Red first (6 of 340). Sabotage: two runs, 5 and 3 red against 5 and
+     3 predicted.
+     Left: the rest.
+
+     **The Short Circuit (2026-12-16):** `CTFMechanicalArm` is ported (`tf_weapon_mechanical_arm.cpp`,
+     `tf_weapon_mechanical_arm.h`; read from published source). It is the one class run with metal ammo. Metal still
+     refuses every other class, because a gun's `RemoveProjectileAmmo` takes metal on both sides
+     (`tf_weaponbase_gun.cpp:376-410`). That refusal had no test until this change; it has one now.
+     On the client the arm takes no metal. The primary's `mod_ammo_per_shot`, the projectile and `ShockAttack`'s 65
+     metal (`tf_mecharm_orb_cost`, a constant) are all `GAME_DLL`. `GetAmmoPerShot` is 0, so the metal guard in both
+     attacks never returns where it is reached. The primary waits its fire delay after `CanAttack`, with no crit roll and
+     no clip. The secondary sets both attack times to 0.67 with or without the orb's cost; only the sound differs, and
+     the prediction holds no weapon sounds.
+     Tests: six Short Circuit cases and a metal refusal. Red first (6 of 347; the metal refusal passed, as a
+     characterisation of existing code). Sabotage: three runs, 5, 6 and 1 red against 5, 6 and 1 predicted.
+     Left: the rest.
+
+     **The Thermal Thruster (2026-12-16):** `CTFRocketPack` is ported, predicted only idling
+     (`tf_weapon_rocketpack.cpp`, `tf_weapon_rocketpack.h`; read from published source). Its `ItemPostFrame` calls no
+     base. Core now decodes `m_flInitLaunchTime`, `m_flLaunchTime` and `m_flToggleEndTime` from `DT_TFWeaponRocketPack`.
+     They are sent and predicted. The constructor's -1 for the toggle arrives on the wire. A weapon that never sends it
+     reads 0, which counts as in transition and refuses, the safe side.
+     Every branch other than the idle refuses:
+     - A transition writes `m_flLaunchTime` and ends in `ResetTransition`.
+     - A waiting launch runs `PreLaunch`, or a cancel that removes `TF_COND_PARACHUTE_ACTIVE`.
+     - A due launch runs `Launch`.
+     - A press of either attack runs `InitiateLaunch`. Its `CanFire` reads `m_flRefireTime` (client-local, not held),
+       the rocket pack meter, the game rules' state and `CanPlayerMove`.
+     Not ported: `m_bEnabled`, which would let a press on a disabled pack run, since `CanFire` returns false on it
+     first. Refusing that press is more than needed, never less.
+     Tests: one Core decode test, three idle cases and four refusals. Red first (Core 1 of 43, Scene 3 of 354).
+     Sabotage: Scene two runs, 4 and 2 red against 4 and 2 predicted; Core 1 of 1.
+     Left: the rest.
+
+     **The census's last three stay refused (2026-12-16):**
+     - `CTFWeaponInvis`, the spy's watch, is never the active weapon: its `CanDeploy` is false
+       (`tf_weapon_invis.h`). Its frames run only as the off-hand weapon, set at `tf_weapon_invis.cpp:301` and run by
+       `CTFPlayer::ItemPostFrame` (`tf_player_shared.cpp:11617-11680`). `Prepare` already refuses any frame with an
+       off-hand weapon. Read from published source.
+     - `CTFThrowable` (`tf_weapon_throwable.cpp`) and the raygun's revenge variant have no shipped item. Measured
+       2026-12-16 in the shipped `scripts/items/items_game.txt`: `"tf_weapon_throwable"` and
+       `"tf_weapon_raygun_revenge"` occur 0 times. The control is `"tf_weapon_jar"` and `"tf_weapon_rocketpack"`, which
+       occur once each. A demo cannot hold one, so a port would be code nothing reads (D180).
+     With the grappling hook above, that closes the census: every shipped weapon class is either run or refused, and
+     each refusal is filed with its reason.
+- ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
+- ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
+- Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
+  and most declines are an input the timeline does not hand it (B450's projectile, a stun's fade). They close when
+  prediction reads the host (D283). The rest are data no demo carries, such as a taunt named by a loadout slot,
+  which names a GC inventory item.
 - Only his origin is set from the command; his other latched variables keep their networked values.
-- The timeline's interim, below, until step 6 retires it.
+- The timeline's interim, below, until step 6 retires it. It now also holds the view offset's history (checked
+  2026-12-15, the last item before the `ShutdownPredictables` paragraph).
+
+**`CheckError`'s reset, the engine's structure (read 2026-12-14, for `fix/b862-prediction-error`).** Published source
+unless marked engine.dll:
+1. `CClientState::PacketStart( incoming_sequence, outgoing_acknowledged )` (engine.dll `0x1801f9070`) sets
+   `command_ack = outgoing_acknowledged`: the packet header's second sequence number, which
+   `RecordedUserCommand.Acknowledged` reads from a demo packet's prologue.
+2. `CClientState::PacketEnd` (engine.dll `0x1801f9010`) runs only when the packet carried the entity update
+   (`m_nServerTick == m_nDeltaTick`, offsets `0x1b0`, `0x1b8`). It takes `commands_acknowledged = command_ack −
+   last_command_ack` (offsets `0x8c80`, `0x8c7c`), sets `last_command_ack = command_ack`, then calls
+   `g_pClientSidePrediction->PostNetworkDataReceived( commands_acknowledged )` (vtable `+0x30`, global `0x180522898`).
+3. `CPrediction::PostNetworkDataReceived` (`prediction.cpp:415-560`) adds the count to `m_nServerCommandsAcknowledged`,
+   clears `m_bPreviousAckHadErrors`, and only under `cl_predict` asks each predictable
+   `C_BaseEntity::PostNetworkDataReceived( m_nServerCommandsAcknowledged )` (`c_baseentity.cpp:4666-4717`). Where the
+   count is above 0, that compares every `PC_NETWORKED_ONLY` field of the predicted frame in slot
+   `m_nServerCommandsAcknowledged − 1` against the networked data. A vector differs when any component is off by more
+   than the field's tolerance (`predictioncopy.cpp:900-934`): `m_vecNetworkOrigin` `2 / 32` units
+   (`c_baseentity.cpp:487`, `:519`), `m_vecVelocity` `0.5` (`:498`). Any difference sets `m_bPreviousAckHadErrors`, ORs in
+   `PredictionErrorShouldResetLatchedForAllPredictables()` (base `true`, `c_baseentity.h:819`; the weapon's override
+   returns false only under `HL2MP`, `c_basecombatweapon.cpp:520-535`), and lists the entity.
+   `CPrediction::CheckError` (`:128-200`) then notes the local player's origin error between `MIN_PREDICTION_EPSILON`
+   and `MAX_PREDICTION_ERROR` as view smoothing (`NotePredictionError`, `c_baseplayer.cpp:2641-2660`), which itself calls
+   `ResetLatched` while he is alive.
+4. The next `CPrediction::_Update` (`prediction.cpp:1465-1563`), where there were errors (so not `cl_pred_optimize 2`'s
+   restore): `curtime = GetTimeBase() − TICK_INTERVAL` (`m_nTickBase · TICK_INTERVAL`, `baseplayer_shared.cpp:143-146`),
+   then `ResetLatched` on every predictable when any entity asked for the full reset (or `cl_pred_doresetlatch 2`, default
+   1) and the local player has no observer target, otherwise on the listed entities alone. `ResetLatched`
+   (`c_baseentity.cpp:5879-5885`) is `Interp_Reset`: every watcher cleared and seeded with three entries of the current
+   value at that `curtime` (`interpolatedvar.h:740-752`). Then the commands are predicted again and latched.
+
+The slot a command's prediction sits in counts from the acknowledgement it was predicted from. So slot
+`acknowledged − 1` is the state after the command numbered the new `command_ack`, and the port can key it by sequence.
+
+**Fixed, 2026-12-14 (`fix/b862-prediction-error`).** `DemoHost` keeps `command_ack` from each packet's prologue and, at
+the end of a packet that applied an entity update, hands it to `ClientEntityList.PostNetworkDataReceived` with the local
+player's networked origin, velocity, `m_nTickBase` and whether he has an observer target. That method takes the count
+from the last acknowledgement and compares the command whose sequence is the new acknowledgement (each
+`PredictedCommand` now carries its sequence and velocity) against the two tolerances. The next `RunPrediction` resets
+every predictable, or only the local player while he observes, at `m_nTickBase · TI − TI` before latching. Tests:
+- `ClientEntityPredictionConformanceTests.RunPrediction_AfterAPacketThatAcknowledgesACommand_…`: each tolerance, either
+  side of it. Sabotage: the reset removed reddened the three reset cases.
+- `…RunPrediction_AfterASecondPacket_ResetsOnlyWhereItAcknowledgesANewCommand`: the count from the last acknowledgement.
+  Sabotage: the count taken from 0 reddened the no-reset case only.
+- `CommandBufferConformanceTests.RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory`: the host's
+  wiring on a played synthetic point-of-view demo, one unit off against exact. Sabotage: the `PacketEnd` gate inverted
+  reddened the off case.
+
+Not ported in this part, each a known difference from the engine:
+- Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared. The weapons' fields are
+  B946 (D290).
+- ~~The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
+  occupant of a wrapped slot~~: fixed 2026-12-16, the slots paragraph below.
+- ~~`CheckError`'s view smoothing (`NotePredictionError`, `m_vecPredictionError`)~~: nothing to port.
+  `GetPredictionErrorSmoothingVector` returns zero while a demo plays (`c_baseplayer.cpp:2715-2720`). Its own `ResetLatched` (`c_baseplayer.cpp:2641-2660`) needs no port. *Arithmetic:* it fires only for an origin
+  error longer than `MIN_PREDICTION_EPSILON`, 0.5 (`prediction.cpp:180`, `prediction_private.h:28`). Such an error has a
+  component above 0.5 / √3 ≈ 0.289,
+  which is past the `2 / 32` tolerance, so the same acknowledgement also asks for the `_Update` reset. That reset runs in the
+  same frame (packets are read before `CL_RunPrediction`) and clears the history again before anything samples it.
+- ~~`cl_pred_optimize 2` keeps a command's first latch where the port replaces it on every frame~~: fixed 2026-12-15.
+  `RunPrediction` latches a command only past the newest it latched. A reset, a full packet
+  (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`, which `DemoHost` now calls for a full packet) or a shutdown
+  clears that, as each zeroes `m_nCommandsPredicted` (`ComputeFirstCommandToExecute`, `:1445-1491`, `:1559`). Test:
+  `RunPrediction_ACommandAnEarlierFrameLatched_KeepsItsFirstLatchUntilAFullPacket`. Sabotage: the skip removed reddened
+  the case without a full packet. **Partly wrong, corrected 2026-12-16** (the slots paragraph below): without an
+  acknowledgement the newest command runs again every frame, and a world update that runs no new command zeroes the
+  count, so the next frame runs them all again. That test is replaced by
+  `RunPrediction_WithNoNewWorldUpdate_RunsOnlyTheNewestCommandAgain`.
+- ~~`_Update` sets the local player's `m_angRotation` to the engine's view angles, so each latch holds them~~: wrong, and
+  fixed 2026-12-15 with the restore it missed. `_Update` sets `m_angRotation` (a plain field, `c_baseentity.cpp:524`) to
+  `cl.viewangles` first (`prediction.cpp:1750-1754`). The restore then puts back what the packet left
+  (`RestoreOriginalEntityState`, `:1781-1784`; `RestoreEntityToPredictedFrame`, `:1454-1455`, `:1476-1478`), so each
+  latch holds that. Only after predicting does he take the view angles (`:1790-1791`). With `cl_predict` off his
+  `pl.v_angle` takes them too (`:1761-1768`). `cl.viewangles` holds the angles `InterpolateViewpoint` last handed
+  `SetViewAngles` (engine.dll `0x1800729ab-0x1800729c1`, read 2026-12-15). The original data is saved for every
+  predictable as the packet ends (`c_baseentity.cpp:4675`), after `PostDataUpdate` moved it to its received position
+  (`:2551`). The port now saves each predictable's latched variables in `PostNetworkDataReceived` and restores them in
+  `RunPrediction` before the reset and the latches, so no latch holds an interpolated value. The
+  every-predictable latch above needed this. Tests in `ClientEntityPredictionConformanceTests`:
+  `…AnotherPredictableInterpolatedAway_LatchesWhatThePacketLeft`,
+  `…HisRotation_LatchesThePacketsAndEndsAtTheEnginesViewAngles`,
+  `…WithPredictionOff_SetsHisViewAnglesToTheEngines`. Three sabotages, one at a time, each reddened only its own
+  cases: no restore, no `pl.v_angle` with prediction off, and no angles after. Not ported: the predicted-frame slots
+  themselves. A field this port does not simulate holds the original in every slot, so restoring the original is the
+  same answer; `PreEntityPacketReceived`'s restore before an unpack (`c_baseentity.cpp:4613-4639`) is not ported for
+  the same reason. And `validframe` (`deltaTick > 0`), which the port does not pass.
+- **Fixed 2026-12-15: the POV recorder is drawn at the recorded view.** `InterpolateViewpoint` (engine.dll `0x180072180`)
+  calls `SetViewOrigin` and `SetViewAngles` every frame it has a view. Each sets the local player's value and network
+  value and resets that history (`prediction.cpp:1837-1847`, `:1870-1878`; `c_baseplayer.cpp:706-710`), after
+  `CL_RunPrediction` and before the interpolation. `DemoHost` now calls `ClientEntityList.SetView` there. This corrects
+  finding 118's conclusion that his body belongs on the predicted origin (corrected in the finding). Test:
+  `DemoHostConformanceTests.RunFrame_APovDemo_DrawsTheRecorderAtTheFramesViewOrigin`, every frame against a control demo
+  player. Sabotage: the call skipped reddened it.
+- **New, read 2026-12-15:** `C_BasePlayer`'s `m_iv_vecViewOffset` is a simulation variable (`c_baseplayer.cpp:420`), which
+  the movement's duck code writes (`gamemovement.cpp:1078`, `:4143`, `:4203`). The port has no watcher for it.
+  **Checked 2026-12-15, part of the timeline's interim:** the host does not receive `m_vecViewOffset` at all, and
+  every reader of the eye height (`MomentScene`'s local view, `ObserverCamera`'s chase offset, the face lighting's
+  `EyePosition`, `ScenePasstime`) reads the timeline's raw networked value. A host watcher now would have no reader
+  (D180). The watcher, the receive and the duck code's writes move with those readers when the host replaces the
+  timeline (D283).
+
+**`ShutdownPredictables` and `ReinitPredictables`, fixed 2026-12-15 (same branch).** Published source unless marked:
+- `ProcessPacketEntities` (engine.dll `0x1801f9620`) calls `OnReceivedUncompressedPacket` (vtable `+0x38`) for a full
+  packet. For a delta it calls `CL_PreprocessEntities` (`0x1800881c0`), which calls `PreEntityPacketReceived` (vtable
+  `+0x20`, `iprediction.h:48`) before the entities are read.
+- `CPrediction::PreEntityPacketReceived` with `cl_predict` off calls `ShutdownPredictables` (`prediction.cpp:304-310`).
+  Each predictable's `ShutdownPredictable` (`c_baseentity.cpp:4547-4556`) leaves the list, destroys its predicted frames
+  and calls `SetPredictable( false )`, which only re-reads the interpolation amounts (`:4591-4597`). The history is kept.
+- `CPrediction::PostNetworkDataReceived` clears the last acknowledgement's errors before anything else (`:435-437`). Where
+  `cl_predict` differs from `m_bOldCLPredictValue` and was off, it calls `ReinitPredictables` (`:578-590`), which runs
+  `CheckInitPredictable` on every entity not predicted (`:250-270`).
+
+The port: `DemoHost` sets `cl_predict` as each packet reads it and calls `ClientEntityList.PreEntityPacketReceived` before
+a delta's entities. `PostNetworkDataReceived` now clears the error first and re-inits on the turn back on, through the same
+`CheckInitPredictable` the data-change path uses. Tests and their sabotages:
+- `ClientEntityPredictionConformanceTests.PreEntityPacketReceived_WithPredictionOff_ShutsHimDownSoTheNetworkLatchesHim`.
+  Sabotage: shutdown skipped reddened the off case.
+- `…PostNetworkDataReceived_AfterPredictionTurnsBackOn_ReinitsHim`. Sabotage: re-init skipped reddened the on case.
+- `…RunPrediction_AfterASecondAcknowledgementBeforeIt_AnswersOnlyTheSecond`. Sabotage: the clear removed reddened the
+  clean case.
+- `CommandBufferConformanceTests.RunFrame_AServerTurningPredictionOff_ShutsTheRecorderDown`: `sv_client_predict 0`
+  inside a played synthetic demo. Sabotage: the call moved to full packets reddened the off case.
+
+Not ported: `ShutdownPredictables` releasing client-created entities (the port creates none).
+
+**The predicted slots are counted from the acknowledgement, fixed 2026-12-16 (same branch).** Read from published source:
+- `PerformPrediction` runs command `incoming_acknowledged + i` from `i = 1 + skipahead`, stores it in slot `i − 1` and sets
+  `m_nCommandsPredicted = i` (`prediction.cpp:1611-1679`). So a slot is a position after the last acknowledgement, not a
+  command number. `GetPredictedFrame` reads `slot % MULTIPLAYER_BACKUP` and holds whatever last filled it
+  (`c_baseentity.cpp:5262-5272`); `InitPredictable` first fills every slot with the entity's state (`:4561-4585`).
+- `ComputeFirstCommandToExecute` (`prediction.cpp:1434-1565`), under `cl_pred_optimize 2`: with nothing acknowledged
+  since the last `_Update`, `skipahead = MIN( outgoing_command − ( incoming_acknowledged + 1 ), m_nCommandsPredicted )`,
+  so every command but the newest is restored from its slot and the newest runs again (`:1445-1462`). With an
+  acknowledgement and no errors, the last frame's final slot is restored, the slots shift down by the commands
+  acknowledged (`ShiftIntermediateDataForward`, `c_baseentity.cpp:5227-5256`), and only newer commands run
+  (`:1471-1492`). With errors, the reset. Then `m_nCommandsPredicted`, the errors and `m_nServerCommandsAcknowledged` are
+  zeroed (`:1559-1562`), and only a command that runs sets the count again. So a frame that runs nothing leaves 0, and
+  the next frame runs every command again from the original.
+- `CPrediction::PostNetworkDataReceived` adds each packet's count to `m_nServerCommandsAcknowledged` (`:434`) and checks
+  each predictable while the sum is above 0, against slot `sum − 1` (`c_baseentity.cpp:4672`, `:4694`). A second packet
+  before an `_Update` is checked even if it acknowledges nothing new, and an acknowledgement past what was predicted is
+  checked against an older frame's slot, or the one `InitPredictable` filled.
+- `C_BaseEntity::PreEntityPacketReceived( commands_acknowledged )` reads slot `commands_acknowledged − 1` with the packet's
+  own count (`c_baseentity.cpp:4613-4639`). After a second packet with no prediction between, which happens here only
+  while skipping, that is an older command's slot.
+
+The port held every slot by command number, latched only past the newest command it had latched, and checked only a
+command it found by number. `ClientEntity` now keeps the engine's positional slots, each with the copied fields and the
+origin and velocity the check compares. `InitPredictable`'s fill and `ShiftIntermediateDataForward` are ported, and
+`ClientEntityList` keeps both counts and computes `skipahead` as the engine does. `received_new_world_update` is not
+kept, and that is equivalent here, not a gap. Every acknowledgement arrives with one (`PostNetworkDataReceived` runs
+only at the end of an entity update), so the flag decides no branch. Where it skips `RestoreOriginalEntityState`, the
+restore that follows writes a whole slot. *Arithmetic, from the read above.* Tests in
+`ClientEntityPredictionConformanceTests`, each red before (5 of 45 with the PreEntity test):
+`RunPrediction_WithNoNewWorldUpdate_RunsOnlyTheNewestCommandAgain`, `…AfterAWorldUpdateThatRanNoCommand_RunsEveryCommandAgain`,
+`PostNetworkDataReceived_AnAcknowledgementPastTheCommandsPredicted_ChecksTheSlotAsAnEarlierFrameLeftIt`,
+`…ASecondPacketAcknowledgingNothingNew_IsStillChecked` and `…AfterAFrameThatShiftedTheSlots_ChecksTheCommandItAcknowledges`.
+The PreEntity test is `ClientEntityPredictedFieldsConformanceTests.PreEntityPacketReceived_AfterAnotherPacketSinceThePrediction_ReadsTheSlotByItsOwnCount`.
+Five sabotages, one at a time, each reddened only its own cases: no shift (1), the sum replaced by the packet's count
+(2), no zeroing (1), no fill (1), and `skipahead` without its `− 1` (1). The host test
+`RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory` handed prediction every buffered command,
+the acknowledged ones too. It now hands the ones past the acknowledgement, as `PerformPrediction` runs them.
+Not ported: `RecorderPrediction` (Scene) simulates every command from the packet's state each frame, where the engine
+starts a skipped command's successors from its slot. Within the check's tolerances the two agree. That input is the
+timeline's interim, closed by D283.
+
+**The merge review's four (2026-12-16; Sonnet, Fable, GLM and the lead's pass), each read again and fixed:**
+
+- `skipahead` was counted from the commands `RecorderPrediction.Pending` reached, which stops at `MULTIPLAYER_BACKUP` or
+  a command the ring lacks; the engine counts `outgoing_command − incoming_acknowledged` (`prediction.cpp:1448-1450`).
+  With 91 outstanding and 89 predicted the engine's `i` starts at 90 and runs nothing (`:1620`); the port re-ran command
+  89. `PredictedFrame.Outstanding` now carries the engine's count, from the ring's last outgoing.
+- A `cl_predict` change zeroes both counts (`prediction.cpp:578-588`), on as well as off; the port only re-initialised.
+  `m_bOldCLPredictValue` starts at `cl_predict` (`CPrediction::Init`, `:116`), so the first packet is no change.
+- A frame that ran no command returned before `_Update`'s final `SetLocalAngles( viewangles )` (`:1790-1791`), leaving
+  the restored rotation. `PerformPrediction` returns false only when its `i` starts past the backup (`:1692-1695`), so the
+  angles are now set whatever ran, except there (see the re-review below).
+- An acknowledgement that goes back gives a negative count, which passes `m_nServerCommandsAcknowledged <=
+  nPredictedLimit` (`:1474`); the port's slice threw. `ShiftIntermediateDataForward` moves POINTERS: with a negative count
+  its second loop copies slot 0's pointer up, so the slots it passes share one buffer. `ClientEntity` now keeps which
+  buffer each slot points at and shifts that, so the sharing is the engine's; a write the engine would make past the array
+  is not made. *Read from published source*; no real demo seen to go back.
+
+Tests, each sabotaged (one reddened case each): `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand`,
+`PostNetworkDataReceived_APredictionToggle_ZeroesTheCounts`, `RunPrediction_NoCommandAfterTheRestore_StillEndsAtTheEnginesViewAngles`,
+`RunPrediction_AnAcknowledgementThatGoesBack_SharesTheSlotsItShifts`, and in Scene
+`RecorderPredictionInputTests.FrameThrough_TheHostsBuffer_CountsOutstandingFromTheLastSent`. A command the ring lacks ends
+the loop in both: `if ( !cmd ) break;` (`:1624-1628`), as `Pending` stops at the first gap. (Corrected by the re-review,
+Sonnet: this said the engine skipped such a command.)
+
+**The re-review (2026-12-16; Sonnet, Fable, Gemini, GLM and the lead's pass), fixed:**
+
+- The shift's `skipahead`, `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), passes 89
+  after an acknowledgement that goes back, so `i` starts past `MULTIPLAYER_BACKUP`, `PerformPrediction` returns false
+  (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). The port set them anyway. Test:
+  `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` (the lead's pass).
+- `m_nFinalPredictedTick` is set only when the loop runs the outgoing command (`:1650-1653`); the port set it from every
+  frame that ran anything, so a loop stopped short at the backup or a missing command moved it. Tests: the final tick in
+  `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand` (dropped in round 4, restored in round 5), and
+  `RunPrediction_ALoopEndedByAMissingCommand_KeepsTheFinalTick`, which alone reddens when the check is on the frame's
+  last command rather than the outgoing one (Fable, the lead's pass).
+- The one machine the hosts share held one random stream, so a crit roll that did not reseed continued whatever stream
+  the other host's roll left. vstdlib's stream is one per client (`random.h:17-115`): its position is now on each host's
+  list (`ClientEntityList.RandomStream`), moved to at each run and left there. Test:
+  `Run_TwoHostsOnOneMachine_EachRollsFromItsOwnStream` (Fable, the lead's pass).
+- The loop now also stops at the outgoing command (`current_command > outgoing_command`, `:1617-1618`), which the port
+  held only because no producer gives more commands than are outstanding (round 3, GLM). Test:
+  `RunPrediction_ACommandPastTheOutgoing_DoesNotRun`.
+
+Found false:
+- GLM's "the single-reload loop's failed animation should call `UpdateReloadTimers( false )`". It does, in effect: that is
+  `SetReloadTimer( TimeReload )` of the weapon mode (`tf_weaponbase.cpp:2248-2261`), the port's default when
+  `SendWeaponAnim` fails, with `m_iWeaponMode` the primary as everywhere in the machine.
+- The lead's "a weapon script the archives cannot read throws out of the level load and fails the map". A catch was added
+  for it in the re-review and taken out in round 3 (Sonnet, Fable, GLM): `GameArchives.Read` already answers an
+  `IOException`, `UnauthorizedAccessException` or `InvalidDataException` from a source with a miss
+  (`GameArchives.cs:458-462`), so no script read reaches the level load as a throw.
+- The lead's round 3 "the velocity is written when no command ran" was filed here as false and is superseded by round 4
+  below: the frame-level velocity it was about is gone, and the velocity is now the command's own.
+
+**Round 4 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini), fixed.** The cause, named under D269: `PredictedFrame`
+carried a final tick and a velocity for the whole frame beside its commands, and both described `Commands[^1]` rather
+than the command the loop last ran. Because `Pending` already stops at the backup and at a missing command, the newest
+command was the last one reached in those cases, and the final tick was already gated on the outgoing index; only a
+command past the outgoing one was read wrong (corrected in round 5, Sonnet, Fable: this said every short loop). The
+frame-level fields are deleted; the frame is its commands and the outstanding count. `Perform` reads the velocity off
+the command it runs, and sets the final tick off the command it runs at the outgoing index (`:1650-1653`). Test:
+`RunPrediction_ACommandPastTheOutgoing_DoesNotRun` now asserts origin, velocity and final tick, and its case with one
+outstanding of two commands reddens on either field read from the newest command.
+
+**Round 5 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini, GLM), fixed.** D269's method change: one commit, five
+traced checks. Round 4 still wrote each skipped command's recorded origin and velocity over the slot the restore had
+just put back (`RestoreEntityToPredictedFrame( skipahead - 1 )`, `:1455`, or `( m_nCommandsPredicted - 1 )`, `:1478`).
+The engine never visits a skipped command, so his state is that slot. `Perform` now skips before writing anything, and
+the restore now writes the slot's origin and velocity back (reshaped in round 6, below). Test:
+`RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand` asserts origin, velocity and final tick,
+with the second frame's commands one tick later and moving at 6; its 91 case was red at 1088 and 6 for 88 and 5 (the
+lead's pass). The round 4 claim that a skipped command's re-simulated value "agrees within the check's tolerances" is
+withdrawn with the write: the check compares only the acknowledged command, and with nothing acknowledged in the running
+sum it does not run (`bool errorcheck = ( commands_acknowledged > 0 )`, `c_baseentity.cpp:4672`), so nothing bounded it
+(Fable, Sonnet). Every engine line cited for the loop is corrected to `:1617-1618` for the outgoing break and
+`:1692-1695` for the false return (Fable). Not changed: the two Scene tests that read `Commands[^1]` test the producer,
+whose last command is the point; and the `Commands(...)` helper's spacing, which no assertion that reads the final tick
+uses.
+
+**Round 6 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini, GLM), fixed.** The cause: the port's slot held ONE origin
+and its original held none, where the engine's slot holds `m_vecOrigin` (`DEFINE_FIELD`, `c_baseentity.cpp:523`),
+`m_vecNetworkOrigin` (`DEFINE_PRED_FIELD_TOL … FTYPEDESC_INSENDTABLE`, `:519`) and `m_vecVelocity` (`:498`) for every
+predictable, the original too. Round 5's restore therefore wrote the one origin into his `Origin` and everyone else's
+`NetworkOrigin`, and the original (-1) and `PreEntityPacketReceived`'s networked restore (`c_baseentity.cpp:4626`) put
+back neither origin nor velocity, so a weapon's slot origin outlived the packet that moved it, and his velocity
+outlived a frame that ran nothing. Now `PredictedSlot` holds all three, `SavePredictedSlot` saves them for every slot
+and the original, and `RestorePredicted(PredictedSlot, part)` writes the networked two for a networked part and
+`m_vecOrigin` for a non-networked one (`predictioncopy.cpp:1050-1056`). A run command writes his recorded origin to both
+origins, as `FinishMove` does (`prediction.cpp:710`, `:721`), and the acknowledgement's check compares the slot's
+networked origin. Tests: `RestorePredicted_NetworkedOnly_TakesOnlyTheSentHalf` asserts the networked fields restored
+and the others kept (red with the networked-origin restore removed), and
+`RestorePredicted_NonNetworkedOnlyOnAPlayer_TakesTheButtonsOriginAndRotation` the reverse (red with the origin restore
+removed); the backup test sets his velocity to 40 between its frames (red with the velocity restore removed); and
+removing the run command's `NetworkOrigin` write reddens eleven acknowledgement-check tests (corrected in round 7,
+Sonnet, Gemini, GLM: this said both part tests reddened on the networked origin).
+
+Also round 6: the lead's round 5 interval finding was real, and round 5 filed it as false on a test that never reached a
+delta (Fable, Gemini: its deltas sat at ticks 1002 and 1003, past the first frame). The list now takes the host's
+interval when `dem_datatables` makes it, as `gpGlobals->interval_per_tick` would already be.
+`RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval` now reads deltas at ticks 2 and 3 in its first frame and
+is red, at 0.015 then 0.01, with that write removed. A second write at `svc_ServerInfo` was added in round 6 and taken
+out in round 7 (the lead's pass, Sonnet): the server info comes before `dem_datatables`, so the list never existed
+there and no test could redden on it (D180).
+
+**Round 7 (2026-12-16; the lead's pass, Sonnet, Gemini, GLM), fixed.** Round 6 gave the slot the origins and left out
+the angles beside them in the same table: `m_angNetworkAngles` (networked, `FTYPEDESC_NOERRORCHECK`,
+`c_baseentity.cpp:520`) and `m_angRotation` (`DEFINE_FIELD`, `:524`). The slot now holds both and restores them by part.
+One expectation moved with it: in a frame whose prediction returns false, the engine has set his rotation to the view
+(`prediction.cpp:1754`) and then restored it from the original (`:1783`) and the shift's slot (`:1478`), and that test's
+commands write no `m_angRotation` (`:937` sets only the view angles; *corrected in round 9, Fable*: a moving taunt or
+kart does, `SetTauntYaw`, `tf_gamemovement.cpp:641`, `:742`), so `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` now
+expects the slot's 0 where it expected the first frame's view of 30. Tests: both part tests now assert the angles, and
+removing the two angle restores reddens them and the shift test.
+
+Also round 7 (Fable): the error branch of `FirstCommandToExecute` moved each entity to its last received position before
+resetting its history. The engine does not: `ResetLatched` is `Interp_Reset( GetVarMapping() )` alone
+(`c_baseentity.cpp:5879-5885`), from the state the original's restore left (`prediction.cpp:1495-1553`). The move is
+deleted: where the two origins are equal it changed nothing, and where they differ it overwrote `m_vecOrigin` with the
+network origin.
+Two gaps Fable found untested are now tested: `RunPrediction_AFrameThatRunsNothing_RestoresTheOriginalsVelocity`
+(red with the original saved without its velocity) and `PostNetworkDataReceived_ASlotWhoseOriginsDiffer_ChecksTheNetworkOrigin`
+(both cases red with the check on `m_vecOrigin`). Not changed: an output-level assertion on a real
+demo; the timeline still draws the recorder (D283), so no rendered artefact reads this path yet.
+
+**Round 8 (2026-12-16; the lead's pass, Sonnet, Gemini, GLM), fixed.** Restoring the angles from the original made the
+packet's own write to them matter, and it was missing: `C_BasePlayer::PostDataUpdate`, after the base, sets the local
+player's rotation to the engine's view angles (`c_baseplayer.cpp:865-883`), and `PostNetworkDataReceived` saves the
+original after it. Here the rotation came from `MoveToLastReceivedPosition`'s copy of the network angles, and the
+packets write those from the wire on every update (`ClientEntityPackets`), where a player's rotation is never sent
+(`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`): every packet saved 0 in the port. The
+engine keeps an unsent field at the client's value; the port's 0 was its own, and round 10 removed it. *Corrected in round
+9 (Fable):* this block first blamed a frame's restore for a stale value, which is not the production mechanism.
+`ClientEntityList.PostDataUpdate` now writes it for the local player. `C_TFPlayer::OnDataChanged`'s
+`SetNetworkAngles( GetLocalAngles() )` (`c_tf_player.cpp:4415`) is not ported: it runs from `ProcessOnDataChangedEvents`
+at render start (`cdll_client_int.cpp:2194`), after the packet's save. *Corrected in round 9 (Fable):* the first save,
+`InitPredictable`'s `PostNetworkDataReceived( 0 )` (`c_baseentity.cpp:4576`), is reached from the same `OnDataChanged`
+after `:4415`; no value changes, as `SetView` has made both angles the view that frame. Remote players: the only client
+write to their rotation found is `C_TFPlayer::ValidateModelIndex`'s `SetAbsAngles( vec3_angle )` for an enemy disguised
+as a dispenser while ducking on the ground (`c_tf_player.cpp:8989-8996`, round 10 Fable, round 11 GLM), which writes 0, so the engine's echo and the port both
+hold 0 for an unparented player (Gemini raised `m_vecOldAngRotation`; Fable traced it, no value moves). Tests: `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` gains a case where
+the first packet carries his delta after a frame under a view of 20, expecting 20 (red without the write);
+`PostDataUpdate_AfterAView_TakesTheViewOnlyForTheLocalPlayer` (another player keeps 0; red with the local check
+removed); `RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim` (Sonnet: red with round 7's deleted move reinstated);
+and the frame-runs-nothing velocity test now copies the slot at 5, so it no longer passes through the error branch.
+The block also said `svc_ServerInfo` need not write the interval to the list because `DemoHost.RunFrame` writes it
+before every pass. That was false (round 9, Sonnet, Gemini, Fable): the pass before a delta (`CL_PreprocessEntities`)
+runs inside the packet read, before the frame's own write.
+
+**Round 9 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `svc_ServerInfo` writes the interval to the list again when the list exists.
+  `RunFrame_AServerInfoAfterTheList_SetsItsInterval` puts `dem_datatables` first, an authored order: a recording writes
+  the server info first (*measured*, Fable, round 8: the first signon precedes `dem_datatables` in all 15 gcor demos), and
+  the case it can reach is a second `svc_ServerInfo` while the list exists (*interpolated*: no specimen was searched for
+  one). Red without the write.
+- An absolute `svc_FixAngle` now sets the engine view angles that `:883` reads (Fable). The engine writes `cl.viewangles`
+  with no demo gate (engine.dll `0x1801f9360`, *decompiled*). `RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute`:
+  a fix to 45 before his delta leaves him at 45, red without the handler. Its control: a relative fix leaves 0.
+- **Not ported: the relative form.** *Decompiled (Fable, round 10):* the handler adds the yaw to a running total and
+  appends it with a time, and `CL_ApplyAddAngle` (`0x18019eee0`) later blends it into `cl.viewangles` yaw, then calls a
+  prediction method at vtable `+0x68`. Whether that runs during demo playback is not traced.
+- His creation sets `pl.v_angle` to the view (`c_baseplayer.cpp:871`; the lead). `PostDataUpdate_HisCreation_TakesTheViewAngles`:
+  the delta case is red when the write runs on every update.
+- The shift test has its no-delta control back: `(9, false, 45)`.
+- Comments now say where a test builds a state by hand, and how the packets reach that state.
+- **Checked, not changed: a SourceTV demo** (the lead). There no viewpoint answers, so `_engineViewAngles` changes only
+  by an absolute `svc_FixAngle`. The engine's view there comes from `HLTVCamera()->CalcView( ... )` (`view.cpp:660-662`),
+  whose `C_HLTVCamera::CalcInEyeCamView` (`hltvcamera.cpp:300-340`) calls no `engine->SetViewAngles`; only a cameraman's
+  `CalcView` (`hltvcamera.cpp:525`) reaches `C_BasePlayer::CalcInEyeCamView`'s `SetViewAngles` (`c_baseplayer.cpp:1786`)
+  (round 10, Sonnet, Fable, GLM corrected the first citation). When the primary target changes in chase mode, the HLTV
+  camera sets the local slot's rotation to the target's eyes through `prediction->SetViewAngles( eyeAngle )`
+  (`C_HLTVCamera::SetPrimaryTarget`, `hltvcamera.cpp:567-591`, the call at `:589`; round 11 GLM, narrowed in round 12 by
+  Sonnet and Fable), which the port does not do. The local slot there is the SourceTV bot, which does not predict and is not drawn, so no
+  saved or drawn value reads it. *Interpolated, not read*: that last sentence.
+- The engine behaviour is now in finding 118.
+
+**Round 10 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- The `svc_FixAngle` handler brings a component above 180 down by 360 before it writes (engine.dll `0x1801f9360`,
+  *decompiled*, the lead and Fable). The wire's angles are 0 to 360, so a fix of 270 is now −90. The FixAngle test's
+  270 case is red without the wrap.
+- `cl.viewangles` is the client state's, so a fix read before `dem_datatables` was lost while the list did not exist (the
+  lead). The host keeps it and hands it to the list at creation. The test's before-the-list case is red without the
+  hand-over.
+- A property the update does not carry is no longer written as 0 (Sonnet). `ClientEntityPackets` wrote the network angles
+  from `state.Angles() ?? default`, so a TF2 player's never-sent rotation was zeroed on every update, where the engine
+  keeps the client's value. `Apply_ADeltaWithoutHisAngles_KeepsHisNetworkAngles` is red with the zeroing back.
+
+**Round 11 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `cl.viewangles` had two copies: the host's, written only by a fix, and the list's, written by `SetView` too (the lead).
+  A list built for a second `dem_datatables` started from the host's stale copy. Now the list holds it while one exists
+  and the host only before; a new list starts from the old list's.
+- `svc_ServerInfo` clears it: `ProcessServerInfo` (`0x1801f9720`) clears the client state first, `cl.viewangles` with it
+  (`0x1800a1be0`, *decompiled*, Fable).
+- The FixAngle test sends its angle on all three components, and has 180 (stays 180), before-a-second-list and
+  before-the-server-info cases. Red: roll unwrapped (270 case), the old list's value not carried (second-list case), the
+  clear removed (server-info case).
+- Comments: the shift test's 0 is the original's, not the wire's; the packets comment says what writes a player's
+  network angles here.
+
+**Round 12 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `svc_ServerInfo`'s clear was ported in part (Fable, the lead). `0x1800a1be0` writes 8 bytes of 0 at `+0x8c7c`, which
+  covers `last_command_ack` and `command_ack` (`+0x8c80`) both (*decompiled*, read again by the lead). Both are now
+  cleared: the list's `LastCommandAck` and the host's `_commandAck`, so that packet's own `PacketEnd` reads 0.
+- `last_command_ack` is client state, so a list built for a second `dem_datatables` now starts from the old list's
+  (Fable). It was lost, so the next acknowledgement counted every command since 0 again.
+- `RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo` holds the three: red with the carry removed
+  (second-list case), with the list's clear removed (server-info case), and with `command_ack`'s clear removed
+  (server-info-then-update case). The last needs packets whose prologue stops before the acknowledgement, because every
+  synthetic packet names an acknowledgement of 0, and its `PacketStart` hid the missing clear twice before the case was
+  built that way.
+- The FixAngle test sends three distinct components (Fable): a yaw–roll swap reddens four cases. It has a case for the
+  clear with a list present (the lead, Sonnet), red with the clear removed. Renamed
+  `RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared`.
+- `SetEngineViewAngles`' comment names all of its writers (the lead, Fable). The SourceTV note says the HLTV camera
+  writes the rotation only when the primary target changes in chase mode (Sonnet, Fable).
+
+**Round 13 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- A list built for a second `dem_datatables` lost two more values the client keeps (Fable): where the vstdlib stream is,
+  and which commands have been predicted (`cmd->hasbeenpredicted` is on the command, which the input buffer keeps), so
+  commands already predicted ran their first-time effects again. One `ClientEntityList.TakeClientState` now carries
+  all four, the view angles and `last_command_ack` with them. The demo player's `dem_datatables` case only parses the
+  block (engine.dll `0x180072ee0`, *decompiled*, Fable). `TakeClientState_AfterTheOldListPredicted_KeepsWhatTheClientKeeps`
+  is red without either carry, the ack test's second-list case without the ack's, the FixAngle test's without the
+  angles'.
+- No FixAngle case sent a yaw above 180, so the yaw's wrap could go (Fable). The first case sends 45, 225, 270; red
+  without the yaw's wrap.
+- `LastCommandAck` is an `int`: null and 0 were read alike (Sonnet). The `command_ack` comment says it is 0 after a
+  server info (the lead, Fable). The ack test asserts the fixture's command order before it edits by index (the lead).
+- *Checked, not changed:* a server info and an entity update in one packet would hand the input buffer an
+  acknowledgement of 0, and the engine's clear also resets `m_nDeltaTick` (the lead). A server info is signon data, sent
+  before the schema an entity update needs, so no demo is known to carry both in one packet (*interpolated*: no demo was
+  searched). The engine reads 0 there too.
+- *Rejected:* "`commands[3]` is the delta" (Sonnet). The fixture's command types and ticks are asserted now; that the
+  tick-1 packet is the full update is the fixture's own rule (`full = index == 0`, `SyntheticPlayer`).
+
+**Round 14 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed. The cause, named under D269.** Rounds 9 to 14
+each found one more value a list built for a second `dem_datatables` lost. The cause is one: the engine keeps this state
+in globals — `CClientState`, `CPrediction`, `gpGlobals`, vstdlib's stream, the usercmd ring — and the port keeps it on the
+entity list, which a schema rebuilds. The method changed from carrying what a reviewer finds to a partition of every
+member: `ClientEntityListClientStateConformanceTests` names each field of the list as carried or not, with why, so a new
+one fails until it is put on a side, and gives every carried one a value and checks it arrives.
+- Carried now as well (the lead, Fable, Gemini): `CPrediction`'s `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
+  `m_bPreviousAckHadErrors` with this port's two stand-ins for `m_EntsWithPredictionErrorsInLastAck`, and
+  `m_bOldCLPredictValue` (`prediction.h:130-148`, *read from published source*); and `gpGlobals->framecount`, without
+  which a new weapon's crit check (`TfWeaponPrediction`, `LastCritCheckFrame` 0 against a frame count of 0) was skipped
+  for one frame.
+- `cmd->hasbeenpredicted` is on the command again (the lead, Fable). The port kept one high-water sequence, which a
+  sequence restart after a level change answers wrongly: every new command at or below the old mark ran as already
+  predicted. Now `CommandBuffer` holds it per slot, set when a command is predicted (`prediction.cpp:1675`) and cleared
+  when a command is decoded into the slot (`in_main.cpp:1313-1319`), and every list predicts into the host's ring.
+  `HasBeenPredicted_AfterOneIsPredicted_HoldsOnlyForThatCommandUntilItIsReadAgain` is red with the clear removed or with
+  any held slot answering; `RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount` (renamed in round 15) is red
+  without the host's ring.
+  *Interpolated*: no demo with a sequence restart was searched.
+- *Rejected:* `ConVars` null for a frame after a new list (Gemini): the host sets it each packet before the packet's
+  entities are read (`DemoHost`, the `PacketEntities` case), which is before any read.
+- The demo player's `dem_datatables` case writing no client state is now in finding 118 (the lead).
+
+**Round 15 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `gpGlobals->framecount` is the host's (Fable). The first list was built inside the first frame after that frame's
+  count, so it started at 0, which a new weapon's `LastCritCheckFrame` also holds; that frame's crit check was skipped.
+  The host now counts every frame and gives the count to each list it builds. `RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`
+  is red without the hand-over.
+- Comments: the partition test's name, the `GameRules` reason, `CommandBuffer.Version`'s scope, and what a high-water
+  mark would answer in the buffer test (Sonnet, Fable, Gemini, the lead).
+- *Filed, not fixed here:* the entity rebuild at a second `dem_datatables`, which carries prediction counters without
+  the slots they index (the lead): **B948**. No known demo has a second `dem_datatables`.
+- *Not a finding (D283):* `RecorderPrediction`'s landing sounds keep a high-water mark (the lead); it is built from
+  `DemoTimeline`.
+- *Not changed:* a list built without a host predicts into its own ring (the lead). Unit tests build lists that way, and
+  the host's two paths are held by the ring test.
+
+**Round 16 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- The per-frame hand-over of the count to an existing list was untested (all five): the ring test built every list in
+  one frame, so only `ReadDataTables`' hand-over was held. It now runs a second frame and expects 2; red with the
+  `RunFrame` hand-over removed.
+- Comments: the count's comment said only its change is read, but its first value is compared with a new weapon's 0
+  (the lead, Fable); the partition test's summary and B948 said `TakeClientState` carries the `gpGlobals` members,
+  which the host sets (the lead, Fable, Sonnet, GLM); round 14 named the ring test by its old name (Fable).
+- *Not changed:* a list built without a host keeps a count of 0, so its crit check never runs (the lead, pre-existing).
+  One Scene test sets the count itself (`TfWeaponPredictionConformanceTests`); whether any other test reaches the roll
+  on a list of its own was not checked.
+
+**Round 17 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.** Wording only: B948 said one suite held
+both sides of the partition, where it holds the carried side and the ring test holds the frame count's hand-over, and
+it named only two of the host-set members (Sonnet, Fable, the lead). The ring test now asserts no list is built in its
+second frame, which its count assertion relies on (the lead).
+
+**Round 18 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini; the GLM seat is out of allowance until 2027-01-01).**
+Sonnet and Gemini clean. Wording only: B948 now says when the host sets its members (at the build, before a packet's
+entities, or each frame) and that the game rules wait for the proxy's next full packet (Fable, the lead); the
+partition test's summary names all four kinds of uncarried member (the lead).
+
+**Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
+roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
+gets depends on how many frames run before its acknowledgement. A seek that predicts fewer frames than the playthrough
+could leave a different stream position (D270). *Interpolated*, not measured: it needs two rolls on one seed. The crit
+bucket, `m_nCritChecks` and `m_nCritSeedRequests` are `CBaseCombatWeapon` members (`basecombatweapon_shared.h:571-573`)
+that its prediction table does not list (`basecombatweapon_shared.cpp:2569-2617`, *read from published source*), so
+they are not restored either, but they move at most once a frame: a roll returns early on a frame already checked
+(`tf_weaponbase.cpp:1535-1537`), a ranged weapon counts a check only when first predicted (`:1742-1745`), a melee weapon
+on every roll (`tf_weaponbase_melee.cpp:1113`), and a seed request only when the seed says crit (`:1749`). Whether a
+seek runs the same frames that roll is the group G question (Fable, rounds 4 and 5).
+
+
+**The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs
+`PrecacheFileWeaponInfoDatabase` (`c_world.cpp:149`, `weapon_parse.cpp:163-194`), which reads and parses every `file`
+that `scripts/weapon_manifest.txt` names, before play. The shipped `tf2_misc_dir.vpk` holds the manifest (its name occurs
+in the directory, measured 2026-12-16). The port read each script at its weapon's first predicted command: a mid-playback
+hitch TF2 takes during the loading screen (D286). `TfWeaponData.Precache` now reads the manifest's scripts through the
+existing `WeaponScript.Manifest`, and the presenter builds the weapon prediction with the playback, precached. An install
+opened after the demo still builds it at the first command. Test:
+`TfWeaponDataWeaponInfoConformanceTests.Precache_TheManifestsScripts_LeavesNothingToReadAtTheFirstQuestion`, no read at
+the first question after it, one without. Sabotage: the precache reading nothing reddened the precached case alone.
+*Not verified:* the presenter's call. Its test install has no archives, so no test observes the reads there.
+
+**Corrected in the merge review (2026-12-16; the lead's pass, Sonnet, Fable, GLM).** "With the playback" was each entity
+list's factory: once per host, so the frame's host and the walk ahead's each read every script again, the frame's on the
+render thread at its first `dem_datatables`, and a second demo read them all once more. The engine's database is read
+once a process and `PrecacheFileWeaponInfoDatabase` returns once it holds anything (`weapon_parse.cpp:165`). The presenter
+now keeps one machine per install, built in the level load on the worker (`ReadMap`, beside `LevelSystems.Load`), under
+one lock every host's prediction takes. Test: `ViewerPresenterTests.LoadDemo_TwoDemosOfOneInstall_BuildTheWeaponMachineOnceAtTheLoad`,
+through the `WeaponMachineBuilt` seam; sabotaged twice (no build at the load; a rebuild at every load), each red. The
+reads themselves are still observed only in Scene, as above.
+
+**Deleted in the merge review (2026-12-16; Gemini, GLM, Fable), D180.** Fields the port wrote and nothing read: the
+script's `Range`, `Spread`, `PunchAngle`, `ProjectileSpeed`, `PrimaryAmmo`, `SecondaryAmmo`, `ShootSounds` and
+`LowerMainWeapon` (with the `WeaponSound` enum and the `SoundData` parse); the weapon's `FiringWholeClip`,
+`ReloadStartClipAmount`, `IdealSequence`, `CurrentCritIsRandom`, `m_flLastFireTime` and `m_iConsecutiveShots`. The engine's
+readers of the last two, and of the script's spread, range and sounds, are the shot's effects and spread
+(`FX_FireBullets`, `GetWeaponSpread`), which is the drawing B945 covers; each comes back with that reader. The revolver's
+crosshair reads `m_flLastFireTime` too, from the packets for now (`TfHudCrosshair.cs`, through `SceneItem.LastFireTime`),
+so the predicted write comes back when the HUD reads the host (Sonnet, re-review). `m_iReloadStartClipAmount`'s reader
+is the reload loop's `DoAnimationEvent` choice (`tf_weaponbase.cpp:2001-2008`), which the machine does not port. Fable's
+finding that the consecutive-shot count was never reset goes with the field. The tests that asserted only these fields'
+values lost those columns, and `WeaponInfo_SoundData_IsByWeaponSoundCategory` is deleted.
+
+**Fixed 2026-12-15: the `CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities**
+(`0x1800881c0`). Read 2026-12-15, all engine.dll:
+- The condition is `FUN_1801d60d0() || lastoutgoingcommand == command_ack` (`0x18053f484`, `0x18053f490`).
+  `FUN_1801d60d0` returns the byte `0x180779528`, which net_ws's code sets (strings `net_ws.cpp` and "Singleplayer mode
+  not available on dedicated server" beside its writers), so it is `NET_IsMultiplayer`. It is set to 1 by a remote
+  connect (`0x18008b240`) and to `maxclients > 1` at a server start (`0x1801a2780`). `_Host_RunFrame` sets it only where
+  `0x180779529` is set (`0x1801a48a9-0x1801a48bd`).
+- During playback `dem_usercmd` writes `lastoutgoingcommand` (`0x1800733fd`). A demo's packet acknowledges the command
+  before the one just read, so that half is false on an ordinary packet.
+- `CL_RunPrediction` (`0x180092710`) runs with signon state 6 and `m_nDeltaTick >= 0`, unless the demo player is
+  skipping, as `Update( m_nDeltaTick, m_nDeltaTick > 0, last_command_ack, lastoutgoingcommand + chokedcommands )`.
+
+- *Measured 2026-12-15, live TF2:* `NET_IsMultiplayer` is 1 while a client plays a demo. The byte was read from
+  `tf_win64.exe`'s memory at a fresh main menu and during `playdemo crouchandjumppovdemotest` straight from it. The
+  control was a 24-player listen server, which reads 1. **The first read was wrong:** it took `0x180779528` from the
+  Ghidra project, but that project holds the September engine.dll, and the game updated on 2026-12-12. It read 0 for
+  the control too, so it was rejected. In the live build the getter is found by its shape (two `movzx eax, byte
+  [rip+d]; ret` getters, then a fixed prologue). It has exactly one match, at RVA `0x1d9f40`, and its byte is at RVA
+  `0x77a638`. The condition code itself was read only in the September build.
+
+So prediction runs twice in a frame that reads a delta: before its entities, at the previous `last_command_ack`
+(`PacketEnd` has not moved it yet), and at the frame's end. Under `cl_pred_optimize 2` the first pass's latch is the one
+that stands for a newly read command. The port: `DemoHost` now feeds the command buffer its acknowledgement at
+`PacketEnd`, not `PacketStart`, so the buffer holds `last_command_ack`. It also runs `RunPrediction` before
+`PreEntityPacketReceived` for every delta that a skip does not read: the engine's order (`0x1800881dd`, then the
+`PreEntityPacketReceived( command_ack − last_command_ack, … )` call at `0x1800881ff`). The first commit had them the
+other way round; nothing observable differed yet, since the port's `PreEntityPacketReceived` restores no field. Test:
+`CommandBufferConformanceTests.RunFrame_AFrameReadingADelta_PredictsBeforeItsEntitiesAtThePreviousAcknowledgement`
+(two passes, the first one acknowledgement behind). It was red before the change, with one pass. Sabotage: the buffer
+fed at `PacketStart` again reddened it alone.
 
 Found on B860's branch, by the read that settled its predictable part. In a point-of-view demo the recorder, every TF
 weapon he owns and his view models (`CTFViewModel::ShouldPredict`, `tf_viewmodel.h:40-46`) are predicted (findings 115). For a predicted entity `BaseInterpolatePart1` replaces the frame's time with
@@ -58245,6 +59643,11 @@ predicted** (B860 review 15, Sonnet): prediction is only initialised per entity 
 changes owner is not measured. Fix shape: model the swap as a step of the
 entity's own schedule, which B860's hold then sees; and run the recorded user commands through the weapons' prediction as D205 does the recorder's movement, keep the history it latches,
 and sample it at the predicted time; a conformance test predicting a weapon's cycle at a frame first. *Not fixed*.
+**Checked 2026-12-16: the two schedule items are the timeline's alone (D283).** The host keeps a predictable predicted
+until the wholesale shutdown: `ClientEntityList` clears `Predictable` only in `PreEntityPacketReceived`'s
+`ShutdownPredictables`, and never on an owner change, as in the engine. That shutdown keeps the history, as
+`SetPredictable( false )` does. The weapon taken from the recorder and prediction turning off both live only in
+`DemoTimeline.ScheduleFor`, which the host replaces.
 
 ## B860 — after the interpolation delay rises, the viewer re-blends what the engine holds (2026-11-25) — FIXED (2026-11-25; predicted entities' drawn values interim, B862)
 

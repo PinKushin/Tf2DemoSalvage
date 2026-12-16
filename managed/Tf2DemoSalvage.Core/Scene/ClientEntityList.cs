@@ -168,6 +168,71 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public (float Pitch, float Yaw, float Roll) LocalViewAngles { get; set; }
 
+    /// <summary>`cl.viewangles` (engine.dll `0x18053f4e4`), what `engine->GetViewAngles` answers: set by <see cref="SetView"/> and <see cref="SetEngineViewAngles"/>.</summary>
+    private (float Pitch, float Yaw, float Roll) _engineViewAngles;
+
+    /// <summary>
+    /// `CPrediction::SetViewOrigin` and `SetViewAngles` (`prediction.cpp:1837-1847`, `:1870-1878`), which
+    /// `CDemoPlayer::InterpolateViewpoint` calls every frame it has a view (engine.dll `0x180072180`): the local player's
+    /// origin and network origin become the view's, his angles and network angles the view angles
+    /// (`C_BasePlayer::SetViewAngles`, `c_baseplayer.cpp:706-710`), and both histories are reset at the frame's `curtime`
+    /// (`interpolatedvar.h:740-752`), so the next interpolation draws him at the view whatever prediction latched (B862).
+    /// </summary>
+    /// <param name="origin">The interpolated view origin.</param>
+    /// <param name="angles">The interpolated view angles.</param>
+    /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
+    public void SetView((float X, float Y, float Z) origin, (float Pitch, float Yaw, float Roll) angles, float curtime)
+    {
+        // `cl.viewangles` takes the angles `SetViewAngles` was handed (engine.dll `0x1800729ab-0x1800729c1`).
+        _engineViewAngles = angles;
+        if (Get(LocalPlayer) is not { } local)
+        {
+            return;
+        }
+
+        local.Origin[0] = local.NetworkOrigin[0] = origin.X;
+        local.Origin[1] = local.NetworkOrigin[1] = origin.Y;
+        local.Origin[2] = local.NetworkOrigin[2] = origin.Z;
+        local.OriginWatcher.Reset(curtime, local.Origin);
+        local.Angles[0] = local.NetworkAngles[0] = angles.Pitch;
+        local.Angles[1] = local.NetworkAngles[1] = angles.Yaw;
+        local.Angles[2] = local.NetworkAngles[2] = angles.Roll;
+        local.WatcherOf(local.Angles)?.Reset(curtime, local.Angles);
+    }
+
+    /// <summary>
+    /// `cl.viewangles` written without a view: by an absolute `svc_FixAngle` (engine.dll `0x1801f9360`), by `svc_ServerInfo`'s
+    /// clear (`0x1800a1be0`), or by the host's copy for a first list (<see cref="TakeClientState"/> for a later one). The
+    /// packet's own player update then reads it (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>.
+    /// </summary>
+    /// <param name="angles">`cl.viewangles`.</param>
+    public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
+
+    /// <summary>
+    /// Takes over what the engine keeps outside the entity list when a second `dem_datatables` replaces it: the
+    /// demo player's `dem_datatables` case only parses the block (engine.dll `0x180072ee0`, *decompiled*, Fable). That is
+    /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
+    /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
+    /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
+    /// vstdlib's stream; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
+    /// </summary>
+    /// <param name="previous">The list being replaced.</param>
+    public void TakeClientState(ClientEntityList previous)
+    {
+        System.ArgumentNullException.ThrowIfNull(previous);
+        _engineViewAngles = previous._engineViewAngles;
+        LastCommandAck = previous.LastCommandAck;
+        _oldClientPredicts = previous._oldClientPredicts;
+        _commandsPredicted = previous._commandsPredicted;
+        _serverCommandsAcknowledged = previous._serverCommandsAcknowledged;
+        _previousAckHadErrors = previous._previousAckHadErrors;
+        _observing = previous._observing;
+        _errorTickBase = previous._errorTickBase;
+        RandomStream = previous.RandomStream;
+        Input = previous.Input;
+    }
+
     /// <summary>
     /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
     /// one, `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(), AngleMatrix( pl.v_angle ) ) )`.
@@ -228,7 +293,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>Every entity held.</summary>
-    internal IEnumerable<ClientEntity> All => _entities.Values;
+    public IEnumerable<ClientEntity> All => _entities.Values;
 
     /// <summary>A new entity at an index, replacing any there (`DATA_UPDATE_CREATED`).</summary>
     /// <param name="index">The entity index.</param>
@@ -367,19 +432,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 AnimatingOnDataChanged(entity, created, curtime);
             }
 
-            // `C_BasePlayer::OnDataChanged` makes the local player eligible before the base (`c_baseplayer.cpp:1014-1020`), whose
-            // `CheckInitPredictable` then inits him (`c_baseentity.cpp:3312`, `:2674-2713`; `ShouldPredict` is `IsLocalPlayer`).
-            if (entity.IsPlayer && entity.Index == LocalPlayer && ClientPredicts)
-            {
-                entity.Predictable = true;
-            }
-
-            // `C_BaseViewModel::OnDataChanged` makes it eligible likewise (`c_baseviewmodel.cpp:484`), and `CTFViewModel::ShouldPredict`
-            // is an owner that is the local player (`tf_viewmodel.h`, client half).
-            if (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer && ClientPredicts)
-            {
-                entity.Predictable = true;
-            }
+            // The base `OnDataChanged`'s `CheckInitPredictable` (`c_baseentity.cpp:3312`).
+            CheckInitPredictable(entity);
 
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
             if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
@@ -679,6 +733,19 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             AnimatingPostDataUpdate(entity, clock.CurTime);
         }
 
+        // `C_BasePlayer::PostDataUpdate`, after the base: the local player's rotation is the engine's view angles
+        // (`c_baseplayer.cpp:865-883`), before `PostNetworkDataReceived` saves the original, and on creation his
+        // `pl.v_angle` too (`:871`).
+        if (entity.IsPlayer && entity.Index == LocalPlayer)
+        {
+            if (created)
+            {
+                LocalViewAngles = _engineViewAngles;
+            }
+
+            SetLocalAngles(entity, _engineViewAngles);
+        }
+
         // `C_BaseViewModel::PostDataUpdate` latches its animation variables after the base, predictable or not
         // (`c_baseviewmodel.cpp:488-492`).
         if (entity.IsViewModel)
@@ -851,36 +918,465 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="frame">The frame's prediction; null when the port declines to run it.</param>
     /// <remarks>
-    /// **Not ported:** `CheckError`'s `ResetLatched` on a prediction error between `MIN_PREDICTION_EPSILON` and
-    /// `MAX_PREDICTION_ERROR` (`prediction.cpp:128-200`, `c_baseplayer.cpp:2641-2660`), `ShutdownPredictables` when
-    /// `cl_predict` goes to 0 (`:203-245`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing
-    /// where the engine would have predicted. Only the origin is set from the command; every other latched variable keeps its
-    /// networked value, as the restore leaves it for what this port does not predict.
+    /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
+    /// **Not ported:** `CheckError`'s own `ResetLatched` from `NotePredictionError` (`prediction.cpp:128-200`,
+    /// `c_baseplayer.cpp:2641-2660`), and the frames the port declines (<c>RecorderPrediction</c>), which latch nothing where
+    /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
+    /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
     public void RunPrediction(PredictedFrame? frame)
     {
-        if (frame is null || frame.Commands.Count == 0 || Get(LocalPlayer) is not { Predictable: true } local)
+        if (Get(LocalPlayer) is not { } local)
         {
             return;
         }
 
-        foreach (PredictedCommand command in frame.Commands)
+        // "Always using current view angles no matter what" (`prediction.cpp:1750-1754`); with `cl_predict` off, his
+        // `pl.v_angle` as well, and nothing more (`:1761-1768`).
+        SetLocalAngles(local, _engineViewAngles);
+        if (!ClientPredicts)
         {
-            local.Origin[0] = command.Origin.X;
-            local.Origin[1] = command.Origin.Y;
-            local.Origin[2] = command.Origin.Z;
-            OnLatchInterpolatedVariables(
-                local,
-                ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar,
-                new ClientFrameClock(command.ChangeTime, IntervalPerTick, command.ChangeTime),
-                omitLastNetworked: true);
+            LocalViewAngles = _engineViewAngles;
+            return;
         }
 
-        local.FinalPredictedTime = frame.FinalPredictedTime;
-        local.Velocity[0] = frame.Velocity.X;
-        local.Velocity[1] = frame.Velocity.Y;
-        local.Velocity[2] = frame.Velocity.Z;
+        if (!local.Predictable)
+        {
+            return;
+        }
+
+        // Prediction starts from what the packet left, never from an interpolated value (`:1454-1455`, `:1476-1478`,
+        // `:1781-1784`): for a field this port does not simulate, the original data and every predicted frame agree.
+        foreach (ClientEntity entity in All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Original?.CopyTo(entry.Data, 0);
+            }
+        }
+
+        // The copied fields: `RestoreOriginalEntityState` (`:1781-1784`), then `ComputeFirstCommandToExecute`'s restore.
+        // The engine skips the first without a new world update (`received_new_world_update`, `:1716-1726`), where the second
+        // always restores a whole slot, so the order of the two decides nothing; and here every acknowledgement comes with
+        // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
+        RestorePredictedFrame(-1);
+        int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
+
+        // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1692-1695`),
+        // which only the shift's skip can, after an acknowledgement that went back; its loop runs nothing, and `_Update`
+        // returns before the view angles (`:1787-1788`).
+        if (skip + 1 > CommandBuffer.MultiplayerBackup)
+        {
+            return;
+        }
+
+        if (frame is { Commands.Count: > 0 } predicted)
+        {
+            Perform(local, predicted, skip);
+        }
+
+        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
+        SetLocalAngles(local, _engineViewAngles);
     }
+
+    /// <summary>`PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>.</summary>
+    private void Perform(ClientEntity local, PredictedFrame predicted, int skip)
+    {
+        // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
+        // past the outgoing command (`:1617-1618`).
+        for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
+        {
+            // A skipped command is never visited: his state stays the slot the restore put back (`:1455`, `:1478`). A run
+            // command's is what it left, which this port holds as that command's recorded motion: `FinishMove` writes it to
+            // both origins (`prediction.cpp:710`, `:721`).
+            if (index < skip)
+            {
+                continue;
+            }
+
+            PredictedCommand command = predicted.Commands[index];
+            (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
+            (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
+            local.Velocity[0] = command.Velocity.X;
+            local.Velocity[1] = command.Velocity.Y;
+            local.Velocity[2] = command.Velocity.Z;
+
+            // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its effects
+            // only the first time it is predicted (`:1208`, `:1632`, `:1675`).
+            bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
+            CommandSimulation?.Invoke(this, command, first);
+            if (command.Sequence is { } predictedNow)
+            {
+                Input.MarkPredicted(predictedNow);
+            }
+
+            ClientFrameClock latch = new(command.ChangeTime, IntervalPerTick, command.ChangeTime);
+
+            // Every predictable, him first (`:1223-1277`); only a player-simulated one is skipped, and only a beam is
+            // (`beam_shared.cpp:570`), which this list does not hold.
+            OnLatchInterpolatedVariables(local, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable && entity != local)
+                {
+                    OnLatchInterpolatedVariables(
+                        entity, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+                }
+            }
+
+            // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    entity.StorePredicted(index);
+                }
+            }
+
+            _commandsPredicted = index + 1;
+
+            // `m_nFinalPredictedTick = m_nTickBase` at the outgoing command (`:1650-1653`): his tick base after it, one tick
+            // past the time it ran at; none when the loop stops short.
+            if (index == predicted.Outstanding - 1)
+            {
+                local.FinalPredictedTime = command.ChangeTime + IntervalPerTick;
+            }
+        }
+    }
+
+    /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
+    private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
+        (entity.Angles[0], entity.Angles[1], entity.Angles[2]) = angles;
+
+    /// <summary>
+    /// Where this client's vstdlib stream is (`random.h:17-115`), which a predicted crit roll reseeds only when its seed
+    /// changes (`tf_weaponbase.cpp:1685-1689`). One per client and never restored by prediction, as the engine's global is;
+    /// on the list so two hosts sharing one weapon machine each keep their own (B862).
+    /// </summary>
+    public RandomStreamPosition RandomStream { get; set; }
+
+    /// <summary>
+    /// `last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); 0 until a packet that carried the entity update ends.
+    /// Client state, so a list built for a new schema takes it over (<see cref="TakeClientState"/>) and `svc_ServerInfo`
+    /// clears it (`0x1800a1be0`, *decompiled*).
+    /// </summary>
+    public int LastCommandAck { get; set; }
+
+    /// <summary>`m_bPreviousAckHadErrors` (`prediction.cpp:435`, `:474`).</summary>
+    private bool _previousAckHadErrors;
+
+    /// <summary>`pLocalPlayer->GetObserverTarget() != nullptr` as of that packet, which keeps the reset to the erring entity (`:1508`).</summary>
+    private bool _observing;
+
+    /// <summary>The networked tick base of the packet the errors came in, whose time the reset is stamped at (`:1505`).</summary>
+    private int _errorTickBase;
+
+    /// <summary>
+    /// `CClientState::PacketEnd` (engine.dll `0x1801f9010`) for a packet that carried the entity update, into
+    /// `CPrediction::PostNetworkDataReceived` (`prediction.cpp:415-560`): `command_ack − last_command_ack` commands
+    /// acknowledged, and where that is above 0 the local player's networked state checked against the state his prediction
+    /// left after the newest of them (`C_BaseEntity::PostNetworkDataReceived`, `c_baseentity.cpp:4666-4717`). A component of
+    /// `m_vecNetworkOrigin` more than `2 / 32` off, or of `m_vecVelocity` more than 0.5 (`:487`, `:498`, `:519`;
+    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction"/> answers.
+    /// </summary>
+    /// <param name="commandAck">`command_ack`: the packet's acknowledged sequence (`CClientState::PacketStart`, `0x1801f9070`).</param>
+    /// <param name="origin">His networked `m_vecOrigin`.</param>
+    /// <param name="velocity">His networked `m_vecVelocity`.</param>
+    /// <param name="tickBase">His networked `m_nTickBase`.</param>
+    /// <param name="observing">Whether he has an observer target.</param>
+    /// <remarks>
+    /// The count is added to `m_nServerCommandsAcknowledged`, and the check reads that sum's slot whatever filled it: an
+    /// acknowledgement past the commands last predicted is compared with what an earlier frame, or `InitPredictable`, left.
+    /// **Not ported:** every other `PC_NETWORKED_ONLY` field the engine compares (B946), because this port predicts only the
+    /// origin and velocity; and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
+    /// never shows.
+    /// </remarks>
+    public void PostNetworkDataReceived(
+        int commandAck, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity, int tickBase, bool observing = false)
+    {
+        int acknowledged = commandAck - LastCommandAck;
+        LastCommandAck = commandAck;
+        _serverCommandsAcknowledged += acknowledged;
+
+        // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
+        // the first's errors with its own.
+        _previousAckHadErrors = false;
+
+        // Each predictable's `PostNetworkDataReceived` first saves its data as the original (`c_baseentity.cpp:4675`).
+        if (ClientPredicts)
+        {
+            foreach (ClientEntity entity in All)
+            {
+                if (!entity.Predictable)
+                {
+                    continue;
+                }
+
+                foreach (VarMapEntry entry in entity.Vars)
+                {
+                    entry.Original ??= new float[entry.Data.Length];
+                    entry.Data.CopyTo(entry.Original, 0);
+                }
+
+                entity.OriginalPredicted = entity.SavePredictedSlot();
+            }
+        }
+
+        if (Get(LocalPlayer) is not { } local)
+        {
+            return;
+        }
+
+        // The slot is the sum's (`c_baseentity.cpp:4694`), whatever last filled it.
+        if (ClientPredicts && _serverCommandsAcknowledged > 0 && local.Predictable &&
+            local.PredictedFrame(_serverCommandsAcknowledged - 1) is { } slot &&
+            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance)))
+        {
+            _previousAckHadErrors = true;
+            _observing = observing;
+            _errorTickBase = tickBase;
+        }
+
+        // `cl_predict` changed since the last acknowledgement: turned on, `ReinitPredictables` (`prediction.cpp:578-590`,
+        // `:250-270`); either way both counts zeroed.
+        if (ClientPredicts != (_oldClientPredicts ?? ClientPredicts))
+        {
+            if (ClientPredicts)
+            {
+                foreach (ClientEntity entity in All)
+                {
+                    CheckInitPredictable(entity);
+                }
+            }
+
+            _commandsPredicted = 0;
+            _serverCommandsAcknowledged = 0;
+        }
+
+        _oldClientPredicts = ClientPredicts;
+    }
+
+    /// <summary>
+    /// `m_bOldCLPredictValue` (`prediction.cpp:590`); null until the first acknowledgement, where `CPrediction::Init`'s
+    /// `cl_predict` (`:116`) is the value then.
+    /// </summary>
+    private bool? _oldClientPredicts;
+
+    /// <summary>
+    /// `CPrediction::PreEntityPacketReceived`, from `CL_PreprocessEntities` (engine.dll `0x1800881c0`) before a DELTA packet's
+    /// entities are read (`ProcessPacketEntities`, `0x1801f9620`; a full packet calls `OnReceivedUncompressedPacket`
+    /// instead): with `cl_predict` off, `ShutdownPredictables` (`prediction.cpp:304-310`, `:204-244`). Each predictable's
+    /// `ShutdownPredictable` (`c_baseentity.cpp:4547-4556`) drops its predicted frames and `SetPredictable( false )`; its
+    /// interpolation history is kept, and the network latches it again from this packet on. With it on, each predictable's
+    /// `PreEntityPacketReceived( command_ack − last_command_ack )` (`c_baseentity.cpp:4613-4639`; the count from
+    /// `0x1800881ef`): where that acknowledges a command, its non-networked fields from the newest acknowledged command's
+    /// slot and its networked ones from the original; otherwise everything from the original. So the unpack compares
+    /// against the last packet's networked values.
+    /// </summary>
+    /// <param name="commandAck">This packet's `command_ack`; null where it carries none, which acknowledges nothing.</param>
+    /// <remarks>
+    /// The slot is `commands_acknowledged − 1` by this packet's own count, while the slots count from the last `_Update`: after
+    /// another packet with no prediction between (a skip runs none), it is an older command's slot, as in the engine.
+    /// </remarks>
+    public void PreEntityPacketReceived(int? commandAck = null)
+    {
+        if (ClientPredicts)
+        {
+            // "No local player object?" (`prediction.cpp:312-315`).
+            if (Get(LocalPlayer) is null)
+            {
+                return;
+            }
+
+            int acknowledged = (commandAck ?? 0) - LastCommandAck;
+            foreach (ClientEntity entity in All)
+            {
+                if (!entity.Predictable || entity.OriginalPredicted is not { } original)
+                {
+                    continue;
+                }
+
+                if (acknowledged > 0 && entity.PredictedFrame(acknowledged - 1) is { } slot)
+                {
+                    entity.RestorePredicted(slot, PredictionCopy.NonNetworkedOnly);
+                    entity.RestorePredicted(original, PredictionCopy.NetworkedOnly);
+                }
+                else
+                {
+                    entity.RestorePredicted(original, PredictionCopy.Everything);
+                }
+            }
+
+            return;
+        }
+
+        foreach (ClientEntity entity in All)
+        {
+            entity.Predictable = false;
+            entity.DestroyPredicted();
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseEntity::CheckInitPredictable` (`c_baseentity.cpp:2674-2713`) for the three this port predicts: the local player
+    /// (`C_BasePlayer::OnDataChanged` makes him eligible, `c_baseplayer.cpp:1014-1020`; `ShouldPredict` is `IsLocalPlayer`),
+    /// his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player), and
+    /// his TF weapons (eligible from the constructor, `tf_weaponbase.cpp:289`; `CTFWeaponBase::ShouldPredict`, `:3433-3441`).
+    /// </summary>
+    private void CheckInitPredictable(ClientEntity entity)
+    {
+        // `IsIntermediateDataAllocated` (`:2706`): once, until a shutdown destroys the slots.
+        if (ClientPredicts && !entity.Predictable &&
+            ((entity.IsPlayer && entity.Index == LocalPlayer) ||
+             (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer) ||
+             (entity.IsTfWeapon && entity.WeaponOwner == LocalPlayer)))
+        {
+            // `InitPredictable` (`:4561-4585`): its `PostNetworkDataReceived( 0 )` saves the original, then every slot
+            // takes a copy.
+            entity.Predictable = true;
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Original ??= new float[entry.Data.Length];
+                entry.Data.CopyTo(entry.Original, 0);
+            }
+
+            entity.InitPredicted();
+        }
+    }
+
+    /// <summary>`coordTolerance`, `2.0f / ( 1 &lt;&lt; COORD_FRACTIONAL_BITS )` (`c_baseentity.cpp:487`, `coordsize.h:17`).</summary>
+    private const float CoordTolerance = 2f / (1 << 5);
+
+    /// <summary>`m_vecVelocity`'s tolerance (`c_baseentity.cpp:498`).</summary>
+    private const float VelocityTolerance = 0.5f;
+
+    /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
+    private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
+        MathF.Abs(predicted.X - networked.X) > tolerance || MathF.Abs(predicted.Y - networked.Y) > tolerance ||
+        MathF.Abs(predicted.Z - networked.Z) > tolerance;
+
+    /// <summary>
+    /// `CPrediction::ComputeFirstCommandToExecute` (`prediction.cpp:1434-1565`), with `cl_pred_optimize 2`, the default
+    /// (`:46`). Without a new world update, or one that acknowledged nothing, every command but the newest is skipped, at
+    /// most as many as the last frame ran, and their last one's slot restored (`:1445-1462`). With one and no errors, the
+    /// last frame's final slot is restored and the slots shifted by the commands acknowledged, so only newer commands run
+    /// (`:1471-1492`). With errors, at `GetTimeBase() − TICK_INTERVAL`, every predictable's history is reset to its last
+    /// received state, or only the local player's while he has an observer target (`:1495-1553`): `ResetLatched` is
+    /// `Interp_Reset` alone (`c_baseentity.cpp:5879-5885`), seeded from the state the original's restore left, and moves
+    /// nothing. Then the counts and the errors are zeroed (`:1559-1562`).
+    /// </summary>
+    /// <param name="local">The local player.</param>
+    /// <param name="outstanding">`outgoing_command − incoming_acknowledged` (<see cref="PredictedFrame.Outstanding"/>).</param>
+    /// <returns>`skipahead`: how many commands are restored rather than run.</returns>
+    private int FirstCommandToExecute(ClientEntity local, int outstanding)
+    {
+        int skip = 0;
+        if (_serverCommandsAcknowledged == 0)
+        {
+            skip = Math.Min(Math.Max(0, outstanding - 1), _commandsPredicted);
+            RestorePredictedFrame(skip - 1);
+        }
+        else if (!_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted)
+        {
+            RestorePredictedFrame(_commandsPredicted - 1);
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    entity.ShiftPredicted(_serverCommandsAcknowledged, _commandsPredicted);
+                }
+            }
+
+            skip = _commandsPredicted - _serverCommandsAcknowledged;
+        }
+        else if (_previousAckHadErrors)
+        {
+            float curtime = (_errorTickBase * IntervalPerTick) - IntervalPerTick;
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable && (!_observing || entity == local))
+                {
+                    ResetLatched(entity, curtime);
+                }
+            }
+        }
+
+        _commandsPredicted = 0;
+        _previousAckHadErrors = false;
+        _serverCommandsAcknowledged = 0;
+        return skip;
+    }
+
+    /// <summary>
+    /// `RestoreEntityToPredictedFrame` (`prediction.cpp:1395-1425`): every predictable's copied fields from slot
+    /// <paramref name="slot"/>, or from the original for `SLOT_ORIGINALDATA`, -1 (`c_baseentity.h:825`).
+    /// </summary>
+    private void RestorePredictedFrame(int slot)
+    {
+        foreach (ClientEntity entity in All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            if (slot >= 0 && entity.PredictedFrame(slot) is { } held)
+            {
+                entity.RestorePredicted(held, PredictionCopy.Everything);
+            }
+            else if (entity.OriginalPredicted is { } original)
+            {
+                entity.RestorePredicted(original, PredictionCopy.Everything);
+            }
+        }
+    }
+
+    /// <summary>`m_nCommandsPredicted`: how many commands the last frame ran, set by each (`prediction.cpp:1648`).</summary>
+    private int _commandsPredicted;
+
+    /// <summary>`m_nServerCommandsAcknowledged`: the commands acknowledged since the last `_Update` (`:434`, `:1562`).</summary>
+    private int _serverCommandsAcknowledged;
+
+    /// <summary>
+    /// `CPrediction::OnReceivedUncompressedPacket` (`prediction.cpp:276-283`), which `ProcessPacketEntities` calls for a full
+    /// packet (engine.dll `0x1801f9620`): nothing counts as predicted or acknowledged. Its `m_nPreviousStartFrame = -1` makes
+    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction"/>).
+    /// </summary>
+    public void OnReceivedUncompressedPacket()
+    {
+        _commandsPredicted = 0;
+        _serverCommandsAcknowledged = 0;
+    }
+
+    /// <summary>
+    /// The usercmd ring the commands came from, which holds each one's `cmd->hasbeenpredicted` (`prediction.cpp:1632`,
+    /// `:1675`): on the command, so a full packet leaves it alone and a list built for a new schema shares the host's ring.
+    /// A list no host gives one predicts into its own.
+    /// </summary>
+    public CommandBuffer Input { get; set; } = new();
+
+    /// <summary>
+    /// What each command runs on the predictables (`CPrediction::RunCommand`, `prediction.cpp:882-980`), after the start of
+    /// the frame's restore and before its latch and store; the flag is `IsFirstTimePredicted` (`:1632`). Null runs nothing.
+    /// </summary>
+    public Action<ClientEntityList, PredictedCommand, bool>? CommandSimulation { get; set; }
+
+    /// <summary>
+    /// The game rules as the proxy last sent them (B862): `m_iRoundState`, `m_iWinningTeam`
+    /// (`teamplayroundbased_gamerules.cpp:87-89`) and `m_bPowerupMode` (`tf_gamerules.cpp:1467`).
+    /// </summary>
+    public GameRulesState GameRules { get; set; }
+
+    /// <summary>The server's replicated convars as the host last read them; null where no host sets them.</summary>
+    public Net.ServerConVars? ConVars { get; set; }
+
+    /// <summary>`gpGlobals->framecount`: the host's frames so far, which the crit roll checks once each (B862).</summary>
+    public int FrameCount { get; set; }
 
     /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,

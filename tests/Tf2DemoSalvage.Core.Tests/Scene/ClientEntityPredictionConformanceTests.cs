@@ -41,6 +41,64 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// `C_BasePlayer::PostDataUpdate` sets the LOCAL player's rotation to the engine's view angles after the base
+    /// (`c_baseplayer.cpp:865-883`). A delta arrives after a view of 30: he takes 30; anyone else keeps his 0.
+    /// </summary>
+    [TestCase(Local, 30f)]
+    [TestCase(Other, 0f)]
+    public void PostDataUpdate_AfterAView_TakesTheViewOnlyForTheLocalPlayer(int index, float yaw)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(index);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        ClientEntity entity = list.Get(index)!;
+        entity.Angles[1] = entity.NetworkAngles[1] = 0f;
+
+        Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(index, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
+
+        entity.Angles[1].ShouldBe(yaw);
+    }
+
+    /// <summary>
+    /// A property the update does not carry is not received, so the field keeps the client's value: a TF2 player's rotation
+    /// is never sent (`SendPropExclude( "DT_BaseEntity", "m_angRotation" )`, `tf_player.cpp:773`), and network angles of 30
+    /// the client set survive a delta that carries only his origin (B862 round 10, Sonnet).
+    /// </summary>
+    [Test]
+    public void Apply_ADeltaWithoutHisAngles_KeepsHisNetworkAngles()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(Other);
+        ClientEntity entity = list.Get(Other)!;
+        entity.NetworkAngles[1] = 30f;
+
+        Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Other, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
+
+        entity.NetworkAngles[1].ShouldBe(30f);
+    }
+
+    /// <summary>
+    /// On his creation `C_BasePlayer::PostDataUpdate` also sets his `pl.v_angle` to the engine's view angles
+    /// (`c_baseplayer.cpp:869-871`). He enters under a view of 30 and takes it; a delta after a view of 60 leaves it at 30.
+    /// </summary>
+    [TestCase(false, 30f)]
+    [TestCase(true, 30f)]
+    public void PostDataUpdate_HisCreation_TakesTheViewAngles(bool delta, float yaw)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        Send(packets, table, new ClientFrameClock(0.1f, 0.1f, 0.1f), new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        list.ProcessOnDataChangedEvents(0.1f);
+        if (delta)
+        {
+            list.SetEngineViewAngles((0f, 60f, 0f));
+            Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Local, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
+        }
+
+        list.LocalViewAngles.Yaw.ShouldBe(yaw);
+    }
+
+    /// <summary>
     /// After his first `OnDataChanged` the local player is predictable, so a move the wire carries latches nothing; anyone
     /// else's, and his with prediction off, latches.
     /// </summary>
@@ -71,9 +129,7 @@ public sealed class ClientEntityPredictionConformanceTests
         list.InterpolationFraction = 0.5f;
 
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f))],
-            103 * Tick,
-            (6000f, 0f, 0f)));
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f))]));
         list.InterpolateServerEntities(new ClientFrameClock(2f, 0.1f, 2f), interpolate: true, extrapolate: true);
 
         entity.Origin[0].ShouldBe(250f, 0.01f);
@@ -85,7 +141,7 @@ public sealed class ClientEntityPredictionConformanceTests
     {
         (ClientEntityList list, _, _) = Entered(Local);
 
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f))], 101 * Tick, (320f, -5f, 2f)));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), Velocity: (320f, -5f, 2f))]));
 
         list.EstimateAbsVelocity(list.Get(Local)!, new ClientFrameClock(2f, 0.1f, 2f)).ShouldBe((320f, -5f, 2f));
     }
@@ -98,8 +154,667 @@ public sealed class ClientEntityPredictionConformanceTests
         ClientEntity entity = list.Get(Local)!;
         int before = entity.OriginWatcher.Count;
 
-        list.RunPrediction(new PredictedFrame([], 0f, (1f, 1f, 1f)));
+        list.RunPrediction(new PredictedFrame([]));
 
         (entity.OriginWatcher.Count, entity.FinalPredictedTime).ShouldBe((before, (float?)null));
+    }
+
+    /// <summary>
+    /// `CPrediction::PostNetworkDataReceived` and the next `_Update` (B862; `prediction.cpp:415-560`, `:1495-1553`). A frame
+    /// predicts commands 10 and 11, leaving x = 100 and 200 at velocity 5. A packet then acknowledges command 10 with the
+    /// networked state given here and a tick base of 101, and the next frame predicts 11 and 12. Where any component of the
+    /// origin is more than `2 / 32` off command 10's (`c_baseentity.cpp:487`, `:519`), or of the velocity more than 0.5
+    /// (`:498`; `predictioncopy.cpp:900-934`), the history is reset before the latch: three entries of the networked origin at
+    /// `101 · TICK_INTERVAL − TICK_INTERVAL` (`interpolatedvar.h:740-752`), then 11 and 12, five in all, the oldest at tick 100
+    /// holding the networked x. Within both tolerances nothing is reset, so the oldest entry is still the one he entered with.
+    /// </summary>
+    [TestCase(100.07f, 5f, true)]
+    [TestCase(100.05f, 5f, false)]
+    [TestCase(100f, 5.6f, true)]
+    [TestCase(100f, 5.4f, false)]
+    public void RunPrediction_AfterAPacketThatAcknowledgesACommand_ResetsTheHistoryOnlyWhereThePredictionWasOff(
+        float networkX, float networkVelocityX, bool reset)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+
+        Send(packets, table, new ClientFrameClock(2f, 0.1f, 2f), new DecodedEntity(Local, 1, 0, EntityUpdateType.Delta, [Origin(networkX)]));
+        list.PostNetworkDataReceived(10, (networkX, 0f, 0f), (networkVelocityX, 0f, 0f), 101);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+
+        int oldest = entity.OriginWatcher.Count - 1;
+        if (reset)
+        {
+            (entity.OriginWatcher.Count, entity.OriginWatcher.ChangeTimeAt(oldest)).ShouldBe((5, 100 * Tick));
+            entity.OriginWatcher.ValuesAt(oldest)[0].ShouldBe(networkX);
+        }
+        else
+        {
+            entity.OriginWatcher.ChangeTimeAt(oldest).ShouldBe(entered);
+        }
+    }
+
+    /// <summary>
+    /// `commands_acknowledged` is `command_ack − last_command_ack` (`CClientState::PacketEnd`, engine.dll `0x1801f9010`): a
+    /// second packet acknowledging the same command acknowledges none, so it checks nothing (`c_baseentity.cpp:4672`) and a
+    /// networked origin far off resets nothing. The control: the same packet acknowledging command 11 instead resets.
+    /// </summary>
+    [TestCase(10, false)]
+    [TestCase(11, true)]
+    public void RunPrediction_AfterASecondPacket_ResetsOnlyWhereItAcknowledgesANewCommand(int acknowledged, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+
+        list.PostNetworkDataReceived(acknowledged, (900f, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    private static PredictedFrame Commands(params (int Sequence, float X)[] commands)
+    {
+        PredictedCommand[] predicted = new PredictedCommand[commands.Length];
+        for (int index = 0; index < commands.Length; index++)
+        {
+            predicted[index] = new PredictedCommand(commands[index].Sequence * 10 * Tick, (commands[index].X, 0f, 0f), commands[index].Sequence, (5f, 0f, 0f));
+        }
+
+        return new PredictedFrame(predicted);
+    }
+
+    /// <summary>
+    /// `ComputeFirstCommandToExecute` with no new world update (`prediction.cpp:1445-1462`): `skipahead` is
+    /// `outgoing_command − ( incoming_acknowledged + 1 )`, at most `m_nCommandsPredicted`, so every command but the newest
+    /// is restored and the newest runs again. Commands 10 and 11, first at x = 100 and 200, then 101 and 201: 10 keeps its
+    /// latch and 11 takes 201. The control: after a full packet nothing counts as predicted (`OnReceivedUncompressedPacket`,
+    /// `:276-283`), so both run again.
+    /// </summary>
+    [TestCase(false, 100f)]
+    [TestCase(true, 101f)]
+    public void RunPrediction_WithNoNewWorldUpdate_RunsOnlyTheNewestCommandAgain(bool fullPacket, float first)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.RunPrediction(Commands((10, 100f), (11, 200f)));
+
+        if (fullPacket)
+        {
+            list.OnReceivedUncompressedPacket();
+        }
+
+        list.RunPrediction(Commands((10, 101f), (11, 201f)));
+
+        (entity.OriginWatcher.ValuesAt(1)[0], entity.OriginWatcher.ValuesAt(0)[0]).ShouldBe((first, 201f));
+    }
+
+    /// <summary>
+    /// `m_nCommandsPredicted` is zeroed by every `ComputeFirstCommandToExecute` and set only by a command that runs
+    /// (`prediction.cpp:1560`, `:1648`). A packet acknowledging command 10 without error restores 11's slot and shifts
+    /// (`:1471-1485`); with no command newer than 11 nothing runs, so the count is 0. The next frame, with no packet and
+    /// command 12 new, skips `MIN( 1, 0 )` (`:1450-1452`) and runs 11 again from the original: it takes 202. The control:
+    /// command 12 arriving with the packet runs, the count is 2, and the next frame skips 1 and runs only 12, so 11 keeps
+    /// the 200 it was first latched at.
+    /// </summary>
+    [TestCase(false, 202f)]
+    [TestCase(true, 200f)]
+    public void RunPrediction_AfterAWorldUpdateThatRanNoCommand_RunsEveryCommandAgain(bool newCommand, float latched)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f), (11, 200f)));
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+
+        list.RunPrediction(newCommand ? Commands((11, 201f), (12, 300f)) : Commands((11, 201f)));
+        list.RunPrediction(Commands((11, 202f), (12, 301f)));
+
+        (entity.OriginWatcher.ChangeTimeAt(1), entity.OriginWatcher.ValuesAt(1)[0]).ShouldBe((110 * Tick, latched));
+    }
+
+    /// <summary>
+    /// The slot checked is `m_nServerCommandsAcknowledged − 1` (`c_baseentity.cpp:4694`), counted from the last `_Update`,
+    /// whatever filled it. Command 10 alone is predicted; a packet then acknowledges 11, two past 9, so slot 1 is checked,
+    /// which no command filled and which holds what `InitPredictable` copied into every slot (`c_baseentity.cpp:4561-4585`):
+    /// x = 0 at rest. A networked x of 500 is an error and resets the history at `102 · TI − TI`. The control: the
+    /// networked state at x = 0 and at rest matches the slot, so nothing resets.
+    /// </summary>
+    [TestCase(500f, true)]
+    [TestCase(0f, false)]
+    public void PostNetworkDataReceived_AnAcknowledgementPastTheCommandsPredicted_ChecksTheSlotAsAnEarlierFrameLeftIt(float networkX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f)));
+
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 102);
+        list.RunPrediction(Commands((12, 300f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// The check compares the slot's `m_vecNetworkOrigin` (`c_baseentity.cpp:519`), not its `m_vecOrigin` (`:523`, not
+    /// error-checked). As above, but `InitPredictable` copies him at an origin of 500 and a network origin of 0, so slot 1
+    /// holds both: a networked x of 0 matches and nothing resets, where 500 is an error (B862 round 7, Fable).
+    /// </summary>
+    [TestCase(0f, false)]
+    [TestCase(500f, true)]
+    public void PostNetworkDataReceived_ASlotWhoseOriginsDiffer_ChecksTheNetworkOrigin(float networkX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        (entity.Origin[0], entity.NetworkOrigin[0]) = (500f, 0f);
+        entity.InitPredicted();
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f)));
+
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 102);
+        list.RunPrediction(Commands((12, 300f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// The error branch's `ResetLatched` is `Interp_Reset` alone (`prediction.cpp:1495-1553`, `c_baseentity.cpp:5879-5885`):
+    /// it seeds his history from the origin the original's restore left (`:1783`) and moves nothing. Command 10 predicts
+    /// him to 100; the packet acknowledging 10 networks 900, an error, with his origin still the predicted 100. The next
+    /// frame's reset seeds 100, not the networked 900 (B862 round 8, Sonnet). The two origins are set apart by hand here; on
+    /// the packet path they part for a predictable the packet omits after an acknowledgement, which `PreEntityPacketReceived`
+    /// gives the slot's `m_vecOrigin` and the original's `m_vecNetworkOrigin` (`c_baseentity.cpp:4622-4631`).
+    /// </summary>
+    [Test]
+    public void RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f)));
+        entity.NetworkOrigin[0] = 900f;
+        list.PostNetworkDataReceived(10, (900f, 0f, 0f), (0f, 0f, 0f), 101);
+
+        list.RunPrediction(Commands((11, 200f)));
+
+        entity.ShouldSatisfyAllConditions(
+            () => entity.OriginWatcher.Count.ShouldBe(4),
+            () => entity.OriginWatcher.ChangeTimeAt(3).ShouldBe(100 * Tick),
+            () => entity.OriginWatcher.ValuesAt(3)[0].ShouldBe(100f));
+    }
+
+    /// <summary>
+    /// `SLOT_ORIGINALDATA` holds `m_vecVelocity` (`c_baseentity.cpp:498`, saved at `:4675`), and a frame restores it
+    /// (`RestoreOriginalEntityState`, `prediction.cpp:1783`): a velocity of 40 set after the packet is back at its 5 after a
+    /// frame that runs nothing (B862 round 7, Fable). The slot is copied at 5, so the packet is no error and the history is
+    /// not reset: the restore alone puts it back.
+    /// </summary>
+    [Test]
+    public void RunPrediction_AFrameThatRunsNothing_RestoresTheOriginalsVelocity()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Velocity[0] = 5f;
+        entity.InitPredicted();
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (5f, 0f, 0f), 100);
+        entity.Velocity[0] = 40f;
+
+        list.RunPrediction(null);
+
+        entity.ShouldSatisfyAllConditions(
+            () => entity.Velocity[0].ShouldBe(5f),
+            () => entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(entered));
+    }
+
+    /// <summary>
+    /// A frame that restores after an acknowledgement shifts the slots down by the commands acknowledged
+    /// (`ShiftIntermediateDataForward`, `prediction.cpp:1481`; `c_baseentity.cpp:5227-5256`), so slot 0 is then command 11's.
+    /// Commands 10 and 11 at x = 100 and 200; a packet acknowledges 10 exactly; the next frame runs nothing new; a packet
+    /// acknowledging 11 at x = 200 is checked against slot 0 and matches. The control: at x = 900 it resets.
+    /// </summary>
+    [TestCase(200f, false)]
+    [TestCase(900f, true)]
+    public void PostNetworkDataReceived_AfterAFrameThatShiftedTheSlots_ChecksTheCommandItAcknowledges(float networkX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f), (11, 200f)));
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.RunPrediction(Commands((11, 200f)));
+
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(Commands((12, 300f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// `CPrediction::PostNetworkDataReceived` adds each packet's count to `m_nServerCommandsAcknowledged` and checks while
+    /// the sum is above 0 (`prediction.cpp:434`, `:473`; `c_baseentity.cpp:4672`), and only `_Update` zeroes it (`:1562`).
+    /// Two packets before one: the first acknowledges 10 exactly, the second nothing new, but it is still checked against
+    /// 10's slot, so x = 900 resets. The control: the second at 10's x resets nothing.
+    /// </summary>
+    [TestCase(900f, true)]
+    [TestCase(100f, false)]
+    public void PostNetworkDataReceived_ASecondPacketAcknowledgingNothingNew_IsStillChecked(float secondX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f), (11, 200f)));
+
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.PostNetworkDataReceived(10, (secondX, 0f, 0f), (5f, 0f, 0f), 101);
+        list.RunPrediction(Commands((11, 200f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 100 * Tick : entered);
+    }
+
+    /// <summary>
+    /// Each acknowledgement clears the last one's errors (`prediction.cpp:435-437`): a packet erring on command 10, then a
+    /// second before the next `_Update` acknowledging command 11 where it was predicted, resets nothing. The control: the
+    /// second off too resets at its tick base, 102 · TI − TI.
+    /// </summary>
+    [TestCase(200f, false)]
+    [TestCase(900f, true)]
+    public void RunPrediction_AfterASecondAcknowledgementBeforeIt_AnswersOnlyTheSecond(float secondX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+
+        list.PostNetworkDataReceived(10, (900f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.PostNetworkDataReceived(11, (secondX, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// `CPrediction::PreEntityPacketReceived` with `cl_predict` off shuts the predictables down (`prediction.cpp:304-310`,
+    /// `ShutdownPredictable`, `c_baseentity.cpp:4547-4556`), so the delta that follows latches his move as anyone's. On, he
+    /// stays predicted and it latches nothing.
+    /// </summary>
+    [TestCase(true, true, 0)]
+    [TestCase(false, false, 1)]
+    public void PreEntityPacketReceived_WithPredictionOff_ShutsHimDownSoTheNetworkLatchesHim(bool predicts, bool predictable, int added)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        int before = entity.OriginWatcher.Count;
+
+        list.ClientPredicts = predicts;
+        list.PreEntityPacketReceived();
+        Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(Local, 1, 0, EntityUpdateType.Delta, [Origin(50f)]));
+
+        (entity.Predictable, entity.OriginWatcher.Count - before).ShouldBe((predictable, added));
+    }
+
+    /// <summary>
+    /// `cl_predict` back on: the next `PostNetworkDataReceived` sees it differ from `m_bOldCLPredictValue` and
+    /// `ReinitPredictables` inits him with no data change of his (`prediction.cpp:578-590`, `:250-270`). The control: with no
+    /// acknowledgement since, he is still shut down.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void PostNetworkDataReceived_AfterPredictionTurnsBackOn_ReinitsHim(bool acknowledgedSince, bool predictable)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.ClientPredicts = false;
+        list.PreEntityPacketReceived();
+        list.PostNetworkDataReceived(2, (0f, 0f, 0f), (0f, 0f, 0f), 101);
+
+        list.ClientPredicts = true;
+        if (acknowledgedSince)
+        {
+            list.PostNetworkDataReceived(3, (0f, 0f, 0f), (0f, 0f, 0f), 102);
+        }
+
+        entity.Predictable.ShouldBe(predictable);
+    }
+
+    /// <summary>
+    /// `RunSimulation` latches every predictable after each command, not the local player alone (`prediction.cpp:1223-1277`);
+    /// only a player-simulated one is skipped, and only a beam is (`beam_shared.cpp:570`). So a predicted view model takes
+    /// one latch per command at the command's time, 100 and 101 ticks. The control: the same entity not predicted takes none.
+    /// </summary>
+    [TestCase(true, 2, 101 * Tick)]
+    [TestCase(false, 0, 0.1f)]
+    public void RunPrediction_AnotherPredictable_IsLatchedAtEachCommand(bool predictable, int added, float newest)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity other = list.Create(10);
+        ClientEntityList.PreDataUpdate(other, created: true);
+        list.PostDataUpdate(other, created: true, new ClientFrameClock(0.1f, 0.1f, 0.1f));
+        other.Predictable = predictable;
+        int before = other.OriginWatcher.Count;
+
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+
+        (other.OriginWatcher.Count - before, other.OriginWatcher.ChangeTimeAt(0)).ShouldBe((added, newest));
+    }
+
+    /// <summary>
+    /// Prediction starts from restored data, never from an interpolated value (`prediction.cpp:1454-1455`): the original
+    /// data `PostNetworkDataReceived` saved (`c_baseentity.cpp:4675`), restored after a new world update (`prediction.cpp:1781-1784`),
+    /// or a predicted frame that holds the same for a field nothing simulates (`:1476-1478`). A predictable at x = 50 when the
+    /// packet ended, interpolated to 20 since, latches 50. The control: with no packet ended since, there is nothing saved to
+    /// restore, so it latches the 20 it holds.
+    /// </summary>
+    [TestCase(true, 50f)]
+    [TestCase(false, 20f)]
+    public void RunPrediction_AnotherPredictableInterpolatedAway_LatchesWhatThePacketLeft(bool packetEnded, float latched)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity other = list.Create(10);
+        ClientEntityList.PreDataUpdate(other, created: true);
+        other.NetworkOrigin[0] = 50f;
+        list.PostDataUpdate(other, created: true, new ClientFrameClock(0.1f, 0.1f, 0.1f));
+        other.Predictable = true;
+        if (packetEnded)
+        {
+            list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        }
+
+        other.Origin[0] = 20f;
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))]));
+
+        other.OriginWatcher.ValuesAt(0)[0].ShouldBe(latched);
+    }
+
+    /// <summary>
+    /// `_Update` sets his `m_angRotation`, a plain field (`c_baseentity.cpp:524`), to `engine->GetViewAngles` first
+    /// (`prediction.cpp:1750-1754`), but the restore then puts back what the packet left (`:1781-1784`), so each command's
+    /// latch holds that; after predicting it sets the view angles again (`:1790-1791`). The engine's view angles are
+    /// `cl.viewangles`, the angles `InterpolateViewpoint` last handed `SetViewAngles` (engine.dll `0x1800729ab-0x1800729c1`).
+    /// Yaw 12 when the packet ended, 30 in the view, 5 interpolated: the latch holds 12 and he ends at 30.
+    /// </summary>
+    [Test]
+    public void RunPrediction_HisRotation_LatchesThePacketsAndEndsAtTheEnginesViewAngles()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Angles[1] = 12f;
+        list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        entity.Angles[1] = 5f;
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))]));
+
+        (entity.WatcherOf(entity.Angles)!.ValuesAt(0)[1], entity.Angles[1]).ShouldBe((12f, 30f));
+    }
+
+    /// <summary>
+    /// With no command to run `PerformPrediction` still returns true (`prediction.cpp:1692-1695`), so `_Update` still sets
+    /// the view angles after the restore (`:1790-1791`): yaw 12 when the packet ended, 30 in the view, he ends at 30.
+    /// </summary>
+    [Test]
+    public void RunPrediction_NoCommandAfterTheRestore_StillEndsAtTheEnginesViewAngles()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Angles[1] = 12f;
+        list.PostNetworkDataReceived(1, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+
+        list.RunPrediction(new PredictedFrame([]));
+
+        entity.Angles[1].ShouldBe(30f);
+    }
+
+    /// <summary>The newest latch of his origin at <paramref name="time"/>.</summary>
+    private static float LatchedAt(ClientEntity entity, float time)
+    {
+        for (int index = 0; index < entity.OriginWatcher.Count; index++)
+        {
+            if (BitConverter.SingleToInt32Bits(entity.OriginWatcher.ChangeTimeAt(index)) == BitConverter.SingleToInt32Bits(time))
+            {
+                return entity.OriginWatcher.ValuesAt(index)[0];
+            }
+        }
+
+        throw new InvalidOperationException($"no latch at {time}");
+    }
+
+    /// <summary>
+    /// `skipahead` is `outgoing_command − ( incoming_acknowledged + 1 )` (`prediction.cpp:1448-1450`), not the commands the
+    /// loop can reach, which stops at `i ≥ MULTIPLAYER_BACKUP` (`:1620`). 89 commands run, 0 to 88 at x = their index; with
+    /// 91 outstanding and nothing new acknowledged the next frame skips `MIN( 90, 89 )`, so its `i` starts at 90 and nothing
+    /// runs: he keeps the slot the restore put back (`RestoreEntityToPredictedFrame( skipahead - 1 )`, `:1455`), at 88 moving
+    /// at 5, and the final tick stays 189 (`:1650-1653`). The control: 89 outstanding skips 88 and runs command 88 again, at
+    /// 1088 moving at 6, and the final tick is its 190.
+    /// </summary>
+    [TestCase(91, 88f, 5f, 189)]
+    [TestCase(89, 1088f, 6f, 190)]
+    public void RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand(int outstanding, float x, float speed, int finalTick)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        PredictedCommand[] first = new PredictedCommand[89];
+        PredictedCommand[] again = new PredictedCommand[89];
+        for (int index = 0; index < 89; index++)
+        {
+            first[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
+            again[index] = new PredictedCommand((101 + index) * Tick, (1000 + index, 0f, 0f), 10 + index, (6f, 0f, 0f));
+        }
+
+        list.RunPrediction(new PredictedFrame(first));
+        entity.Velocity[0] = 40f;
+        list.RunPrediction(new PredictedFrame(again, outstanding));
+
+        entity.ShouldSatisfyAllConditions(
+            () => entity.Origin[0].ShouldBe(x),
+            () => entity.Velocity[0].ShouldBe(speed),
+            () => entity.FinalPredictedTime.ShouldBe(((finalTick - 1) * Tick) + Tick));
+    }
+
+    /// <summary>
+    /// A loop that runs a command and then finds the next missing (`if ( !cmd ) break;`, `prediction.cpp:1624-1628`) never
+    /// reaches the outgoing command, so `m_nFinalPredictedTick` keeps what it was (`:1650-1653`): one command read of two
+    /// outstanding leaves the final time unset, as it entered. The control: one of one is the outgoing, and the time is 101
+    /// ticks.
+    /// </summary>
+    [TestCase(2, false)]
+    [TestCase(1, true)]
+    public void RunPrediction_ALoopEndedByAMissingCommand_KeepsTheFinalTick(int outstanding, bool reached)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))], outstanding));
+
+        entity.FinalPredictedTime.ShouldBe(reached ? 101 * Tick : null);
+    }
+
+    /// <summary>
+    /// The loop breaks past the outgoing command (`current_command > outgoing_command`, `prediction.cpp:1617-1618`), so a
+    /// frame holding two commands with one outstanding runs the first alone: he ends at 100, moving at 5, his tick base after
+    /// it 101 (`:1650-1653`), each what the command that ran left. The control: two outstanding run both, and he ends at
+    /// 200, moving at 7, at 102.
+    /// </summary>
+    [TestCase(1, 100f, 5f, 101)]
+    [TestCase(2, 200f, 7f, 102)]
+    public void RunPrediction_ACommandPastTheOutgoing_DoesNotRun(int outstanding, float x, float speed, int finalTick)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (7f, 0f, 0f))],
+            outstanding));
+
+        (entity.Origin[0], entity.Velocity[0], entity.FinalPredictedTime).ShouldBe((x, speed, finalTick * Tick));
+    }
+
+    /// <summary>
+    /// The shift's `skipahead` is `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), which an
+    /// acknowledgement that goes back takes past 89: 89 predicted and −1 acknowledged start `i` at 91, so `PerformPrediction`
+    /// returns false (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the rotation the
+    /// shift's restore put back (`:1478`): slot 88's, which the first frame's commands stored from the original that frame
+    /// restored (`:1783`), 0, as these commands write no `m_angRotation` (`:937` sets only the view angles; a moving taunt's
+    /// `SetTauntYaw` would), under a view of 45. The control: a packet acknowledging nothing new skips at most 89, and he
+    /// ends at 45. When the first packet carried his delta under a view of 20, `C_BasePlayer::PostDataUpdate` set his
+    /// rotation to the view first (`c_baseplayer.cpp:883`), so the original, slot 88 and the shift's restore hold 20. Before
+    /// that delta a frame ran its pass with the network angles restored to the original's 0, as no view had written them
+    /// when it was saved; his delta's `MoveToLastReceivedPosition` copies that 0, and only the write puts the view back.
+    /// </summary>
+    [TestCase(8, false, 0f)]
+    [TestCase(9, false, 45f)]
+    [TestCase(8, true, 20f)]
+    [TestCase(9, true, 45f)]
+    public void RunPrediction_AShiftPastTheBackup_LeavesHisAngles(int acknowledged, bool delta, float yaw)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        PredictedCommand[] commands = new PredictedCommand[89];
+        for (int index = 0; index < 89; index++)
+        {
+            commands[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
+        }
+
+        if (delta)
+        {
+            list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+            list.SetView((0f, 0f, 0f), (0f, 20f, 0f), 0.1f);
+            list.RunPrediction(null);
+            list.PostDataUpdate(entity, created: false, new ClientFrameClock(0.1f, Tick, 0.1f));
+        }
+
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        list.RunPrediction(new PredictedFrame(commands));
+        list.PostNetworkDataReceived(acknowledged, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 45f, 0f), 0.1f);
+
+        list.RunPrediction(new PredictedFrame(commands, 98 - acknowledged));
+
+        entity.Angles[1].ShouldBe(yaw);
+    }
+
+    /// <summary>
+    /// A `cl_predict` change zeroes both counts in `PostNetworkDataReceived` (`prediction.cpp:578-588`). Commands 10 to 12
+    /// run; prediction goes off for a packet acknowledging 10 and back on for one acknowledging 11; the next frame finds no
+    /// acknowledgement counted, skips `MIN( 1, 0 )` and runs command 11 again from the original: 11 takes 201. The control:
+    /// with prediction on throughout, two acknowledged of three predicted restore the slots and run only 12, so 11 keeps 200.
+    /// </summary>
+    [TestCase(true, 201f)]
+    [TestCase(false, 200f)]
+    public void PostNetworkDataReceived_APredictionToggle_ZeroesTheCounts(bool toggles, float latched)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f), (11, 200f), (12, 300f)));
+
+        if (toggles)
+        {
+            list.ClientPredicts = false;
+            list.PreEntityPacketReceived(10);
+        }
+
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.ClientPredicts = true;
+        list.PostNetworkDataReceived(11, (200f, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(Commands((11, 201f), (12, 301f)));
+
+        LatchedAt(entity, 110 * Tick).ShouldBe(latched);
+    }
+
+    /// <summary>
+    /// `ShiftIntermediateDataForward` moves the slots' POINTERS (`c_baseentity.cpp:5227-5256`). An acknowledgement that goes
+    /// back one gives a count of −1, which passes `m_nServerCommandsAcknowledged &lt;= nPredictedLimit` (`prediction.cpp:1474`):
+    /// the shift saves nothing, and its second loop copies slot 0's pointer up, `[ 1 ] = [ 0 ]` then `[ 2 ] = [ 1 ]`, so
+    /// slots 0 to 2 are one buffer. Commands 10 and 11 run, then 11 and 12 after 10 is acknowledged; a packet acknowledging 9
+    /// shifts by −1; command 10 then runs into slot 0 at 700, which slot 1 now shares. A packet acknowledging 11, two past
+    /// 9, is checked against slot 1: at 700 it matches. The control: at 200, the value slot 1 held before the shift, resets.
+    /// </summary>
+    [TestCase(700f, false)]
+    [TestCase(200f, true)]
+    public void RunPrediction_AnAcknowledgementThatGoesBack_SharesTheSlotsItShifts(float networkX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f), (11, 200f)));
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        list.RunPrediction(Commands((11, 200f), (12, 300f)));
+
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 101);
+        list.RunPrediction(Commands((10, 100f), (11, 200f)));
+        list.RunPrediction(Commands((10, 700f)));
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (5f, 0f, 0f), 102);
+        list.RunPrediction(Commands((12, 800f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// With `cl_predict` off `_Update` returns after setting `pl.v_angle` to the engine's view angles too
+    /// (`SetLocalViewAngles( viewangles )`, `prediction.cpp:1761-1768`). The control: on, `pl.v_angle` is left alone.
+    /// </summary>
+    [TestCase(false, 30f)]
+    [TestCase(true, 0f)]
+    public void RunPrediction_WithPredictionOff_SetsHisViewAnglesToTheEngines(bool predicts, float yaw)
+    {
+        (ClientEntityList list, _, _) = Entered(Local, predicts);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+
+        list.RunPrediction(null);
+
+        list.LocalViewAngles.Yaw.ShouldBe(yaw);
+    }
+
+    /// <summary>
+    /// A TF weapon is prediction-eligible from its constructor (`tf_weaponbase.cpp:289`), and `CTFWeaponBase::ShouldPredict`
+    /// is true while `GetOwner()`, its `m_hOwner`, is the local player (`:3433-3441`), so its `OnDataChanged`'s
+    /// `CheckInitPredictable` (`c_baseentity.cpp:2674-2712`, `:3312`) predicts it. Class 2 is a TF weapon, class 3 is not;
+    /// players are class 1. The controls: owned by another player who is held, and a weapon of no TF class.
+    /// </summary>
+    [TestCase(2, Local, true)]
+    [TestCase(2, Other, false)]
+    [TestCase(3, Local, false)]
+    public void OnDataChanged_ATfWeaponTheLocalPlayerOwns_IsPredictable(int weaponClass, int owner, bool predictable)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(
+            list, _ => false, animating: _ => true, player: state => state.ClassId == 1, tfWeapon: state => state.ClassId == 2);
+        EntityStateTable table = new(EntityBaselines.None);
+        ClientFrameClock clock = new(0.1f, 0.1f, 0.1f);
+        Send(packets, table, clock, new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        Send(packets, table, clock, new DecodedEntity(Other, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        DecodedProperty ownerHandle = new(
+            2, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), "DT_BaseCombatWeapon", null),
+            PropertyValue.FromInt(owner | (Serial << EntityState.EdictBitCount)));
+
+        Send(packets, table, clock, new DecodedEntity(10, weaponClass, Serial, EntityUpdateType.Enter, [Origin(0f), ownerHandle]));
+        list.ProcessOnDataChangedEvents(0.1f);
+
+        list.Get(10)!.Predictable.ShouldBe(predictable);
     }
 }

@@ -29,7 +29,7 @@ public sealed class RecorderPredictionInputTests
     {
         RecorderPrediction prediction = Prediction();
 
-        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Velocity.Z).ShouldBe((2, -12f));
+        (prediction.FrameThrough(102)?.Commands.Count, prediction.FrameThrough(102, Buffer(6))?.Commands[^1].Velocity.Z).ShouldBe((2, -12f));
     }
 
     /// <summary>
@@ -59,7 +59,21 @@ public sealed class RecorderPredictionInputTests
     [TestCase(7, 6, -12f)]
     [TestCase(6, 7, -24f)]
     public void FrameThrough_AHostWhoseLastSentIsNotItsHighest_StopsPastTheLastSent(int first, int second, float fallen) =>
-        (Prediction().FrameThrough(102, Buffer(first, second))?.Velocity.Z).ShouldBe(fallen);
+        (Prediction().FrameThrough(102, Buffer(first, second))?.Commands[^1].Velocity.Z).ShouldBe(fallen);
+
+    /// <summary>
+    /// `skipahead` counts from `outgoing_command − incoming_acknowledged` (`prediction.cpp:1448-1450`), not from the commands
+    /// the loop reaches: a ring holding 7 and not 6 reaches none past the acknowledgement of 5 (`GetUserCmd` NULL,
+    /// `:1625-1628`) and still has two outstanding. The control: holding 6 alone, one reached and one outstanding.
+    /// </summary>
+    [TestCase(7, 0, 2)]
+    [TestCase(6, 1, 1)]
+    public void FrameThrough_TheHostsBuffer_CountsOutstandingFromTheLastSent(int held, int reached, int outstanding)
+    {
+        PredictedFrame? frame = Prediction().FrameThrough(102, Buffer(held));
+
+        (frame?.Commands.Count, frame?.Outstanding).ShouldBe((reached, outstanding));
+    }
 
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>

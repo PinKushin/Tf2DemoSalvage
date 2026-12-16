@@ -30,9 +30,8 @@ public readonly record struct TfAmmoState(
 /// `TF_AMMO_GRENADES3` is 1; then the haste rune doubles it.</item>
 /// <item>`UsesPrimaryAmmo` is false for an energy weapon; `UberChargeAmmoPerShot` is `ubercharge_ammo` × 0.01.</item>
 /// </list>
-/// **Not modelled:** the Mannpower runes' clip changes (haste doubles clips; precision and vampire multiply blast clips) and
-/// the decapitations `clipsize_increase_on_kill` counts, which are not read yet — each changes only the low-ammo warning's
-/// threshold, never a number drawn.
+/// **Not modelled:** the decapitations `clipsize_increase_on_kill` counts, which are not read yet — it changes only the
+/// low-ammo warning's threshold, never a number drawn.
 /// </remarks>
 public static class TfAmmo
 {
@@ -83,7 +82,7 @@ public static class TfAmmo
 
         bool energy = EnergyWeapons.Contains(className);
         bool usesPrimary = !energy && ammoType >= 0;
-        int maxClip = MaxClip1(player, weapon, className, scriptClip, hooks);
+        int maxClip = MaxClip1((name, value) => hooks.OnItem(player, weapon, name, value), className, scriptClip, player.Conditions);
         bool uberCost = hooks.OnItem(player, weapon, "ubercharge_ammo", 0f) * 0.01f > 0f;
 
         return new TfAmmoState(
@@ -97,16 +96,29 @@ public static class TfAmmo
             MaxClip1: maxClip);
     }
 
-    /// <summary>`CTFWeaponBase::GetMaxClip1`.</summary>
-    private static int MaxClip1(ScenePlayer player, SceneItem weapon, string className, int scriptClip, AttributeHooks hooks)
+    /// <summary>`CTFWeaponBase::GetMaxClip1` (`tf_weaponbase.cpp:563-626`) for a weapon with a player owner.</summary>
+    /// <param name="onWeapon">`CALL_ATTRIB_HOOK_FLOAT` on the weapon.</param>
+    /// <param name="className">The weapon's server class, which says whether it is a blast weapon.</param>
+    /// <param name="scriptClip">The script's `clip_size`.</param>
+    /// <param name="conditions">The owner's conditions, which carry his rune.</param>
+    /// <param name="decapitations">The owner's `m_iDecapitations`, which `clipsize_increase_on_kill` adds.</param>
+    /// <returns>The clip, `WEAPON_NOCLIP` (-1) for none.</returns>
+    /// <remarks>
+    /// **Not modelled:** an energy weapon's `Energy_GetMaxEnergy`, which the weapon prediction computes for itself and the
+    /// HUD does not. The HUD's caller passes no
+    /// decapitations: the timeline's player does not carry them (D283 replaces it).
+    /// </remarks>
+    public static int MaxClip1(Func<string, float, float> onWeapon, string className, int scriptClip, PlayerConditions conditions, int decapitations = 0)
     {
-        int overridden = Int(hooks.OnItem(player, weapon, "mod_max_primary_clip_override", 0f));
+        ArgumentNullException.ThrowIfNull(onWeapon);
+
+        int overridden = Int(onWeapon("mod_max_primary_clip_override", 0f));
         float clip = overridden != 0 ? overridden : scriptClip;
 
         // `CALL_ATTRIB_HOOK_INT( flClip, … )`: the float passes through an int on the way in and on the way out.
         if (clip >= 0)
         {
-            clip = Int(hooks.OnItem(player, weapon, "mult_clipsize", (int)clip));
+            clip = Int(onWeapon("mult_clipsize", (int)clip));
         }
 
         if (clip < 0)
@@ -114,14 +126,32 @@ public static class TfAmmo
             return (int)clip;
         }
 
+        int rune = CarryingRuneType(conditions);
         if (BlastWeapons.Contains(className))
         {
-            int projectiles = Int(hooks.OnItem(player, weapon, "mult_clipsize_upgrade_atomic", 0f));
+            int projectiles = Int(onWeapon("mult_clipsize_upgrade_atomic", 0f));
+            int onKills = Int(onWeapon("clipsize_increase_on_kill", 0f));
+            if (onKills != 0)
+            {
+                projectiles += Math.Min(decapitations, onKills);
+            }
+
+            if (rune == RuneHaste)
+            {
+                clip *= 2;
+            }
+
+            if (!conditions.Has(PowerupModeDominant) && rune is RunePrecision or RuneVampire)
+            {
+                clip *= 1.5f;
+            }
 
             return (int)(clip + projectiles);
         }
 
-        return Int(hooks.OnItem(player, weapon, "mult_clipsize_upgrade", (int)clip));
+        clip = Int(onWeapon("mult_clipsize_upgrade", (int)clip));
+
+        return (int)(rune == RuneHaste ? clip * 2 : clip);
     }
 
     /// <summary>
@@ -187,8 +217,11 @@ public static class TfAmmo
         return CarryingRuneType(player.Conditions) == RuneHaste ? (int)(max * 2.0f) : max;
     }
 
-    // `RUNE_HASTE` (tf_shareddefs.h:2642).
-    private const int RuneHaste = 1;
+    // `RUNE_HASTE`, `RUNE_VAMPIRE`, `RUNE_PRECISION`, `RUNE_KING` (tf_shareddefs.h:2642-2650).
+    internal const int RuneHaste = 1, RuneVampire = 4, RunePrecision = 6, RuneKing = 9;
+
+    // `TF_COND_KING_BUFFED`, `TF_COND_POWERUPMODE_DOMINANT` (tf_shareddefs.h:803, :823).
+    internal const int KingBuffed = 113, PowerupModeDominant = 129;
 
     /// <summary>
     /// `CTFPlayerShared::GetCarryingRuneType` (tf_player_shared.cpp:11498): the first rune, in `RuneTypes_t` order, whose
