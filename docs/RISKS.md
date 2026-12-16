@@ -58459,8 +58459,31 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Wrangler. All red first, sabotaged in two disjoint runs (twelve sabotages).
      **The bow was read and deferred**: every pull-back adds `TF_COND_AIMING` and every launch removes it
      (`tf_weapon_compound_bow.cpp:105-264`), so all its attack frames would refuse. It also reads
-     `IsViewModelSequenceFinished` and `m_bNoFire`. Left: flamethrower, sniper rifle, medigun, bow, PDAs and builders,
-     knife, robot arm, and the rest.
+     `IsViewModelSequenceFinished` and `m_bNoFire`.
+     **The flamethrower landed 2026-12-15** (`CTFFlameThrower`), for its airblasts and idles. Core receives
+     `DT_WeaponFlameThrower`'s `m_iWeaponState` and `m_flChargeBeginTime` (both predicted) into the minigun's and the
+     sticky launcher's fields. Its `ItemPostFrame` (`tf_weapon_flamethrower.cpp:536-657`) calls no base. These parts are
+     ported: `SecondaryAttack` (`:1152-1224`), `FireAirBlast` (`:965-1049`) with its refire scales and ammo cost, the
+     both-attacks exploit fix, the idle gate on the airblast animation's end, and the charged airblast. Two client fields
+     the engine neither sends nor restores sit in `WeaponUnpredicted`: `m_flSecondaryAnimTime` and `m_bFiredBothAttacks`.
+     These refuse:
+     - A due flame. `PrimaryAttack` traces from the eye to the muzzle against the world and its entities, and holds its
+       fire behind a wall (`:723-741`). This machine has no trace with that filter, so a due flame refuses, and so does
+       every frame that starts with the flame lit. A lit flame is forced to fire for 0.2 s by
+       `m_flMinPrimaryAttackBurstTime`, and only the refused lighting frame sets it (`:757-760`, `:591-593`).
+     - `mod_flamethrower_spinup_time`, whose `m_flSpinupBeginTime` is client-only.
+     - `set_buff_type`'s `UseRage`, which asks `IsAllowedToTaunt`.
+     - `firing_forward_pull`, whose idle removes `TF_COND_SPEED_BOOST`.
+
+     *Interpolated:* the airblast state is taken to hold no burst window. It is entered here only from idle or from
+     itself, but a received airblast state that the server reached from a lit flame would hold one for at most 0.2 s.
+     Not held, because only effects read them: `m_bCritFire`, `m_bHitTarget`, the flame manager, and the sounds.
+     Tests: `Run_AFlamethrowerAirblast_BlastsAndWaitsItsRefire` (7), `Run_AFlamethrowerAirblastNotYetDue_DoesNothing` (2),
+     `Run_AFlamethrowerFlame_IsRefusedAtTheWallTrace` (3), `Run_AFlamethrowerAfterBothAttacks_DropsAttackForAFrame` (2),
+     `Run_AFlamethrowerAfterAnAirblast_IdlesOnceItsAnimationEnds` (3), `Run_AChargedFlamethrower_BlastsOnRelease` (3),
+     two refusal cases, and `ClientEntityWeaponFieldsConformanceTests.Apply_AFlamethrower_TakesItsStateAndCharge` (2).
+     All red first, sabotaged in two disjoint runs (fourteen sabotages). Left: sniper rifle, medigun, bow, PDAs and
+     builders, knife, robot arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

@@ -64,7 +64,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Bazooka is the first of those; the Mortar has its own attack and frames. And `CTFGrenadeLauncher`, whose own attack is
     /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run. And `CTFPipebombLauncher`, whose charge is
     /// <c>StickyPrimaryAttack</c>; its subclass the bow is not run. And `CTFMinigun`, whose state machine is
-    /// <c>SharedAttack</c>.
+    /// <c>SharedAttack</c>. And `CTFFlameThrower`, whose frame is <c>FlamePostFrame</c>: its airblasts and idles, while
+    /// a due flame refuses at its wall trace.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -72,7 +73,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
-        "CTFPipebombLauncher", "CTFMinigun",
+        "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -231,6 +232,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         // MinigunState_t (tf_weapon_minigun.h:27-35).
         private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3, MinigunDryFire = 4;
 
+        // FlameThrowerState_t (tf_weapon_flamethrower.h).
+        private const int FlameIdle = 0, FlameStartFiring = 1, FlameFiring = 2, FlameSecondary = 3;
+        private const int WaterLevelEyes = 3; // WL_Eyes
+
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
         private static readonly int ActVmIdleLowered = SharedActivities.IndexOf("ACT_VM_IDLE_LOWERED");
@@ -265,6 +270,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _fists;
         private readonly bool _sticky;
         private readonly bool _minigun;
+        private readonly bool _flame;
         private bool _refused;
 
         public WeaponCommand(
@@ -280,6 +286,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
             _minigun = item.ClassName == "CTFMinigun";
+            _flame = item.ClassName == "CTFFlameThrower";
             _owner = owner;
             _list = list;
             _player = player;
@@ -308,7 +315,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 || (_className == "CTFWrench" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn"))
                 // The minigun's ring of fire and ammo drain time themselves on fields the client neither predicts nor
                 // receives (`tf_weapon_minigun.cpp:438-467`).
-                || (_minigun && (WeaponHook("ring_of_fire_while_aiming") || Int(OnWeapon("uses_ammo_while_aiming", 0f)) > 0)))
+                || (_minigun && (WeaponHook("ring_of_fire_while_aiming") || Int(OnWeapon("uses_ammo_while_aiming", 0f)) > 0))
+                // A flamethrower's spin-up times itself on `m_flSpinupBeginTime`, which is neither sent nor received
+                // (`tf_weapon_flamethrower.cpp:664-699`, `:597-627`).
+                || (_flame && OnWeapon("mod_flamethrower_spinup_time", 0f) > 0f))
             {
                 return false;
             }
@@ -318,6 +328,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_now < _playerSent.NextAttack)
             {
                 ItemBusyFrame();
+            }
+            else if (_flame)
+            {
+                FlamePostFrame();
             }
             else
             {
@@ -897,6 +911,200 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             WeaponIdle();
             _sent.TimeWeaponIdle = _now + 12.5f;
+        }
+
+        /// <summary>
+        /// `CTFFlameThrower::ItemPostFrame` (`tf_weapon_flamethrower.cpp:536-657`), which calls no base. The effects think,
+        /// `DoAnimationEvent`, the flame manager and the sounds are the flame drawn. The spin-up was refused before the frame.
+        /// </summary>
+        /// <remarks>
+        /// A frame that starts with the flame lit refuses: `m_flMinPrimaryAttackBurstTime` forces fire for a fifth of a second
+        /// (`:591-593`), and only the lighting frame sets it (`:757-760`), after the wall trace this port refuses at. Every
+        /// other state reads it as 0: going idle clears it (`:1083`), and the airblast state is entered here only from idle
+        /// or itself. So the burst window is not held, and the post-fire branch (`:604-611`), which needs a lit flame, is
+        /// never reached.
+        /// </remarks>
+        private void FlamePostFrame()
+        {
+            if (_sent.Lowered)
+            {
+                return;
+            }
+
+            if (_sent.WeaponState is FlameStartFiring or FlameFiring)
+            {
+                Refuse();
+                return;
+            }
+
+            // `m_bFiredSecondary` is false at every frame's start, so it is this frame's alone.
+            int ammo = AmmoCount(_sent.PrimaryAmmoType);
+            bool firedSecondary = (_buttons.Buttons & InAttack2) != 0 && FlameSecondaryAttack();
+            if (_refused)
+            {
+                return;
+            }
+
+            // "Fixes an exploit where the airblast effect repeats while +attack is active".
+            if (_unpredicted.FiredBothAttacks)
+            {
+                if ((_buttons.Buttons & InAttack) != 0 && (_buttons.Buttons & InAttack2) == 0)
+                {
+                    _buttons.Buttons &= ~InAttack;
+                }
+
+                _unpredicted = _unpredicted with { FiredBothAttacks = false };
+            }
+
+            if ((_buttons.Buttons & InAttack) != 0 && (_buttons.Buttons & InAttack2) != 0)
+            {
+                _unpredicted = _unpredicted with { FiredBothAttacks = true };
+            }
+
+            if (!firedSecondary && (_buttons.Buttons & InAttack) != 0 && ammo > 0)
+            {
+                FlamePrimaryAttack();
+                if (_refused)
+                {
+                    return;
+                }
+            }
+
+            if ((_buttons.Buttons & (InAttack | InReload | InAttack2)) == 0 && !firedSecondary
+                && !ReloadOrSwitchWeapons() && !_local.InReload && _unpredicted.SecondaryAnimTime < _now)
+            {
+                // `CTFFlameThrower::WeaponIdle` (`:480-485`).
+                WeaponIdle();
+                SetFlameState(FlameIdle);
+            }
+
+            if (!_refused && WeaponHook("set_charged_airblast") && _sent.ChargeBeginTime > 0f && (_buttons.Buttons & InAttack2) == 0)
+            {
+                FireAirBlast(AirblastCost());
+            }
+        }
+
+        /// <summary>
+        /// `CTFFlameThrower::PrimaryAttack` (`:662-945`) up to its wall trace from the eye to the muzzle (`:723-741`), against
+        /// the world and its entities, which this machine does not run: a due flame refuses.
+        /// </summary>
+        private void FlamePrimaryAttack()
+        {
+            if (_sent.NextPrimaryAttack > _now)
+            {
+                return;
+            }
+
+            if (!CanAttack())
+            {
+                SetFlameState(FlameIdle);
+                return;
+            }
+
+            Refuse();
+        }
+
+        /// <summary>
+        /// `CTFFlameThrower::SecondaryAttack` (`:1152-1224`). `UseRage` (`:1120-1147`) asks `IsAllowedToTaunt`, so
+        /// `set_buff_type` refuses; the charge's start and its sound are the server's (`:1214-1223`).
+        /// </summary>
+        /// <returns>`m_bFiredSecondary`: a charge held or an airblast fired.</returns>
+        private bool FlameSecondaryAttack()
+        {
+            if (_sent.ChargeBeginTime > 0f)
+            {
+                return true;
+            }
+
+            if (_sent.NextSecondaryAttack > _now || _player.WaterLevel == WaterLevelEyes)
+            {
+                return false;
+            }
+
+            if (!CanAttack())
+            {
+                SetFlameState(FlameIdle);
+                return false;
+            }
+
+            int ammo = AmmoCount(_sent.PrimaryAmmoType);
+            bool charged = WeaponHook("set_charged_airblast");
+            int cost = AirblastCost();
+            if (Int(OnWeapon("set_buff_type", 0f)) != 0)
+            {
+                return !Refuse();
+            }
+
+            if (ammo < cost)
+            {
+                return false;
+            }
+
+            // `CanAirBlast` (`:353-363`).
+            if (!charged && !WeaponHook("airblast_disabled"))
+            {
+                FireAirBlast(cost);
+                return true;
+            }
+
+            SetFlameState(FlameSecondary);
+            return false;
+        }
+
+        /// <summary>`tf_flamethrower_burstammo` (20, `:70`) times `mult_airblast_cost`, truncated.</summary>
+        private int AirblastCost() =>
+            (int)((_list.ConVars?.GetInt("tf_flamethrower_burstammo") ?? 20) * OnWeapon("mult_airblast_cost", 1f));
+
+        /// <summary>
+        /// `CTFFlameThrower::FireAirBlast` (`:965-1049`) on the client. The deflection, the dash and the charge's reset are
+        /// the server's; `StartFlame` and `DoAnimationEvent` are the blast drawn. Its `m_bFiredSecondary` is the caller's.
+        /// </summary>
+        private void FireAirBlast(int cost)
+        {
+            SetFlameState(FlameSecondary);
+            SendWeaponAnim("ACT_VM_SECONDARYATTACK");
+            _unpredicted = _unpredicted with { SecondaryAnimTime = _now + SequenceDuration() };
+
+            float refire = OnWeapon("mult_airblast_refire_time", 1f);
+            if (refire <= 0f)
+            {
+                refire = 1f;
+            }
+
+            float primaryRefire = OnWeapon("mult_airblast_primary_refire_time", 1f);
+            if (primaryRefire <= 0f)
+            {
+                primaryRefire = 1f;
+            }
+
+            if (TfAmmo.CarryingRuneType(_player.Conditions) == TfAmmo.RuneHaste)
+            {
+                refire *= 0.5f;
+            }
+
+            _sent.NextSecondaryAttack = _now + (0.75f * refire);
+            _sent.NextPrimaryAttack = _now + (refire * primaryRefire);
+            RemoveAmmo(cost, _sent.PrimaryAmmoType);
+        }
+
+        /// <summary>
+        /// `CTFFlameThrower::SetWeaponState` (`:1065-1115`). `firing_forward_pull` removes `TF_COND_SPEED_BOOST` as the state
+        /// goes idle, a condition this port does not predict, so it refuses; the lit states are never set here.
+        /// </summary>
+        private void SetFlameState(int state)
+        {
+            if (_sent.WeaponState == state)
+            {
+                return;
+            }
+
+            if (state == FlameIdle && OnWeapon("firing_forward_pull", 0f) is not 0f)
+            {
+                Refuse();
+                return;
+            }
+
+            _sent.WeaponState = state;
         }
 
         /// <summary>`CTFPlayerShared::OnAttack`'s mark for death (`tf_player_shared.cpp:4641-4655`), refused.</summary>

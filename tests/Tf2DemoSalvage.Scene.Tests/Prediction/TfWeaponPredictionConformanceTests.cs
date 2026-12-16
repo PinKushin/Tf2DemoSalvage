@@ -48,6 +48,9 @@ public sealed class TfWeaponPredictionConformanceTests
     // MinigunState_t (tf_weapon_minigun.h:27-35).
     private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3;
 
+    // FlameThrowerState_t (tf_weapon_flamethrower.h).
+    private const int FlameIdle = 0, FlameFiring = 2, FlameSecondary = 3;
+
     private const int Fire = 6, HitCenter = 7, SwingHard = 8, Damage = 6, Bullets = 10, MeleeDamage = 35;
     private const int MeleeCrit = 2; // MELEE_CRIT, tf_player_shared.h:53
     private const int CritBoosted = 11, KingBuffed = 113; // TF_COND_CRITBOOSTED, TF_COND_KING_BUFFED, tf_shareddefs.h
@@ -751,6 +754,135 @@ public sealed class TfWeaponPredictionConformanceTests
         return (list, player, weapon, viewModel);
     }
 
+    /// <summary>
+    /// `CTFFlameThrower::SecondaryAttack` (`tf_weapon_flamethrower.cpp:1152-1224`) and `FireAirBlast` (`:965-1049`): the
+    /// airblast state, `ACT_VM_SECONDARYATTACK`, its animation's end, 0.75 to the next airblast and 1 to the next flame,
+    /// each scaled by `mult_airblast_refire_time` (a scale at or below 0 is 1) and the flame's by
+    /// `mult_airblast_primary_refire_time` too, and `tf_flamethrower_burstammo`'s 20 times `mult_airblast_cost`, truncated.
+    /// Too little ammo or an airblast not yet due does nothing; `airblast_disabled` takes the state alone. The hooks here
+    /// add to 1.
+    /// </summary>
+    [TestCase(null, 0f, 200, FlameSecondary, Spin, 10.75f, 11f, 180)]
+    [TestCase("mult_airblast_refire_time", 0.5f, 200, FlameSecondary, Spin, 11.125f, 11.5f, 180)]
+    [TestCase("mult_airblast_refire_time", -2f, 200, FlameSecondary, Spin, 10.75f, 11f, 180)]
+    [TestCase("mult_airblast_primary_refire_time", 1f, 200, FlameSecondary, Spin, 10.75f, 12f, 180)]
+    [TestCase("mult_airblast_cost", 0.52f, 200, FlameSecondary, Spin, 10.75f, 11f, 170)]
+    [TestCase(null, 0f, 19, FlameIdle, 0, 0f, 0f, 19)]
+    [TestCase("airblast_disabled", 1f, 200, FlameSecondary, 0, 0f, 0f, 200)]
+    public void Run_AFlamethrowerAirblast_BlastsAndWaitsItsRefire(
+        string? attribute, float value, int ammo, int state, int sequence, float nextSecondary, float nextPrimary, int left)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle, ammo);
+        AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, value);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Sequence, weapon.Weapon.NextSecondaryAttack, weapon.Weapon.NextPrimaryAttack)
+            .ShouldBe((state, sequence, nextSecondary, nextPrimary));
+        (player.PlayerNetworked.Ammo[PrimaryAmmo], weapon.WeaponUnpredicted.SecondaryAnimTime)
+            .ShouldBe((left, sequence == Spin ? 10.5f : 0f));
+    }
+
+    /// <summary>
+    /// An airblast waits for `m_flNextSecondaryAttack` (`:1164-1173`; the state's reset there is the server's). The
+    /// control is due.
+    /// </summary>
+    [TestCase(10.5f, FlameIdle)]
+    [TestCase(10f, FlameSecondary)]
+    public void Run_AFlamethrowerAirblastNotYetDue_DoesNothing(float nextSecondary, int state)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = nextSecondary };
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        weapon.Weapon.WeaponState.ShouldBe(state);
+    }
+
+    /// <summary>
+    /// A flame's `PrimaryAttack` traces from the eye to the muzzle and holds its fire behind a wall (`:723-741`), a trace
+    /// against the world and its entities this machine does not run, so a due flame refuses. A flame not yet due returns
+    /// first (`:702-703`). Both attacks held marks `m_bFiredBothAttacks` (`:586-589`), which a refused frame does not
+    /// commit. A frame that starts while the flame burns refuses too: `m_flMinPrimaryAttackBurstTime`, set by the
+    /// refused frame that lit it (`:757-760`), forces fire for a fifth of a second (`:591-593`).
+    /// </summary>
+    [TestCase(FlameIdle, 0f, false)]
+    [TestCase(FlameIdle, 10.5f, true)]
+    [TestCase(FlameFiring, 10.5f, false)]
+    public void Run_AFlamethrowerFlame_IsRefusedAtTheWallTrace(int from, float nextPrimary, bool firedBoth)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(from);
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = nextPrimary, NextSecondaryAttack = 10.5f };
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        weapon.WeaponUnpredicted.FiredBothAttacks.ShouldBe(firedBoth);
+    }
+
+    /// <summary>
+    /// "Fixes an exploit where the airblast effect repeats while +attack is active" (`:562-570`): the frame after both
+    /// attacks drops attack, so no flame and the idle (`WeaponIdle`, `:480-485`, the base's then the idle state). The
+    /// buttons are put back after the frame (`baseplayer_shared.cpp:268-288`). The control holds no mark, so its flame
+    /// reaches the trace and refuses.
+    /// </summary>
+    [TestCase(true, Idle)]
+    [TestCase(false, 0)]
+    public void Run_AFlamethrowerAfterBothAttacks_DropsAttackForAFrame(bool firedBoth, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { FiredBothAttacks = firedBoth };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Sequence, weapon.WeaponUnpredicted.FiredBothAttacks, player.PlayerLocal.Buttons).ShouldBe((sequence, false, InAttack));
+    }
+
+    /// <summary>
+    /// With no button held the flamethrower idles once its airblast animation has ended (`:630-637`), and the idle sets
+    /// the idle state. `firing_forward_pull` removes `TF_COND_SPEED_BOOST` as the state goes idle (`:1074-1084`), a
+    /// condition this port does not predict, so it refuses.
+    /// </summary>
+    [TestCase(10.5f, 0f, FlameSecondary, 0)]
+    [TestCase(9.5f, 0f, FlameIdle, Idle)]
+    [TestCase(9.5f, 1f, FlameSecondary, 0)]
+    public void Run_AFlamethrowerAfterAnAirblast_IdlesOnceItsAnimationEnds(float animEnd, float forwardPull, int state, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildFlamethrower(FlameSecondary);
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SecondaryAnimTime = animEnd };
+        AttributeHooks hooks = OwnAttribute(player, "firing_forward_pull", forwardPull);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Sequence).ShouldBe((state, sequence));
+    }
+
+    /// <summary>
+    /// `set_charged_airblast` (`:640-656`, `:1186-1224`): a held attack2 with no charge takes the airblast state (the
+    /// charge's start is the server's), a held charge does nothing, and a charge let go blasts. The charge is sent
+    /// (`DT_WeaponFlameThrower`, `:198-212`).
+    /// </summary>
+    [TestCase(InAttack2, 0f, FlameSecondary, 0, 200)]
+    [TestCase(InAttack2, 9f, FlameIdle, 0, 200)]
+    [TestCase(0, 9f, FlameSecondary, Spin, 180)]
+    public void Run_AChargedFlamethrower_BlastsOnRelease(int buttons, float charge, int state, int sequence, int ammo)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = charge };
+        AttributeHooks hooks = OwnAttribute(player, "set_charged_airblast", 1f);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Sequence, player.PlayerNetworked.Ammo[PrimaryAmmo]).ShouldBe((state, sequence, ammo));
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildFlamethrower(int state, int ammo = 200)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFFlameThrower", reloadsSingly: false, clip: -1, ammo: ammo);
+        player.PlayerClass = 7;
+        weapon.Weapon = weapon.Weapon with { WeaponState = state };
+        return (list, player, weapon, viewModel);
+    }
+
     /// <summary>Hooks over one additive attribute in the player's own list, which every hook he owns reads.</summary>
     private static AttributeHooks OwnAttribute(ClientEntity player, string attributeClass, float value)
     {
@@ -904,6 +1036,8 @@ public sealed class TfWeaponPredictionConformanceTests
         FullClipAllAtOnce,
         RingOfFire,
         AmmoWhileAiming,
+        FlameSpinUp,
+        FlameRage,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -918,6 +1052,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.FullClipAllAtOnce)]
     [TestCase(Refusal.RingOfFire)]
     [TestCase(Refusal.AmmoWhileAiming)]
+    [TestCase(Refusal.FlameSpinUp)]
+    [TestCase(Refusal.FlameRage)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -933,6 +1069,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat",
                     Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
+                    Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -964,6 +1101,16 @@ public sealed class TfWeaponPredictionConformanceTests
             case Refusal.AmmoWhileAiming:
                 // The drain (`:450-467`) removes ammo by a time the client neither predicts nor receives.
                 hooks = OwnAttribute(player, "uses_ammo_while_aiming", 1f);
+                break;
+            case Refusal.FlameSpinUp:
+                // A spin-up's `m_flSpinupBeginTime` is neither sent nor received (`tf_weapon_flamethrower.cpp:664-699`, `:597-627`);
+                // with no button held an unrefused frame would idle.
+                hooks = OwnAttribute(player, "mod_flamethrower_spinup_time", 0.5f);
+                break;
+            case Refusal.FlameRage:
+                // `UseRage` asks `IsAllowedToTaunt` (`:1120-1147`).
+                buttons = InAttack2;
+                hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
             case Refusal.DemomanSwing:
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
@@ -1036,6 +1183,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_pipebomblauncher.txt"] = Script(8, "0.6", projectile: "projectile_pipe_remote"),
             ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
+            ["scripts/tf_weapon_flamethrower.txt"] = Script(-1, "0.04", rapid: 1),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""

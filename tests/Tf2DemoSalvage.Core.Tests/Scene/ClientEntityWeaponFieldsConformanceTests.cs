@@ -197,6 +197,35 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A flamethrower's `m_iWeaponState` and `m_flChargeBeginTime` (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`)
+    /// land in the fields the minigun's and the sticky launcher's do; the control sends neither.
+    /// </summary>
+    [TestCase(true, 3, 4.5f)]
+    [TestCase(false, 0, 0f)]
+    public void Apply_AFlamethrower_TakesItsStateAndCharge(bool sent, int state, float charge)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, player: _ => false, tfWeapon: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity weapon = new(
+            Weapon,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            sent
+                ? [
+                    Property(0, "DT_WeaponFlameThrower", "m_iWeaponState", PropertyValue.FromInt(3)),
+                    Property(1, "DT_WeaponFlameThrower", "m_flChargeBeginTime", PropertyValue.FromFloat(4.5f), SendPropType.Float),
+                ]
+                : [Property(0, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(1))]);
+        table.Apply(weapon);
+        packets.Apply([weapon], table, Clock);
+
+        WeaponSent held = list.Get(Weapon)!.Weapon;
+        (held.WeaponState, held.ChargeBeginTime).ShouldBe((state, charge));
+    }
+
+    /// <summary>
     /// `m_iNextMeleeCrit` (`tf_player_shared.cpp:380`) is networked and not predicted, so the `MELEE_NOCRIT` a predicted
     /// smack writes (`tf_weaponbase_melee.cpp:384`) is overwritten only by an update that carries the field; the control is
     /// a delta carrying another field, which leaves the smack's 0.

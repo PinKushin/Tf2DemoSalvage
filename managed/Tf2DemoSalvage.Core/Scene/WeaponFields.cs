@@ -27,11 +27,13 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="EffectBarRegenTime">`m_flEffectBarRegenTime`.</param>
 /// <param name="ChargeBeginTime">
 /// A pipebomb launcher's (and so a bow's) `m_flChargeBeginTime`, predicted (`tf_weapon_pipebomblauncher.cpp:59-63`) and sent
-/// to its owner alone (`DT_PipebombLauncherLocalData`, `:40-48`); 0, the constructor's, for any other class.
+/// to its owner alone (`DT_PipebombLauncherLocalData`, `:40-48`); a flamethrower's, predicted and sent to everyone
+/// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); 0, the constructors', for any other class.
 /// </param>
 /// <param name="WeaponState">
 /// A minigun's `m_iWeaponState`, `MinigunState_t` (`tf_weapon_minigun.h:27-35`): predicted (`tf_weapon_minigun.cpp:56-60`)
-/// and sent to everyone (`DT_WeaponMinigun`, `:44-54`); 0, `AC_STATE_IDLE`, for any other class.
+/// and sent to everyone (`DT_WeaponMinigun`, `:44-54`); a flamethrower's, `FlameThrowerState_t`, likewise
+/// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); 0, idle in both, for any other class.
 /// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
@@ -92,7 +94,12 @@ public record struct WeaponHeld(
 /// A melee weapon's `m_flSmackTime` (`tf_weaponbase_melee.cpp:322`): -1 at `WeaponReset` (`:78`), and 0 here, which the
 /// smack's `> 0` test reads the same (`:377`).
 /// </param>
-public readonly record struct WeaponUnpredicted(int ReloadStartClipAmount, int IdealActivity, int IdealSequence, float SmackTime = 0f);
+/// <param name="SecondaryAnimTime">
+/// A flamethrower's `m_flSecondaryAnimTime`, the airblast's end (`tf_weapon_flamethrower.cpp:982`), 0 at construction (`:257`).
+/// </param>
+/// <param name="FiredBothAttacks">A flamethrower's `m_bFiredBothAttacks` (`tf_weapon_flamethrower.cpp:563-589`).</param>
+public readonly record struct WeaponUnpredicted(
+    int ReloadStartClipAmount, int IdealActivity, int IdealSequence, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
