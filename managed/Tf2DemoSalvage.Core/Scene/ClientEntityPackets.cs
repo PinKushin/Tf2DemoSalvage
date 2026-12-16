@@ -268,8 +268,9 @@ public sealed class ClientEntityPackets(
         entity.NetworkOrigin[1] = y;
         entity.NetworkOrigin[2] = z;
 
-        // A property the class never sends is never received, so the field keeps the client's value: a TF2 player's
-        // rotation is excluded (`tf_player.cpp:773`), and his network angles are what the client last set.
+        // A property the class never sends is never received, so the field keeps whatever was last written there: a TF2
+        // player's rotation is excluded (`tf_player.cpp:773`). Here only `SetView` and the prediction restore write it;
+        // `C_TFPlayer::OnDataChanged`'s echo (`c_tf_player.cpp:4415`) is not ported (docs/RISKS.md, B862 round 8).
         if (state.Angles() is (float pitch, float yaw, float roll))
         {
             entity.NetworkAngles[0] = pitch;

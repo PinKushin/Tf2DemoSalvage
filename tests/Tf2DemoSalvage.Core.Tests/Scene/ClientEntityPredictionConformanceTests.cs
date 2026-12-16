@@ -680,8 +680,8 @@ public sealed class ClientEntityPredictionConformanceTests
     /// `SetTauntYaw` would), under a view of 45. The control: a packet acknowledging nothing new skips at most 89, and he
     /// ends at 45. When the first packet carried his delta under a view of 20, `C_BasePlayer::PostDataUpdate` set his
     /// rotation to the view first (`c_baseplayer.cpp:883`), so the original, slot 88 and the shift's restore hold 20. Before
-    /// that delta a frame ran its pass with the network angles restored to 0; through the packets they are the wire's 0 at
-    /// every update, as a player's rotation is never sent (`tf_player.cpp:773`).
+    /// that delta a frame ran its pass with the network angles restored to the original's 0, as no view had written them
+    /// when it was saved; his delta's `MoveToLastReceivedPosition` copies that 0, and only the write puts the view back.
     /// </summary>
     [TestCase(8, false, 0f)]
     [TestCase(9, false, 45f)]

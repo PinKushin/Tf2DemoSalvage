@@ -770,7 +770,7 @@ public sealed class DemoHostConformanceTests
     /// A `svc_ServerInfo` read after the list exists sets its interval as well (B862 round 9, Sonnet and Gemini): the order
     /// here is authored, `dem_datatables` first, so the list is created at the default 0.015, and the pass before the
     /// deltas still predicts at the 0.01 that follows. A recorded demo writes the server info first; the case a recording
-    /// can reach is a second `svc_ServerInfo` while the list exists, which no specimen shows.
+    /// can reach is a second `svc_ServerInfo` while the list exists, which no specimen was searched for (interpolated).
     /// </summary>
     [Test]
     public void RunFrame_AServerInfoAfterTheList_SetsItsInterval()
@@ -807,27 +807,49 @@ public sealed class DemoHostConformanceTests
     /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), and the local player's next update sets
     /// his rotation from it (`c_baseplayer.cpp:883`): a fix to a yaw of 45 (8192 of 65536, exact on the
     /// wire) before the delta at tick 2 leaves him at 45 when the frame predicts. The handler brings a component above 180
-    /// down by 360 first, so 270 is −90. `cl.viewangles` is the client state's, so a fix read before `dem_datatables`
-    /// (here, beside the server info) still reaches him. The control: a relative fix is not an assignment, and he stays
-    /// at 0.
+    /// down by 360 first, strictly, so 270 is −90 and 180 stays 180, on every component. `cl.viewangles` is the client
+    /// state's: a fix read before `dem_datatables` still reaches him, and so does one read while a first list existed
+    /// when a second `dem_datatables` makes a new one; `svc_ServerInfo` clears it (`0x1801f9720`, `0x1800a1be0`,
+    /// *decompiled*), so one read before the server info does not. The control: a relative fix is not an assignment, and he
+    /// stays at 0.
     /// </summary>
-    [TestCase(false, 45f, false, 45f)]
-    [TestCase(false, 270f, false, -90f)]
-    [TestCase(false, 45f, true, 45f)]
-    [TestCase(true, 45f, false, 0f)]
-    public void RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute(bool relative, float sent, bool beforeTheList, float yaw)
+    [TestCase(false, 45f, FixAt.BeforeHisDelta, 45f)]
+    [TestCase(false, 270f, FixAt.BeforeHisDelta, -90f)]
+    [TestCase(false, 180f, FixAt.BeforeHisDelta, 180f)]
+    [TestCase(false, 45f, FixAt.BeforeTheList, 45f)]
+    [TestCase(false, 45f, FixAt.BeforeASecondList, 45f)]
+    [TestCase(false, 45f, FixAt.BeforeTheServerInfo, 0f)]
+    [TestCase(true, 45f, FixAt.BeforeHisDelta, 0f)]
+    public void RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute(bool relative, float sent, FixAt at, float expected)
     {
         ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
             0.015f,
             new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
             new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
         List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
+        DemoCommand fix = SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol,
+            at == FixAt.BeforeHisDelta ? 2 : 0,
+            new FixAngleMessage(relative, sent, sent, sent));
+        switch (at)
+        {
+            case FixAt.BeforeTheServerInfo:
+                commands.Insert(0, fix);
+                break;
+            case FixAt.BeforeTheList:
+                commands.Insert(1, fix);
+                break;
+            case FixAt.BeforeASecondList:
+                commands.InsertRange(2, [fix, commands[1]]);
+                break;
+            default:
+                // Before the delta's packet, which the stop command follows.
+                commands.Insert(commands.Count - 2, fix);
+                break;
+        }
 
-        // Before the delta's packet, which the stop command follows; or after the server info, before `dem_datatables`.
-        commands.Insert(
-            beforeTheList ? 1 : commands.Count - 2,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, beforeTheList ? 0 : 2, new FixAngleMessage(relative, 0f, sent, 0f)));
-        List<float> seen = [];
+        List<(float, float, float)> seen = [];
         ClientEntityList? list = null;
         using DemoHost host = new(
             commands,
@@ -839,7 +861,7 @@ public sealed class DemoHostConformanceTests
                 {
                     if (list!.Get(list.LocalPlayer) is { } local)
                     {
-                        seen.Add(local.Angles[1]);
+                        seen.Add((local.Angles[0], local.Angles[1], local.Angles[2]));
                     }
 
                     return null;
@@ -849,7 +871,27 @@ public sealed class DemoHostConformanceTests
         host.RunFrame(0.05);
 
         seen.ShouldNotBeEmpty();
-        seen[^1].ShouldBe(yaw);
+        (float pitch, float yaw, float roll) = seen[^1];
+        seen.ShouldSatisfyAllConditions(
+            () => pitch.ShouldBe(expected),
+            () => yaw.ShouldBe(expected),
+            () => roll.ShouldBe(expected));
+    }
+
+    /// <summary>Where <see cref="RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute"/> puts its fix.</summary>
+    public enum FixAt
+    {
+        /// <summary>In a packet of its own before the delta at tick 2.</summary>
+        BeforeHisDelta,
+
+        /// <summary>After the server info, before `dem_datatables`.</summary>
+        BeforeTheList,
+
+        /// <summary>After the first `dem_datatables`, before a second one.</summary>
+        BeforeASecondList,
+
+        /// <summary>Before the server info.</summary>
+        BeforeTheServerInfo,
     }
 
     [Test]

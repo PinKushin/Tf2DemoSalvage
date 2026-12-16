@@ -78,8 +78,9 @@ public sealed class DemoHost : IDisposable
     private int _viewEntity;
 
     /// <summary>
-    /// `cl.viewangles` as an absolute `svc_FixAngle` left it, which the client state holds before the entity list exists.
-    /// A viewpoint before `dem_datatables` is not copied here: a signon's `democmdinfo` is taken to be zero, which answers nothing (interpolated, not measured).
+    /// `cl.viewangles` before any entity list exists; once one does, the list holds it
+    /// (<see cref="ClientEntityList.EngineViewAngles"/>). A viewpoint before `dem_datatables` is not copied here: a signon's
+    /// `democmdinfo` is taken to be zero, which answers nothing (interpolated, not measured).
     /// </summary>
     private (float Pitch, float Yaw, float Roll) _viewAngles;
 
@@ -702,6 +703,19 @@ public sealed class DemoHost : IDisposable
     /// <summary>`svc_FixAngle`'s handler: a component above 180 comes down by 360 (engine.dll `0x1801f9360`).</summary>
     private static float Wrap180(float angle) => angle > 180f ? angle - 360f : angle;
 
+    /// <summary>Writes `cl.viewangles` where it lives: the entity list once there is one, the host before.</summary>
+    private void SetViewAngles((float Pitch, float Yaw, float Roll) angles)
+    {
+        if (Entities is { } list)
+        {
+            list.SetEngineViewAngles(angles);
+        }
+        else
+        {
+            _viewAngles = angles;
+        }
+    }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -784,7 +798,9 @@ public sealed class DemoHost : IDisposable
         switch (message)
         {
             case ServerInfoMessage info:
-                // `CClientState::ProcessServerInfo`: the player slot, and the view entity from it until `svc_SetView`.
+                // `CClientState::ProcessServerInfo` (`0x1801f9720`) clears the client state first, `cl.viewangles` with it
+                // (`0x1800a1be0`, *decompiled*); then the player slot, and the view entity from it until `svc_SetView`.
+                SetViewAngles(default);
                 _playerSlot = info.PlayerSlot;
                 _viewEntity = info.PlayerSlot + 1;
                 if (Entities is not null)
@@ -815,8 +831,7 @@ public sealed class DemoHost : IDisposable
             case FixAngleMessage { IsRelative: false } fix:
                 // The handler (engine.dll `0x1801f9360`) brings each component above 180 down by 360 before it writes
                 // `cl.viewangles`; the wire's are 0 to 360.
-                _viewAngles = (Wrap180(fix.Pitch), Wrap180(fix.Yaw), Wrap180(fix.Roll));
-                Entities?.SetEngineViewAngles(_viewAngles);
+                SetViewAngles((Wrap180(fix.Pitch), Wrap180(fix.Yaw), Wrap180(fix.Roll)));
                 break;
 
             case SetViewMessage view:
@@ -1271,11 +1286,13 @@ public sealed class DemoHost : IDisposable
         _shared.UnionWith(_decoder.SchemaDerived());
         _shared.Add(_shared);
 
-        // The callbacks hold nothing of the host's, which a copy would share and so read the original's.
+        // The callbacks hold nothing of the host's, which a copy would share and so read the original's. `cl.viewangles` is
+        // the client state's, so a new list starts from the old list's or, before any, the host's.
+        (float, float, float) viewAngles = Entities?.EngineViewAngles ?? _viewAngles;
         Entities = _entities(schema);
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
-        Entities.SetEngineViewAngles(_viewAngles);
+        Entities.SetEngineViewAngles(viewAngles);
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(

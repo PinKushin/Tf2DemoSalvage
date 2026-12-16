@@ -208,6 +208,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="angles">`cl.viewangles`.</param>
     public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
 
+    /// <summary>`cl.viewangles` as this list holds it, which a list built for a new schema starts from.</summary>
+    public (float Pitch, float Yaw, float Roll) EngineViewAngles => _engineViewAngles;
+
     /// <summary>
     /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
     /// one, `MatrixAngles( ConcatTransforms( pMoveParent->EntityToWorldTransform(), AngleMatrix( pl.v_angle ) ) )`.
