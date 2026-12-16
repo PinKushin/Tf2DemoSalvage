@@ -88,7 +88,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses. And the
     /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands. And the Righteous Bison's
     /// `CTFRaygun`, the Pomson's `CTFDRGPomson` and the Cow Mangler's `CTFParticleCannon`, energy weapons predicted only
-    /// at a full charge, the Mangler's only with no charged shot under way.
+    /// at a full charge, the Mangler's only with no charged shot under way. And the Classic's `CTFSniperRifleClassic`,
+    /// predicted only idling: its zoom, charge and shot refuse.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -101,6 +102,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
+        "CTFSniperRifleClassic",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -484,6 +486,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_sniper)
             {
                 SniperPostFrame();
+            }
+            else if (_className == "CTFSniperRifleClassic")
+            {
+                ClassicPostFrame();
             }
             else if (_medigun)
             {
@@ -1667,6 +1673,32 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             Refuse();
+        }
+
+        /// <summary>
+        /// `CTFSniperRifleClassic::ItemPostFrame` (`tf_weapon_sniperrifle.cpp`), which calls no base. A frame that cannot
+        /// attack (a taunt among them) toggles the zoom and runs `WeaponReset`, `HandleZooms`' `Zoom` toggles it, a due attack
+        /// starts the charge with `TF_COND_AIMING`, and a release mid-charge (`m_bCharging`, received) fires a hitscan shot:
+        /// each refuses. Anything else idles, the attack held or not.
+        /// </summary>
+        private void ClassicPostFrame()
+        {
+            if (_sent.Lowered)
+            {
+                return;
+            }
+
+            if (!CanAttack() || ((_buttons.Buttons & InAttack2) != 0 && _sent.NextSecondaryAttack <= _now)
+                || ((_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now) || _sent.Charging)
+            {
+                Refuse();
+                return;
+            }
+
+            if (!ReloadOrSwitchWeapons() && !_local.InReload)
+            {
+                WeaponIdle();
+            }
         }
 
         /// <summary>

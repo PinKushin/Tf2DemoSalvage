@@ -68,6 +68,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// The Hot Hand's `m_bFirstHit`, predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): the next smack is
 /// the slap's first, which schedules its second (`:146-156`). False for any other class.
 /// </param>
+/// <param name="Charging">
+/// The Classic's `m_bCharging`, predicted and sent (`DT_TFSniperRifleClassic`, `tf_weapon_sniperrifle.cpp`): the attack button
+/// held down since the charge began; false at `WeaponReset` and for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -96,7 +100,8 @@ public record struct WeaponSent(
     bool NoFire = false,
     bool ReadyToBackstab = false,
     float DetonateTime = 0f,
-    bool FirstHit = false);
+    bool FirstHit = false,
+    bool Charging = false);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>

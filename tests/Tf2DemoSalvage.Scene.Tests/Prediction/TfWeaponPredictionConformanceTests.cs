@@ -1406,6 +1406,24 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFSniperRifleClassic::ItemPostFrame` (`tf_weapon_sniperrifle.cpp`) idles whenever it neither charges nor fires: with
+    /// no button, and with the attack held before `m_flNextPrimaryAttack`, since its idle asks only `ReloadOrSwitchWeapons`
+    /// and `m_bInReload`. The control is the modern rifle, which idles only with both attacks up (`:420-424`).
+    /// </summary>
+    [TestCase("CTFSniperRifleClassic", 0, Idle)]
+    [TestCase("CTFSniperRifleClassic", InAttack, Idle)]
+    [TestCase("CTFSniperRifle", InAttack, 0)]
+    public void Run_AClassicDueItsIdle_IdlesWithTheAttackHeldBeforeItIsDue(string className, int buttons, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildSniper(className);
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 20f };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        weapon.Sequence.ShouldBe(sequence);
+    }
+
+    /// <summary>
     /// `CWeaponMedigun::ItemPostFrame` (`tf_weapon_medigun.cpp:1531-1631`) with the attack released: a healing gun detaches
     /// (`RemoveHealingTarget`, `:1655-1746`), clearing the target and `m_bHealing` and sending the post-fire, whose length
     /// times the next idle; `m_bAttacking` is false at every frame's start (`:1552`). The control is not healing: its target
@@ -1912,6 +1930,10 @@ public sealed class TfWeaponPredictionConformanceTests
         EnergyNoDrain,
         EnergyInReload,
         ParticleCannonCharging,
+        ClassicCannotAttack,
+        ClassicZoom,
+        ClassicCharge,
+        ClassicFire,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1974,6 +1996,10 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.EnergyNoDrain)]
     [TestCase(Refusal.EnergyInReload)]
     [TestCase(Refusal.ParticleCannonCharging)]
+    [TestCase(Refusal.ClassicCannotAttack)]
+    [TestCase(Refusal.ClassicZoom)]
+    [TestCase(Refusal.ClassicCharge)]
+    [TestCase(Refusal.ClassicFire)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2011,6 +2037,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.BannerHorn => "CTFBuffItem",
                     Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
                     Refusal.ParticleCannonCharging => "CTFParticleCannon",
+                    >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire => "CTFSniperRifleClassic",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2028,6 +2055,14 @@ public sealed class TfWeaponPredictionConformanceTests
             player.PlayerClass = 5;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1, State = WeaponIsActive };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, CanChangeTarget = true };
+        }
+
+        if (refusal is >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire)
+        {
+            // A sniper's Classic due its idle, so an unrefused frame would send it.
+            player.PlayerClass = 2;
+            weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
         if (refusal is >= Refusal.BowDraw and <= Refusal.BowShotPlaying)
@@ -2351,6 +2386,23 @@ public sealed class TfWeaponPredictionConformanceTests
                 // Fully charged and due its idle, so an unrefused frame would send it.
                 weapon.Weapon = weapon.Weapon with { Energy = 20f, ChargeBeginTime = 5f };
                 break;
+            case Refusal.ClassicCannotAttack:
+                // A taunt fails `CanAttack`, and the frame toggles a zoom and runs `WeaponReset`, whose conditions and
+                // field of view are not held here (`CTFSniperRifleClassic::ItemPostFrame`, `WeaponReset`).
+                player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
+                break;
+            case Refusal.ClassicZoom:
+                // `CTFSniperRifleClassic::HandleZooms`' `Zoom` toggles the zoom.
+                buttons = InAttack2;
+                break;
+            case Refusal.ClassicCharge:
+                // A due attack starts the charge, adding `TF_COND_AIMING`.
+                buttons = InAttack;
+                break;
+            case Refusal.ClassicFire:
+                // The attack released mid-charge fires, a hitscan shot this port does not trace.
+                weapon.Weapon = weapon.Weapon with { Charging = true };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2431,6 +2483,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_syringegun_medic.txt"] = Script(25, "0.1", rapid: 1, projectile: "projectile_syringe"),
             ["scripts/tf_weapon_sniperrifle.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),
+            ["scripts/tf_weapon_sniperrifle_classic.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_compound_bow.txt"] = Script(1, "0.5"),
             ["scripts/tf_weapon_pda_spy.txt"] = Script(-1),

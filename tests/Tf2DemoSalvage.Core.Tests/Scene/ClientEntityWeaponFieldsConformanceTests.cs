@@ -389,6 +389,20 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// The Classic's `m_bCharging` is sent and predicted (`DT_TFSniperRifleClassic`, `tf_weapon_sniperrifle.cpp`'s tables);
+    /// the control sends 0 and reads false.
+    /// </summary>
+    [TestCase(1, true)]
+    [TestCase(0, false)]
+    public void Apply_AClassicSniperRifle_TakesCharging(int sent, bool charging)
+    {
+        ClientEntity rifle = Received(
+            Weapon, player: false, Property(0, "DT_TFSniperRifleClassic", "m_bCharging", PropertyValue.FromInt(sent)));
+
+        rifle.Weapon.Charging.ShouldBe(charging);
+    }
+
+    /// <summary>
     /// The Hot Hand's `m_bFirstHit` is predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): whether the
     /// next smack is the slap's first; the control sends another field and keeps false.
     /// </summary>

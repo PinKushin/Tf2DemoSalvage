@@ -58861,6 +58861,19 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: one idle case, one refusal case, one Core case. Red first (Scene 1 of 303, Core 1 of 40). Sabotage: one run
      per assembly, 2 red against 2 predicted. Neighbours: Scene 1052; Core 586 passed, 1 skipped.
      Left: the rest.
+
+     **The Classic (2026-12-16):** `CTFSniperRifleClassic` is ported (`tf_weapon_sniperrifle.cpp`,
+     `tf_weapon_sniperrifle.h`; read from published source). It overrides `ItemPostFrame` and `HandleZooms` and calls
+     neither of the modern rifle's. Its frame does five things. A frame that cannot attack (a taunt is one) toggles the
+     zoom and runs `WeaponReset`. The secondary zooms. A due attack starts the charge and adds `TF_COND_AIMING`. Releasing
+     the attack mid-charge fires a hitscan shot. Anything else idles, even with the attack held. Conditions and the field
+     of view are not held here, so each of the first four refuses. Its `m_bCharging` is sent and predicted in
+     `DT_TFSniperRifleClassic`. Core did not receive it, so Core now does. The idle with the attack held is the Classic's
+     own: the modern rifle idles only with both attacks up, and that is the test's control.
+     Tests: three idle cases, four refusal cases, two Core cases. Red first (Scene 2 of 310, Core 1 of 42); the refusals
+     passed while the class was unsupported, as predicted. Sabotage: one run per assembly, 5 red against 5 predicted.
+     Neighbours: Scene 1059; Core 588 passed, 1 skipped.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
