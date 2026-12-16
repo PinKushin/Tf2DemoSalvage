@@ -63,6 +63,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// A grenade launcher's `m_flDetonateTime`, predicted and sent (`DT_WeaponGrenadeLauncher`,
 /// `tf_weapon_grenadelauncher.cpp:50-67`): the Loose Cannon's lit fuse, 0 when unlit (`ResetDetonateTime`, `:549-556`).
 /// </param>
+/// <param name="FirstHit">
+/// The Hot Hand's `m_bFirstHit`, predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): the next smack is
+/// the slap's first, which schedules its second (`:146-156`). False for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -90,7 +94,8 @@ public record struct WeaponSent(
     int? HealingTarget = null,
     bool NoFire = false,
     bool ReadyToBackstab = false,
-    float DetonateTime = 0f);
+    float DetonateTime = 0f,
+    bool FirstHit = false);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>

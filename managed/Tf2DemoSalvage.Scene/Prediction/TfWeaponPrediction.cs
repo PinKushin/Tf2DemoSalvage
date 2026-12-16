@@ -83,7 +83,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's. And the Crusader's
     /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses. And
     /// `CTFFlareGun`, whose secondary is the server's detonation and whose lit charge refuses. And <see cref="Jars"/>, whose
-    /// throw starts the effect bar's recharge.
+    /// throw starts the effect bar's recharge. And the Hot Hand's `CTFSlap`, a melee weapon whose first smack schedules a
+    /// second.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -95,6 +96,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
+        "CTFSlap",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -383,6 +385,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _robotArm;
         private readonly bool _pda;
         private readonly bool _builder;
+        private readonly bool _slap;
         private bool _refused;
 
         public WeaponCommand(
@@ -397,7 +400,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _robotArm = item.ClassName == "CTFRobotArm";
             _builder = Builders.Contains(item.ClassName ?? string.Empty);
             _pda = Pdas.Contains(item.ClassName ?? string.Empty) || _builder;
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm;
+            _slap = item.ClassName == "CTFSlap";
+            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap;
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -589,6 +593,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
                 _unpredicted = _unpredicted with { SmackTime = -1f };
                 _nextMeleeCrit = MeleeNoCrit;
+
+                // `CTFSlap::Smack` after the base's: the first hit schedules the second, in the secondary mode's smack delay
+                // (`tf_weapon_slap.cpp:146-156`, `tf_weaponbase_melee.cpp:792-795`).
+                if (_slap && _sent.FirstHit)
+                {
+                    _sent.FirstHit = false;
+                    _unpredicted = _unpredicted with { SmackTime = _now + _script.Secondary.SmackDelay };
+                }
             }
 
             bool needsReload = NeedsReloadForAmmo1(MaxClip1());
@@ -744,8 +756,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         SpecialSkillSecondaryAttack(NextSecondaryAttackDelay);
                     }
-                    else
+                    else if (!_slap)
                     {
+                        // `CTFSlap::SecondaryAttack` asks `CanAttack` and does nothing (`tf_weapon_slap.cpp:113-117`).
                         MeleeSecondaryAttack();
                     }
                 }
@@ -794,6 +807,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         if (_fists)
                         {
                             Punch(secondary: false);
+                        }
+                        else if (_slap)
+                        {
+                            // `CTFSlap::PrimaryAttack` and `Slap` (`tf_weapon_slap.cpp:102-108`, `:161-173`), which replace the
+                            // melee base's attack, so no `EndClassSpecialSkill` and no `OnAttack`.
+                            if (CanAttack())
+                            {
+                                _sent.FirstHit = true;
+                                Swing(secondaryMode: false);
+                                _sent.NextSecondaryAttack = _sent.NextPrimaryAttack;
+                            }
                         }
                         else if (_knife)
                         {

@@ -402,6 +402,7 @@ public sealed class ClientEntityPackets(
         weapon.NoFire = state.Integer("DT_WeaponCompoundBow.m_bNoFire") is { } noFire ? noFire != 0 : weapon.NoFire;
         weapon.ReadyToBackstab = state.Integer("DT_TFWeaponKnife.m_bReadyToBackstab") is { } ready ? ready != 0 : weapon.ReadyToBackstab;
         weapon.DetonateTime = state.Number("DT_WeaponGrenadeLauncher.m_flDetonateTime") ?? weapon.DetonateTime;
+        weapon.FirstHit = state.Integer("DT_TFWeaponSlap.m_bFirstHit") is { } firstHit ? firstHit != 0 : weapon.FirstHit;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);

@@ -371,6 +371,24 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// The Hot Hand's `m_bFirstHit` is predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): whether the
+    /// next smack is the slap's first; the control sends another field and keeps false.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Apply_ASlap_TakesFirstHit(bool sent, bool firstHit)
+    {
+        ClientEntity slap = Received(
+            Weapon,
+            player: false,
+            sent
+                ? Property(0, "DT_TFWeaponSlap", "m_bFirstHit", PropertyValue.FromInt(1))
+                : Property(0, "DT_TFWeaponSlap", "m_nNumKills", PropertyValue.FromInt(1)));
+
+        slap.Weapon.FirstHit.ShouldBe(firstHit);
+    }
+
+    /// <summary>
     /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
     /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
     /// </summary>

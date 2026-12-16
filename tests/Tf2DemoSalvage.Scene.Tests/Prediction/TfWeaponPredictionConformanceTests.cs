@@ -361,6 +361,56 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Hot Hand's `CTFSlap::PrimaryAttack` asks `CanAttack` and slaps (`tf_weapon_slap.cpp:102-108`): `Slap` marks the
+    /// first hit, swings, and waits the next secondary as long as the primary (`:161-173`). It replaces the melee base's
+    /// attack, so no `OnAttack`. The script's 0.5 fire delay and 0.2 smack delay.
+    /// </summary>
+    [Test]
+    public void Run_ASlap_SwingsMarkingItsFirstHit()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: 7, className: "CTFSlap");
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.FirstHit, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack, weapon.WeaponUnpredicted.SmackTime)
+            .ShouldBe((true, 10.5f, 10.5f, 10.2f));
+    }
+
+    /// <summary>
+    /// `CTFSlap::Smack` (`tf_weapon_slap.cpp:146-156`) after the base's: the first hit schedules a second smack at
+    /// `GetSmackTime( TF_WEAPON_SECONDARY_MODE )`, now plus the secondary mode's smack delay
+    /// (`tf_weaponbase_melee.cpp:792-795`), 0.35 in this script, and the second clears the mark. The base sets the time to -1
+    /// before the smack (`:374-389`), so the second smack's time stands. The control is the second smack, which leaves -1.
+    /// </summary>
+    [TestCase(true, 10.35f)]
+    [TestCase(false, -1f)]
+    public void Run_ASlapSmack_SchedulesASecondAfterTheFirst(bool firstHit, float smackTime)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: 7, className: "CTFSlap");
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.9f };
+        weapon.Weapon = weapon.Weapon with { FirstHit = firstHit, NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.FirstHit, weapon.WeaponUnpredicted.SmackTime).ShouldBe((false, smackTime));
+    }
+
+    /// <summary>
+    /// `CTFSlap::SecondaryAttack` asks `CanAttack` and does nothing (`tf_weapon_slap.cpp:113-117`). The control is the bat,
+    /// whose melee base `SecondaryAttack` latches and waits 0.5 (`tf_weaponbase_melee.cpp:234-250`).
+    /// </summary>
+    [TestCase("CTFSlap", false, 0f)]
+    [TestCase("CTFBat", true, 10.5f)]
+    public void Run_AMeleeSecondary_LatchesUnlessItIsTheSlaps(string className, bool latched, float nextSecondaryAttack)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(playerClass: 7, className: className);
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (weapon.WeaponLocal.InAttack2, weapon.Weapon.NextSecondaryAttack).ShouldBe((latched, nextSecondaryAttack));
+    }
+
+    /// <summary>
     /// `CTFShovel::PrimaryAttack` (`tf_weapon_shovel.cpp:49-91`) is the melee swing unless `air_jump_on_attack` pushes an
     /// airborne owner up, which is movement; the attribute refuses, and without it the swing waits the script's 0.5.
     /// </summary>
@@ -2208,6 +2258,19 @@ public sealed class TfWeaponPredictionConformanceTests
         files["scripts/tf_weapon_wrench.txt"] = melee;
         files["scripts/tf_weapon_knife.txt"] = melee;
         files["scripts/tf_weapon_robot_arm.txt"] = melee;
+        files["scripts/tf_weapon_slap.txt"] = Encoding.UTF8.GetBytes($$"""
+            WeaponData
+            {
+                "MeleeWeapon" "1"
+                "primary_ammo" "None"
+                "secondary_ammo" "None"
+                "TimeFireDelay" "0.5"
+                "TimeIdleEmpy" "1"
+                "SmackDelay" "0.2"
+                "Secondary_SmackDelay" "0.35"
+                "Damage" "{{MeleeDamage}}"
+            }
+            """);
         files["scripts/tf_weapon_sword.txt"] = Encoding.UTF8.GetBytes("""
             WeaponData
             {

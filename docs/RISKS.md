@@ -58775,6 +58775,18 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: four throw cases, eight `FireJar`-kind cases and two refusal cases. Red first (Scene 12 of 273). Sabotage:
      three runs, 17 reds against 17 predicted. The two refusal cases pass through paths that were there before this
      port, and their paths were not sabotaged.
+
+     **The Hot Hand (2026-12-16):** `CTFSlap` is ported (`tf_weapon_slap.cpp:102-173`; read from published source). Its
+     `PrimaryAttack` replaces the melee base's attack, so there is no `EndClassSpecialSkill` and no `OnAttack`. It asks
+     `CanAttack`, then `Slap` sets `m_bFirstHit`, swings, and sets the next secondary equal to the next primary. Its
+     `Smack` runs after the base's. On the first hit it clears the mark and schedules a second smack at now plus the
+     secondary mode's smack delay. The base sets the smack time to -1 before it smacks (`tf_weaponbase_melee.cpp:374-389`),
+     so that second time stands. `SecondaryAttack` only asks `CanAttack`.
+     Core: `m_bFirstHit` is predicted and sent (`DT_TFWeaponSlap`, `:34-50`). It is now received as `WeaponSent.FirstHit`
+     (`Apply_ASlap_TakesFirstHit`; red first, Core 1 of 38).
+     Not held: `m_nNumKills`. Only `Deploy` and `Holster` write it on the client, and a switch refuses the whole command.
+     Tests: one swing case, two smack cases and two secondary cases (one is the bat, as a control). Red first (Scene 3 of
+     278). Sabotage: one run with three independent breaks, 3 reds against 3 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
