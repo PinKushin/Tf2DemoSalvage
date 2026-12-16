@@ -21,6 +21,26 @@ public sealed class CommandBufferConformanceTests
     private static RecordedUserCommand Command(int tick, int sequence) =>
         new(tick, sequence, new UserCommand(sequence, tick, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0, 0, 0));
 
+    /// <summary>
+    /// `cmd->hasbeenpredicted` is on the command in its slot (`prediction.cpp:1632`, `:1675`), and a command decoded into
+    /// the slot starts from `nullcmd` (`in_main.cpp:1313-1319`). So after 5000 is predicted, 5000 is predicted and a lower
+    /// sequence is not, even one in the same slot; and 5000 read again is not, as a sequence restart after a new level
+    /// would read it. A high-water mark would answer the first two the other way.
+    /// </summary>
+    [Test]
+    public void HasBeenPredicted_AfterOneIsPredicted_HoldsOnlyForThatCommandUntilItIsReadAgain()
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadUserCmd(Command(1, 5000));
+        buffer.MarkPredicted(5000);
+        (bool, bool, bool) before = (
+            buffer.HasBeenPredicted(5000), buffer.HasBeenPredicted(100), buffer.HasBeenPredicted(5000 - CommandBuffer.MultiplayerBackup));
+
+        buffer.ReadUserCmd(Command(2, 5000));
+
+        (before, buffer.HasBeenPredicted(5000)).ShouldBe(((true, false, false), false));
+    }
+
     [Test]
     public void Get_ASequenceANewerCommandOverwrote_IsNull()
     {

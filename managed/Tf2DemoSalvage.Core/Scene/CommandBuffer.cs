@@ -28,6 +28,12 @@ public sealed class CommandBuffer
     private int _packetsRead;
 
     /// <summary>
+    /// Each slot's `cmd->hasbeenpredicted` (`prediction.cpp:1632`, `:1675`), as the sequence it was set for: a command
+    /// decoded into the slot starts from `nullcmd`, so unpredicted (`in_main.cpp:1313-1319`).
+    /// </summary>
+    private readonly int?[] _predicted = new int?[MultiplayerBackup];
+
+    /// <summary>
     /// The lists last handed out, until the next read changes them; built at most once a read. Not copied with a
     /// snapshot nor digested: a cache, so reading the lists cannot make two equal states differ.
     /// </summary>
@@ -50,10 +56,20 @@ public sealed class CommandBuffer
     {
         ArgumentNullException.ThrowIfNull(command);
         _commands[Slot(command.Sequence)] = command;
+        _predicted[Slot(command.Sequence)] = null;
         LastOutgoing = command.Sequence;
         _commandsHeld = null;
         Version++;
     }
+
+    /// <summary>`cmd->hasbeenpredicted` for the command in the sequence's slot.</summary>
+    /// <param name="sequence">Its sequence.</param>
+    /// <returns>Whether it has been predicted since it was read.</returns>
+    public bool HasBeenPredicted(int sequence) => _predicted[Slot(sequence)] == sequence;
+
+    /// <summary>`cmd->hasbeenpredicted = true` (`prediction.cpp:1675`).</summary>
+    /// <param name="sequence">Its sequence.</param>
+    public void MarkPredicted(int sequence) => _predicted[Slot(sequence)] = sequence;
 
     /// <summary>A packet read, with the last command its state includes.</summary>
     /// <param name="tick">The tick it is read at.</param>

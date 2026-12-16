@@ -945,6 +945,12 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   `command_ack` with one 8-byte write at `+0x8c7c`, so the packet carrying the server info ends on an acknowledgement
   of 0, and prediction's next count starts from 0. *Read* from source, except the FixAngle handler and the clear, which
   are decompiled; not measured on a demo.
+- **A second `dem_datatables` resets no client state** (B862 round 13, Fable). The demo player's case for it only reads
+  the block and hands it to the parser (`CDemoPlayer::ReadPacket`, engine.dll `0x180072ee0`, *decompiled*). So everything
+  the engine keeps in a global outlives it: `CClientState`'s view angles and acknowledgements, `CPrediction`'s counts and
+  error flags, `gpGlobals->framecount`, vstdlib's random stream, and the usercmd ring, which carries each command's
+  `hasbeenpredicted`. A port that rebuilds its entity list for the new schema has to take all of these over. Six review
+  rounds each found one more that was lost, until every member of the list was put on one side or the other by a test.
 - **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
   are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the

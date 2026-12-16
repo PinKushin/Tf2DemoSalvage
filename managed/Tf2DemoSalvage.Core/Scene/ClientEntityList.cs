@@ -209,10 +209,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
 
     /// <summary>
-    /// Takes over what the client keeps when a second `dem_datatables` replaces the entity list: `cl.viewangles`,
-    /// `last_command_ack`, the vstdlib stream's place, and which commands have been predicted (`cmd->hasbeenpredicted`
-    /// lives on the command, which the input buffer keeps). The demo player's `dem_datatables` case only parses the block
-    /// (engine.dll `0x180072ee0`, *decompiled*, Fable); it writes none of these.
+    /// Takes over what the engine keeps outside the entity list when a second `dem_datatables` replaces it: the
+    /// demo player's `dem_datatables` case only parses the block (engine.dll `0x180072ee0`, *decompiled*, Fable). That is
+    /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
+    /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
+    /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
+    /// `gpGlobals->framecount`; vstdlib's stream; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is
+    /// the list's own or set by the host each frame or packet; `ClientEntityListConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
     public void TakeClientState(ClientEntityList previous)
@@ -220,8 +223,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         System.ArgumentNullException.ThrowIfNull(previous);
         _engineViewAngles = previous._engineViewAngles;
         LastCommandAck = previous.LastCommandAck;
+        _oldClientPredicts = previous._oldClientPredicts;
+        _commandsPredicted = previous._commandsPredicted;
+        _serverCommandsAcknowledged = previous._serverCommandsAcknowledged;
+        _previousAckHadErrors = previous._previousAckHadErrors;
+        _observing = previous._observing;
+        _errorTickBase = previous._errorTickBase;
+        FrameCount = previous.FrameCount;
         RandomStream = previous.RandomStream;
-        _predictedThrough = previous._predictedThrough;
+        Input = previous.Input;
     }
 
     /// <summary>
@@ -999,11 +1009,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its effects
             // only the first time it is predicted (`:1208`, `:1632`, `:1675`).
-            bool first = command.Sequence is not { } sequence || !(sequence <= _predictedThrough);
+            bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
             CommandSimulation?.Invoke(this, command, first);
-            if (first && command.Sequence is { } predictedNow)
+            if (command.Sequence is { } predictedNow)
             {
-                _predictedThrough = predictedNow;
+                Input.MarkPredicted(predictedNow);
             }
 
             ClientFrameClock latch = new(command.ChangeTime, IntervalPerTick, command.ChangeTime);
@@ -1345,10 +1355,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
-    /// The newest command predicted at least once: `cmd->hasbeenpredicted` (`prediction.cpp:1632`, `:1675`), which a full
-    /// packet leaves alone, so a command predicted again after one is not its first time.
+    /// The usercmd ring the commands came from, which holds each one's `cmd->hasbeenpredicted` (`prediction.cpp:1632`,
+    /// `:1675`): on the command, so a full packet leaves it alone and a list built for a new schema shares the host's ring.
+    /// A list no host gives one predicts into its own.
     /// </summary>
-    private int? _predictedThrough;
+    public CommandBuffer Input { get; set; } = new();
 
     /// <summary>
     /// What each command runs on the predictables (`CPrediction::RunCommand`, `prediction.cpp:882-980`), after the start of

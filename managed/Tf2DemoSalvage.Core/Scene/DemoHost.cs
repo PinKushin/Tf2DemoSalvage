@@ -1298,7 +1298,8 @@ public sealed class DemoHost : IDisposable
         _shared.Add(_shared);
 
         // The callbacks hold nothing of the host's, which a copy would share and so read the original's. What the client
-        // keeps across a schema, a new list takes over from the old one; before any, `cl.viewangles` is the host's.
+        // keeps across a schema, a new list takes over from the old one; before any, `cl.viewangles` is the host's, and the
+        // usercmd ring always is.
         ClientEntityList? previous = Entities;
         Entities = _entities(schema);
         if (previous is not null)
@@ -1308,6 +1309,7 @@ public sealed class DemoHost : IDisposable
         else
         {
             Entities.SetEngineViewAngles(_viewAngles);
+            Entities.Input = Input;
         }
 
         Entities.LocalPlayer = _playerSlot + 1;

@@ -59463,7 +59463,30 @@ runs inside the packet read, before the frame's own write.
   acknowledgement of 0, and the engine's clear also resets `m_nDeltaTick` (the lead). A server info is signon data, sent
   before the schema an entity update needs, so no demo is known to carry both in one packet (*interpolated*: no demo was
   searched). The engine reads 0 there too.
-- *Rejected:* "`commands[3]` is the delta" (Sonnet). The fixture's order is asserted now: it is the full update at tick 1.
+- *Rejected:* "`commands[3]` is the delta" (Sonnet). The fixture's command types and ticks are asserted now; that the
+  tick-1 packet is the full update is the fixture's own rule (`full = index == 0`, `SyntheticPlayer`).
+
+**Round 14 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed. The cause, named under D269.** Rounds 9 to 14
+each found one more value a list built for a second `dem_datatables` lost. The cause is one: the engine keeps this state
+in globals — `CClientState`, `CPrediction`, `gpGlobals`, vstdlib's stream, the usercmd ring — and the port keeps it on the
+entity list, which a schema rebuilds. The method changed from carrying what a reviewer finds to a partition of every
+member: `ClientEntityListClientStateConformanceTests` names each field of the list as carried or not, with why, so a new
+one fails until it is put on a side, and gives every carried one a value and checks it arrives.
+- Carried now as well (the lead, Fable, Gemini): `CPrediction`'s `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
+  `m_bPreviousAckHadErrors` with this port's two stand-ins for `m_EntsWithPredictionErrorsInLastAck`, and
+  `m_bOldCLPredictValue` (`prediction.h:130-148`, *read from published source*); and `gpGlobals->framecount`, without
+  which a new weapon's crit check (`TfWeaponPrediction`, `LastCritCheckFrame` 0 against a frame count of 0) was skipped
+  for one frame.
+- `cmd->hasbeenpredicted` is on the command again (the lead, Fable). The port kept one high-water sequence, which a
+  sequence restart after a level change answers wrongly: every new command at or below the old mark ran as already
+  predicted. Now `CommandBuffer` holds it per slot, set when a command is predicted (`prediction.cpp:1675`) and cleared
+  when a command is decoded into the slot (`in_main.cpp:1313-1319`), and every list predicts into the host's ring.
+  `HasBeenPredicted_AfterOneIsPredicted_HoldsOnlyForThatCommandUntilItIsReadAgain` is red with the clear removed or with
+  any held slot answering; `RunFrame_EveryList_PredictsIntoTheHostsUsercmdRing` is red without the host's ring.
+  *Interpolated*: no demo with a sequence restart was searched.
+- *Rejected:* `ConVars` null for a frame after a new list (Gemini): the host sets it each packet before the packet's
+  entities are read (`DemoHost`, the `PacketEntities` case), which is before any read.
+- The demo player's `dem_datatables` case writing no client state is now in finding 118 (the lead).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

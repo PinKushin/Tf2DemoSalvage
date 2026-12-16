@@ -807,7 +807,8 @@ public sealed class DemoHostConformanceTests
     /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), and the local player's next update sets
     /// his rotation from it (`c_baseplayer.cpp:883`): a fix before the delta at tick 2 leaves him at its angles when the
     /// frame predicts, each component in its own place, so the three are sent distinct (multiples of 45, exact in 16 bits on
-    /// the wire). The handler brings a component above 180 down by 360 first, strictly, so 270 is −90 and 180 stays 180, on every component.
+    /// the wire). The handler brings a component above 180 down by 360 first, strictly, on every component: 270 is −90 as pitch and as roll, 225 is −135 as yaw, and 180 stays
+    /// 180 as yaw.
     /// `cl.viewangles` is the client state's: a fix read before `dem_datatables` still reaches him, and so does one read
     /// while a first list existed when a second `dem_datatables` makes a new one; `svc_ServerInfo` clears it
     /// (`0x1801f9720`, `0x1800a1be0`, *decompiled*), so one read before a server info does not, with a list or without.
@@ -923,6 +924,40 @@ public sealed class DemoHostConformanceTests
         host.RunFrame(0.05);
 
         list.ShouldNotBeNull().LastCommandAck.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// `cmd->hasbeenpredicted` is on the command in the client's one usercmd ring (`prediction.cpp:1632`, `:1675`), which
+    /// the demo player decodes each `dem_usercmd` into (`in_main.cpp:1313-1319`): so the list predicts into the host's
+    /// ring, the first list and one built for a second `dem_datatables` alike.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_EveryList_PredictsIntoTheHostsUsercmdRing(bool secondList)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
+        if (secondList)
+        {
+            commands.Insert(4, commands[1]);
+        }
+
+        List<ClientEntityList> lists = [];
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ =>
+        {
+            ClientEntityList list = new(_ => false);
+            lists.Add(list);
+            return list;
+        });
+
+        host.RunFrame(0.05);
+
+        lists.Count.ShouldBe(secondList ? 2 : 1);
+        lists.ShouldAllBe(list => ReferenceEquals(list.Input, host.Input));
     }
 
     /// <summary>What follows the acknowledged packet in <see cref="RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo"/>.</summary>
