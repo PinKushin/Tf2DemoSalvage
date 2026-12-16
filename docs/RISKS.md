@@ -59241,7 +59241,7 @@ timeline's interim, closed by D283.
 - A `cl_predict` change zeroes both counts (`prediction.cpp:578-588`), on as well as off; the port only re-initialised.
   `m_bOldCLPredictValue` starts at `cl_predict` (`CPrediction::Init`, `:116`), so the first packet is no change.
 - A frame that ran no command returned before `_Update`'s final `SetLocalAngles( viewangles )` (`:1790-1791`), leaving
-  the restored rotation. `PerformPrediction` returns false only when its `i` starts past the backup (`:1694-1697`), so the
+  the restored rotation. `PerformPrediction` returns false only when its `i` starts past the backup (`:1692-1695`), so the
   angles are now set whatever ran, except there (see the re-review below).
 - An acknowledgement that goes back gives a negative count, which passes `m_nServerCommandsAcknowledged <=
   nPredictedLimit` (`:1474`); the port's slice threw. `ShiftIntermediateDataForward` moves POINTERS: with a negative count
@@ -59260,18 +59260,18 @@ Sonnet: this said the engine skipped such a command.)
 
 - The shift's `skipahead`, `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), passes 89
   after an acknowledgement that goes back, so `i` starts past `MULTIPLAYER_BACKUP`, `PerformPrediction` returns false
-  (`:1694-1697`) and `_Update` returns before the view angles (`:1787-1791`). The port set them anyway. Test:
+  (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). The port set them anyway. Test:
   `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` (the lead's pass).
 - `m_nFinalPredictedTick` is set only when the loop runs the outgoing command (`:1650-1653`); the port set it from every
   frame that ran anything, so a loop stopped short at the backup or a missing command moved it. Tests: the final tick in
-  `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand`, and
+  `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand` (dropped in round 4, restored in round 5), and
   `RunPrediction_ALoopEndedByAMissingCommand_KeepsTheFinalTick`, which alone reddens when the check is on the frame's
   last command rather than the outgoing one (Fable, the lead's pass).
 - The one machine the hosts share held one random stream, so a crit roll that did not reseed continued whatever stream
   the other host's roll left. vstdlib's stream is one per client (`random.h:17-115`): its position is now on each host's
   list (`ClientEntityList.RandomStream`), moved to at each run and left there. Test:
   `Run_TwoHostsOnOneMachine_EachRollsFromItsOwnStream` (Fable, the lead's pass).
-- The loop now also stops at the outgoing command (`current_command > outgoing_command`, `:1615-1617`), which the port
+- The loop now also stops at the outgoing command (`current_command > outgoing_command`, `:1617-1618`), which the port
   held only because no producer gives more commands than are outstanding (round 3, GLM). Test:
   `RunPrediction_ACommandPastTheOutgoing_DoesNotRun`.
 
@@ -59288,22 +59288,44 @@ Found false:
 
 **Round 4 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini), fixed.** The cause, named under D269: `PredictedFrame`
 carried a final tick and a velocity for the whole frame beside its commands, and both described `Commands[^1]` rather
-than the command the loop last ran, so every loop that stopped short (the backup, a missing command, a command past the
-outgoing one) read the wrong one. The frame-level fields are deleted; the frame is its commands and the outstanding
-count. `Perform` reads the velocity off each command it reaches, and sets the final tick off the command it runs at the
-outgoing index (`:1650-1653`). Test: `RunPrediction_ACommandPastTheOutgoing_DoesNotRun` now asserts origin, velocity and
-final tick, and its case with one outstanding of two commands reddens on either field read from the newest command.
-A skipped command's velocity is that command's recorded motion. The engine restores it from the slot it saved; the port
-re-simulates from the newest packet. The two agree within the check's tolerances, not by construction. This is the
-timeline's interim and is closed by D283 (Sonnet, Fable: the earlier "the value is the same" overclaimed).
+than the command the loop last ran. Because `Pending` already stops at the backup and at a missing command, the newest
+command was the last one reached in those cases, and the final tick was already gated on the outgoing index; only a
+command past the outgoing one was read wrong (corrected in round 5, Sonnet, Fable: this said every short loop). The
+frame-level fields are deleted; the frame is its commands and the outstanding count. `Perform` reads the velocity off
+the command it runs, and sets the final tick off the command it runs at the outgoing index (`:1650-1653`). Test:
+`RunPrediction_ACommandPastTheOutgoing_DoesNotRun` now asserts origin, velocity and final tick, and its case with one
+outstanding of two commands reddens on either field read from the newest command.
+
+**Round 5 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini, GLM), fixed.** D269's method change: one commit, five
+traced checks. Round 4 still wrote each skipped command's recorded origin and velocity over the slot the restore had
+just put back (`RestoreEntityToPredictedFrame( skipahead - 1 )`, `:1455`, or `( m_nCommandsPredicted - 1 )`, `:1478`).
+The engine never visits a skipped command, so his state is that slot. `Perform` now skips before writing anything, and
+the restore now writes the slot's origin and velocity back (`m_vecNetworkOrigin`, `m_vecVelocity` are in the slot,
+`c_baseentity.cpp:487`, `:498`): it held them for the acknowledgement's check and never restored them, so without the
+write a skipped frame left whatever the last packet had put there. Test: `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand` asserts origin, velocity and final tick,
+with the second frame's commands one tick later and moving at 6; its 91 case was red at 1088 and 6 for 88 and 5 (the
+lead's pass). The round 4 claim that a skipped command's re-simulated value "agrees within the check's tolerances" is
+withdrawn with the write: the check compares only the acknowledged command, and none runs with nothing acknowledged
+(`prediction.cpp:420`), so nothing bounded it (Fable, Sonnet). Every engine line cited for the loop is corrected to
+`:1617-1618` for the outgoing break and `:1692-1695` for the false return (Fable).
+
+Found false in round 5: the lead's "the first delta predicts at the list's default 0.015, before `RunFrame` gives it the
+demo's interval". The list is made at `dem_datatables`, and the frame that reads it ends at the `IntervalPerTick` write
+before any delta's pass. `RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval` holds it on a 0.01 demo: green
+as written, red with that write removed. Not changed: the two Scene tests that read `Commands[^1]` test the producer,
+whose last command is the point; and the `Commands(...)` helper's spacing, which no assertion that reads the final tick
+uses.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
 gets depends on how many frames run before its acknowledgement. A seek that predicts fewer frames than the playthrough
-could leave a different stream position (D270). *Interpolated*, not measured: for the stream, it needs two rolls on one
-seed. The crit bucket, `m_nCritChecks` and `m_nCritSeedRequests` are not predicted fields either (absent from `BEGIN_PREDICTION_DATA( CTFWeaponBase )`,
-`tf_weaponbase.cpp:231-247`, *read from published source*), so they also move once
-per re-prediction and depend on the frame count the same way (Fable, round 4).
+could leave a different stream position (D270). *Interpolated*, not measured: it needs two rolls on one seed. The crit
+bucket, `m_nCritChecks` and `m_nCritSeedRequests` are `CBaseCombatWeapon` members (`basecombatweapon_shared.h:571-573`)
+that its prediction table does not list (`basecombatweapon_shared.cpp:2569-2617`, *read from published source*), so
+they are not restored either, but they move at most once a frame: a roll returns early on a frame already checked
+(`tf_weaponbase.cpp:1535-1537`), a ranged weapon counts a check only when first predicted (`:1742-1745`), a melee weapon
+on every roll (`tf_weaponbase_melee.cpp:1113`), and a seed request only when the seed says crit (`:1749`). Whether a
+seek runs the same frames that roll is the group G question (Fable, rounds 4 and 5).
 
 
 **The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs

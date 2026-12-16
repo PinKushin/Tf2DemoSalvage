@@ -730,6 +730,41 @@ public sealed class DemoHostConformanceTests
         host.IntervalPerTick.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// Prediction reads `gpGlobals->interval_per_tick`, which `svc_ServerInfo` sets before any entity (B862 round 5), so the
+    /// pass before a delta's entities, in the frame that reads them, already predicts at the demo's 0.01. Every call made in
+    /// the first frame, which reads the full snapshot and then the deltas, sees it; the list's own default is 0.015.
+    /// </summary>
+    [Test]
+    public void RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.01f,
+            new SyntheticPlayer.InterpolationSnapshot(1001, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(1002, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(1003, Updated: true, NoInterp: 0));
+        ReadOnlyMemory<byte> file = demo;
+        List<float> seen = [];
+        ClientEntityList? list = null;
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => list = new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, _) =>
+                {
+                    seen.Add(list!.IntervalPerTick);
+                    return null;
+                },
+            });
+
+        host.RunFrame(0.05);
+
+        seen.ShouldNotBeEmpty();
+        seen.Distinct().ShouldBe([0.01f]);
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {

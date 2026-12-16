@@ -437,7 +437,7 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
-    /// With no command to run `PerformPrediction` still returns true (`prediction.cpp:1694-1697`), so `_Update` still sets
+    /// With no command to run `PerformPrediction` still returns true (`prediction.cpp:1692-1695`), so `_Update` still sets
     /// the view angles after the restore (`:1790-1791`): yaw 12 when the packet ended, 30 in the view, he ends at 30.
     /// </summary>
     [Test]
@@ -472,11 +472,13 @@ public sealed class ClientEntityPredictionConformanceTests
     /// `skipahead` is `outgoing_command − ( incoming_acknowledged + 1 )` (`prediction.cpp:1448-1450`), not the commands the
     /// loop can reach, which stops at `i ≥ MULTIPLAYER_BACKUP` (`:1620`). 89 commands run, 0 to 88 at x = their index; with
     /// 91 outstanding and nothing new acknowledged the next frame skips `MIN( 90, 89 )`, so its `i` starts at 90 and nothing
-    /// runs: command 88 keeps 88. The control: 89 outstanding skips 88 and runs command 88 again, at 1088.
+    /// runs: he keeps the slot the restore put back (`RestoreEntityToPredictedFrame( skipahead - 1 )`, `:1455`), at 88 moving
+    /// at 5, and the final tick stays 189 (`:1650-1653`). The control: 89 outstanding skips 88 and runs command 88 again, at
+    /// 1088 moving at 6, and the final tick is its 190.
     /// </summary>
-    [TestCase(91, 88f)]
-    [TestCase(89, 1088f)]
-    public void RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand(int outstanding, float newest)
+    [TestCase(91, 88f, 5f, 189)]
+    [TestCase(89, 1088f, 6f, 190)]
+    public void RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand(int outstanding, float x, float speed, int finalTick)
     {
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
@@ -485,13 +487,16 @@ public sealed class ClientEntityPredictionConformanceTests
         for (int index = 0; index < 89; index++)
         {
             first[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
-            again[index] = first[index] with { Origin = (1000 + index, 0f, 0f) };
+            again[index] = new PredictedCommand((101 + index) * Tick, (1000 + index, 0f, 0f), 10 + index, (6f, 0f, 0f));
         }
 
         list.RunPrediction(new PredictedFrame(first));
         list.RunPrediction(new PredictedFrame(again, outstanding));
 
-        LatchedAt(entity, 188 * Tick).ShouldBe(newest);
+        entity.ShouldSatisfyAllConditions(
+            () => entity.Origin[0].ShouldBe(x),
+            () => entity.Velocity[0].ShouldBe(speed),
+            () => entity.FinalPredictedTime.ShouldBe(((finalTick - 1) * Tick) + Tick));
     }
 
     /// <summary>
@@ -514,7 +519,7 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
-    /// The loop breaks past the outgoing command (`current_command > outgoing_command`, `prediction.cpp:1615-1617`), so a
+    /// The loop breaks past the outgoing command (`current_command > outgoing_command`, `prediction.cpp:1617-1618`), so a
     /// frame holding two commands with one outstanding runs the first alone: he ends at 100, moving at 5, his tick base after
     /// it 101 (`:1650-1653`), each what the command that ran left. The control: two outstanding run both, and he ends at
     /// 200, moving at 7, at 102.
@@ -537,7 +542,7 @@ public sealed class ClientEntityPredictionConformanceTests
     /// <summary>
     /// The shift's `skipahead` is `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), which an
     /// acknowledgement that goes back takes past 89: 89 predicted and −1 acknowledged start `i` at 91, so `PerformPrediction`
-    /// returns false (`:1694-1697`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the first frame's
+    /// returns false (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the first frame's
     /// yaw 30 under a view of 45. The control: a packet acknowledging nothing new skips at most 89, and he ends at 45.
     /// </summary>
     [TestCase(8, 30f)]

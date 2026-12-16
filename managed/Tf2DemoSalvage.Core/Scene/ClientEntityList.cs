@@ -921,7 +921,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         RestorePredictedFrame(-1);
         int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
 
-        // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1694-1697`),
+        // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1692-1695`),
         // which only the shift's skip can, after an acknowledgement that went back; its loop runs nothing, and `_Update`
         // returns before the view angles (`:1787-1788`).
         if (skip + 1 > CommandBuffer.MultiplayerBackup)
@@ -942,11 +942,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     private void Perform(ClientEntity local, PredictedFrame predicted, int skip)
     {
         // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
-        // past the outgoing command (`:1615-1617`).
+        // past the outgoing command (`:1617-1618`).
         for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
         {
-            // A skipped command's state is the slot the restore put back, which this port holds as that command's recorded
-            // motion; a run command's is what it left.
+            // A skipped command is never visited: his state stays the slot the restore put back (`:1455`, `:1478`). A run
+            // command's is what it left, which this port holds as that command's recorded motion.
+            if (index < skip)
+            {
+                continue;
+            }
+
             PredictedCommand command = predicted.Commands[index];
             local.Origin[0] = command.Origin.X;
             local.Origin[1] = command.Origin.Y;
@@ -954,10 +959,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             local.Velocity[0] = command.Velocity.X;
             local.Velocity[1] = command.Velocity.Y;
             local.Velocity[2] = command.Velocity.Z;
-            if (index < skip)
-            {
-                continue;
-            }
 
             // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its effects
             // only the first time it is predicted (`:1208`, `:1632`, `:1675`).
@@ -1271,6 +1272,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     private void RestorePredictedFrame(int slot)
     {
+        ClientEntity? local = Get(LocalPlayer);
         foreach (ClientEntity entity in All)
         {
             if (!entity.Predictable)
@@ -1281,6 +1283,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             if (slot >= 0 && entity.PredictedFrame(slot) is { } held)
             {
                 entity.RestorePredicted(held.Fields, PredictionCopy.Everything);
+
+                // `m_vecNetworkOrigin` and `m_vecVelocity` are in the slot (`c_baseentity.cpp:487`, `:498`), so the restore
+                // puts back what `Perform` stored: his the command's motion, written to his origin, another's its own.
+                float[] origin = entity == local ? entity.Origin : entity.NetworkOrigin;
+                (origin[0], origin[1], origin[2]) = held.Origin;
+                (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = held.Velocity;
             }
             else if (entity.OriginalPredicted is { } original)
             {
