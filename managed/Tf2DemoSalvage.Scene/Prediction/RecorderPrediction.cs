@@ -299,14 +299,20 @@ public sealed class RecorderPrediction
             return null;
         }
 
-        if (read.Queued(packet.Acknowledged, tick).Count == 0)
+        // `outgoing_command − incoming_acknowledged` (`prediction.cpp:1448-1450`): the ring's last outgoing, or for the
+        // timeline's lists the commands it reaches.
+        IReadOnlyList<RecordedUserCommand> queued = read.Queued(packet.Acknowledged, tick);
+        int outstanding = read.Buffer?.LastOutgoing is { } outgoing
+            ? Math.Max(0, outgoing - packet.Acknowledged)
+            : queued.Count;
+        if (queued.Count == 0)
         {
-            return new PredictedFrame([], 0f, default);
+            return new PredictedFrame([], 0f, default, outstanding);
         }
 
         List<PredictedCommand> commands = [];
         return PredictFrom(packet, tick, null, commands, read) is { } motion
-            ? new PredictedFrame(commands, commands[^1].ChangeTime + _timeline.IntervalPerTick, motion.Velocity)
+            ? new PredictedFrame(commands, commands[^1].ChangeTime + _timeline.IntervalPerTick, motion.Velocity, outstanding)
             : null;
     }
 

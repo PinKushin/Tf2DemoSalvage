@@ -919,13 +919,20 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // always restores a whole slot, so the order of the two decides nothing; and here every acknowledgement comes with
         // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
         RestorePredictedFrame(-1);
-        int skip = FirstCommandToExecute(local, frame?.Commands.Count ?? 0);
-
-        if (frame is not { Commands.Count: > 0 } predicted)
+        int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
+        if (frame is { Commands.Count: > 0 } predicted)
         {
-            return;
+            Perform(local, predicted, skip);
         }
 
+        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran:
+        // `PerformPrediction` returns false only past `MULTIPLAYER_BACKUP` (`:1694-1697`), which its loop never reaches.
+        SetLocalAngles(local, _engineViewAngles);
+    }
+
+    /// <summary>`PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>.</summary>
+    private void Perform(ClientEntity local, PredictedFrame predicted, int skip)
+    {
         // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`.
         for (int index = 0; index < predicted.Commands.Count; index++)
         {
@@ -980,9 +987,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         local.Velocity[0] = predicted.Velocity.X;
         local.Velocity[1] = predicted.Velocity.Y;
         local.Velocity[2] = predicted.Velocity.Z;
-
-        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`).
-        SetLocalAngles(local, _engineViewAngles);
     }
 
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
@@ -1067,20 +1071,30 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             _errorTickBase = tickBase;
         }
 
-        // `cl_predict` turned on since the last acknowledgement: `ReinitPredictables` (`prediction.cpp:578-590`, `:250-270`).
-        if (ClientPredicts && !_oldClientPredicts)
+        // `cl_predict` changed since the last acknowledgement: turned on, `ReinitPredictables` (`prediction.cpp:578-590`,
+        // `:250-270`); either way both counts zeroed.
+        if (ClientPredicts != (_oldClientPredicts ?? ClientPredicts))
         {
-            foreach (ClientEntity entity in All)
+            if (ClientPredicts)
             {
-                CheckInitPredictable(entity);
+                foreach (ClientEntity entity in All)
+                {
+                    CheckInitPredictable(entity);
+                }
             }
+
+            _commandsPredicted = 0;
+            _serverCommandsAcknowledged = 0;
         }
 
         _oldClientPredicts = ClientPredicts;
     }
 
-    /// <summary>`m_bOldCLPredictValue` (`prediction.cpp:590`).</summary>
-    private bool _oldClientPredicts;
+    /// <summary>
+    /// `m_bOldCLPredictValue` (`prediction.cpp:590`); null until the first acknowledgement, where `CPrediction::Init`'s
+    /// `cl_predict` (`:116`) is the value then.
+    /// </summary>
+    private bool? _oldClientPredicts;
 
     /// <summary>
     /// `CPrediction::PreEntityPacketReceived`, from `CL_PreprocessEntities` (engine.dll `0x1800881c0`) before a DELTA packet's
@@ -1186,17 +1200,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// `MoveToLastReceivedPosition`). Then the counts and the errors are zeroed (`:1559-1562`).
     /// </summary>
     /// <param name="local">The local player.</param>
-    /// <param name="count">
-    /// The commands from `incoming_acknowledged + 1` to `outgoing_command`: what <c>RecorderPrediction.Pending</c> hands over,
-    /// which stops early only where `PerformPrediction` itself would.
-    /// </param>
+    /// <param name="outstanding">`outgoing_command − incoming_acknowledged` (<see cref="PredictedFrame.Outstanding"/>).</param>
     /// <returns>`skipahead`: how many commands are restored rather than run.</returns>
-    private int FirstCommandToExecute(ClientEntity local, int count)
+    private int FirstCommandToExecute(ClientEntity local, int outstanding)
     {
         int skip = 0;
         if (_serverCommandsAcknowledged == 0)
         {
-            skip = Math.Min(Math.Max(0, count - 1), _commandsPredicted);
+            skip = Math.Min(Math.Max(0, outstanding - 1), _commandsPredicted);
             RestorePredictedFrame(skip - 1);
         }
         else if (!_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted)

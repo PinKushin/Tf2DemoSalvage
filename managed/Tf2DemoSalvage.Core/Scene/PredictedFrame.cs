@@ -28,5 +28,23 @@ public readonly record struct PredictedCommand(
 /// (<c>prediction.cpp:1650-1653</c>, <c>c_baseplayer.cpp:2636-2639</c>). Read only when a command ran.
 /// </param>
 /// <param name="Velocity">His <c>m_vecVelocity</c> after the last command (<c>CPrediction::FinishMove</c>).</param>
+/// <param name="Outstanding">
+/// <c>outgoing_command − incoming_acknowledged</c>, which <c>ComputeFirstCommandToExecute</c>'s <c>skipahead</c> is counted
+/// from (<c>prediction.cpp:1448-1450</c>): more than <paramref name="Commands"/> where the loop stops early, at
+/// <c>MULTIPLAYER_BACKUP</c> or a command the ring lacks (<c>:1620-1628</c>).
+/// </param>
 public sealed record PredictedFrame(
-    IReadOnlyList<PredictedCommand> Commands, float FinalPredictedTime, (float X, float Y, float Z) Velocity);
+    IReadOnlyList<PredictedCommand> Commands, float FinalPredictedTime, (float X, float Y, float Z) Velocity, int Outstanding)
+{
+    /// <summary>A frame whose loop reached every outstanding command.</summary>
+    public PredictedFrame(IReadOnlyList<PredictedCommand> commands, float finalPredictedTime, (float X, float Y, float Z) velocity)
+        : this(commands, finalPredictedTime, velocity, CountOf(commands))
+    {
+    }
+
+    private static int CountOf(IReadOnlyList<PredictedCommand> commands)
+    {
+        System.ArgumentNullException.ThrowIfNull(commands);
+        return commands.Count;
+    }
+}

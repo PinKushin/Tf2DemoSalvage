@@ -876,9 +876,16 @@ public sealed class ClientEntity
     /// frame predicts (`StorePredictionResults`, `prediction.cpp:1646`), so counted from the acknowledgement that frame
     /// predicted from, and holding whatever last filled it. Each keeps the copied fields and the networked origin and
     /// velocity the acknowledgement's check compares (`c_baseentity.cpp:487`, `:498`). Null until `InitPredictable` fills
-    /// them; an entity made predictable without it restores the original from one.
+    /// them; an entity made predictable without it restores the original from one. These are the buffers; a slot reaches
+    /// one through <see cref="_slotBuffers"/>.
     /// </summary>
     private readonly PredictedSlot?[] _predictedFrames = new PredictedSlot?[CommandBuffer.MultiplayerBackup];
+
+    /// <summary>
+    /// Which buffer each slot points at: `m_pIntermediateData` is an array of pointers that the shift moves
+    /// (`c_baseentity.cpp:5227-5256`), so two slots can share one buffer. Each its own at `AllocateIntermediateData`.
+    /// </summary>
+    private readonly int[] _slotBuffers = [.. System.Linq.Enumerable.Range(0, CommandBuffer.MultiplayerBackup)];
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
@@ -934,10 +941,10 @@ public sealed class ClientEntity
 
     /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>
     internal void StorePredicted(int slot, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity) =>
-        _predictedFrames[slot % CommandBuffer.MultiplayerBackup] = new PredictedSlot(SavePredicted(), origin, velocity);
+        _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]] = new PredictedSlot(SavePredicted(), origin, velocity);
 
     /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
-    internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames[slot % CommandBuffer.MultiplayerBackup];
+    internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we
@@ -947,25 +954,53 @@ public sealed class ClientEntity
     {
         OriginalPredicted = SavePredicted();
         PredictedSlot initial = new(OriginalPredicted.Value, (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]), (Velocity[0], Velocity[1], Velocity[2]));
+        ResetSlotBuffers();
         System.Array.Fill(_predictedFrames, initial);
     }
 
     /// <summary>
-    /// `ShiftIntermediateDataForward( slots_to_remove, number_of_commands_run )` (`c_baseentity.cpp:5227-5256`): the first
-    /// slots moved to the end of the run, the rest forward.
+    /// `ShiftIntermediateDataForward( slots_to_remove, number_of_commands_run )` (`c_baseentity.cpp:5227-5256`), its three
+    /// loops as written: the first slots' pointers saved, the rest moved forward, the saved put after them. A negative
+    /// <paramref name="remove"/>, from an acknowledgement that went back, saves nothing and copies each pointer up one, so
+    /// the slots it passes share slot 0's buffer. A slot past the array, which the engine would write outside it, is not.
     /// </summary>
     internal void ShiftPredicted(int remove, int run)
     {
-        PredictedSlot?[] saved = _predictedFrames[..remove];
-        System.Array.Copy(_predictedFrames, remove, _predictedFrames, 0, run - remove);
-        saved.CopyTo(_predictedFrames, run - remove);
+        System.Span<int> saved = stackalloc int[System.Math.Max(0, remove)];
+        int i = 0;
+        for (; i < remove; i++)
+        {
+            saved[i] = _slotBuffers[i];
+        }
+
+        for (; i < run; i++)
+        {
+            if (i - remove < _slotBuffers.Length)
+            {
+                _slotBuffers[i - remove] = _slotBuffers[i];
+            }
+        }
+
+        for (i = 0; i < remove; i++)
+        {
+            _slotBuffers[run - remove + i] = saved[i];
+        }
     }
 
     /// <summary>`DestroyIntermediateData` (`c_baseentity.cpp:4547-4556`): every slot, the original too.</summary>
     internal void DestroyPredicted()
     {
+        ResetSlotBuffers();
         System.Array.Clear(_predictedFrames);
         OriginalPredicted = null;
+    }
+
+    private void ResetSlotBuffers()
+    {
+        for (int slot = 0; slot < _slotBuffers.Length; slot++)
+        {
+            _slotBuffers[slot] = slot;
+        }
     }
 
     /// <summary>`MoveToLastReceivedPosition` (`:3020-3027`).</summary>

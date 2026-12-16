@@ -59225,6 +59225,30 @@ Not ported: `RecorderPrediction` (Scene) simulates every command from the packet
 starts a skipped command's successors from its slot. Within the check's tolerances the two agree. That input is the
 timeline's interim, closed by D283.
 
+**The merge review's four (2026-12-16; Sonnet, Fable, GLM and the lead's pass), each read again and fixed:**
+
+- `skipahead` was counted from the commands `RecorderPrediction.Pending` reached, which stops at `MULTIPLAYER_BACKUP` or
+  a command the ring lacks; the engine counts `outgoing_command − incoming_acknowledged` (`prediction.cpp:1448-1450`).
+  With 91 outstanding and 89 predicted the engine's `i` starts at 90 and runs nothing (`:1620`); the port re-ran command
+  89. `PredictedFrame.Outstanding` now carries the engine's count, from the ring's last outgoing.
+- A `cl_predict` change zeroes both counts (`prediction.cpp:578-588`), on as well as off; the port only re-initialised.
+  `m_bOldCLPredictValue` starts at `cl_predict` (`CPrediction::Init`, `:116`), so the first packet is no change.
+- A frame that ran no command returned before `_Update`'s final `SetLocalAngles( viewangles )` (`:1790-1791`), leaving
+  the restored rotation. `PerformPrediction` returns false only past the backup (`:1694-1697`), which its loop never
+  reaches, so the angles are now set whatever ran.
+- An acknowledgement that goes back gives a negative count, which passes `m_nServerCommandsAcknowledged <=
+  nPredictedLimit` (`:1474`); the port's slice threw. `ShiftIntermediateDataForward` moves POINTERS: with a negative count
+  its second loop copies slot 0's pointer up, so the slots it passes share one buffer. `ClientEntity` now keeps which
+  buffer each slot points at and shifts that, so the sharing is the engine's; a write the engine would make past the array
+  is not made. *Read from published source*; no real demo seen to go back.
+
+Tests, each sabotaged (one reddened case each): `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand`,
+`PostNetworkDataReceived_APredictionToggle_ZeroesTheCounts`, `RunPrediction_NoCommandAfterTheRestore_StillEndsAtTheEnginesViewAngles`,
+`RunPrediction_AnAcknowledgementThatGoesBack_SharesTheSlotsItShifts`, and in Scene
+`RecorderPredictionInputTests.FrameThrough_TheHostsBuffer_CountsOutstandingFromTheLastSent`. Not ported, and unreachable on
+a recorded demo if it holds every command it sent: the engine skips a command it does not hold where `Pending` stops at
+the first gap. *Interpolated*: that a POV demo records every command sent is not measured here.
+
 **The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs
 `PrecacheFileWeaponInfoDatabase` (`c_world.cpp:149`, `weapon_parse.cpp:163-194`), which reads and parses every `file`
 that `scripts/weapon_manifest.txt` names, before play. The shipped `tf2_misc_dir.vpk` holds the manifest (its name occurs
