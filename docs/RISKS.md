@@ -59400,9 +59400,10 @@ runs inside the packet read, before the frame's own write.
   by an absolute `svc_FixAngle`. The engine's view there comes from `HLTVCamera()->CalcView( ... )` (`view.cpp:660-662`),
   whose `C_HLTVCamera::CalcInEyeCamView` (`hltvcamera.cpp:300-340`) calls no `engine->SetViewAngles`; only a cameraman's
   `CalcView` (`hltvcamera.cpp:525`) reaches `C_BasePlayer::CalcInEyeCamView`'s `SetViewAngles` (`c_baseplayer.cpp:1786`)
-  (round 10, Sonnet, Fable, GLM corrected the first citation). In chase mode the HLTV camera sets the local slot's
-  rotation to the target's eyes through `prediction->SetViewAngles( eyeAngle )` (`hltvcamera.cpp:589`, round 11 GLM),
-  which the port does not do. The local slot there is the SourceTV bot, which does not predict and is not drawn, so no
+  (round 10, Sonnet, Fable, GLM corrected the first citation). When the primary target changes in chase mode, the HLTV
+  camera sets the local slot's rotation to the target's eyes through `prediction->SetViewAngles( eyeAngle )`
+  (`C_HLTVCamera::SetPrimaryTarget`, `hltvcamera.cpp:567-591`, the call at `:589`; round 11 GLM, narrowed in round 12 by
+  Sonnet and Fable), which the port does not do. The local slot there is the SourceTV bot, which does not predict and is not drawn, so no
   saved or drawn value reads it. *Interpolated, not read*: that last sentence.
 - The engine behaviour is now in finding 118.
 
@@ -59428,6 +59429,23 @@ runs inside the packet read, before the frame's own write.
   clear removed (server-info case).
 - Comments: the shift test's 0 is the original's, not the wire's; the packets comment says what writes a player's
   network angles here.
+
+**Round 12 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `svc_ServerInfo`'s clear was ported in part (Fable, the lead). `0x1800a1be0` writes 8 bytes of 0 at `+0x8c7c`, which
+  covers `last_command_ack` and `command_ack` (`+0x8c80`) both (*decompiled*, read again by the lead). Both are now
+  cleared: the list's `LastCommandAck` and the host's `_commandAck`, so that packet's own `PacketEnd` reads 0.
+- `last_command_ack` is client state, so a list built for a second `dem_datatables` now starts from the old list's
+  (Fable). It was lost, so the next acknowledgement counted every command since 0 again.
+- `RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo` holds the three: red with the carry removed
+  (second-list case), with the list's clear removed (server-info case), and with `command_ack`'s clear removed
+  (server-info-then-update case). The last needs packets whose prologue stops before the acknowledgement, because every
+  synthetic packet names an acknowledgement of 0, and its `PacketStart` hid the missing clear twice before the case was
+  built that way.
+- The FixAngle test sends three distinct components (Fable): a yaw–roll swap reddens four cases. It has a case for the
+  clear with a list present (the lead, Sonnet), red with the clear removed. Renamed
+  `RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared`.
+- `SetEngineViewAngles`' comment names all of its writers (the lead, Fable). The SourceTV note says the HLTV camera
+  writes the rotation only when the primary target changes in chase mode (Sonnet, Fable).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

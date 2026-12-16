@@ -201,9 +201,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
-    /// `cl.viewangles` written without a view: by an absolute `svc_FixAngle` (engine.dll `0x1801f9360`), or the host's copy
-    /// handed to a list created after it. The packet's own player update then reads it (`c_baseplayer.cpp:868`) until the
-    /// next <see cref="SetView"/>.
+    /// `cl.viewangles` written without a view: by an absolute `svc_FixAngle` (engine.dll `0x1801f9360`), by `svc_ServerInfo`'s
+    /// clear (`0x1800a1be0`), or as the value a new list starts from, the old list's or the host's. The packet's own player
+    /// update then reads it (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>.
     /// </summary>
     /// <param name="angles">`cl.viewangles`.</param>
     public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
@@ -1038,8 +1038,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     public RandomStreamPosition RandomStream { get; set; }
 
-    /// <summary>`last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); null before the first packet.</summary>
-    private int? _lastCommandAck;
+    /// <summary>
+    /// `last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); null before the first packet. Client state, so the
+    /// host carries it to a list built for a new schema and `svc_ServerInfo` clears it (`0x1800a1be0`, *decompiled*).
+    /// </summary>
+    public int? LastCommandAck { get; set; }
 
     /// <summary>`m_bPreviousAckHadErrors` (`prediction.cpp:435`, `:474`).</summary>
     private bool _previousAckHadErrors;
@@ -1073,8 +1076,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public void PostNetworkDataReceived(
         int commandAck, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity, int tickBase, bool observing = false)
     {
-        int acknowledged = commandAck - (_lastCommandAck ?? 0);
-        _lastCommandAck = commandAck;
+        int acknowledged = commandAck - (LastCommandAck ?? 0);
+        LastCommandAck = commandAck;
         _serverCommandsAcknowledged += acknowledged;
 
         // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
@@ -1167,7 +1170,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 return;
             }
 
-            int acknowledged = (commandAck ?? 0) - (_lastCommandAck ?? 0);
+            int acknowledged = (commandAck ?? 0) - (LastCommandAck ?? 0);
             foreach (ClientEntity entity in All)
             {
                 if (!entity.Predictable || entity.OriginalPredicted is not { } original)

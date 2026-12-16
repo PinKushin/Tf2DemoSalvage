@@ -805,22 +805,23 @@ public sealed class DemoHostConformanceTests
 
     /// <summary>
     /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), and the local player's next update sets
-    /// his rotation from it (`c_baseplayer.cpp:883`): a fix to a yaw of 45 (8192 of 65536, exact on the
-    /// wire) before the delta at tick 2 leaves him at 45 when the frame predicts. The handler brings a component above 180
-    /// down by 360 first, strictly, so 270 is −90 and 180 stays 180, on every component. `cl.viewangles` is the client
-    /// state's: a fix read before `dem_datatables` still reaches him, and so does one read while a first list existed
-    /// when a second `dem_datatables` makes a new one; `svc_ServerInfo` clears it (`0x1801f9720`, `0x1800a1be0`,
-    /// *decompiled*), so one read before the server info does not. The control: a relative fix is not an assignment, and he
-    /// stays at 0.
+    /// his rotation from it (`c_baseplayer.cpp:883`): a fix before the delta at tick 2 leaves him at its angles when the
+    /// frame predicts, each component in its own place, so the three are sent distinct (multiples of 45, exact in 16 bits on
+    /// the wire). The handler brings a component above 180 down by 360 first, strictly, so 270 is −90 and 180 stays 180.
+    /// `cl.viewangles` is the client state's: a fix read before `dem_datatables` still reaches him, and so does one read
+    /// while a first list existed when a second `dem_datatables` makes a new one; `svc_ServerInfo` clears it
+    /// (`0x1801f9720`, `0x1800a1be0`, *decompiled*), so one read before a server info does not, with a list or without.
+    /// The control: a relative fix is not an assignment, and he stays at 0.
     /// </summary>
-    [TestCase(false, 45f, FixAt.BeforeHisDelta, 45f)]
-    [TestCase(false, 270f, FixAt.BeforeHisDelta, -90f)]
-    [TestCase(false, 180f, FixAt.BeforeHisDelta, 180f)]
-    [TestCase(false, 45f, FixAt.BeforeTheList, 45f)]
-    [TestCase(false, 45f, FixAt.BeforeASecondList, 45f)]
-    [TestCase(false, 45f, FixAt.BeforeTheServerInfo, 0f)]
-    [TestCase(true, 45f, FixAt.BeforeHisDelta, 0f)]
-    public void RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute(bool relative, float sent, FixAt at, float expected)
+    [TestCase(false, FixAt.BeforeHisDelta, 45f, 90f, 270f, 45f, 90f, -90f)]
+    [TestCase(false, FixAt.BeforeHisDelta, 270f, 180f, 45f, -90f, 180f, 45f)]
+    [TestCase(false, FixAt.BeforeTheList, 45f, 90f, 135f, 45f, 90f, 135f)]
+    [TestCase(false, FixAt.BeforeASecondList, 45f, 90f, 135f, 45f, 90f, 135f)]
+    [TestCase(false, FixAt.BeforeTheServerInfo, 45f, 90f, 135f, 0f, 0f, 0f)]
+    [TestCase(false, FixAt.BeforeASecondServerInfo, 45f, 90f, 135f, 0f, 0f, 0f)]
+    [TestCase(true, FixAt.BeforeHisDelta, 45f, 90f, 135f, 0f, 0f, 0f)]
+    public void RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared(
+        bool relative, FixAt at, float sentPitch, float sentYaw, float sentRoll, float expectedPitch, float expectedYaw, float expectedRoll)
     {
         ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
             0.015f,
@@ -831,11 +832,14 @@ public sealed class DemoHostConformanceTests
         DemoCommand fix = SyntheticDemo.Packet(
             SyntheticDemo.DefaultProtocol,
             at == FixAt.BeforeHisDelta ? 2 : 0,
-            new FixAngleMessage(relative, sent, sent, sent));
+            new FixAngleMessage(relative, sentPitch, sentYaw, sentRoll));
         switch (at)
         {
             case FixAt.BeforeTheServerInfo:
                 commands.Insert(0, fix);
+                break;
+            case FixAt.BeforeASecondServerInfo:
+                commands.InsertRange(2, [fix, commands[0]]);
                 break;
             case FixAt.BeforeTheList:
                 commands.Insert(1, fix);
@@ -873,12 +877,67 @@ public sealed class DemoHostConformanceTests
         seen.ShouldNotBeEmpty();
         (float pitch, float yaw, float roll) = seen[^1];
         seen.ShouldSatisfyAllConditions(
-            () => pitch.ShouldBe(expected),
-            () => yaw.ShouldBe(expected),
-            () => roll.ShouldBe(expected));
+            () => pitch.ShouldBe(expectedPitch),
+            () => yaw.ShouldBe(expectedYaw),
+            () => roll.ShouldBe(expectedRoll));
     }
 
-    /// <summary>Where <see cref="RunFrame_AFixAngleBeforeHisDelta_SetsHisRotationOnlyWhenAbsolute"/> puts its fix.</summary>
+    /// <summary>
+    /// `last_command_ack` is client state: a list built for a second `dem_datatables` keeps it, and `svc_ServerInfo`'s clear
+    /// (engine.dll `0x1800a1be0`, *decompiled*: one 8-byte write at `+0x8c7c`) zeroes it with `command_ack`, so a later
+    /// update whose packet names no acknowledgement moves it to 0, not to the one before the clear. That update is the
+    /// full one again, in a packet whose prologue stops before the acknowledgement.
+    /// </summary>
+    [TestCase(AckThen.ASecondList, 7)]
+    [TestCase(AckThen.AServerInfo, 0)]
+    [TestCase(AckThen.AServerInfoAndAnUpdate, 0)]
+    public void RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo(AckThen then, int expected)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
+            0.015f,
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
+        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
+        commands[3].Type.ShouldBe(DemoCommandType.Packet);
+
+        // Every synthetic packet names an acknowledgement of 0, so the server info's and the repeated update's are cut
+        // off: they name none, and only the clear can move `command_ack` from 7.
+        DemoCommand update = commands[3] with { Prologue = commands[3].Prologue[..RecordedView.SizeBytes] };
+        byte[] prologue = new byte[RecordedView.SizeBytes + 8];
+        commands[3].Prologue.Span.CopyTo(prologue);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(prologue.AsSpan(RecordedView.SizeBytes + 4), 7);
+        commands[3] = commands[3] with { Prologue = prologue };
+        DemoCommand serverInfo = commands[0] with { Prologue = commands[0].Prologue[..RecordedView.SizeBytes] };
+        commands.RemoveAt(4);
+        commands.Insert(4, then == AckThen.ASecondList ? commands[1] : serverInfo);
+        if (then == AckThen.AServerInfoAndAnUpdate)
+        {
+            commands.Insert(5, update);
+        }
+
+        ClientEntityList? list = null;
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ => list = new ClientEntityList(_ => false));
+
+        host.RunFrame(0.05);
+
+        list.ShouldNotBeNull().LastCommandAck.ShouldBe(expected);
+    }
+
+    /// <summary>What follows the acknowledged packet in <see cref="RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo"/>.</summary>
+    public enum AckThen
+    {
+        /// <summary>A second `dem_datatables`, and nothing after it.</summary>
+        ASecondList,
+
+        /// <summary>A second server info, and nothing after it.</summary>
+        AServerInfo,
+
+        /// <summary>A second server info, then the full update again, in a packet that names no acknowledgement.</summary>
+        AServerInfoAndAnUpdate,
+    }
+
+    /// <summary>Where <see cref="RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared"/> puts its fix.</summary>
     public enum FixAt
     {
         /// <summary>In a packet of its own before the delta at tick 2.</summary>
@@ -892,6 +951,9 @@ public sealed class DemoHostConformanceTests
 
         /// <summary>Before the server info.</summary>
         BeforeTheServerInfo,
+
+        /// <summary>After `dem_datatables`, before a second server info: the clear with a list present.</summary>
+        BeforeASecondServerInfo,
     }
 
     [Test]

@@ -941,7 +941,10 @@ probe as f12. *Measured on the corpus.* The POV demo is much further apart than 
   flag at message `+0x28` tested, the angles at `+0x2c` copied to client state `+0x8cc4`), so a fix read before a player
   update in the same packet reaches his saved rotation, and one read before `dem_datatables` is still there when he is
   created, unless a later `svc_ServerInfo` clears it: `ProcessServerInfo` (`0x1801f9720`) clears the client state
-  first, `cl.viewangles` with it (`0x1800a1be0`, *decompiled*). *Read* from source, except the FixAngle handler, which is decompiled; not measured on a demo.
+  first, `cl.viewangles` with it (`0x1800a1be0`, *decompiled*). The same clear zeroes `last_command_ack` and
+  `command_ack` with one 8-byte write at `+0x8c7c`, so the packet carrying the server info ends on an acknowledgement
+  of 0, and prediction's next count starts from 0. *Read* from source, except the FixAngle handler and the clear, which
+  are decompiled; not measured on a demo.
 - **Position, f12:** 1,045 poses over 100 units carry 99.3% of the gap; the rest average 0.0194 units. The far ones
   are respawns. At tick 335.34 the host has every player at a spawn and on the teleport list, while the timeline has
   them where they were. At tick 3813 the timeline interpolates across a respawn at 155,217 units a second, which the

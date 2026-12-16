@@ -798,9 +798,17 @@ public sealed class DemoHost : IDisposable
         switch (message)
         {
             case ServerInfoMessage info:
-                // `CClientState::ProcessServerInfo` (`0x1801f9720`) clears the client state first, `cl.viewangles` with it
-                // (`0x1800a1be0`, *decompiled*); then the player slot, and the view entity from it until `svc_SetView`.
+                // `CClientState::ProcessServerInfo` (`0x1801f9720`) clears the client state first (`0x1800a1be0`,
+                // *decompiled*): `cl.viewangles`, `command_ack` and `last_command_ack` with it, so this packet's own
+                // `PacketEnd` reads 0 rather than what its `PacketStart` set. Then the player slot, and the view entity from
+                // it until `svc_SetView`.
                 SetViewAngles(default);
+                _commandAck = 0;
+                if (Entities is { } cleared)
+                {
+                    cleared.LastCommandAck = 0;
+                }
+
                 _playerSlot = info.PlayerSlot;
                 _viewEntity = info.PlayerSlot + 1;
                 if (Entities is not null)
@@ -1287,12 +1295,14 @@ public sealed class DemoHost : IDisposable
         _shared.Add(_shared);
 
         // The callbacks hold nothing of the host's, which a copy would share and so read the original's. `cl.viewangles` is
-        // the client state's, so a new list starts from the old list's or, before any, the host's.
+        // the client state's, so a new list starts from the old list's or, before any, the host's; `last_command_ack` too.
         (float, float, float) viewAngles = Entities?.EngineViewAngles ?? _viewAngles;
+        int? lastCommandAck = Entities?.LastCommandAck;
         Entities = _entities(schema);
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.SetEngineViewAngles(viewAngles);
+        Entities.LastCommandAck = lastCommandAck;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(
