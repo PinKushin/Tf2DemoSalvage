@@ -56,6 +56,10 @@ public sealed class TfWeaponPredictionConformanceTests
     private const int CritBoosted = 11, KingBuffed = 113; // TF_COND_CRITBOOSTED, TF_COND_KING_BUFFED, tf_shareddefs.h
     private const int Red = 2, Blue = 3;
 
+    // TF_COND_AIMING and TF_COND_ZOOMED's bits, TF_COND_SNIPERCHARGE_RAGE_BUFF (tf_shareddefs.h:690-691, :736); the haste
+    // and precision runes' conditions, RUNE_HASTE's and RUNE_PRECISION's (TfAmmo.CarryingRuneType).
+    private const int Aiming = 1 << 0, Zoomed = 1 << 1, SniperChargeRage = 46, RuneHaste = 91, RunePrecision = 96;
+
     /// <summary>
     /// A shot (`CTFWeaponBaseGun::PrimaryAttack`, `tf_weaponbase_gun.cpp:74-216`): the button's press resets the next attack
     /// to now, one shell leaves the clip (`RemoveProjectileAmmo`), the next attack waits the script's 0.625 through
@@ -875,6 +879,151 @@ public sealed class TfWeaponPredictionConformanceTests
         (weapon.Weapon.WeaponState, weapon.Sequence, player.PlayerNetworked.Ammo[PrimaryAmmo]).ShouldBe((state, sequence, ammo));
     }
 
+    /// <summary>
+    /// `CTFSniperRifle::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:329-432`) with the rifle due: aiming and not waiting to
+    /// rezoom charges at `m_flChargePerSec`'s 50 (`:34`, `:149`) through `ApplyChargeSpeedModifications` (`:643-703`) and
+    /// `SniperRifleChargeRateMod` (the Bazaar Bargain's `.25 * (min(heads, 6) - 2) * 50`, `:1742-1745`), clamped to 0..100,
+    /// times `frametime`, up to 150 (`:381-394`); anything else uncharges at 75 (`:408-411`). The tick here is a quarter
+    /// second, so every product is exact. The hooks add to the base.
+    /// </summary>
+    [TestCase("CTFSniperRifle", Aiming, 0, false, 0, null, 0f, 10f, 22.5f)]
+    [TestCase("CTFSniperRifle", Aiming, 0, false, 0, null, 0f, 145f, 150f)]
+    [TestCase("CTFSniperRifle", 0, 0, false, 0, null, 0f, 22.5f, 3.75f)]
+    [TestCase("CTFSniperRifle", 0, 0, false, 0, null, 0f, 10f, 0f)]
+    [TestCase("CTFSniperRifle", Aiming, 0, true, 0, null, 0f, 22.5f, 3.75f)]
+    [TestCase("CTFSniperRifle", Aiming, 0, false, 0, "mult_sniper_charge_per_sec", 100f, 10f, 35f)]
+    [TestCase("CTFSniperRifle", Aiming, 1 << (KingBuffed - 96), false, 0, null, 0f, 10f, 28.75f)]
+    [TestCase("CTFSniperRifle", Aiming, 1 << (RunePrecision - 96), false, 0, null, 0f, 10f, 35f)]
+    [TestCase("CTFSniperRifleDecap", Aiming, 0, false, 4, null, 0f, 10f, 28.75f)]
+    [TestCase("CTFSniperRifleDecap", Aiming, 0, false, 1, null, 0f, 10f, 19.375f)]
+    [TestCase("CTFSniperRifleDecap", Aiming, 0, false, 10, null, 0f, 10f, 35f)]
+    public void Run_ASniperRifle_ChargesWhileAimingAndUnchargesOtherwise(
+        string className, int conditions, int fourthWord, bool rezoomAfterShot, int heads, string? attribute, float value, float from, float charged)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper(className);
+        player.Conditions = new PlayerConditions(conditions, 0, 0, fourthWord, 0);
+        player.Decapitations = heads;
+        weapon.Weapon = weapon.Weapon with { ChargedDamage = from };
+        weapon.WeaponLocal = weapon.WeaponLocal with { RezoomAfterShot = rezoomAfterShot };
+        AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, value);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Weapon.ChargedDamage.ShouldBe(charged);
+    }
+
+    /// <summary>
+    /// The charge waits for `m_flNextSecondaryAttack` (`:381`); jumping takes the charge and the rezoom away instead
+    /// (`:367-379`), and only unzoomed, since a zoomed jump toggles the zoom. The control does not jump and uncharges.
+    /// </summary>
+    [TestCase(true, 0f, 0f, false, -1f)]
+    [TestCase(false, 0f, 31.25f, true, 10.5f)]
+    [TestCase(false, 10.5f, 50f, true, 10.5f)]
+    public void Run_ASniperRifleJumpingOrNotDue_HoldsNoChargeOrKeepsIt(bool jumping, float nextSecondary, float charged, bool rezoom, float rezoomTime)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper();
+        player.PlayerNetworked = player.PlayerNetworked with { Jumping = jumping };
+        weapon.Weapon = weapon.Weapon with { ChargedDamage = 50f, NextSecondaryAttack = nextSecondary };
+        weapon.WeaponLocal = weapon.WeaponLocal with { RezoomAfterShot = true, RezoomTime = 10.5f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.ChargedDamage, weapon.WeaponLocal.RezoomAfterShot, weapon.WeaponLocal.RezoomTime).ShouldBe((charged, rezoom, rezoomTime));
+    }
+
+    /// <summary>
+    /// `CTFSniperRifle::Fire` (`:784-854`): the gun's shot (1.5 to the next), then a zoomed rifle unzooms half a second on,
+    /// to rezoom when it still has ammo and is not under `TF_COND_SNIPERCHARGE_RAGE_BUFF`, while an unzoomed one holds its
+    /// zoom for the fire animation. `ApplyScopeSpeedModifications` (`:607-638`) scales both delays: `fast_reload`, which the
+    /// gun's delay takes too (`tf_weaponbase_gun.cpp:165-181`), and the haste rune's half, which `ApplyFireDelay` halves the
+    /// delay by too. The charge is spent.
+    /// </summary>
+    [TestCase(0, 0, 0, 25, null, 0f, -1f, false, 10.4f, 11.5f, 24)]
+    [TestCase(Zoomed | Aiming, 0, 0, 25, null, 0f, 10.5f, true, 0f, 11.5f, 24)]
+    [TestCase(Zoomed | Aiming, 0, 0, 1, null, 0f, 10.5f, false, 0f, 11.5f, 0)]
+    [TestCase(Zoomed | Aiming, 1 << (SniperChargeRage - 32), 0, 25, null, 0f, -1f, false, 0f, 11.5f, 24)]
+    [TestCase(Zoomed | Aiming, 0, 0, 25, "fast_reload", -0.25f, 10.25f, true, 0f, 11.25f, 24)]
+    [TestCase(Zoomed | Aiming, 0, 1 << (RuneHaste - 64), 25, null, 0f, 10.25f, true, 0f, 10.75f, 24)]
+    public void Run_ASniperRifleShot_SpendsTheChargeAndTimesTheRezoom(
+        int conditions, int secondWord, int thirdWord, int ammo, string? attribute, float value,
+        float unzoom, bool rezoom, float nextSecondary, float nextPrimary, int left)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper(ammo: ammo);
+        player.Conditions = new PlayerConditions(conditions, secondWord, thirdWord, 0, 0);
+        weapon.Weapon = weapon.Weapon with { ChargedDamage = 50f };
+        AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, value);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.UnzoomTime, weapon.WeaponLocal.RezoomAfterShot, weapon.Weapon.NextSecondaryAttack, weapon.Weapon.NextPrimaryAttack)
+            .ShouldBe((unzoom, rezoom, nextSecondary, nextPrimary));
+        (weapon.Weapon.ChargedDamage, player.PlayerNetworked.Ammo[PrimaryAmmo], weapon.Sequence).ShouldBe((0f, left, Fire));
+    }
+
+    /// <summary>
+    /// `CTFSniperRifle::CanFireCriticalShot` (`:1004-1060`), asked with no headshot (`tf_weaponbase.cpp:1605-1617`): a crit
+    /// boost crits, and nothing else reaches the random roll, so the bucket never fills. The base would add the shot's 60.
+    /// </summary>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void Run_ASniperRifleShot_RollsNoRandomCrit(bool boosted, bool crit)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper();
+        player.Conditions = new PlayerConditions(boosted ? 1 << CritBoosted : 0, 0, 0, 0, 0);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.WeaponCrits.TokenBucket, weapon.WeaponCrits.Checks).ShouldBe((crit, 300f, 1));
+    }
+
+    /// <summary>
+    /// `sniper_only_fire_zoomed` (`:708-713`) denies an unzoomed shot, its sound half a second apart
+    /// (`HandleNoScopeFireDeny`, `:718-731`). The controls are zoomed, or without the attribute.
+    /// </summary>
+    [TestCase(0, 1f, 10.5f, 25)]
+    [TestCase(Zoomed | Aiming, 1f, 0f, 24)]
+    [TestCase(0, 0f, 0f, 24)]
+    public void Run_ASniperRifleThatMustBeZoomed_DeniesAnUnzoomedShot(int conditions, float onlyZoomed, float emptySound, int left)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper(ammo: 25);
+        player.Conditions = new PlayerConditions(conditions, 0, 0, 0, 0);
+        AttributeHooks hooks = OwnAttribute(player, "sniper_only_fire_zoomed", onlyZoomed);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.NextEmptySoundTime, player.PlayerNetworked.Ammo[PrimaryAmmo]).ShouldBe((emptySound, left));
+    }
+
+    /// <summary>
+    /// `HandleZooms` (`:267-324`) without a zoom: attack2 due while a rezoom or an unzoom waits cancels the rezoom and holds
+    /// the next zoom off to `m_flRezoomTime + 0.3`, -1 being `ResetTimers`'; a rezoom due with no ammo ends without zooming
+    /// (`ZoomIn`, `:523-545`). The control's rezoom is not due.
+    /// </summary>
+    [TestCase(-1f, 10.5f, InAttack2, 25, 10.8f, -1f, -1f)]
+    [TestCase(10.5f, -1f, InAttack2, 25, -0.7f, -1f, 10.5f)]
+    [TestCase(-1f, 9.5f, 0, 0, 0f, -1f, -1f)]
+    [TestCase(-1f, 10.5f, 0, 25, 0f, 10.5f, -1f)]
+    public void Run_ASniperRifleRezoom_IsCancelledOrEndsWithoutAmmo(
+        float unzoom, float rezoom, int buttons, int ammo, float nextSecondary, float rezoomAfter, float unzoomAfter)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildSniper(ammo: ammo);
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 11f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { UnzoomTime = unzoom, RezoomTime = rezoom };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.NextSecondaryAttack, weapon.WeaponLocal.RezoomTime, weapon.WeaponLocal.UnzoomTime).ShouldBe((nextSecondary, rezoomAfter, unzoomAfter));
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildSniper(string className = "CTFSniperRifle", int ammo = 25)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build(className, reloadsSingly: false, clip: -1, ammo: ammo);
+        player.PlayerClass = 2;
+        list.IntervalPerTick = 0.25f;
+        weapon.WeaponLocal = weapon.WeaponLocal with { UnzoomTime = -1f, RezoomTime = -1f };
+        return (list, player, weapon, viewModel);
+    }
+
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildFlamethrower(int state, int ammo = 200)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFFlameThrower", reloadsSingly: false, clip: -1, ammo: ammo);
@@ -1038,6 +1187,12 @@ public sealed class TfWeaponPredictionConformanceTests
         AmmoWhileAiming,
         FlameSpinUp,
         FlameRage,
+        SniperZoom,
+        SniperUnzoom,
+        SniperRezoom,
+        SniperJumpWhileZoomed,
+        SniperEnemyUnderCrosshair,
+        SniperRage,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1054,6 +1209,12 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.AmmoWhileAiming)]
     [TestCase(Refusal.FlameSpinUp)]
     [TestCase(Refusal.FlameRage)]
+    [TestCase(Refusal.SniperZoom)]
+    [TestCase(Refusal.SniperUnzoom)]
+    [TestCase(Refusal.SniperRezoom)]
+    [TestCase(Refusal.SniperJumpWhileZoomed)]
+    [TestCase(Refusal.SniperEnemyUnderCrosshair)]
+    [TestCase(Refusal.SniperRage)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1070,9 +1231,18 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
+                    >= Refusal.SniperZoom and <= Refusal.SniperRage => "CTFSniperRifle",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
+        if (refusal is >= Refusal.SniperZoom and <= Refusal.SniperRage)
+        {
+            // A charge, so the frame each refusal stops would uncharge it; the timers at `ResetTimers`' -1.
+            player.PlayerClass = 2;
+            weapon.Weapon = weapon.Weapon with { Clip1 = -1, ChargedDamage = 20f };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, UnzoomTime = -1f, RezoomTime = -1f };
+        }
+
         AttributeHooks? hooks = null;
         int buttons = 0, select = 0;
         switch (refusal)
@@ -1110,6 +1280,33 @@ public sealed class TfWeaponPredictionConformanceTests
             case Refusal.FlameRage:
                 // `UseRage` asks `IsAllowedToTaunt` (`:1120-1147`).
                 buttons = InAttack2;
+                hooks = OwnAttribute(player, "set_buff_type", 1f);
+                break;
+            case Refusal.SniperZoom:
+                // `Zoom` toggles the zoom's conditions and the field of view (`tf_weapon_sniperrifle.cpp:479-494`).
+                buttons = InAttack2;
+                break;
+            case Refusal.SniperUnzoom:
+                // A shot's unzoom come due (`:283-296`).
+                weapon.WeaponLocal = weapon.WeaponLocal with { UnzoomTime = 9.5f };
+                break;
+            case Refusal.SniperRezoom:
+                // A rezoom come due with ammo (`:298-305`, `ZoomIn` `:523-545`).
+                weapon.WeaponLocal = weapon.WeaponLocal with { RezoomTime = 9.5f };
+                break;
+            case Refusal.SniperJumpWhileZoomed:
+                // A zoomed jump toggles the zoom (`:367-379`).
+                player.Conditions = new PlayerConditions(Zoomed | Aiming, 0, 0, 0, 0);
+                player.PlayerNetworked = player.PlayerNetworked with { Jumping = true };
+                break;
+            case Refusal.SniperEnemyUnderCrosshair:
+                // The charge rate's trace for an enemy (`:643-664`), which this machine does not run.
+                player.Conditions = new PlayerConditions(Aiming, 0, 0, 0, 0);
+                hooks = OwnAttribute(player, "mult_sniper_charge_per_sec_with_enemy_under_crosshair", 1f);
+                break;
+            case Refusal.SniperRage:
+                // `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held (`:419-431`).
+                buttons = 1 << 13;
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
             case Refusal.DemomanSwing:
@@ -1185,6 +1382,8 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
             ["scripts/tf_weapon_flamethrower.txt"] = Script(-1, "0.04", rapid: 1),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
+            ["scripts/tf_weapon_sniperrifle.txt"] = Script(-1, "1.5"),
+            ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""
             WeaponData

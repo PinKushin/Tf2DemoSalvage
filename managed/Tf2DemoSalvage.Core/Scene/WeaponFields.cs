@@ -35,6 +35,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// and sent to everyone (`DT_WeaponMinigun`, `:44-54`); a flamethrower's, `FlameThrowerState_t`, likewise
 /// (`DT_WeaponFlameThrower`, `tf_weapon_flamethrower.cpp:198-219`); 0, idle in both, for any other class.
 /// </param>
+/// <param name="ChargedDamage">
+/// A sniper rifle's `m_flChargedDamage`, predicted and sent to its owner alone (`DT_SniperRifleLocalData`,
+/// `tf_weapon_sniperrifle.cpp:59-65`, `:75-82`); 0, the constructor's (`:148`), for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -53,7 +57,8 @@ public record struct WeaponSent(
     float Energy,
     float EffectBarRegenTime,
     float ChargeBeginTime = 0f,
-    int WeaponState = 0);
+    int WeaponState = 0,
+    float ChargedDamage = 0f);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
@@ -70,6 +75,12 @@ public record struct WeaponSent(
 /// `m_bReloadsSingly` (`basecombatweapon_shared.cpp:2604`), never sent: the class's constructor sets it, and the scattergun's
 /// `Reload` clears it under an attribute (`tf_weapon_shotgun.cpp:299-307`).
 /// </param>
+/// <param name="UnzoomTime">
+/// A sniper rifle's `m_flUnzoomTime` (`tf_weapon_sniperrifle.cpp:75-82`): when a zoomed shot unzooms. -1 at `Spawn`'s
+/// `ResetTimers` (`:168-195`), which every weapon is given here; only the rifle reads it.
+/// </param>
+/// <param name="RezoomTime">A sniper rifle's `m_flRezoomTime`, likewise -1 at `Spawn`.</param>
+/// <param name="RezoomAfterShot">A sniper rifle's `m_bRezoomAfterShot`, false at `Spawn`.</param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -81,7 +92,10 @@ public record struct WeaponHeld(
     bool InAttack2,
     bool CurrentAttackIsCrit,
     int CurrentSeed,
-    bool ReloadsSingly);
+    bool ReloadsSingly,
+    float UnzoomTime = -1f,
+    float RezoomTime = -1f,
+    bool RezoomAfterShot = false);
 
 /// <summary>
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
@@ -163,11 +177,16 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 
 /// <summary>
 /// The player's predicted fields in his send table that the weapons read: `C_BaseCombatCharacter`'s
-/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`).
+/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`), and
+/// `m_Shared.m_bJumping`.
 /// </summary>
 /// <param name="NextAttack">`m_flNextAttack`.</param>
 /// <param name="Ammo">`m_iAmmo`.</param>
-public record struct PlayerSent(float NextAttack, AmmoCounts Ammo);
+/// <param name="Jumping">
+/// `m_Shared.m_bJumping`, predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`). The
+/// movement writes it (<c>PredictedPlayer.Jumping</c>); the sniper rifle reads it.
+/// </param>
+public record struct PlayerSent(float NextAttack, AmmoCounts Ammo, bool Jumping = false);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

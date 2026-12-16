@@ -65,7 +65,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run. And `CTFPipebombLauncher`, whose charge is
     /// <c>StickyPrimaryAttack</c>; its subclass the bow is not run. And `CTFMinigun`, whose state machine is
     /// <c>SharedAttack</c>. And `CTFFlameThrower`, whose frame is <c>FlamePostFrame</c>: its airblasts and idles, while
-    /// a due flame refuses at its wall trace.
+    /// a due flame refuses at its wall trace. And `CTFSniperRifle` with the Bazaar Bargain's `CTFSniperRifleDecap`, whose
+    /// frame is <c>SniperPostFrame</c>: the charge, the shot and the rezoom's timers, while every zoom refuses;
+    /// `CTFSniperRifleClassic` has its own frame and is not run.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -73,7 +75,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
-        "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower",
+        "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -236,6 +238,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int FlameIdle = 0, FlameStartFiring = 1, FlameFiring = 2, FlameSecondary = 3;
         private const int WaterLevelEyes = 3; // WL_Eyes
 
+        // TF_COND_AIMING, TF_COND_ZOOMED, TF_COND_SNIPERCHARGE_RAGE_BUFF (tf_shareddefs.h:690-691, :736).
+        private const int Aiming = 0, Zoomed = 1, SniperChargeRage = 46;
+
+        // TF_WEAPON_SNIPERRIFLE_CHARGE_PER_SEC, _UNCHARGE_PER_SEC (doubles), _DAMAGE_MAX, _ZOOM_TIME (tf_weapon_sniperrifle.cpp:34-39).
+        private const double ChargePerSec = 50.0, UnchargePerSec = 75.0;
+        private const float ChargedDamageMax = 150f, ZoomTime = 0.3f;
+
         private static readonly int ActVmDraw = SharedActivities.IndexOf("ACT_VM_DRAW");
         private static readonly int ActVmIdle = SharedActivities.IndexOf("ACT_VM_IDLE");
         private static readonly int ActVmIdleLowered = SharedActivities.IndexOf("ACT_VM_IDLE_LOWERED");
@@ -271,6 +280,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _sticky;
         private readonly bool _minigun;
         private readonly bool _flame;
+        private readonly bool _sniper;
         private bool _refused;
 
         public WeaponCommand(
@@ -287,6 +297,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sticky = item.ClassName == "CTFPipebombLauncher";
             _minigun = item.ClassName == "CTFMinigun";
             _flame = item.ClassName == "CTFFlameThrower";
+            _sniper = item.ClassName is "CTFSniperRifle" or "CTFSniperRifleDecap";
             _owner = owner;
             _list = list;
             _player = player;
@@ -332,6 +343,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_flame)
             {
                 FlamePostFrame();
+            }
+            else if (_sniper)
+            {
+                SniperPostFrame();
             }
             else
             {
@@ -1107,6 +1122,246 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.WeaponState = state;
         }
 
+        /// <summary>
+        /// `CTFSniperRifle::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:329-432`), which calls no base. Every zoom adds or
+        /// removes `TF_COND_ZOOMED` and `TF_COND_AIMING` and moves the field of view, none of which this port predicts, so
+        /// each refuses. The sniper dot is the server's, and the full-charge bell an effect.
+        /// </summary>
+        /// <remarks>
+        /// A zoomed rifle that cannot attack toggles its zoom and refuses; that refusal has no output to tell it apart, since
+        /// the frame returns there either way.
+        /// </remarks>
+        private void SniperPostFrame()
+        {
+            if (_sent.Lowered)
+            {
+                return;
+            }
+
+            bool zoomed = _player.Conditions.Has(Zoomed);
+            if (!CanAttack())
+            {
+                if (zoomed)
+                {
+                    Refuse();
+                }
+
+                return;
+            }
+
+            SniperHandleZooms();
+            if (_refused)
+            {
+                return;
+            }
+
+            if (_playerSent.Jumping)
+            {
+                // "Unzoom if we're jumping" toggles the zoom.
+                if (zoomed && Refuse())
+                {
+                    return;
+                }
+
+                _sent.ChargedDamage = 0f;
+                _local.RezoomAfterShot = false;
+                _local.RezoomTime = -1f;
+            }
+            else if (_sent.NextSecondaryAttack <= _now)
+            {
+                // "Don't start charging in the time just after a shot before we unzoom to play rack anim."
+                if (_player.Conditions.Has(Aiming) && !_local.RezoomAfterShot)
+                {
+                    float rate = SniperChargeRate();
+                    if (_refused)
+                    {
+                        return;
+                    }
+
+                    _sent.ChargedDamage = Math.Min(_sent.ChargedDamage + (_list.IntervalPerTick * rate), ChargedDamageMax);
+                }
+                else
+                {
+                    // `MAX( 0, charged - frametime * 75.0 )`, in double.
+                    _sent.ChargedDamage = (float)Math.Max(0d, _sent.ChargedDamage - (_list.IntervalPerTick * UnchargePerSec));
+                }
+            }
+
+            if ((_buttons.Buttons & InAttack) != 0)
+            {
+                SniperFire(zoomed);
+                if (_refused)
+                {
+                    return;
+                }
+            }
+
+            if ((_buttons.Buttons & (InAttack | InAttack2)) == 0 && !ReloadOrSwitchWeapons() && !_local.InReload)
+            {
+                WeaponIdle();
+            }
+
+            // The Hitman's Heatmaker's `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held, so a reload with
+            // the attribute refuses whatever the meter says.
+            if ((_buttons.Buttons & InReload) != 0 && Int(OnWeapon("set_buff_type", 0f)) > 0)
+            {
+                Refuse();
+            }
+        }
+
+        /// <summary>
+        /// `CTFSniperRifle::HandleZooms` (`:267-324`). Its taunt branch is behind `CanAttack`, which a taunt fails. A due unzoom
+        /// (`ZoomOutIn` or `ZoomOut`) and a due rezoom with ammo (`ZoomIn`, `:523-545`) refuse; so does `Zoom` (`:479-494`),
+        /// which toggles, or for a jump returns by a field of view this port does not hold.
+        /// </summary>
+        private void SniperHandleZooms()
+        {
+            if (_local.UnzoomTime > 0f && _now > _local.UnzoomTime)
+            {
+                Refuse();
+                return;
+            }
+
+            if (_local.RezoomTime > 0f && _now > _local.RezoomTime)
+            {
+                if (AmmoCount(_sent.PrimaryAmmoType) > 0)
+                {
+                    Refuse();
+                    return;
+                }
+
+                _local.RezoomTime = -1f;
+            }
+
+            if ((_buttons.Buttons & InAttack2) != 0 && _sent.NextSecondaryAttack <= _now)
+            {
+                // "If we're in the process of rezooming, just cancel it", no sooner than the rezoom would have been.
+                if (_local.RezoomTime > 0f || _local.UnzoomTime > 0f)
+                {
+                    _sent.NextSecondaryAttack = _local.RezoomTime + ZoomTime;
+                    _local.RezoomTime = -1f;
+                }
+                else
+                {
+                    Refuse();
+                }
+            }
+        }
+
+        /// <summary>
+        /// The charge rate (`:385-391`): `m_flChargePerSec`'s 50 through `ApplyChargeSpeedModifications` (`:643-703`), plus
+        /// `SniperRifleChargeRateMod` (0, the Bazaar Bargain's `:1742-1745`), clamped to 0..100. The crosshair attribute
+        /// needs the trace for an enemy (`:650-664`), which this machine does not run, so it refuses unless it is 1.
+        /// </summary>
+        private float SniperChargeRate()
+        {
+            float rate = OnWeapon("mult_sniper_charge_per_sec", (float)ChargePerSec);
+            if (OnWeapon("mult_sniper_charge_per_sec_with_enemy_under_crosshair", 1f) is not 1f)
+            {
+                Refuse();
+                return rate;
+            }
+
+            rate *= SniperRuneScale(precisionOrHaste: 3f, dominant: 2f, king: 1.5f, masterOne: 1.5f, masterTwo: 3f);
+            if (_className == "CTFSniperRifleDecap")
+            {
+                // `( .25f * ( MIN( heads, MAX_HEAD_BONUS ) - 2 ) ) * 50.0`, a double returned as a float.
+                rate += (float)(0.25f * (Math.Min(_player.Decapitations, 6) - 2) * ChargePerSec);
+            }
+
+            return Math.Clamp(rate, 0f, (float)(2f * ChargePerSec));
+        }
+
+        /// <summary>
+        /// The rune and `ability_master_sniper` factors `ApplyChargeSpeedModifications` (`:671-702`) and
+        /// `ApplyScopeSpeedModifications` (`:612-637`) share: the precision or haste rune's (another while dominant), the
+        /// king rune's or `TF_COND_KING_BUFFED`'s, and the master's remapped from 1..2.
+        /// </summary>
+        private float SniperRuneScale(float precisionOrHaste, float dominant, float king, float masterOne, float masterTwo)
+        {
+            float scale = 1f;
+            int rune = TfAmmo.CarryingRuneType(_player.Conditions);
+            if (rune is TfAmmo.RunePrecision or TfAmmo.RuneHaste)
+            {
+                scale = _player.Conditions.Has(TfAmmo.PowerupModeDominant) ? dominant : precisionOrHaste;
+            }
+            else if (rune == TfAmmo.RuneKing || _player.Conditions.Has(TfAmmo.KingBuffed))
+            {
+                scale = king;
+            }
+
+            int master = Int(OnPlayer("ability_master_sniper", 0f));
+            return master != 0 ? scale * TfGameMovement.RemapValClamped(master, 1f, 2f, masterOne, masterTwo) : scale;
+        }
+
+        /// <summary>`CTFSniperRifle::ApplyScopeSpeedModifications` (`:607-638`): `fast_reload`, then the shared factors.</summary>
+        private float ScopeSpeed(float delay) =>
+            OnWeapon("fast_reload", delay) * SniperRuneScale(precisionOrHaste: 0.5f, dominant: 0.75f, king: 0.75f, masterOne: 0.6f, masterTwo: 0.3f);
+
+        /// <summary>
+        /// `CTFSniperRifle::Fire` (`:784-854`): the gun's shot, then a zoomed rifle's unzoom and rezoom (`SetRezoom`,
+        /// `:859-865`; the jump it disables is the server's), or an unzoomed one's zoom held off for the fire animation.
+        /// </summary>
+        private void SniperFire(bool zoomed)
+        {
+            if (AmmoCount(_sent.PrimaryAmmoType) <= 0)
+            {
+                HandleFireOnEmpty();
+                return;
+            }
+
+            if (Int(OnWeapon("sniper_only_fire_zoomed", 0f)) != 0 && !zoomed)
+            {
+                // `HandleNoScopeFireDeny` (`:718-731`); its sound and fizzle are effects. `curtime + 0.5` in double is
+                // the float sum, since both are floats.
+                if (_local.NextEmptySoundTime < _now)
+                {
+                    _local.NextEmptySoundTime = _now + 0.5f;
+                }
+
+                return;
+            }
+
+            if (_sent.NextPrimaryAttack > _now)
+            {
+                return;
+            }
+
+            PrimaryAttack();
+            if (_refused)
+            {
+                return;
+            }
+
+            if (zoomed)
+            {
+                // "do not zoom out if we're under rage or about to enter it".
+                if (AmmoCount(_sent.PrimaryAmmoType) > 0)
+                {
+                    if (!_player.Conditions.Has(SniperChargeRage))
+                    {
+                        SetRezoom(rezoom: true, UsesClipsForAmmo1() ? 0.5f : ScopeSpeed(0.5f));
+                    }
+                }
+                else
+                {
+                    SetRezoom(rezoom: false, 0.5f);
+                }
+            }
+            else
+            {
+                _sent.NextSecondaryAttack = _now + ScopeSpeed(SequenceDuration());
+            }
+
+            _sent.ChargedDamage = 0f;
+        }
+
+        private void SetRezoom(bool rezoom, float delay)
+        {
+            _local.UnzoomTime = _now + delay;
+            _local.RezoomAfterShot = rezoom;
+        }
+
         /// <summary>`CTFPlayerShared::OnAttack`'s mark for death (`tf_player_shared.cpp:4641-4655`), refused.</summary>
         private void OnAttack()
         {
@@ -1463,9 +1718,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
-        /// <summary>`CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`) with no headshot.</summary>
+        /// <summary>
+        /// `CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and with no headshot `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`) and
+        /// `CTFSniperRifle`'s (`tf_weapon_sniperrifle.cpp:1004-1060`), which crits only when boosted. The rifle's clear of
+        /// `m_bCurrentAttackIsCrit` is overwritten by the caller's result.
+        /// </summary>
         private bool CanFireCriticalShot() =>
-            _className != "CTFSMG" || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
+            _sniper ? IsCritBoosted() : _className != "CTFSMG" || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
 
         /// <summary>`CBaseCombatWeapon::AddToCritBucket` (`basecombatweapon_shared.cpp:1589-1600`).</summary>
         private void AddToCritBucket(float amount)

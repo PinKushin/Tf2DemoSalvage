@@ -226,6 +226,53 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A sniper rifle's `m_flChargedDamage` is predicted and sent to its owner (`DT_SniperRifleLocalData`,
+    /// `tf_weapon_sniperrifle.cpp:59-65`, `:75-82`). Its `m_flUnzoomTime` and `m_flRezoomTime` are predicted and never sent,
+    /// so they keep `Spawn`'s `ResetTimers` (`:168-195`): -1 each, which the cancelled rezoom's `m_flRezoomTime + 0.3` reads
+    /// (`:313-319`). The control sends no charge.
+    /// </summary>
+    [TestCase(true, 37.5f)]
+    [TestCase(false, 0f)]
+    public void Apply_ASniperRifle_TakesItsChargeAndStartsItsZoomTimersAtMinusOne(bool sent, float charge)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, player: _ => false, tfWeapon: _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedEntity weapon = new(
+            Weapon,
+            1,
+            5,
+            EntityUpdateType.Enter,
+            sent
+                ? [Property(0, "DT_SniperRifleLocalData", "m_flChargedDamage", PropertyValue.FromFloat(37.5f), SendPropType.Float)]
+                : [Property(0, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(1))]);
+        table.Apply(weapon);
+        packets.Apply([weapon], table, Clock);
+
+        ClientEntity held = list.Get(Weapon)!;
+        (held.Weapon.ChargedDamage, held.WeaponLocal.UnzoomTime, held.WeaponLocal.RezoomTime, held.WeaponLocal.RezoomAfterShot)
+            .ShouldBe((charge, -1f, -1f, false));
+    }
+
+    /// <summary>
+    /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
+    /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Apply_APlayer_TakesJumping(bool sent, bool jumping)
+    {
+        ClientEntity player = Received(
+            Player,
+            player: true,
+            sent
+                ? Property(0, "DT_TFPlayerShared", "m_bJumping", PropertyValue.FromInt(1))
+                : Property(0, "DT_TFPlayerShared", "m_iCritMult", PropertyValue.FromInt(1)));
+
+        player.PlayerNetworked.Jumping.ShouldBe(jumping);
+    }
+
+    /// <summary>
     /// `m_iNextMeleeCrit` (`tf_player_shared.cpp:380`) is networked and not predicted, so the `MELEE_NOCRIT` a predicted
     /// smack writes (`tf_weaponbase_melee.cpp:384`) is overwritten only by an update that carries the field; the control is
     /// a delta carrying another field, which leaves the smack's 0.

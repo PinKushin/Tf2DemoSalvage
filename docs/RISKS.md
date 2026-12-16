@@ -58482,8 +58482,36 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `Run_AFlamethrowerFlame_IsRefusedAtTheWallTrace` (3), `Run_AFlamethrowerAfterBothAttacks_DropsAttackForAFrame` (2),
      `Run_AFlamethrowerAfterAnAirblast_IdlesOnceItsAnimationEnds` (3), `Run_AChargedFlamethrower_BlastsOnRelease` (3),
      two refusal cases, and `ClientEntityWeaponFieldsConformanceTests.Apply_AFlamethrower_TakesItsStateAndCharge` (2).
-     All red first, sabotaged in two disjoint runs (fourteen sabotages). Left: sniper rifle, medigun, bow, PDAs and
-     builders, knife, robot arm, and the rest.
+     All red first, sabotaged in two disjoint runs (fourteen sabotages).
+     **The sniper rifle landed 2026-12-15** (`CTFSniperRifle` and the Bazaar Bargain's `CTFSniperRifleDecap`; the
+     Classic has its own frame and is not run). Core receives `DT_SniperRifleLocalData.m_flChargedDamage` into
+     `WeaponSent.ChargedDamage` and `DT_TFPlayerShared.m_bJumping` into `PlayerSent.Jumping`. `m_flUnzoomTime`,
+     `m_flRezoomTime` and `m_bRezoomAfterShot` are predicted and never sent, so they sit in `WeaponHeld`, made at
+     `ResetTimers`' -1 (`tf_weapon_sniperrifle.cpp:168-195`). Its `ItemPostFrame` (`:329-432`) calls no base. These parts
+     are ported: the charge and uncharge with `ApplyChargeSpeedModifications` and `SniperRifleChargeRateMod`, the jump's
+     reset, `Fire` (`:784-854`) with `ApplyScopeSpeedModifications` and `SetRezoom`, `HandleNoScopeFireDeny`, a
+     cancelled rezoom, a rezoom with no ammo, and `CanFireCriticalShot` with no headshot (a crit boost only). These refuse:
+     - Every zoom: `Zoom`, `ZoomIn`, `ZoomOut`, `ZoomOutIn` and `ToggleZoom` add or remove `TF_COND_ZOOMED` and
+       `TF_COND_AIMING` and move the field of view. So a due unzoom, a due rezoom with ammo, a due attack2 with no timer
+       waiting, a zoomed jump, and a zoomed rifle that cannot attack all refuse. `Zoom`'s jump test reads the field of
+       view, which is not held either.
+     - `mult_sniper_charge_per_sec_with_enemy_under_crosshair` unless it is 1, whose trace for an enemy is not run.
+     - A reload with `set_buff_type`: `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held, so it refuses
+       whatever the meter says. This refuses more than the engine changes, never less.
+
+     **Host wiring (D283):** the movement writes `PredictedPlayer.Jumping`, and the weapon reads `PlayerSent.Jumping`.
+     The host must copy the first into the second between the movement and the weapon frame of each command, as
+     `m_Shared.m_bJumping` is one field in the engine. Nothing in production runs the machine yet, so nothing copies it.
+     Not held, because only effects read them: `m_bPlayedBell`, `m_bWasAimedAtEnemy` (the beep), and the sniper dot.
+     Tests: `Run_ASniperRifle_ChargesWhileAimingAndUnchargesOtherwise` (11), `Run_ASniperRifleJumpingOrNotDue_HoldsNoChargeOrKeepsIt`
+     (3), `Run_ASniperRifleShot_SpendsTheChargeAndTimesTheRezoom` (6), `Run_ASniperRifleShot_RollsNoRandomCrit` (2),
+     `Run_ASniperRifleThatMustBeZoomed_DeniesAnUnzoomedShot` (3), `Run_ASniperRifleRezoom_IsCancelledOrEndsWithoutAmmo` (4),
+     six refusal cases, and two Core receive tests (4). Red first, sabotaged in two disjoint runs (seventeen sabotages).
+     The zoomed rifle that cannot attack has no test: its refusal and its absence leave the same output, because the
+     frame returns there either way. The movement half of `m_bJumping` is
+     `TfGameMovementModeConformanceTests.ProcessMovement_JumpingFromTheGround_SetsJumping` and
+     `ProcessMovement_AJumpThatLandsOrMeetsWater_ClearsJumping`. Left: medigun, bow, PDAs and builders, knife, robot arm,
+     and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

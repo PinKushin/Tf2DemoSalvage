@@ -165,6 +165,11 @@ public sealed class ClientEntityPackets(
                     {
                         CurrentSeed = -1,
                         ReloadsSingly = reloadsSingly?.Invoke(state) ?? false,
+
+                        // A sniper rifle's `Spawn` runs `ResetTimers` (`tf_weapon_sniperrifle.cpp:168-195`); no other class
+                        // reads the two.
+                        UnzoomTime = -1f,
+                        RezoomTime = -1f,
                     };
 
                     // `CBaseCombatWeapon::CBaseCombatWeapon` (`basecombatweapon_shared.cpp:104-106`), the bucket at the
@@ -381,6 +386,7 @@ public sealed class ClientEntityPackets(
         weapon.ChargeBeginTime = state.Number("DT_PipebombLauncherLocalData.m_flChargeBeginTime")
             ?? state.Number("DT_WeaponFlameThrower.m_flChargeBeginTime") ?? weapon.ChargeBeginTime;
         weapon.WeaponState = state.MinigunWeaponState() ?? state.Integer("DT_WeaponFlameThrower.m_iWeaponState") ?? weapon.WeaponState;
+        weapon.ChargedDamage = state.Number("DT_SniperRifleLocalData.m_flChargedDamage") ?? weapon.ChargedDamage;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);
@@ -389,6 +395,7 @@ public sealed class ClientEntityPackets(
     private static void ReceivePlayerExclusive(ref PlayerSent player, EntityState state)
     {
         player.NextAttack = state.Number("DT_BCCLocalPlayerExclusive.m_flNextAttack") ?? player.NextAttack;
+        player.Jumping = state.Integer("DT_TFPlayerShared.m_bJumping") is { } jumping ? jumping != 0 : player.Jumping;
         AmmoCounts ammo = player.Ammo;
         for (int slot = 0; slot < ClientEntity.MaxAmmoSlots; slot++)
         {
