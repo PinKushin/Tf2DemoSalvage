@@ -297,7 +297,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int InAttack = 1 << 0, InAttack2 = 1 << 11, InReload = 1 << 13; // in_buttons.h:14, :25, :27
         private const int ReloadStart = 0, Reloading = 1, ReloadingContinue = 2, ReloadFinish = 3; // tf_weaponbase.h:61-67
         private const int EffectNoDraw = 0x020; // EF_NODRAW, const.h
-        private const int ClassDemoman = 4, ClassSpy = 8, ClassEngineer = 9; // TF_CLASS_*, tf_shareddefs.h
+        private const int ClassDemoman = 4, ClassPyro = 7, ClassSpy = 8, ClassEngineer = 9; // TF_CLASS_*, tf_shareddefs.h
         private const int ActTransition = 2; // ai_activity.h
         private const int Phase = 14, BlastJumping = 81; // TF_COND_PHASE, TF_COND_BLASTJUMPING, tf_shareddefs.h:704, :771
         private const int RoundStateTeamWin = 5; // GR_STATE_TEAM_WIN, teamplayroundbased_gamerules.h:44-63
@@ -2169,7 +2169,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 && Int(OnPlayer("no_attack", 0f)) == 0;
         }
 
-        /// <summary>`CTFWeaponBase::ApplyFireDelay` (`tf_weaponbase.cpp:1895-1929`); no class run is a flare gun.</summary>
+        /// <summary>
+        /// `CTFWeaponBase::ApplyFireDelay` (`tf_weaponbase.cpp:1895-1929`). `TF_WEAPON_FLAREGUN` is `CTFFlareGun`'s ID alone;
+        /// the Manmelter's is `TF_WEAPON_FLAREGUN_REVENGE`.
+        /// </summary>
         private float ApplyFireDelay(float delay)
         {
             float multiplier = OnWeapon("mult_postfiredelay", 1f);
@@ -2178,7 +2181,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             int rune = TfAmmo.CarryingRuneType(_player.Conditions);
             if (rune == TfAmmo.RuneHaste)
             {
-                multiplier *= _player.Conditions.Has(TfAmmo.PowerupModeDominant) ? 0.75f : 0.50f;
+                if (_player.PlayerClass == ClassPyro && _className == "CTFFlareGun")
+                {
+                    multiplier *= 0.25f;
+                }
+                else
+                {
+                    multiplier *= _player.Conditions.Has(TfAmmo.PowerupModeDominant) ? 0.75f : 0.50f;
+                }
             }
             else if (rune == TfAmmo.RuneKing || _player.Conditions.Has(TfAmmo.KingBuffed))
             {

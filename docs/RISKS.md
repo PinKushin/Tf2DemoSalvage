@@ -58884,6 +58884,15 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: three idle cases with the lowered flamethrower as the control, two refusal cases. Red first (3 of 316).
      Sabotage: one run, 5 red against 5 predicted. Neighbours: Scene 1065.
      Left: the rest.
+
+     **The flare gun's haste delay (2026-12-16):** found while reading for the Manmelter. `ApplyFireDelay`
+     (`tf_weaponbase.cpp:1906-1921`) gives a pyro's `TF_WEAPON_FLAREGUN` under the haste rune a quarter of its delay. Every
+     other weapon gets a half, or three quarters under `TF_COND_POWERUPMODE_DOMINANT`. Our port's comment said no class it
+     ran was a flare gun. That stopped being true when `CTFFlareGun` joined, so a hasted pyro's flare was predicted to wait
+     twice as long as the engine's. Fixed. The Manmelter's ID is `TF_WEAPON_FLAREGUN_REVENGE`, so it takes the half.
+     Tests: two flare gun shot cases, the hasted pyro and the hasted soldier as its control. Red first (1 of 4).
+     Sabotage: 1 red against 1 predicted.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

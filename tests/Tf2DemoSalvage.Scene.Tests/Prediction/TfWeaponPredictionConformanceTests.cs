@@ -786,16 +786,22 @@ public sealed class TfWeaponPredictionConformanceTests
     /// `FireFlare` only plays the shoot sound (`tf_weaponbase_gun.cpp:737-770`). Its `SecondaryAttack` is the Detonator's
     /// guards on the client, the detonation being the server's (`tf_weapon_flaregun.cpp:147-173`), and it keeps the base
     /// `ShouldBlockPrimaryFire`, false, so a held secondary does not stop the shot. The control is the primary alone.
+    /// `ApplyFireDelay` gives a pyro's `TF_WEAPON_FLAREGUN` under the haste rune a quarter of its 2 seconds, where any
+    /// other class takes half (`tf_weaponbase.cpp:1906-1921`).
     /// </summary>
-    [TestCase(InAttack)]
-    [TestCase(InAttack | InAttack2)]
-    public void Run_AFlareGunFiring_TakesAFlareWhateverTheSecondary(int buttons)
+    [TestCase(InAttack, 3, false, 12f)]
+    [TestCase(InAttack | InAttack2, 3, false, 12f)]
+    [TestCase(InAttack, 7, true, 10.5f)]
+    [TestCase(InAttack, 3, true, 11f)]
+    public void Run_AFlareGunFiring_TakesAFlareWhateverTheSecondaryAndWaitsItsDelay(int buttons, int playerClass, bool haste, float nextAttack)
     {
-        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFFlareGun", reloadsSingly: false, clip: 1);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFFlareGun", reloadsSingly: false, clip: 1);
+        player.PlayerClass = playerClass;
+        player.Conditions = new PlayerConditions(0, 0, haste ? 1 << (RuneHaste - 64) : 0, 0, 0);
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((0, 12f, 10f));
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((0, nextAttack, 10f));
     }
 
     /// <summary>
