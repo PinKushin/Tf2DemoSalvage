@@ -38,6 +38,39 @@ public sealed class TfGameMovementModeConformanceTests
     private const int ContentsWater = 0x20;
     private const int ContentsBlueTeam = 0x1000;
 
+    // ---- m_bJumping: CheckJumpButton, CTFGameMovement::CheckFalling, CheckWater ----
+
+    /// <summary>
+    /// `CheckJumpButton` sets `m_Shared.m_bJumping` as the jump leaves the ground (`tf_gamemovement.cpp:1267`); the control
+    /// holds no jump.
+    /// </summary>
+    [TestCase(InJump, true)]
+    [TestCase(0u, false)]
+    public void ProcessMovement_JumpingFromTheGround_SetsJumping(uint buttons, bool jumping)
+    {
+        PredictedPlayer player = TfGameMovementConformanceTests.Standing();
+
+        Run(ref player, Command(buttons: buttons));
+
+        player.Jumping.ShouldBe(jumping);
+    }
+
+    /// <summary>
+    /// `CTFGameMovement::CheckFalling` clears the flag on the ground (`:2556-2577`) and `CheckWater` with wet feet
+    /// (`:1467-1471`); in the open and dry it stays.
+    /// </summary>
+    [TestCase(true, -1000f, false)]
+    [TestCase(false, 1000f, false)]
+    [TestCase(false, -1000f, true)]
+    public void ProcessMovement_AJumpThatLandsOrMeetsWater_ClearsJumping(bool onGround, float surface, bool jumping)
+    {
+        PredictedPlayer player = (onGround ? TfGameMovementConformanceTests.Standing() : InTheOpen()) with { Jumping = true };
+
+        Run(ref player, Command(), Water(surface));
+
+        player.Jumping.ShouldBe(jumping);
+    }
+
     // ---- Water: CheckWater, FullWalkMoveUnderwater, WaterMove, CheckWaterJumpButton ----
 
     [Test]

@@ -1072,9 +1072,10 @@ public sealed class TfGameMovement
     }
 
     /// <summary>
-    /// <c>CGameMovement::CheckFalling</c> (<c>gamemovement.cpp:3919-3985</c>) and TF2's
-    /// <c>PlayerRoughLandingEffects</c> (<c>tf_gamemovement.cpp:2975-3005</c>): the landing sound's volume, cleared fall
-    /// speed. No velocity changes.
+    /// <c>CTFGameMovement::CheckFalling</c> (<c>tf_gamemovement.cpp:2556-2577</c>), which clears <c>m_bJumping</c> on the
+    /// ground (its client <c>landed</c> event has no listener here), then <c>CGameMovement::CheckFalling</c>
+    /// (<c>gamemovement.cpp:3919-3985</c>) and TF2's <c>PlayerRoughLandingEffects</c> (<c>tf_gamemovement.cpp:2975-3005</c>):
+    /// the landing sound's volume, cleared fall speed. No velocity changes.
     /// </summary>
     /// <remarks>
     /// *Interpolated:* the ground is never <c>IsFloating()</c> and never descends — the client's ground velocity is zero
@@ -1084,6 +1085,11 @@ public sealed class TfGameMovement
     /// </remarks>
     private void CheckFalling()
     {
+        if (_player.OnGround && !_player.IsDead)
+        {
+            _player.Jumping = false;
+        }
+
         if (!_player.OnGround || _player.FallVelocity <= 0f)
         {
             return;
@@ -1182,6 +1188,9 @@ public sealed class TfGameMovement
         }
 
         PreventBunnyJumping();
+
+        // tf_gamemovement.cpp:1267, after the animation event and the step sound.
+        _player.Jumping = true;
         SetGroundEntity(null);
 
         // :1277-1315: m_pSurfaceData survives SetGroundEntity( NULL ), so this is the ground just left.
@@ -2274,6 +2283,8 @@ public sealed class TfGameMovement
 
         if ((found & MaskWater) != 0)
         {
+            // "Clear our jump flag, because we have landed in water." (:1470-1471)
+            _player.Jumping = false;
             type = found;
             level = WaterLevelFeet;
 
