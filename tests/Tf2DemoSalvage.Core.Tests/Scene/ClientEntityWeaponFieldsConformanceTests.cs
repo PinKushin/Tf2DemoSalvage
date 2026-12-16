@@ -548,31 +548,36 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
 
     /// <summary>
     /// The copy restores each part by what the entity is: a weapon's networked fields from the original, its local ones from
-    /// a command's slot (`PreEntityPacketReceived`, `c_baseentity.cpp:4613-4639`); likewise the player's.
+    /// a command's slot (`PreEntityPacketReceived`, `c_baseentity.cpp:4613-4639`); likewise the player's. `m_vecNetworkOrigin`
+    /// and `m_vecVelocity` are networked (`FTYPEDESC_INSENDTABLE`, `:519`, `:498`), `m_vecOrigin` is not (`DEFINE_FIELD`, `:523`).
     /// </summary>
     [Test]
     public void RestorePredicted_NetworkedOnly_TakesOnlyTheSentHalf()
     {
         ClientEntity weapon = Received(Weapon, player: false);
-        PredictedFields original = weapon.SavePredicted();
+        PredictedSlot original = weapon.SavePredictedSlot();
         weapon.Weapon.NextPrimaryAttack = 9f;
         weapon.WeaponLocal.InReload = true;
+        (weapon.NetworkOrigin[0], weapon.Velocity[0], weapon.Origin[0]) = (7f, 6f, 8f);
 
         weapon.RestorePredicted(original, PredictionCopy.NetworkedOnly);
 
-        (weapon.Weapon.NextPrimaryAttack, weapon.WeaponLocal.InReload).ShouldBe((0f, true));
+        (weapon.Weapon.NextPrimaryAttack, weapon.WeaponLocal.InReload, weapon.NetworkOrigin[0], weapon.Velocity[0], weapon.Origin[0])
+            .ShouldBe((0f, true, original.NetworkOrigin.X, original.Velocity.X, 8f));
     }
 
     [Test]
     public void RestorePredicted_NonNetworkedOnlyOnAPlayer_TakesOnlyTheButtons()
     {
         ClientEntity player = Received(Player, player: true);
-        PredictedFields original = player.SavePredicted();
+        PredictedSlot original = player.SavePredictedSlot();
         player.PlayerNetworked.NextAttack = 9f;
         player.PlayerLocal.Buttons = 1;
+        (player.NetworkOrigin[0], player.Velocity[0], player.Origin[0]) = (7f, 6f, 8f);
 
         player.RestorePredicted(original, PredictionCopy.NonNetworkedOnly);
 
-        (player.PlayerNetworked.NextAttack, player.PlayerLocal.Buttons).ShouldBe((9f, 0));
+        (player.PlayerNetworked.NextAttack, player.PlayerLocal.Buttons, player.NetworkOrigin[0], player.Velocity[0], player.Origin[0])
+            .ShouldBe((9f, 0, 7f, 6f, original.Origin.X));
     }
 }

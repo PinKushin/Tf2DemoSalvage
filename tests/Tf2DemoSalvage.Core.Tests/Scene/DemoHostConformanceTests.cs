@@ -731,18 +731,19 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
-    /// Prediction reads `gpGlobals->interval_per_tick`, which `svc_ServerInfo` sets before any entity (B862 round 5), so the
-    /// pass before a delta's entities, in the frame that reads them, already predicts at the demo's 0.01. Every call made in
-    /// the first frame, which reads the full snapshot and then the deltas, sees it; the list's own default is 0.015.
+    /// Prediction reads `gpGlobals->interval_per_tick`, which `svc_ServerInfo` sets before any entity (B862 round 6), so the
+    /// pass before a delta's entities, in the frame that reads them, already predicts at the demo's 0.01. The first frame
+    /// here reads the full snapshot at tick 1 and the deltas at 2 and 3, and every call in it sees 0.01; the list's own
+    /// default is 0.015.
     /// </summary>
     [Test]
     public void RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval()
     {
         byte[] demo = SyntheticPlayer.DemoOfInterpolationFrames(
             0.01f,
-            new SyntheticPlayer.InterpolationSnapshot(1001, Updated: true, NoInterp: 0),
-            new SyntheticPlayer.InterpolationSnapshot(1002, Updated: true, NoInterp: 0),
-            new SyntheticPlayer.InterpolationSnapshot(1003, Updated: true, NoInterp: 0));
+            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0),
+            new SyntheticPlayer.InterpolationSnapshot(3, Updated: true, NoInterp: 0));
         ReadOnlyMemory<byte> file = demo;
         List<float> seen = [];
         ClientEntityList? list = null;

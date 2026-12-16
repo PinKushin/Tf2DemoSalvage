@@ -30,9 +30,14 @@ public readonly record struct PredictedFields(
 
 /// <summary>One of an entity's predicted slots (`m_pIntermediateData`, `c_baseentity.h:109`).</summary>
 /// <param name="Fields">The fields prediction copies.</param>
-/// <param name="Origin">`m_vecNetworkOrigin`, which the acknowledgement's check compares (`c_baseentity.cpp:487`, `:519`).</param>
-/// <param name="Velocity">`m_vecVelocity`, likewise (`:498`).</param>
-public readonly record struct PredictedSlot(PredictedFields Fields, (float X, float Y, float Z) Origin, (float X, float Y, float Z) Velocity);
+/// <param name="Origin">`m_vecOrigin`, copied but not networked (`DEFINE_FIELD`, `c_baseentity.cpp:523`).</param>
+/// <param name="NetworkOrigin">`m_vecNetworkOrigin`, networked, which the acknowledgement's check compares (`:519`).</param>
+/// <param name="Velocity">`m_vecVelocity`, networked, likewise (`:498`).</param>
+public readonly record struct PredictedSlot(
+    PredictedFields Fields,
+    (float X, float Y, float Z) Origin,
+    (float X, float Y, float Z) NetworkOrigin,
+    (float X, float Y, float Z) Velocity);
 
 /// <summary>Which fields a copy takes (`PC_EVERYTHING`, `PC_NETWORKED_ONLY`, `PC_NON_NETWORKED_ONLY`; `predictioncopy.cpp:1050-1056`).</summary>
 public enum PredictionCopy

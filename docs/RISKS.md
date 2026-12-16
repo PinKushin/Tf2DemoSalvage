@@ -59300,21 +59300,37 @@ outstanding of two commands reddens on either field read from the newest command
 traced checks. Round 4 still wrote each skipped command's recorded origin and velocity over the slot the restore had
 just put back (`RestoreEntityToPredictedFrame( skipahead - 1 )`, `:1455`, or `( m_nCommandsPredicted - 1 )`, `:1478`).
 The engine never visits a skipped command, so his state is that slot. `Perform` now skips before writing anything, and
-the restore now writes the slot's origin and velocity back (`m_vecNetworkOrigin`, `m_vecVelocity` are in the slot,
-`c_baseentity.cpp:487`, `:498`): it held them for the acknowledgement's check and never restored them, so without the
-write a skipped frame left whatever the last packet had put there. Test: `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand` asserts origin, velocity and final tick,
+the restore now writes the slot's origin and velocity back (reshaped in round 6, below). Test:
+`RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand` asserts origin, velocity and final tick,
 with the second frame's commands one tick later and moving at 6; its 91 case was red at 1088 and 6 for 88 and 5 (the
 lead's pass). The round 4 claim that a skipped command's re-simulated value "agrees within the check's tolerances" is
-withdrawn with the write: the check compares only the acknowledged command, and none runs with nothing acknowledged
-(`prediction.cpp:420`), so nothing bounded it (Fable, Sonnet). Every engine line cited for the loop is corrected to
-`:1617-1618` for the outgoing break and `:1692-1695` for the false return (Fable).
-
-Found false in round 5: the lead's "the first delta predicts at the list's default 0.015, before `RunFrame` gives it the
-demo's interval". The list is made at `dem_datatables`, and the frame that reads it ends at the `IntervalPerTick` write
-before any delta's pass. `RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval` holds it on a 0.01 demo: green
-as written, red with that write removed. Not changed: the two Scene tests that read `Commands[^1]` test the producer,
+withdrawn with the write: the check compares only the acknowledged command, and with nothing acknowledged in the running
+sum it does not run (`bool errorcheck = ( commands_acknowledged > 0 )`, `c_baseentity.cpp:4672`), so nothing bounded it
+(Fable, Sonnet). Every engine line cited for the loop is corrected to `:1617-1618` for the outgoing break and
+`:1692-1695` for the false return (Fable). Not changed: the two Scene tests that read `Commands[^1]` test the producer,
 whose last command is the point; and the `Commands(...)` helper's spacing, which no assertion that reads the final tick
 uses.
+
+**Round 6 (2026-12-16; the lead's pass, Fable, Sonnet, Gemini, GLM), fixed.** The cause: the port's slot held ONE origin
+and its original held none, where the engine's slot holds `m_vecOrigin` (`DEFINE_FIELD`, `c_baseentity.cpp:523`),
+`m_vecNetworkOrigin` (`DEFINE_PRED_FIELD_TOL … FTYPEDESC_INSENDTABLE`, `:519`) and `m_vecVelocity` (`:498`) for every
+predictable, the original too. Round 5's restore therefore wrote the one origin into his `Origin` and everyone else's
+`NetworkOrigin`, and the original (-1) and `PreEntityPacketReceived`'s networked restore (`c_baseentity.cpp:4626`) put
+back neither origin nor velocity, so a weapon's slot origin outlived the packet that moved it, and his velocity
+outlived a frame that ran nothing. Now `PredictedSlot` holds all three, `SavePredictedSlot` saves them for every slot
+and the original, and `RestorePredicted(PredictedSlot, part)` writes the networked two for a networked part and
+`m_vecOrigin` for a non-networked one (`predictioncopy.cpp:1050-1056`). A run command writes his recorded origin to both
+origins, as `FinishMove` does (`prediction.cpp:710`, `:721`), and the acknowledgement's check compares the slot's
+networked origin. Tests: `RestorePredicted_NetworkedOnly_TakesOnlyTheSentHalf` and
+`RestorePredicted_NonNetworkedOnlyOnAPlayer_TakesOnlyTheButtons` now assert the three by part (each red with the
+networked-origin write removed); the backup test sets his velocity to 40 between its frames (red with the velocity
+restore removed); and removing the run command's `NetworkOrigin` write reddens eleven acknowledgement-check tests.
+
+Also round 6: the lead's round 5 interval finding was real, and round 5 filed it as false on a test that never reached a
+delta (Fable, Gemini: its deltas sat at ticks 1002 and 1003, past the first frame). The list now takes the host's
+interval when `dem_datatables` makes it and when `svc_ServerInfo` sets it, as `gpGlobals->interval_per_tick` would be.
+`RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval` now reads deltas at ticks 2 and 3 in its first frame and
+is red, at 0.015 then 0.01, with the write at creation removed.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

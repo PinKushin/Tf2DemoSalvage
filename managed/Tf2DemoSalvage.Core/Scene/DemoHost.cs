@@ -795,6 +795,12 @@ public sealed class DemoHost : IDisposable
                     _table.Clock.IntervalPerTick = IntervalPerTick;
                 }
 
+                // `gpGlobals->interval_per_tick` is the one the next prediction reads, before the frame ends (B862 round 6).
+                if (Entities is { } list)
+                {
+                    list.IntervalPerTick = IntervalPerTick;
+                }
+
                 return;
 
             case SetViewMessage view:
@@ -1252,6 +1258,7 @@ public sealed class DemoHost : IDisposable
         // The callbacks hold nothing of the host's, which a copy would share and so read the original's.
         Entities = _entities(schema);
         Entities.LocalPlayer = _playerSlot + 1;
+        Entities.IntervalPerTick = IntervalPerTick;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(

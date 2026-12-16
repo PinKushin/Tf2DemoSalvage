@@ -491,6 +491,7 @@ public sealed class ClientEntityPredictionConformanceTests
         }
 
         list.RunPrediction(new PredictedFrame(first));
+        entity.Velocity[0] = 40f;
         list.RunPrediction(new PredictedFrame(again, outstanding));
 
         entity.ShouldSatisfyAllConditions(

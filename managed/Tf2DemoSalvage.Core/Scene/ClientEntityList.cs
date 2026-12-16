@@ -946,16 +946,16 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
         {
             // A skipped command is never visited: his state stays the slot the restore put back (`:1455`, `:1478`). A run
-            // command's is what it left, which this port holds as that command's recorded motion.
+            // command's is what it left, which this port holds as that command's recorded motion: `FinishMove` writes it to
+            // both origins (`prediction.cpp:710`, `:721`).
             if (index < skip)
             {
                 continue;
             }
 
             PredictedCommand command = predicted.Commands[index];
-            local.Origin[0] = command.Origin.X;
-            local.Origin[1] = command.Origin.Y;
-            local.Origin[2] = command.Origin.Z;
+            (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
+            (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
             local.Velocity[0] = command.Velocity.X;
             local.Velocity[1] = command.Velocity.Y;
             local.Velocity[2] = command.Velocity.Z;
@@ -988,10 +988,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             {
                 if (entity.Predictable)
                 {
-                    entity.StorePredicted(
-                        index,
-                        entity == local ? command.Origin : (entity.NetworkOrigin[0], entity.NetworkOrigin[1], entity.NetworkOrigin[2]),
-                        entity == local ? command.Velocity : (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]));
+                    entity.StorePredicted(index);
                 }
             }
 
@@ -1076,7 +1073,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     entry.Data.CopyTo(entry.Original, 0);
                 }
 
-                entity.OriginalPredicted = entity.SavePredicted();
+                entity.OriginalPredicted = entity.SavePredictedSlot();
             }
         }
 
@@ -1088,7 +1085,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // The slot is the sum's (`c_baseentity.cpp:4694`), whatever last filled it.
         if (ClientPredicts && _serverCommandsAcknowledged > 0 && local.Predictable &&
             local.PredictedFrame(_serverCommandsAcknowledged - 1) is { } slot &&
-            (Differs(slot.Origin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance)))
+            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance)))
         {
             _previousAckHadErrors = true;
             _observing = observing;
@@ -1156,7 +1153,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
                 if (acknowledged > 0 && entity.PredictedFrame(acknowledged - 1) is { } slot)
                 {
-                    entity.RestorePredicted(slot.Fields, PredictionCopy.NonNetworkedOnly);
+                    entity.RestorePredicted(slot, PredictionCopy.NonNetworkedOnly);
                     entity.RestorePredicted(original, PredictionCopy.NetworkedOnly);
                 }
                 else
@@ -1272,7 +1269,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     private void RestorePredictedFrame(int slot)
     {
-        ClientEntity? local = Get(LocalPlayer);
         foreach (ClientEntity entity in All)
         {
             if (!entity.Predictable)
@@ -1282,13 +1278,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             if (slot >= 0 && entity.PredictedFrame(slot) is { } held)
             {
-                entity.RestorePredicted(held.Fields, PredictionCopy.Everything);
-
-                // `m_vecNetworkOrigin` and `m_vecVelocity` are in the slot (`c_baseentity.cpp:487`, `:498`), so the restore
-                // puts back what `Perform` stored: his the command's motion, written to his origin, another's its own.
-                float[] origin = entity == local ? entity.Origin : entity.NetworkOrigin;
-                (origin[0], origin[1], origin[2]) = held.Origin;
-                (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = held.Velocity;
+                entity.RestorePredicted(held, PredictionCopy.Everything);
             }
             else if (entity.OriginalPredicted is { } original)
             {

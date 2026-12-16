@@ -862,14 +862,14 @@ public sealed class ClientEntity
         return ReferenceEquals(data, EncodedControllers) ? _encodedControllers : null;
     }
 
-    /// <summary>`SLOT_ORIGINALDATA`'s copied fields, saved as a packet ends (`c_baseentity.cpp:4675`); null before one.</summary>
-    internal PredictedFields? OriginalPredicted { get; set; }
+    /// <summary>`SLOT_ORIGINALDATA`, saved as a packet ends (`c_baseentity.cpp:4675`); null before one.</summary>
+    internal PredictedSlot? OriginalPredicted { get; set; }
 
     /// <summary>
     /// `m_pIntermediateData` (`c_baseentity.h:109`): `MULTIPLAYER_BACKUP` slots, slot `i − 1` filled by the `i`th command a
     /// frame predicts (`StorePredictionResults`, `prediction.cpp:1646`), so counted from the acknowledgement that frame
-    /// predicted from, and holding whatever last filled it. Each keeps the copied fields and the networked origin and
-    /// velocity the acknowledgement's check compares (`c_baseentity.cpp:487`, `:498`). Null until `InitPredictable` fills
+    /// predicted from, and holding whatever last filled it. Each keeps the copied fields, both origins and the velocity
+    /// (`c_baseentity.cpp:498`, `:519`, `:523`). Null until `InitPredictable` fills
     /// them; an entity made predictable without it restores the original from one. These are the buffers; a slot reaches
     /// one through <see cref="_slotBuffers"/>.
     /// </summary>
@@ -889,7 +889,7 @@ public sealed class ClientEntity
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
     /// or a player's fields, by what this entity is.
     /// </summary>
-    internal void RestorePredicted(PredictedFields from, PredictionCopy part)
+    private void RestoreFields(PredictedFields from, PredictionCopy part)
     {
         bool networked = part != PredictionCopy.NonNetworkedOnly;
         bool local = part != PredictionCopy.NetworkedOnly;
@@ -933,9 +933,31 @@ public sealed class ClientEntity
         }
     }
 
+    /// <summary>`SaveData( PC_EVERYTHING )`: everything a slot holds, as it is now.</summary>
+    internal PredictedSlot SavePredictedSlot() =>
+        new(SavePredicted(), (Origin[0], Origin[1], Origin[2]), (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]), (Velocity[0], Velocity[1], Velocity[2]));
+
+    /// <summary>
+    /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): its copied fields, its networked
+    /// origin and velocity (`FTYPEDESC_INSENDTABLE`) for a networked part, its origin for a non-networked one.
+    /// </summary>
+    internal void RestorePredicted(PredictedSlot from, PredictionCopy part)
+    {
+        RestoreFields(from.Fields, part);
+        if (part != PredictionCopy.NonNetworkedOnly)
+        {
+            (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]) = from.NetworkOrigin;
+            (Velocity[0], Velocity[1], Velocity[2]) = from.Velocity;
+        }
+
+        if (part != PredictionCopy.NetworkedOnly)
+        {
+            (Origin[0], Origin[1], Origin[2]) = from.Origin;
+        }
+    }
+
     /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>
-    internal void StorePredicted(int slot, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity) =>
-        _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]] = new PredictedSlot(SavePredicted(), origin, velocity);
+    internal void StorePredicted(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]] = SavePredictedSlot();
 
     /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
     internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
@@ -946,8 +968,8 @@ public sealed class ClientEntity
     /// </summary>
     internal void InitPredicted()
     {
-        OriginalPredicted = SavePredicted();
-        PredictedSlot initial = new(OriginalPredicted.Value, (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]), (Velocity[0], Velocity[1], Velocity[2]));
+        PredictedSlot initial = SavePredictedSlot();
+        OriginalPredicted = initial;
         ResetSlotBuffers();
         System.Array.Fill(_predictedFrames, initial);
     }
