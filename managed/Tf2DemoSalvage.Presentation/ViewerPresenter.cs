@@ -1090,6 +1090,13 @@ public sealed partial class ViewerPresenter : IDisposable
                 (int)_settings.TextureQuality,
                 mapName);
 
+            // The level's `C_World::Precache`, whose `W_Precache` reads the weapon scripts (`c_world.cpp:149`), on this worker
+            // as the engine's runs under the loading screen.
+            lock (_weaponGate)
+            {
+                WeaponMachine();
+            }
+
             // **The LEVEL survives a content failure, and it did not before.** The old catch set
             // `_level = null` alongside `_assets = null`, throwing away lumps that had read
             // perfectly because the TEXTURES did not — so `mat_leafvis` went blank on a map whose
@@ -1699,44 +1706,57 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoPlayback? _playback;
 
     /// <summary>
-    /// What one entity list's predicted commands do to the local weapon (B862), made now with its scripts read, or at the
-    /// first command where the install arrives after the demo. Without an install nothing runs, and the weapon keeps what
-    /// the packets said.
+    /// What an entity list's predicted commands do to the local weapon (B862): the install's one machine (<see
+    /// cref="WeaponMachine"/>). Without an install nothing runs, and the weapon keeps what the packets said.
     /// </summary>
     /// <remarks>
-    /// **Shared by every copy of the list, on every thread**: a host's checkpoint hands delegates over as they are
-    /// (<c>StateCopy.Immutable</c>), so the walk ahead and the recorder run this same machine. Its state is all on the
-    /// entities, which each copy has its own of; the scripts and hooks it caches are not thread-safe, hence the lock.
+    /// **Shared by every host, on every thread**: the frame's, the walk ahead's, and every checkpoint's copy
+    /// (<c>StateCopy.Immutable</c>). Its state is all on the entities, which each host has its own of; the scripts and hooks
+    /// it caches are not thread-safe, hence the lock.
     /// </remarks>
-    internal Action<ClientEntityList, PredictedCommand, bool> WeaponPrediction()
+    internal Action<ClientEntityList, PredictedCommand, bool> WeaponPrediction() => (list, command, firstTime) =>
     {
         // ponytail: one lock over the whole run; per-cache locks if three threads predicting ever shows in a measure.
-        Lock gate = new();
-
-        // Built with the playback, which is level start, where `W_Precache` reads every weapon script
-        // (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`); an install opened later builds it at the first command.
-        Scene.Prediction.TfWeaponPrediction? machine = Build();
-        return (list, command, firstTime) =>
+        lock (_weaponGate)
         {
-            lock (gate)
-            {
-                machine ??= Build();
-                machine?.Run(list, command, firstTime);
-            }
-        };
+            WeaponMachine()?.Run(list, command, firstTime);
+        }
+    };
 
-        Scene.Prediction.TfWeaponPrediction? Build()
+    private readonly Lock _weaponGate = new();
+
+    /// <summary>The machine and the install it was built for.</summary>
+    private (GameContent Game, Scene.Prediction.TfWeaponPrediction Machine)? _weaponMachine;
+
+    /// <summary>
+    /// The machine built so far, without building one: a test seam, since a test install has no scripts whose reads would
+    /// show when it was built.
+    /// </summary>
+    internal Scene.Prediction.TfWeaponPrediction? WeaponMachineBuilt => _weaponMachine?.Machine;
+
+    /// <summary>
+    /// The install's weapon machine, built once with every weapon script read: `W_Precache` at level start
+    /// (`c_world.cpp:149`), whose `PrecacheFileWeaponInfoDatabase` reads the manifest once a process and returns once the
+    /// database holds anything (`weapon_parse.cpp:163-194`). Asked under <see cref="_weaponGate"/>.
+    /// </summary>
+    /// <returns>The machine, or null with no install.</returns>
+    internal Scene.Prediction.TfWeaponPrediction? WeaponMachine()
+    {
+        if (_game is not { } game)
         {
-            if (_game is not { } game)
-            {
-                return null;
-            }
+            return null;
+        }
 
+        if (_weaponMachine is not { } built || !ReferenceEquals(built.Game, game))
+        {
             ItemSchema? items = game.Weapons.Items;
             TfWeaponData scripts = new(path => game.HudArchives?.Read(path));
             scripts.Precache();
-            return new Scene.Prediction.TfWeaponPrediction(scripts, items is null ? null : new AttributeHooks(items), items);
+            built = (game, new Scene.Prediction.TfWeaponPrediction(scripts, items is null ? null : new AttributeHooks(items), items));
+            _weaponMachine = built;
         }
+
+        return built.Machine;
     }
 
     /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>

@@ -59267,6 +59267,15 @@ opened after the demo still builds it at the first command. Test:
 the first question after it, one without. Sabotage: the precache reading nothing reddened the precached case alone.
 *Not verified:* the presenter's call. Its test install has no archives, so no test observes the reads there.
 
+**Corrected in the merge review (2026-12-16; the lead's pass, Sonnet, Fable, GLM).** "With the playback" was each entity
+list's factory: once per host, so the frame's host and the walk ahead's each read every script again, the frame's on the
+render thread at its first `dem_datatables`, and a second demo read them all once more. The engine's database is read
+once a process and `PrecacheFileWeaponInfoDatabase` returns once it holds anything (`weapon_parse.cpp:165`). The presenter
+now keeps one machine per install, built in the level load on the worker (`ReadMap`, beside `LevelSystems.Load`), under
+one lock every host's prediction takes. Test: `ViewerPresenterTests.LoadDemo_TwoDemosOfOneInstall_BuildTheWeaponMachineOnceAtTheLoad`,
+through the `WeaponMachineBuilt` seam; sabotaged twice (no build at the load; a rebuild at every load), each red. The
+reads themselves are still observed only in Scene, as above.
+
 **Fixed 2026-12-15: the `CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities**
 (`0x1800881c0`). Read 2026-12-15, all engine.dll:
 - The condition is `FUN_1801d60d0() || lastoutgoingcommand == command_ack` (`0x18053f484`, `0x18053f490`).

@@ -211,6 +211,30 @@ public sealed class ViewerPresenterTests
     }
 
     /// <remarks>
+    /// **The weapon scripts are read once an install, at level start** (B862): `W_Precache` reads them as a level loads
+    /// (`c_world.cpp:149`), and `PrecacheFileWeaponInfoDatabase` returns once the database holds anything
+    /// (`weapon_parse.cpp:165`). So the machine exists when the first demo has loaded, before any command, and a second demo
+    /// of the same install keeps it. The control: before any load there is none.
+    /// </remarks>
+    [Test]
+    public void LoadDemo_TwoDemosOfOneInstall_BuildTheWeaponMachineOnceAtTheLoad()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.WeaponMachineBuilt.ShouldBeNull();
+            loader.LoadDemo(WriteDemo("first")).Loaded.ShouldBeTrue();
+            Scene.Prediction.TfWeaponPrediction first = loader.WeaponMachineBuilt.ShouldNotBeNull();
+
+            loader.LoadDemo(WriteDemo("second")).Loaded.ShouldBeTrue();
+
+            loader.WeaponMachineBuilt.ShouldBeSameAs(first);
+        }
+    }
+
+    /// <remarks>
     /// **The install holds the HUD choice the HUD and the level's preload both read** (B779 review 20 item 1;
     /// `GameContent.ChosenHud`): a choice made before the install opens reaches it when it opens, and one made after reaches
     /// the open install. The control: a different choice after the load replaced the first.
