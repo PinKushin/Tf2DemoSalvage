@@ -39,9 +39,10 @@ public sealed class TfWeaponPredictionConformanceTests
         ["ACT_VM_IDLE_SPECIAL"] = (14, 2f),
         ["ACT_MELEE_VM_IDLE"] = (15, 2f),
         ["ACT_MELEE_ALLCLASS_VM_IDLE"] = (16, 2f),
+        ["ACT_VM_PULLBACK"] = (Pullback, 0.3f),
     };
 
-    private const int HitLeft = 12, HitRight = 13;
+    private const int HitLeft = 12, HitRight = 13, Pullback = 17;
 
     private const int Fire = 6, HitCenter = 7, SwingHard = 8, Damage = 6, Bullets = 10, MeleeDamage = 35;
     private const int MeleeCrit = 2; // MELEE_CRIT, tf_player_shared.h:53
@@ -550,6 +551,86 @@ public sealed class TfWeaponPredictionConformanceTests
         weapon.Weapon.Clip1.ShouldBe(clip);
     }
 
+    /// <summary>
+    /// `CTFPipebombLauncher::PrimaryAttack` (`tf_weapon_pipebomblauncher.cpp:185-232`) begins a charge on the press: the time,
+    /// and the pull-back animation, with no bomb fired. The charge sound is the client's effect.
+    /// </summary>
+    [Test]
+    public void Run_AStickyLauncherPressed_BeginsTheChargeOnThePullback()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFPipebombLauncher", reloadsSingly: true, clip: 8);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.ChargeBeginTime, weapon.Sequence).ShouldBe((8, 10f, Pullback));
+    }
+
+    /// <summary>
+    /// A release launches the charge (`LaunchGrenade`, `:278-351`): the bomb, the script's 0.6 to the next, the fire
+    /// animation's 0.4 to idle, the reload back to its start and the charge cleared. A full clip reaches it through
+    /// `WeaponIdle` (`:251-273`); a short one is put in reload by `cl_autoreload`, which `Reload` refuses while charging
+    /// (`:643-649`), so the player's next attack stays and `ItemPostFrame`'s release (`:156-180`) launches it after the base.
+    /// The control holds the button, half a second into a four-second charge: nothing is launched.
+    /// </summary>
+    [TestCase(8, false, 7, 10.6f, 0f)]
+    [TestCase(5, false, 4, 10.6f, 0f)]
+    [TestCase(8, true, 8, 0f, 9.5f)]
+    public void Run_AStickyLauncherReleased_LaunchesTheCharge(int clip, bool held, int clipAfter, float next, float charge)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFPipebombLauncher", reloadsSingly: true, clip: clip);
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
+        player.PlayerLocal = player.PlayerLocal with { Buttons = InAttack };
+
+        Prediction().Run(list, Command(10f, held ? InAttack : 0), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.ChargeBeginTime, weapon.Weapon.ReloadMode).ShouldBe((clipAfter, next, charge, 0));
+        player.PlayerNetworked.NextAttack.ShouldBe(0f);
+        if (!held)
+        {
+            (weapon.Weapon.TimeWeaponIdle, weapon.Sequence).ShouldBe((10.4f, Fire));
+        }
+    }
+
+    /// <summary>
+    /// A held charge launches itself at `GetChargeMaxTime` (`tf_weapon_pipebomblauncher.h:75`): `TF_PIPEBOMB_MAX_CHARGE_TIME`'s
+    /// four seconds through `stickybomb_charge_rate`. Three seconds in, a launcher whose charge is 2.5 launches and one whose
+    /// charge is four does not. A lowered weapon skips the base frame and its attack (`tf_weaponbase.cpp:2443-2497`), and
+    /// `ItemPostFrame`'s own check after it (`tf_weapon_pipebomblauncher.cpp:169-178`) launches the same.
+    /// </summary>
+    [TestCase(0f, false, 8, 7f)]
+    [TestCase(-1.5f, false, 7, 0f)]
+    [TestCase(0f, true, 8, 7f)]
+    [TestCase(-1.5f, true, 7, 0f)]
+    public void Run_AStickyLauncherHeld_LaunchesAtItsMaximumCharge(float rate, bool lowered, int clip, float charge)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFPipebombLauncher", reloadsSingly: true, clip: 8);
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 7f, Lowered = lowered };
+        player.PlayerLocal = player.PlayerLocal with { Buttons = InAttack };
+        AttributeHooks hooks = OwnAttribute(player, "stickybomb_charge_rate", rate);
+
+        new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.ChargeBeginTime).ShouldBe((clip, charge));
+    }
+
+    /// <summary>
+    /// `CTFPipebombLauncher::SecondaryAttack` (`:428-469`) detonates through the client's own list of bombs and plays a
+    /// sound only when `m_iPipebombCount` is not zero, which the list does not hold, so that is refused; with none out it does
+    /// nothing, and the same command's press begins a charge.
+    /// </summary>
+    [TestCase(3, 0f)]
+    [TestCase(0, 10f)]
+    public void Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut(int bombs, float charge)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFPipebombLauncher", reloadsSingly: true, clip: 8);
+        player.PlayerClass = 4;
+        weapon.PipebombCount = bombs;
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        weapon.Weapon.ChargeBeginTime.ShouldBe(charge);
+    }
+
     /// <summary>Hooks over one additive attribute in the player's own list, which every hook he owns reads.</summary>
     private static AttributeHooks OwnAttribute(ClientEntity player, string attributeClass, float value)
     {
@@ -811,6 +892,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
+            ["scripts/tf_weapon_pipebomblauncher.txt"] = Script(8, "0.6", projectile: "projectile_pipe_remote"),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""

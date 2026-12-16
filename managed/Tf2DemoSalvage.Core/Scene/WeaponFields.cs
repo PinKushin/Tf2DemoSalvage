@@ -25,6 +25,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="LastFireTime">`m_flLastFireTime`.</param>
 /// <param name="Energy">`m_flEnergy`.</param>
 /// <param name="EffectBarRegenTime">`m_flEffectBarRegenTime`.</param>
+/// <param name="ChargeBeginTime">
+/// A pipebomb launcher's (and so a bow's) `m_flChargeBeginTime`, predicted (`tf_weapon_pipebomblauncher.cpp:59-63`) and sent
+/// to its owner alone (`DT_PipebombLauncherLocalData`, `:40-48`); 0, the constructor's, for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -41,7 +45,8 @@ public record struct WeaponSent(
     float ReloadPriorNextFire,
     float LastFireTime,
     float Energy,
-    float EffectBarRegenTime);
+    float EffectBarRegenTime,
+    float ChargeBeginTime = 0f);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>

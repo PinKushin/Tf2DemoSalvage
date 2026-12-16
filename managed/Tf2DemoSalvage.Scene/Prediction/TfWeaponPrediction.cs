@@ -62,7 +62,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// the rocket launcher with the Direct Hit and the Air Strike, whose client overrides act only under refused attributes
     /// (`auto_fires_full_clip`, `can_overload`) or play sounds (`tf_weapon_rocketlauncher.cpp:195-372`). The Beggar's
     /// Bazooka is the first of those; the Mortar has its own attack and frames. And `CTFGrenadeLauncher`, whose own attack is
-    /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run.
+    /// <c>GrenadePrimaryAttack</c>; `CTFCannon` charges and is not run. And `CTFPipebombLauncher`, whose charge is
+    /// <c>StickyPrimaryAttack</c>; its subclass the bow is not run.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -70,6 +71,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFPEPBrawlerBlaster", "CTFPistol", "CTFPistol_Scout", "CTFPistol_ScoutSecondary", "CTFSMG",
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
+        "CTFPipebombLauncher",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -256,6 +258,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _melee;
         private readonly bool _grenade;
         private readonly bool _fists;
+        private readonly bool _sticky;
         private bool _refused;
 
         public WeaponCommand(
@@ -269,6 +272,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _melee = Melee.Contains(item.ClassName ?? string.Empty);
             _grenade = item.ClassName == "CTFGrenadeLauncher";
             _fists = item.ClassName == "CTFFists";
+            _sticky = item.ClassName == "CTFPipebombLauncher";
             _owner = owner;
             _list = list;
             _player = player;
@@ -308,6 +312,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else
             {
                 ItemPostFrame();
+                if (_sticky && !_refused)
+                {
+                    StickyPostFrame();
+                }
             }
 
             _buttons.Buttons = cached;
@@ -465,6 +473,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // `CTFGrenadeLauncher::SecondaryAttack` is `GAME_DLL` alone (`tf_weapon_grenadelauncher.cpp:491-502`) and
                     // `ShouldBlockPrimaryFire` is false, so whether `CanPerformSecondaryAttack` says yes changes nothing.
                 }
+                else if (_sticky)
+                {
+                    // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) detonates through the
+                    // client's list of bombs, which the list does not hold, and changes nothing with none out. A demo shield
+                    // makes `CanPerformSecondaryAttack` true whatever the time (`tf_weaponbase.cpp:5851-5860`); the list does
+                    // not hold the shield either, so a demoman is taken to wear one, which refuses more and never less.
+                    if ((_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now) && _weapon.PipebombCount != 0 && CanAttack())
+                    {
+                        Refuse();
+                        return;
+                    }
+                }
                 else if (_player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
                 {
                     // A demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or a gun's `SecondaryAttack`.
@@ -527,6 +547,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_grenade)
                     {
                         GrenadePrimaryAttack();
+                    }
+                    else if (_sticky)
+                    {
+                        StickyPrimaryAttack();
                     }
                     else
                     {
@@ -647,6 +671,82 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 _sent.ReloadMode = ReloadStart;
             }
+        }
+
+        /// <summary>
+        /// `CTFPipebombLauncher::PrimaryAttack` (`tf_weapon_pipebomblauncher.cpp:185-232`). `m_iWeaponMode` is the primary
+        /// already, as this port runs no other mode; the charge sound is the client's effect. The client's
+        /// `TF_DETONATE_MODE_DOT` think highlights the bombs in view (`:224-230`, `:238-248`), on bombs the list does not hold.
+        /// </summary>
+        private void StickyPrimaryAttack()
+        {
+            if ((_sent.Clip1 <= 0 && _sent.Clip1 != -1) || _sent.NextPrimaryAttack > _now)
+            {
+                return;
+            }
+
+            if (!CanAttack())
+            {
+                _sent.ChargeBeginTime = 0f;
+                return;
+            }
+
+            if (_sent.ChargeBeginTime <= 0f)
+            {
+                _sent.ChargeBeginTime = _now;
+                SendWeaponAnim("ACT_VM_PULLBACK");
+            }
+            else if (_now - _sent.ChargeBeginTime >= ChargeMaxTime())
+            {
+                LaunchGrenade();
+            }
+        }
+
+        /// <summary>
+        /// `CTFPipebombLauncher::ItemPostFrame` after the base (`:156-180`): a released charge launches, and a held one at its
+        /// maximum, `m_bNoAutoRelease` being the bow's.
+        /// </summary>
+        /// <remarks>
+        /// `CTFPipebombLauncher::WeaponIdle` (`:251-273`) launches a release first, on the same condition: it runs only with
+        /// no attack held. Launching here instead leaves the same state, since the launch writes over all the base idle
+        /// writes and `ReloadSinglyPostFrame` between them waits for the idle time or meets the charge's refused
+        /// `Reload`. `m_bWantsToShoot` is set and cleared in that one call, so no command begins with it set.
+        /// </remarks>
+        private void StickyPostFrame()
+        {
+            if (_sent.ChargeBeginTime <= 0f)
+            {
+                return;
+            }
+
+            if ((_sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0 && (_buttons.ButtonReleased & InAttack) != 0)
+                || _now - _sent.ChargeBeginTime >= ChargeMaxTime())
+            {
+                LaunchGrenade();
+            }
+        }
+
+        /// <summary>`GetChargeMaxTime` (`tf_weapon_pipebomblauncher.h:75`): `TF_PIPEBOMB_MAX_CHARGE_TIME`, 4.</summary>
+        private float ChargeMaxTime() => OnWeapon("stickybomb_charge_rate", 4f);
+
+        /// <summary>
+        /// `CTFPipebombLauncher::LaunchGrenade` (`:278-351`). The client's `FirePipeBomb` returns no projectile, so the charge
+        /// time is not given to one; `m_flLastDenySoundTime` is read only by the refused detonation, and the statistics,
+        /// sounds and player animation change nothing here.
+        /// </summary>
+        private void LaunchGrenade()
+        {
+            CalcIsAttackCritical();
+            SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+            FireProjectile();
+            _sent.NextPrimaryAttack = _now + ApplyFireDelay(_script.Primary.TimeFireDelay);
+            _sent.TimeWeaponIdle = _now + SequenceDuration();
+            if (_local.ReloadsSingly)
+            {
+                _sent.ReloadMode = ReloadStart;
+            }
+
+            _sent.ChargeBeginTime = 0f;
         }
 
         /// <summary>`CTFPlayerShared::OnAttack`'s mark for death (`tf_player_shared.cpp:4641-4655`), refused.</summary>
@@ -1202,6 +1302,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFScatterGun::Reload`'s attribute, then `CTFWeaponBase::Reload` (`tf_weaponbase.cpp:1800-1836`).</summary>
         private bool Reload()
         {
+            // `CTFPipebombLauncher::Reload` refuses while charging (`tf_weapon_pipebomblauncher.cpp:643-649`).
+            if (_sticky && _sent.ChargeBeginTime > 0f)
+            {
+                return false;
+            }
+
             if (ScatterGuns.Contains(_className) && Int(OnWeapon("set_scattergun_no_reload_single", 0f)) == 1)
             {
                 _local.ReloadsSingly = false;

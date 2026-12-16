@@ -58424,8 +58424,21 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      demoman's swing still refuses at `EndClassSpecialSkill`, so his sword runs only its other frames.
      `CTFKatana::GetActivityWeaponRole` is the player's animation's. Tests:
      `Run_ASwordIdling_AsksADemomansHandsForTheSpecialActivity` (3),
-     `Run_ASwordThatDecapitatesIdling_IsRefusedForItsSoundRoll` (2), red first, sabotaged in two runs. Left: minigun,
-     flamethrower, sniper rifle, medigun, sticky launcher, bow, PDAs and builders, knife, robot arm, and the rest.
+     `Run_ASwordThatDecapitatesIdling_IsRefusedForItsSoundRoll` (2), red first, sabotaged in two runs.
+     **The sticky launcher landed 2026-12-15** (`CTFPipebombLauncher`). Core now receives `m_flChargeBeginTime` (predicted,
+     into `WeaponSent`) and `m_iPipebombCount` (networked only) from `DT_PipebombLauncherLocalData`
+     (`tf_weapon_pipebomblauncher.cpp:40-63`). A press begins the charge on `ACT_VM_PULLBACK` (`:185-232`). A release, or a
+     held charge at `GetChargeMaxTime` (4 s through `stickybomb_charge_rate`), launches it through `LaunchGrenade`
+     (`:278-351`). `Reload` refuses while charging (`:643-649`). The engine's `WeaponIdle` launch (`:251-273`) is folded
+     into the post-frame launch: it has the same condition, and the launch writes over all the idle writes, so a test cannot
+     tell them apart. `SecondaryAttack` (`:428-469`) refuses when bombs are out, because it detonates through the client's
+     bomb list, which we do not hold. A demoman is taken to wear a shield there. The charge sound, the statistics and the
+     Scottish Resistance's bomb highlight think (`:224-248`, drawn on the bombs) are effects that are not ported. Tests:
+     `Run_AStickyLauncherPressed_BeginsTheChargeOnThePullback`, `Run_AStickyLauncherReleased_LaunchesTheCharge` (3),
+     `Run_AStickyLauncherHeld_LaunchesAtItsMaximumCharge` (4, including the lowered weapon, whose launch can only be
+     the post-frame's), `Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut` (2), and two more fields in
+     `Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads`. All red first, sabotaged in two disjoint runs. Left:
+     minigun, flamethrower, sniper rifle, medigun, bow, PDAs and builders, knife, robot arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

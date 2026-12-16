@@ -513,6 +513,12 @@ public sealed class ClientEntity
     public float ObservedCritChance { get; set; }
 
     /// <summary>
+    /// A pipebomb launcher's `m_iPipebombCount` (`DT_PipebombLauncherLocalData`, `tf_weapon_pipebomblauncher.cpp:40-48`),
+    /// networked "for prediction purposes" and not predicted (`tf_weapon_pipebomblauncher.h:100-105`); 0 until sent.
+    /// </summary>
+    public int PipebombCount { get; set; }
+
+    /// <summary>
     /// A TF weapon's `m_iConsecutiveShots` (`DT_TFWeaponBase`), networked and not predicted, so a predicted shot adds to it
     /// until the next packet sets it.
     /// </summary>

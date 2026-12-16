@@ -164,6 +164,8 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                     Property(0, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(4)),
                     Property(1, "DT_TFWeaponBase", "m_nKillComboCount", PropertyValue.FromInt(2)),
                     Property(2, "DT_LocalTFWeaponData", "m_flObservedCritChance", PropertyValue.FromFloat(0.125f), SendPropType.Float),
+                    Property(3, "DT_PipebombLauncherLocalData", "m_iPipebombCount", PropertyValue.FromInt(5)),
+                    Property(4, "DT_PipebombLauncherLocalData", "m_flChargeBeginTime", PropertyValue.FromFloat(9.25f), SendPropType.Float),
                 ]
                 : []);
         DecodedEntity player = new(
@@ -187,7 +189,8 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
 
         ClientEntity held = list.Get(Weapon)!;
         ClientEntity owner = list.Get(Player)!;
-        (held.ConsecutiveShots, held.KillComboCount, held.ObservedCritChance).ShouldBe(sent ? (4, 2, 0.125f) : (0, 0, 0f));
+        (held.ConsecutiveShots, held.KillComboCount, held.ObservedCritChance, held.PipebombCount, held.Weapon.ChargeBeginTime)
+            .ShouldBe(sent ? (4, 2, 0.125f, 5, 9.25f) : (0, 0, 0f, 0, 0f));
         (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda, owner.Decapitations)
             .ShouldBe(sent ? (160, 7.5f, true, true, true, 3) : (0, 0f, false, false, false, 0));
     }
