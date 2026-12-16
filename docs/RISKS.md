@@ -59081,8 +59081,8 @@ every predictable, or only the local player while he observes, at `m_nTickBase �
 Not ported in this part, each a known difference from the engine:
 - Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared. The weapons' fields are
   B946 (D290).
-- The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
-  occupant of a wrapped slot.
+- ~~The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
+  occupant of a wrapped slot~~: fixed 2026-12-16, the slots paragraph below.
 - ~~`CheckError`'s view smoothing (`NotePredictionError`, `m_vecPredictionError`)~~: nothing to port.
   `GetPredictionErrorSmoothingVector` returns zero while a demo plays (`c_baseplayer.cpp:2715-2720`). Its own `ResetLatched` (`c_baseplayer.cpp:2641-2660`) needs no port. *Arithmetic:* it fires only for an origin
   error longer than `MIN_PREDICTION_EPSILON`, 0.5 (`prediction.cpp:180`, `prediction_private.h:28`). Such an error has a
@@ -59094,7 +59094,10 @@ Not ported in this part, each a known difference from the engine:
   (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`, which `DemoHost` now calls for a full packet) or a shutdown
   clears that, as each zeroes `m_nCommandsPredicted` (`ComputeFirstCommandToExecute`, `:1445-1491`, `:1559`). Test:
   `RunPrediction_ACommandAnEarlierFrameLatched_KeepsItsFirstLatchUntilAFullPacket`. Sabotage: the skip removed reddened
-  the case without a full packet.
+  the case without a full packet. **Partly wrong, corrected 2026-12-16** (the slots paragraph below): without an
+  acknowledgement the newest command runs again every frame, and a world update that runs no new command zeroes the
+  count, so the next frame runs them all again. That test is replaced by
+  `RunPrediction_WithNoNewWorldUpdate_RunsOnlyTheNewestCommandAgain`.
 - ~~`_Update` sets the local player's `m_angRotation` to the engine's view angles, so each latch holds them~~: wrong, and
   fixed 2026-12-15 with the restore it missed. `_Update` sets `m_angRotation` (a plain field, `c_baseentity.cpp:524`) to
   `cl.viewangles` first (`prediction.cpp:1750-1754`). The restore then puts back what the packet left
@@ -59151,6 +59154,47 @@ a delta's entities. `PostNetworkDataReceived` now clears the error first and re-
   inside a played synthetic demo. Sabotage: the call moved to full packets reddened the off case.
 
 Not ported: `ShutdownPredictables` releasing client-created entities (the port creates none).
+
+**The predicted slots are counted from the acknowledgement, fixed 2026-12-16 (same branch).** Read from published source:
+- `PerformPrediction` runs command `incoming_acknowledged + i` from `i = 1 + skipahead`, stores it in slot `i − 1` and sets
+  `m_nCommandsPredicted = i` (`prediction.cpp:1611-1679`). So a slot is a position after the last acknowledgement, not a
+  command number. `GetPredictedFrame` reads `slot % MULTIPLAYER_BACKUP` and holds whatever last filled it
+  (`c_baseentity.cpp:5262-5272`); `InitPredictable` first fills every slot with the entity's state (`:4561-4585`).
+- `ComputeFirstCommandToExecute` (`prediction.cpp:1434-1565`), under `cl_pred_optimize 2`: with nothing acknowledged
+  since the last `_Update`, `skipahead = MIN( outgoing_command − ( incoming_acknowledged + 1 ), m_nCommandsPredicted )`,
+  so every command but the newest is restored from its slot and the newest runs again (`:1445-1462`). With an
+  acknowledgement and no errors, the last frame's final slot is restored, the slots shift down by the commands
+  acknowledged (`ShiftIntermediateDataForward`, `c_baseentity.cpp:5227-5256`), and only newer commands run
+  (`:1471-1492`). With errors, the reset. Then `m_nCommandsPredicted`, the errors and `m_nServerCommandsAcknowledged` are
+  zeroed (`:1559-1562`), and only a command that runs sets the count again. So a frame that runs nothing leaves 0, and
+  the next frame runs every command again from the original.
+- `CPrediction::PostNetworkDataReceived` adds each packet's count to `m_nServerCommandsAcknowledged` (`:434`) and checks
+  each predictable while the sum is above 0, against slot `sum − 1` (`c_baseentity.cpp:4672`, `:4694`). A second packet
+  before an `_Update` is checked even if it acknowledges nothing new, and an acknowledgement past what was predicted is
+  checked against an older frame's slot, or the one `InitPredictable` filled.
+- `C_BaseEntity::PreEntityPacketReceived( commands_acknowledged )` reads slot `commands_acknowledged − 1` with the packet's
+  own count (`c_baseentity.cpp:4613-4639`). After a second packet with no prediction between, which happens here only
+  while skipping, that is an older command's slot.
+
+The port held every slot by command number, latched only past the newest command it had latched, and checked only a
+command it found by number. `ClientEntity` now keeps the engine's positional slots, each with the copied fields and the
+origin and velocity the check compares. `InitPredictable`'s fill and `ShiftIntermediateDataForward` are ported, and
+`ClientEntityList` keeps both counts and computes `skipahead` as the engine does. `received_new_world_update` is not
+kept, and that is equivalent here, not a gap. Every acknowledgement arrives with one (`PostNetworkDataReceived` runs
+only at the end of an entity update), so the flag decides no branch. Where it skips `RestoreOriginalEntityState`, the
+restore that follows writes a whole slot. *Arithmetic, from the read above.* Tests in
+`ClientEntityPredictionConformanceTests`, each red before (5 of 45 with the PreEntity test):
+`RunPrediction_WithNoNewWorldUpdate_RunsOnlyTheNewestCommandAgain`, `…AfterAWorldUpdateThatRanNoCommand_RunsEveryCommandAgain`,
+`PostNetworkDataReceived_AnAcknowledgementPastTheCommandsPredicted_ChecksTheSlotAsAnEarlierFrameLeftIt`,
+`…ASecondPacketAcknowledgingNothingNew_IsStillChecked` and `…AfterAFrameThatShiftedTheSlots_ChecksTheCommandItAcknowledges`.
+The PreEntity test is `ClientEntityPredictedFieldsConformanceTests.PreEntityPacketReceived_AfterAnotherPacketSinceThePrediction_ReadsTheSlotByItsOwnCount`.
+Five sabotages, one at a time, each reddened only its own cases: no shift (1), the sum replaced by the packet's count
+(2), no zeroing (1), no fill (1), and `skipahead` without its `− 1` (1). The host test
+`RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory` handed prediction every buffered command,
+the acknowledged ones too. It now hands the ones past the acknowledgement, as `PerformPrediction` runs them.
+Not ported: `RecorderPrediction` (Scene) simulates every command from the packet's state each frame, where the engine
+starts a skipped command's successors from its slot. Within the check's tolerances the two agree. That input is the
+timeline's interim, closed by D283.
 
 **Fixed 2026-12-15: the `CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities**
 (`0x1800881c0`). Read 2026-12-15, all engine.dll:

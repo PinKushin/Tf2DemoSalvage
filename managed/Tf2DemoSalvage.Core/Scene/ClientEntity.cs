@@ -872,10 +872,13 @@ public sealed class ClientEntity
     internal PredictedFields? OriginalPredicted { get; set; }
 
     /// <summary>
-    /// Each predicted command's slot (`StorePredictionResults`, `prediction.cpp:1646`), kept by its sequence in a ring of
-    /// `MULTIPLAYER_BACKUP` (`c_baseentity.h:109`), so a slot answers only for the command that filled it.
+    /// `m_pIntermediateData` (`c_baseentity.h:109`): `MULTIPLAYER_BACKUP` slots, slot `i − 1` filled by the `i`th command a
+    /// frame predicts (`StorePredictionResults`, `prediction.cpp:1646`), so counted from the acknowledgement that frame
+    /// predicted from, and holding whatever last filled it. Each keeps the copied fields and the networked origin and
+    /// velocity the acknowledgement's check compares (`c_baseentity.cpp:487`, `:498`). Null until `InitPredictable` fills
+    /// them; an entity made predictable without it restores the original from one.
     /// </summary>
-    private readonly (int Sequence, PredictedFields Fields)?[] _predictedFrames = new (int, PredictedFields)?[CommandBuffer.MultiplayerBackup];
+    private readonly PredictedSlot?[] _predictedFrames = new PredictedSlot?[CommandBuffer.MultiplayerBackup];
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
@@ -929,15 +932,34 @@ public sealed class ClientEntity
         }
     }
 
-    /// <summary>Stores the fields as command <paramref name="sequence"/> left them.</summary>
-    internal void StorePredicted(int sequence) => _predictedFrames[FrameSlot(sequence)] = (sequence, SavePredicted());
+    /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>
+    internal void StorePredicted(int slot, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity) =>
+        _predictedFrames[slot % CommandBuffer.MultiplayerBackup] = new PredictedSlot(SavePredicted(), origin, velocity);
 
-    /// <summary>The fields command <paramref name="sequence"/> left, or null where its slot holds another command or none.</summary>
-    internal PredictedFields? PredictedAfter(int sequence) =>
-        _predictedFrames[FrameSlot(sequence)] is { } held && held.Sequence == sequence ? held.Fields : null;
+    /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
+    internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames[slot % CommandBuffer.MultiplayerBackup];
 
-    private static int FrameSlot(int sequence) =>
-        ((sequence % CommandBuffer.MultiplayerBackup) + CommandBuffer.MultiplayerBackup) % CommandBuffer.MultiplayerBackup;
+    /// <summary>
+    /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we
+    /// don't get an error saying we mispredicted any values which are still at their initial values".
+    /// </summary>
+    internal void InitPredicted()
+    {
+        OriginalPredicted = SavePredicted();
+        PredictedSlot initial = new(OriginalPredicted.Value, (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]), (Velocity[0], Velocity[1], Velocity[2]));
+        System.Array.Fill(_predictedFrames, initial);
+    }
+
+    /// <summary>
+    /// `ShiftIntermediateDataForward( slots_to_remove, number_of_commands_run )` (`c_baseentity.cpp:5227-5256`): the first
+    /// slots moved to the end of the run, the rest forward.
+    /// </summary>
+    internal void ShiftPredicted(int remove, int run)
+    {
+        PredictedSlot?[] saved = _predictedFrames[..remove];
+        System.Array.Copy(_predictedFrames, remove, _predictedFrames, 0, run - remove);
+        saved.CopyTo(_predictedFrames, run - remove);
+    }
 
     /// <summary>`DestroyIntermediateData` (`c_baseentity.cpp:4547-4556`): every slot, the original too.</summary>
     internal void DestroyPredicted()

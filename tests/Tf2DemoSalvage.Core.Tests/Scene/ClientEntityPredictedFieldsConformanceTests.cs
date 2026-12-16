@@ -120,6 +120,30 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     }
 
     /// <summary>
+    /// `C_BaseEntity::PreEntityPacketReceived( commands_acknowledged )` reads slot `commands_acknowledged − 1`
+    /// (`c_baseentity.cpp:4613-4639`), this packet's own count (`command_ack − last_command_ack`, engine.dll `0x1800881ef`),
+    /// while the slots count from the last `_Update`. Commands 10 and 11 each set `m_flAnimTime` to their curtime. A packet
+    /// acknowledging 10 ends, then, with no prediction between (a skip, which runs none), one acknowledging 11 counts 1 and
+    /// takes slot 0: command 10's. The control: with no packet between, it counts 2 and takes 11's slot.
+    /// </summary>
+    [TestCase(true, 10 * Tick)]
+    [TestCase(false, 11 * Tick)]
+    public void PreEntityPacketReceived_AfterAnotherPacketSinceThePrediction_ReadsTheSlotByItsOwnCount(bool packetBetween, float animTime)
+    {
+        (ClientEntityList list, ClientEntity viewModel) = WithPredictedViewModel();
+        list.CommandSimulation = (_, command, _) => viewModel.AnimTime = command.ChangeTime;
+        list.RunPrediction(Frame(10, 11));
+        if (packetBetween)
+        {
+            list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 101);
+        }
+
+        list.PreEntityPacketReceived(11);
+
+        viewModel.AnimTime.ShouldBe(animTime);
+    }
+
+    /// <summary>
     /// `CBaseViewModel::SendViewModelMatchingSequence` on the client (`baseviewmodel_shared.cpp:357-379`): the sequence,
     /// the animation parity stepped in three bits (`:33`, `:363`) and caught up, `m_flAnimTime` the command's curtime, the
     /// cycle 0, then `ResetSequenceInfo` (`c_baseanimating.cpp:5551-5580`): playback rate 1 and the new-sequence parity

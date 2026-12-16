@@ -914,50 +914,29 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
         }
 
-        if (ResetAfterAckErrors(local))
-        {
-            _latchedThrough = null;
-        }
-
-        // The copied fields likewise: the last predicted command's slot where `cl_pred_optimize 2` skips ahead to it
-        // (`:1471-1485`, or `:1445-1455` without a new world update), else the original (`:1781-1784`).
-        foreach (ClientEntity entity in All)
-        {
-            if (!entity.Predictable)
-            {
-                continue;
-            }
-
-            if (_latchedThrough is { } through && entity.PredictedAfter(through) is { } slot)
-            {
-                entity.RestorePredicted(slot, PredictionCopy.Everything);
-            }
-            else if (entity.OriginalPredicted is { } original)
-            {
-                entity.RestorePredicted(original, PredictionCopy.Everything);
-            }
-        }
+        // The copied fields: `RestoreOriginalEntityState` (`:1781-1784`), then `ComputeFirstCommandToExecute`'s restore.
+        // The engine skips the first without a new world update (`received_new_world_update`, `:1716-1726`), where the second
+        // always restores a whole slot, so the order of the two decides nothing; and here every acknowledgement comes with
+        // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
+        RestorePredictedFrame(-1);
+        int skip = FirstCommandToExecute(local, frame?.Commands.Count ?? 0);
 
         if (frame is not { Commands.Count: > 0 } predicted)
         {
             return;
         }
 
-        _predicted = [.. predicted.Commands];
-        foreach (PredictedCommand command in predicted.Commands)
+        // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`.
+        for (int index = 0; index < predicted.Commands.Count; index++)
         {
+            PredictedCommand command = predicted.Commands[index];
             local.Origin[0] = command.Origin.X;
             local.Origin[1] = command.Origin.Y;
             local.Origin[2] = command.Origin.Z;
-
-            // `cl_pred_optimize 2`, the default (`prediction.cpp:46`): a command an earlier frame predicted is restored, not
-            // run again, so its latch is the first one (`ComputeFirstCommandToExecute`, `:1445-1491`).
-            if (command.Sequence <= _latchedThrough)
+            if (index < skip)
             {
                 continue;
             }
-
-            _latchedThrough = command.Sequence;
 
             // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its effects
             // only the first time it is predicted (`:1208`, `:1632`, `:1675`).
@@ -982,17 +961,19 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 }
             }
 
-            // `StorePredictionResults( i − 1 )` (`:1646`).
-            if (command.Sequence is { } stored)
+            // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
+            foreach (ClientEntity entity in All)
             {
-                foreach (ClientEntity entity in All)
+                if (entity.Predictable)
                 {
-                    if (entity.Predictable)
-                    {
-                        entity.StorePredicted(stored);
-                    }
+                    entity.StorePredicted(
+                        index,
+                        entity == local ? command.Origin : (entity.NetworkOrigin[0], entity.NetworkOrigin[1], entity.NetworkOrigin[2]),
+                        entity == local ? command.Velocity : (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]));
                 }
             }
+
+            _commandsPredicted = index + 1;
         }
 
         local.FinalPredictedTime = predicted.FinalPredictedTime;
@@ -1007,9 +988,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
     private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
         (entity.Angles[0], entity.Angles[1], entity.Angles[2]) = angles;
-
-    /// <summary>The commands the last <see cref="RunPrediction"/> ran, which the next packet's state is checked against.</summary>
-    private PredictedCommand[] _predicted = [];
 
     /// <summary>`last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); null before the first packet.</summary>
     private int? _lastCommandAck;
@@ -1037,16 +1015,18 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <param name="tickBase">His networked `m_nTickBase`.</param>
     /// <param name="observing">Whether he has an observer target.</param>
     /// <remarks>
-    /// **Not ported:** every other `PC_NETWORKED_ONLY` field the engine compares, because this port predicts only the origin
-    /// and velocity; the slot the engine reads wraps at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`), so a command
-    /// acknowledged past the ones last predicted is compared with a slot an earlier frame left, where this checks nothing; and
-    /// `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`).
+    /// The count is added to `m_nServerCommandsAcknowledged`, and the check reads that sum's slot whatever filled it: an
+    /// acknowledgement past the commands last predicted is compared with what an earlier frame, or `InitPredictable`, left.
+    /// **Not ported:** every other `PC_NETWORKED_ONLY` field the engine compares (B946), because this port predicts only the
+    /// origin and velocity; and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
+    /// never shows.
     /// </remarks>
     public void PostNetworkDataReceived(
         int commandAck, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity, int tickBase, bool observing = false)
     {
         int acknowledged = commandAck - (_lastCommandAck ?? 0);
         _lastCommandAck = commandAck;
+        _serverCommandsAcknowledged += acknowledged;
 
         // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
         // the first's errors with its own.
@@ -1077,18 +1057,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             return;
         }
 
-        if (ClientPredicts && acknowledged > 0 && local.Predictable)
+        // The slot is the sum's (`c_baseentity.cpp:4694`), whatever last filled it.
+        if (ClientPredicts && _serverCommandsAcknowledged > 0 && local.Predictable &&
+            local.PredictedFrame(_serverCommandsAcknowledged - 1) is { } slot &&
+            (Differs(slot.Origin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance)))
         {
-            foreach (PredictedCommand command in _predicted)
-            {
-                if (command.Sequence == commandAck &&
-                    (Differs(command.Origin, origin, CoordTolerance) || Differs(command.Velocity, velocity, VelocityTolerance)))
-                {
-                    _previousAckHadErrors = true;
-                    _observing = observing;
-                    _errorTickBase = tickBase;
-                }
-            }
+            _previousAckHadErrors = true;
+            _observing = observing;
+            _errorTickBase = tickBase;
         }
 
         // `cl_predict` turned on since the last acknowledgement: `ReinitPredictables` (`prediction.cpp:578-590`, `:250-270`).
@@ -1119,8 +1095,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     /// <param name="commandAck">This packet's `command_ack`; null where it carries none, which acknowledges nothing.</param>
     /// <remarks>
-    /// Where the newest acknowledged command was never predicted, the engine reads whatever its slot last held; this port
-    /// keeps slots by sequence and restores the original instead.
+    /// The slot is `commands_acknowledged − 1` by this packet's own count, while the slots count from the last `_Update`: after
+    /// another packet with no prediction between (a skip runs none), it is an older command's slot, as in the engine.
     /// </remarks>
     public void PreEntityPacketReceived(int? commandAck = null)
     {
@@ -1140,9 +1116,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     continue;
                 }
 
-                if (acknowledged > 0 && commandAck is { } ack && entity.PredictedAfter(ack) is { } slot)
+                if (acknowledged > 0 && entity.PredictedFrame(acknowledged - 1) is { } slot)
                 {
-                    entity.RestorePredicted(slot, PredictionCopy.NonNetworkedOnly);
+                    entity.RestorePredicted(slot.Fields, PredictionCopy.NonNetworkedOnly);
                     entity.RestorePredicted(original, PredictionCopy.NetworkedOnly);
                 }
                 else
@@ -1159,9 +1135,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             entity.Predictable = false;
             entity.DestroyPredicted();
         }
-
-        _predicted = [];
-        _latchedThrough = null;
     }
 
     /// <summary>
@@ -1172,12 +1145,22 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// </summary>
     private void CheckInitPredictable(ClientEntity entity)
     {
-        if (ClientPredicts &&
+        // `IsIntermediateDataAllocated` (`:2706`): once, until a shutdown destroys the slots.
+        if (ClientPredicts && !entity.Predictable &&
             ((entity.IsPlayer && entity.Index == LocalPlayer) ||
              (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer) ||
              (entity.IsTfWeapon && entity.WeaponOwner == LocalPlayer)))
         {
+            // `InitPredictable` (`:4561-4585`): its `PostNetworkDataReceived( 0 )` saves the original, then every slot
+            // takes a copy.
             entity.Predictable = true;
+            foreach (VarMapEntry entry in entity.Vars)
+            {
+                entry.Original ??= new float[entry.Data.Length];
+                entry.Data.CopyTo(entry.Original, 0);
+            }
+
+            entity.InitPredicted();
         }
     }
 
@@ -1193,44 +1176,101 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         MathF.Abs(predicted.Z - networked.Z) > tolerance;
 
     /// <summary>
-    /// `CPrediction::ComputeFirstCommandToExecute`'s reset after an acknowledgement with errors (`prediction.cpp:1495-1553`):
-    /// at `GetTimeBase() − TICK_INTERVAL`, every predictable's history reset to its last received state, or only the local
-    /// player's while he has an observer target. `_Update` restores the networked state first, so each is moved there before
-    /// its history is seeded (as `ProcessTeleportList` does, `MoveToLastReceivedPosition`).
+    /// `CPrediction::ComputeFirstCommandToExecute` (`prediction.cpp:1434-1565`), with `cl_pred_optimize 2`, the default
+    /// (`:46`). Without a new world update, or one that acknowledged nothing, every command but the newest is skipped, at
+    /// most as many as the last frame ran, and their last one's slot restored (`:1445-1462`). With one and no errors, the
+    /// last frame's final slot is restored and the slots shifted by the commands acknowledged, so only newer commands run
+    /// (`:1471-1492`). With errors, at `GetTimeBase() − TICK_INTERVAL`, every predictable's history is reset to its last
+    /// received state, or only the local player's while he has an observer target (`:1495-1553`); `_Update` restored the
+    /// networked state first, so each is moved there before its history is seeded (as `ProcessTeleportList` does,
+    /// `MoveToLastReceivedPosition`). Then the counts and the errors are zeroed (`:1559-1562`).
     /// </summary>
-    /// <returns>Whether it reset, which makes `_Update` predict every command again (`:1491-1553`).</returns>
-    private bool ResetAfterAckErrors(ClientEntity local)
+    /// <param name="local">The local player.</param>
+    /// <param name="count">
+    /// The commands from `incoming_acknowledged + 1` to `outgoing_command`: what <c>RecorderPrediction.Pending</c> hands over,
+    /// which stops early only where `PerformPrediction` itself would.
+    /// </param>
+    /// <returns>`skipahead`: how many commands are restored rather than run.</returns>
+    private int FirstCommandToExecute(ClientEntity local, int count)
     {
-        if (!_previousAckHadErrors)
+        int skip = 0;
+        if (_serverCommandsAcknowledged == 0)
         {
-            return false;
+            skip = Math.Min(Math.Max(0, count - 1), _commandsPredicted);
+            RestorePredictedFrame(skip - 1);
         }
-
-        _previousAckHadErrors = false;
-        float curtime = (_errorTickBase * IntervalPerTick) - IntervalPerTick;
-        foreach (ClientEntity entity in All)
+        else if (!_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted)
         {
-            if (entity.Predictable && (!_observing || entity == local))
+            RestorePredictedFrame(_commandsPredicted - 1);
+            foreach (ClientEntity entity in All)
             {
-                entity.MoveToLastReceivedPosition(true);
-                ResetLatched(entity, curtime);
+                if (entity.Predictable)
+                {
+                    entity.ShiftPredicted(_serverCommandsAcknowledged, _commandsPredicted);
+                }
+            }
+
+            skip = _commandsPredicted - _serverCommandsAcknowledged;
+        }
+        else if (_previousAckHadErrors)
+        {
+            float curtime = (_errorTickBase * IntervalPerTick) - IntervalPerTick;
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable && (!_observing || entity == local))
+                {
+                    entity.MoveToLastReceivedPosition(true);
+                    ResetLatched(entity, curtime);
+                }
             }
         }
 
-        return true;
+        _commandsPredicted = 0;
+        _previousAckHadErrors = false;
+        _serverCommandsAcknowledged = 0;
+        return skip;
     }
 
     /// <summary>
-    /// The newest command whose latch stands: <c>m_nCommandsPredicted</c>'s reach (`prediction.cpp:1445-1491`). Null after a
-    /// reset, a full packet (`OnReceivedUncompressedPacket`, `:276-283`) or a shutdown, when every command is predicted again.
+    /// `RestoreEntityToPredictedFrame` (`prediction.cpp:1395-1425`): every predictable's copied fields from slot
+    /// <paramref name="slot"/>, or from the original for `SLOT_ORIGINALDATA`, -1 (`c_baseentity.h:825`).
     /// </summary>
-    private int? _latchedThrough;
+    private void RestorePredictedFrame(int slot)
+    {
+        foreach (ClientEntity entity in All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            if (slot >= 0 && entity.PredictedFrame(slot) is { } held)
+            {
+                entity.RestorePredicted(held.Fields, PredictionCopy.Everything);
+            }
+            else if (entity.OriginalPredicted is { } original)
+            {
+                entity.RestorePredicted(original, PredictionCopy.Everything);
+            }
+        }
+    }
+
+    /// <summary>`m_nCommandsPredicted`: how many commands the last frame ran, set by each (`prediction.cpp:1648`).</summary>
+    private int _commandsPredicted;
+
+    /// <summary>`m_nServerCommandsAcknowledged`: the commands acknowledged since the last `_Update` (`:434`, `:1562`).</summary>
+    private int _serverCommandsAcknowledged;
 
     /// <summary>
     /// `CPrediction::OnReceivedUncompressedPacket` (`prediction.cpp:276-283`), which `ProcessPacketEntities` calls for a full
-    /// packet (engine.dll `0x1801f9620`): nothing counts as predicted, so the next frame runs and latches every command.
+    /// packet (engine.dll `0x1801f9620`): nothing counts as predicted or acknowledged. Its `m_nPreviousStartFrame = -1` makes
+    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction"/>).
     /// </summary>
-    public void OnReceivedUncompressedPacket() => _latchedThrough = null;
+    public void OnReceivedUncompressedPacket()
+    {
+        _commandsPredicted = 0;
+        _serverCommandsAcknowledged = 0;
+    }
 
     /// <summary>
     /// The newest command predicted at least once: `cmd->hasbeenpredicted` (`prediction.cpp:1632`, `:1675`), which a full
