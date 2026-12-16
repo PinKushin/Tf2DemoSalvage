@@ -58874,6 +58874,16 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      passed while the class was unsupported, as predicted. Sabotage: one run per assembly, 5 red against 5 predicted.
      Neighbours: Scene 1059; Core 588 passed, 1 skipped.
      Left: the rest.
+
+     **The Dragon's Fury (2026-12-16):** `CTFWeaponFlameBall` is ported (`tf_weapon_dragons_fury.cpp`,
+     `tf_weapon_dragons_fury.h`; read from published source). Its `ItemPostFrame` calls no base, so it never asks
+     `m_bLowered` or `m_bInReload`, and it idles with the attack held before it is due. The secondary (when it can attack)
+     and the due attack both need full pressure. The pressure is `m_flItemChargeMeter` on the player, which only the
+     timeline reads; the predicted player does not hold it. So both refuse whatever the pressure. That refuses more than
+     needed (a press between shots), never less. The idle is the flamethrower's, which also idles `m_iWeaponState`.
+     Tests: three idle cases with the lowered flamethrower as the control, two refusal cases. Red first (3 of 316).
+     Sabotage: one run, 5 red against 5 predicted. Neighbours: Scene 1065.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

@@ -89,7 +89,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands. And the Righteous Bison's
     /// `CTFRaygun`, the Pomson's `CTFDRGPomson` and the Cow Mangler's `CTFParticleCannon`, energy weapons predicted only
     /// at a full charge, the Mangler's only with no charged shot under way. And the Classic's `CTFSniperRifleClassic`,
-    /// predicted only idling: its zoom, charge and shot refuse.
+    /// predicted only idling: its zoom, charge and shot refuse. And the Dragon's Fury's `CTFWeaponFlameBall`, likewise
+    /// predicted only idling.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -102,7 +103,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
-        "CTFSniperRifleClassic",
+        "CTFSniperRifleClassic", "CTFWeaponFlameBall",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -490,6 +491,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_className == "CTFSniperRifleClassic")
             {
                 ClassicPostFrame();
+            }
+            else if (_className == "CTFWeaponFlameBall")
+            {
+                FlameBallPostFrame();
             }
             else if (_medigun)
             {
@@ -1673,6 +1678,27 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             Refuse();
+        }
+
+        /// <summary>
+        /// `CTFWeaponFlameBall::ItemPostFrame` (`tf_weapon_dragons_fury.cpp:245-278`), which calls no base, so it never asks
+        /// `m_bLowered` or `m_bInReload`. The secondary when it can attack and the attack when due each need full pressure,
+        /// `m_flItemChargeMeter`, which is not held here; at full pressure they airblast and launch the server's fireball. So
+        /// each refuses, whatever the pressure. Anything else idles, `CTFFlameThrower::WeaponIdle` (`:480-485`).
+        /// </summary>
+        private void FlameBallPostFrame()
+        {
+            if (((_buttons.Buttons & InAttack2) != 0 && CanAttack()) || ((_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now))
+            {
+                Refuse();
+                return;
+            }
+
+            if (!ReloadOrSwitchWeapons())
+            {
+                WeaponIdle();
+                SetFlameState(FlameIdle);
+            }
         }
 
         /// <summary>

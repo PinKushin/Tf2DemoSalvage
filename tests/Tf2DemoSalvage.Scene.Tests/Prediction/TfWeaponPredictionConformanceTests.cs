@@ -1695,9 +1695,30 @@ public sealed class TfWeaponPredictionConformanceTests
         return (list, player, weapon, viewModel);
     }
 
-    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildFlamethrower(int state, int ammo = 200)
+    /// <summary>
+    /// `CTFWeaponFlameBall::ItemPostFrame` (`tf_weapon_dragons_fury.cpp:245-278`) calls no base, so neither `m_bLowered`
+    /// nor a held attack before `m_flNextPrimaryAttack` keeps it from `CTFFlameThrower::WeaponIdle` (`:480-485`), which
+    /// idles the state. The control is the flamethrower lowered, whose base frame returns before its idle.
+    /// </summary>
+    [TestCase("CTFWeaponFlameBall", 0, false, Idle, FlameIdle)]
+    [TestCase("CTFWeaponFlameBall", InAttack, false, Idle, FlameIdle)]
+    [TestCase("CTFWeaponFlameBall", 0, true, Idle, FlameIdle)]
+    [TestCase("CTFFlameThrower", 0, true, 0, FlameFiring)]
+    public void Run_ADragonsFuryDueItsIdle_IdlesLoweredOrWithTheAttackHeldBeforeItIsDue(
+        string className, int buttons, bool lowered, int sequence, int state)
     {
-        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFFlameThrower", reloadsSingly: false, clip: -1, ammo: ammo);
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameFiring, className: className);
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 20f, Lowered = lowered };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Sequence, weapon.Weapon.WeaponState).ShouldBe((sequence, state));
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildFlamethrower(
+        int state, int ammo = 200, string className = "CTFFlameThrower")
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build(className, reloadsSingly: false, clip: -1, ammo: ammo);
         player.PlayerClass = 7;
         weapon.Weapon = weapon.Weapon with { WeaponState = state };
         return (list, player, weapon, viewModel);
@@ -1934,6 +1955,8 @@ public sealed class TfWeaponPredictionConformanceTests
         ClassicZoom,
         ClassicCharge,
         ClassicFire,
+        FlameBallAirblast,
+        FlameBallShot,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -2000,6 +2023,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ClassicZoom)]
     [TestCase(Refusal.ClassicCharge)]
     [TestCase(Refusal.ClassicFire)]
+    [TestCase(Refusal.FlameBallAirblast)]
+    [TestCase(Refusal.FlameBallShot)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2038,6 +2063,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
                     Refusal.ParticleCannonCharging => "CTFParticleCannon",
                     >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire => "CTFSniperRifleClassic",
+                    Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2062,6 +2088,14 @@ public sealed class TfWeaponPredictionConformanceTests
             // A sniper's Classic due its idle, so an unrefused frame would send it.
             player.PlayerClass = 2;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+        }
+
+        if (refusal is Refusal.FlameBallAirblast or Refusal.FlameBallShot)
+        {
+            // A pyro's Dragon's Fury firing and due its idle, so an unrefused frame would idle both.
+            player.PlayerClass = 7;
+            weapon.Weapon = weapon.Weapon with { Clip1 = -1, WeaponState = FlameFiring };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
@@ -2403,6 +2437,15 @@ public sealed class TfWeaponPredictionConformanceTests
                 // The attack released mid-charge fires, a hitscan shot this port does not trace.
                 weapon.Weapon = weapon.Weapon with { Charging = true };
                 break;
+            case Refusal.FlameBallAirblast:
+                // The secondary airblasts at full pressure, and the pressure, `m_flItemChargeMeter`, is not held here
+                // (`tf_weapon_dragons_fury.cpp:196-234`).
+                buttons = InAttack2;
+                break;
+            case Refusal.FlameBallShot:
+                // A due attack at full pressure launches `tf_projectile_balloffire`, the server's (`:83-194`).
+                buttons = InAttack;
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2478,6 +2521,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_pipebomblauncher.txt"] = Script(8, "0.6", projectile: "projectile_pipe_remote"),
             ["scripts/tf_weapon_minigun.txt"] = Script(-1, "0.1", rapid: 1),
             ["scripts/tf_weapon_flamethrower.txt"] = Script(-1, "0.04", rapid: 1),
+            ["scripts/tf_weapon_rocketlauncher_fireball.txt"] = Script(-1, "0.8"),
             ["scripts/tf_weapon_smg.txt"] = Script(25, "0.1", rapid: 1),
             ["scripts/tf_weapon_handgun_scout_primary.txt"] = Script(4, "0.36"),
             ["scripts/tf_weapon_syringegun_medic.txt"] = Script(25, "0.1", rapid: 1, projectile: "projectile_syringe"),
