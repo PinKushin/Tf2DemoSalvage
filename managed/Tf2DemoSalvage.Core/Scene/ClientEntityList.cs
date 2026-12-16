@@ -1216,9 +1216,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// most as many as the last frame ran, and their last one's slot restored (`:1445-1462`). With one and no errors, the
     /// last frame's final slot is restored and the slots shifted by the commands acknowledged, so only newer commands run
     /// (`:1471-1492`). With errors, at `GetTimeBase() − TICK_INTERVAL`, every predictable's history is reset to its last
-    /// received state, or only the local player's while he has an observer target (`:1495-1553`); `_Update` restored the
-    /// networked state first, so each is moved there before its history is seeded (as `ProcessTeleportList` does,
-    /// `MoveToLastReceivedPosition`). Then the counts and the errors are zeroed (`:1559-1562`).
+    /// received state, or only the local player's while he has an observer target (`:1495-1553`): `ResetLatched` is
+    /// `Interp_Reset` alone (`c_baseentity.cpp:5879-5885`), seeded from the state the original's restore left, and moves
+    /// nothing. Then the counts and the errors are zeroed (`:1559-1562`).
     /// </summary>
     /// <param name="local">The local player.</param>
     /// <param name="outstanding">`outgoing_command − incoming_acknowledged` (<see cref="PredictedFrame.Outstanding"/>).</param>
@@ -1251,7 +1251,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             {
                 if (entity.Predictable && (!_observing || entity == local))
                 {
-                    entity.MoveToLastReceivedPosition(true);
                     ResetLatched(entity, curtime);
                 }
             }

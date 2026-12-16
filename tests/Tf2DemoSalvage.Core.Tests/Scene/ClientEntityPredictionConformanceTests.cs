@@ -249,6 +249,48 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// The check compares the slot's `m_vecNetworkOrigin` (`c_baseentity.cpp:519`), not its `m_vecOrigin` (`:523`, not
+    /// error-checked). As above, but `InitPredictable` copies him at an origin of 500 and a network origin of 0, so slot 1
+    /// holds both: a networked x of 0 matches and nothing resets, where 500 is an error (B862 round 7, Fable).
+    /// </summary>
+    [TestCase(0f, false)]
+    [TestCase(500f, true)]
+    public void PostNetworkDataReceived_ASlotWhoseOriginsDiffer_ChecksTheNetworkOrigin(float networkX, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        (entity.Origin[0], entity.NetworkOrigin[0]) = (500f, 0f);
+        entity.InitPredicted();
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f)));
+
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 102);
+        list.RunPrediction(Commands((12, 300f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>
+    /// `SLOT_ORIGINALDATA` holds `m_vecVelocity` (`c_baseentity.cpp:498`, saved at `:4675`), and a frame restores it
+    /// (`RestoreOriginalEntityState`, `prediction.cpp:1783`): a velocity of 40 set after the packet is back at its 5 after a
+    /// frame that runs nothing (B862 round 7, Fable).
+    /// </summary>
+    [Test]
+    public void RunPrediction_AFrameThatRunsNothing_RestoresTheOriginalsVelocity()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Velocity[0] = 5f;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (5f, 0f, 0f), 100);
+        entity.Velocity[0] = 40f;
+
+        list.RunPrediction(null);
+
+        entity.Velocity[0].ShouldBe(5f);
+    }
+
+    /// <summary>
     /// A frame that restores after an acknowledgement shifts the slots down by the commands acknowledged
     /// (`ShiftIntermediateDataForward`, `prediction.cpp:1481`; `c_baseentity.cpp:5227-5256`), so slot 0 is then command 11's.
     /// Commands 10 and 11 at x = 100 and 200; a packet acknowledges 10 exactly; the next frame runs nothing new; a packet

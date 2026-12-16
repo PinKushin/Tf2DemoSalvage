@@ -59343,7 +59343,15 @@ One expectation moved with it: in a frame whose prediction returns false, the en
 (`prediction.cpp:1754`) and then restored it from the original (`:1783`) and the shift's slot (`:1478`), and no command
 writes `m_angRotation` (`:937` sets only the view angles), so `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` now
 expects the slot's 0 where it expected the first frame's view of 30. Tests: both part tests now assert the angles, and
-removing the two angle restores reddens them and the shift test. Not changed: an output-level assertion on a real
+removing the two angle restores reddens them and the shift test.
+
+Also round 7 (Fable): the error branch of `FirstCommandToExecute` moved each entity to its last received position before
+resetting its history. The engine does not: `ResetLatched` is `Interp_Reset( GetVarMapping() )` alone
+(`c_baseentity.cpp:5879-5885`), from the state the original's restore left (`prediction.cpp:1495-1553`). The move is
+deleted; it was redundant once the original held the origin, and it overwrote `m_vecOrigin` with the network origin.
+Two gaps Fable found untested are now tested: `RunPrediction_AFrameThatRunsNothing_RestoresTheOriginalsVelocity`
+(red with the original saved without its velocity) and `PostNetworkDataReceived_ASlotWhoseOriginsDiffer_ChecksTheNetworkOrigin`
+(both cases red with the check on `m_vecOrigin`). Not changed: an output-level assertion on a real
 demo, which the merge's gate phases carry; the timeline still draws the recorder (D283).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
