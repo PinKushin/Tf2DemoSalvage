@@ -1259,6 +1259,25 @@ public sealed class TfWeaponPredictionConformanceTests
         }
     }
 
+    /// <summary>
+    /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`) is semi-automatic: it latches attack2 and waits half
+    /// a second, and with the latch already set it does nothing. `DoClassSpecialSkill` acts only for a spy, demoman or
+    /// engineer (`tf_player_shared.cpp:12311-12384`), so a scout's frame has nothing to refuse.
+    /// </summary>
+    [TestCase("CTFWeaponPDA_Spy", false, true, 10.5f)]
+    [TestCase("CTFWeaponPDA_Spy", true, true, 0f)]
+    [TestCase("CTFWeaponPDA_Engineer_Build", false, true, 10.5f)]
+    public void Run_APdaSecondary_LatchesUntilReleased(string className, bool latched, bool latchedAfter, float nextSecondary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1);
+        player.PlayerClass = 1;
+        weapon.WeaponLocal = weapon.WeaponLocal with { InAttack2 = latched };
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (weapon.WeaponLocal.InAttack2, weapon.Weapon.NextSecondaryAttack).ShouldBe((latchedAfter, nextSecondary));
+    }
+
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildKnife()
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFKnife", reloadsSingly: false, clip: -1);
@@ -1469,6 +1488,9 @@ public sealed class TfWeaponPredictionConformanceTests
         KnifeDisguiseImpulse,
         RobotArmSmack,
         RobotArmTeleport,
+        PdaCancel,
+        PdaCloak,
+        PdaDisguiseImpulse,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1507,6 +1529,9 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.KnifeDisguiseImpulse)]
     [TestCase(Refusal.RobotArmSmack)]
     [TestCase(Refusal.RobotArmTeleport)]
+    [TestCase(Refusal.PdaCancel)]
+    [TestCase(Refusal.PdaCloak)]
+    [TestCase(Refusal.PdaDisguiseImpulse)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1528,6 +1553,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
                     >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
                     Refusal.RobotArmSmack or Refusal.RobotArmTeleport => "CTFRobotArm",
+                    >= Refusal.PdaCancel and <= Refusal.PdaDisguiseImpulse => "CTFWeaponPDA_Spy",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1723,6 +1749,24 @@ public sealed class TfWeaponPredictionConformanceTests
                 hooks = OwnAttribute(player, "alt_fire_teleport_to_spawn", 1f);
                 weapon.WeaponLocal = weapon.WeaponLocal with { InAttack2 = true };
                 break;
+            case Refusal.PdaCancel:
+                // `CTFWeaponPDA::PrimaryAttack`'s `SelectLastItem` switches away (`tf_weapon_pda.cpp:89-98`).
+                buttons = InAttack;
+                weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+                break;
+            case Refusal.PdaCloak:
+                // `DoClassSpecialSkill` cloaks a spy (`:103-119`).
+                buttons = InAttack2;
+                player.PlayerClass = ClassSpy;
+                weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+                break;
+            case Refusal.PdaDisguiseImpulse:
+                // The disguise kit's `ProcessDisguiseImpulse` in its pre, busy and holster frames (`:263-294`), on any
+                // impulse above 200 whether or not the spy is disguised.
+                impulse = 221;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+                weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1790,6 +1834,8 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_compound_bow.txt"] = Script(1, "0.5"),
+            ["scripts/tf_weapon_pda_spy.txt"] = Script(-1),
+            ["scripts/tf_weapon_pda_engineer_build.txt"] = Script(-1),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""
             WeaponData

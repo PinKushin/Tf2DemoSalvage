@@ -74,6 +74,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <c>KnifePostFrame</c> over the melee one: the hand lowered when it cannot attack, the raised hand's idle and the
     /// taunt's latch, while the swing trace, the stab, the cloak and a disguise refuse. And the Gunslinger's `CTFRobotArm`, a
     /// wrench whose swing counts a combo (`tf_weapon_wrench.cpp:468-542`), while its smack refuses at the trace that counts it.
+    /// And <see cref="Pdas"/>, whose attack switches away and refuses.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -82,8 +83,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
-        "CTFCompoundBow", "CTFKnife", "CTFRobotArm",
+        "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
+        "CTFWeaponPDA_Spy",
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// `CTFWeaponPDA`'s classes (`tf_weapon_pda.h`), which differ on the client only in their menu: `PrimaryAttack`'s
+    /// `SelectLastItem` and `SecondaryAttack` (`tf_weapon_pda.cpp:89-119`). The disguise kit's impulse is read before the
+    /// command (<c>Prepare</c>).
+    /// </summary>
+    private static readonly FrozenSet<string> Pdas =
+        new[] { "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy", "CTFWeaponPDA_Spy" }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>`KNIFE_DISGUISE_ONKILL`, Your Eternal Reward's `set_weapon_mode` (`tf_weapon_knife.h:20-26`).</summary>
     private const int KnifeDisguiseOnKill = 1;
@@ -192,12 +202,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
 
-        // Your Eternal Reward's `ProcessDisguiseImpulse` runs in its pre, busy and holster frames alike, so for the active
-        // knife or a holstered one, and disguises on an impulse above 200 (`tf_weapon_knife.cpp:551-632`,
-        // `tf_player_shared.cpp:8686-8725`): a condition, not predicted. The impulse is the command's
-        // (`prediction.cpp:912-923`).
-        if (impulse > 200 && player.Conditions.Has(PlayerConditions.Disguised)
-            && weapons.Any(weapon => weapon.Item is { ClassName: "CTFKnife" } knife && Int(OnItem(player, knife, "set_weapon_mode", 0f)) == KnifeDisguiseOnKill))
+        // The disguise kit's and Your Eternal Reward's `ProcessDisguiseImpulse` run in their pre, busy and holster frames
+        // alike, so active or holstered, and disguise on an impulse above 200 (`tf_weapon_pda.cpp:263-294`,
+        // `tf_weapon_knife.cpp:551-632`, `tf_player_shared.cpp:8686-8725`): a condition, not predicted. The knife asks
+        // for a disguise first. The impulse is the command's (`prediction.cpp:912-923`).
+        if (impulse > 200 && weapons.Any(weapon => weapon.Item is { ClassName: "CTFWeaponPDA_Spy" }
+                || (weapon.Item is { ClassName: "CTFKnife" } knife && player.Conditions.Has(PlayerConditions.Disguised)
+                    && Int(OnItem(player, knife, "set_weapon_mode", 0f)) == KnifeDisguiseOnKill)))
         {
             return null;
         }
@@ -328,6 +339,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _bow;
         private readonly bool _knife;
         private readonly bool _robotArm;
+        private readonly bool _pda;
         private bool _refused;
 
         public WeaponCommand(
@@ -340,6 +352,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _nextMeleeCrit = player.NextMeleeCrit;
             _knife = item.ClassName == "CTFKnife";
             _robotArm = item.ClassName == "CTFRobotArm";
+            _pda = Pdas.Contains(item.ClassName ?? string.Empty);
             _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm;
             _grenade = item.ClassName == "CTFGrenadeLauncher";
             _fists = item.ClassName == "CTFFists";
@@ -599,6 +612,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         return;
                     }
                 }
+                else if (_pda)
+                {
+                    if (_sent.NextSecondaryAttack <= _now)
+                    {
+                        SpecialSkillSecondaryAttack();
+                    }
+                }
                 else if (_sticky)
                 {
                     // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) detonates through the
@@ -626,7 +646,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else if (_knife)
                     {
-                        KnifeSecondaryAttack();
+                        SpecialSkillSecondaryAttack();
                     }
                     else
                     {
@@ -703,6 +723,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_bow)
                     {
                         BowPrimaryAttack();
+                    }
+                    else if (_pda)
+                    {
+                        // `CTFWeaponPDA::PrimaryAttack`'s `SelectLastItem` (`tf_weapon_pda.cpp:89-98`).
+                        Refuse();
                     }
                     else if (_minigun)
                     {
@@ -1774,10 +1799,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFKnife::SecondaryAttack` (`tf_weapon_knife.cpp:295-310`), which unlike the melee base asks no `CanAttack`.
+        /// `CTFKnife::SecondaryAttack` (`tf_weapon_knife.cpp:295-310`), which unlike the melee base asks no `CanAttack`, and
+        /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`), the same body with the knife's delay written out.
         /// `DoClassSpecialSkill` acts for a spy or engineer; a demoman was refused before.
         /// </summary>
-        private void KnifeSecondaryAttack()
+        private void SpecialSkillSecondaryAttack()
         {
             if (_local.InAttack2 || (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse()))
             {

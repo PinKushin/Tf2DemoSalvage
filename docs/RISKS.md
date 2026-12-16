@@ -58607,7 +58607,26 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `m_bBigHit`, written only by the refused smack and read only by the server.
      Tests: one Scene test (3 cases) and two refusal cases. Red first. Sabotage: five sabotages over two runs, each
      reddening a test. The teleport case was vacuous until given attack2's latch, because a held reload skips the idle.
-     Left: PDAs and builders, and the rest.
+
+     **The PDAs (2026-12-15):** the engineer's build and destroy PDAs and the spy's disguise kit are ported
+     (`tf_weapon_pda.cpp:89-119`, `:263-294`; read from published source). On the client they differ only in their menu.
+     What runs:
+     - `SecondaryAttack` latches attack2 and waits half a second. With the latch set it does nothing. This is the
+       knife's body with its delay written out, so the two share one method.
+     - A PDA's attack with no primary ammo reaches `HandleFireOnEmpty`, as the base frame does
+       (`basecombatweapon_shared.cpp:1758-1764`).
+
+     What refuses:
+     - `PrimaryAttack`'s `SelectLastItem`, a switch.
+     - The cloak, in `DoClassSpecialSkill`.
+     - The disguise kit's `ProcessDisguiseImpulse` on any impulse above 200, disguised or not, in its pre, busy and
+       holster frames. A holstered kit refuses too.
+
+     Not checked: the PDAs' own script keys. The shipped scripts are encrypted, so grep cannot read them. A PDA whose
+     received `m_iPrimaryAmmoType` is metal is refused at the frame's start whatever its frame does.
+     Tests: one Scene test (3 cases, one a control that passed while red) and three refusal cases. Red first. Sabotage:
+     four sabotages over two runs, each reddening a test.
+     Left: the builder and sapper (`CTFWeaponBuilder`, `CTFWeaponSapper`), and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
