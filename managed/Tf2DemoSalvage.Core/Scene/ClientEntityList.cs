@@ -700,6 +700,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             AnimatingPostDataUpdate(entity, clock.CurTime);
         }
 
+        // `C_BasePlayer::PostDataUpdate`, after the base: the local player's rotation is the engine's view angles
+        // (`c_baseplayer.cpp:865-883`), before `PostNetworkDataReceived` saves the original. The creation's
+        // `SetLocalViewAngles` (`:870`) is not ported.
+        if (entity.IsPlayer && entity.Index == LocalPlayer)
+        {
+            SetLocalAngles(entity, _engineViewAngles);
+        }
+
         // `C_BaseViewModel::PostDataUpdate` latches its animation variables after the base, predictable or not
         // (`c_baseviewmodel.cpp:488-492`).
         if (entity.IsViewModel)

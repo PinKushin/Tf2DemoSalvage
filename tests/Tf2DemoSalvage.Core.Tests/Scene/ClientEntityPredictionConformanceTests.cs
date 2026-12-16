@@ -41,6 +41,24 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// `C_BasePlayer::PostDataUpdate` sets the LOCAL player's rotation to the engine's view angles after the base
+    /// (`c_baseplayer.cpp:865-883`). A delta arrives after a view of 30: he takes 30; anyone else keeps his 0.
+    /// </summary>
+    [TestCase(Local, 30f)]
+    [TestCase(Other, 0f)]
+    public void PostDataUpdate_AfterAView_TakesTheViewOnlyForTheLocalPlayer(int index, float yaw)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Entered(index);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        ClientEntity entity = list.Get(index)!;
+        entity.Angles[1] = entity.NetworkAngles[1] = 0f;
+
+        Send(packets, table, new ClientFrameClock(0.2f, 0.1f, 0.2f), new DecodedEntity(index, 1, Serial, EntityUpdateType.Delta, [Origin(5f)]));
+
+        entity.Angles[1].ShouldBe(yaw);
+    }
+
+    /// <summary>
     /// After his first `OnDataChanged` the local player is predictable, so a move the wire carries latches nothing; anyone
     /// else's, and his with prediction off, latches.
     /// </summary>
@@ -272,9 +290,34 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// The error branch's `ResetLatched` is `Interp_Reset` alone (`prediction.cpp:1495-1553`, `c_baseentity.cpp:5879-5885`):
+    /// it seeds his history from the origin the original's restore left (`:1783`) and moves nothing. Command 10 predicts
+    /// him to 100; the packet acknowledging 10 networks 900, an error, with his origin still the predicted 100. The next
+    /// frame's reset seeds 100, not the networked 900 (B862 round 8, Sonnet).
+    /// </summary>
+    [Test]
+    public void RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(Commands((10, 100f)));
+        entity.NetworkOrigin[0] = 900f;
+        list.PostNetworkDataReceived(10, (900f, 0f, 0f), (0f, 0f, 0f), 101);
+
+        list.RunPrediction(Commands((11, 200f)));
+
+        entity.ShouldSatisfyAllConditions(
+            () => entity.OriginWatcher.Count.ShouldBe(4),
+            () => entity.OriginWatcher.ChangeTimeAt(3).ShouldBe(100 * Tick),
+            () => entity.OriginWatcher.ValuesAt(3)[0].ShouldBe(100f));
+    }
+
+    /// <summary>
     /// `SLOT_ORIGINALDATA` holds `m_vecVelocity` (`c_baseentity.cpp:498`, saved at `:4675`), and a frame restores it
     /// (`RestoreOriginalEntityState`, `prediction.cpp:1783`): a velocity of 40 set after the packet is back at its 5 after a
-    /// frame that runs nothing (B862 round 7, Fable).
+    /// frame that runs nothing (B862 round 7, Fable). The slot is copied at 5, so the packet is no error and the history is
+    /// not reset: the restore alone puts it back.
     /// </summary>
     [Test]
     public void RunPrediction_AFrameThatRunsNothing_RestoresTheOriginalsVelocity()
@@ -282,12 +325,16 @@ public sealed class ClientEntityPredictionConformanceTests
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
         entity.Velocity[0] = 5f;
+        entity.InitPredicted();
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (5f, 0f, 0f), 100);
         entity.Velocity[0] = 40f;
 
         list.RunPrediction(null);
 
-        entity.Velocity[0].ShouldBe(5f);
+        entity.ShouldSatisfyAllConditions(
+            () => entity.Velocity[0].ShouldBe(5f),
+            () => entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(entered));
     }
 
     /// <summary>
@@ -588,11 +635,14 @@ public sealed class ClientEntityPredictionConformanceTests
     /// returns false (`:1692-1695`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the rotation the
     /// shift's restore put back (`:1478`): slot 88's, which the first frame's commands stored from the original that frame
     /// restored (`:1783`), 0, as no command writes `m_angRotation` (`:937` sets only the view angles), under a view of 45.
-    /// The control: a packet acknowledging nothing new skips at most 89, and he ends at 45.
+    /// The control: a packet acknowledging nothing new skips at most 89, and he ends at 45. When the first packet carried his
+    /// delta under a view of 20, `C_BasePlayer::PostDataUpdate` set his rotation to the view first (`c_baseplayer.cpp:883`),
+    /// so the original, slot 88 and the shift's restore hold 20.
     /// </summary>
-    [TestCase(8, 0f)]
-    [TestCase(9, 45f)]
-    public void RunPrediction_AShiftPastTheBackup_LeavesHisAngles(int acknowledged, float yaw)
+    [TestCase(8, false, 0f)]
+    [TestCase(8, true, 20f)]
+    [TestCase(9, true, 45f)]
+    public void RunPrediction_AShiftPastTheBackup_LeavesHisAngles(int acknowledged, bool delta, float yaw)
     {
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
@@ -600,6 +650,14 @@ public sealed class ClientEntityPredictionConformanceTests
         for (int index = 0; index < 89; index++)
         {
             commands[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
+        }
+
+        if (delta)
+        {
+            list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+            list.SetView((0f, 0f, 0f), (0f, 20f, 0f), 0.1f);
+            list.RunPrediction(null);
+            list.PostDataUpdate(entity, created: false, new ClientFrameClock(0.1f, Tick, 0.1f));
         }
 
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);

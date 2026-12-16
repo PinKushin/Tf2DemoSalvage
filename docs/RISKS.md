@@ -59348,11 +59348,28 @@ removing the two angle restores reddens them and the shift test.
 Also round 7 (Fable): the error branch of `FirstCommandToExecute` moved each entity to its last received position before
 resetting its history. The engine does not: `ResetLatched` is `Interp_Reset( GetVarMapping() )` alone
 (`c_baseentity.cpp:5879-5885`), from the state the original's restore left (`prediction.cpp:1495-1553`). The move is
-deleted; it was redundant once the original held the origin, and it overwrote `m_vecOrigin` with the network origin.
+deleted: where the two origins are equal it changed nothing, and where they differ it overwrote `m_vecOrigin` with the
+network origin.
 Two gaps Fable found untested are now tested: `RunPrediction_AFrameThatRunsNothing_RestoresTheOriginalsVelocity`
 (red with the original saved without its velocity) and `PostNetworkDataReceived_ASlotWhoseOriginsDiffer_ChecksTheNetworkOrigin`
 (both cases red with the check on `m_vecOrigin`). Not changed: an output-level assertion on a real
-demo, which the merge's gate phases carry; the timeline still draws the recorder (D283).
+demo; the timeline still draws the recorder (D283), so no rendered artefact reads this path yet.
+
+**Round 8 (2026-12-16; the lead's pass, Sonnet, Gemini, GLM), fixed.** Restoring the angles from the original made the
+packet's own write to them matter, and it was missing: `C_BasePlayer::PostDataUpdate`, after the base, sets the local
+player's rotation to the engine's view angles (`c_baseplayer.cpp:865-883`), and `PostNetworkDataReceived` saves the
+original after it. Here the rotation came from `MoveToLastReceivedPosition`'s copy of the network angles, which `SetView`
+had set to the view but a frame's restore puts back to the original's, so a packet after a frame saved a stale rotation.
+`ClientEntityList.PostDataUpdate` now writes it for the local player; the creation's `SetLocalViewAngles` (`:870`) is
+not ported. `C_TFPlayer::OnDataChanged`'s `SetNetworkAngles( GetLocalAngles() )` (`c_tf_player.cpp:4415`) is not ported
+either: it runs from `ProcessOnDataChangedEvents` at render start, after the original is saved, and `SetView` rewrites the
+local player's network angles each frame. Tests: `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` gains a case where
+the first packet carries his delta after a frame under a view of 20, expecting 20 (red without the write);
+`PostDataUpdate_AfterAView_TakesTheViewOnlyForTheLocalPlayer` (another player keeps 0; red with the local check
+removed); `RunPrediction_AnError_SeedsTheHistoryWithoutMovingHim` (Sonnet: red with round 7's deleted move reinstated);
+and the frame-runs-nothing velocity test now copies the slot at 5, so it no longer passes through the error branch.
+Checked, no change: `svc_ServerInfo` no longer writes the interval to the list, which is safe because
+`DemoHost.RunFrame` writes it before every prediction pass as well as at the list's creation.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
