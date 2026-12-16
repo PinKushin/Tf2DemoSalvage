@@ -58541,7 +58541,30 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      cases passed while red, because an unsupported class refuses everything. Sabotage covered them: four disjoint
      runs, thirteen sabotages, every one reddening a test. In one run I predicted four reddened tests and got one. The
      prediction was wrong, not the suite: the base idle checks the time itself except on the lowered-activity branch.
-     Left: bow, PDAs and builders, knife, robot arm, and the rest.
+
+     **The compound bow (2026-12-15):** `CTFCompoundBow`'s frame is ported (`tf_weapon_compound_bow.cpp:435-477`, over
+     `CTFPipebombLauncher`'s; read from published source). What runs:
+     - After a lower, `m_bNoFire` holds the arrow back: `PrimaryAttack` (`:179-264`) returns while it is set, and the
+       bow idles. It clears only when both buttons are up.
+     - A drawn arrow held short of full charge changes nothing (`GetCurrentCharge`, `:281-287`).
+     - `SecondaryAttack` (`:330-333`) and a bow that cannot attack reach `LowerBow` (`:338-358`), which does nothing with
+       no arrow nocked.
+     - `Reload`'s wait for the next attack (`:621-626`) is met by every caller, so only the pipebomb launcher's charge
+       guard is extended to the bow.
+
+     What refuses:
+     - Nocking an arrow, a release (`LaunchGrenade`, `:105-174`), and a lower of a nocked arrow.
+     - The switch once the last arrow is gone (`:449-453`).
+     - Three idles that wait on `IsViewModelSequenceFinished`, which this port does not hold: the shot's, once both
+       buttons are up, and a full charge's (`:462-471`).
+
+     New field: `WeaponSent.NoFire` (`DT_WeaponCompoundBow.m_bNoFire`). The `SendWeaponAnim` remaps for the pull-back and
+     the drawn idle are unreachable by a frame that does not refuse, so they are not ported.
+     Tests: two Scene tests (5 cases), six refusal cases, and one Core receive test (2). Red first. Sabotage: nine
+     sabotages over three runs, every one reddening a test. Two cases were found vacuous on the way and fixed:
+     `BowLower` changed nothing when not lowered until the bow was given `NoFire`, so the frame idles; and the
+     shot-playing refusal was masked in a grouped run by the `NoFire` sabotage beside it, so it ran alone.
+     Left: PDAs and builders, knife, robot arm, and the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

@@ -298,6 +298,24 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// A bow's `m_bNoFire` is predicted and sent to everyone (`DT_WeaponCompoundBow`, `tf_weapon_compound_bow.cpp:31-46`);
+    /// the control sends another field and keeps the constructor's false (`:70`).
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Apply_ABow_TakesNoFire(bool sent, bool noFire)
+    {
+        ClientEntity bow = Received(
+            Weapon,
+            player: false,
+            sent
+                ? Property(0, "DT_WeaponCompoundBow", "m_bNoFire", PropertyValue.FromInt(1))
+                : Property(0, "DT_WeaponCompoundBow", "m_bArrowAlight", PropertyValue.FromInt(1)));
+
+        bow.Weapon.NoFire.ShouldBe(noFire);
+    }
+
+    /// <summary>
     /// `m_Shared.m_bJumping` is predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`),
     /// and the sniper rifle reads it (`tf_weapon_sniperrifle.cpp:367-379`); the control sends another field, which leaves the constructor's false.
     /// </summary>

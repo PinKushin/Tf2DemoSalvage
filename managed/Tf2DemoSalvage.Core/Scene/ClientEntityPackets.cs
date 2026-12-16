@@ -397,6 +397,7 @@ public sealed class ClientEntityPackets(
         weapon.ChargeLevel = state.Number("DT_LocalTFWeaponMedigunData.m_flChargeLevel")
             ?? state.Number("DT_TFWeaponMedigunDataNonLocal.m_flChargeLevel") ?? weapon.ChargeLevel;
         weapon.HealingTarget = state.Integer("DT_WeaponMedigun.m_hHealingTarget") is { } target ? table.Resolve(target) : weapon.HealingTarget;
+        weapon.NoFire = state.Integer("DT_WeaponCompoundBow.m_bNoFire") is { } noFire ? noFire != 0 : weapon.NoFire;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);

@@ -1140,6 +1140,49 @@ public sealed class TfWeaponPredictionConformanceTests
         weapon.Weapon.ChargeRelease.ShouldBe(release);
     }
 
+    /// <summary>
+    /// `CTFCompoundBow::ItemPostFrame` (`tf_weapon_compound_bow.cpp:435-477`): a lowered bow (`m_bNoFire`) does not draw
+    /// again (`PrimaryAttack`, `:193-194`) until both buttons are up (`:457-466`), and idles meanwhile (`:473-476`). With
+    /// both up the base's idle runs instead. The control holds attack2 without the flag: nothing to lower, no idle.
+    /// </summary>
+    [TestCase(InAttack, true, true, Idle)]
+    [TestCase(0, true, false, Idle)]
+    [TestCase(InAttack2, false, false, 0)]
+    public void Run_ABowAfterLowering_DrawsNoArrowUntilBothButtonsAreUp(int buttons, bool noFire, bool noFireAfter, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildBow();
+        weapon.Weapon = weapon.Weapon with { NoFire = noFire, TimeWeaponIdle = 9f };
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.NoFire, weapon.Weapon.ChargeBeginTime, weapon.Sequence).ShouldBe((noFireAfter, 0f, sequence));
+    }
+
+    /// <summary>
+    /// A nocked arrow held (`PrimaryAttack`'s else, `:254-263`) changes nothing but the fire duration. At a full charge,
+    /// `GetCurrentCharge() == 1` asks whether the view model's sequence finished (`:468-471`), which this port does not
+    /// hold, so it refuses and nothing commits.
+    /// </summary>
+    [TestCase(9.5f, 0.25f)]
+    [TestCase(9f, 0f)]
+    public void Run_ABowHeldDrawn_KeepsItsChargeUntilFull(float chargeBegin, float fireDuration)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildBow();
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = chargeBegin, NextPrimaryAttack = 9f };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.FireDuration, weapon.Weapon.ChargeBeginTime).ShouldBe((fireDuration, chargeBegin));
+    }
+
+    private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildBow()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CTFCompoundBow", reloadsSingly: false, clip: 1, ammo: 12);
+        player.PlayerClass = 2;
+        list.IntervalPerTick = 0.25f;
+        return (list, player, weapon, viewModel);
+    }
+
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMedigun()
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = Build("CWeaponMedigun", reloadsSingly: false, clip: -1);
@@ -1321,6 +1364,12 @@ public sealed class TfWeaponPredictionConformanceTests
         MedigunHeal,
         MedigunAutoHealing,
         MedigunDrainingHolstered,
+        BowDraw,
+        BowRelease,
+        BowLower,
+        BowLowerWhenUnable,
+        BowOutOfArrows,
+        BowShotPlaying,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1346,6 +1395,12 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.MedigunHeal)]
     [TestCase(Refusal.MedigunAutoHealing)]
     [TestCase(Refusal.MedigunDrainingHolstered)]
+    [TestCase(Refusal.BowDraw)]
+    [TestCase(Refusal.BowRelease)]
+    [TestCase(Refusal.BowLower)]
+    [TestCase(Refusal.BowLowerWhenUnable)]
+    [TestCase(Refusal.BowOutOfArrows)]
+    [TestCase(Refusal.BowShotPlaying)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1364,6 +1419,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
                     >= Refusal.SniperZoom and <= Refusal.SniperRage => "CTFSniperRifle",
                     Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
+                    >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1381,6 +1437,14 @@ public sealed class TfWeaponPredictionConformanceTests
             player.PlayerClass = 5;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1, State = WeaponIsActive };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, CanChangeTarget = true };
+        }
+
+        if (refusal is >= Refusal.BowDraw and <= Refusal.BowShotPlaying)
+        {
+            // One arrow, due its idle, so an unrefused frame would send it or move the fire duration.
+            player.PlayerClass = 2;
+            weapon.Weapon = weapon.Weapon with { Clip1 = 1 };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
         AttributeHooks? hooks = null;
@@ -1460,6 +1524,38 @@ public sealed class TfWeaponPredictionConformanceTests
                 ClientEntity medigun = list.Get(OtherWeapon)!;
                 medigun.Item = new SceneItem(OtherWeapon, "CWeaponMedigun", null, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true);
                 medigun.Weapon = medigun.Weapon with { ChargeRelease = true };
+                break;
+            case Refusal.BowDraw:
+                // Nocking adds `TF_COND_AIMING` (`tf_weapon_compound_bow.cpp:250-252`).
+                buttons = InAttack;
+                break;
+            case Refusal.BowRelease:
+                // The release's `LaunchGrenade` removes it and fires (`CTFPipebombLauncher::ItemPostFrame`, `:156-180`; `:105-174`).
+                player.PlayerLocal = player.PlayerLocal with { Buttons = InAttack };
+                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
+                break;
+            case Refusal.BowLower:
+                // `LowerBow` removes it (`:338-358`). Already lowered once, so a frame that did not lower would idle.
+                buttons = InAttack2;
+                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f, NoFire = true };
+                break;
+            case Refusal.BowLowerWhenUnable:
+                // A drawn bow that cannot attack lowers (`:441-444`).
+                buttons = InAttack;
+                player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
+                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
+                break;
+            case Refusal.BowOutOfArrows:
+                // `SwitchToNextBestWeapon` once the last arrow is gone (`:449-453`).
+                // Not due its next attack, so the base's own switch for no ammo (`ReloadOrSwitchWeapons`) waits.
+                weapon.Weapon = weapon.Weapon with { Clip1 = 0, ReloadedThroughAnimEvent = true, NextPrimaryAttack = 11f };
+                player.PlayerNetworked = player.PlayerNetworked with { Ammo = default };
+                break;
+            case Refusal.BowShotPlaying:
+                // `IsViewModelSequenceFinished` after a shot (`:462-465`), which this port does not hold. Lowered and not
+                // due its idle, so an unrefused frame would clear `m_bNoFire` and nothing else.
+                weapon.Weapon = weapon.Weapon with { NoFire = true, TimeWeaponIdle = 20f };
+                weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK") };
                 break;
             case Refusal.SniperRage:
                 // `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held (`:419-431`).
@@ -1542,6 +1638,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_sniperrifle.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_sniperrifle_decap.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
+            ["scripts/tf_weapon_compound_bow.txt"] = Script(1, "0.5"),
         };
         byte[] melee = Encoding.UTF8.GetBytes($$"""
             WeaponData

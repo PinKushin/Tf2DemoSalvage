@@ -69,7 +69,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// frame is <c>SniperPostFrame</c>: the charge, the shot and the rezoom's timers, while every zoom refuses;
     /// `CTFSniperRifleClassic` has its own frame and is not run. And `CWeaponMedigun`, whose frame is <c>MedigunPostFrame</c>:
     /// detaching, the autoheal latch, the übercharge's denial and the idle, while a heal refuses at its trace and a release
-    /// at its conditions.
+    /// at its conditions. And `CTFCompoundBow`, whose frame is <c>BowPostFrame</c>: a held or lowered arrow, while
+    /// nocking, releasing and lowering a drawn arrow refuse at `TF_COND_AIMING`.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -78,6 +79,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFBat", "CTFBat_Fish", "CTFClub", "CTFFireAxe", "CTFCrowbar", "CTFBottle", "CTFBreakableSign", "CTFShovel", "CTFBonesaw", "CTFFists", "CTFWrench",
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
+        "CTFCompoundBow",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -267,6 +269,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private static readonly int ActVmIdleToLowered = SharedActivities.IndexOf("ACT_VM_IDLE_TO_LOWERED");
         private static readonly int ActVmLoweredToIdle = SharedActivities.IndexOf("ACT_VM_LOWERED_TO_IDLE");
         private static readonly int ActVmPrimaryAttack = SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK");
+        private static readonly int ActItem2VmPrimaryAttack = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK");
 
         private readonly TfWeaponPrediction _owner;
         private readonly ClientEntityList _list;
@@ -298,6 +301,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _flame;
         private readonly bool _sniper;
         private readonly bool _medigun;
+        private readonly bool _bow;
         private bool _refused;
 
         public WeaponCommand(
@@ -316,6 +320,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _flame = item.ClassName == "CTFFlameThrower";
             _sniper = item.ClassName is "CTFSniperRifle" or "CTFSniperRifleDecap";
             _medigun = item.ClassName == "CWeaponMedigun";
+            _bow = item.ClassName == "CTFCompoundBow";
             _owner = owner;
             _list = list;
             _player = player;
@@ -369,6 +374,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             else if (_medigun)
             {
                 MedigunPostFrame();
+            }
+            else if (_bow)
+            {
+                BowPostFrame();
             }
             else
             {
@@ -549,6 +558,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         SharedAttack();
                     }
                 }
+                else if (_bow)
+                {
+                    // `CTFCompoundBow::SecondaryAttack` lowers the bow (`tf_weapon_compound_bow.cpp:330-333`).
+                    if (_sent.NextSecondaryAttack <= _now && BowLower())
+                    {
+                        return;
+                    }
+                }
                 else if (_sticky)
                 {
                     // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) detonates through the
@@ -637,6 +654,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_sticky)
                     {
                         StickyPrimaryAttack();
+                    }
+                    else if (_bow)
+                    {
+                        BowPrimaryAttack();
                     }
                     else if (_minigun)
                     {
@@ -1143,6 +1164,98 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             _sent.WeaponState = state;
         }
+
+        /// <summary>
+        /// `CTFCompoundBow::ItemPostFrame` (`tf_weapon_compound_bow.cpp:435-477`) over `CTFPipebombLauncher`'s
+        /// (`tf_weapon_pipebomblauncher.cpp:156-180`). Nocking adds `TF_COND_AIMING` and the release and the lowering of a
+        /// drawn arrow remove it, none of which this port predicts, so each refuses; `m_bNoAutoRelease` keeps a held arrow
+        /// from releasing itself (`:85-95`).
+        /// </summary>
+        /// <remarks>
+        /// The bow's `SendWeaponAnim` (`:390-430`) turns `ACT_VM_PULLBACK`, sent only by the refused nock, and an idle while
+        /// drawn: no frame reaches an idle drawn, since a drawn bow with a button up has released or lowered. Its
+        /// `CalcIsAttackCriticalHelper` and `ApplyRefireSpeedModifications` are the refused launch's.
+        /// </remarks>
+        private void BowPostFrame()
+        {
+            if (!CanAttack() && BowLower())
+            {
+                return;
+            }
+
+            // `SwitchToNextBestWeapon` once the last arrow is gone.
+            if (_sent.ReloadedThroughAnimEvent && _sent.Clip1 <= 0 && AmmoCount(_sent.PrimaryAmmoType) <= 0)
+            {
+                Refuse();
+                return;
+            }
+
+            ItemPostFrame();
+            if (_refused)
+            {
+                return;
+            }
+
+            // The release (`CTFPipebombLauncher::ItemPostFrame`, and its `WeaponIdle`, `:251-273`): `LaunchGrenade`
+            // (`tf_weapon_compound_bow.cpp:105-174`) fires and removes the aim.
+            if (_sent.ChargeBeginTime > 0f && _sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0 && (_buttons.ButtonReleased & InAttack) != 0)
+            {
+                Refuse();
+                return;
+            }
+
+            // "Both buttons released. The player can draw the bow again." Then two idles that wait for the view model's
+            // sequence to finish, which this port does not hold, so reaching either refuses.
+            if ((_buttons.Buttons & (InAttack | InAttack2)) == 0)
+            {
+                _sent.NoFire = false;
+                if (_local.Activity == ActItem2VmPrimaryAttack)
+                {
+                    Refuse();
+                    return;
+                }
+            }
+
+            if (BowCharge() is 1f)
+            {
+                Refuse();
+                return;
+            }
+
+            if (_sent.NoFire)
+            {
+                WeaponIdle();
+            }
+        }
+
+        /// <summary>
+        /// `CTFCompoundBow::PrimaryAttack` (`:179-264`). A held arrow changes nothing, its maximum being commented out.
+        /// </summary>
+        private void BowPrimaryAttack()
+        {
+            if ((_sent.Clip1 <= 0 && _sent.Clip1 != -1) || _sent.NextPrimaryAttack > _now || _sent.NoFire)
+            {
+                return;
+            }
+
+            if (!CanAttack())
+            {
+                _sent.ChargeBeginTime = 0f;
+                return;
+            }
+
+            if (_sent.ChargeBeginTime <= 0f)
+            {
+                Refuse();
+            }
+        }
+
+        /// <summary>`LowerBow` (`:338-358`): nothing with no arrow nocked, else it removes the aim and refuses.</summary>
+        /// <returns>Whether it refused.</returns>
+        private bool BowLower() => BowCharge() is not 0f && Refuse();
+
+        /// <summary>`GetCurrentCharge` (`:281-287`).</summary>
+        private float BowCharge() => _sent.ChargeBeginTime is 0f ? 0f : Math.Min(_now - _sent.ChargeBeginTime, 1f);
 
         /// <summary>
         /// `CWeaponMedigun::ItemPostFrame` (`tf_weapon_medigun.cpp:1531-1631`), which calls no base. `PrimaryAttack`
@@ -2055,8 +2168,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFScatterGun::Reload`'s attribute, then `CTFWeaponBase::Reload` (`tf_weaponbase.cpp:1800-1836`).</summary>
         private bool Reload()
         {
-            // `CTFPipebombLauncher::Reload` refuses while charging (`tf_weapon_pipebomblauncher.cpp:643-649`).
-            if (_sticky && _sent.ChargeBeginTime > 0f)
+            // `CTFPipebombLauncher::Reload` refuses while charging (`tf_weapon_pipebomblauncher.cpp:643-649`), and so does the
+            // bow, its subclass. `CTFCompoundBow::Reload`'s wait for the next attack (`tf_weapon_compound_bow.cpp:621-626`)
+            // is met already: every caller here asks it first.
+            if ((_sticky || _bow) && _sent.ChargeBeginTime > 0f)
             {
                 return false;
             }

@@ -50,6 +50,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// everyone else (`DT_TFWeaponMedigunDataNonLocal`, `:124-141`).
 /// </param>
 /// <param name="HealingTarget">A medigun's `m_hHealingTarget`, resolved; null for none.</param>
+/// <param name="NoFire">
+/// A bow's `m_bNoFire`, predicted and sent to everyone (`DT_WeaponCompoundBow`, `tf_weapon_compound_bow.cpp:31-46`): set
+/// as a drawn arrow is lowered, until both attack buttons are up. False at construction (`:70`) and for any other class.
+/// </param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -74,7 +78,8 @@ public record struct WeaponSent(
     bool Attacking = false,
     bool ChargeRelease = false,
     float ChargeLevel = 0f,
-    int? HealingTarget = null);
+    int? HealingTarget = null,
+    bool NoFire = false);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
