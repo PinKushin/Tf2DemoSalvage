@@ -50506,6 +50506,33 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
+
+**Read** (published source): `C_BaseEntity::PostNetworkDataReceived` (`c_baseentity.cpp:4666-4717`) compares every
+`PC_NETWORKED_ONLY` field of each predictable's predicted frame against the networked data, each within its own
+tolerance (`predictioncopy.cpp:900-934`). Any difference lists the entity, and `PredictionErrorShouldResetLatchedForAllPredictables`
+(base `true`, `c_baseentity.h:819`) makes the next `_Update` reset every predictable's history (`prediction.cpp:1465-1563`).
+`ClientEntityList.PostNetworkDataReceived` compares the local player's origin and velocity only (B862's `CheckError`
+paragraph). Since B862 his TF weapons and view models are predicted too, so a weapon timer the client got wrong resets
+the engine's histories, a small snap, and ours does not.
+**Why it is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
+command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so its slot holds the packet's old values, and a
+comparison would see an error where the engine predicted correctly. It becomes faithful once refused paths are rare
+enough to measure. Split from B862 by the owner (D290); must be fixed before the main merge and any release.
+
+## B945 — a point-of-view demo draws none of the recorder's own shots (2026-12-16) — OPEN
+
+**Read** (published source): the server's `TEFireBullets` uses `UsePredictionRules`, so it leaves out the shooter, and
+`WeaponSound` emits through a filter with the same rules (`basecombatweapon_shared.cpp:1902-1959`). His own client draws
+and plays them while predicting: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and
+`CTFPlayer::FireBullet` (`tf_player_shared.cpp:10273-10616`), with the tracers, impacts, sound and muzzle flash, played
+only the first time a command is predicted (`SuppressEvents( !IsFirstTimePredicted() )`, `prediction.cpp:1208`). So a
+point-of-view demo carries none of his gunshots, and the viewer shows and plays none.
+**What it needs.** B862 predicts his weapons' shots (`TfWeaponPrediction.PrimaryAttack`, with the seed and the first-time
+flag on the host), but the only shot path is the timeline's (`ShotFeed`, B415), and the host has none. The host's shot
+path is D283's step; this draws the predicted shots through it. Split from B862's layer 3b by the owner (D290); must be
+fixed before the main merge and any release.
+
 ## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 
 **Read** (published source): the local player's anim state runs on `EyeAngles()` (`c_tf_player.cpp:4279-4284`), which a
@@ -58304,7 +58331,7 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      machine itself is shared by every copy of the host, since a checkpoint hands delegates over as they are, so the walk
      ahead and the recorder run it on their threads; a lock guards its caches. Open: the scripts are read at the first predicted command, where the engine precaches them at level start
      (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`); `PostNetworkDataReceived`'s error check over the weapon
-     fields. Tests: `TfWeaponPredictionConformanceTests` (15) and
+     fields, split off as B946 (D290). Tests: `TfWeaponPredictionConformanceTests` (15) and
      `ViewerPresenterTests.WeaponPrediction_BeforeAndAfterTheInstallOpens_RunsTheMachineOnlyWithIt`, each branch
      sabotaged one at a time. No predicted reload has been drawn: the test install has no scripts.
   3. `CTFWeaponBaseGun`'s fire: delay, ammo, `SendWeaponAnim`, `WeaponSound`, muzzle flash, bullets' tracers and
@@ -58343,7 +58370,7 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      - 3b, the shot drawn: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and `CTFPlayer::FireBullet`
        (`tf_player_shared.cpp:10273-10616`): tracers, impacts, sound, muzzle flash. The server's `TEFireBullets` leaves
        the shooter out, so a point-of-view demo carries none of the recorder's own shots; the shot feed that draws the
-       others' is the timeline's (B415).
+       others' is the timeline's (B415). **Split off as B945 by the owner (D290).**
   4. Melee. **Landed 2026-12-15** for the `CTFWeaponBaseMelee` classes that override no frame, attack or crit function
      on the client: `CTFBat`, `CTFBat_Fish`, `CTFClub`, `CTFFireAxe`, `CTFCrowbar` (`CTFBat::Smack`'s deflection is
      `GAME_DLL`, `tf_weapon_bat.cpp:149-167`). `PrimaryAttack` and `Swing` (`tf_weaponbase_melee.cpp:187-323`): the
@@ -59052,7 +59079,8 @@ every predictable, or only the local player while he observes, at `m_nTickBase �
   reddened the off case.
 
 Not ported in this part, each a known difference from the engine:
-- Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared.
+- Fields other than the origin and velocity: the rest of `PC_NETWORKED_ONLY` is not compared. The weapons' fields are
+  B946 (D290).
 - The slot wrap at `MULTIPLAYER_BACKUP` (`c_baseentity.cpp:5262-5272`): a command found by sequence is never the stale
   occupant of a wrapped slot.
 - ~~`CheckError`'s view smoothing (`NotePredictionError`, `m_vecPredictionError`)~~: nothing to port.

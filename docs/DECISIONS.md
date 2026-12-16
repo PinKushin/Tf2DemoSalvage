@@ -12517,3 +12517,19 @@ one line pointing at the step that removes it, not work (memory `the-timeline-is
 the split himself, and each split-off part is a bug of its own, filed and open, not a part quietly dropped. The lead
 should have explained the timeline question in plainer words; the owner had to ask what it meant.
 
+## D290 — B862's own shots and its weapon-field error check get their own bugs; both block the main merge (2026-12-16)
+
+**What was asked.** B862's weapon census was done: every shipped weapon class is either predicted or refused with its
+reason filed. Two parts B862 names still needed structure the host lacks. Layer 3b, the recorder's own shots drawn and
+heard, needs a shot path on the host, and only the timeline has one (D283's step). The weapon-field error check
+(`PostNetworkDataReceived` over weapon fields) is only faithful for commands predicted whole, and refused commands would
+cause false resets. The lead asked about each, with splitting recommended.
+
+**What the owner said.** He picked "Own bug, merge B862" for the shots and "Own bug, later" for the error check. Then, in
+his own words: *"these are all bugs that need fixed before the actual full main merge and release but, yea just file them
+for now"*.
+
+**So.** B945 (the recorder's own shots) and B946 (the weapon-field error check) are filed as their own bugs, each for its
+own branch. B862 can merge into the D283 branch without them. Both must be fixed before D283's main merge and before any
+release (D285). Like D289, this does not break D261: the owner made the split.
+
