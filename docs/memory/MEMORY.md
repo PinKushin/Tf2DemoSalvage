@@ -7,6 +7,7 @@
 - [[the-timeline-is-coming-out]] — timeline-only gaps close by D283, not fixed in place; every review brief says so.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[never-release-a-worse-product]] (D285) — no release of any kind till D283 done (main carries step 5, no cage); nothing worse than beta.71; release talk = work longer.
+- [[handoff-2026-12-16]] — D283 head `00a70f972`: B862 merged (18 rounds), B948 filed, GLM seat out till 2027-01-01; next B932 cleanup.
 - [[handoff-2026-12-14]] — D283 head `cbef815b2`: B935, B938, B936 merged; B942-B944 split (D289); next B862.
 - [[handoff-2026-12-12]] — D283 head `bd0c3fc39`: groups C (HUD, sounds) and E merged; voice research running; D, F, H, G left.
 - [[handoff-2026-12-09]] — B934 merged, main `b37add1ed` pushed with beta.72 notes UNTAGGED (D285); CI times out since B920; B933/B935, door 332 units, step 6 open.
