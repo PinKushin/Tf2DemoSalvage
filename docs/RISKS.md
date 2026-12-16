@@ -50512,10 +50512,12 @@ Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a
 `dem_datatables`. The demo player's case for that block only parses it (`CDemoPlayer::ReadPacket`, engine.dll
 `0x180072ee0`, *decompiled*, B862 round 13), so the engine's client entities and their prediction slots outlive it. The
 port loses them. B862 now keeps every engine global across the rebuild: `ClientEntityList.TakeClientState` carries
-them, except those the host sets on every list (the `gpGlobals` members, the player slot, the view entity, the
-convars). `ClientEntityListClientStateConformanceTests` names both sides and holds the carried one; the frame count's
-hand-over is held by `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still go, so prediction counters are carried
-without the slots they index.
+them, except those the host sets again before they are read, at the build, before each packet's entities or each
+frame (the `gpGlobals` members, the player slot, the view entity, the convars). The game rules are neither: the new
+list holds defaults until the proxy entity's next full packet. `ClientEntityListClientStateConformanceTests` names
+every side and holds the carried one; the frame count's hand-over is held by
+`DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
+go, so prediction counters are carried without the slots they index.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
 the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is
@@ -59535,6 +59537,11 @@ one fails until it is put on a side, and gives every carried one a value and che
 both sides of the partition, where it holds the carried side and the ring test holds the frame count's hand-over, and
 it named only two of the host-set members (Sonnet, Fable, the lead). The ring test now asserts no list is built in its
 second frame, which its count assertion relies on (the lead).
+
+**Round 18 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini; the GLM seat is out of allowance until 2027-01-01).**
+Sonnet and Gemini clean. Wording only: B948 now says when the host sets its members (at the build, before a packet's
+entities, or each frame) and that the game rules wait for the proxy's next full packet (Fable, the lead); the
+partition test's summary names all four kinds of uncarried member (the lead).
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
