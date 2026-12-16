@@ -471,8 +471,13 @@ public sealed class TfWeaponPredictionConformanceTests
     /// the cost. Short of it, `ItemPostFrame` presses reload and `ReloadSinglyPostFrame` reloads (`:2451`, `:2663-2669`), a
     /// recharge this port does not run, so the frame refuses and is left as it came. At the most, a frame with no button
     /// idles. The fixture's attribute adds: 1.5 makes 5.5 shots, held as 5, so 25 and not 27.5. An empty clip with no
-    /// reserve still idles, since `UsesPrimaryAmmo` is false (`:640-646`) and so `HasAnyAmmo` is true: no switch.
+    /// reserve still idles, since `UsesPrimaryAmmo` is false (`:640-646`) and so `HasAnyAmmo` is true: no switch. The
+    /// Manmelter's `CTFFlareGun_Revenge` keeps the base's shot cost, 4 (`tf_weaponbase.h:509`), so 1.5 makes 6.5 shots, held
+    /// as 6: 24, which a cost of 5 would leave short.
     /// </summary>
+    [TestCase("CTFFlareGun_Revenge", 1, 20f, 0f, Idle)]
+    [TestCase("CTFFlareGun_Revenge", 1, 16f, 0f, 0)]
+    [TestCase("CTFFlareGun_Revenge", 1, 24f, 1.5f, Idle)]
     [TestCase("CTFRaygun", 4, 20f, 0f, Idle)]
     [TestCase("CTFDRGPomson", 4, 20f, 0f, Idle)]
     [TestCase("CTFParticleCannon", 4, 20f, 0f, Idle)]
@@ -802,6 +807,26 @@ public sealed class TfWeaponPredictionConformanceTests
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
         (weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((0, nextAttack, 10f));
+    }
+
+    /// <summary>
+    /// The Manmelter's `CTFFlareGun_Revenge::PrimaryAttack` (`tf_weapon_flaregun.cpp`) is the flare gun's with no revenge
+    /// crit to spend. Its shot takes nothing from the clip, since an energy weapon's `GetAmmoPerShot` is 0
+    /// (`tf_weaponbase_gun.cpp:455-471`), and nothing drains its energy. Its ID is `TF_WEAPON_FLAREGUN_REVENGE`, so a
+    /// hasted pyro's delay is halved and not quartered (`tf_weaponbase.cpp:1906-1921`).
+    /// </summary>
+    [TestCase(false, 12f)]
+    [TestCase(true, 11f)]
+    public void Run_AManmelterFiring_TakesNothingAndWaitsItsDelay(bool haste, float nextAttack)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFFlareGun_Revenge", reloadsSingly: false, clip: 1);
+        player.PlayerClass = 7;
+        player.Conditions = new PlayerConditions(0, 0, haste ? 1 << (RuneHaste - 64) : 0, 0, 0);
+        weapon.Weapon = weapon.Weapon with { Energy = 20f };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.Energy, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.LastFireTime).ShouldBe((1, 20f, nextAttack, 10f));
     }
 
     /// <summary>
@@ -1963,6 +1988,9 @@ public sealed class TfWeaponPredictionConformanceTests
         ClassicFire,
         FlameBallAirblast,
         FlameBallShot,
+        ManmelterRevengeCrit,
+        ManmelterCharging,
+        ManmelterVacuum,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -2031,6 +2059,9 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ClassicFire)]
     [TestCase(Refusal.FlameBallAirblast)]
     [TestCase(Refusal.FlameBallShot)]
+    [TestCase(Refusal.ManmelterRevengeCrit)]
+    [TestCase(Refusal.ManmelterCharging)]
+    [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2070,6 +2101,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.ParticleCannonCharging => "CTFParticleCannon",
                     >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire => "CTFSniperRifleClassic",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
+                    >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2094,6 +2126,14 @@ public sealed class TfWeaponPredictionConformanceTests
             // A sniper's Classic due its idle, so an unrefused frame would send it.
             player.PlayerClass = 2;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+        }
+
+        if (refusal is >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum)
+        {
+            // A pyro's Manmelter, fully charged so the energy rules let it through, and due its idle.
+            player.PlayerClass = 7;
+            weapon.Weapon = weapon.Weapon with { Energy = 20f };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
@@ -2448,6 +2488,21 @@ public sealed class TfWeaponPredictionConformanceTests
                 // (`tf_weapon_dragons_fury.cpp:196-234`).
                 buttons = InAttack2;
                 break;
+            case Refusal.ManmelterRevengeCrit:
+                // `CTFFlareGun_Revenge::PrimaryAttack` spends a revenge crit after the shot, a field the prediction does
+                // not hold (`tf_weapon_flaregun.cpp`).
+                buttons = InAttack;
+                player.RevengeCrits = 2;
+                break;
+            case Refusal.ManmelterCharging:
+                // A lit vacuum, `m_flChargeBeginTime`, received and not predicted: the frame runs `ChargePostFrame`'s
+                // extinguish trace or stops the charge.
+                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
+                break;
+            case Refusal.ManmelterVacuum:
+                // The secondary lights the vacuum, `StartCharge`.
+                buttons = InAttack2;
+                break;
             case Refusal.FlameBallShot:
                 // A due attack at full pressure launches `tf_projectile_balloffire`, the server's (`:83-194`).
                 buttons = InAttack;
@@ -2519,6 +2574,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_raygun.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
+            ["scripts/tf_weapon_flaregun_revenge.txt"] = Script(1, "2", projectile: "projectile_flare"),
             ["scripts/tf_weapon_drg_pomson.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
             ["scripts/tf_weapon_particle_cannon.txt"] = Script(4, "0.8", projectile: "projectile_energy_ball"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),

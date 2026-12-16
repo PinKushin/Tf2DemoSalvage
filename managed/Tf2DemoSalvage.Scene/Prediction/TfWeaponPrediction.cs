@@ -90,7 +90,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// `CTFRaygun`, the Pomson's `CTFDRGPomson` and the Cow Mangler's `CTFParticleCannon`, energy weapons predicted only
     /// at a full charge, the Mangler's only with no charged shot under way. And the Classic's `CTFSniperRifleClassic`,
     /// predicted only idling: its zoom, charge and shot refuse. And the Dragon's Fury's `CTFWeaponFlameBall`, likewise
-    /// predicted only idling.
+    /// predicted only idling. And the Manmelter's `CTFFlareGun_Revenge`, an energy weapon at the base's shot cost whose
+    /// flare is the flare gun's, and whose vacuum and revenge crit refuse.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -103,7 +104,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
-        "CTFSniperRifleClassic", "CTFWeaponFlameBall",
+        "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -317,7 +318,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
         private const float CritChanceMelee = 0.15f, NextSecondaryAttackDelay = 0.5f; // tf_shareddefs.h:149; basecombatweapon_shared.h:533
-        private const float EnergyMaxCharge = 20f, RaygunShotCost = 5f; // tf_weaponbase.h:254; tf_weapon_raygun.h
+        private const float EnergyMaxCharge = 20f, RaygunShotCost = 5f, BaseShotCost = 4f; // tf_weaponbase.h:254, :509; tf_weapon_raygun.h
         private const float BuilderSecondaryAttackDelay = 0.2f; // c_tf_weapon_builder.cpp:157
         private const float ShortstopShoveShotDelay = 0.6f, ShortstopShoveDelay = 1.5f; // tf_weapon_pistol.cpp:109-110
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
@@ -414,7 +415,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _slap = item.ClassName == "CTFSlap";
             _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
             _buffItem = item.ClassName == "CTFBuffItem";
-            _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon";
+            _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" or "CTFFlareGun_Revenge";
             _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || _buffItem
                 || item.ClassName == "CTFStickBomb";
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
@@ -461,7 +462,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 || (_className == "CTFSyringeGun" && OnWeapon("ubercharge_ammo", 0f) > 0f)
                 // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
                 // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
-                || (_className == "CTFFlareGun" && _sent.ChargeBeginTime > 0f)
+                || (_className is "CTFFlareGun" or "CTFFlareGun_Revenge" && _sent.ChargeBeginTime > 0f)
                 // A particle cannon's charged shot, received and not predicted, fires from its frame when the charge runs
                 // out (`tf_weapon_particle_cannon.cpp`, `ItemPostFrame`, `FireChargedShot`).
                 || (_className == "CTFParticleCannon" && _sent.ChargeBeginTime > 0f)
@@ -907,10 +908,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         SharedAttack();
                     }
-                    else if (_className == "CTFShotgun_Revenge" && (_player.RevengeCrits > 0 || _player.Conditions.Has(PlayerConditions.CritBoosted)) && CanAttack())
+                    else if (_className is "CTFShotgun_Revenge" or "CTFFlareGun_Revenge" && (_player.RevengeCrits > 0 || _player.Conditions.Has(PlayerConditions.CritBoosted)) && CanAttack())
                     {
-                        // `CTFShotgun_Revenge::PrimaryAttack`'s `SetRevengeCrits( n - 1 )` after the shot (`tf_weapon_shotgun.cpp:132-146`)
-                        // spends a crit the prediction does not hold, or removes `TF_COND_CRITBOOSTED` with none left
+                        // `CTFShotgun_Revenge::PrimaryAttack`'s `SetRevengeCrits( n - 1 )` after the shot (`tf_weapon_shotgun.cpp:132-146`),
+                        // and the Manmelter's after its `CanAttack` (`tf_weapon_flaregun.cpp`), spends a crit the prediction does not hold, or removes `TF_COND_CRITBOOSTED` with none left
                         // (`tf_player_shared.cpp:14472-14488`). With neither it clamps to 0 and changes nothing.
                         Refuse();
                     }
@@ -2494,9 +2495,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _consecutiveShots++;
         }
 
-        /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`); no class run is an energy weapon.</summary>
+        /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`): 0 for an energy weapon.</summary>
         private int AmmoPerShot()
         {
+            if (_energy)
+            {
+                return 0;
+            }
+
             int hooked = Int(OnWeapon("mod_ammo_per_shot", 0f));
             return hooked > 0 ? hooked : _script.Primary.AmmoPerShot;
         }
@@ -2962,12 +2968,21 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             : TfAmmo.MaxClip1(OnWeapon, _className, _script.MaxClip1, _player.Conditions, _player.Decapitations);
 
         /// <summary>
-        /// `Energy_GetMaxEnergy` (`tf_weaponbase.cpp:6356-6366`) at the shot cost of `CTFRaygun` and `CTFParticleCannon`, 5
-        /// (`tf_weapon_raygun.h`, `tf_weapon_particle_cannon.h`):
-        /// whole shots of `ENERGY_WEAPON_MAX_CHARGE`, 20 (`tf_weaponbase.h:254`). `CALL_ATTRIB_HOOK_FLOAT` assigns its float
-        /// to the int `iNumShots` (`attribute_manager.h:44-48`), which truncates rather than rounds.
+        /// `Energy_GetMaxEnergy` (`tf_weaponbase.cpp:6356-6366`): whole shots of `ENERGY_WEAPON_MAX_CHARGE`, 20
+        /// (`tf_weaponbase.h:254`), times the shot cost. `CALL_ATTRIB_HOOK_FLOAT` assigns its float to the int `iNumShots`
+        /// (`attribute_manager.h:44-48`), which truncates rather than rounds.
         /// </summary>
-        private float MaxEnergy() => (int)OnWeapon("mult_clipsize_upgrade", (int)(EnergyMaxCharge / RaygunShotCost)) * RaygunShotCost;
+        private float MaxEnergy()
+        {
+            float cost = ShotCost();
+            return (int)OnWeapon("mult_clipsize_upgrade", (int)(EnergyMaxCharge / cost)) * cost;
+        }
+
+        /// <summary>
+        /// `Energy_GetShotCost`: 5 for `CTFRaygun` and `CTFParticleCannon` (`tf_weapon_raygun.h`,
+        /// `tf_weapon_particle_cannon.h`), the base's 4 for the Manmelter (`tf_weaponbase.h:509`).
+        /// </summary>
+        private float ShotCost() => _className == "CTFFlareGun_Revenge" ? BaseShotCost : RaygunShotCost;
 
         /// <summary>`GetAmmoCount`: 0 for an index outside the slots (`basecombatcharacter_shared.cpp:173`).</summary>
         private int AmmoCount(int ammoType) => ammoType is >= 0 and < ClientEntity.MaxAmmoSlots ? _playerSent.Ammo[ammoType] : 0;

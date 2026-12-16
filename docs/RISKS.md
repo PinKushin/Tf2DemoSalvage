@@ -58893,6 +58893,19 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: two flare gun shot cases, the hasted pyro and the hasted soldier as its control. Red first (1 of 4).
      Sabotage: 1 red against 1 predicted.
      Left: the rest.
+
+     **The Manmelter (2026-12-16):** `CTFFlareGun_Revenge` is ported (`tf_weapon_flaregun.cpp`, `tf_weapon_flaregun.h`;
+     read from published source). It is an energy weapon (`IsEnergyWeapon`), so the Bison's energy rules hold: predicted
+     only at a full charge, never in a reload. Its shot cost is the base's 4, not the Bison's 5. The cost decides the most
+     charge under `mult_clipsize_upgrade`: 1.5 makes 24 here and 25 on the Bison. Nothing drains its energy; only the
+     Bison, the Pomson, the Mangler and `tf_weapon_raygun_revenge.cpp` call `Energy_DrainEnergy`. An energy weapon's
+     `GetAmmoPerShot` is 0 (`tf_weaponbase_gun.cpp:455-471`). Our port's comment there said no class it ran was an energy
+     weapon. That was harmless while every energy shot refused, but the Manmelter's flare is predicted, so it now takes 0.
+     The shot then spends a revenge crit, which refuses as on the Frontier Justice. A lit vacuum (`m_flChargeBeginTime`)
+     refuses as on the flare gun. The secondary that lights it is a gun's secondary, which already refuses.
+     Tests: two shot cases, three idle cases, three refusal cases. Red first (4 of 326). Sabotage: one run, 5 red against
+     5 predicted. Neighbours: Scene 1075.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
