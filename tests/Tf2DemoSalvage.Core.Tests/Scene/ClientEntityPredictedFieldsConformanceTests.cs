@@ -63,6 +63,46 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     }
 
     /// <summary>
+    /// A second `dem_datatables` replaces the list, but `cmd->hasbeenpredicted` is on the command, which the input buffer
+    /// keeps: after the old list predicted 10 and 11, the new one runs them again not for the first time, and 12 for the
+    /// first. `last_command_ack` and where the vstdlib stream is come with it (`cl.viewangles`:
+    /// the FixAngle test's second-list case). The control: a list that takes nothing over runs 10 and 11 for the first
+    /// time.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TakeClientState_AfterTheOldListPredicted_KeepsWhatTheClientKeeps(bool takeOver)
+    {
+        (ClientEntityList old, _) = WithPredictedViewModel();
+        old.RunPrediction(Frame(10, 11));
+        old.RandomStream = new Core.Primitives.RandomStreamPosition(7, 3);
+        (ClientEntityList list, _) = WithPredictedViewModel();
+        list.LastCommandAck = 0;
+        List<(int, bool)> runs = [];
+        list.CommandSimulation = (_, command, first) => runs.Add((command.Sequence ?? -1, first));
+
+        if (takeOver)
+        {
+            list.TakeClientState(old);
+        }
+
+        list.OnReceivedUncompressedPacket();
+        list.RunPrediction(Frame(10, 11, 12));
+
+        if (takeOver)
+        {
+            runs.ShouldBe([(10, false), (11, false), (12, true)]);
+            list.ShouldSatisfyAllConditions(
+                () => list.LastCommandAck.ShouldBe(9),
+                () => list.RandomStream.ShouldBe(new Core.Primitives.RandomStreamPosition(7, 3)));
+        }
+        else
+        {
+            runs.ShouldBe([(10, true), (11, true), (12, true)]);
+        }
+    }
+
+    /// <summary>
     /// Command 11 sets the view model's `m_flAnimTime` to its curtime, and only the first time it runs. The next frame
     /// starts from 11's slot and predicts only 12, so it keeps 11's curtime. The control: after a full packet every
     /// command runs again from the original, none for the first time, so it is back to the 0.5 the packet left.

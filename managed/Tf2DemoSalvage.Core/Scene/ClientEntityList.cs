@@ -202,14 +202,27 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `cl.viewangles` written without a view: by an absolute `svc_FixAngle` (engine.dll `0x1801f9360`), by `svc_ServerInfo`'s
-    /// clear (`0x1800a1be0`), or as the value a new list starts from, the old list's or the host's. The packet's own player
-    /// update then reads it (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>.
+    /// clear (`0x1800a1be0`), or by the host's copy for a first list (<see cref="TakeClientState"/> for a later one). The
+    /// packet's own player update then reads it (`c_baseplayer.cpp:868`) until the next <see cref="SetView"/>.
     /// </summary>
     /// <param name="angles">`cl.viewangles`.</param>
     public void SetEngineViewAngles((float Pitch, float Yaw, float Roll) angles) => _engineViewAngles = angles;
 
-    /// <summary>`cl.viewangles` as this list holds it, which a list built for a new schema starts from.</summary>
-    public (float Pitch, float Yaw, float Roll) EngineViewAngles => _engineViewAngles;
+    /// <summary>
+    /// Takes over what the client keeps when a second `dem_datatables` replaces the entity list: `cl.viewangles`,
+    /// `last_command_ack`, the vstdlib stream's place, and which commands have been predicted (`cmd->hasbeenpredicted`
+    /// lives on the command, which the input buffer keeps). The demo player's `dem_datatables` case only parses the block
+    /// (engine.dll `0x180072ee0`, *decompiled*, Fable); it writes none of these.
+    /// </summary>
+    /// <param name="previous">The list being replaced.</param>
+    public void TakeClientState(ClientEntityList previous)
+    {
+        System.ArgumentNullException.ThrowIfNull(previous);
+        _engineViewAngles = previous._engineViewAngles;
+        LastCommandAck = previous.LastCommandAck;
+        RandomStream = previous.RandomStream;
+        _predictedThrough = previous._predictedThrough;
+    }
 
     /// <summary>
     /// `CBasePlayer::EyeAngles()` (`baseplayer_shared.cpp:303-321`), pitch and yaw: `pl.v_angle` without a move parent; with
@@ -1039,10 +1052,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public RandomStreamPosition RandomStream { get; set; }
 
     /// <summary>
-    /// `last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); null before the first packet. Client state, so the
-    /// host carries it to a list built for a new schema and `svc_ServerInfo` clears it (`0x1800a1be0`, *decompiled*).
+    /// `last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); 0 until a packet that carried the entity update ends.
+    /// Client state, so a list built for a new schema takes it over (<see cref="TakeClientState"/>) and `svc_ServerInfo`
+    /// clears it (`0x1800a1be0`, *decompiled*).
     /// </summary>
-    public int? LastCommandAck { get; set; }
+    public int LastCommandAck { get; set; }
 
     /// <summary>`m_bPreviousAckHadErrors` (`prediction.cpp:435`, `:474`).</summary>
     private bool _previousAckHadErrors;
@@ -1076,7 +1090,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public void PostNetworkDataReceived(
         int commandAck, (float X, float Y, float Z) origin, (float X, float Y, float Z) velocity, int tickBase, bool observing = false)
     {
-        int acknowledged = commandAck - (LastCommandAck ?? 0);
+        int acknowledged = commandAck - LastCommandAck;
         LastCommandAck = commandAck;
         _serverCommandsAcknowledged += acknowledged;
 
@@ -1170,7 +1184,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 return;
             }
 
-            int acknowledged = (commandAck ?? 0) - (LastCommandAck ?? 0);
+            int acknowledged = (commandAck ?? 0) - LastCommandAck;
             foreach (ClientEntity entity in All)
             {
                 if (!entity.Predictable || entity.OriginalPredicted is not { } original)

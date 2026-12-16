@@ -79,7 +79,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// `cl.viewangles` before any entity list exists; once one does, the list holds it
-    /// (<see cref="ClientEntityList.EngineViewAngles"/>). A viewpoint before `dem_datatables` is not copied here: a signon's
+    /// (<see cref="ClientEntityList.SetEngineViewAngles"/>). A viewpoint before `dem_datatables` is not copied here: a signon's
     /// `democmdinfo` is taken to be zero, which answers nothing (interpolated, not measured).
     /// </summary>
     private (float Pitch, float Yaw, float Roll) _viewAngles;
@@ -106,7 +106,10 @@ public sealed class DemoHost : IDisposable
     private int? _firstPacketSoundTick;
     private float _interpolation;
 
-    /// <summary>`command_ack` (`CClientState`, offset `0x8c80`): the last packet's acknowledgement; null before one (B862).</summary>
+    /// <summary>
+    /// `command_ack` (`CClientState`, offset `0x8c80`): the last packet's acknowledgement, 0 after `svc_ServerInfo`'s clear;
+    /// null only before both, so a packet that names none ends without one (B862).
+    /// </summary>
     private int? _commandAck;
 
     /// <summary>Entity updates applied, so a packet's end can tell whether it carried one: `m_nServerTick == m_nDeltaTick`.</summary>
@@ -1294,15 +1297,21 @@ public sealed class DemoHost : IDisposable
         _shared.UnionWith(_decoder.SchemaDerived());
         _shared.Add(_shared);
 
-        // The callbacks hold nothing of the host's, which a copy would share and so read the original's. `cl.viewangles` is
-        // the client state's, so a new list starts from the old list's or, before any, the host's; `last_command_ack` too.
-        (float, float, float) viewAngles = Entities?.EngineViewAngles ?? _viewAngles;
-        int? lastCommandAck = Entities?.LastCommandAck;
+        // The callbacks hold nothing of the host's, which a copy would share and so read the original's. What the client
+        // keeps across a schema, a new list takes over from the old one; before any, `cl.viewangles` is the host's.
+        ClientEntityList? previous = Entities;
         Entities = _entities(schema);
+        if (previous is not null)
+        {
+            Entities.TakeClientState(previous);
+        }
+        else
+        {
+            Entities.SetEngineViewAngles(_viewAngles);
+        }
+
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
-        Entities.SetEngineViewAngles(viewAngles);
-        Entities.LastCommandAck = lastCommandAck;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(

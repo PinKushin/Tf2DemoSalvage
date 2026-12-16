@@ -807,13 +807,13 @@ public sealed class DemoHostConformanceTests
     /// An absolute `svc_FixAngle` writes `cl.viewangles` (engine.dll `0x1801f9360`), and the local player's next update sets
     /// his rotation from it (`c_baseplayer.cpp:883`): a fix before the delta at tick 2 leaves him at its angles when the
     /// frame predicts, each component in its own place, so the three are sent distinct (multiples of 45, exact in 16 bits on
-    /// the wire). The handler brings a component above 180 down by 360 first, strictly, so 270 is −90 and 180 stays 180.
+    /// the wire). The handler brings a component above 180 down by 360 first, strictly, so 270 is −90 and 180 stays 180, on every component.
     /// `cl.viewangles` is the client state's: a fix read before `dem_datatables` still reaches him, and so does one read
     /// while a first list existed when a second `dem_datatables` makes a new one; `svc_ServerInfo` clears it
     /// (`0x1801f9720`, `0x1800a1be0`, *decompiled*), so one read before a server info does not, with a list or without.
     /// The control: a relative fix is not an assignment, and he stays at 0.
     /// </summary>
-    [TestCase(false, FixAt.BeforeHisDelta, 45f, 90f, 270f, 45f, 90f, -90f)]
+    [TestCase(false, FixAt.BeforeHisDelta, 45f, 225f, 270f, 45f, -135f, -90f)]
     [TestCase(false, FixAt.BeforeHisDelta, 270f, 180f, 45f, -90f, 180f, 45f)]
     [TestCase(false, FixAt.BeforeTheList, 45f, 90f, 135f, 45f, 90f, 135f)]
     [TestCase(false, FixAt.BeforeASecondList, 45f, 90f, 135f, 45f, 90f, 135f)]
@@ -898,8 +898,9 @@ public sealed class DemoHostConformanceTests
             new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
             new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
         List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
-        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
-        commands[3].Type.ShouldBe(DemoCommandType.Packet);
+        // Server info, datatables, a signon packet, the full update at tick 1, the delta at tick 2, the stop.
+        commands.Select(command => (command.Type, command.Tick)).ToArray()[..5].ShouldBe(
+            [(DemoCommandType.Packet, 0), (DemoCommandType.DataTables, 0), (DemoCommandType.Packet, 0), (DemoCommandType.Packet, 1), (DemoCommandType.Packet, 2)]);
 
         // Every synthetic packet names an acknowledgement of 0, so the server info's and the repeated update's are cut
         // off: they name none, and only the clear can move `command_ack` from 7.

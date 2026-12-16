@@ -59447,6 +59447,24 @@ runs inside the packet read, before the frame's own write.
 - `SetEngineViewAngles`' comment names all of its writers (the lead, Fable). The SourceTV note says the HLTV camera
   writes the rotation only when the primary target changes in chase mode (Sonnet, Fable).
 
+**Round 13 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- A list built for a second `dem_datatables` lost two more values the client keeps (Fable): where the vstdlib stream is,
+  and which commands have been predicted (`cmd->hasbeenpredicted` is on the command, which the input buffer keeps), so
+  commands already predicted ran their first-time effects again. One `ClientEntityList.TakeClientState` now carries
+  all four, the view angles and `last_command_ack` with them. The demo player's `dem_datatables` case only parses the
+  block (engine.dll `0x180072ee0`, *decompiled*, Fable). `TakeClientState_AfterTheOldListPredicted_KeepsWhatTheClientKeeps`
+  is red without either carry, the ack test's second-list case without the ack's, the FixAngle test's without the
+  angles'.
+- No FixAngle case sent a yaw above 180, so the yaw's wrap could go (Fable). The first case sends 45, 225, 270; red
+  without the yaw's wrap.
+- `LastCommandAck` is an `int`: null and 0 were read alike (Sonnet). The `command_ack` comment says it is 0 after a
+  server info (the lead, Fable). The ack test asserts the fixture's command order before it edits by index (the lead).
+- *Checked, not changed:* a server info and an entity update in one packet would hand the input buffer an
+  acknowledgement of 0, and the engine's clear also resets `m_nDeltaTick` (the lead). A server info is signon data, sent
+  before the schema an entity update needs, so no demo is known to carry both in one packet (*interpolated*: no demo was
+  searched). The engine reads 0 there too.
+- *Rejected:* "`commands[3]` is the delta" (Sonnet). The fixture's order is asserted now: it is the full update at tick 1.
+
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command
 gets depends on how many frames run before its acknowledgement. A seek that predicts fewer frames than the playthrough
