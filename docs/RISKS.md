@@ -50506,6 +50506,29 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B947 — the recorder's weapon prediction refuses about 75 paths the engine predicts (2026-12-16) — OPEN
+
+Split from B862 by the owner (D291); it blocks D283's main merge and any release (D285). B862's weapon machine
+(`Scene/Prediction/TfWeaponPrediction.cs`) runs a command only along paths it ports. On any other path it calls
+`Refuse()`, so that command commits nothing but the buttons, and the weapon and view model keep what the packets said.
+In the engine the client predicts the command whole. The list is `TfWeaponPredictionConformanceTests.Refusal`, each
+with a test and a reason in B862's weapon paragraphs. Grouped by what each needs (*interpolated* from the names and those
+paragraphs; each paragraph holds the actual reason):
+- **Player conditions predicted on the host**, which nothing here predicts yet: zoom and aiming (`SniperZoom`,
+  `SniperUnzoom`, `SniperRezoom`, `AmmoWhileAiming`, `ClassicZoom`), disguise and cloak (`AttackWhileDisguised`,
+  `KnifeCloak`, `PdaCloak`, `SapperCloak`, the disguise impulses), mark for death, crit boosts (`RevengeCritBoostRemoved`,
+  `RevolverLastShotCrits`), the soda popper's hype, and the medigun's heal and uber.
+- **World traces**: a melee smack (`RobotArmSmack`, `CaberSmack`, B862's smack test), a backstab
+  (`KnifeBackstabTrace`), the enemy under the sniper's crosshair, and the flamethrower's wall trace.
+- **Projectiles and throws**, created by the client while predicting: the syringe, the jar, the gas passer, the
+  Sandman's ball, the milk bolt, and the flame ball.
+- **Weapon-level state**: `Switch` (`weaponselect` through `SelectItem`, `prediction.cpp:903-910`), `Inspect`, an effect
+  bar on another weapon, the bow's draw and release, energy weapons, charging (flare gun, particle cannon, Manmelter), the
+  banner's horn, the rocket pack's transitions, `FullClipAllAtOnce`, `RingOfFire`, and the Classic's charge.
+`Dead` and `UnsupportedClass` stay refused by design: a dead player runs no `ItemPostFrame`, and the unsupported classes
+are the census's, each filed with its reason. Fix shape: conditions and traces first, since most paths need one of them.
+Then each refusal is removed by its own conformance test.
+
 ## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
 
 **Read** (published source): `C_BaseEntity::PostNetworkDataReceived` (`c_baseentity.cpp:4666-4717`) compares every
@@ -58245,7 +58268,12 @@ before the blend with a conformance test predicting a follower's held cycle. *No
 - **The timeline's origin** still blends. That gap is in the timeline's own path, so it closes when the host replaces
   the timeline (D283), not in place. The heading stays OPEN until then.
 
-## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — OPEN
+## B862 — the recorder's predicted entities are interpolated from the network history at the network's time, where the engine uses prediction's history at the predicted time (2026-11-25) — FIXED on the host (2026-12-16; the timeline's interim closes with D283; B945, B946, B947 split by the owner, D290, D291)
+
+**Closed 2026-12-16.** On the host, prediction now runs as `CPrediction` does: the latches, the positional slots and
+counts, the acknowledgement's check and reset, the shutdown and re-init, both prediction passes a frame, and the TF weapon
+machine with its scripts read at level start. Every part below is fixed, the timeline's (D283), or split off: the
+recorder's own shots (B945), the weapon-field error check (B946), and the weapon machine's refusals (B947).
 
 **The recorder himself, on the host (D283), 2026-12-11.** `ClientEntityList.RunPrediction` latches each predicted command's
 origin at its `curtime`. `PostDataUpdate` latches nothing for him once he is predictable, and `Interpolate` samples him at

@@ -12533,3 +12533,22 @@ for now"*.
 own branch. B862 can merge into the D283 branch without them. Both must be fixed before D283's main merge and before any
 release (D285). Like D289, this does not break D261: the owner made the split.
 
+## D291 — B862's remaining weapon refusals get their own bug; it blocks the main merge (2026-12-16)
+
+**What was asked.** B862's prediction structure was done and matched the engine: the positional slots, the counts,
+re-prediction, the error check, and the scripts read at level start. Left were the weapon machine's refusals: about 75
+named paths where the engine predicts and the port runs nothing for that command, so the weapon keeps the networked
+values. Examples: a sniper's zoom, a spy's backstab and disguise, the medigun's heal, a weapon switch, an inspect, a bow's
+draw (`TfWeaponPredictionConformanceTests.Refusal`). Most need two things the host lacks: predicted player conditions
+and world traces. The lead asked whether to file them as their own bug and merge B862, or keep going inside B862 for
+several more days, recommending the first.
+
+**What the owner said.** He picked "Own bug, merge B862 (Recommended)". It was picked from two options I offered; he gave
+no reasoning of his own (D183). *Not offered:* a split by mechanism into a conditions bug, a traces bug, and a switch
+bug. He could ask for that split later. His words under D290, *"these are all bugs that need fixed before the actual full
+main merge and release"*, were about B945 and B946. They are applied here only by analogy, and I treat this bug the
+same way: it blocks D283's main merge and any release (D285).
+
+**So.** B947 holds every refusal in `TfWeaponPredictionConformanceTests.Refusal` that a demo could exercise. B862 merges
+into the D283 branch without it. This does not break D261: the owner made the split.
+
