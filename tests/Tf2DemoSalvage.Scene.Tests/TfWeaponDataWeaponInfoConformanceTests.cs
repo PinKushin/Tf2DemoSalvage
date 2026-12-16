@@ -94,6 +94,43 @@ public sealed class TfWeaponDataWeaponInfoConformanceTests
         (minigun.ItemFlags, minigun.MeleeWeapon, rocket.ItemFlags, rocket.MeleeWeapon).ShouldBe((TfWeaponScript.NoAutoReload, true, 8, false));
     }
 
+    /// <summary>
+    /// `W_Precache` runs `PrecacheFileWeaponInfoDatabase` at level start (`c_world.cpp:149`): every `file` in
+    /// `scripts/weapon_manifest.txt`, by its base name, read and parsed then (`weapon_parse.cpp`,
+    /// `ReadWeaponDataFromFileForSlot`), so a weapon's first frame reads no file. The control: without the precache the
+    /// first question reads the rocket launcher's script.
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Precache_TheManifestsScripts_LeavesNothingToReadAtTheFirstQuestion(bool precached, int readsAfter)
+    {
+        Dictionary<string, byte[]> files = new(Files)
+        {
+            ["scripts/weapon_manifest.txt"] = Encoding.UTF8.GetBytes("""
+                weaponscripts
+                {
+                    "file" "scripts/tf_weapon_rocketlauncher.txt"
+                    "file" "scripts/tf_weapon_minigun.txt"
+                }
+                """),
+        };
+        List<string> reads = [];
+        TfWeaponData data = new(path =>
+        {
+            reads.Add(path);
+            return files.GetValueOrDefault(path);
+        });
+        if (precached)
+        {
+            data.Precache();
+        }
+
+        int before = reads.Count;
+        data.WeaponInfo("CTFRocketLauncher", 3).ShouldNotBeNull();
+
+        (reads.Count - before).ShouldBe(readsAfter);
+    }
+
     [Test]
     public void WeaponInfo_NoScript_IsNull()
     {

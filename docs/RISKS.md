@@ -59196,6 +59196,17 @@ Not ported: `RecorderPrediction` (Scene) simulates every command from the packet
 starts a skipped command's successors from its slot. Within the check's tolerances the two agree. That input is the
 timeline's interim, closed by D283.
 
+**The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs
+`PrecacheFileWeaponInfoDatabase` (`c_world.cpp:149`, `weapon_parse.cpp:163-194`), which reads and parses every `file`
+that `scripts/weapon_manifest.txt` names, before play. The shipped `tf2_misc_dir.vpk` holds the manifest (its name occurs
+in the directory, measured 2026-12-16). The port read each script at its weapon's first predicted command: a mid-playback
+hitch TF2 takes during the loading screen (D286). `TfWeaponData.Precache` now reads the manifest's scripts through the
+existing `WeaponScript.Manifest`, and the presenter builds the weapon prediction with the playback, precached. An install
+opened after the demo still builds it at the first command. Test:
+`TfWeaponDataWeaponInfoConformanceTests.Precache_TheManifestsScripts_LeavesNothingToReadAtTheFirstQuestion`, no read at
+the first question after it, one without. Sabotage: the precache reading nothing reddened the precached case alone.
+*Not verified:* the presenter's call. Its test install has no archives, so no test observes the reads there.
+
 **Fixed 2026-12-15: the `CL_RunPrediction` that `CL_PreprocessEntities` runs before a delta's entities**
 (`0x1800881c0`). Read 2026-12-15, all engine.dll:
 - The condition is `FUN_1801d60d0() || lastoutgoingcommand == command_ack` (`0x18053f484`, `0x18053f490`).

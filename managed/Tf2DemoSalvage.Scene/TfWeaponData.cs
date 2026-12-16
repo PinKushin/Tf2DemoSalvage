@@ -60,6 +60,19 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         return data;
     }
 
+    /// <summary>
+    /// `PrecacheFileWeaponInfoDatabase` (`weapon_parse.cpp:163-194`), which `W_Precache` runs at level start
+    /// (`c_world.cpp:149`): every script `scripts/weapon_manifest.txt` names, read and parsed now rather than at its weapon's
+    /// first frame.
+    /// </summary>
+    public void Precache()
+    {
+        foreach (string name in WeaponScript.Manifest(read))
+        {
+            Script(name);
+        }
+    }
+
     /// <summary>A weapon's script: its `clip_size` and its primary ammo type.</summary>
     /// <param name="serverClass">The weapon's server class, such as `CTFScatterGun`.</param>
     /// <param name="playerClass">Who holds it, for the per-class script names.</param>

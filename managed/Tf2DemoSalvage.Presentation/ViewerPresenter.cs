@@ -1699,8 +1699,9 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoPlayback? _playback;
 
     /// <summary>
-    /// What one entity list's predicted commands do to the local weapon (B862), made at the first command, since the install
-    /// can arrive after the demo. Without an install nothing runs, and the weapon keeps what the packets said.
+    /// What one entity list's predicted commands do to the local weapon (B862), made now with its scripts read, or at the
+    /// first command where the install arrives after the demo. Without an install nothing runs, and the weapon keeps what
+    /// the packets said.
     /// </summary>
     /// <remarks>
     /// **Shared by every copy of the list, on every thread**: a host's checkpoint hands delegates over as they are
@@ -1711,21 +1712,31 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         // ponytail: one lock over the whole run; per-cache locks if three threads predicting ever shows in a measure.
         Lock gate = new();
-        Scene.Prediction.TfWeaponPrediction? machine = null;
+
+        // Built with the playback, which is level start, where `W_Precache` reads every weapon script
+        // (`PrecacheFileWeaponInfoDatabase`, `c_world.cpp:149`); an install opened later builds it at the first command.
+        Scene.Prediction.TfWeaponPrediction? machine = Build();
         return (list, command, firstTime) =>
         {
             lock (gate)
             {
-                if (machine is null && _game is { } game)
-                {
-                    ItemSchema? items = game.Weapons.Items;
-                    machine = new Scene.Prediction.TfWeaponPrediction(
-                        new TfWeaponData(path => game.HudArchives?.Read(path)), items is null ? null : new AttributeHooks(items), items);
-                }
-
+                machine ??= Build();
                 machine?.Run(list, command, firstTime);
             }
         };
+
+        Scene.Prediction.TfWeaponPrediction? Build()
+        {
+            if (_game is not { } game)
+            {
+                return null;
+            }
+
+            ItemSchema? items = game.Weapons.Items;
+            TfWeaponData scripts = new(path => game.HudArchives?.Read(path));
+            scripts.Precache();
+            return new Scene.Prediction.TfWeaponPrediction(scripts, items is null ? null : new AttributeHooks(items), items);
+        }
     }
 
     /// <summary>Lets go of the open demo's player, and stops classifying its timeline.</summary>
