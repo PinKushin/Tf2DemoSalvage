@@ -58984,6 +58984,18 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: one Core decode test, three idle cases and four refusals. Red first (Core 1 of 43, Scene 3 of 354).
      Sabotage: Scene two runs, 4 and 2 red against 4 and 2 predicted; Core 1 of 1.
      Left: the rest.
+
+     **The census's last three stay refused (2026-12-16):**
+     - `CTFWeaponInvis`, the spy's watch, is never the active weapon: its `CanDeploy` is false
+       (`tf_weapon_invis.h`). Its frames run only as the off-hand weapon, set at `tf_weapon_invis.cpp:301` and run by
+       `CTFPlayer::ItemPostFrame` (`tf_player_shared.cpp:11617-11680`). `Prepare` already refuses any frame with an
+       off-hand weapon. Read from published source.
+     - `CTFThrowable` (`tf_weapon_throwable.cpp`) and the raygun's revenge variant have no shipped item. Measured
+       2026-12-16 in the shipped `scripts/items/items_game.txt`: `"tf_weapon_throwable"` and
+       `"tf_weapon_raygun_revenge"` occur 0 times. The control is `"tf_weapon_jar"` and `"tf_weapon_rocketpack"`, which
+       occur once each. A demo cannot hold one, so a port would be code nothing reads (D180).
+     With the grappling hook above, that closes the census: every shipped weapon class is either run or refused, and
+     each refusal is filed with its reason.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
