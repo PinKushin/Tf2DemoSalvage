@@ -189,6 +189,43 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFRevolver::CanFireCriticalShot` (`tf_weapon_revolver.cpp:97-118`): with no headshot an unboosted revolver crits
+    /// only when it cannot headshot, "Base revolver still randomly crits. Ambassador doesn't." `CanHeadshot` is
+    /// `set_weapon_mode` 1 (`tf_weapon_revolver.h:49`). The control is the stock revolver on the same critting roll.
+    /// </summary>
+    [TestCase(1f, false)]
+    [TestCase(0f, true)]
+    public void Run_AnAmbassadorRoll_NeverCritsUnboosted(float mode, bool crits)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false);
+        int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate) < 200);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "set_weapon_mode", mode), items: null)
+            .Run(list, Command(10f, InAttack, number: number), firstTime: true);
+
+        weapon.WeaponLocal.CurrentAttackIsCrit.ShouldBe(crits);
+    }
+
+    /// <summary>
+    /// `CTFRevolver::DefaultReload` (`tf_weapon_revolver.cpp:58-78`) does not reload a cloaked spy's revolver, nor one
+    /// whose feign-death watch is raised. The control is the same empty revolver in an uncloaked spy's hand.
+    /// </summary>
+    [TestCase(true, false, false)]
+    [TestCase(false, true, false)]
+    [TestCase(false, false, true)]
+    public void Run_ARevolverThatCannotReload_KeepsItsClip(bool cloaked, bool feignReady, bool reloads)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false, clip: 0, ammo: 24);
+        player.PlayerClass = ClassSpy;
+        player.Conditions = cloaked ? new PlayerConditions(1 << PlayerConditions.Stealthed, 0, 0, 0, 0) : default;
+        player.FeignDeathReady = feignReady;
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.WeaponLocal.InReload.ShouldBe(reloads);
+    }
+
+    /// <summary>
     /// A roll that misses changes the bucket by the damage alone; a re-prediction (`IsFirstTimePredicted` false) adds no check
     /// (`tf_weaponbase.cpp:1730-1737`); and a second shot in the frame that already rolled keeps the frame's answer
     /// (`:1535-1537`), so its bucket and checks stay too.
@@ -1587,6 +1624,8 @@ public sealed class TfWeaponPredictionConformanceTests
         SyringeShot,
         SyringeUberChargeAmmo,
         SodaPopperHype,
+        RevolverLastShotCrits,
+        RevolverSapperCrit,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1635,6 +1674,8 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SyringeShot)]
     [TestCase(Refusal.SyringeUberChargeAmmo)]
     [TestCase(Refusal.SodaPopperHype)]
+    [TestCase(Refusal.RevolverLastShotCrits)]
+    [TestCase(Refusal.RevolverSapperCrit)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -1662,6 +1703,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
                     Refusal.SyringeShot or Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
                     Refusal.SodaPopperHype => "CTFSodaPopper",
+                    Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -1913,6 +1955,18 @@ public sealed class TfWeaponPredictionConformanceTests
                 // (`tf_weapon_shotgun.cpp:484-494`); the meter is the movement's, so every secondary refuses.
                 buttons = InAttack2;
                 break;
+            case Refusal.RevolverLastShotCrits:
+                // `last_shot_crits` removes `TF_COND_CRITBOOSTED` after the shot (`tf_weapon_revolver.cpp:143-155`).
+                buttons = InAttack;
+                hooks = OwnAttribute(player, "last_shot_crits", 1f);
+                player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
+                break;
+            case Refusal.RevolverSapperCrit:
+                // The Diamondback spends a revenge crit, which the prediction does not hold (`:159-171`).
+                buttons = InAttack;
+                hooks = OwnAttribute(player, "sapper_kills_collect_crits", 1f);
+                player.RevengeCrits = 2;
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -1971,6 +2025,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_sentry_revenge.txt"] = Script(6),
             ["scripts/tf_weapon_scattergun.txt"] = Script(6),
             ["scripts/tf_weapon_soda_popper.txt"] = Script(6),
+            ["scripts/tf_weapon_revolver.txt"] = Script(6),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

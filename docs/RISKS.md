@@ -58701,6 +58701,21 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: one reload case, one refusal case. Not run red before the code; the reload case reddened with the class out
      of the scattergun set. Sabotage: two runs, 3 reds against 3 predicted (the gun-secondary sabotage also reddened the
      rocket launcher's existing case).
+
+     **The revolver (2026-12-15):** `CTFRevolver` is ported (`tf_weapon_revolver.cpp:58-182`, `tf_weapon_revolver.h:49-51`;
+     read from published source).
+     What runs:
+     - The shot, the gun's.
+     - `CanFireCriticalShot` with no headshot and no target: unboosted, it crits only when `set_weapon_mode` is not 1.
+       "Base revolver still randomly crits. Ambassador doesn't." This is the SMG's rule, so the two share it.
+     - `DefaultReload`, which does not reload a cloaked spy's revolver or one whose feign-death watch is raised.
+     What refuses:
+     - A shot under `last_shot_crits` while `TF_COND_CRITBOOSTED` is held, which the shot removes.
+     - The Diamondback's shot (`sapper_kills_collect_crits` 1) with revenge crits, one of which it spends.
+     Not held: `m_flLastAccuracyCheck`, read only by the spread and the damage type (D180).
+     `CTFRevolver_Secondary` has no link of its own in the SDK, so no demo names it.
+     Tests: two Scene tests (5 cases, three of them controls that passed while red) and two refusal cases. Red first
+     (Scene 2 of 244). Sabotage: one run, 5 reds against 5 predicted.
      Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.

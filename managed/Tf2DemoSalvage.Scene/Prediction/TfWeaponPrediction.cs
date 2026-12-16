@@ -79,7 +79,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit, and
     /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot makes
     /// a client projectile and refuses (<c>FireProjectile</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
-    /// whose secondary shoves.
+    /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -89,7 +89,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana", "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFGrenadeLauncher",
         "CTFPipebombLauncher", "CTFMinigun", "CTFFlameThrower", "CTFSniperRifle", "CTFSniperRifleDecap", "CWeaponMedigun",
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
-        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper",
+        "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -778,6 +778,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         // `CTFShotgun_Revenge::PrimaryAttack`'s `SetRevengeCrits( n - 1 )` after the shot (`tf_weapon_shotgun.cpp:132-146`)
                         // spends a crit the prediction does not hold, or removes `TF_COND_CRITBOOSTED` with none left
                         // (`tf_player_shared.cpp:14472-14488`). With neither it clamps to 0 and changes nothing.
+                        Refuse();
+                    }
+                    else if (_className == "CTFRevolver" && CanAttack()
+                        && ((WeaponHook("last_shot_crits") && _player.Conditions.Has(PlayerConditions.CritBoosted))
+                            || (Int(OnWeapon("sapper_kills_collect_crits", 0f)) == 1 && _player.RevengeCrits > 0)))
+                    {
+                        // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-171`): `last_shot_crits`
+                        // removes `TF_COND_CRITBOOSTED`, and the Diamondback spends a revenge crit the prediction does not hold.
+                        // `m_flLastAccuracyCheck` is read only by the spread and damage type, which nothing here reads (D180).
                         Refuse();
                     }
                     else
@@ -2215,12 +2224,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and with no headshot `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`) and
-        /// `CTFSniperRifle`'s (`tf_weapon_sniperrifle.cpp:1004-1060`), which crits only when boosted. The rifle's clear of
+        /// `CTFWeaponBase::CanFireCriticalShot` (`:4597-4625`), and with no headshot `CTFSMG`'s (`tf_weapon_smg.cpp:80-96`),
+        /// `CTFRevolver`'s (`tf_weapon_revolver.cpp:97-118`, no target so no distance) and `CTFSniperRifle`'s
+        /// (`tf_weapon_sniperrifle.cpp:1004-1060`), which crits only when boosted. The rifle's clear of
         /// `m_bCurrentAttackIsCrit` is overwritten by the caller's result.
         /// </summary>
         private bool CanFireCriticalShot() =>
-            _sniper ? IsCritBoosted() : _className != "CTFSMG" || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
+            _sniper ? IsCritBoosted() : _className is not ("CTFSMG" or "CTFRevolver") || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
 
         /// <summary>`CBaseCombatWeapon::AddToCritBucket` (`basecombatweapon_shared.cpp:1589-1600`).</summary>
         private void AddToCritBucket(float amount)
@@ -2499,9 +2509,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
-        /// <summary>`CTFWeaponBase::DefaultReload` (`:2195-2243`).</summary>
+        /// <summary>
+        /// `CTFWeaponBase::DefaultReload` (`:2195-2243`), and `CTFRevolver`'s, which does not reload a cloaked spy's or a
+        /// raised feign-death watch's (`tf_weapon_revolver.cpp:58-78`).
+        /// </summary>
         private void DefaultReload(int clipSize1, int clipSize2, string activity)
         {
+            if (_className == "CTFRevolver"
+                && ((_player.PlayerClass == ClassSpy && _player.Conditions.Has(PlayerConditions.Stealthed)) || _player.FeignDeathReady))
+            {
+                return;
+            }
+
             bool reloadPrimary = NeedsReloadForAmmo1(clipSize1);
             bool reloadSecondary = _script.MaxClip2 != -1 && Math.Min(clipSize2 - _sent.Clip2, AmmoCount(_sent.SecondaryAmmoType)) != 0;
             if (!reloadPrimary && !reloadSecondary)
