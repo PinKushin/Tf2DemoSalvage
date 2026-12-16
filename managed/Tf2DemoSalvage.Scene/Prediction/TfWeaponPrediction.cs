@@ -93,6 +93,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// predicted only idling. And the Manmelter's `CTFFlareGun_Revenge`, an energy weapon at the base's shot cost whose
     /// flare is the flare gun's, and whose vacuum and revenge crit refuse. And the Gas Passer's `CTFJarGas`, predicted only
     /// with both attacks up. And the Wrangler's `CTFLaserPointer`, whose attacks order the sentry on the server alone.
+    /// And the lunchboxes, `CTFLunchBox` and the drink's `CTFLunchBox_Drink`, whose eating is the server's taunt and whose
+    /// sandvich drop refuses.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -106,6 +108,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
         "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
         "CTFSniperRifleClassic", "CTFWeaponFlameBall", "CTFFlareGun_Revenge", "CTFJarGas", "CTFLaserPointer",
+        "CTFLunchBox", "CTFLunchBox_Drink",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -757,6 +760,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // `CTFLaserPointer::SecondaryAttack` is `CanAttack` alone on the client; the sentry's rocket is
                     // `GAME_DLL` (`tf_weapon_laser_pointer.cpp`). `ShouldBlockPrimaryFire` is the base's false.
                 }
+                else if (_className is "CTFLunchBox" or "CTFLunchBox_Drink")
+                {
+                    // `CTFLunchBox::SecondaryAttack` (`tf_weapon_lunchbox.cpp`) returns while `DropAllowed` is false, the
+                    // drink's always and a taunting owner's, or without `HasAmmo`. Past them it takes the ammo, switches
+                    // weapon and empties the secondary item charge meter on both sides after the server's throw.
+                    // `ShouldBlockPrimaryFire` is the base's false.
+                    if ((_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now) && _className == "CTFLunchBox"
+                        && !_player.Conditions.Has(PlayerConditions.Taunting) && HasAmmo() && Refuse())
+                    {
+                        return;
+                    }
+                }
                 else if (_className == "CTFFlareGun")
                 {
                     // `CTFFlareGun::SecondaryAttack` is the Detonator's guards on the client; the detonation is `GAME_DLL`
@@ -902,6 +917,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         // `CTFLaserPointer::PrimaryAttack` is `CanAttack` alone on the client; the sentry's order is
                         // `GAME_DLL` (`tf_weapon_laser_pointer.cpp`).
+                    }
+                    else if (_className is "CTFLunchBox" or "CTFLunchBox_Drink")
+                    {
+                        // `CTFLunchBox::PrimaryAttack` on the client: "this will be corrected by the game server", whose
+                        // taunt eats (`tf_weapon_lunchbox.cpp`).
+                        if (HasAmmo())
+                        {
+                            _sent.NextPrimaryAttack = _now + 2f;
+                        }
                     }
                     else if (_sticky)
                     {
@@ -2519,6 +2543,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             int hooked = Int(OnWeapon("mod_ammo_per_shot", 0f));
             return hooked > 0 ? hooked : _script.Primary.AmmoPerShot;
         }
+
+        /// <summary>`CBaseCombatWeapon::HasAmmo` (`basecombatweapon_shared.cpp`).</summary>
+        private bool HasAmmo() =>
+            (_sent.PrimaryAmmoType == -1 && _sent.SecondaryAmmoType == -1) || (_script.ItemFlags & TfWeaponScript.SelectOnEmpty) != 0
+            || _sent.Clip1 > 0 || AmmoCount(_sent.PrimaryAmmoType) != 0 || _sent.Clip2 > 0 || AmmoCount(_sent.SecondaryAmmoType) != 0;
 
         /// <summary>`CTFWeaponBaseGun::HasPrimaryAmmo` (`:413-425`) without metal, over `CBaseCombatWeapon::HasPrimaryAmmo` (`:1249-1277`).</summary>
         private bool HasPrimaryAmmo() => (UsesClipsForAmmo1() && _sent.Clip1 > 0) || AmmoCount(_sent.PrimaryAmmoType) > 0;

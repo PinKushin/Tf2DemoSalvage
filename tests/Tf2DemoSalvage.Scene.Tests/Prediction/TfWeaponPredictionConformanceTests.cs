@@ -849,6 +849,31 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFLunchBox::PrimaryAttack` on the client is `m_flNextPrimaryAttack = curtime + 2.0f` with ammo left, and nothing
+    /// else: the taunt that eats is the server's (`tf_weapon_lunchbox.cpp`). With none left the base frame fires on empty
+    /// and never calls it. `SecondaryAttack` returns before the drop when `DropAllowed` is false, for the drink always
+    /// and for a taunting owner, or when `HasAmmo` is false; `ShouldBlockPrimaryFire` is the base's false, so the primary
+    /// still eats after it.
+    /// </summary>
+    [TestCase("CTFLunchBox", InAttack, 1, false, 12f, false)]
+    [TestCase("CTFLunchBox_Drink", InAttack, 1, false, 12f, false)]
+    [TestCase("CTFLunchBox", InAttack, 0, false, 0f, true)]
+    [TestCase("CTFLunchBox_Drink", InAttack | InAttack2, 1, false, 12f, false)]
+    [TestCase("CTFLunchBox", InAttack | InAttack2, 1, true, 12f, false)]
+    [TestCase("CTFLunchBox", InAttack | InAttack2, 0, false, 0f, true)]
+    public void Run_ALunchboxAttacking_WaitsTwoSecondsWithAmmoAndDropsNothing(
+        string className, int buttons, int ammo, bool taunting, float nextAttack, bool fireOnEmpty)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1, ammo: ammo);
+        player.Conditions = new PlayerConditions(taunting ? 1 << Taunting : 0, 0, 0, 0, 0);
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.NextPrimaryAttack, weapon.WeaponLocal.FireOnEmpty, weapon.Weapon.LastFireTime, player.PlayerNetworked.Ammo[PrimaryAmmo])
+            .ShouldBe((nextAttack, fireOnEmpty, 0f, ammo));
+    }
+
+    /// <summary>
     /// The Manmelter's `CTFFlareGun_Revenge::PrimaryAttack` (`tf_weapon_flaregun.cpp`) is the flare gun's with no revenge
     /// crit to spend. Its shot takes nothing from the clip, since an energy weapon's `GetAmmoPerShot` is 0
     /// (`tf_weaponbase_gun.cpp:455-471`), and nothing drains its energy. Its ID is `TF_WEAPON_FLAREGUN_REVENGE`, so a
@@ -2031,6 +2056,7 @@ public sealed class TfWeaponPredictionConformanceTests
         ManmelterRevengeCrit,
         ManmelterCharging,
         ManmelterVacuum,
+        LunchboxDrop,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -2103,6 +2129,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ManmelterRevengeCrit)]
     [TestCase(Refusal.ManmelterCharging)]
     [TestCase(Refusal.ManmelterVacuum)]
+    [TestCase(Refusal.LunchboxDrop)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2144,6 +2171,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire => "CTFSniperRifleClassic",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
                     >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
+                    Refusal.LunchboxDrop => "CTFLunchBox",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2551,6 +2579,13 @@ public sealed class TfWeaponPredictionConformanceTests
                 // The secondary lights the vacuum, `StartCharge`.
                 buttons = InAttack2;
                 break;
+            case Refusal.LunchboxDrop:
+                // `CTFLunchBox::SecondaryAttack` takes the ammo, switches weapon and empties the secondary item charge
+                // meter on both sides after the server's throw (`tf_weapon_lunchbox.cpp`). The primary is held, so an
+                // unrefused frame would eat.
+                buttons = InAttack | InAttack2;
+                weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
+                break;
             case Refusal.FlameBallShot:
                 // A due attack at full pressure launches `tf_projectile_balloffire`, the server's (`:83-194`).
                 buttons = InAttack;
@@ -2620,6 +2655,8 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar"),
             ["scripts/tf_weapon_jar_gas.txt"] = Script(-1, "2", projectile: "projectile_jar_gas"),
             ["scripts/tf_weapon_laser_pointer.txt"] = Script(4),
+            ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5"),
+            ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
             ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),

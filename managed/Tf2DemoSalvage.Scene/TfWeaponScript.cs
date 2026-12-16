@@ -64,6 +64,9 @@ public sealed record TfWeaponScript(
     int ItemFlags,
     bool MeleeWeapon)
 {
+    /// <summary>`ITEM_FLAG_SELECTONEMPTY` (`shareddefs.h:312`).</summary>
+    public const int SelectOnEmpty = 1 << 0;
+
     /// <summary>`ITEM_FLAG_NOAUTORELOAD` (`shareddefs.h:313`).</summary>
     public const int NoAutoReload = 1 << 1;
 

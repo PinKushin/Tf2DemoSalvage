@@ -58939,6 +58939,21 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: three Wrangler cases, the rocket launcher as the control. Red first (2 of 332). Sabotage: two runs, 4 red
      against 4 predicted.
      Left: the rest.
+
+     **The lunchboxes (2026-12-16):** `CTFLunchBox` and `CTFLunchBox_Drink` are ported (`tf_weapon_lunchbox.cpp`,
+     `tf_weapon_lunchbox.h`; read from published source). Both share the weapon ID `TF_WEAPON_LUNCHBOX`, but each has
+     its own shipped script (`tf_weapon_lunchbox`, `tf_weapon_lunchbox_drink`; measured in `tf2_misc_dir.vpk`).
+     On the client, `PrimaryAttack` sets `m_flNextPrimaryAttack = curtime + 2.0f` when `HasAmmo` is true. Nothing else
+     happens: the taunt that eats is the server's, and the server corrects the time. `DrainAmmo` runs from the taunt's
+     condition (`tf_player_shared.cpp:4022`), not from the frame.
+     `SecondaryAttack` returns while `DropAllowed` is false, or without `HasAmmo`. `DropAllowed` is always false for the
+     drink, and false for the sandvich while its owner taunts. Past those checks it throws on the server. On both sides
+     it then takes the ammo, switches weapon and empties the secondary item charge meter, so the drop refuses.
+     `HasAmmo` is now ported whole, including `ITEM_FLAG_SELECTONEMPTY`. Its check in the primary can never be false
+     where it is reached, because the base frame fires on empty first. It stays because it is Valve's guard.
+     Tests: six lunchbox cases and a drop refusal. Red first (6 of 340). Sabotage: two runs, 5 and 3 red against 5 and
+     3 predicted.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,
