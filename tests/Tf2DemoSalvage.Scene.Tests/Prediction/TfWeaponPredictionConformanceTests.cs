@@ -475,6 +475,7 @@ public sealed class TfWeaponPredictionConformanceTests
     /// </summary>
     [TestCase("CTFRaygun", 4, 20f, 0f, Idle)]
     [TestCase("CTFDRGPomson", 4, 20f, 0f, Idle)]
+    [TestCase("CTFParticleCannon", 4, 20f, 0f, Idle)]
     [TestCase("CTFRaygun", 4, 15f, 0f, 0)]
     [TestCase("CTFRaygun", 4, 20f, 1.5f, 0)]
     [TestCase("CTFRaygun", 4, 25f, 1.5f, Idle)]
@@ -1910,6 +1911,7 @@ public sealed class TfWeaponPredictionConformanceTests
         EnergyShot,
         EnergyNoDrain,
         EnergyInReload,
+        ParticleCannonCharging,
         Switch,
         Inspect,
         EffectBarOnAnotherWeapon,
@@ -1971,6 +1973,7 @@ public sealed class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.EnergyShot)]
     [TestCase(Refusal.EnergyNoDrain)]
     [TestCase(Refusal.EnergyInReload)]
+    [TestCase(Refusal.ParticleCannonCharging)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
     [TestCase(Refusal.EffectBarOnAnotherWeapon)]
@@ -2007,6 +2010,7 @@ public sealed class TfWeaponPredictionConformanceTests
                     Refusal.SandmanBall => "CTFBat_Wood",
                     Refusal.BannerHorn => "CTFBuffItem",
                     Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
+                    Refusal.ParticleCannonCharging => "CTFParticleCannon",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
@@ -2341,6 +2345,12 @@ public sealed class TfWeaponPredictionConformanceTests
                 weapon.Weapon = weapon.Weapon with { Energy = 20f };
                 weapon.WeaponLocal = weapon.WeaponLocal with { InReload = true };
                 break;
+            case Refusal.ParticleCannonCharging:
+                // A charged shot under way: `CTFParticleCannon::ItemPostFrame` fires it when the charge runs out, a client
+                // projectile, and `m_flChargeBeginTime` is received and not predicted (`tf_weapon_particle_cannon.cpp`).
+                // Fully charged and due its idle, so an unrefused frame would send it.
+                weapon.Weapon = weapon.Weapon with { Energy = 20f, ChargeBeginTime = 5f };
+                break;
             case Refusal.Switch:
                 select = OtherWeapon;
                 break;
@@ -2409,6 +2419,7 @@ public sealed class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_raygun.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
             ["scripts/tf_weapon_drg_pomson.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
+            ["scripts/tf_weapon_particle_cannon.txt"] = Script(4, "0.8", projectile: "projectile_energy_ball"),
             ["scripts/tf_weapon_rocketlauncher_airstrike.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_grenadelauncher.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),
             ["scripts/tf_weapon_cannon.txt"] = Script(4, "0.6", projectile: "projectile_pipe"),

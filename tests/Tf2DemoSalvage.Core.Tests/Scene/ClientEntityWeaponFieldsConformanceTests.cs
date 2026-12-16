@@ -371,6 +371,24 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
     }
 
     /// <summary>
+    /// The Cow Mangler's `m_flChargeBeginTime` is sent and not predicted (`DT_ParticleCannon`,
+    /// `tf_weapon_particle_cannon.cpp`'s tables): its charged shot's start; the control sends no field and keeps 0.
+    /// </summary>
+    [TestCase(true, 7.5f)]
+    [TestCase(false, 0f)]
+    public void Apply_AParticleCannon_TakesChargeBeginTime(bool sent, float charge)
+    {
+        ClientEntity cannon = Received(
+            Weapon,
+            player: false,
+            sent
+                ? Property(0, "DT_ParticleCannon", "m_flChargeBeginTime", PropertyValue.FromFloat(7.5f), SendPropType.Float)
+                : Property(0, "DT_ParticleCannon", "m_iChargeEffect", PropertyValue.FromInt(1)));
+
+        cannon.Weapon.ChargeBeginTime.ShouldBe(charge);
+    }
+
+    /// <summary>
     /// The Hot Hand's `m_bFirstHit` is predicted and sent (`DT_TFWeaponSlap`, `tf_weapon_slap.cpp:34-50`): whether the
     /// next smack is the slap's first; the control sends another field and keeps false.
     /// </summary>

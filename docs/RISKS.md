@@ -58850,6 +58850,17 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      Tests: six idle cases, two reload cases and three refusal cases. Red first (Scene 3 of 297). Sabotage: six runs,
      one per piece, 7 red against 7 predicted. Neighbours: Scene 1050.
      Left: the rest.
+
+     **The Cow Mangler (2026-12-16):** `CTFParticleCannon` is ported (`tf_weapon_particle_cannon.cpp`,
+     `tf_weapon_particle_cannon.h`; read from published source). It is an energy weapon on the rocket launcher at the same
+     shot cost, 5, so the Bison's energy rules hold. Two of its own: the secondary starts a charged shot, and a gun's
+     secondary already refuses; and its `ItemPostFrame` fires that shot when the charge runs out. The charge is
+     `m_flChargeBeginTime` in `DT_ParticleCannon`, sent and not predicted. Core did not receive it, so Core now does,
+     and a lit charge refuses. The ordinary shot is an energy ball, which the client does not create, but the kind is
+     not in the allowed list, so it refuses; that refuses more than needed, never less.
+     Tests: one idle case, one refusal case, one Core case. Red first (Scene 1 of 303, Core 1 of 40). Sabotage: one run
+     per assembly, 2 red against 2 predicted. Neighbours: Scene 1052; Core 586 passed, 1 skipped.
+     Left: the rest.
 - ~~`CheckError`'s `ResetLatched`~~: fixed 2026-12-14, the paragraph below.
 - ~~`ShutdownPredictables`~~: fixed 2026-12-15, below the `CheckError` paragraph.
 - Frames the port declines. *Checked 2026-12-15:* `RecorderPrediction` (Scene) reads every input from `DemoTimeline`,

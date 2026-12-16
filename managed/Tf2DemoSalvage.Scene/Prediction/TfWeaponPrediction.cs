@@ -87,7 +87,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// second. And the Ullapool Caber's `CTFStickBomb`, whose smack refuses. And the Sandman's `CTFBat_Wood` and the Wrap
     /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses. And the
     /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands. And the Righteous Bison's
-    /// `CTFRaygun` and the Pomson's `CTFDRGPomson`, energy weapons predicted only at a full charge with no button.
+    /// `CTFRaygun`, the Pomson's `CTFDRGPomson` and the Cow Mangler's `CTFParticleCannon`, energy weapons predicted only
+    /// at a full charge, the Mangler's only with no charged shot under way.
     /// </summary>
     public static readonly FrozenSet<string> Supported = new[]
     {
@@ -99,7 +100,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFCompoundBow", "CTFKnife", "CTFRobotArm", "CTFWeaponPDA_Engineer_Build", "CTFWeaponPDA_Engineer_Destroy",
         "CTFWeaponPDA_Spy", "CTFWeaponBuilder", "CTFWeaponSapper", "CTFShotgun_Revenge", "CTFCannon", "CTFSyringeGun", "CTFPistol_ScoutPrimary", "CTFSodaPopper", "CTFRevolver", "CTFChargedSMG",
         "CTFCrossbow", "CTFFlareGun", "CTFJar", "CTFJarMilk", "CTFCleaver",
-        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson",
+        "CTFSlap", "CTFStickBomb", "CTFBat_Wood", "CTFBat_Giftwrap", "CTFBuffItem", "CTFRaygun", "CTFDRGPomson", "CTFParticleCannon",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -410,7 +411,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _slap = item.ClassName == "CTFSlap";
             _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
             _buffItem = item.ClassName == "CTFBuffItem";
-            _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson";
+            _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon";
             _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || _buffItem
                 || item.ClassName == "CTFStickBomb";
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
@@ -458,6 +459,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 // A flare gun's lit `m_flChargeBeginTime`, received and not predicted (`tf_weapon_flaregun.cpp:28-35`), stops
                 // its attack and its frame stops the charge (`:115-142`, `:248-276`). Only the Manmelter's secondary lights it.
                 || (_className == "CTFFlareGun" && _sent.ChargeBeginTime > 0f)
+                // A particle cannon's charged shot, received and not predicted, fires from its frame when the charge runs
+                // out (`tf_weapon_particle_cannon.cpp`, `ItemPostFrame`, `FireChargedShot`).
+                || (_className == "CTFParticleCannon" && _sent.ChargeBeginTime > 0f)
                 // An energy weapon short of its most charge presses reload and recharges (`tf_weaponbase.cpp:2451`,
                 // `:2663-2669`, `:2104-2108`), and its reload ends in `CheckReload`'s own branch (`:6466-6497`); neither is
                 // run. At a full charge its `Reload` is the base's. `energy_weapon_no_drain` makes the shot cost 0, which
@@ -2890,7 +2894,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             : TfAmmo.MaxClip1(OnWeapon, _className, _script.MaxClip1, _player.Conditions, _player.Decapitations);
 
         /// <summary>
-        /// `Energy_GetMaxEnergy` (`tf_weaponbase.cpp:6356-6366`) at `CTFRaygun`'s shot cost, 5 (`tf_weapon_raygun.h`):
+        /// `Energy_GetMaxEnergy` (`tf_weaponbase.cpp:6356-6366`) at the shot cost of `CTFRaygun` and `CTFParticleCannon`, 5
+        /// (`tf_weapon_raygun.h`, `tf_weapon_particle_cannon.h`):
         /// whole shots of `ENERGY_WEAPON_MAX_CHARGE`, 20 (`tf_weaponbase.h:254`). `CALL_ATTRIB_HOOK_FLOAT` assigns its float
         /// to the int `iNumShots` (`attribute_manager.h:44-48`), which truncates rather than rounds.
         /// </summary>
