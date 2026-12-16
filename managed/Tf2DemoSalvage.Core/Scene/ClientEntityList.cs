@@ -920,13 +920,21 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
         RestorePredictedFrame(-1);
         int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
+
+        // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1694-1697`),
+        // which only the shift's skip can, after an acknowledgement that went back; its loop runs nothing, and `_Update`
+        // returns before the view angles (`:1787-1788`).
+        if (skip + 1 > CommandBuffer.MultiplayerBackup)
+        {
+            return;
+        }
+
         if (frame is { Commands.Count: > 0 } predicted)
         {
             Perform(local, predicted, skip);
         }
 
-        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran:
-        // `PerformPrediction` returns false only past `MULTIPLAYER_BACKUP` (`:1694-1697`), which its loop never reaches.
+        // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
         SetLocalAngles(local, _engineViewAngles);
     }
 
@@ -981,9 +989,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             _commandsPredicted = index + 1;
+
+            // `m_nFinalPredictedTick` only at the outgoing command (`:1650-1653`): the frame's last when every outstanding
+            // command is in it, none when the loop stops short.
+            if (index == predicted.Outstanding - 1)
+            {
+                local.FinalPredictedTime = predicted.FinalPredictedTime;
+            }
         }
 
-        local.FinalPredictedTime = predicted.FinalPredictedTime;
         local.Velocity[0] = predicted.Velocity.X;
         local.Velocity[1] = predicted.Velocity.Y;
         local.Velocity[2] = predicted.Velocity.Z;
@@ -992,6 +1006,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
     private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
         (entity.Angles[0], entity.Angles[1], entity.Angles[2]) = angles;
+
+    /// <summary>
+    /// Where this client's vstdlib stream is (`random.h:17-115`), which a predicted crit roll reseeds only when its seed
+    /// changes (`tf_weaponbase.cpp:1685-1689`). One per client and never restored by prediction, as the engine's global is;
+    /// on the list so two hosts sharing one weapon machine each keep their own (B862).
+    /// </summary>
+    public RandomStreamPosition RandomStream { get; set; }
 
     /// <summary>`last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); null before the first packet.</summary>
     private int? _lastCommandAck;

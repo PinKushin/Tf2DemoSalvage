@@ -1711,8 +1711,8 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </summary>
     /// <remarks>
     /// **Shared by every host, on every thread**: the frame's, the walk ahead's, and every checkpoint's copy
-    /// (<c>StateCopy.Immutable</c>). Its state is all on the entities, which each host has its own of; the scripts and hooks
-    /// it caches are not thread-safe, hence the lock.
+    /// (<c>StateCopy.Immutable</c>). Its state is all on each host's own entities and list, the random stream's position
+    /// included (<c>ClientEntityList.RandomStream</c>); the scripts and hooks it caches are not thread-safe, hence the lock.
     /// </remarks>
     internal Action<ClientEntityList, PredictedCommand, bool> WeaponPrediction() => (list, command, firstTime) =>
     {
@@ -1732,7 +1732,16 @@ public sealed partial class ViewerPresenter : IDisposable
     /// The machine built so far, without building one: a test seam, since a test install has no scripts whose reads would
     /// show when it was built.
     /// </summary>
-    internal Scene.Prediction.TfWeaponPrediction? WeaponMachineBuilt => _weaponMachine?.Machine;
+    internal Scene.Prediction.TfWeaponPrediction? WeaponMachineBuilt
+    {
+        get
+        {
+            lock (_weaponGate)
+            {
+                return _weaponMachine?.Machine;
+            }
+        }
+    }
 
     /// <summary>
     /// The install's weapon machine, built once with every weapon script read: `W_Precache` at level start
@@ -1750,7 +1759,7 @@ public sealed partial class ViewerPresenter : IDisposable
         if (_weaponMachine is not { } built || !ReferenceEquals(built.Game, game))
         {
             ItemSchema? items = game.Weapons.Items;
-            TfWeaponData scripts = new(path => game.HudArchives?.Read(path));
+            TfWeaponData scripts = new(path => game.HudArchives.Read(path));
             scripts.Precache();
             built = (game, new Scene.Prediction.TfWeaponPrediction(scripts, items is null ? null : new AttributeHooks(items), items));
             _weaponMachine = built;

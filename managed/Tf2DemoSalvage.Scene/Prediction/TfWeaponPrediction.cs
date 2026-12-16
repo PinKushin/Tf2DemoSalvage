@@ -21,8 +21,9 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// copies and commits only when no refusal was reached. Refused: `SecondaryAttack`, a weapon switch, `DoClassSpecialSkill`
 /// for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
 /// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
-/// activity outside the shared list, a weapon class outside <see cref="Supported"/>; and in a shot, a projectile other than
-/// a bullet or a rocket, a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
+/// activity outside the shared list, an animation through a transition sequence, a weapon class outside
+/// <see cref="Supported"/>; and in a shot, a projectile other than a bullet or a rocket, a scattergun's knockback
+/// (`set_scattergun_has_knockback`, B947), a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
 /// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
 /// not hold; for a melee weapon, `self_mark_for_death`, a demoman's swing (`EndClassSpecialSkill`) and a spy's or engineer's
 /// secondary (`DoClassSpecialSkill`).
@@ -34,8 +35,8 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// </para>
 /// <para>
 /// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a):** the clip, the fire delay, the crit roll and
-/// its bucket, the fire animation, `m_flLastFireTime` and `m_iConsecutiveShots`. What it draws or plays (`FireBullet`'s
-/// sound and `FX_FireBullets`, `DoFireEffects`) is layer 3b's.
+/// its bucket and the fire animation. What it draws or plays (`FireBullet`'s sound and `FX_FireBullets`, `DoFireEffects`)
+/// is layer 3b's, and so are `m_flLastFireTime` and `m_iConsecutiveShots`, which only those read (B945).
 /// </para>
 /// <para>
 /// **Not ported, and not refused, because nothing this port holds reads what they write:** `WeaponSound` (no predicted
@@ -184,6 +185,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// only when its seed changes (`tf_weaponbase.cpp:1685-1689`).
     /// </summary>
     /// <remarks>
+    /// Each run starts at its list's <see cref="ClientEntityList.RandomStream"/> and leaves its position there, so hosts
+    /// sharing this machine do not continue one another's stream.
     /// ponytail: the client's other draws from the same stream (`FX_FireBullets`' spread, particles) are not mirrored; only a
     /// roll whose seed matches the weapon's last one continues the stream, which needs two commands with one seed.
     /// </remarks>
@@ -411,6 +414,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             _firstTime = firstTime;
             _crits = weapon.WeaponCrits;
+            owner._random.MoveTo(list.RandomStream);
             _nextMeleeCrit = player.NextMeleeCrit;
             _knife = item.ClassName == "CTFKnife";
             _robotArm = item.ClassName == "CTFRobotArm";
@@ -549,6 +553,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _player.PlayerLocal = _buttons;
             _weapon.WeaponUnpredicted = _unpredicted;
             _weapon.WeaponCrits = _crits;
+            _list.RandomStream = _owner._random.Position;
             _player.NextMeleeCrit = _nextMeleeCrit;
             foreach (Action send in _viewModelSends)
             {
@@ -2584,7 +2589,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 RemoveAmmo(AmmoPerShot(), _sent.PrimaryAmmoType);
             }
-
         }
 
         /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`): 0 for an energy weapon.</summary>

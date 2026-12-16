@@ -484,11 +484,13 @@ public sealed class ClientEntityPredictionConformanceTests
     /// `skipahead` is `outgoing_command − ( incoming_acknowledged + 1 )` (`prediction.cpp:1448-1450`), not the commands the
     /// loop can reach, which stops at `i ≥ MULTIPLAYER_BACKUP` (`:1620`). 89 commands run, 0 to 88 at x = their index; with
     /// 91 outstanding and nothing new acknowledged the next frame skips `MIN( 90, 89 )`, so its `i` starts at 90 and nothing
-    /// runs: command 88 keeps 88. The control: 89 outstanding skips 88 and runs command 88 again, at 1088.
+    /// runs: command 88 keeps 88. The control: 89 outstanding skips 88 and runs command 88 again, at 1088. The final tick is
+    /// set only when the loop runs the outgoing command (`:1650-1653`), so it keeps 189 where the loop never reaches it and
+    /// takes the second frame's 190 where it does.
     /// </summary>
-    [TestCase(91, 88f)]
-    [TestCase(89, 1088f)]
-    public void RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand(int outstanding, float newest)
+    [TestCase(91, 88f, 189)]
+    [TestCase(89, 1088f, 190)]
+    public void RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand(int outstanding, float newest, int finalTick)
     {
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
@@ -501,9 +503,57 @@ public sealed class ClientEntityPredictionConformanceTests
         }
 
         list.RunPrediction(new PredictedFrame(first, 189 * Tick, (5f, 0f, 0f)));
-        list.RunPrediction(new PredictedFrame(again, 189 * Tick, (5f, 0f, 0f), outstanding));
+        list.RunPrediction(new PredictedFrame(again, 190 * Tick, (5f, 0f, 0f), outstanding));
 
-        LatchedAt(entity, 188 * Tick).ShouldBe(newest);
+        (LatchedAt(entity, 188 * Tick), entity.FinalPredictedTime).ShouldBe((newest, finalTick * Tick));
+    }
+
+    /// <summary>
+    /// A loop that runs a command and then finds the next missing (`if ( !cmd ) break;`, `prediction.cpp:1624-1628`) never
+    /// reaches the outgoing command, so `m_nFinalPredictedTick` keeps what it was (`:1650-1653`): one command read of two
+    /// outstanding leaves the final time unset, as it entered. The control: one of one is the outgoing, and the time is 101
+    /// ticks.
+    /// </summary>
+    [TestCase(2, false)]
+    [TestCase(1, true)]
+    public void RunPrediction_ALoopEndedByAMissingCommand_KeepsTheFinalTick(int outstanding, bool reached)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))], 101 * Tick, (5f, 0f, 0f), outstanding));
+
+        entity.FinalPredictedTime.ShouldBe(reached ? 101 * Tick : null);
+    }
+
+    /// <summary>
+    /// The shift's `skipahead` is `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), which an
+    /// acknowledgement that goes back takes past 89: 89 predicted and −1 acknowledged start `i` at 91, so `PerformPrediction`
+    /// returns false (`:1694-1697`) and `_Update` returns before the view angles (`:1787-1791`). He keeps the first frame's
+    /// yaw 30 under a view of 45. The control: a packet acknowledging nothing new skips at most 89, and he ends at 45.
+    /// </summary>
+    [TestCase(8, 30f)]
+    [TestCase(9, 45f)]
+    public void RunPrediction_AShiftPastTheBackup_LeavesHisAngles(int acknowledged, float yaw)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        PredictedCommand[] commands = new PredictedCommand[89];
+        for (int index = 0; index < 89; index++)
+        {
+            commands[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
+        }
+
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
+        list.RunPrediction(new PredictedFrame(commands, 189 * Tick, (5f, 0f, 0f)));
+        list.PostNetworkDataReceived(acknowledged, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.SetView((0f, 0f, 0f), (0f, 45f, 0f), 0.1f);
+
+        list.RunPrediction(new PredictedFrame(commands, 189 * Tick, (5f, 0f, 0f), 98 - acknowledged));
+
+        entity.Angles[1].ShouldBe(yaw);
     }
 
     /// <summary>

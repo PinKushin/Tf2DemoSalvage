@@ -1893,6 +1893,32 @@ public sealed class TfWeaponPredictionConformanceTests
             """)));
     }
 
+    /// <summary>
+    /// vstdlib's stream is one per client (`random.h:17-115`), so a machine two hosts share keeps each host's position on its
+    /// own list. Host A is at seed S with nothing drawn, and its weapon's `m_iCurrentSeed` is already S, so its roll does not
+    /// reseed (`tf_weaponbase.cpp:1685-1689`) and draws its first number: A ends at (S, 1). The control: with no other host
+    /// rolling first, the same. Before, B's roll left the one stream at (T, 1) and A continued it to (T, 2).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Run_TwoHostsOnOneMachine_EachRollsFromItsOwnStream(bool otherRollsFirst)
+    {
+        TfWeaponPrediction machine = Prediction();
+        (ClientEntityList a, _, ClientEntity weapon, _) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        (ClientEntityList b, _, _, _) = Build("CTFShotgun_Soldier", reloadsSingly: true);
+        int seed = Tf2DemoSalvage.Core.Primitives.SharedRandom.CommandSeed(7) ^ ((WeaponIndex << 8) | Player);
+        weapon.WeaponLocal = weapon.WeaponLocal with { CurrentSeed = seed };
+        a.RandomStream = new Tf2DemoSalvage.Core.Primitives.RandomStreamPosition(seed, 0);
+        if (otherRollsFirst)
+        {
+            machine.Run(b, Command(10f, InAttack, number: 9), firstTime: true);
+        }
+
+        machine.Run(a, Command(10f, InAttack, number: 7), firstTime: true);
+
+        a.RandomStream.ShouldBe(new Tf2DemoSalvage.Core.Primitives.RandomStreamPosition(seed, 1));
+    }
+
     private const int MeleeMask = (WeaponIndex << 16) | (Player << 8);
 
     private static int RollFor(int commandNumber, int mask = (WeaponIndex << 8) | Player)

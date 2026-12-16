@@ -59241,8 +59241,8 @@ timeline's interim, closed by D283.
 - A `cl_predict` change zeroes both counts (`prediction.cpp:578-588`), on as well as off; the port only re-initialised.
   `m_bOldCLPredictValue` starts at `cl_predict` (`CPrediction::Init`, `:116`), so the first packet is no change.
 - A frame that ran no command returned before `_Update`'s final `SetLocalAngles( viewangles )` (`:1790-1791`), leaving
-  the restored rotation. `PerformPrediction` returns false only past the backup (`:1694-1697`), which its loop never
-  reaches, so the angles are now set whatever ran.
+  the restored rotation. `PerformPrediction` returns false only when its `i` starts past the backup (`:1694-1697`), so the
+  angles are now set whatever ran, except there (see the re-review below).
 - An acknowledgement that goes back gives a negative count, which passes `m_nServerCommandsAcknowledged <=
   nPredictedLimit` (`:1474`); the port's slice threw. `ShiftIntermediateDataForward` moves POINTERS: with a negative count
   its second loop copies slot 0's pointer up, so the slots it passes share one buffer. `ClientEntity` now keeps which
@@ -59252,9 +59252,34 @@ timeline's interim, closed by D283.
 Tests, each sabotaged (one reddened case each): `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand`,
 `PostNetworkDataReceived_APredictionToggle_ZeroesTheCounts`, `RunPrediction_NoCommandAfterTheRestore_StillEndsAtTheEnginesViewAngles`,
 `RunPrediction_AnAcknowledgementThatGoesBack_SharesTheSlotsItShifts`, and in Scene
-`RecorderPredictionInputTests.FrameThrough_TheHostsBuffer_CountsOutstandingFromTheLastSent`. Not ported, and unreachable on
-a recorded demo if it holds every command it sent: the engine skips a command it does not hold where `Pending` stops at
-the first gap. *Interpolated*: that a POV demo records every command sent is not measured here.
+`RecorderPredictionInputTests.FrameThrough_TheHostsBuffer_CountsOutstandingFromTheLastSent`. A command the ring lacks ends
+the loop in both: `if ( !cmd ) break;` (`:1624-1628`), as `Pending` stops at the first gap. (Corrected by the re-review,
+Sonnet: this said the engine skipped such a command.)
+
+**The re-review (2026-12-16; Sonnet, Fable, Gemini, GLM and the lead's pass), fixed:**
+
+- The shift's `skipahead`, `m_nCommandsPredicted − m_nServerCommandsAcknowledged` (`prediction.cpp:1485`), passes 89
+  after an acknowledgement that goes back, so `i` starts past `MULTIPLAYER_BACKUP`, `PerformPrediction` returns false
+  (`:1694-1697`) and `_Update` returns before the view angles (`:1787-1791`). The port set them anyway. Test:
+  `RunPrediction_AShiftPastTheBackup_LeavesHisAngles` (the lead's pass).
+- `m_nFinalPredictedTick` is set only when the loop runs the outgoing command (`:1650-1653`); the port set it from every
+  frame that ran anything, so a loop stopped short at the backup or a missing command moved it. Tests: the final tick in
+  `RunPrediction_MoreOutstandingThanTheBackupHolds_SkipsByTheOutgoingCommand`, and
+  `RunPrediction_ALoopEndedByAMissingCommand_KeepsTheFinalTick`, which alone reddens when the check is on the frame's
+  last command rather than the outgoing one (Fable, the lead's pass).
+- The one machine the hosts share held one random stream, so a crit roll that did not reseed continued whatever stream
+  the other host's roll left. vstdlib's stream is one per client (`random.h:17-115`): its position is now on each host's
+  list (`ClientEntityList.RandomStream`), moved to at each run and left there. Test:
+  `Run_TwoHostsOnOneMachine_EachRollsFromItsOwnStream` (Fable, the lead's pass).
+- A weapon script or manifest the archives cannot read threw out of the level load, which then reported the map
+  unreadable. The engine's filesystem failing is a file it does not have: the manifest is skipped (`weapon_parse.cpp:169`)
+  and the weapon has no entry (`:179`). `TfWeaponData` now treats the read error as that miss. Test:
+  `Precache_AFileTheArchivesCannotRead_IsAMiss` (the lead's pass).
+
+Found false: GLM's "the single-reload loop's failed animation should call `UpdateReloadTimers( false )`". It does, in
+effect: that is `SetReloadTimer( TimeReload )` of the weapon mode (`tf_weaponbase.cpp:2248-2261`), the port's default when
+`SendWeaponAnim` fails, with `m_iWeaponMode` the primary as everywhere in the machine.
+
 
 **The weapon scripts are read at level start, fixed 2026-12-16 (same branch).** `W_Precache` runs
 `PrecacheFileWeaponInfoDatabase` (`c_world.cpp:149`, `weapon_parse.cpp:163-194`), which reads and parses every `file`
@@ -59281,7 +59306,10 @@ script's `Range`, `Spread`, `PunchAngle`, `ProjectileSpeed`, `PrimaryAmmo`, `Sec
 `LowerMainWeapon` (with the `WeaponSound` enum and the `SoundData` parse); the weapon's `FiringWholeClip`,
 `ReloadStartClipAmount`, `IdealSequence`, `CurrentCritIsRandom`, `m_flLastFireTime` and `m_iConsecutiveShots`. The engine's
 readers of the last two, and of the script's spread, range and sounds, are the shot's effects and spread
-(`FX_FireBullets`, `GetWeaponSpread`), which is the drawing B945 covers; each comes back with that reader. Fable's
+(`FX_FireBullets`, `GetWeaponSpread`), which is the drawing B945 covers; each comes back with that reader. The revolver's
+crosshair reads `m_flLastFireTime` too, from the packets for now (`TfHudCrosshair.cs`, through `SceneItem.LastFireTime`),
+so the predicted write comes back when the HUD reads the host (Sonnet, re-review). `m_iReloadStartClipAmount`'s reader
+is the reload loop's `DoAnimationEvent` choice (`tf_weaponbase.cpp:2001-2008`), which the machine does not port. Fable's
 finding that the consecutive-shot count was never reset goes with the field. The tests that asserted only these fields'
 values lost those columns, and `WeaponInfo_SoundData_IsByWeaponSoundCategory` is deleted.
 
