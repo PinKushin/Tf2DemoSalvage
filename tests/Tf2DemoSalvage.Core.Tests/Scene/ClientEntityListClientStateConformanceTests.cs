@@ -30,7 +30,6 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_previousAckHadErrors",
         "_observing",
         "_errorTickBase",
-        "<FrameCount>k__BackingField",
         "<RandomStream>k__BackingField",
         "<Input>k__BackingField",
     ];
@@ -65,8 +64,10 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<ClientPredicts>k__BackingField",
         "<ConVars>k__BackingField",
         "<InterpolationFraction>k__BackingField",
+        "<FrameCount>k__BackingField", // `gpGlobals->framecount`, which the host counts and hands every list
 
-        // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity each packet.
+        // The local player's `pl.v_angle`, on his entity; and the game rules, from their proxy entity, which the new
+        // list's first full packet carries.
         "<LocalViewAngles>k__BackingField",
         "<GameRules>k__BackingField",
     ];

@@ -929,11 +929,13 @@ public sealed class DemoHostConformanceTests
     /// <summary>
     /// `cmd->hasbeenpredicted` is on the command in the client's one usercmd ring (`prediction.cpp:1632`, `:1675`), which
     /// the demo player decodes each `dem_usercmd` into (`in_main.cpp:1313-1319`): so the list predicts into the host's
-    /// ring, the first list and one built for a second `dem_datatables` alike.
+    /// ring, the first list and one built for a second `dem_datatables` alike. `gpGlobals->framecount` is a global too:
+    /// a list built in the first frame starts at that frame's count, 1, not at 0, which a new weapon's
+    /// `LastCritCheckFrame` also holds and so would skip that frame's crit check (`TfWeaponPrediction`).
     /// </summary>
     [TestCase(false)]
     [TestCase(true)]
-    public void RunFrame_EveryList_PredictsIntoTheHostsUsercmdRing(bool secondList)
+    public void RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount(bool secondList)
     {
         ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
             0.015f,
@@ -957,7 +959,7 @@ public sealed class DemoHostConformanceTests
         host.RunFrame(0.05);
 
         lists.Count.ShouldBe(secondList ? 2 : 1);
-        lists.ShouldAllBe(list => ReferenceEquals(list.Input, host.Input));
+        lists.ShouldAllBe(list => ReferenceEquals(list.Input, host.Input) && list.FrameCount == 1);
     }
 
     /// <summary>What follows the acknowledged packet in <see cref="RunFrame_AnAcknowledgement_IsCarriedToANewListAndClearedByAServerInfo"/>.</summary>

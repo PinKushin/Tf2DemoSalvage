@@ -25,7 +25,7 @@ public sealed class CommandBufferConformanceTests
     /// `cmd->hasbeenpredicted` is on the command in its slot (`prediction.cpp:1632`, `:1675`), and a command decoded into
     /// the slot starts from `nullcmd` (`in_main.cpp:1313-1319`). So after 5000 is predicted, 5000 is predicted and a lower
     /// sequence is not, even one in the same slot; and 5000 read again is not, as a sequence restart after a new level
-    /// would read it. A high-water mark would answer the first two the other way.
+    /// would read it. A high-water mark would answer every one but the first the other way.
     /// </summary>
     [Test]
     public void HasBeenPredicted_AfterOneIsPredicted_HoldsOnlyForThatCommandUntilItIsReadAgain()

@@ -50506,6 +50506,21 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B948 — a second `dem_datatables` rebuilds the host's entities, where the engine keeps its own (2026-12-16) — OPEN
+
+Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a new `ClientEntityList` for each
+`dem_datatables`. The demo player's case for that block only parses it (`CDemoPlayer::ReadPacket`, engine.dll
+`0x180072ee0`, *decompiled*, B862 round 13), so the engine's client entities and their prediction slots outlive it. The
+port loses them. B862 now carries every engine global across the rebuild (`ClientEntityList.TakeClientState`, held by
+`ClientEntityListClientStateConformanceTests`). The entities themselves still go, so prediction counters are carried
+without the slots they index.
+
+The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
+the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is
+known with a second `dem_datatables`; every corpus demo read so far has one, at the start. Not tested on a real demo.
+The fix is to keep the list and its entities across the block and rebuild only what the schema feeds, the decoder and
+its caches.
+
 ## B947 — the recorder's weapon prediction refuses about 75 paths the engine predicts (2026-12-16) — OPEN
 
 Split from B862 by the owner (D291); it blocks D283's main merge and any release (D285). B862's weapon machine
@@ -59487,6 +59502,20 @@ one fails until it is put on a side, and gives every carried one a value and che
 - *Rejected:* `ConVars` null for a frame after a new list (Gemini): the host sets it each packet before the packet's
   entities are read (`DemoHost`, the `PacketEntities` case), which is before any read.
 - The demo player's `dem_datatables` case writing no client state is now in finding 118 (the lead).
+
+**Round 15 (2026-12-16; the lead's pass, Sonnet, Fable, Gemini, GLM), fixed.**
+- `gpGlobals->framecount` is the host's (Fable). The first list was built inside the first frame after that frame's
+  count, so it started at 0, which a new weapon's `LastCritCheckFrame` also holds; that frame's crit check was skipped.
+  The host now counts every frame and gives the count to each list it builds. `RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`
+  is red without the hand-over.
+- Comments: the partition test's name, the `GameRules` reason, `CommandBuffer.Version`'s scope, and what a high-water
+  mark would answer in the buffer test (Sonnet, Fable, Gemini, the lead).
+- *Filed, not fixed here:* the entity rebuild at a second `dem_datatables`, which carries prediction counters without
+  the slots they index (the lead): **B948**. No known demo has a second `dem_datatables`.
+- *Not a finding (D283):* `RecorderPrediction`'s landing sounds keep a high-water mark (the lead); it is built from
+  `DemoTimeline`.
+- *Not changed:* a list built without a host predicts into its own ring (the lead). Unit tests build lists that way, and
+  the host's two paths are held by the ring test.
 
 **Not fixed here, a seek question (group G):** vstdlib's stream is never restored by prediction, in the engine or here, so a
 roll that does not reseed draws once more on each re-prediction of its command, and how many re-predictions a command

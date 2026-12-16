@@ -84,6 +84,9 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     private (float Pitch, float Yaw, float Roll) _viewAngles;
 
+    /// <summary>`gpGlobals->framecount`: the host frames run so far.</summary>
+    private int _frameCount;
+
     /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
     private int _reads;
 
@@ -351,10 +354,12 @@ public sealed class DemoHost : IDisposable
         _preRender = null;
 
         // `gpGlobals->framecount`, `host_framecount`, once a host frame: `CalcIsAttackCritical` rolls once per value
-        // (`tf_weaponbase.cpp`). Only its change per frame is read, so where in the frame it moves is not (interpolated).
+        // (`tf_weaponbase.cpp`). Only its change per frame is read, so where in the frame it moves is not (interpolated). An
+        // engine global, so the host counts it from the first frame and a list built later starts from it.
+        _frameCount++;
         if (Entities is { } counted)
         {
-            counted.FrameCount++;
+            counted.FrameCount = _frameCount;
             counted.ConVars = _conVars;
         }
 
@@ -1314,6 +1319,7 @@ public sealed class DemoHost : IDisposable
 
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
+        Entities.FrameCount = _frameCount;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(

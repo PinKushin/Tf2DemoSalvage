@@ -46,7 +46,10 @@ public sealed class CommandBuffer
     /// <summary>`cl.lastoutgoingcommand`: the last usercmd's sequence; null before one.</summary>
     public int? LastOutgoing { get; private set; }
 
-    /// <summary>How many reads changed the buffer: an answer computed from it is current while this is unchanged.</summary>
+    /// <summary>
+    /// How many reads changed the buffer: an answer computed from its commands and packets is current while this is
+    /// unchanged. Marking a command predicted does not count; nothing cached on this reads that flag.
+    /// </summary>
     public int Version { get; private set; }
 
     /// <summary>A `dem_usercmd` read: into its slot.</summary>

@@ -65,7 +65,7 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     /// <summary>
     /// A second `dem_datatables` replaces the list, but `cmd->hasbeenpredicted` is on the command, in the usercmd ring the
     /// new list takes over: after the old list predicted 10 and 11, the new one runs them again not for the first time, and
-    /// 12 for the first. `last_command_ack`, `gpGlobals->framecount` and where the vstdlib stream is come with it
+    /// 12 for the first. `last_command_ack` and where the vstdlib stream is come with it
     /// (`cl.viewangles`: the FixAngle test's second-list case; the rest: the partition test). The control: a list that
     /// takes nothing over runs 10 and 11 for the first time.
     /// </summary>
@@ -76,7 +76,6 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
         (ClientEntityList old, _) = WithPredictedViewModel();
         old.RunPrediction(Frame(10, 11));
         old.RandomStream = new Core.Primitives.RandomStreamPosition(7, 3);
-        old.FrameCount = 12;
         (ClientEntityList list, _) = WithPredictedViewModel();
         list.LastCommandAck = 0; // WithPredictedViewModel's packet left 9; only the take-over may bring it back
         List<(int, bool)> runs = [];
@@ -95,7 +94,6 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
             runs.ShouldBe([(10, false), (11, false), (12, true)]);
             list.ShouldSatisfyAllConditions(
                 () => list.LastCommandAck.ShouldBe(9),
-                () => list.FrameCount.ShouldBe(12),
                 () => list.RandomStream.ShouldBe(new Core.Primitives.RandomStreamPosition(7, 3)));
         }
         else
