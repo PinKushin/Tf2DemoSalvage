@@ -218,8 +218,11 @@ public sealed class DemoHost : IDisposable
     /// <summary>The corpses the received entities have created, in creation order (D283 group F).</summary>
     public CorpseFeed Corpses { get; private set; } = new();
 
-    /// <summary>The `CTFWearable` classes, whose model is their creation model validated (`tf_item_wearable.cpp:452-516`).</summary>
-    private HashSet<int> _wearables = [];
+    /// <summary>
+    /// The prop tracks' client state (<see cref="PropFeed"/>): its per-class facts so far, the `CTFWearable` classes, whose
+    /// model is their creation model validated (`tf_item_wearable.cpp:452-516`), and those that bone-merge themselves.
+    /// </summary>
+    internal PropFeed? Props { get; private set; }
 
     /// <summary>Each wearable's `m_nWorldModelIndex` model, with its serial.</summary>
     private readonly Dictionary<int, (int Serial, string? Model)> _creationModels = [];
@@ -231,13 +234,10 @@ public sealed class DemoHost : IDisposable
         _creationModels.TryGetValue(state.EntityIndex, out (int Serial, string? Model) created) && created.Serial == state.SerialNumber
             ? created.Model
             : null,
-        _wearables.Contains(state.ClassId),
-        _mergesItself.Contains(state.ClassId),
+        Props!.Weapons.Wearables.Contains(state.ClassId),
+        Props.MergesItself.Contains(state.ClassId),
         _precache,
         _state.NetworkProtocol);
-
-    /// <summary>The classes whose table bone-merges itself, as the schema says: a corpse's gear rides the player by them.</summary>
-    private HashSet<int> _mergesItself = [];
 
     /// <summary>The settings whose HUD reach <see cref="HudHeard"/> keeps.</summary>
     private static readonly WindowSettings DefaultHudReach = new();
@@ -1019,7 +1019,7 @@ public sealed class DemoHost : IDisposable
         Corpses.Observe(applied, _table, ReadAt(command));
         foreach (DecodedEntity entity in applied)
         {
-            if (_table.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated && _wearables.Contains(made.ClassId))
+            if (_table.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated && Props!.Weapons.Wearables.Contains(made.ClassId))
             {
                 _creationModels[entity.EntityIndex] = (made.SerialNumber, DemoTimeline.TrackModel(made, _precache, _state.NetworkProtocol));
             }
@@ -1257,10 +1257,8 @@ public sealed class DemoHost : IDisposable
         _cameras = new PointCameraFeed();
         _table.Clock.IntervalPerTick = IntervalPerTick;
 
-        HashSet<int> mergesItself = [];
-        _mergesItself = mergesItself;
-        HashSet<int> wearables = [];
-        _wearables = wearables;
+        // The prop tracks' client state, with the per-class facts the timeline's feed computes (D283 group G, step 2b).
+        Props = new PropFeed(schema);
 
         // A new schema makes a new entity list (`Entities`, below): every corpse and wearable goes with the old one.
         Corpses = new CorpseFeed();
@@ -1276,16 +1274,6 @@ public sealed class DemoHost : IDisposable
         {
             _table.SetClassName(serverClass.Id, serverClass.ClassName);
             _classNames[serverClass.Id] = serverClass.ClassName;
-            if (SchemaClasses.BoneMergesItself(schema, serverClass.TableName))
-            {
-                mergesItself.Add(serverClass.Id);
-            }
-
-            if (SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable"))
-            {
-                wearables.Add(serverClass.Id);
-            }
-
             if (SchemaClasses.Inherits(schema, serverClass.TableName, EntityState.AnimatingTable))
             {
                 animating.Add(serverClass.Id);
@@ -1360,6 +1348,7 @@ public sealed class DemoHost : IDisposable
         Entities.EnginePaused = _paused;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
+        HashSet<int> mergesItself = Props.MergesItself;
         _packets = new ClientEntityPackets(
             Entities,
             state => state.IsBoneMerged || mergesItself.Contains(state.ClassId),
