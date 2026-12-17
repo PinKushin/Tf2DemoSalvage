@@ -50558,6 +50558,15 @@ playing and the host replays back to it; the first played frame after a resume a
 before it, the same stale flag drove the same `AdvanceTo`. Fix: store the frame's client time in `ShowOnly` before `Show`.
 Untested: needs a session test that pauses through a waited command.
 
+*Tried 2026-12-17 (group G step 2b), and what it needs.* The order is confirmed by reading: `FrameSequence.RunSteps`
+runs `Simulate` (the playback's advance, where a tick-waited command runs in `Cbuf_Execute` per host tick) before
+`PlaceCamera` (`FlyCamera`, which places `_client`), so a show raised inside the advance reads the previous frame's
+clock, and `FlyCamera` corrects it later in the same frame. So a test reading the window frame after `RenderFrame`
+cannot fail; it has to record what the cameras ask (`SpectatorView.Interpolating`) inside the advance. With
+`+wait 30 +demo_togglepause --autoplay` over `WriteDemo`'s synthetic demo, the demo paused in the advance but the
+cameras asked nothing while paused (the control failed), since that demo has no player for a camera to follow. A
+working test needs a demo with a followed player (first person or chase) in the session rig. Nothing was kept.
+
 ## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — OPEN
 
 **Read** (published source): while paused, `C_BaseViewModel::Interpolate` recomputes the cycle and drops the partial tick
