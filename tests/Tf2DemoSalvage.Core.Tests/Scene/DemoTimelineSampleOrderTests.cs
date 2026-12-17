@@ -24,9 +24,9 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// suite uses `TimelineCache`; its control runs the same schedules with a timeline per thread, on a
 /// cast whose stepping is already exact, so the only variable it isolates is the sharing.
 ///
-/// **Each comparison is against a fresh timeline with fresh tracks.** A track carries sampling state
-/// of its own (`Live`, `Lerping`), so a "fresh" timeline handed the same track objects would read the
-/// other one's answers — `PersistentSampleTests` says the same.
+/// **Each comparison is against a fresh timeline with fresh tracks.** A timeline's tracks share caches of their own
+/// (the frame targets, the listing answers), so a "fresh" timeline handed the same track objects would not be cold;
+/// a second reader of the same tracks is <see cref="DemoTimeline.NewReader"/>, which these tests compare too.
 /// </remarks>
 public sealed class DemoTimelineSampleOrderTests
 {
@@ -163,7 +163,7 @@ public sealed class DemoTimelineSampleOrderTests
 
         // Past 48 + 34 = 82 the target has re-reached the last changetime, so the track leaves the lerping set (B848 review
         // 3, Fable): `Motion` woke there, which answering the first reach ever (56, before the rise) could not.
-        cast[0].Lerping.ShouldBeFalse("the re-reach at 82 settled it");
+        stepped.IsLerping(cast[0]).ShouldBeFalse("the re-reach at 82 settled it");
     }
 
     /// <summary>
@@ -356,11 +356,11 @@ public sealed class DemoTimelineSampleOrderTests
 
         stepped.PropsAt(103d, props);
 
-        cast[0].Lerping.ShouldBeTrue("the first pose still answers, so it is re-sampled every frame");
+        stepped.IsLerping(cast[0]).ShouldBeTrue("the first pose still answers, so it is re-sampled every frame");
 
         stepped.PropsAt(110d, props);
 
-        cast[0].Lerping.ShouldBeFalse("past it, every history is settled and nothing is left to blend");
+        stepped.IsLerping(cast[0]).ShouldBeFalse("past it, every history is settled and nothing is left to blend");
     }
 
     /// <summary>
@@ -509,6 +509,87 @@ public sealed class DemoTimelineSampleOrderTests
             0,
             $"{sharing} of {Threads * SamplesPerThread} samples on the shared timeline differed from a "
             + "cold one, where the same schedules on a timeline each differed in none");
+    }
+
+    /// <summary>
+    /// **A reader per thread over one recording answers as a timeline per thread** (D294): the checkpoint pass reads the
+    /// window's timeline through a reader of its own instead of decoding the demo again, so two readers sample one set of
+    /// tracks at once, with no lock between them, and every cache the tracks share must hold under that.
+    /// </summary>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void NewReader_ManyThreadsEachWithAReaderOfOneTimeline_MatchATimelinePerThread()
+    {
+        List<List<SceneProp>> expected = [];
+
+        for (double tick = 0d; tick <= LastSampledTick; tick += 0.5)
+        {
+            expected.Add(Fresh(Crowd, tick));
+        }
+
+        DemoTimeline shared = DemoTimeline.ForTracks(Crowd());
+
+        int reading = Mismatches(_ => shared.NewReader(), expected);
+
+        reading.ShouldBe(0, $"{reading} of {Threads * SamplesPerThread} samples through a reader differed from a cold one");
+    }
+
+    /// <summary>
+    /// **A reader keeps its own frame start and its own pause** (D294): the window announces each frame it draws, and the
+    /// pass's reader, sampling another tick on another thread, must not sample under the window's frame start. The crate
+    /// rises from an eight-tick delay to thirty-four at 50 (<see cref="InterpolationRiseConformanceTests.RiseAtFifty"/>), so
+    /// a frame at 50.25 that started having read 49.5 is sampled under the old delay and a frame that names no start under
+    /// the new one.
+    /// </summary>
+    [Test]
+    public void NewReader_AfterItsTimelineStartsAFrame_SamplesAsATimelineThatStartedNone()
+    {
+        static List<ScenePropTrack> Sliding()
+        {
+            ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
+            {
+                Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+            };
+
+            for (int tick = 5; tick <= 100; tick += 20)
+            {
+                crate.Add(tick, new ScenePose { X = tick * 10f });
+            }
+
+            return [crate];
+        }
+
+        DemoTimeline owner = DemoTimeline.ForTracks(Sliding());
+        DemoTimeline reader = owner.NewReader();
+        List<SceneProp> owners = [];
+        List<SceneProp> readers = [];
+
+        owner.FrameStart(49.5d, 50.25d);
+        owner.ViewerResumedAt = 50;
+        owner.PropsAt(50.25d, owners);
+        reader.PropsAt(50.25d, readers);
+
+        // The control: the frame start moved the owner's answer, so a reader that shared it would differ too.
+        Same(owners, Fresh(Sliding, 50.25d)).ShouldBeFalse("the owner's frame start must change its own answer, or this proves nothing");
+
+        ShouldMatch(readers, Fresh(Sliding, 50.25d), "through a reader at 50.25, after the owner started a frame there");
+        reader.ViewerResumedAt.ShouldBeNull("the owner's pause is the owner's");
+    }
+
+    /// <summary>**A reader is not a second decode** (D293, D294): it answers from the very tracks its timeline holds.</summary>
+    [Test]
+    public void NewReader_OfATimeline_HoldsTheSameTracks()
+    {
+        DemoTimeline owner = DemoTimeline.ForTracks(Crowd());
+
+        DemoTimeline reader = owner.NewReader();
+
+        reader.Props.Count.ShouldBe(owner.Props.Count);
+
+        for (int index = 0; index < owner.Props.Count; index++)
+        {
+            reader.Props[index].ShouldBeSameAs(owner.Props[index], $"track {index}");
+        }
     }
 
     /// <summary>Runs every thread's schedule against the timeline it is handed, counting wrong answers.</summary>

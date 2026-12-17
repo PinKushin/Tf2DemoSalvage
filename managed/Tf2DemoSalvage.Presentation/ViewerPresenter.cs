@@ -727,19 +727,18 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>
     /// Starts the background checkpoint pass over the open demo and its map (D271): a pipeline of its own, bound by the same
     /// methods as the window's (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), over
-    /// a timeline decoded again from the same file with the same inputs, on the pass's thread.
+    /// a reader of the window's own timeline (D294), on the pass's thread.
     /// </summary>
     /// <remarks>
     /// Its seeks then follow it (`FramePresenter.Follow`). **No pass without a map**: with no geometry nothing animates, and a
-    /// map read later would make every checkpoint it kept a scene with no models. A demo opened with no file to read again (a
-    /// test's synthetic one) has none either: seeks pose from what they keep, as before.
+    /// map read later would make every checkpoint it kept a scene with no models.
     /// </remarks>
     private void StartCheckpointPass()
     {
         StopCheckpointPass();
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_timeline is not { } serves || _loaded is not { } map || _passInputs is not { } inputs || !File.Exists(inputs.Path))
+        if (_timeline is not { } serves || _loaded is not { } map)
         {
             return;
         }
@@ -775,14 +774,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
         Posing? Open(CancellationToken token)
         {
-            // Decoded whole, once (B876, the lead's call): a pass one window at a time held 0.2-0.8 GB less live heap but
-            // took 63-77% longer, keeping D271's approximate frames up longer; this timeline's heap is released when it ends.
-            // Cancelled inside the decode too (B876 review 7, Sonnet, Fable M3): a demo switch while it decodes (28-103 s) must
-            // not keep a second timeline alive, nor stack one decode per switch. The decode reports progress throughout.
-            DemoTimeline timeline = DemoTimeline.Build(
-                File.ReadAllBytes(inputs.Path), _ => token.ThrowIfCancellationRequested(), inputs.Interp, inputs.Classes, inputs.Models);
-
-            token.ThrowIfCancellationRequested();
+            // **The window's own recording, through a reader of the pass's own** (D293, D294): the pass used to decode the whole
+            // demo a second time (72 s and 1.3-2 GB on f12) only because a timeline kept its sample between calls.
+            DemoTimeline timeline = serves.NewReader();
 
             EntityModelSet models = new();
             MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
@@ -883,8 +877,6 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The pass, for a test or a probe that waits on it; null with none.</summary>
     public CheckpointPass? CheckpointPass => _checkpointPass;
 
-    /// <summary>What the open demo was decoded from and with, which the checkpoint pass decodes again (D271).</summary>
-    private (string Path, Core.Net.ClientInterp? Interp, Core.Scene.IClassAnimationScripts? Classes, Core.Scene.IModelFacts? Models)? _passInputs;
 
     /// <summary><see cref="LoadMap"/>, with every reason the read gave about its map.</summary>
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
@@ -1807,7 +1799,6 @@ public sealed partial class ViewerPresenter : IDisposable
         StopCheckpointPass();
         _demo = decoded.Demo;
         DecodedWith = decoded.Models;
-        _passInputs = (decoded.Demo.Path, _settings.Interp, decoded.Classes, decoded.Models);
 
         // The previous demo's effect sounds go with it, until this load schedules its own (B814 review 2, Fable, Gemini).
         _emitted = [];
@@ -2006,7 +1997,6 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _effects.DropSkip();
         StopCheckpointPass();
-        _passInputs = null;
         _demo = null;
         _timeline = null;
         _items = new HashSet<(string ClassName, int Item)>();

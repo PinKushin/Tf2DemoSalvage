@@ -5018,8 +5018,46 @@ builder changes its input:
    `checkpoint-pass` probe; 727 checkpoints; full step 11.4 ms a tick, light 8.3 ms). Posing on the walk's own
    frames therefore makes the walk about six times slower: a jump past the walk, which freezes until the walk
    reaches it (D292), would wait up to about 600 s instead of about 97 s early in this demo.
-2. **The walker poses the scene**: each `WalkFrame` steps the scene from the walker host and keeps the scene checkpoint
-   as the snapshot's second half; `CheckpointPass` and its own timeline are deleted.
+2. ~~**The walker poses the scene**: each `WalkFrame` steps the scene from the walker host and keeps the scene checkpoint
+   as the snapshot's second half; `CheckpointPass` and its own timeline are deleted.~~ **Replaced by D294** (the owner
+   picked it from two options, 2026-12-17): the walk stays at its own pace and the scene is posed on a second thread
+   that follows it. *Read*, this project: a posing thread cannot read the walker host live, because the host's state
+   moves on while the poser is behind it; what it reads is a recording, and today that recording is the timeline. The
+   pass had a timeline of its own only because a timeline kept its sample between calls (`CheckpointPass`'s old
+   remarks). A census (Sonnet, every row cited, the lead checked the sampling ones) found the per-reader state: on the
+   timeline the kept sample's inputs (setups, resume, server pause, tick, team, interpolation, view, delay steps, frame
+   read), the wake queue, the lerp and entity lists, the frame start, the viewer's resume and the hidden-prop cache;
+   on each track its served prop, its lerp marker and the schedule it was last sampled under. Everything else a read
+   writes is a cache of the build's answer that the tracks already share safely: the listings (classified under a lock
+   of their own, answered from a concurrent map) and the frame targets (one reference swapped whole).
+
+   **So step 2 is a reader, not a walk** (landed 2026-12-17): that state is one `SampleState`, and
+   `DemoTimeline.NewReader()` gives a timeline over the same tracks with a fresh one. The pass reads the window's
+   timeline through a reader; its own `DemoTimeline.Build` is gone, with the 72 s and the second timeline's 1.3-2 GB on
+   f12. Tests: `NewReader_*` in `DemoTimelineSampleOrderTests` (a reader per thread over one timeline answers as a
+   timeline per thread; a reader ignores its owner's frame start and pause; a reader holds the very tracks).
+
+   **A track's model flags were the census's miss, and a defect of their own** (*read*, the lead, checking the census's
+   one unlocked write). `ScenePropTrack.Describe`, which each reader's `TimelineMoments.Inform` calls for the model it
+   draws, overwrote four fields on the track: the pose parameters' loops, the static-prop flag, the sequences' loops
+   and the no-header flag. A sentry upgrading is one entity changing its model, so the pass drawing the level 3
+   sentry would overwrite the flags the window reads for level 1, and the window, having told the track once, would
+   never say it again. And before any second reader, the build's own `OnNewModel` at each model change left the LAST
+   model's flags answering for every earlier tick, so a single reader seeking back across an upgrade sampled level 1
+   with level 3's flags until it drew a frame and told the track again. The engine reads the flags when it
+   interpolates, from the model the entity has then (`c_baseanimating.cpp:4471-4472`; `OnNewModel` at `:1124-1178`).
+   So the track now keeps what the build said at each model change, by arrival, and a sample reads the model of its
+   own tick; a view's description stands only where the build named no model (a weapon drawn from its item, B870),
+   where it is one reference, the same for every reader. Tests: `ModelDescriptionInTimeTests` (B726's locker cycle, 0
+   under the looping model and 0.5 under the other).
+
+   The same was true of the two facts only the install states, the layers' `IsSequenceLooping` and
+   `GetSequenceCycleRate`: the build's last `OnNewModel` answered for every tick, though no reader wrote them. They are
+   in the same record now, read at the tick (the layers' guard, the client clock's seed, the dynamic prop's listing).
+
+   *Not established*: no test pins those two to a model change; they follow the same record the flags' tests do. The
+   posing thread does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the
+   recording is the walk's.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
    entities from the walker host, reading the host's table, precache and string tables, and its own decode state is
    deleted. The host's duplicates of the builder's state (`_creationModels` beside `TfWeaponModels`) go in the same

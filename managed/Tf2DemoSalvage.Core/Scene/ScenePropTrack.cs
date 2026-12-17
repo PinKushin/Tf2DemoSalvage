@@ -1339,9 +1339,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// </remarks>
     private readonly List<LayerLife>?[] _layerLives = new List<LayerLife>?[SceneAnimationLayers.MaximumOverlays];
 
-    /// <summary>The model's `IsSequenceLooping( hdr, sequence )` as written, for the layers' guard; null for nothing (B876).</summary>
-    private Func<int, bool>? _sequenceLooping;
-
     /// <summary>How many floats a layer entry carries: sequence, cycle, prev cycle, weight, order (B876).</summary>
     /// <remarks>
     /// The networked members of `C_AnimationLayer` (<c>c_baseanimatingoverlay.cpp:40-46</c>). The rest of the struct is the
@@ -2449,9 +2446,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// </summary>
     internal LocalVisionHistory? Grid { get; set; }
 
-    /// <summary>`GetSequenceCycleRate` from the model's facts (`ModelFacts.SequenceCycleRate`); null when the model cannot say.</summary>
-    private Func<int, IReadOnlyList<float>, float>? _cycleRate;
-
     /// <summary>Each update that flipped the entity to client-side animation without restarting it, and its seed once read.</summary>
     private readonly List<ClientSideFlip> _flips = [];
 
@@ -2659,7 +2653,9 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         // or clamp for the sequence it played, so a non-looping one stops at 1 before the next adds. Everything before the
         // trailing run of the current sequence goes to the seed in order, a flip's first advance with the run it fell in;
         // with the model's looping unknown nothing is clamped, as before.
-        if (_cycleRate is { } cycleRate && _rates.Count > 0)
+        ModelDescription model = BuiltAt(now);
+
+        if (model.CycleRate is { } cycleRate && _rates.Count > 0)
         {
             int first = RateIndexAt(from, now);
             int last = RateIndexAt(since, now);
@@ -2680,7 +2676,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
                 played -= span;
                 cycle += (float)(span * cycleRate(sequence, pose));
 
-                if (_sequenceLooping is { } looping)
+                if (model.SequenceLooping is { } looping)
                 {
                     cycle = FrameAdvanceCycle(cycle, looping(sequence));
                 }
@@ -3001,9 +2997,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// </summary>
     public bool PredictsForItsOwner { get; internal set; }
 
-    /// <summary>The delay schedule the timeline's last derivation sampled this track under (B860); null before one.</summary>
-    internal InterpolationSchedule? SampledUnder { get; set; }
-
     /// <summary>The wire's attribute inputs, or null for an entity that carries none.</summary>
     /// <remarks>
     /// **A track scalar by the B244 test — can it change while the entity stays itself?** — and it
@@ -3099,27 +3092,6 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     public bool Alive(double tick) =>
         _keyframes.Count > 0 && tick < _endTick && tick >= _keyframes.FirstTick;
 
-    /// <summary>The prop this track currently answers, kept between rebuilds; null while absent.</summary>
-    /// <remarks>
-    /// **The engine's entity, in the only sense that survives the translation** (B259 fix 3,
-    /// stage C). `C_BaseEntity` lives across frames and is mutated in place by updates; nothing in
-    /// the client re-derives an entity per frame. This is the same object identity with the
-    /// mutation replaced by replacement — a fresh record is built only when a wake tick or a lerp
-    /// says the answer moved, and every quiet frame serves the one already here.
-    ///
-    /// Null while the track answers nothing: before its first keyframe, from its `End`, and
-    /// through a hidden span. Stage A's `Constant` cache was this for single-keyframe tracks; it
-    /// generalises to every track and the special case folds in.
-    /// </remarks>
-    internal SceneProp? Live { get; set; }
-
-    /// <summary>Whether the timeline currently holds this track in its lerp list.</summary>
-    /// <remarks>
-    /// **Valve's <c>m_InterpolationListEntry != 0xFFFF</c>** (`c_baseentity.h`): the entity itself
-    /// carries the marker for whether it is on <c>g_InterpolationList</c>, which is what makes
-    /// joining idempotent — <c>AddToInterpolationList</c> checks it and cannot double-add.
-    /// </remarks>
-    internal bool Lerping { get; set; }
 
     /// <summary>Whether the pose is mid-lerp at this tick, and when its answer next changes.</summary>
     /// <param name="tick">The moment being sampled.</param>
@@ -5940,7 +5912,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <see cref="HasDynamicPropFlags"/>).
     /// </remarks>
     private bool ListedByClientSideLatch(int frame) =>
-        CycleExcludedAt(frame - 1) && StatedAt(frame - 1) is { Sequence: not -1 } stated && AnimatesPerFrame(stated) &&
+        CycleExcludedAt(frame - 1) && StatedAt(frame - 1) is { Sequence: not -1 } stated && AnimatesPerFrame(stated, frame - 1) &&
         (ShouldInterpolateAfterFrameAt is { } settled
             ? settled(frame - 1)
             : ShouldInterpolateAt?.Invoke(frame - 1, null) ?? true);
@@ -5958,8 +5930,8 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     // ponytail: on the stated sequence and pose parameters; the engine reads the live ones as of the last
     // `ClientSideAnimationChanged` (`EntityModelSet.LatchesEveryFrame` does), which differs only where the client's
     // own pose differs from the wire's.
-    private bool AnimatesPerFrame(ScenePose stated) =>
-        !HasDynamicPropFlags(ClassName) || _cycleRate is not { } rate ||
+    private bool AnimatesPerFrame(ScenePose stated, int frame) =>
+        !HasDynamicPropFlags(ClassName) || BuiltAt(frame).CycleRate is not { } rate ||
         DiffersFrom(rate(stated.Sequence, stated.PoseParameters), 0f);
 
     /// <summary>
@@ -6916,7 +6888,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         }
         else
         {
-            bool cycleLoops = _sequenceLoops?.Invoke(from.Sequence) ?? false;
+            bool cycleLoops = DescribedAt(now).SequenceLoops?.Invoke(from.Sequence) ?? false;
 
             if (!looked)
             {
@@ -7127,7 +7099,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
                     poseUpdate, LiveValues(_poseParameters, _poseWrites, poseUpdate), _poseParameters.Width, from.PoseParameters)
                 : ArrayBetween(
                     _poseParameters,
-                    PoseParameterLoops,
+                    DescribedAt(now).PoseParameterLoops,
                     from.PoseParameters,
                     posePair,
                     poseFraction,
@@ -7583,7 +7555,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     {
         int now = (int)Math.Floor(tick);
 
-        if (setup is not { } seen || CycleExcludedAt(tick) || StaticPropModel || _noStudioHeader ||
+        if (setup is not { } seen || CycleExcludedAt(tick) || DescribedAt(now) is { StaticProp: true } or { NoStudioHeader: true } ||
             UnseenResetAt(now, seen) is not { } at)
         {
             return null;
@@ -7748,9 +7720,90 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// **Empty until somebody sets it, and empty means nothing loops**, which is the right answer
     /// for the overwhelming majority: of a sentry's two parameters only <c>aim_yaw</c> loops. This
     /// layer cannot open a model, so the build sets it from the install's facts at the update that set
-    /// the model (B870), and the view restates it when it draws one the build could not name.
+    /// the model (B870), and the view states it when it draws one the build could not name. The last
+    /// model's, as an instrument; a sample reads the model of its own tick (<see cref="DescribedAt"/>).
     /// </remarks>
-    public IReadOnlyList<bool> PoseParameterLoops { get; private set; } = [];
+    public IReadOnlyList<bool> PoseParameterLoops => DescribedAt(int.MaxValue).PoseParameterLoops;
+
+    /// <summary>What a model says that a frame reads when it interpolates (B726, B870, D294).</summary>
+    /// <param name="PoseParameterLoops">Whether each pose parameter wraps, in the model's order.</param>
+    /// <param name="StaticProp">Whether the model carries <c>STUDIOHDR_FLAGS_STATIC_PROP</c>.</param>
+    /// <param name="SequenceLoops">Whether each sequence loops as the model plays it; null for nothing.</param>
+    /// <param name="NoStudioHeader">Whether the model has no studio header, a brush model or a sprite.</param>
+    /// <param name="Named">Whether a model with a studio header said it, rather than no model or one the install lacks.</param>
+    /// <param name="SequenceLooping">The model's `IsSequenceLooping( hdr, sequence )` as written, for the layers' guard (B876); the build's alone.</param>
+    /// <param name="CycleRate">`GetSequenceCycleRate` from the model's facts (`ModelFacts.SequenceCycleRate`); the build's alone.</param>
+    private sealed record ModelDescription(
+        IReadOnlyList<bool> PoseParameterLoops,
+        bool StaticProp,
+        Func<int, bool>? SequenceLoops,
+        bool NoStudioHeader,
+        bool Named,
+        Func<int, bool>? SequenceLooping = null,
+        Func<int, IReadOnlyList<float>, float>? CycleRate = null)
+    {
+        /// <summary>The engine's answer with no model: nothing loops, nothing is a static prop.</summary>
+        public static ModelDescription None { get; } = new([], false, null, false, false);
+    }
+
+    /// <summary>
+    /// **What the build said at each model change, in arrival order** (D294): a sentry upgrading is one entity changing its
+    /// model, so a track holds several models' facts and a sample reads the one of its own tick. Written by the build alone;
+    /// read by any number of readers after it.
+    /// </summary>
+    private readonly List<(int At, ModelDescription Said)> _described = [];
+
+    /// <summary>
+    /// What a view said of a model the build could not name (<see cref="Describe"/>), or null: a weapon drawn from its item,
+    /// whose wire sends none. One reference, replaced whole, since every reader of the track may say it.
+    /// </summary>
+    private volatile ModelDescription? _drawnDescription;
+
+    /// <summary>The model's facts a frame at a tick reads: the build's at that tick, else what a view said of it.</summary>
+    /// <param name="tick">The tick sampled; before the first change, the first model's (the track begins with it).</param>
+    /// <returns>The description.</returns>
+    private ModelDescription DescribedAt(int tick)
+    {
+        ModelDescription built = BuiltAt(tick);
+
+        return built.Named ? built : _drawnDescription ?? built;
+    }
+
+    /// <summary>What the build said of the model at a tick, ignoring any view: the first model's before its first change.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>The description, or the no-model answer for a track the build said nothing of.</returns>
+    private ModelDescription BuiltAt(int tick)
+    {
+        if (_described.Count == 0)
+        {
+            return ModelDescription.None;
+        }
+
+        // ponytail: a backward scan; a track changes model a handful of times at most (a sentry's two upgrades).
+        int at = _described.Count - 1;
+
+        while (at > 0 && _described[at].At > tick)
+        {
+            at--;
+        }
+
+        return _described[at].Said;
+    }
+
+    /// <summary>Records what the build says of the model at an arrival, replacing anything said at the same arrival.</summary>
+    private void Said(int at, ModelDescription said)
+    {
+        if (_described.Count > 0 && _described[^1].At == at)
+        {
+            _described[^1] = (at, said);
+        }
+        else
+        {
+            _described.Add((at, said));
+        }
+
+        _frameTargets = null;
+    }
 
     /// <summary>Tells the track what its model says, which is Valve's <c>OnNewModel</c> (B383).</summary>
     /// <param name="looping">Whether each of the model's pose parameters wraps, in the model's order.</param>
@@ -7803,7 +7856,12 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     {
         ArgumentNullException.ThrowIfNull(looping);
 
-        Describe(looping, staticPropModel, sequenceLoops);
+        // The layers' looping and the cycle rate are the install's facts, which only the overload taking them states; told
+        // only the flags, a model keeps what was said of them before (B876).
+        Said(at, LastSaid with
+        {
+            PoseParameterLoops = looping, StaticProp = staticPropModel, SequenceLoops = sequenceLoops, NoStudioHeader = false, Named = true,
+        });
 
         // A kept frame read what this changes: the listing below lists a cycle a flip armed (B891 review 14,
         // <see cref="EffectiveArm"/>).
@@ -7872,8 +7930,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
         OnNewModel(facts.PoseParameterLoops, at, facts.StaticProp, facts.SequenceLoops, arriving);
 
-        _sequenceLooping = facts.SequenceLooping;
-        _cycleRate = facts.SequenceCycleRate;
+        Said(at, LastSaid with { SequenceLooping = facts.SequenceLooping, CycleRate = facts.SequenceCycleRate });
 
         // **`m_iv_flEncodedController`, after the pose parameters, in the engine's order** (`c_baseanimating.cpp:1140-1149`):
         //
@@ -7928,50 +7985,40 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// <param name="sequenceLoops">Whether each sequence loops as the model plays it; null for nothing.</param>
     /// <remarks>
     /// **For a model the build could not name** — a weapon drawn from its item, whose wire sends no model
-    /// (<see cref="ItemDefinitionIndex"/>) — and to restate one it could. The engine reads these flags when it
-    /// interpolates, from the model it has then; the history's shape is `OnNewModel`'s, at the update.
+    /// (<see cref="ItemDefinitionIndex"/>). The engine reads these flags when it interpolates, from the model it has then;
+    /// the history's shape is `OnNewModel`'s, at the update. **A model the build named is not restated** (D294): the build
+    /// told the track each model at the update that set it, so a view drawing one says what the build said, and two views
+    /// of one recording drawing a sentry before and after its upgrade must not overwrite each other's.
     /// </remarks>
     public void Describe(IReadOnlyList<bool> looping, bool staticPropModel, Func<int, bool>? sequenceLoops = null)
     {
         ArgumentNullException.ThrowIfNull(looping);
 
-        StaticPropModel = staticPropModel;
-        _sequenceLoops = sequenceLoops;
-        PoseParameterLoops = looping;
-        _noStudioHeader = false;
+        _drawnDescription = new ModelDescription(looping, staticPropModel, sequenceLoops, NoStudioHeader: false, Named: true);
+
+        // A kept frame's targets may have read the description this replaces (B891 review 14's rule for `OnNewModel`).
+        _frameTargets = null;
     }
 
     /// <summary>The recording set a model with no studio header — a brush model or a sprite (B870).</summary>
+    /// <param name="at">The update that set it.</param>
     /// <remarks>
     /// **The engine's answers then**: `OnNewModel` returns before `SetMaxCount` (`c_baseanimating.cpp:1042-1043`), so the
     /// pose history and its looping flags stand; `IsSequenceLooping` reads no header and says no
     /// (`game/shared/animation.cpp:572-580`); and the parity block's `if ( hdr &amp;&amp; … ) m_iv_flCycle.Reset()`
     /// (`c_baseanimating.cpp:4744-4748`) resets nothing.
     /// </remarks>
-    public void NoStudioHeader()
-    {
-        _sequenceLoops = null;
-        _noStudioHeader = true;
-    }
+    public void NoStudioHeader(int at) =>
+        Said(at, LastSaid with { SequenceLoops = null, NoStudioHeader = true, Named = false });
 
     /// <summary>The recording set a `.mdl` the install could not answer for (B873): no longer a headerless model.</summary>
-    public void FactsUnknown() => _noStudioHeader = false;
+    /// <param name="at">The update that set it.</param>
+    public void FactsUnknown(int at) => Said(at, LastSaid with { NoStudioHeader = false, Named = false });
 
-    /// <summary>Whether the model last set has no studio header, which skips the cycle reset (B870).</summary>
-    private bool _noStudioHeader;
+    /// <summary>What the build last said, or the no-model answer.</summary>
+    private ModelDescription LastSaid => _described.Count > 0 ? _described[^1].Said : ModelDescription.None;
 
-    /// <summary>Whether a sequence of this track's model loops — <c>IsSequenceLooping</c> — or null before the model is known.</summary>
-    /// <remarks>
-    /// **What `Interpolate` sets the cycle interpolator's flag from, every frame** (<c>c_baseanimating.cpp:4471-4472</c>,
-    /// B726). Only the model can answer, so the scene hands it over at <see cref="OnNewModel(ModelFacts, int, IReadOnlyList{float}?)"/>. **Unknown is NOT looping,
-    /// which is the engine's own answer without a model**: `IsSequenceLooping` reads `GetSequenceFlags`, which returns 0
-    /// for a null studio header, a model with no sequences or a sequence out of range (`game/shared/animation.cpp:572-580`).
-    /// Told at the update that set the model when the install answers (B870); otherwise when the view first draws it, or
-    /// never for a model that does not load (B873), and until then the cycle blends as a one-shot.
-    /// </remarks>
-    private Func<int, bool>? _sequenceLoops;
-
-    /// <summary>Whether this track's model carries <c>STUDIOHDR_FLAGS_STATIC_PROP</c>.</summary>
+    /// <summary>Whether the last model's <c>STUDIOHDR_FLAGS_STATIC_PROP</c> is set, as an instrument (<see cref="DescribedAt"/>).</summary>
     /// <remarks>
     /// **It exempts the model from the cycle history's reset, and the reason Valve gives is CPU rather
     /// than behaviour** (<c>c_baseanimating.cpp:4740</c>): *"It's important not to call Reset() on a
@@ -7979,7 +8026,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
     /// list forever, wasting CPU."* Reproduced anyway, because the exemption's EFFECT is behavioural
     /// whatever its motive — a static-prop model keeps its older cycles across a sequence change.
     /// </remarks>
-    public bool StaticPropModel { get; private set; }
+    public bool StaticPropModel => DescribedAt(int.MaxValue).StaticProp;
 
     /// <summary>Resets every interpolated history at an arrival, as `ResetLatched` does for a created entity (B871).</summary>
     /// <param name="at">The arrival tick, which is `Reset()`'s `gpGlobals->curtime`.</param>
@@ -8074,7 +8121,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
         // A kept frame's targets read the cycle history this resets (B891 review 14, Sonnet).
         _frameTargets = null;
 
-        if (StaticPropModel || _noStudioHeader)
+        if (DescribedAt(at) is { StaticProp: true } or { NoStudioHeader: true })
         {
             return;
         }
@@ -9415,7 +9462,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
 
             int sequence = (int)newer[LayerSequence];
 
-            looping = _sequenceLooping?.Invoke(sequence) ?? false;
+            looping = BuiltAt((int)Math.Floor(tick)).SequenceLooping?.Invoke(sequence) ?? false;
 
             older[LayerSequence] = newer[LayerSequence];
             older[LayerCycle] = newer[LayerPrevCycle];
@@ -9529,7 +9576,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             if (life.History.NewestReceivedBy(changes[index]) is int changed && changed >= 0 &&
                 FramesBracket(life.History, changes[index], tick, changed, older: null, schedule) is { } sequence)
             {
-                return _sequenceLooping?.Invoke(sequence) ?? false;
+                return BuiltAt((int)Math.Floor(tick)).SequenceLooping?.Invoke(sequence) ?? false;
             }
         }
 
@@ -9645,7 +9692,7 @@ public sealed class ScenePropTrack : InterpolatedHistory.IPruneCuts
             }
 
             guards ??= prior is null ? new LayerGuard?[SceneAnimationLayers.MaximumOverlays] : [.. prior];
-            guards[element] = new LayerGuard(life.From, older, before, _sequenceLooping?.Invoke(sequence) ?? false, at);
+            guards[element] = new LayerGuard(life.From, older, before, BuiltAt(now).SequenceLooping?.Invoke(sequence) ?? false, at);
         }
 
         return guards ?? prior;

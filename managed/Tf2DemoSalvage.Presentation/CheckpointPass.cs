@@ -18,15 +18,14 @@ namespace Tf2DemoSalvage.Presentation;
 /// <see cref="SceneCheckpoints.SpacingTicks"/>, so a seek behind it restores one and poses at most two windows.
 /// </summary>
 /// <remarks>
-/// **It shares nothing writable with the frame.** Its pipeline is its own — a <see cref="DemoTimeline"/> decoded again from
-/// the same file with the same inputs, and a model set, moment and presenter over it — because a timeline keeps its sample,
-/// its frame start and the players' feet between calls, and the frame's are those of the one the window draws. It is wired
-/// by the same methods as the window's (<see cref="Posing"/>), so a checkpoint it keeps is the one a seek's light ticks keep.
-/// **A whole second timeline, not one window at a time** (B876, the lead's call): windowed, the pass held 0.2-0.8 GB less
-/// live heap but took 63-77% longer (z1800 73 → 119 s), which keeps D271's approximate frames up longer; the whole
-/// timeline's +1.3-2 GB is released when the pass ends (the "+7.2 GB" first reported was uncollected garbage).
-/// What it does share is read-only after a load (the map's model frames, the install's tables) or locked where it is lazy
-/// (`WeaponModels`), and the one store both write: <see cref="SceneCheckpoints"/>, under its own lock.
+/// **It shares nothing writable with the frame but the recording's own caches.** Its pipeline is its own — a reader of the
+/// window's <see cref="DemoTimeline"/> (<see cref="DemoTimeline.NewReader"/>, D294), and a model set, moment and presenter
+/// over it — because a timeline's reader keeps its sample and its frame start between calls, and the frame's are those of
+/// the one the window draws. It is wired by the same methods as the window's (<see cref="Posing"/>), so a checkpoint it keeps
+/// is the one a seek's light ticks keep. It used to decode the whole demo a second time for that (B876; 72 s and 1.3-2 GB
+/// on f12), which D293 and D294 retired. What it does share is read-only after a load (the recording's tracks, the map's
+/// model frames, the install's tables) or locked where it is lazy (the tracks' listings and frame targets, `WeaponModels`),
+/// and the one store both write: <see cref="SceneCheckpoints"/>, under its own lock.
 ///
 /// **Cancelled, never waited for**: a demo switch, a map change or a close cancels it, and it stops at its next tick; the
 /// window thread never blocks on it.
@@ -176,7 +175,7 @@ public sealed class CheckpointPass : IDisposable
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"{PassLine} to tick {Reached} of {timeline.LastTick}{(token.IsCancellationRequested ? " (cancelled)" : string.Empty)}: " +
-                    $"{kept} checkpoints kept in {taken.Elapsed.TotalSeconds:F1} s, {opened:F1} s of it decoding its own timeline"));
+                    $"{kept} checkpoints kept in {taken.Elapsed.TotalSeconds:F1} s, {opened:F1} s of it opening its pipeline"));
         }
         catch (OperationCanceledException cancelled) when (token.IsCancellationRequested)
         {

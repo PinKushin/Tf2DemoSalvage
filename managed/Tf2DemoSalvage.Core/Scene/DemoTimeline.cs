@@ -2231,6 +2231,7 @@ public sealed class DemoTimeline
             _trackByEntity[track.EntityIndex] = track;
         }
 
+        _reader = new SampleState(_props.Count);
     }
 
     /// <summary>Every track by slot and every move child by parent (<see cref="TrackSlots"/>), props then players.</summary>
@@ -9369,12 +9370,12 @@ public sealed class DemoTimeline
         {
             // No model, a brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is
             // not (B873). `OnNewModel` with no header returns before `SetMaxCount` (`c_baseanimating.cpp:1042-1043`).
-            track.NoStudioHeader();
+            track.NoStudioHeader(tick);
         }
         else if (modelFacts is not null)
         {
             // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
-            track.FactsUnknown();
+            track.FactsUnknown(tick);
         }
     }
 
@@ -9541,7 +9542,7 @@ public sealed class DemoTimeline
                     return false;
                 }
 
-                lock (_sampling)
+                lock (_reader.Sampling)
                 {
                     long held = Stopwatch.GetTimestamp();
                     int from = track.ListingsUnclassifiedFrom;
@@ -9594,7 +9595,7 @@ public sealed class DemoTimeline
             // brackets the pair the frame drew, which between ticks is not the whole tick's.
             double read = FrameRead(tick);
 
-            foreach (int ordinal in _live)
+            foreach (int ordinal in _reader.Live)
             {
                 ScenePropTrack track = _props[ordinal];
 
@@ -9606,17 +9607,120 @@ public sealed class DemoTimeline
         }
     }
 
-    /// <summary>The bone-setup record the kept sample was taken under (B878).</summary>
-    private BoneSetups? _sampledSetups;
-
-    /// <summary>The viewer's resume the kept sample was taken under (<see cref="ViewerResumedAt"/>).</summary>
-    private int? _sampledResumed;
+    /// <summary>
+    /// **What this reader's samples keep between calls, and nothing else** (D294): the recording — tracks, frames, clocks
+    /// — is shared by every reader of it, and this is the one thing <see cref="NewReader"/> gives a reader of its own.
+    /// </summary>
+    private SampleState _reader;
 
     /// <summary>
-    /// The server pause the kept sample was taken in, as the last frame before it ran unpaused, or null outside one
-    /// (B920 round 16, item 4).
+    /// A timeline over the same recording with sampling state of its own (D294): the checkpoint pass samples the window's
+    /// timeline through one, on its own thread, where it used to decode the whole demo a second time (D293).
     /// </summary>
-    private int? _sampledServerPause;
+    /// <returns>A reader that shares every track and every answer the build made, and no sample, frame start or pause.</returns>
+    /// <remarks>
+    /// **The tracks' own caches are shared and safe to share**: the listings are classified under a lock of their own and
+    /// answered from a concurrent map, and the frame targets are one reference swapped whole (`ScenePropTrack`). What a
+    /// reader keeps per call — the wake queue, the lerp and entity lists, each track's served prop, the frame start, the
+    /// viewer's pause and the hidden props built — is <see cref="SampleState"/>, which this replaces whole, so a field
+    /// added there is a reader's by construction. The lazy answers kept on the timeline itself (the delay steps, the
+    /// predicted schedule, the server lookup) are the same for every reader and are copied as they stand.
+    /// </remarks>
+    public DemoTimeline NewReader()
+    {
+        DemoTimeline reader = (DemoTimeline)MemberwiseClone();
+
+        reader._reader = new SampleState(_props.Count);
+
+        return reader;
+    }
+
+    /// <summary>One reader's sampling state (D294; <see cref="NewReader"/>).</summary>
+    /// <param name="tracks">How many prop tracks the timeline holds, which sizes the per-track state.</param>
+    private sealed class SampleState(int tracks)
+    {
+        /// <summary>The bone-setup record the kept sample was taken under (B878).</summary>
+        public BoneSetups? Setups { get; set; }
+
+        /// <summary>The viewer's resume the kept sample was taken under (<see cref="ViewerResumedAt"/>).</summary>
+        public int? Resumed { get; set; }
+
+        /// <summary>
+        /// The server pause the kept sample was taken in, as the last frame before it ran unpaused, or null outside one
+        /// (B920 round 16, item 4).
+        /// </summary>
+        public int? ServerPause { get; set; }
+
+        /// <summary>The drawing view's own resume (<see cref="DemoTimeline.ViewerResumedAt"/>).</summary>
+        public int? ViewerResumedAt { get; set; }
+
+        /// <summary>Serialises this reader's <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
+        public Lock Sampling { get; } = new();
+
+        /// <summary>Callers waiting in <see cref="EnterForFrame"/>, which <see cref="ClassifyListings"/> gives way to (B933).</summary>
+        public int FramesWaiting;
+
+        /// <summary>The wake queue: each scheduled track's ordinal, keyed by the tick to re-derive it at.</summary>
+        /// <remarks>
+        /// At most one entry per track at any moment: a track is enqueued when it is derived and
+        /// dequeued exactly once before being derived again, so the queue cannot accumulate stale
+        /// entries — the engine's equivalent invariant is <c>AddToInterpolationList</c> checking
+        /// <c>m_InterpolationListEntry</c> before adding.
+        /// </remarks>
+        public PriorityQueue<int, double> Wakes { get; } = new();
+
+        /// <summary>The ordinals of the tracks whose pose changes continuously right now — <c>g_InterpolationList</c>.</summary>
+        public List<int> Lerping { get; } = [];
+
+        /// <summary>
+        /// Whether each track is on <see cref="Lerping"/>: **Valve's <c>m_InterpolationListEntry != 0xFFFF</c>**
+        /// (`c_baseentity.h`), the marker that makes joining idempotent — <c>AddToInterpolationList</c> checks it.
+        /// </summary>
+        public bool[] OnLerp { get; } = new bool[tracks];
+
+        /// <summary>
+        /// Each track's served prop: null while it answers nothing — before its first keyframe, from its `End`, and through
+        /// a hidden span — and every quiet frame serves the one already here.
+        /// </summary>
+        public SceneProp?[] Served { get; } = new SceneProp?[tracks];
+
+        /// <summary>The delay schedule each track's last derivation sampled it under (B860); null before one.</summary>
+        public InterpolationSchedule?[] SampledUnder { get; } = new InterpolationSchedule?[tracks];
+
+        /// <summary>The ordinals of the tracks with a served prop, ascending — the entity list.</summary>
+        public List<int> Live { get; } = [];
+
+        /// <summary>Whether a sample is kept at all.</summary>
+        public bool Synced { get; set; }
+
+        /// <summary>The tick the kept sample was taken at.</summary>
+        public double To { get; set; }
+
+        /// <summary>The recorder's team the kept sample was taken under.</summary>
+        public int? Team { get; set; }
+
+        /// <summary>Whether the held samples were built with interpolation on (B399).</summary>
+        public bool Interpolating { get; set; } = true;
+
+        /// <summary>Whose eyes the held samples were built from (B438).</summary>
+        public int? View { get; set; }
+
+        /// <summary>How many delay steps the held samples' frame start had read (B860); -1 before the first.</summary>
+        public int Steps { get; set; } = -1;
+
+        /// <summary>The frame start the current sample is built under (B860).</summary>
+        public double Read { get; set; }
+
+        /// <summary>
+        /// The current frame's start, or null when no frame has said: one reference, replaced whole, so the player path,
+        /// which takes no lock, never reads one frame's start beside another's tick (B860 review 2, Sonnet).
+        /// </summary>
+        public volatile FrameStartState? FrameStart;
+
+        /// <summary>Each track's last <see cref="HiddenPropAt"/> answer, by the pose, facts and recorder's team it was built from.</summary>
+        /// <remarks>ponytail: never pruned; one entry per track ever asked, a few per player.</remarks>
+        public Dictionary<ScenePropTrack, (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop)> HiddenProps { get; } = [];
+    }
 
     /// <summary>
     /// The frame the viewer last resumed playing on after its own pause, or null: from there, as after a server pause, an
@@ -9628,16 +9732,14 @@ public sealed class DemoTimeline
     /// (`IsPlaybackPaused`), so `InterpolateServerEntities` clears `s_bInterpolate` and every listed entity leaves the list
     /// on a paused frame (<c>c_baseentity.cpp:2841-2849, 2927, 3226</c>).
     /// </remarks>
-    public int? ViewerResumedAt { get; set; }
-
-    /// <summary>Serialises <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
-    private readonly Lock _sampling = new();
-
-    /// <summary>Callers waiting in <see cref="EnterForFrame"/>, which <see cref="ClassifyListings"/> gives way to (B933).</summary>
-    private int _framesWaiting;
+    public int? ViewerResumedAt
+    {
+        get => _reader.ViewerResumedAt;
+        set => _reader.ViewerResumedAt = value;
+    }
 
     /// <summary>How many callers wait in <see cref="EnterForFrame"/> now.</summary>
-    internal int FramesWaiting => Volatile.Read(ref _framesWaiting);
+    internal int FramesWaiting => Volatile.Read(ref _reader.FramesWaiting);
 
     /// <summary>
     /// Takes the sampling lock for a frame's call, counted while it waits so <see cref="ClassifyListings"/> does not take the
@@ -9647,15 +9749,17 @@ public sealed class DemoTimeline
     /// <returns>The held lock, released when disposed.</returns>
     internal Lock.Scope EnterForFrame()
     {
-        Interlocked.Increment(ref _framesWaiting);
+        SampleState reader = _reader;
+
+        Interlocked.Increment(ref reader.FramesWaiting);
 
         try
         {
-            return _sampling.EnterScope();
+            return reader.Sampling.EnterScope();
         }
         finally
         {
-            Interlocked.Decrement(ref _framesWaiting);
+            Interlocked.Decrement(ref reader.FramesWaiting);
         }
     }
 
@@ -9690,9 +9794,10 @@ public sealed class DemoTimeline
     private void Sample(
         double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups)
     {
-        bool newSetups = !ReferenceEquals(setups, _sampledSetups);
+        SampleState reader = _reader;
+        bool newSetups = !ReferenceEquals(setups, reader.Setups);
 
-        _sampledSetups = setups;
+        reader.Setups = setups;
 
         into.Clear();
 
@@ -9738,28 +9843,28 @@ public sealed class DemoTimeline
         // the step is not a tick any track's `Motion` can name. The steps are a server's bounds arriving, a few a recording.
         // **A client clock step is not** (B880 review 11 item 3): each track reads the clock live, and one it would move is
         // re-sampled every frame anyway (`ScenePropTrack.Motion`).
-        _sampledRead = FrameRead(tick);
-        int steps = DelayStepsThrough(_sampledRead);
-        bool newSchedule = steps != _sampledSteps;
+        reader.Read = FrameRead(tick);
+        int steps = DelayStepsThrough(reader.Read);
+        bool newSchedule = steps != reader.Steps;
 
-        _sampledSteps = steps;
+        reader.Steps = steps;
 
         // The viewer's resume, read once for the whole sample: a new one is a reason to rebuild, as the pause flag is.
-        int? resumed = ViewerResumedAt;
-        bool newResume = resumed != _sampledResumed;
+        int? resumed = reader.ViewerResumedAt;
+        bool newResume = resumed != reader.Resumed;
 
-        _sampledResumed = resumed;
+        reader.Resumed = resumed;
 
         // **And so does entering or changing a server pause** (B920 round 16, item 4, Sonnet): the viewer's pause and the
         // server's both arrive here as a frame not interpolating, but a server-paused frame draws the last interpolated
         // frame's members where the viewer's draws the stated pose, and each pause has its own last interpolated frame.
         int? serverPause = Clock.ServerPausedAt(tick) ? Clock.LastUnpausedAtOrBefore((int)Math.Floor(tick)) : null;
-        bool newPause = serverPause != _sampledServerPause;
+        bool newPause = serverPause != reader.ServerPause;
 
-        _sampledServerPause = serverPause;
+        reader.ServerPause = serverPause;
 
-        if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume ||
+        if (!reader.Synced || tick < reader.To || recorderTeam != reader.Team ||
+            interpolating != reader.Interpolating || viewEntity != reader.View || newSchedule || newSetups || newResume ||
             newPause)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
@@ -9769,15 +9874,15 @@ public sealed class DemoTimeline
             AdvanceSample(tick, viewEntity, recorderTeam, interpolating);
         }
 
-        _sampleSynced = true;
-        _sampledTo = tick;
-        _sampledTeam = recorderTeam;
-        _sampledInterpolating = interpolating;
-        _sampledView = viewEntity;
+        reader.Synced = true;
+        reader.To = tick;
+        reader.Team = recorderTeam;
+        reader.Interpolating = interpolating;
+        reader.View = viewEntity;
 
         // The list is refilled to nearly the same length every frame, so growing it from empty
         // re-allocates the backing array a dozen times a second for nothing.
-        fast?.EnsureCapacity(_live.Count);
+        fast?.EnsureCapacity(reader.Live.Count);
 
         // **The collate walks the tracks with a sample, never every track the demo ever had** (B259). The engine's
         // per-frame walks (`SimulateEntities`, `cdll_client_int.cpp:2010-2015`) iterate `m_BaseEntities`, which an entity
@@ -9787,11 +9892,11 @@ public sealed class DemoTimeline
         // tracks whose sample is non-null, so a hidden entity leaves it, where the engine keeps a no-draw entity on
         // `m_BaseEntities` until it is deleted — the props answered are the same either way, since a hidden track answers
         // none. Kept in TRACK order (ours, not the engine's creation order) so the answer is the one the full walk gave.
-        foreach (int ordinal in _live)
+        foreach (int ordinal in reader.Live)
         {
             // Stryker disable once : a mutant that empties the guard body leaves 'prop'
             // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (_props[ordinal].Live is not { } prop)
+            if (reader.Served[ordinal] is not { } prop)
             {
                 // A listed track with no sample is a desync this skip would hide: `SetLive` is the only writer, so it
                 // cannot happen, and Debug runs say so loudly if it does (`LiveListMatchesSamples` is the tests' check).
@@ -9812,34 +9917,6 @@ public sealed class DemoTimeline
         }
     }
 
-    /// <summary>The wake queue: each scheduled track, keyed by the tick to re-derive it at.</summary>
-    /// <remarks>
-    /// At most one entry per track at any moment: a track is enqueued when it is derived and
-    /// dequeued exactly once before being derived again, so the queue cannot accumulate stale
-    /// entries — the engine's equivalent invariant is <c>AddToInterpolationList</c> checking
-    /// <c>m_InterpolationListEntry</c> before adding.
-    /// </remarks>
-    private readonly PriorityQueue<ScenePropTrack, double> _wakes = new();
-
-    /// <summary>Tracks whose pose changes continuously right now — <c>g_InterpolationList</c>.</summary>
-    private readonly List<ScenePropTrack> _lerping = [];
-
-    private bool _sampleSynced;
-    private double _sampledTo;
-    private int? _sampledTeam;
-
-    /// <summary>Whether the held samples were built with interpolation on (B399).</summary>
-    private bool _sampledInterpolating = true;
-
-    /// <summary>Whose eyes the held samples were built from (B438).</summary>
-    private int? _sampledView;
-
-    /// <summary>How many delay steps the held samples' frame start had read (B860); -1 before the first.</summary>
-    private int _sampledSteps = -1;
-
-    /// <summary>The frame start the current sample is built under (B860).</summary>
-    private double _sampledRead;
-
     /// <summary>Every step of every track's delay schedule, ascending; built on the first sample (B860).</summary>
     private int[]? _delaySteps;
 
@@ -9849,9 +9926,6 @@ public sealed class DemoTimeline
     /// another's tick (B860 review 2, Sonnet).
     /// </remarks>
     private sealed record FrameStartState(double LastRead, double Tick);
-
-    /// <summary>The current frame's start, or null when no frame has said.</summary>
-    private volatile FrameStartState? _frameStartState;
 
     /// <summary>
     /// <c>FRAME_START</c>: the frame about to be sampled starts with the recording read through
@@ -9890,12 +9964,12 @@ public sealed class DemoTimeline
             start = Math.Max(start, Math.Min(_frames.TickAt(0), frameTick));
         }
 
-        _frameStartState = new FrameStartState(start, frameTick);
+        _reader.FrameStart = new FrameStartState(start, frameTick);
     }
 
     /// <summary>The last tick a frame drawing <paramref name="tick"/> had read when it started (B860).</summary>
     private double FrameRead(double tick) =>
-        _frameStartState is { } frame && !(tick < frame.Tick) && !(tick > frame.Tick) ? Math.Min(frame.LastRead, tick) : ScenePropTrack.UnannouncedRead(tick);
+        _reader.FrameStart is { } frame && !(tick < frame.Tick) && !(tick > frame.Tick) ? Math.Min(frame.LastRead, tick) : ScenePropTrack.UnannouncedRead(tick);
 
     /// <summary><see cref="InterpolationSchedule.Predicted"/> at this recording's rate, made once.</summary>
     private InterpolationSchedule? _predicted;
@@ -10015,18 +10089,20 @@ public sealed class DemoTimeline
     private void ResyncSample(
         double tick, int? viewEntity, int? recorderTeam, bool interpolating = true)
     {
-        _wakes.Clear();
+        SampleState reader = _reader;
 
-        foreach (ScenePropTrack track in _lerping)
+        reader.Wakes.Clear();
+
+        foreach (int ordinal in reader.Lerping)
         {
-            track.Lerping = false;
+            reader.OnLerp[ordinal] = false;
         }
 
-        _lerping.Clear();
+        reader.Lerping.Clear();
 
-        foreach (ScenePropTrack track in _props)
+        for (int ordinal = 0; ordinal < _props.Count; ordinal++)
         {
-            DeriveSample(track, tick, viewEntity, recorderTeam, interpolating);
+            DeriveSample(ordinal, tick, viewEntity, recorderTeam, interpolating);
         }
     }
 
@@ -10043,47 +10119,54 @@ public sealed class DemoTimeline
         // passed — the loop keeps popping until the head is in the future, so every crossed
         // boundary is processed and `Motion` returning a wake strictly beyond the asked tick is
         // what guarantees termination.
-        while (_wakes.TryPeek(out ScenePropTrack? due, out double at) && at <= tick)
+        SampleState reader = _reader;
+
+        while (reader.Wakes.TryPeek(out int due, out double at) && at <= tick)
         {
-            _wakes.Dequeue();
+            reader.Wakes.Dequeue();
 
             DeriveSample(due, tick, viewEntity, recorderTeam, interpolating);
         }
 
-        foreach (ScenePropTrack track in _lerping)
+        foreach (int ordinal in reader.Lerping)
         {
+            ScenePropTrack track = _props[ordinal];
+
             // Mid-lerp tracks are blend-sampled by construction: `Motion` only reports a track
             // changing under blended sampling. Hidden is re-read because it is a field of the
             // pose, discrete at the keyframe the lerp is walking away from.
-            SetLive(track, SampleAt(track, tick, track.SampledUnder ?? ScheduleFor(track, tick, _sampledRead)) is { Hidden: false } pose
+            SetLive(ordinal, SampleAt(track, tick, reader.SampledUnder[ordinal] ?? ScheduleFor(track, tick, reader.Read)) is { Hidden: false } pose
                 ? BuildProp(track, tick, pose, recorderTeam)
                 : null);
         }
     }
 
-    /// <summary>Each track's position in <see cref="_props"/>, which orders <see cref="_live"/>.</summary>
+    /// <summary>Each track's position in <see cref="_props"/>, which orders the entity list (<see cref="SampleState.Live"/>).</summary>
     private readonly Dictionary<ScenePropTrack, int> _ordinalOf = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The ordinals of the tracks whose <see cref="ScenePropTrack.Live"/> is set, ascending — the entity list.</summary>
-    private readonly List<int> _live = [];
-
     /// <summary>How many tracks the last <see cref="PropsAt"/> walked — the entity list's length, for its tests.</summary>
-    internal int TracksWalked => _live.Count;
+    internal int TracksWalked => _reader.Live.Count;
 
     /// <summary>How many tracks are on the lerp list — for the tests' control that the lerp loop ran, not only the wakes.</summary>
-    internal int TracksLerping => _lerping.Count;
+    internal int TracksLerping => _reader.Lerping.Count;
 
-    /// <summary>Whether <see cref="_live"/> is exactly the ascending ordinals of the tracks with a sample — for its tests.</summary>
+    /// <summary>Whether this reader holds a track on its lerp list — for its tests.</summary>
+    /// <param name="track">One of this timeline's prop tracks.</param>
+    /// <returns>True while the track is mid-lerp for this reader.</returns>
+    internal bool IsLerping(ScenePropTrack track) => _reader.OnLerp[_ordinalOf[track]];
+
+    /// <summary>Whether the entity list is exactly the ascending ordinals of the tracks with a sample — for its tests.</summary>
     /// <remarks>The walk skips a listed track with no sample, so a desync never shows in the props; this is what sees it.</remarks>
     internal bool LiveListMatchesSamples()
     {
+        SampleState reader = _reader;
         int at = 0;
 
         for (int ordinal = 0; ordinal < _props.Count; ordinal++)
         {
-            bool listed = at < _live.Count && _live[at] == ordinal;
+            bool listed = at < reader.Live.Count && reader.Live[at] == ordinal;
 
-            if (listed != _props[ordinal].Live is not null)
+            if (listed != reader.Served[ordinal] is not null)
             {
                 return false;
             }
@@ -10091,29 +10174,30 @@ public sealed class DemoTimeline
             at += listed ? 1 : 0;
         }
 
-        return at == _live.Count;
+        return at == reader.Live.Count;
     }
 
-    /// <summary>Sets a track's sample, joining or leaving <see cref="_live"/> when it starts or stops answering.</summary>
+    /// <summary>Sets a track's sample, joining or leaving the entity list when it starts or stops answering.</summary>
     /// <remarks>
-    /// **The only writer of <see cref="ScenePropTrack.Live"/>**, so the list cannot disagree with it: a track is on it
-    /// exactly while its sample is non-null (<see cref="LiveListMatchesSamples"/> checks it). No two timelines share a
-    /// track: the builder makes its own per build and <see cref="ForTracks"/> is for tests, which build a fresh cast each.
+    /// **The only writer of <see cref="SampleState.Served"/>**, so the list cannot disagree with it: a track is on it
+    /// exactly while its sample is non-null (<see cref="LiveListMatchesSamples"/> checks it). Readers of one recording
+    /// share its tracks, never this (<see cref="NewReader"/>).
     /// </remarks>
-    private void SetLive(ScenePropTrack track, SceneProp? prop)
+    private void SetLive(int ordinal, SceneProp? prop)
     {
-        track.Live = prop;
+        SampleState reader = _reader;
 
-        int ordinal = _ordinalOf[track];
-        int at = _live.BinarySearch(ordinal);
+        reader.Served[ordinal] = prop;
+
+        int at = reader.Live.BinarySearch(ordinal);
 
         if (prop is null && at >= 0)
         {
-            _live.RemoveAt(at);
+            reader.Live.RemoveAt(at);
         }
         else if (prop is not null && at < 0)
         {
-            _live.Insert(~at, ordinal);
+            reader.Live.Insert(~at, ordinal);
         }
     }
 
@@ -10134,17 +10218,20 @@ public sealed class DemoTimeline
     /// wearable's prop reads one more input, its weapon's life (B770), whose births and ends are wakes too.
     /// </remarks>
     private void DeriveSample(
-        ScenePropTrack track,
+        int ordinal,
         double tick,
         int? viewEntity,
         int? recorderTeam,
         bool interpolating = true)
     {
+        SampleState reader = _reader;
+        ScenePropTrack track = _props[ordinal];
+
         // The last STATED pose: what a track off the list draws, and `Held` itself, so that costs one call.
         ScenePose? stated = track.Held(tick);
 
         // Who owns it is a held fact, so it changes only at a wake, where this runs again.
-        InterpolationSchedule schedule = ScheduleFor(track, tick, _sampledRead);
+        InterpolationSchedule schedule = ScheduleFor(track, tick, reader.Read);
 
         // **On the list as the latches left it** (B876 item 7): `ShouldInterpolate` is asked at a latch, never per frame;
         // the view entity and what it hangs from are the window's to choose, at any frame (`render->GetViewEntity()`,
@@ -10153,9 +10240,9 @@ public sealed class DemoTimeline
         // ends with `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), and a pause leaves it off the list until its
         // next latch (B880 review 14, item 4).
         double revisit = double.PositiveInfinity;
-        bool offAfterAPause = interpolating && stated?.Beam is null && track.OffTheListAfterAPause(tick, _sampledResumed);
+        bool offAfterAPause = interpolating && stated?.Beam is null && track.OffTheListAfterAPause(tick, reader.Resumed);
         // **And on a frame the server's pause holds** (B920 round 14): the same members, from the frame before it.
-        int? heldSince = offAfterAPause ? track.LastInterpolatedBeforeAPause(tick, _sampledResumed) : null;
+        int? heldSince = offAfterAPause ? track.LastInterpolatedBeforeAPause(tick, reader.Resumed) : null;
         bool serverPaused = !interpolating && stated?.Beam is null && Clock.ServerPausedAt(tick);
 
         if (serverPaused)
@@ -10166,8 +10253,8 @@ public sealed class DemoTimeline
         bool blend = interpolates &&
             (track.OnTheListAt(tick, schedule) || ViewHangsFrom(viewEntity, track, tick, out revisit));
 
-        track.SampledUnder = schedule;
-        (bool changing, double nextWake) = track.Motion(tick, blend, schedule, _sampledSetups?.For(track));
+        reader.SampledUnder[ordinal] = schedule;
+        (bool changing, double nextWake) = track.Motion(tick, blend, schedule, reader.Setups?.For(track));
 
         nextWake = Math.Min(nextWake, revisit);
 
@@ -10210,27 +10297,27 @@ public sealed class DemoTimeline
         }
 
         // A hidden entity is not drawn but is still tracked: it is coming back.
-        SetLive(track, sampled is { Hidden: false } pose
+        SetLive(ordinal, sampled is { Hidden: false } pose
             ? BuildProp(track, tick, pose, recorderTeam)
             : null);
 
-        if (changing != track.Lerping)
+        if (changing != reader.OnLerp[ordinal])
         {
             if (changing)
             {
-                _lerping.Add(track);
+                reader.Lerping.Add(ordinal);
             }
             else
             {
-                _lerping.Remove(track);
+                reader.Lerping.Remove(ordinal);
             }
 
-            track.Lerping = changing;
+            reader.OnLerp[ordinal] = changing;
         }
 
         if (!double.IsPositiveInfinity(nextWake))
         {
-            _wakes.Enqueue(track, nextWake);
+            reader.Wakes.Enqueue(ordinal, nextWake);
         }
     }
 
@@ -10284,7 +10371,7 @@ public sealed class DemoTimeline
 
     /// <summary>A blended sample as the drawing view sees it (B878).</summary>
     private ScenePose? SampleAt(ScenePropTrack track, double tick, InterpolationSchedule schedule) =>
-        track.At(tick, schedule, _sampledSetups?.For(track));
+        track.At(tick, schedule, _reader.Setups?.For(track));
 
     /// <summary><c>C_BaseEntity::ShouldInterpolate</c> as an update's latch asks it (B385; B876 item 7).</summary>
     /// <param name="slots">Every track by slot and every move child (<see cref="TrackSlots"/>).</param>
@@ -10862,7 +10949,7 @@ public sealed class DemoTimeline
         // Under the sampling lock, as the props are: a built timeline is shared by every view (B438).
         using (EnterForFrame())
         {
-            if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop) built) &&
+            if (_reader.HiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop) built) &&
                 built.Pose == stated && built.Facts == facts && built.RecorderTeam == recorderTeam)
             {
                 return built.Prop;
@@ -10870,15 +10957,11 @@ public sealed class DemoTimeline
 
             SceneProp prop = BuildProp(track, tick, stated, recorderTeam);
 
-            _hiddenProps[track] = (stated, facts, recorderTeam, prop);
+            _reader.HiddenProps[track] = (stated, facts, recorderTeam, prop);
 
             return prop;
         }
     }
-
-    /// <summary>Each track's last <see cref="HiddenPropAt"/> answer, by the pose, facts and recorder's team it was built from.</summary>
-    /// <remarks>ponytail: never pruned; one entry per track ever asked, a few per player.</remarks>
-    private readonly Dictionary<ScenePropTrack, (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop)> _hiddenProps = [];
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>

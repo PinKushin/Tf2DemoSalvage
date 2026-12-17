@@ -4225,7 +4225,7 @@ public sealed class ViewerSessionTests
     /// **A `demo_*` change restarts the checkpoint pass, and a seek under way begins again over the new store** (B876 review 8,
     /// 5a and 5e; Fable L1): the session's own pass has covered the demo; a scrub to 700 restores its checkpoint and is under
     /// way across frames when a bind sets `demo_interpolateview 0`. The next show restarts the pass under the new setting and
-    /// begins the seek again — approximate, the new pass not having reached it — so no light tick posed under the old setting
+    /// begins the seek again — approximate, the new pass not having reached it, or held on the walk (D292) — so no light tick posed under the old setting
     /// keeps into the new store. The controls: the seek was exact and under way before the change.
     /// </summary>
     [Test]
@@ -4252,7 +4252,9 @@ public sealed class ViewerSessionTests
         CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
 
         second.ShouldNotBeSameAs(first, "the pass restarted under the new setting");
-        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the seek began again, ahead of the new pass");
+        // Begun again: held while the walk-ahead, a thread on the wall clock, is short of the jump (D292), or under way
+        // approximate, the new pass not having reached it. Either is a new seek; the old exact one would be neither.
+        (rig.Session.Presenter.Effects.Holding || rig.Session.Presenter.Effects.Approximate).ShouldBeTrue("the seek began again, ahead of the new pass");
         rig.Session.Presenter.FinishSkip();
         second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
     }
@@ -4313,21 +4315,21 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
-    /// **A restart cancels the running pass while it opens** (B876 review 8, 5e; review 7 Fable M3): the pass is restarted at
-    /// once after the load, while it decodes its own timeline (6000 ticks), and it ends while opening, having posed no tick. The
-    /// control: the restarted pass poses the demo to its end. **Not seen here**: whether the decode itself stops early (its
-    /// progress check) or only the check after it — this demo decodes too fast to tell, and removing the in-decode check
-    /// stays green.
+    /// **A restart cancels the running pass at once** (B876 review 8, 5e): the pass is restarted straight after the load,
+    /// over 6000 ticks, and the first one ends short of the demo's last tick while the restarted one poses to it. Until D294
+    /// the first was caught decoding a timeline of its own, which review 7 (Fable M3) needed cancelled so a switch kept no
+    /// second timeline alive; the pass now reads the window's (`DemoTimeline.NewReader`), so there is no decode to catch.
     /// </summary>
     [Test]
-    public async Task KeyPressed_ADemoViewConVarSetWhileThePassDecodes_EndsItBeforeItPoses()
+    public async Task KeyPressed_ADemoViewConVarSetAsThePassStarts_CancelsItShortOfTheEnd()
     {
         using Rig rig = BuildWithAutoexec("bind \"F6\" \"demo_interpolateview 0\"\n");
-        string demo = await WriteScoutDemo("decoding", 6000).ConfigureAwait(false);
+        string demo = await WriteScoutDemo("restarting", 6000).ConfigureAwait(false);
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
         CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
+        int last = rig.Session.Presenter.Timeline.ShouldNotBeNull().LastTick;
 
         rig.Session.KeyPressed(Key("F6", static _ => false));
         rig.Session.ShowMoment(200);
@@ -4336,10 +4338,9 @@ public sealed class ViewerSessionTests
 
         second.ShouldNotBeSameAs(first);
         first.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the first pass ended");
-        first.Reached.ShouldBe(int.MinValue, "cancelled before its first tick");
-        rig.Log.Count($"{CheckpointPass.PassLine} cancelled while opening").ShouldBe(1, "while opening its pipeline");
+        first.Reached.ShouldBeLessThan(last, "cancelled, not run to its end");
         second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
-        second.Reached.ShouldBe(rig.Session.Presenter.Timeline.ShouldNotBeNull().LastTick, "the control: a pass runs to the end");
+        second.Reached.ShouldBe(last, "the control: a pass runs to the end");
         rig.Session.Presenter.FinishSkip();
     }
 
@@ -4367,7 +4368,9 @@ public sealed class ViewerSessionTests
         rig.Transport.Scrub(700);
         rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the seek is under way across frames");
 
-        for (int frame = 0; frame < 200 && rig.Session.Presenter.Skipping; frame++)
+        // Until it lands, not a count of frames: a frame held while the walk-ahead (a thread on the wall clock) is short of the
+        // jump is a frame between too (D292), and how many there are depends on that thread. The bound only ends a hang.
+        for (int frame = 0; frame < 1_000_000 && rig.Session.Presenter.Skipping; frame++)
         {
             // The frame's step, then its pose (`FrameSequence`: `Simulate`, then the camera stage's and `ProjectWorld`'s),
             // the pose's simulation time carried out of the model set: zero when nothing was posed. Each a render frame, as

@@ -12595,3 +12595,18 @@ checkpoint pass stops decoding a timeline of its own. A second build that exists
 design to keep, and no step may add one: the host's `_creationModels` beside `TfWeaponModels`' creation models, and the
 timeline's and the pass's whole decodes beside the walk's, are deleted in the change that moves their consumers.
 
+## D294 — the seek checkpoints are posed on a second thread that follows the walk, not on the walk itself (2026-12-17)
+
+**The question.** Group G step 2 removes the checkpoint pass's own decode (D293) by posing the seek checkpoints from
+D284's walk. Measured on f12 (finding 118, step 1): the walk alone reaches the end in 97.3 s; posing the scene costs
+about 503 s more. Posed on the walk's own thread, a jump the walk has yet to reach (D292 freezes it) would wait up to
+about 600 s instead of about 97 s.
+
+**Provenance: picked from two options the lead offered**, not voiced. Offered: one walk does both (one thread, the long
+wait), or a second thread poses from the walk's frames (one decode, the walk keeps its pace, checkpoints still done
+about 503 s in). Not offered: making the posing itself cheaper, which is the other way to shorten the wait and stays
+open beside this choice. The owner picked the second thread.
+
+**So.** The walk decodes once and publishes each frame; a posing thread follows it, never drives it, and fills
+`SceneCheckpoints` as today. Nothing decodes the recording a second time for the checkpoints.
+
