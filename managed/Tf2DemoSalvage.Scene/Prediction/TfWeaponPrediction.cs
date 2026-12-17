@@ -234,7 +234,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         buttons.ButtonPressed = changed & buttons.Buttons;
         buttons.ButtonReleased = changed & ~buttons.Buttons;
 
-        if (!switches && Prepare(list, player, command.ChangeTime, SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
+        // `gpGlobals->frametime` as the command runs: 0 when it ran paused (`prediction.cpp:895`, B949).
+        float frameTime = command.Paused ? 0f : list.IntervalPerTick;
+        if (!switches && Prepare(list, player, (command.ChangeTime(list.IntervalPerTick), frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
         {
             run.Commit();
         }
@@ -247,7 +249,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// runs before the active weapon (`tf_player_shared.cpp:11617-11680`), only while alive (`c_baseplayer.cpp:2082-2097`).
     /// </summary>
     /// <returns>The active weapon's command, or null when nothing runs or a refusal is reached.</returns>
-    private WeaponCommand? Prepare(ClientEntityList list, ClientEntity player, float now, int seed, int impulse, bool firstTime)
+    private WeaponCommand? Prepare(
+        ClientEntityList list, ClientEntity player, (float Now, float FrameTime) time, int seed, int impulse, bool firstTime)
     {
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
@@ -282,7 +285,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return null;
         }
 
-        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), now, seed, firstTime);
+        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime);
     }
 
     private float OnItem(ClientEntity player, SceneItem item, string attributeClass, float value) =>
@@ -378,6 +381,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly TfWeaponScript _script;
         private readonly SequenceFacts _facts;
         private readonly float _now;
+
+        /// <summary>`gpGlobals->frametime` as the command runs: 0 when it ran paused (B949).</summary>
+        private readonly float _frameTime;
         private readonly int _seed;
         private readonly bool _firstTime;
         private readonly List<Action> _viewModelSends = [];
@@ -411,8 +417,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         public WeaponCommand(
             TfWeaponPrediction owner, ClientEntityList list, ClientEntity player, ClientEntity weapon, SceneItem item,
-            TfWeaponScript script, SequenceFacts facts, float now, int seed, bool firstTime)
+            TfWeaponScript script, SequenceFacts facts, (float Now, float FrameTime) time, int seed, bool firstTime)
         {
+            (float now, _frameTime) = time;
             _firstTime = firstTime;
             _crits = weapon.WeaponCrits;
             owner._random.MoveTo(list.RandomStream);
@@ -687,7 +694,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CBaseCombatWeapon::ItemPostFrame` (`basecombatweapon_shared.cpp:1692-1821`).</summary>
         private void BaseItemPostFrame()
         {
-            _local.FireDuration = (_buttons.Buttons & InAttack) != 0 ? _local.FireDuration + _list.IntervalPerTick : 0f;
+            _local.FireDuration = (_buttons.Buttons & InAttack) != 0 ? _local.FireDuration + _frameTime : 0f;
             if (UsesClipsForAmmo1())
             {
                 CheckReload();
@@ -1876,12 +1883,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         return;
                     }
 
-                    _sent.ChargedDamage = Math.Min(_sent.ChargedDamage + (_list.IntervalPerTick * rate), ChargedDamageMax);
+                    _sent.ChargedDamage = Math.Min(_sent.ChargedDamage + (_frameTime * rate), ChargedDamageMax);
                 }
                 else
                 {
                     // `MAX( 0, charged - frametime * 75.0 )`, in double.
-                    _sent.ChargedDamage = (float)Math.Max(0d, _sent.ChargedDamage - (_list.IntervalPerTick * UnchargePerSec));
+                    _sent.ChargedDamage = (float)Math.Max(0d, _sent.ChargedDamage - (_frameTime * UnchargePerSec));
                 }
             }
 

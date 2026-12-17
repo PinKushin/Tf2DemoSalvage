@@ -1,3 +1,4 @@
+using System.Linq;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
@@ -75,19 +76,179 @@ public sealed class RecorderPredictionInputTests
         (frame?.Commands.Count, frame?.Outstanding).ShouldBe((reached, outstanding));
     }
 
+    /// <summary>
+    /// **A paused frame predicts at a frame time of 0** (B949): `CPrediction::Update` takes `m_bEnginePaused =
+    /// engine->IsPaused()` (`prediction.cpp:1714`) and `RunCommand` sets `gpGlobals->frametime` to 0 under it (`:895`), so
+    /// both commands re-run and gravity takes nothing: he keeps the 0 he had. The control, not paused, falls 24.
+    /// </summary>
+    /// <param name="paused">Whether the server paused at 101.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(false, -24f)]
+    [TestCase(true, 0f)]
+    public void FrameThrough_APausedFrame_MovesAtAFrameTimeOfZero(bool paused, float fallen)
+    {
+        RecorderPrediction prediction = Prediction(paused ? 101 : null);
+
+        PredictedFrame frame = prediction.FrameThrough(102).ShouldNotBeNull();
+
+        (frame.Commands.Count, frame.Commands[^1].Velocity.Z).ShouldBe((2, fallen));
+    }
+
+    /// <summary>
+    /// **A restored command keeps the pause it ran at** (B949): the engine restores the first `skipahead` commands from
+    /// their slots (`ComputeFirstCommandToExecute`, `prediction.cpp:1434`), built when they ran, and runs only the rest at
+    /// this frame's `m_bEnginePaused` (`:1714`); a command run paused takes a frame time of 0 (`:895`) and leaves his tick
+    /// base, so the next one's curtime, where it was (`:975-978`). Command 6 last ran <paramref name="ranPaused"/>, the
+    /// host restores <paramref name="skip"/> and is <paramref name="paused"/> now; one tick of gravity is 12 down. A slot
+    /// no prediction filled holds no run, and its command takes the host's pause.
+    /// </summary>
+    /// <param name="ranPaused">Whether command 6's slot was built paused; null for never predicted.</param>
+    /// <param name="skip">The host's `skipahead`.</param>
+    /// <param name="paused">The host's pause now.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    /// <param name="sixPaused">Whether command 6 runs paused.</param>
+    /// <param name="sevenPaused">Whether command 7 runs paused.</param>
+    [TestCase(true, 1, false, -12f, true, false)]
+    [TestCase(false, 1, false, -24f, false, false)]
+    [TestCase(true, 0, false, -24f, false, false)]
+    [TestCase(false, 1, true, -12f, false, true)]
+    [TestCase(null, 1, true, 0f, true, true)]
+    public void FrameThrough_ARestoredCommand_RunsAtThePauseItRanAt(
+        bool? ranPaused, int skip, bool paused, float fallen, bool sixPaused, bool sevenPaused)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        if (ranPaused is { } ran)
+        {
+            input.MarkPredicted(6, ran);
+        }
+
+        PredictedFrame frame = Prediction().FrameThrough(102, input, (_ => skip, paused)).ShouldNotBeNull();
+
+        // 7's curtime is 6's plus the frame time 6 ran at, in ticks.
+        (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused,
+            frame.Commands[1].TickBase - frame.Commands[0].TickBase).ShouldBe((fallen, sixPaused, sevenPaused, sixPaused ? 0 : 1));
+    }
+
+    /// <summary>
+    /// **A paused command does not move the stun fade's clock** (B949): prediction declines inside `StunMove`'s 0.2-second
+    /// fade, measured from the last command's curtime, and a command run paused leaves his tick base, so curtime, where it
+    /// was (`prediction.cpp:975-978`). A movement stun from the packet at 100 lasting 0.215 ends at 1.715: two ticks of
+    /// commands reach 1.53, inside the fade, and it declines; paused they reach 1.5, outside, and it predicts.
+    /// </summary>
+    /// <param name="paused">Whether the server paused at 101.</param>
+    /// <param name="predicts">Whether prediction runs.</param>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void FrameThrough_AStunEndingNearTheLastCommand_DeclinesOnlyInsideTheFade(bool paused, bool predicts)
+    {
+        ScenePlayer stunned = Recorder with
+        {
+            StunIndex = 0,
+            Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0),
+            StunFlags = 1, // TF_STUN_MOVEMENT, tf_shareddefs.h
+            MovementStunTime = 0.215f,
+            MovementStunParity = 1,
+        };
+
+        (Prediction(paused ? 101 : null, stunned).FrameThrough(102) is not null).ShouldBe(predicts);
+    }
+
+    /// <summary>
+    /// The host's own list answers the pause (B949): asked with the list, prediction takes its `EnginePaused` for the
+    /// commands it runs; a fresh list has predicted nothing, so it restores none (`skipahead` 0). Paused, neither command
+    /// falls; the control falls 24.
+    /// </summary>
+    /// <param name="paused">The list's pause.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(false, -24f)]
+    [TestCase(true, 0f)]
+    public void FrameThrough_AHostsList_RunsAtItsPause(bool paused, float fallen)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = new(_ => false) { Input = input, EnginePaused = paused };
+
+        PredictedFrame frame = Prediction().FrameThrough(102, input, list).ShouldNotBeNull();
+
+        (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused).ShouldBe((fallen, paused, paused));
+    }
+
+    /// <summary>
+    /// **The tick base is carried as an integer** (B949): `m_nTickBase` is an int the engine increments once per unpaused
+    /// command (`prediction.cpp:975-978`) and compares exactly (`predictioncopy.cpp:653-678`). At a networked tick base of
+    /// 2,208,000, about nine hours into a server, a float curtime is 33,120 seconds, where one unit in the last place is
+    /// about a quarter of a tick, so a tick base read back from a float drifts; twenty commands from it run at exactly
+    /// 2,208,000 to 2,208,019.
+    /// </summary>
+    [Test]
+    public void FrameThrough_ALargeTickBase_CountsEveryCommandExactly()
+    {
+        const int Base = 2_208_000;
+        ScenePlayer recorder = Recorder with { Movement = new SceneLocalMovement { TickBase = Base } };
+        CommandBuffer input = Buffer([.. Enumerable.Range(6, 20)]);
+
+        PredictedFrame frame = Prediction(player: recorder).FrameThrough(102, input, (_ => 0, false)).ShouldNotBeNull();
+
+        frame.Commands.Select(command => command.TickBase).ShouldBe(Enumerable.Range(Base, 20));
+    }
+
+    /// <summary>
+    /// **The stun fade's last command time is the integer tick base's** (B949): at a packet and tick base of 2,208,000,
+    /// twenty unpaused commands end at tick base 2,208,020, curtime 33,120.3, so the fade reaches 33,120.5. A movement
+    /// stun lasting 0.507 from the packet ends past it and prediction runs; 0.493 ends inside it and prediction declines.
+    /// Both sit two units in the last place (1/256 at that magnitude) from the boundary. Accumulated as a float instead,
+    /// each 0.015 rounds to 1/64, the sum lands 0.0125 late, and both decline.
+    /// </summary>
+    /// <param name="duration">`m_flMovementStunTime`.</param>
+    /// <param name="predicts">Whether prediction runs.</param>
+    [TestCase(0.493f, false)]
+    [TestCase(0.507f, true)]
+    public void FrameThrough_AStunAtALargeTickBase_DeclinesOnlyInsideTheFade(float duration, bool predicts)
+    {
+        const int Base = 2_208_000;
+        ScenePlayer stunned = Recorder with
+        {
+            StunIndex = 0,
+            Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0),
+            StunFlags = 1, // TF_STUN_MOVEMENT, tf_shareddefs.h
+            MovementStunTime = duration,
+            MovementStunParity = 1,
+            Movement = new SceneLocalMovement { TickBase = Base },
+        };
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(Base, [stunned])],
+            PlayerFlagLayout.Current,
+            [.. Enumerable.Range(1, 20).Select(offset => Command(Base + offset, 5 + offset))],
+            [(Base, 5)],
+            Interval,
+            new ClientClock());
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+
+        (new RecorderPrediction(timeline, () => level).FrameThrough(Base + 20) is not null).ShouldBe(predicts);
+    }
+
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
         Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
 
-    private static RecorderPrediction Prediction()
+    private static readonly ScenePlayer Recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+
+    private static RecorderPrediction Prediction(int? pausedFrom = null, ScenePlayer? player = null)
     {
-        ScenePlayer recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+        ScenePlayer recorder = player ?? Recorder;
+        ClientClock clock = new();
+        if (pausedFrom is { } from)
+        {
+            clock.Pause(from, paused: true);
+        }
+
         DemoTimeline timeline = DemoTimeline.ForRecorder(
             [new TimelineFrame(100, [recorder])],
             PlayerFlagLayout.Current,
             [Command(101, 6), Command(102, 7)],
             [(100, 5)],
-            Interval);
+            Interval,
+            clock);
+
         MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
 
         return new RecorderPrediction(timeline, () => level);

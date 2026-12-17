@@ -35,13 +35,15 @@ public readonly record struct PredictedFields(
 /// <param name="Velocity">`m_vecVelocity`, networked, likewise (`:498`).</param>
 /// <param name="Angles">`m_angRotation`, copied but not networked (`DEFINE_FIELD`, `:524`).</param>
 /// <param name="NetworkAngles">`m_angNetworkAngles`, networked, never checked (`FTYPEDESC_NOERRORCHECK`, `:520`).</param>
+/// <param name="TickBase">A player's `m_nTickBase`, networked and checked exactly (`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:403`; B949).</param>
 public readonly record struct PredictedSlot(
     PredictedFields Fields,
     (float X, float Y, float Z) Origin,
     (float X, float Y, float Z) NetworkOrigin,
     (float X, float Y, float Z) Velocity,
     (float X, float Y, float Z) Angles,
-    (float X, float Y, float Z) NetworkAngles);
+    (float X, float Y, float Z) NetworkAngles,
+    int TickBase);
 
 /// <summary>Which fields a copy takes (`PC_EVERYTHING`, `PC_NETWORKED_ONLY`, `PC_NON_NETWORKED_ONLY`; `predictioncopy.cpp:1050-1056`).</summary>
 public enum PredictionCopy

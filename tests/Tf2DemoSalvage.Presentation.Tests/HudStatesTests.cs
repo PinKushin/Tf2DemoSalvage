@@ -86,6 +86,36 @@ public sealed class HudStatesTests
                 IsReplay: false))));
 
     /// <remarks>
+    /// `engine->IsPaused()` for the crosshair (B949): a demo pausing at tick 10 is paused at 15 and not at 5 on the timeline;
+    /// given a host, the host's pause is read instead and the timeline's not at all: over the timeline of the paused demo, a
+    /// host played past the recorded pause answers paused at tick 5, where the timeline is not, and a host over the same
+    /// demo without the pause answers unpaused at 15, where the timeline is paused.
+    /// </remarks>
+    /// <param name="hostRecordedPause">Whether the host's demo carries `svc_SetPause` at tick 10.</param>
+    /// <param name="tick">The timeline tick asked.</param>
+    [TestCase(false, 15)]
+    [TestCase(true, 5)]
+    public void For_ARecordedPause_IsTheEnginesPause(bool hostRecordedPause, int tick)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetPauseMessage(true)])));
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
+            (10, hostRecordedPause ? [new Core.Net.SetPauseMessage(true)] : []));
+        System.ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. Core.Container.DemoCommandReader.Read(file[Core.Container.DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new Core.Net.ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false));
+        for (int frame = 0; frame < 100 && !host.Stopped; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (HudStates.For(timeline, 5).EnginePaused, HudStates.For(timeline, 15).EnginePaused,
+            HudStates.For(timeline, tick, host: host).EnginePaused).ShouldBe((false, true, hostRecordedPause));
+    }
+
+    /// <remarks>
     /// **The HUD reads the server's ConVars as of its tick, and an event as of its own** (B843): the client applies each
     /// `net_SetConVar` as its packet is read (`DemoTimeline.ServerConVarsAt`, B450), so a frame at tick 15 runs under the
     /// 30 sent at tick 10, not the 20 the recording ends with; an event of tick 12 hears 30 and one of tick 25 hears 20.

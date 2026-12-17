@@ -199,7 +199,7 @@ public sealed class ViewerPresenterTests
         {
             ClientEntityList list = new(_ => true) { LocalPlayer = 1 };
             ClientEntity player = list.Create(1);
-            PredictedCommand command = new(1f, default, Command: new Core.Container.UserCommand(5, 5, 0f, 0f, 0f, 0f, 0f, 0f, 1u << 13, 0, 0, 0, 0, 0, 0));
+            PredictedCommand command = new(67, default, Command: new Core.Container.UserCommand(5, 5, 0f, 0f, 0f, 0f, 0f, 0f, 1u << 13, 0, 0, 0, 0, 0, 0));
 
             loader.WeaponPrediction()(list, command, true);
             player.PlayerLocal.Buttons.ShouldBe(0, "no install, no machine");

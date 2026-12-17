@@ -38,7 +38,7 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
         List<PredictedCommand> commands = [];
         foreach (int sequence in sequences)
         {
-            commands.Add(new PredictedCommand(sequence * Tick, (0f, 0f, 0f), sequence));
+            commands.Add(new PredictedCommand(sequence, (0f, 0f, 0f), sequence));
         }
 
         return new PredictedFrame(commands);
@@ -116,7 +116,7 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
         {
             if (first && command.Sequence == 11)
             {
-                viewModel.AnimTime = command.ChangeTime;
+                viewModel.AnimTime = command.ChangeTime(Tick);
             }
         };
 
@@ -149,7 +149,7 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
             if (command.Sequence == 10)
             {
                 viewModel.Sequence = 7;
-                viewModel.AnimTime = command.ChangeTime;
+                viewModel.AnimTime = command.ChangeTime(Tick);
             }
         };
 
@@ -171,7 +171,7 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     public void PreEntityPacketReceived_AfterAnotherPacketSinceThePrediction_ReadsTheSlotByItsOwnCount(bool packetBetween, float animTime)
     {
         (ClientEntityList list, ClientEntity viewModel) = WithPredictedViewModel();
-        list.CommandSimulation = (_, command, _) => viewModel.AnimTime = command.ChangeTime;
+        list.CommandSimulation = (_, command, _) => viewModel.AnimTime = command.ChangeTime(Tick);
         list.RunPrediction(Frame(10, 11));
         if (packetBetween)
         {

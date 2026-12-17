@@ -23,14 +23,14 @@
 - [[three-reviews-every-merge]] (D263) — Sonnet, Fable, Gemini 4 Hydrogen + GLM, never the lead's model, every merge and fix round; then the lead's pass. Drifted 2026-12-05.
 - [[read-the-engine-while-the-bisect-runs]]
 - [[a-seek-draws-the-playthrough]] (D270) — seek to T = playing to T; oracle = playthrough.
-- [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method.
+- [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method; B862's 18 rounds: one structural test ended them, wording rounds = list comments by test.
 - [[a-state-machine-is-ported-as-a-state-machine]] (B928) — engine state per frame = stepper + checkpoints, never f(tick).
 - [[review-before-gate]] — review, fix, THEN one gate; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] (`git branch -d`); [[a-gate-that-waits-says-what-it-waits-on]] (B520).
 - [[the-lead-publishes-releases]] (D227); [[the-lead-does-not-decide-to-drop-an-item]]; [[when-to-call-the-advisor]].
 - [[how-to-prioritize-the-work]] — bugs, then measured fps/memory wins, then parity.
 - [[parity-and-fps-gains-need-no-ask]]; [[parity-includes-how-the-engine-schedules-work]].
 - [[show-a-comparison-dont-ask-him-to-look]]; [[take-your-own-screenshot]]; [[use-each-apps-own-screenshot-command]]; [[read-the-back-buffer-for-a-picture-claim]]; [[take-the-golden-shot-dont-ask]]; [[delete-captures-after-measuring]]; [[delete-leftover-files-yourself]].
-- [[no-task-cards]] (D169/D171); [[no-interim-status-replies]]; [[spend-fewer-tokens]]; [[push-when-work-piles-up]]; [[verify-origin-main-after-push]]; [[check-at-the-owners-moment]].
+- [[no-task-cards]] (D169/D171); [[no-interim-status-replies]]; [[a-status-question-does-not-stop-the-work]]; [[spend-fewer-tokens]]; [[push-when-work-piles-up]]; [[verify-origin-main-after-push]]; [[check-at-the-owners-moment]].
 - [[one-run-at-a-time]]; [[parallel-agents-lock-the-gate-too]]; [[a-lock-holder-must-time-itself-out]]; [[a-gui-exe-does-not-hold-the-lock]]; [[my-own-processes-are-mine]]; [[take-the-desktop-lock-dont-defer]]; [[announce-before-launching]].
 - [[never-stop-a-working-subagent]]; [[one-subagent-and-prefer-cheap-models]] (D196); [[review-subagents-deeply]]; [[read-the-diff-before-merging-agent-work]]; [[review-for-recall]]; [[one-lsp-instance-is-shared-by-every-agent]].
 - [[steerable-work-is-done-inline]]; [[agents-ask-the-owner-client-questions]]; [[engine-reader-before-implementer]]; [[port-the-engines-bottom-layer-first]]; [[ask-what-the-request-is-for]]; [[ask-the-owner-in-plain-words]] — what he sees first, internals after.

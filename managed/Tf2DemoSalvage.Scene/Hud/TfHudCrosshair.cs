@@ -87,6 +87,7 @@ public sealed class TfHudCrosshair : VguiPanel, IHudElement
         // "draw a crosshair only if alive or spectating in eye"
         bool needsDraw = Crosshair is not null
             && Settings.Enabled != 0
+            && !state.EnginePaused // `!engine->IsPaused()` (hud_crosshair.cpp:125; B949)
             && ClientModeAllows(state, Settings)
             && (state.Flags & state.FrozenFlag) == 0
             && (state.Alive

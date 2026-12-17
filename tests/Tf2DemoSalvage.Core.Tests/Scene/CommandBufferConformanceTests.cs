@@ -32,13 +32,69 @@ public sealed class CommandBufferConformanceTests
     {
         CommandBuffer buffer = new();
         buffer.ReadUserCmd(Command(1, 5000));
-        buffer.MarkPredicted(5000);
+        buffer.MarkPredicted(5000, paused: false);
         (bool, bool, bool) before = (
             buffer.HasBeenPredicted(5000), buffer.HasBeenPredicted(100), buffer.HasBeenPredicted(5000 - CommandBuffer.MultiplayerBackup));
 
         buffer.ReadUserCmd(Command(2, 5000));
 
         (before, buffer.HasBeenPredicted(5000)).ShouldBe(((true, false, false), false));
+    }
+
+    /// <summary>
+    /// A slot keeps the pause its command last ran at (B949), so a later frame that restores it runs it as it ran: until
+    /// the command is read again, which starts the slot from `nullcmd` (`in_main.cpp:1313-1319`), unpredicted.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RanPaused_AfterOneIsPredicted_HoldsItsPauseUntilItIsReadAgain(bool paused)
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadUserCmd(Command(1, 5000));
+        buffer.MarkPredicted(5000, paused);
+        bool before = buffer.RanPaused(5000);
+
+        buffer.ReadUserCmd(Command(2, 5000));
+
+        (before, buffer.RanPaused(5000)).ShouldBe((paused, false));
+    }
+
+    /// <summary>
+    /// `PerformPrediction` runs each command at this frame's `m_bEnginePaused` (`prediction.cpp:1714`, B949): the host's
+    /// ring takes the pause each predicted command ran at.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RunFrame_APredictedCommand_MarksTheRingWithItsPause(bool paused)
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        List<int> predicted = [];
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input, _) =>
+                {
+                    RecordedUserCommand[] outstanding =
+                        [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged)];
+                    predicted.AddRange(outstanding.Select(command => command.Sequence));
+                    return new PredictedFrame([.. outstanding.Select(command => new PredictedCommand(
+                        command.Sequence - 4900, (4f * (command.Sequence - 4900), 100f, 0f), command.Sequence,
+                        (0f, 300f, 0f), Paused: paused))]);
+                },
+            });
+
+        while (host.PlaybackTick < 105)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        predicted.ShouldNotBeEmpty();
+        int last = predicted[^1];
+        (host.Input.HasBeenPredicted(last), host.Input.RanPaused(last)).ShouldBe((true, paused));
     }
 
     [Test]
@@ -144,7 +200,7 @@ public sealed class CommandBufferConformanceTests
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, input) =>
+                LocalPrediction = (_, input, _) =>
                 {
                     handed = input;
                     return null;
@@ -175,7 +231,7 @@ public sealed class CommandBufferConformanceTests
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, input) =>
+                LocalPrediction = (_, input, _) =>
                 {
                     acknowledged.Add(input.Packets.Count > 0 ? input.Packets[^1].Acknowledged : -1);
                     return null;
@@ -199,14 +255,16 @@ public sealed class CommandBufferConformanceTests
     /// `0x1801f9010`, B862). Prediction here predicts every buffered usercmd past the last acknowledgement, as
     /// `PerformPrediction` runs them from `incoming_acknowledged + 1` (`prediction.cpp:1611-1628`), at the state the packet acknowledging it will
     /// network — the recorder at (4·tick, 100, 0), velocity (0, 300, 0), the packet at tick t acknowledging the command written
-    /// at t − 1 — or one unit off along X. Off, the next frame resets his history at the networked tick base (none sent, so 0)
-    /// times the interval less one interval (`prediction.cpp:1495-1553`, `interpolatedvar.h:740-752`); exact, it never does.
+    /// at t − 1, his tick base after it t + 1001 (`c_baseplayer.cpp:403`, B949; clock 1000 ticks ahead of the packets so the
+    /// reset's stamp is no packet's) — or one unit off along X. Off, the next frame resets his history at the networked tick
+    /// base times the interval less one interval (`prediction.cpp:1495-1553`, `interpolatedvar.h:740-752`); exact, it never
+    /// does.
     /// </summary>
     [TestCase(1f, true)]
     [TestCase(0f, false)]
     public void RunFrame_APacketAcknowledgingAMispredictedCommand_ResetsTheRecordersHistory(float offX, bool reset)
     {
-        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120, recorderTickBaseLead: 1001));
         ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
@@ -214,9 +272,9 @@ public sealed class CommandBufferConformanceTests
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, input) => new PredictedFrame(
+                LocalPrediction = (_, input, _) => new PredictedFrame(
                     [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged).Select(command => new PredictedCommand(
-                        (command.Sequence - 4900) * 0.015f,
+                        command.Sequence - 3900,
                         ((4f * (command.Sequence - 4900)) + offX, 100f, 0f),
                         command.Sequence,
                         (0f, 300f, 0f)))]),
@@ -227,10 +285,13 @@ public sealed class CommandBufferConformanceTests
         {
             host.RunFrame(host.IntervalPerTick);
             ClientEntity recorder = host.Entities!.Get(1)!;
-            for (int entry = 0; entry < recorder.OriginWatcher.Count; entry++)
+            // `Interp_Reset` leaves three entries at its one time (`interpolatedvar.h:740-752`); a latch leaves one.
+            for (int entry = 2; entry < recorder.OriginWatcher.Count; entry++)
             {
-                resetSeen |= BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry)) ==
-                    BitConverter.SingleToInt32Bits(-host.IntervalPerTick);
+                int at = BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry));
+                resetSeen |= recorder.OriginWatcher.ChangeTimeAt(entry) > 1000 * host.IntervalPerTick &&
+                    BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry - 1)) == at &&
+                    BitConverter.SingleToInt32Bits(recorder.OriginWatcher.ChangeTimeAt(entry - 2)) == at;
             }
         }
 

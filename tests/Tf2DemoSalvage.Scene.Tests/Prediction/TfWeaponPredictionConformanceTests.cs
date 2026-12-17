@@ -845,6 +845,24 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// **A command run paused adds no fire duration** (B949): `ItemPostFrame` grows `m_fFireDuration` by
+    /// `gpGlobals->frametime` (`basecombatweapon_shared.cpp:1692-1821`), which `RunCommand` sets to 0 while the engine is
+    /// paused (`prediction.cpp:895`). The control, not paused, grows by the 0.25 tick.
+    /// </summary>
+    [TestCase(false, 0.25f)]
+    [TestCase(true, 0f)]
+    public void Run_ACommandRunPaused_GrowsNoFireDuration(bool paused, float fireDuration)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFLaserPointer", reloadsSingly: false, clip: 4);
+        list.IntervalPerTick = 0.25f;
+        weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 5f };
+
+        Prediction().Run(list, Command(10f, InAttack) with { Paused = paused }, firstTime: true);
+
+        weapon.WeaponLocal.FireDuration.ShouldBe(fireDuration);
+    }
+
+    /// <summary>
     /// The Gas Passer's `CTFJarGas` changes nothing in a frame with both attacks up (`tf_weapon_jar_gas.cpp`): its
     /// `CanAttack` is asked only by an attack, so with no button it idles as `CTFJar` does, the reference case.
     /// </summary>
@@ -1445,6 +1463,26 @@ public sealed class TfWeaponPredictionConformanceTests
         AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, value);
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Weapon.ChargedDamage.ShouldBe(charged);
+    }
+
+    /// <summary>
+    /// **A command run paused neither charges nor uncharges** (B949): both run by `gpGlobals->frametime`
+    /// (`tf_weapon_sniperrifle.cpp`, `ItemPostFrame`), which `RunCommand` sets to 0 while the engine is paused
+    /// (`prediction.cpp:895`). The controls are <see cref="Run_ASniperRifle_ChargesWhileAimingAndUnchargesOtherwise"/>'s.
+    /// </summary>
+    [TestCase(Aiming, 145f, false, 150f)]
+    [TestCase(Aiming, 145f, true, 145f)]
+    [TestCase(0, 22.5f, false, 3.75f)]
+    [TestCase(0, 22.5f, true, 22.5f)]
+    public void Run_ASniperRifleRunPaused_HoldsItsCharge(int conditions, float from, bool paused, float charged)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper();
+        player.Conditions = new PlayerConditions(conditions, 0, 0, 0, 0);
+        weapon.Weapon = weapon.Weapon with { ChargedDamage = from };
+
+        Prediction().Run(list, Command(10f, 0) with { Paused = paused }, firstTime: true);
 
         weapon.Weapon.ChargedDamage.ShouldBe(charged);
     }
@@ -2970,5 +3008,5 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     private static PredictedCommand Command(float now, int buttons, int select = 0, int number = 5, int impulse = 0) =>
-        new(now, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, (byte)impulse, select, 0, 0, 0, 0));
+        new(0, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, (byte)impulse, select, 0, 0, 0, 0), CurTime: now);
 }

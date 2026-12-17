@@ -258,6 +258,34 @@ public sealed class ClientEntityListConformanceTests
         list.TeleportList.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// **A player's no-interpolation update resets at once** (B949): `C_BasePlayer::PostDataUpdate` ends `if (
+    /// engine->IsPaused() || bForceEFNoInterp ) ResetLatched();` (`c_baseplayer.cpp:957-961`). A second packet in the same
+    /// frame copies `m_ubInterpolationFrame` forward, so `ProcessTeleportList` drops him unreset (`c_baseentity.cpp:3067-3079`):
+    /// only the player's own reset leaves three copies of 50 under the 60. The control, any other entity, keeps the 10.
+    /// </summary>
+    /// <param name="player">Whether the entity is a player.</param>
+    /// <param name="third">The third newest X in the origin history.</param>
+    [TestCase(true, 50f)]
+    [TestCase(false, 10f)]
+    public void InterpolateServerEntities_ANoInterpolationUpdateThenAnotherInOneFrame_ResetsOnlyAPlayer(bool player, float third)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created();
+        entity.IsPlayer = player;
+        Packet(list, entity, 10f, 2f);
+        ClientEntityList.PreDataUpdate(entity, created: false);
+        entity.NetworkOrigin[0] = 50f;
+        entity.SimulationTime = 3f;
+        entity.InterpolationFrame++;
+        list.PostDataUpdate(entity, created: false, new ClientFrameClock(3f, 0.1f, 3f));
+        Packet(list, entity, 60f, 4f);
+
+        list.InterpolateServerEntities(new ClientFrameClock(4.1f, 0.1f, 4f), interpolate: true, extrapolate: false);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        new[] { origin.ValuesAt(0)[0], origin.ValuesAt(1)[0], origin.ValuesAt(2)[0] }.ShouldBe([60f, 50f, third]);
+    }
+
     [Test]
     public void InterpolateServerEntities_ANewMoveParent_ResetsOnceThenLeavesTheTeleportList()
     {

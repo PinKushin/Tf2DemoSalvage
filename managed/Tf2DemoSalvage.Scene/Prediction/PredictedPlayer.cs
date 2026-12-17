@@ -92,6 +92,12 @@ public record struct PredictedPlayer
     /// <summary><c>gpGlobals->curtime</c>: <c>m_nTickBase · TICK_INTERVAL</c> during prediction.</summary>
     public float CurTime { get; set; }
 
+    /// <summary>
+    /// <c>m_nTickBase</c>, the integer <see cref="CurTime"/> is set from before each command (<c>prediction.cpp:1635</c>) and
+    /// that advances after it unless it ran paused (<c>:975-978</c>; B949).
+    /// </summary>
+    public int TickBase { get; set; }
+
     /// <summary><c>m_Local.m_bAllowAutoMovement</c>: true as <c>CBasePlayer::Spawn</c> leaves it.</summary>
     public bool AllowAutoMovement { get; set; } = true;
 

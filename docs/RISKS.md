@@ -50506,6 +50506,118 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B950 — the recorder's movement stun end is on the demo's clock, compared with curtime on the server's (2026-12-17) — OPEN
+
+Found in B949's review round 5 census (Sonnet and Fable, independently). `RecorderPrediction.StunExpireTime` builds
+`m_flStunEnd` as `changed × interval + duration`, where `changed` is the demo tick of the packet whose
+`m_iMovementStunParity` changed. Prediction compares it with curtime, which is the tick base's
+(`prediction.cpp:894`): in `StunFadeUnknown`, in the restored stun's lerp target, and in `TfGameMovement`'s
+`StunExpireTime > CurTime`. The engine stamps it from the client's curtime, which runs on the server's clock
+(`tf_player_shared.cpp:1442-1447`). *Reported, not reproduced*: a review seat (Fable, round 5) ran the `tick-offset`
+probe and gave demo minus server tick as about -2,012 to -2,152 on a live POV demo whose file was not recorded, which
+would put the stun end about 30 s early.
+z1800's -12,728 (`docs/SPEC.md`) is the same offset, but z1800 is SourceTV, with no recorder commands to predict. Any
+stun shorter than the offset then reads as already over, and `StunFadeUnknown` declines prediction for its whole
+length; it returns before the restored stun's lerp target is reached, so declined prediction is the only effect. This
+is on the host's path, not only the timeline's. Every stun
+fixture sets the packet tick equal to the tick base, so none can see it. *Not measured*: an actual stun in a real demo.
+Two smaller problems sit in the same check:
+- `lastCommandTime` is the tick base after the last command, one tick past the curtime that command ran at. The fade
+  check is this port's own (no engine line), and it errs toward declining.
+- Where a packet carries no `m_nTickBase`, the restore falls back to the demo tick, so every networked server time
+  (`DuckTimer`, `VehicleReverseTime`) is compared across clocks.
+Fix shape: put `changed` on the server's clock (the clock's offset at that packet, B880), and add a fixture whose
+packet tick and tick base differ.
+
+## B949 — the host ignored a recorded `svc_SetPause` (2026-12-16) — FIXED 2026-12-16
+
+Found while reading for group G (the lead). `ProcessSetPause` sets `cl.m_bPaused` (+0x1bc), which `cl.IsPaused()`
+(engine.dll `0x1800a47c0`) answers. The timeline's clock honoured it (B880 review 13), but `DemoHost` read the message and
+dropped it: a server pause recorded in a demo drew as if the game ran on. Every reader of `IsPaused()` on the host's path,
+each read from the engine (*read from published source* where an SDK line is cited, *decompiled* where an address is):
+- `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only `if ( !cl.IsPaused() )`, before reading the frame's
+  packets. So the frame that reads the pause still counts its tick, and the frames after hold it.
+- `_Host_RunFrame` sets `insimulation = IsPaused()` (`0x1801a6662`-`0x1801a6670`), so `GetTime` (`0x1800a4320`) leaves the
+  tick remainder out of curtime, and `GetFrameTime` (`0x1800a4040`) answers 0. The host now exposes that as
+  `DemoHost.FrameTime`, which the client-side animation, the thinks and the simulation take.
+- `InterpolateServerEntities` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`): every
+  entity takes its last received position.
+- `C_BasePlayer::PostDataUpdate` ends `if ( engine->IsPaused() || bForceEFNoInterp ) ResetLatched();`
+  (`c_baseplayer.cpp:957-961`). Both halves are ported. A first draft left the `EF_NOINTERP` half out, believing the
+  teleport list's reset at render start always covers it. Wrong (review round 1): `ProcessTeleportList`
+  (`c_baseentity.cpp:3056-3082`) resets only when `Teleported() || IsNoInterpolationFrame()` at render start, so a
+  no-interpolation update followed in the same frame by a plain one leaves the list entry without a reset, and only
+  `PostDataUpdate`'s own reset clears the first update's history.
+- `C_BaseViewModel::Interpolate` adds the partial frame only `if ( !engine->IsPaused() )` (`c_baseviewmodel.cpp:184-187`).
+- `CPrediction::Update` takes `m_bEnginePaused` (`prediction.cpp:1714`), and every command it runs moves at a frame time
+  of 0 (`:895`, `:1227`, `:1640`) and leaves the tick base where it was (`:975-978`). Our movement divided
+  `CheckInterval`'s stuck schedule by the frame time; the engine divides by `TICK_INTERVAL` (`gamemovement.cpp:71-74`),
+  so the two are now passed apart.
+- **Per command, not per frame.** The engine restores the first `skipahead` commands from their slots
+  (`ComputeFirstCommandToExecute`, `prediction.cpp:1434`), built at the pause they ran at, and runs only the rest at this
+  frame's pause. This port re-runs every command from the packet, so the ring (`CommandBuffer.RanPaused`) keeps the pause
+  each command last ran at, the list answers the skip without restoring (`ClientEntityList.PredictionSkip`), and
+  prediction runs restored commands at their own pause and new ones at the host's. The weapon machine's frame time
+  (fire duration, the sniper's charge and uncharge), the final predicted time and the stun fade's last command time each
+  follow the command's pause, and so does the deploy time the weapon machine walks back from (`LastDeployTime` counts
+  only commands that ran unpaused). A restored command whose slot the ring never marked runs at the host's pause, as
+  the engine's slot would have been built then. The viewer and the probe reach this through one overload,
+  `RecorderPrediction.FrameThrough(int, CommandBuffer, ClientEntityList)`, so the wiring has its own test. The
+  timeline's path, with no host, still asks the timeline's clock (`ServerPausedAt`), and its `MotionAt` and
+  `VelocityThrough` ask it too (timeline only, replaced by D283).
+- **The tick base is compared.** `m_nTickBase` is `DEFINE_PRED_FIELD( m_nTickBase, FIELD_INTEGER, FTYPEDESC_INSENDTABLE )`
+  (`c_baseplayer.cpp:403`), so the acknowledgement check compares it exactly beside the origin and velocity. A command run
+  unpaused leaves its tick plus one, a paused one its tick; a server that ran a command paused while the client did not
+  networks a tick base one short, which is an error and resets the history (review round 2, Fable). The packet's
+  `m_nTickBase` is read onto the entity and handed to the check from there, one route. The predicted side is carried
+  as the engine's integer, never recovered from a time: `PredictedCommand.TickBase` is the tick base the command ran at,
+  and prediction sets curtime from it before each command (`prediction.cpp:894`, `:1635`). A first draft rounded the
+  float change time back to ticks; a float holds a tick base past about 140,000 only to within a tick after a few dozen
+  commands (review round 3, Sonnet, Fable, Gemini and the lead), which would have flagged a false error on a
+  long-running server. The stun fade's last command time is computed from the integer too: the first round
+  accumulated it as a float, the same drift (review round 4, Fable and the lead). Movement no longer advances curtime
+  itself; prediction sets it from the tick base before each command, as `RunCommand` does. Round 5 was a census of
+  every float game time on the prediction path, in place of a free review (D269), and found one more: the deploy time
+  walked back as a float subtraction from a later curtime. It is now one multiply of the switching command's tick base.
+  For a given distance back the two values differ at about a quarter to a third of tick bases from 100 up (Sonnet,
+  float32 arithmetic, sampled); the Atomizer's 0.7 s verdict first differs at tick base 4,369,079, 47 ticks back
+  (Fable, every base from 100 to 6,000,000 at distances 44 to 48). The census's clock mismatch is B950.
+  Where a packet carries no `m_nTickBase` (a table that does not declare it), the host's entity reads 0 and the
+  recorder's restore falls back to the packet tick, so every check errors and resets. The engine's would too: its
+  networked copy would hold whatever the table left, not the predicted value. *Measured, unexplained*: a review seat
+  (round 3, Fable) counted 86 checks out of 32,422 on `tf2-live-build11138802-spec-pov-cp_granary` where the tick base
+  alone differed, all at low tick bases. Not re-measured by the lead, and not known whether the server corrected its
+  clock there (which would be a genuine error in the engine too) or the port mispredicts.
+- **The deploy time is walked back, not kept.** The engine stores `m_flLastDeployTime` on the weapon when it deploys. The
+  port finds it by walking the recorded commands back from the acknowledgement, counting a tick for each that ran
+  unpaused, up to the Atomizer's 0.7 s window. A gap in the recorded commands costs at most the window
+  (`LastDeployTime_AGapFarPastTheWindow_AsksOnlyTheWindow`). Paused commands add no tick, so the window does not bound
+  them; the list does. On the host it is the ring's 90 commands (`CommandBuffer.Commands`), so the walk never asks
+  about a slot the ring has reused, and on the timeline nothing is marked paused. The limit that follows: a switch
+  more than 90 commands back, which only a pause between can leave inside the window, is not found, and the Atomizer
+  allows a dash the engine, which keeps `m_flLastDeployTime` on the weapon, refuses. Carrying the deploy time on the
+  predicted weapon removes it (review round 3, Fable). Not tested. A ring bound added in round 6 was taken out in
+  round 7: it could not bind on either path, and on the timeline it cut the window short above 128 ticks a second
+  (the lead).
+- `CHudCrosshair::ShouldDraw` draws only while `!engine->IsPaused()` (`hud_crosshair.cpp:125`; `:113` is the same
+  term in the Xbox 360 branch).
+  `HudState.EnginePaused` carries the host's pause (the timeline's clock without a host), never the viewer's own pause
+  (D279). Missing from the first round (review round 3, Fable).
+- `svc_ServerInfo`'s clear (`0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0 to `+0x1bc`,
+  `m_bPaused`: a second server info unpauses. A list built for a second `dem_datatables` takes the host's pause. The
+  host's table clock is not cleared. A clear added to `EntityStateTable.NoteClock` in round 2 was deleted (D180).
+  The timeline's main walk handles the message and continues before reaching it (review round 3, the lead). The
+  host, the item look-ahead and the timeline's clock pass do hand it a server info, but none of them reads that
+  table's pause, so no assertion could notice the clear (review round 4, the lead). The timeline therefore still holds
+  a pause across a server info, a timeline-only gap D283 removes.
+
+Each site listed has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
+had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Build note*: the addresses
+were read in the engine.dll Ghidra holds (`docs/memory/a-static-address-is-the-imported-builds.md`), not re-read in the
+build TF2 runs today. *Instrument note*: the first prediction fixture paused `ClientClock.None`, the shared default every
+`ForRecorder` timeline uses, and turned three unrelated tests red. The seam now takes its own clock. The shared mutable
+default is still there for any other caller that pauses it (pre-existing). Not verified by looking.
+
 ## B948 — a second `dem_datatables` rebuilds the host's entities, where the engine keeps its own (2026-12-16) — OPEN
 
 Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a new `ClientEntityList` for each

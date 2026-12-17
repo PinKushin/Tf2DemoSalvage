@@ -152,9 +152,10 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>
     /// `CPrediction::Update` for the local player (D205, B862): asked once a frame with the tick the demo has read through,
     /// it answers what prediction ran; null for no prediction (a SourceTV demo, or no map yet). It is handed the host's
-    /// own <see cref="CommandBuffer"/>, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`, D283 group E).
+    /// own <see cref="CommandBuffer"/>, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`, D283 group E), and
+    /// this list, whose pause and restores decide each command's frame time (B949).
     /// </summary>
-    public Func<int, CommandBuffer, PredictedFrame?>? LocalPrediction { get; init; }
+    public Func<int, CommandBuffer, ClientEntityList, PredictedFrame?>? LocalPrediction { get; init; }
 
     /// <summary>`gpGlobals->interval_per_tick`.</summary>
     public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
@@ -746,6 +747,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             SetLocalAngles(entity, _engineViewAngles);
         }
 
+        // Its tail, every player: "If we are updated while paused, allow the player origin to be snapped by the server"
+        // (`c_baseplayer.cpp:957-961`; B949), on `IsPaused()` or a changed `m_ubInterpolationFrame` as the update found it
+        // (`bForceEFNoInterp`, `:843`). The teleport list does not cover the second: a later packet in the same frame copies
+        // the counter forward, and `ProcessTeleportList` then drops him without a reset (`c_baseentity.cpp:3067-3079`).
+        if (entity.IsPlayer && (EnginePaused || entity.IsNoInterpolationFrame))
+        {
+            ResetLatched(entity, clock.CurTime);
+        }
+
         // `C_BaseViewModel::PostDataUpdate` latches its animation variables after the base, predictable or not
         // (`c_baseviewmodel.cpp:488-492`).
         if (entity.IsViewModel)
@@ -1012,10 +1022,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             CommandSimulation?.Invoke(this, command, first);
             if (command.Sequence is { } predictedNow)
             {
-                Input.MarkPredicted(predictedNow);
+                Input.MarkPredicted(predictedNow, command.Paused);
             }
 
-            ClientFrameClock latch = new(command.ChangeTime, IntervalPerTick, command.ChangeTime);
+            float changeTime = command.ChangeTime(IntervalPerTick);
+            ClientFrameClock latch = new(changeTime, IntervalPerTick, changeTime);
 
             // Every predictable, him first (`:1223-1277`); only a player-simulated one is skipped, and only a beam is
             // (`beam_shared.cpp:570`), which this list does not hold.
@@ -1029,6 +1040,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 }
             }
 
+            local.TickBase = command.TickBaseAfter;
+
             // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
             foreach (ClientEntity entity in All)
             {
@@ -1041,10 +1054,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             _commandsPredicted = index + 1;
 
             // `m_nFinalPredictedTick = m_nTickBase` at the outgoing command (`:1650-1653`): his tick base after it, one tick
-            // past the time it ran at; none when the loop stops short.
+            // past the time it ran at, or at it when it ran paused (`if ( gpGlobals->frametime > 0 ) m_nTickBase++`,
+            // `:975-978`; B949); none when the loop stops short.
             if (index == predicted.Outstanding - 1)
             {
-                local.FinalPredictedTime = command.ChangeTime + IntervalPerTick;
+                local.FinalPredictedTime = command.TickBaseAfter * IntervalPerTick;
             }
         }
     }
@@ -1107,6 +1121,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // the first's errors with its own.
         _previousAckHadErrors = false;
 
+        // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:403`; B949), so the original holds it.
+        if (Get(LocalPlayer) is { } received)
+        {
+            received.TickBase = tickBase;
+        }
+
         // Each predictable's `PostNetworkDataReceived` first saves its data as the original (`c_baseentity.cpp:4675`).
         if (ClientPredicts)
         {
@@ -1135,7 +1155,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // The slot is the sum's (`c_baseentity.cpp:4694`), whatever last filled it.
         if (ClientPredicts && _serverCommandsAcknowledged > 0 && local.Predictable &&
             local.PredictedFrame(_serverCommandsAcknowledged - 1) is { } slot &&
-            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance)))
+            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance) ||
+             slot.TickBase != tickBase))
         {
             _previousAckHadErrors = true;
             _observing = observing;
@@ -1255,6 +1276,27 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`m_vecVelocity`'s tolerance (`c_baseentity.cpp:498`).</summary>
     private const float VelocityTolerance = 0.5f;
 
+    /// <summary>
+    /// `ComputeFirstCommandToExecute`'s `skipahead` (`prediction.cpp:1434`) as this frame's prediction will take it,
+    /// without its restores: the outstanding commands it restores from their slots rather than runs (B949, so prediction
+    /// can run those at the frame time their slot was built at).
+    /// </summary>
+    /// <param name="outstanding">`outgoing_command − incoming_acknowledged`.</param>
+    /// <returns>The count of leading commands restored.</returns>
+    public int PredictionSkip(int outstanding)
+    {
+        if (_serverCommandsAcknowledged == 0)
+        {
+            return Math.Min(Math.Max(0, outstanding - 1), _commandsPredicted);
+        }
+
+        return RestoresPredicted ? _commandsPredicted - _serverCommandsAcknowledged : 0;
+    }
+
+    /// <summary>`ComputeFirstCommandToExecute`'s second branch: no errors, and the acknowledged commands were all predicted.</summary>
+    private bool RestoresPredicted =>
+        !_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
+
     /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
     private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
         MathF.Abs(predicted.X - networked.X) > tolerance || MathF.Abs(predicted.Y - networked.Y) > tolerance ||
@@ -1275,13 +1317,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <returns>`skipahead`: how many commands are restored rather than run.</returns>
     private int FirstCommandToExecute(ClientEntity local, int outstanding)
     {
-        int skip = 0;
+        int skip = PredictionSkip(outstanding);
         if (_serverCommandsAcknowledged == 0)
         {
-            skip = Math.Min(Math.Max(0, outstanding - 1), _commandsPredicted);
             RestorePredictedFrame(skip - 1);
         }
-        else if (!_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted)
+        else if (RestoresPredicted)
         {
             RestorePredictedFrame(_commandsPredicted - 1);
             foreach (ClientEntity entity in All)
@@ -1291,8 +1332,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                     entity.ShiftPredicted(_serverCommandsAcknowledged, _commandsPredicted);
                 }
             }
-
-            skip = _commandsPredicted - _serverCommandsAcknowledged;
         }
         else if (_previousAckHadErrors)
         {
@@ -1377,6 +1416,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>`gpGlobals->framecount`: the host's frames so far, which the crit roll checks once each (B862).</summary>
     public int FrameCount { get; set; }
+
+    /// <summary>`engine->IsPaused()`: a recorded `svc_SetPause` holds the client (B949). The host sets it as it reads one.</summary>
+    public bool EnginePaused { get; set; }
 
     /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
@@ -1804,7 +1846,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// first, then the cycle extrapolated from `m_flAnimTime` on curtime, or for a predicted viewmodel on the local player's
     /// final predicted time plus the frame's part of a tick.
     /// </summary>
-    /// <remarks>Not ported: `engine->IsPaused()`, which the host never is.</remarks>
     private void Interpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
     {
         if (!entity.IsViewModel)
@@ -1827,7 +1868,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         if (entity.Predictable)
         {
             float curtime = Get(LocalPlayer)?.FinalPredictedTime ?? clock.CurTime;
-            elapsed = curtime - entity.AnimTime + (InterpolationFraction * IntervalPerTick);
+            // "Adjust for interpolated partial frame" only `if ( !engine->IsPaused() )` (`:184-187`; B949).
+            elapsed = curtime - entity.AnimTime + (EnginePaused ? 0f : InterpolationFraction * IntervalPerTick);
         }
 
         float cycle = MathF.Max(elapsed, 0f) * SequenceCycleRate(entity) * entity.PlaybackRate;
