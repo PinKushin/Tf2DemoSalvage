@@ -93,13 +93,70 @@ public sealed class RecorderPredictionInputTests
         (frame.Commands.Count, frame.Commands[^1].Velocity.Z).ShouldBe((2, fallen));
     }
 
+    /// <summary>
+    /// **A restored command keeps the pause it ran at** (B949): the engine restores the first `skipahead` commands from
+    /// their slots (`ComputeFirstCommandToExecute`, `prediction.cpp:1434`), built when they ran, and runs only the rest at
+    /// this frame's `m_bEnginePaused` (`:1714`); a command run paused takes a frame time of 0 (`:895`) and leaves his tick
+    /// base, so the next one's curtime, where it was (`:975-978`). Command 6 last ran <paramref name="ranPaused"/>, the
+    /// host restores <paramref name="skip"/> and is <paramref name="paused"/> now; one tick of gravity is 12 down.
+    /// </summary>
+    /// <param name="ranPaused">Whether command 6's slot was built paused.</param>
+    /// <param name="skip">The host's `skipahead`.</param>
+    /// <param name="paused">The host's pause now.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    /// <param name="sixPaused">Whether command 6 runs paused.</param>
+    /// <param name="sevenPaused">Whether command 7 runs paused.</param>
+    [TestCase(true, 1, false, -12f, true, false)]
+    [TestCase(false, 1, false, -24f, false, false)]
+    [TestCase(true, 0, false, -24f, false, false)]
+    [TestCase(false, 1, true, -12f, false, true)]
+    public void FrameThrough_ARestoredCommand_RunsAtThePauseItRanAt(
+        bool ranPaused, int skip, bool paused, float fallen, bool sixPaused, bool sevenPaused)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        input.MarkPredicted(6, ranPaused);
+
+        PredictedFrame frame = Prediction().FrameThrough(102, input, (_ => skip, paused)).ShouldNotBeNull();
+
+        // 7's curtime is 6's plus the frame time 6 ran at, in ticks.
+        (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused,
+            System.Math.Round((frame.Commands[1].ChangeTime - frame.Commands[0].ChangeTime) / Interval, 3)).ShouldBe(
+            (fallen, sixPaused, sevenPaused, sixPaused ? 0d : 1d));
+    }
+
+    /// <summary>
+    /// **A paused command does not move the stun fade's clock** (B949): prediction declines inside `StunMove`'s 0.2-second
+    /// fade, measured from the last command's curtime, and a command run paused leaves his tick base, so curtime, where it
+    /// was (`prediction.cpp:975-978`). A movement stun from the packet at 100 lasting 0.215 ends at 1.715: two ticks of
+    /// commands reach 1.53, inside the fade, and it declines; paused they reach 1.5, outside, and it predicts.
+    /// </summary>
+    /// <param name="paused">Whether the server paused at 101.</param>
+    /// <param name="predicts">Whether prediction runs.</param>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void FrameThrough_AStunEndingNearTheLastCommand_DeclinesOnlyInsideTheFade(bool paused, bool predicts)
+    {
+        ScenePlayer stunned = Recorder with
+        {
+            StunIndex = 0,
+            Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0),
+            StunFlags = 1, // TF_STUN_MOVEMENT, tf_shareddefs.h
+            MovementStunTime = 0.215f,
+            MovementStunParity = 1,
+        };
+
+        (Prediction(paused ? 101 : null, stunned).FrameThrough(102) is not null).ShouldBe(predicts);
+    }
+
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
         Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
 
-    private static RecorderPrediction Prediction(int? pausedFrom = null)
+    private static readonly ScenePlayer Recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+
+    private static RecorderPrediction Prediction(int? pausedFrom = null, ScenePlayer? player = null)
     {
-        ScenePlayer recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+        ScenePlayer recorder = player ?? Recorder;
         ClientClock clock = new();
         if (pausedFrom is { } from)
         {

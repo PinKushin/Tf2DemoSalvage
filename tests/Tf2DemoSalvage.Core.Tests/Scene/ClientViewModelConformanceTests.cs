@@ -65,10 +65,11 @@ public sealed class ClientViewModelConformanceTests
     /// <summary>
     /// The local player's viewmodel is predicted, so a bumped parity restarts nothing and the elapsed time is his final predicted
     /// time, 103 ticks, plus half a tick, less the animation's start at 100 ticks: 3.5 ticks at two cycles a second. Paused,
-    /// the half tick is not added (`if ( !engine->IsPaused() )`, `c_baseviewmodel.cpp:184-187`; B949): 3 ticks.
+    /// the command ran at a frame time of 0 and left his tick base at 102 (`prediction.cpp:975-978`), and the half tick is
+    /// not added (`if ( !engine->IsPaused() )`, `c_baseviewmodel.cpp:184-187`; B949): 2 ticks.
     /// </summary>
     [TestCase(false, 3.5f)]
-    [TestCase(true, 3f)]
+    [TestCase(true, 2f)]
     public void Interpolate_ThePredictedViewmodel_RunsFromTheFinalPredictedTime(bool paused, float ticks)
     {
         (ClientEntityList list, ClientEntity entity) = Held(ClientEntityPredictionConformanceTests.Local, 100 * Tick);
@@ -76,7 +77,7 @@ public sealed class ClientViewModelConformanceTests
         entity.AnimationParity = 1;
         list.InterpolationFraction = 0.5f;
         list.EnginePaused = paused;
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (0f, 0f, 0f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (0f, 0f, 0f), Paused: paused)]));
 
         Frame(list, 2f);
 

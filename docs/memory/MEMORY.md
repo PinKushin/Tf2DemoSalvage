@@ -23,7 +23,7 @@
 - [[three-reviews-every-merge]] (D263) — Sonnet, Fable, Gemini 4 Hydrogen + GLM, never the lead's model, every merge and fix round; then the lead's pass. Drifted 2026-12-05.
 - [[read-the-engine-while-the-bisect-runs]]
 - [[a-seek-draws-the-playthrough]] (D270) — seek to T = playing to T; oracle = playthrough.
-- [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method.
+- [[a-fifth-review-round-is-a-symptom]] (D269) — at round 5 name cause, change method; B862's 18 rounds: one structural test ended them, wording rounds = list comments by test.
 - [[a-state-machine-is-ported-as-a-state-machine]] (B928) — engine state per frame = stepper + checkpoints, never f(tick).
 - [[review-before-gate]] — review, fix, THEN one gate; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] (`git branch -d`); [[a-gate-that-waits-says-what-it-waits-on]] (B520).
 - [[the-lead-publishes-releases]] (D227); [[the-lead-does-not-decide-to-drop-an-item]]; [[when-to-call-the-advisor]].

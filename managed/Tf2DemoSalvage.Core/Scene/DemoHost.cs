@@ -414,7 +414,7 @@ public sealed class DemoHost : IDisposable
             predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
             if (!_reader.IsSkipping)
             {
-                predicted.RunPrediction(predicted.LocalPrediction?.Invoke(PlaybackTick, Input));
+                predicted.RunPrediction(predicted.LocalPrediction?.Invoke(PlaybackTick, Input, predicted));
             }
         }
 
@@ -714,6 +714,17 @@ public sealed class DemoHost : IDisposable
     /// <summary>`engine->GetLastTimeStamp()` (interpolated; see the remarks).</summary>
     private float LastTimeStamp => ServerTick * IntervalPerTick;
 
+    /// <summary>`cl.m_bPaused` as a message sets it, on the host and the list that reads `engine->IsPaused()` (B949).</summary>
+    /// <param name="paused">The new value.</param>
+    private void SetPaused(bool paused)
+    {
+        _paused = paused;
+        if (Entities is { } list)
+        {
+            list.EnginePaused = paused;
+        }
+    }
+
     /// <summary>`_Host_RunFrame_Client` as far as `CL_ReadPackets` and `ProcessPlayback`.</summary>
     private void RunFrameClient()
     {
@@ -829,10 +840,11 @@ public sealed class DemoHost : IDisposable
             case ServerInfoMessage info:
                 // `CClientState::ProcessServerInfo` (`0x1801f9720`) clears the client state first (`0x1800a1be0`,
                 // *decompiled*): `cl.viewangles`, `command_ack` and `last_command_ack` with it, so this packet's own
-                // `PacketEnd` reads 0 rather than what its `PacketStart` set. Then the player slot, and the view entity from
-                // it until `svc_SetView`.
+                // `PacketEnd` reads 0 rather than what its `PacketStart` set. Its first call, `0x180067060`, also writes 0 to
+                // `m_bPaused` (+0x1bc; B949). Then the player slot, and the view entity from it until `svc_SetView`.
                 SetViewAngles(default);
                 _commandAck = 0;
+                SetPaused(false);
                 if (Entities is { } cleared)
                 {
                     cleared.LastCommandAck = 0;
@@ -887,12 +899,7 @@ public sealed class DemoHost : IDisposable
             case SetPauseMessage pause:
                 // `ProcessSetPause` sets `m_bPaused` as the message is read, so a player updated later in the same packet
                 // reads it in `PostDataUpdate` (B949).
-                _paused = pause.Paused;
-                if (Entities is { } pausing)
-                {
-                    pausing.EnginePaused = _paused;
-                }
-
+                SetPaused(pause.Paused);
                 break;
 
             case SetConVarMessage conVars:
@@ -990,7 +997,7 @@ public sealed class DemoHost : IDisposable
                 // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
                 if (!_reader.IsSkipping)
                 {
-                    predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input));
+                    predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input, predicting));
                 }
 
                 predicting.PreEntityPacketReceived(_commandAck);

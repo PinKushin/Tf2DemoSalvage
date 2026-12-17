@@ -50520,21 +50520,32 @@ each read from the engine (*read from published source* where an SDK line is cit
 - `InterpolateServerEntities` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`): every
   entity takes its last received position.
 - `C_BasePlayer::PostDataUpdate` ends `if ( engine->IsPaused() || bForceEFNoInterp ) ResetLatched();`
-  (`c_baseplayer.cpp:957-961`). The pause half is ported. The `EF_NOINTERP` half is deliberately not: the same update
-  puts the player on the teleport list, whose `ResetLatched` at render start overwrites this one before anything reads
-  the history, so no output could show it (D6: a path no assertion can notice is deleted, not kept).
+  (`c_baseplayer.cpp:957-961`). Both halves are ported. A first draft left the `EF_NOINTERP` half out, believing the
+  teleport list's reset at render start always covers it. Wrong (review round 1): `ProcessTeleportList`
+  (`c_baseentity.cpp:3056-3082`) resets only when `Teleported() || IsNoInterpolationFrame()` at render start, so a
+  no-interpolation update followed in the same frame by a plain one leaves the list entry without a reset, and only
+  `PostDataUpdate`'s own reset clears the first update's history.
 - `C_BaseViewModel::Interpolate` adds the partial frame only `if ( !engine->IsPaused() )` (`c_baseviewmodel.cpp:184-187`).
-- `CPrediction::Update` takes `m_bEnginePaused` (`prediction.cpp:1714`), and every re-run command moves at a frame time of
-  0 (`:895`, `:1227`, `:1640`). Our movement divided `CheckInterval`'s stuck schedule by the frame time; the engine
-  divides by `TICK_INTERVAL` (`gamemovement.cpp:71-74`), so the two are now passed apart. Prediction asks the timeline's
-  clock (`ServerPausedAt`), not the host, because it is still timeline-built (D283 group G).
+- `CPrediction::Update` takes `m_bEnginePaused` (`prediction.cpp:1714`), and every command it runs moves at a frame time
+  of 0 (`:895`, `:1227`, `:1640`) and leaves the tick base where it was (`:975-978`). Our movement divided
+  `CheckInterval`'s stuck schedule by the frame time; the engine divides by `TICK_INTERVAL` (`gamemovement.cpp:71-74`),
+  so the two are now passed apart.
+- **Per command, not per frame.** The engine restores the first `skipahead` commands from their slots
+  (`ComputeFirstCommandToExecute`, `prediction.cpp:1434`), built at the pause they ran at, and runs only the rest at this
+  frame's pause. This port re-runs every command from the packet, so the ring (`CommandBuffer.RanPaused`) keeps the pause
+  each command last ran at, the list answers the skip without restoring (`ClientEntityList.PredictionSkip`), and
+  prediction runs restored commands at their own pause and new ones at the host's. The weapon machine's frame time
+  (fire duration, the sniper's charge and uncharge), the final predicted time and the stun fade's last command time each
+  follow the command's pause. The timeline's path, with no host, still asks the timeline's clock (`ServerPausedAt`).
+- `svc_ServerInfo`'s clear (`0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0 to `+0x1bc`,
+  `m_bPaused`: a second server info unpauses. A list built for a second `dem_datatables` takes the host's pause.
 
 Each site has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
-had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Not established*: whether
-`svc_ServerInfo`'s clear (`0x1800a1be0`) resets `m_bPaused`. Not read; a demo with a pause spanning a second signon is
-not known. *Instrument note*: the first prediction fixture paused `ClientClock.None`, the shared default every
+had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Build note*: the addresses
+were read in the engine.dll Ghidra holds (`docs/memory/a-static-address-is-the-imported-builds.md`), not re-read in the
+build TF2 runs today. *Instrument note*: the first prediction fixture paused `ClientClock.None`, the shared default every
 `ForRecorder` timeline uses, and turned three unrelated tests red. The seam now takes its own clock. The shared mutable
-default is still there for any other caller that pauses it. Not verified by looking.
+default is still there for any other caller that pauses it (pre-existing). Not verified by looking.
 
 ## B948 — a second `dem_datatables` rebuilds the host's entities, where the engine keeps its own (2026-12-16) — OPEN
 

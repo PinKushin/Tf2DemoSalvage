@@ -34,6 +34,12 @@ public sealed class CommandBuffer
     private readonly int?[] _predicted = new int?[MultiplayerBackup];
 
     /// <summary>
+    /// Each slot's `m_bEnginePaused` the last time its command ran (`prediction.cpp:895`; B949): what a restored command's
+    /// slot was built at, so prediction runs it again at the frame time it then had.
+    /// </summary>
+    private readonly bool[] _ranPaused = new bool[MultiplayerBackup];
+
+    /// <summary>
     /// The lists last handed out, until the next read changes them; built at most once a read. Not copied with a
     /// snapshot nor digested: a cache, so reading the lists cannot make two equal states differ.
     /// </summary>
@@ -70,9 +76,19 @@ public sealed class CommandBuffer
     /// <returns>Whether it has been predicted since it was read.</returns>
     public bool HasBeenPredicted(int sequence) => _predicted[Slot(sequence)] == sequence;
 
-    /// <summary>`cmd->hasbeenpredicted = true` (`prediction.cpp:1675`).</summary>
+    /// <summary>`cmd->hasbeenpredicted = true` (`prediction.cpp:1675`), and whether it ran with the engine paused.</summary>
     /// <param name="sequence">Its sequence.</param>
-    public void MarkPredicted(int sequence) => _predicted[Slot(sequence)] = sequence;
+    /// <param name="paused">`m_bEnginePaused` as it ran.</param>
+    public void MarkPredicted(int sequence, bool paused)
+    {
+        _predicted[Slot(sequence)] = sequence;
+        _ranPaused[Slot(sequence)] = paused;
+    }
+
+    /// <summary>Whether the command in the sequence's slot last ran with the engine paused (B949).</summary>
+    /// <param name="sequence">Its sequence.</param>
+    /// <returns>True when it has been predicted and its last run was paused.</returns>
+    public bool RanPaused(int sequence) => HasBeenPredicted(sequence) && _ranPaused[Slot(sequence)];
 
     /// <summary>A packet read, with the last command its state includes.</summary>
     /// <param name="tick">The tick it is read at.</param>

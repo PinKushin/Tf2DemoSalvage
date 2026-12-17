@@ -32,13 +32,69 @@ public sealed class CommandBufferConformanceTests
     {
         CommandBuffer buffer = new();
         buffer.ReadUserCmd(Command(1, 5000));
-        buffer.MarkPredicted(5000);
+        buffer.MarkPredicted(5000, paused: false);
         (bool, bool, bool) before = (
             buffer.HasBeenPredicted(5000), buffer.HasBeenPredicted(100), buffer.HasBeenPredicted(5000 - CommandBuffer.MultiplayerBackup));
 
         buffer.ReadUserCmd(Command(2, 5000));
 
         (before, buffer.HasBeenPredicted(5000)).ShouldBe(((true, false, false), false));
+    }
+
+    /// <summary>
+    /// A slot keeps the pause its command last ran at (B949), so a later frame that restores it runs it as it ran: until
+    /// the command is read again, which starts the slot from `nullcmd` (`in_main.cpp:1313-1319`), unpredicted.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RanPaused_AfterOneIsPredicted_HoldsItsPauseUntilItIsReadAgain(bool paused)
+    {
+        CommandBuffer buffer = new();
+        buffer.ReadUserCmd(Command(1, 5000));
+        buffer.MarkPredicted(5000, paused);
+        bool before = buffer.RanPaused(5000);
+
+        buffer.ReadUserCmd(Command(2, 5000));
+
+        (before, buffer.RanPaused(5000)).ShouldBe((paused, false));
+    }
+
+    /// <summary>
+    /// `PerformPrediction` runs each command at this frame's `m_bEnginePaused` (`prediction.cpp:1714`, B949): the host's
+    /// ring takes the pause each predicted command ran at.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RunFrame_APredictedCommand_MarksTheRingWithItsPause(bool paused)
+    {
+        byte[] demo = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        ReadOnlyMemory<byte> file = demo;
+        List<int> predicted = [];
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                LocalPrediction = (_, input, _) =>
+                {
+                    RecordedUserCommand[] outstanding =
+                        [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged)];
+                    predicted.AddRange(outstanding.Select(command => command.Sequence));
+                    return new PredictedFrame([.. outstanding.Select(command => new PredictedCommand(
+                        (command.Sequence - 4900) * 0.015f, (4f * (command.Sequence - 4900), 100f, 0f), command.Sequence,
+                        (0f, 300f, 0f), Paused: paused))]);
+                },
+            });
+
+        while (host.PlaybackTick < 105)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        predicted.ShouldNotBeEmpty();
+        int last = predicted[^1];
+        (host.Input.HasBeenPredicted(last), host.Input.RanPaused(last)).ShouldBe((true, paused));
     }
 
     [Test]
@@ -144,7 +200,7 @@ public sealed class CommandBufferConformanceTests
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, input) =>
+                LocalPrediction = (_, input, _) =>
                 {
                     handed = input;
                     return null;
@@ -175,7 +231,7 @@ public sealed class CommandBufferConformanceTests
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, input) =>
+                LocalPrediction = (_, input, _) =>
                 {
                     acknowledged.Add(input.Packets.Count > 0 ? input.Packets[^1].Acknowledged : -1);
                     return null;
@@ -214,7 +270,7 @@ public sealed class CommandBufferConformanceTests
             new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, input) => new PredictedFrame(
+                LocalPrediction = (_, input, _) => new PredictedFrame(
                     [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged).Select(command => new PredictedCommand(
                         (command.Sequence - 4900) * 0.015f,
                         ((4f * (command.Sequence - 4900)) + offX, 100f, 0f),

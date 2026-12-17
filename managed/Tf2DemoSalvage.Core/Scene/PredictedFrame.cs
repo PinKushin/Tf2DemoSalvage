@@ -14,12 +14,17 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </param>
 /// <param name="Velocity">His <c>m_vecVelocity</c> after the command, checked against that packet's (B862).</param>
 /// <param name="Command">The usercmd itself, whose buttons and weapon selection <c>RunCommand</c> reads (B862); null where unknown.</param>
+/// <param name="Paused">
+/// <c>m_bEnginePaused</c> as it ran (B949): its <c>gpGlobals-&gt;frametime</c> was 0 (<c>prediction.cpp:895</c>), so his tick
+/// base did not advance past it (<c>:975-978</c>).
+/// </param>
 public readonly record struct PredictedCommand(
     float ChangeTime,
     (float X, float Y, float Z) Origin,
     int? Sequence = null,
     (float X, float Y, float Z) Velocity = default,
-    Tf2DemoSalvage.Core.Container.UserCommand? Command = null);
+    Tf2DemoSalvage.Core.Container.UserCommand? Command = null,
+    bool Paused = false);
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>
 /// <param name="Commands">

@@ -753,7 +753,7 @@ public sealed class DemoHostConformanceTests
             TwoTicks,
             _ => list = new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, _) =>
+                LocalPrediction = (_, _, _) =>
                 {
                     seen.Add(list!.IntervalPerTick);
                     return null;
@@ -790,7 +790,7 @@ public sealed class DemoHostConformanceTests
             TwoTicks,
             _ => list = new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, _) =>
+                LocalPrediction = (_, _, _) =>
                 {
                     seen.Add(list!.IntervalPerTick);
                     return null;
@@ -862,7 +862,7 @@ public sealed class DemoHostConformanceTests
             TwoTicks,
             _ => list = new ClientEntityList(_ => false)
             {
-                LocalPrediction = (_, _) =>
+                LocalPrediction = (_, _, _) =>
                 {
                     if (list!.Get(list.LocalPlayer) is { } local)
                     {
@@ -1034,6 +1034,89 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// **A recorded unpause resumes the client tick** (B949): `ProcessSetPause` clears `m_bPaused` as it set it, and the
+    /// frame that reads the unpause has already held its tick (`CL_ReadPackets`, `0x18008e4f0`, advances before the read)
+    /// but takes a frame time again (`GetFrameTime`, `0x1800a4040`, asks after it). Paused at 3, unpaused at 5.
+    /// </summary>
+    [Test]
+    public void RunFrame_ARecordedUnpause_ResumesTheClientTickAndTheFrameTime()
+    {
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames = new (int, int, int?, float?, bool)[8];
+        for (int index = 0; index < frames.Length; index++)
+        {
+            frames[index] = (index + 1, 1001 + index, 1001 + index, index * 10f, true);
+        }
+
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionAndPauses([(3, true), (5, false)], frames), TwoTicks);
+        List<(int ClientTick, double FrameTicks)> drawn = [];
+
+        for (int frame = 0; frame < 7; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            drawn.Add((host.ClientTick, Math.Round(host.FrameTime / host.IntervalPerTick, 3)));
+        }
+
+        drawn.ShouldBe([(1001, 1), (1002, 1), (1003, 0), (1003, 0), (1003, 1), (1004, 1), (1005, 1)]);
+    }
+
+    /// <summary>What follows the pause in <see cref="RunFrame_APauseThenAServerInfo_IsClearedButAListKeepsIt"/>.</summary>
+    public enum PauseThen
+    {
+        /// <summary>Nothing.</summary>
+        Nothing,
+
+        /// <summary>A second `dem_datatables`: a new list, which the host hands the pause.</summary>
+        ASecondList,
+
+        /// <summary>A second server info, whose clear zeroes the pause.</summary>
+        AServerInfo,
+    }
+
+    /// <summary>
+    /// `m_bPaused` is client state (B949): a list built for a second `dem_datatables` is paused as the host is, and
+    /// `svc_ServerInfo`'s clear (engine.dll `0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0 to
+    /// `+0x1bc`, `m_bPaused`: after it the frame time is a tick again.
+    /// </summary>
+    [TestCase(PauseThen.Nothing, true, 0d)]
+    [TestCase(PauseThen.ASecondList, true, 0d)]
+    [TestCase(PauseThen.AServerInfo, false, 1d)]
+    public void RunFrame_APauseThenAServerInfo_IsClearedButAListKeepsIt(PauseThen then, bool paused, double frameTicks)
+    {
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames = new (int, int, int?, float?, bool)[4];
+        for (int index = 0; index < frames.Length; index++)
+        {
+            frames[index] = (index + 1, 1001 + index, 1001 + index, index * 10f, true);
+        }
+
+        List<DemoCommand> commands =
+            [.. DemoCommandReader.Read(SyntheticProp.DemoWithMotionAndPauses([(2, true)], frames).AsMemory()[DemoHeader.SizeBytes..])];
+        commands[1].Type.ShouldBe(DemoCommandType.DataTables);
+        // The pause is a packet of its own after tick 2's.
+        int afterPause = commands.FindLastIndex(command => command.Type == DemoCommandType.Packet && command.Tick == 2) + 1;
+        afterPause.ShouldBeGreaterThan(0);
+        if (then != PauseThen.Nothing)
+        {
+            commands.Insert(afterPause, then == PauseThen.ASecondList ? commands[1] : commands[0]);
+        }
+
+        List<ClientEntityList> lists = [];
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ =>
+        {
+            ClientEntityList list = new(_ => false);
+            lists.Add(list);
+            return list;
+        });
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        lists.Count.ShouldBe(then == PauseThen.ASecondList ? 2 : 1);
+        (lists[^1].EnginePaused, Math.Round(host.FrameTime / host.IntervalPerTick, 3)).ShouldBe((paused, frameTicks));
+    }
+
+    /// <summary>
     /// **Paused, curtime leaves the remainder out** (B949): `_Host_RunFrame` sets `insimulation = IsPaused()`
     /// (`0x1801a6662`-`0x1801a6670`), so `CClientState::GetTime` (`0x1800a4320`) answers `GetClientTickCount() *
     /// interval` with no partial tick. Frames of a tick and a half leave half a tick over every other frame; the control
@@ -1068,9 +1151,9 @@ public sealed class DemoHostConformanceTests
     /// <summary>
     /// **Paused, a player's update resets his history** (B949): `C_BasePlayer::PostDataUpdate` ends `if (
     /// engine->IsPaused() || bForceEFNoInterp ) ResetLatched();` (`c_baseplayer.cpp:957-961`), and `Reset` leaves three
-    /// entries of the value just received (`interpolatedvar.h:740-751`). The pause arrives after the entities at tick 3,
-    /// so the updates at 4 and 5 are read paused: the origin history is three copies of 40. The control keeps each
-    /// packet's own X.
+    /// entries of the value just received (`interpolatedvar.h:740-751`). The pause is in tick 3's prelude, before its
+    /// entities, so the updates at 3, 4 and 5 are read paused: the origin history is three copies of 40. The control keeps
+    /// each packet's own X.
     /// </summary>
     [TestCase(false)]
     [TestCase(true)]
@@ -1126,16 +1209,9 @@ public sealed class DemoHostConformanceTests
             cycles.Add(host.Entities!.Get(Prop)!.Cycle[0]);
         }
 
-        cycles[3].ShouldBeGreaterThan(cycles[1], "the control: it was running before the pause");
-        if (paused)
-        {
-            cycles[3..].ShouldBe([cycles[2], cycles[2], cycles[2]]);
-        }
-        else
-        {
-            cycles[3..].ShouldBeInOrder(SortDirection.Ascending);
-            cycles[5].ShouldBeGreaterThan(cycles[3]);
-        }
+        // The fixture's 10 a second over a tick of curtime is 0.15 of a cycle a frame, from the first frame's 0. The frame
+        // that reads the pause still counted its tick, so curtime moved; the frames after it hold curtime and add none.
+        cycles.ShouldBe(paused ? [0f, 0.15f, 0.3f, 0.3f, 0.3f, 0.3f] : [0f, 0.15f, 0.3f, 0.45f, 0.6f, 0.75f], 0.0001f);
     }
 
     [Test]
