@@ -479,6 +479,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public bool HoldsFrame { get; set; }
 
     /// <summary>
+    /// Whether the host drew the frame shown at <paramref name="tick"/>: it has a frame, and the tick is within the whole tick
+    /// up to the one it last landed (a moment past it in the same tick is not drawn yet; B944 reviews 3-5). A seek holds the
+    /// host's frame only when this is so (D292; Fable, the lead, step 2a review 5).
+    /// </summary>
+    /// <param name="tick">The fractional tick shown.</param>
+    /// <returns>Whether that frame is the host's.</returns>
+    public bool Drew(double tick) =>
+        Playback is { Host.Frame: not null } && _asked is { } last && tick <= last && tick >= Math.Floor(last);
+
+    /// <summary>
     /// Whether a jump not yet landed would wait on the walk to land at <paramref name="tick"/> (D284), or already waited this
     /// host frame: the seek path holds the frame drawn while it would, as TF2's skip freezes the screen (D292).
     /// </summary>
@@ -593,7 +603,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // Held as a paused frame is (Gemini, review 2): a frame played up to the jump would otherwise draw its released gates.
         if (SeekHolds)
         {
-            if (playback.Host.Frame is null || _asked is not { } held || tick > held || tick < Math.Floor(held))
+            if (!Drew(tick))
             {
                 return false;
             }
@@ -613,7 +623,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // another of its paths (B944 reviews 1-4, D269). The seek path, which owns that, replaces them (group G).
         if (!interpolating)
         {
-            if (jumped || playback.Host.Frame is null || _asked is not { } last || tick > last || tick < Math.Floor(last))
+            if (jumped || !Drew(tick))
             {
                 return false;
             }

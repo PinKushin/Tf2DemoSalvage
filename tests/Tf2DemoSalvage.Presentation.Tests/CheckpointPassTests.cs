@@ -732,11 +732,20 @@ public sealed partial class CheckpointPassTests
         int drawn = seek.Timeline.FirstTick + 20;
         List<SceneProp> props = [];
 
+        for (int frame = 0; frame < 400 && playback.WaitsFor(drawn); frame++)
+        {
+            playback.WalkFrame().ShouldBeTrue();
+        }
+
         for (int tick = seek.Timeline.FirstTick; tick <= drawn; tick++)
         {
             moments.PropsAt(tick, props);
         }
 
+
+        // Shown, so the frame drawn is this demo's (review 5): a demo's first show is a seek, in one call here.
+        seek.Play(drawn);
+        moments.Drew(drawn).ShouldBeTrue("the control: the host drew the frame shown");
         int windowFirst = 450 - SceneCheckpoints.PreRollTicks;
         long hostDrawn = BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick);
         List<double> windowTicks = [];
@@ -813,6 +822,7 @@ public sealed partial class CheckpointPassTests
         seek.Frames.Holding.ShouldBeTrue("held, not landed in the call");
         seek.Shown.ShouldBeEmpty();
         moments.SeekHolds.ShouldBeTrue("the host holds its frame drawn and its jump");
+        moments.HoldsFrame.ShouldBeFalse("nothing of this demo was shown, so the frame drawn is not the host's (review 5)");
         seek.Frames.Skip.ShouldBe(before, "nothing published while held (review 2)");
 
         seek.Frames.DropSkip();
@@ -868,13 +878,16 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
-    /// **A pause pressed while a seek is held is the pause the next seek lands with** (D292; Sonnet, Fable, Gemini, the lead,
-    /// step 2a review 4): a held frame's demo time is zero whatever the transport does, so `StepSkip` reads the transport's
-    /// pause each held frame, and a jump that ends the hold begins from it. A paused seek's window plays its target, and its
-    /// landing shows it again (D270). The control: the held seek was made while playing, and the target's window ticks.
+    /// **A jump that ends a hold lands with the transport's pause, not the held frames'** (D292; every seat, step 2a review 4;
+    /// Fable, review 5): a held frame covers no demo time whatever the transport does, as production's held clock gives it,
+    /// so `StepSkip` reads the transport's pause each held frame and the held seek carries it. A paused seek's window plays
+    /// its target, and its landing shows it again; a playing one's stops short of it (D270). The control: the held seek was
+    /// made while playing.
     /// </summary>
-    [Test]
-    public void Show_AJumpEndingAHoldPausedWhileHeld_LandsPaused()
+    /// <param name="pausedWhileHeld">Whether the transport is paused while the seek is held.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_AJumpEndingAHold_LandsWithTheTransportsPause(bool pausedWhileHeld)
     {
         Seeker seek = new() { Playing = true };
         using DemoPlayback playback = new(
@@ -909,18 +922,20 @@ public sealed partial class CheckpointPassTests
         seek.Show(450d);
         seek.Frames.Holding.ShouldBeTrue("the control: held while playing");
 
-        seek.Playing = false;
+        seek.Playing = !pausedWhileHeld;
+        seek.DemoSeconds = 0d;
         seek.Frames.StepSkip(seek.Frame(450d));
         seek.Frames.Holding.ShouldBeTrue("still held");
         jumps = 2;
         seek.Show(near);
+        seek.DemoSeconds = null;
 
         for (int frame = 0; frame < 400 && seek.Frames.Skipping; frame++)
         {
             seek.Frames.StepSkip(seek.Frame(near));
         }
 
-        windowTicks.ShouldContain(near, "a paused seek's window plays its target (End = target + 1)");
+        windowTicks.Contains(near).ShouldBe(pausedWhileHeld, "a paused seek's window plays its target (End = target + 1)");
     }
 
     /// <summary>
@@ -1645,8 +1660,11 @@ public sealed partial class CheckpointPassTests
         /// <summary>A played frame: the transport moved without a jump (D221).</summary>
         public void Play(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, _jumps);
 
+        /// <summary>The frame's demo time, when not the transport's: a held frame's is zero while playing (D292).</summary>
+        public double? DemoSeconds { get; set; }
+
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, Playing, false, null, 1280, 720, 0.016f, Playing ? Timeline.IntervalPerTick : 0d, true, true, true, 2048, 50);
+            new(Timeline, null, null, (int)shown, shown, Playing, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing ? Timeline.IntervalPerTick : 0d), true, true, true, 2048, 50);
 
         private ViewFrame Shows(double shown)
         {

@@ -4863,6 +4863,16 @@ round 2 was a reader **inferring** the hold from state the hold changes as a sid
 clock, a show's answer, a flag that covered begun seeks too). The method changed to the presenter **stating** it: the
 transport's pause read each held frame, and `HoldsFrame` set by the hold itself and by nothing else.
 
+**Review 5: one flag, two meanings.** The method held, and what was left was a flag doing two jobs. `_models.Paused`
+says "this frame covers no demo time", which decides whether a frame walks animation events (B541), and it also decided
+whether a seek lands paused (its window plays the target). Round 4 read the transport's pause into it on held frames
+and guarded it from the frame's own value, so a seek that began and landed inside one call left the guard set and the
+next frame's events read the wrong answer (Fable, the lead). The held seek now carries its landing pause itself, applied
+for the seek's begin and given back after, and the guard is deleted. The corpse flag had the same shape: "held" stood in
+for "the host drew the frame shown", which a held frame the timeline drew (the demo's first show, or a frame the host
+had not reached) is not. It is set now from the same predicate the host's held answer uses (`TimelineMoments.Drew`), so
+corpses and props agree on whose frame is held.
+
 **What TF2 does, for comparison** (finding 118, Seeking): `demo_gototick` reads ahead with the screen frozen, every
 packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The
 frozen screen is the same; what runs behind it differs by the snapshots, D283's one addition.
