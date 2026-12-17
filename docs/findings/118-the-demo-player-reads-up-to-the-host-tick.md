@@ -4935,6 +4935,21 @@ source (`TimelineMoments`) still answers every class the host does not play from
 `DemoHost` alone has no scene to pose until the host builds the prop and player lists. So the order is: host-built
 lists, then the one walk, then the window stepping host frames, then the deletions.
 
+**What the host does not yet build** (*read*, a second Sonnet census of every `IMomentSource` member, cited). The host
+already answers the interval, the frame start, the round state, holiday and scenario rules, the server time, the
+recorder, model changes and the corpse list. It does not build the two lists the scene draws from: `PropsAt` and
+`PlayersAt` both come from the timeline's tracks, and the host only overlays its pose on the props of the classes it
+plays (`TimelineMoments.Play`: doors, dynamic props, projectiles; players pose only). Also missing on the host: the
+vision history (`LocalVision`), per-tick charge and dormancy history, and the bone-setup record (B878). The corpse list
+is the smallest slice, but `RagdollProps.Fill` runs inside `PropsAt`, so moving it alone leaves the dependency in place.
+
+**The host prop builder, and how it stays one rule.** A track's identity fields (`ScenePropFacts`: model, class, team,
+parent and attachment, ownership, bone merge, econ item, effects, move type, vision models) are written by the
+timeline's build pass into each track's `internal set` properties from the decoded updates, then stamped by tick.
+The host holds the same decoded state per entity (`DemoHost.Table`, `ClientEntityList`). So the builder is not a second
+derivation: the per-update rule that fills a track's facts becomes one function of an entity's state, which the
+timeline's pass and the host's per-frame list both call. Next step: list every writer of those properties.
+
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,
 `StepSkip`, `FinishSkip`, `DropSkip`, `SkipsAcrossFrames`, `Skipping`, `HostFrame`, `Skip`, `Holding`),
 `ViewerPresenter` (`DropSkip` three times, `Follow`, `RestartSeek`, `CameraAt`, `FollowedAt`), `ViewerPresenter.Sound`
