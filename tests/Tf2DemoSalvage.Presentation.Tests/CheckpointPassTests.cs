@@ -291,8 +291,14 @@ public sealed partial class CheckpointPassTests
     /// frame reads on from 931, the nearest kept state behind it; adopting the first crossed (665) read on from three spacings
     /// back. The controls: approximate before the frame, exact after, and one adoption.
     /// </summary>
-    [Test]
-    public void Seek_ApproximateThenAFrameCrossingThreeCheckpoints_AdoptsTheNewest()
+    /// <param name="clientStopped">
+    /// Whether the client's clock as last placed is stopped while the transport plays, as in a recorded pause or the frame
+    /// after a resume: the adoption asks the transport, since `Snap` declines a playing one (Sonnet, Fable, Gemini, step 2a
+    /// review 8).
+    /// </param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Seek_ApproximateThenAFrameCrossingThreeCheckpoints_AdoptsTheNewest(bool clientStopped)
     {
         using ManualResetEventSlim gate = new();
         Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = true };
@@ -305,6 +311,7 @@ public sealed partial class CheckpointPassTests
 
         gate.Set();
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        seek.Client = clientStopped ? false : null;
         seek.Frames.StepSkip(seek.Frame(950d)).ShouldBeFalse("no clock held");
         seek.Play(950d);
 
@@ -1849,7 +1856,7 @@ public sealed partial class CheckpointPassTests
         }
 
         /// <summary>A played frame: the transport moved without a jump (D221).</summary>
-        public void Play(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, _jumps);
+        public void Play(double tick) => Frames.ShowMomentOver(Window(tick), tick, null, Shows, _jumps);
 
         /// <summary>The frame's demo time, when not the transport's: a held frame's is zero while playing (D292).</summary>
         public double? DemoSeconds { get; set; }
@@ -1859,7 +1866,7 @@ public sealed partial class CheckpointPassTests
         /// while a seek is held, and the transport's own pause beside it (step 2a review 7).
         /// </summary>
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing ? Timeline.IntervalPerTick : 0d), true, true, true, 2048, 50, TransportPaused: !Playing);
+            new(Timeline, null, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing && !Frames.Holding ? Timeline.IntervalPerTick : 0d), true, true, true, 2048, 50) { TransportPaused = !Playing };
 
         private ViewFrame Shows(double shown)
         {

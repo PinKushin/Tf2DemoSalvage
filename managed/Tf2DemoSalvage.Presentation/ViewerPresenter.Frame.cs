@@ -10,13 +10,12 @@ namespace Tf2DemoSalvage.Presentation;
 /// <summary>What a window knows of the frame it is drawing: the transport, the tick it showed, its size, its clock.</summary>
 /// <param name="Tick">The transport's whole tick.</param>
 /// <param name="ShownTick">The moment last shown, which may fall between ticks.</param>
-/// <param name="Playing">Whether the transport is playing.</param>
+/// <param name="Playing">The client's running clock as last placed: the transport playing, no seek held, no recorded pause.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels.</param>
 /// <param name="ViewportHeight">The viewport's height in pixels.</param>
 /// <param name="FrameSeconds">How long the last frame took.</param>
 /// <param name="DemoFrameSeconds">Demo time the last frame covered: zero while paused.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which a pause recorded in the demo is not: everything drawn holds (D279).</param>
-/// <param name="TransportPaused">Whether the transport itself is paused, which neither a held seek nor a recorded pause is: what a seek plays and lands as (D270, D292).</param>
 public readonly record struct WindowFrame(
     int Tick,
     double ShownTick,
@@ -25,8 +24,11 @@ public readonly record struct WindowFrame(
     int ViewportHeight,
     float FrameSeconds,
     double DemoFrameSeconds,
-    bool ViewerPaused = false,
-    bool TransportPaused = false);
+    bool ViewerPaused = false)
+{
+    /// <summary>Whether the transport itself is paused, which neither a held seek nor a recorded pause is: what a seek plays and lands as (D270, D292).</summary>
+    public required bool TransportPaused { get; init; }
+}
 
 /// <summary>What the presenter asks of the window at its own moment — attached once, read when needed (D214).</summary>
 /// <param name="Frame">The window's frame facts as they are now.</param>
@@ -123,8 +125,10 @@ public sealed partial class ViewerPresenter
             _settings.ShadowMaxRendered,
             _settings.Shadows,
             SpeakingNow,
-            window.ViewerPaused,
-            window.TransportPaused);
+            window.ViewerPaused)
+        {
+            TransportPaused = window.TransportPaused,
+        };
 
     /// <summary>
     /// `IsPlayerSpeaking` for the demo on screen (B549): only its own plan's, so one replaced before the next sound pass speaks
@@ -203,10 +207,12 @@ public sealed partial class ViewerPresenter
 
     /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
-    /// <param name="playing">Whether the transport plays now: the frame's own, which the window's last placed frame does not yet
-    /// know (B876 review 8, 5c — an owed rebuild begun here reads it).</param>
-    /// <remarks>Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1).</remarks>
-    public bool StepSkip(bool playing) => _effects.StepSkip(ViewFrameNow with { Playing = playing });
+    /// <remarks>
+    /// Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1). The frame's
+    /// <see cref="ViewFrame.TransportPaused"/> is the transport now, which an owed rebuild begun here reads (B876 review 8, 5c;
+    /// step 2a review 8).
+    /// </remarks>
+    public bool StepSkip() => _effects.StepSkip(ViewFrameNow);
 
     /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
     /// <param name="open">True at the frame's start, false at its end.</param>

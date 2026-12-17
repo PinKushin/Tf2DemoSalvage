@@ -155,7 +155,7 @@ public sealed class SeekPoseProbe : IProbe
 
         // Paused, as a `--shot` is: the frame covers no demo time.
         ViewFrame Frame(double shown, float frameSeconds) =>
-            new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, frameSeconds, 0d, true, true, true, 2048, 50);
+            new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, frameSeconds, 0d, true, true, true, 2048, 50) { TransportPaused = true };
 
         ViewFrame Show(double shown)
         {

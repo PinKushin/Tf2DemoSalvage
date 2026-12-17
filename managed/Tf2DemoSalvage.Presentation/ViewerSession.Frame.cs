@@ -84,10 +84,11 @@ public sealed partial class ViewerSession
             // The viewer's own pause, never a pause recorded in the demo (D279); a paused seek's frames are paused ones too, so
             // each lands where a playthrough would be (D270). So is a frame held while a seek's jump waits (D292): TF2's skip
             // freezes the screen (Fable, Sonnet, Gemini, step 2a review 2).
-            !_transport.Playing || _presenter.Holding,
-
+            !_transport.Playing || _presenter.Holding)
+        {
             // The transport alone: what a seek plays and lands as (step 2a review 7).
-            !_transport.Playing);
+            TransportPaused = !_transport.Playing,
+        };
 
     /// <summary>What this window knows that a camera needs: the transport's tick, the tick last shown, its shape.</summary>
     private CameraWindow CameraWindowNow =>
@@ -831,7 +832,7 @@ public sealed partial class ViewerSession
     {
         // **The demo's clock waits while a skip reads ahead** (B708): the frame's work is the skip's batch, and the frame it lands on
         // shows the tick asked for, with playback going on from there by the next frame's time and not the walk's.
-        if (_presenter.StepSkip(_transport.Playing))
+        if (_presenter.StepSkip())
         {
             _playback.HoldClock();
         }

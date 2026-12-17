@@ -330,7 +330,7 @@ public sealed class CheckpointPassProbe : IProbe
             NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
-            new(live.Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+            new(live.Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50) { TransportPaused = true };
 
         frames.Follow(held);
 
@@ -389,7 +389,7 @@ public sealed class CheckpointPassProbe : IProbe
             NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
-            new(live.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true, 2048, 50);
+            new(live.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };
 
         ViewFrame Shows(double shown)
         {

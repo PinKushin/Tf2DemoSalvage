@@ -191,11 +191,11 @@ public sealed class FramePresenterSeekTests
         public DemoTimeline Demo { get; set; } = Timeline;
 
         private ViewFrame Frame(double shown, double demoFrameSeconds) =>
-            new(Demo, null, null, (int)shown, shown, demoFrameSeconds > 0d, false, null, 1280, 720, 0.016f, demoFrameSeconds, true, true, true, 2048, 50, TransportPaused: demoFrameSeconds == 0d);
+            new(Demo, null, null, (int)shown, shown, demoFrameSeconds > 0d, false, null, 1280, 720, 0.016f, demoFrameSeconds, true, true, true, 2048, 50) { TransportPaused = demoFrameSeconds == 0d };
 
         /// <summary>One frame's step of the seek: the host's frame over the open demo.</summary>
         public bool Step() =>
-            Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, 0f, 0d, true, true, true, 2048, 50));
+            Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, 0f, 0d, true, true, true, 2048, 50) { TransportPaused = true });
     }
 
     /// <summary>
@@ -341,7 +341,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.Skipping.ShouldBeTrue("the control: a seek under way");
 
         seek.Frames.DrawOver(
-            new ViewFrame(seek.Demo, null, null, 150, 150d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50),
+            new ViewFrame(seek.Demo, null, null, 150, 150d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50) { TransportPaused = true },
             new FreeCamera(),
             device);
 
@@ -364,7 +364,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.Skipping.ShouldBeTrue("the control: a seek under way");
 
         seek.Frames.DrawOver(
-            new ViewFrame(seek.Demo, null, null, 150, 150d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50),
+            new ViewFrame(seek.Demo, null, null, 150, 150d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50) { TransportPaused = true },
             new FreeCamera(),
             device);
 

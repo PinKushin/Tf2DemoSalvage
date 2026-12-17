@@ -91,7 +91,8 @@ public sealed partial class FramePresenter
         // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
         // the moment is shown because its pose follows, and reads it. A held frame covers no demo time, so it is paused here
         // too (D292); a seek's own pause is the transport's, read when it begins and lands (Fable, step 2a reviews 5-6).
-        _models.Paused = frame.DemoFrameSeconds == 0d;
+        _framePaused = frame.DemoFrameSeconds == 0d;
+        _models.Paused = _framePaused;
 
         ShowMomentNow(tick);
     }
@@ -168,9 +169,9 @@ public sealed partial class FramePresenter
             return;
         }
 
-        // The frame's own moment, after any seek this show finished: posed with the frame's own pause, not that landing's
-        // (Sonnet, the lead, step 2a review 7).
-        _models.Paused = _frame.DemoFrameSeconds == 0d;
+        // The frame's own moment, after any seek this show finished: posed with the frame's own pause as it was given, not
+        // that landing's, nor one read again from a frame its shows replaced (Sonnet, the lead, step 2a reviews 7-8).
+        _models.Paused = _framePaused;
         ReplayModelDecals((int)tick);
         ShowOnly(tick);
     }
@@ -501,7 +502,9 @@ public sealed partial class FramePresenter
     /// </remarks>
     private bool AdoptCrossed((DemoTimeline Timeline, int Target, double Tick, int Landed) owed, double tick)
     {
-        if (!_frame.Playing || _jumpsNow != _jumpsSkipped || !ReferenceEquals(_frame.Timeline, owed.Timeline) ||
+        // The transport, not the client's clock, which a recorded pause stops while `Snap` declines a playing transport
+        // (Sonnet, Fable, Gemini, step 2a review 8).
+        if (_frame.TransportPaused || _jumpsNow != _jumpsSkipped || !ReferenceEquals(_frame.Timeline, owed.Timeline) ||
             _pass is not { } pass || !ReferenceEquals(pass.Serves, owed.Timeline))
         {
             return false;
@@ -607,7 +610,7 @@ public sealed partial class FramePresenter
 
         // **Playing, nothing is rebuilt here** (B876 review 8 item 2): the frame that crosses a kept checkpoint adopts it in place
         // (`AdoptCrossed`), with no clock held and no frame drawn behind the transport. Paused, the full rebuild below.
-        if (frame.Playing || !pass.Covers(owed.Target))
+        if (!frame.TransportPaused || !pass.Covers(owed.Target))
         {
             return false;
         }
@@ -775,7 +778,9 @@ public sealed partial class FramePresenter
             // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
             // window's last played frame, and the landing the paused frame after it. **So is a seek to a fraction** (review 8,
             // 5b): the playthrough's frame before 500.5 is 500's own, and the landing is the fraction's.
-            End = (LandsPaused(timeline, tick) || tick > target) && target > first ? target + 1 : target,
+            // The transport alone: inside a recorded pause the playthrough has no running frame at the target to play, so
+            // only the landing asks the recorded pause (`LandsPaused`; Sonnet, Fable, Gemini, the lead, step 2a review 8).
+            End = (_frame.TransportPaused || tick > target) && target > first ? target + 1 : target,
         };
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
@@ -809,6 +814,9 @@ public sealed partial class FramePresenter
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
+
+    /// <summary>The pause of the frame <see cref="ShowMomentOver"/> was given: no demo time covered (B541).</summary>
+    private bool _framePaused;
 
     /// <summary>Whether a seek waits to begin while its jump waits on the walk: the frame draws the tick shown last, paused (D292).</summary>
     public bool Holding => _heldSeek is not null;
@@ -1113,10 +1121,10 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>
-    /// Whether a seek to <paramref name="tick"/> lands on a paused frame, asked of this frame when the seek begins (its window
-    /// then plays the target, D270) and again when it lands (the landing's pose): the transport paused, or the demo's own
-    /// recorded pause at the tick, whose frames cover no demo time. Not the frame's no-demo-time flag, nor the client's
-    /// running clock, which a held seek also stops (D292; Fable, step 2a review 5; every seat, reviews 6-7).
+    /// Whether a seek to <paramref name="tick"/> lands on a paused frame, asked of this frame when it lands (the landing's
+    /// pose): the transport paused, or the demo's own recorded pause at the tick, whose frames cover no demo time. Not the
+    /// frame's no-demo-time flag, nor the client's running clock, which a held seek also stops (D292; Fable, step 2a review
+    /// 5; every seat, reviews 6-8). The window's end asks the transport alone (review 8).
     /// </summary>
     private bool LandsPaused(DemoTimeline timeline, double tick) => _frame.TransportPaused || timeline.ServerPausedAt(tick);
 

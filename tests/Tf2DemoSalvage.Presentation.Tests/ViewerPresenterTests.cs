@@ -1612,7 +1612,7 @@ public sealed class ViewerPresenterTests
                 {
                     Frames++;
 
-                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused);
+                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused) { TransportPaused = true };
                 },
                 shown =>
                 {

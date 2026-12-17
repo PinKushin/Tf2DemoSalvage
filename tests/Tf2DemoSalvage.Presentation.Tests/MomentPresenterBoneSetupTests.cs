@@ -78,7 +78,7 @@ public sealed class MomentPresenterBoneSetupTests
             NullLogger.Instance,
             NullLogger.Instance);
         ViewFrame Frame(double shown) =>
-            new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, timeline.IntervalPerTick, true, true, true, 2048, 50);
+            new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, timeline.IntervalPerTick, true, true, true, 2048, 50) { TransportPaused = false };
         ViewFrame Shows(double shown)
         {
             presenter.Show(shown, View() with { Playing = true });

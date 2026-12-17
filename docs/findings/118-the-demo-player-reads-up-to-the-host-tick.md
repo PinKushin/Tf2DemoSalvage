@@ -4875,8 +4875,11 @@ when it begins, for whether its window plays the target, and again when it lands
 found it asking the wrong thing. `ViewFrame.Playing` reads like the transport and is the client's running clock as the
 window last placed it, a frame behind and stopped by the hold itself; the rigs had always filled it from the transport,
 so no test could tell them apart until Fable's filled it as production does. The transport now has its own field
-(`TransportPaused`), and the question is one predicate (`LandsPaused`): the transport paused, or the demo's own recorded
-pause at the tick. The frame's flag means only "no demo time", and a held frame sets it. The corpse flag had the same shape: "held" stood in
+(`TransportPaused`), required, so no frame can be built without saying what the transport is; review 8 found that its
+default had already turned three probes' paused seeks into playing ones. The window's end asks the transport alone; the
+landing asks the transport or the demo's own recorded pause at the tick (`LandsPaused`), since inside a recorded pause
+the playthrough has no running frame at the target to play. The frame's flag means only "no demo time", and a held
+frame sets it. The corpse flag had the same shape: "held" stood in
 for "the host drew the frame shown", which a held frame the timeline drew (the demo's first show, or a frame the host
 had not reached) is not. It is set now from the same predicate the host's held answer uses (`TimelineMoments.Drew`), so
 corpses and props agree on whose frame is held.

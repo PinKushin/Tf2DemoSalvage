@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Game">The opened install, or null.</param>
 /// <param name="Tick">The transport's whole tick.</param>
 /// <param name="ShownTick">The moment last shown, fraction included — what the players are posed at.</param>
-/// <param name="Playing">Whether the demo is playing.</param>
+/// <param name="Playing">The client's running clock as the window last placed it: the transport playing, no seek held, no recorded pause. Not the transport (<see cref="TransportPaused"/>).</param>
 /// <param name="FirstPerson">Whether the view is a player's own.</param>
 /// <param name="Followed">The entity the camera follows, or null.</param>
 /// <param name="ViewportWidth">The viewport's width in pixels.</param>
@@ -38,10 +38,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Shadows">`r_shadows`: whether any shadow is drawn (B702).</param>
 /// <param name="Speaking">Who is speaking (`VoicePresenter.Speaking`), for the head labels; null where no voice plays.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which a pause recorded in the demo is not: everything drawn holds (D279).</param>
-/// <param name="TransportPaused">
-/// Whether the transport itself is paused: what a seek plays and lands as (D270, D292). Not <paramref name="Playing"/>, the
-/// client's running clock, which a held seek and a recorded pause also stop (every seat, step 2a review 7).
-/// </param>
 public readonly record struct ViewFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -66,9 +62,15 @@ public readonly record struct ViewFrame(
     int ShadowMaxRendered = Scene.ProjectedShadows.ShadowCasters.MaxRendered,
     bool Shadows = true,
     IReadOnlySet<int>? Speaking = null,
-    bool ViewerPaused = false,
-    bool TransportPaused = false)
+    bool ViewerPaused = false)
 {
+    /// <summary>
+    /// Whether the transport itself is paused: what a seek plays and lands as (D270, D292). Not <see cref="Playing"/>, the
+    /// client's running clock, which a held seek and a recorded pause also stop (every seat, step 2a review 7). Required, so
+    /// every frame built states it: a default made paused builders seek as playing (every seat, review 8).
+    /// </summary>
+    public required bool TransportPaused { get; init; }
+
     /// <summary>
     /// `gpGlobals->curtime` in ticks (<see cref="DemoTimeline.CurTickAt"/>) at the moment shown: held by a server pause
     /// (B880 review 14, item 1) and moved by a slam (item 5).
