@@ -50513,10 +50513,12 @@ Found in B949's review round 5 census (Sonnet and Fable, independently). `Record
 `m_iMovementStunParity` changed. Prediction compares it with curtime, which is the tick base's
 (`prediction.cpp:894`): in `StunFadeUnknown`, in the restored stun's lerp target, and in `TfGameMovement`'s
 `StunExpireTime > CurTime`. The engine stamps it from the client's curtime, which runs on the server's clock
-(`tf_player_shared.cpp:1442-1447`). *Measured* by Fable with the `tick-offset` probe: demo minus server tick is -12,728
-on every z1800 snapshot and about -2,012 to -2,152 on the live POV demo, so the stun end lands about 191 s (z1800) or
-30 s (live) early. Any stun shorter than that then reads as already over: `StunFadeUnknown` declines prediction for its
-whole length, and a restored stun is not lerped. This is on the host's path, not only the timeline's. Every stun
+(`tf_player_shared.cpp:1442-1447`). *Measured* by Fable with the `tick-offset` probe: demo minus server tick is about
+-2,012 to -2,152 on a live POV demo (the file was not recorded in the review), so the stun end lands about 30 s early.
+z1800's -12,728 (`docs/SPEC.md`) is the same offset, but z1800 is SourceTV, with no recorder commands to predict. Any
+stun shorter than the offset then reads as already over, and `StunFadeUnknown` declines prediction for its whole
+length; it returns before the restored stun's lerp target is reached, so declined prediction is the only effect. This
+is on the host's path, not only the timeline's. Every stun
 fixture sets the packet tick equal to the tick base, so none can see it. *Not measured*: an actual stun in a real demo.
 Two smaller problems sit in the same check:
 - `lastCommandTime` is the tick base after the last command, one tick past the curtime that command ran at. The fade
@@ -50575,8 +50577,9 @@ each read from the engine (*read from published source* where an SDK line is cit
   accumulated it as a float, the same drift (review round 4, Fable and the lead). Movement no longer advances curtime
   itself; prediction sets it from the tick base before each command, as `RunCommand` does. Round 5 was a census of
   every float game time on the prediction path, in place of a free review (D269), and found one more: the deploy time
-  walked back as a float subtraction from a later curtime. It is now one multiply of the switching command's tick base,
-  which differs at a tick base past about 4.3 million (Fable). The census's clock mismatch is B950.
+  walked back as a float subtraction from a later curtime. It is now one multiply of the switching command's tick base.
+  The two values differ at almost every tick base; the Atomizer's 0.7 s verdict starts to differ past about 4.3
+  million (Fable, sampled). The census's clock mismatch is B950.
   Where a packet carries no `m_nTickBase` (a table that does not declare it), the host's entity reads 0 and the
   recorder's restore falls back to the packet tick, so every check errors and resets. The engine's would too: its
   networked copy would hold whatever the table left, not the predicted value. *Measured, unexplained*: a review seat
@@ -50586,7 +50589,8 @@ each read from the engine (*read from published source* where an SDK line is cit
 - **The deploy time is walked back, not kept.** The engine stores `m_flLastDeployTime` on the weapon when it deploys. The
   port finds it by walking the recorded commands back from the acknowledgement, counting a tick for each that ran
   unpaused, up to the Atomizer's 0.7 s window. The walk is bounded by that window, so a gap in the recorded commands
-  costs at most the window (`LastDeployTime_AGapFarPastTheWindow_AsksOnlyTheWindow`). Which commands ran paused comes from the ring, which holds 90 (about
+  costs at most the window (`LastDeployTime_AGapFarPastTheWindow_AsksOnlyTheWindow`), and by the ring's 90 sequences,
+  since paused commands add no tick (`LastDeployTime_APauseFarPastTheRing_AsksOnlyTheRing`; review round 6, the lead). Which commands ran paused comes from the ring, which holds 90 (about
   1.35 s at 66 ticks a second). Inside a pause longer than that the walk reads slots the ring has reused, so the
   deploy time it finds can be wrong. Carrying the deploy time on the predicted weapon, as the engine does, removes the
   limit (review round 3, Fable). Not tested past the ring.

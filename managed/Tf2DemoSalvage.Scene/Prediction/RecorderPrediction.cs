@@ -199,18 +199,22 @@ public sealed class RecorderPrediction
         int behind = 0;
         int next = acknowledged + 1;
 
+        // The ring answers for its last MULTIPLAYER_BACKUP sequences only, so the walk goes no further back: paused
+        // commands add no tick, and without this a long pause would walk the whole recording every frame.
+        int oldest = next - CommandBuffer.MultiplayerBackup;
+
         for (int index = FirstAfter(commands, acknowledged) - 1; index >= 0; index--)
         {
             RecordedUserCommand command = commands[index];
-            // Backwards and bounded by the window, so a gap in the recorded commands costs at most the window.
-            for (int sequence = next - 1; sequence >= command.Sequence && behind <= window; sequence--)
+            // Backwards, bounded by the window (in unpaused ticks) and by the ring (in sequences).
+            for (int sequence = next - 1; sequence >= command.Sequence && sequence >= oldest && behind <= window; sequence--)
             {
                 behind += ranPaused?.Invoke(sequence) == true ? 0 : 1;
             }
 
             next = command.Sequence;
 
-            if (behind > window)
+            if (behind > window || command.Sequence < oldest)
             {
                 break;
             }

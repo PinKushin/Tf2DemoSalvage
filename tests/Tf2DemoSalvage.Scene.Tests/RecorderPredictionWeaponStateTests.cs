@@ -249,6 +249,22 @@ public sealed class RecorderPredictionWeaponStateTests
         (deployed, asked).ShouldBe((null, 48));
     }
 
+    /// <summary>
+    /// A paused command adds no tick, so across a pause the window never fills; the walk stops instead at the ring's
+    /// `MULTIPLAYER_BACKUP` (90) sequences, the furthest it can answer for, and finds no deploy.
+    /// </summary>
+    [Test]
+    public void LastDeployTime_APauseFarPastTheRing_AsksOnlyTheRing()
+    {
+        int asked = 0;
+
+        float? deployed = RecorderPrediction.LastDeployTime(
+            Commands(switchAt: 8, to: 30), acknowledged: 100_000, activeWeapon: 30, activeBefore: _ => 31, tickBase: 100, Interval,
+            _ => ++asked > 0);
+
+        (deployed, asked).ShouldBe((null, 90));
+    }
+
     private static List<RecordedUserCommand> Commands(int switchAt, int to, int count = 12) =>
         [.. Enumerable.Range(1, count).Select(sequence => new RecordedUserCommand(
             sequence, sequence, new UserCommand(sequence, sequence, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, sequence == switchAt ? to : 0, 0, 0, 0, 0)))];
