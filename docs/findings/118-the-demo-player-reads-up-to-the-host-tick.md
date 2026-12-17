@@ -4929,6 +4929,12 @@ ticks become the host's replayed frames":
 - **The checkpoint pass, its snap and adoption, and `LightStep`'s own clock go;** the held seek is the host's
   `WaitsFor` (`DemoPlayback.cs:689`) already.
 
+**And it reorders the group.** Reading `CheckpointPass` showed why the one walk cannot come first: the pass poses its
+scene on a whole second `DemoTimeline` of its own (`CheckpointPass.Run`, `Posing.Timeline`), because the scene's
+source (`TimelineMoments`) still answers every class the host does not play from the timeline. A walk driven by a
+`DemoHost` alone has no scene to pose until the host builds the prop and player lists. So the order is: host-built
+lists, then the one walk, then the window stepping host frames, then the deletions.
+
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,
 `StepSkip`, `FinishSkip`, `DropSkip`, `SkipsAcrossFrames`, `Skipping`, `HostFrame`, `Skip`, `Holding`),
 `ViewerPresenter` (`DropSkip` three times, `Follow`, `RestartSeek`, `CameraAt`, `FollowedAt`), `ViewerPresenter.Sound`
