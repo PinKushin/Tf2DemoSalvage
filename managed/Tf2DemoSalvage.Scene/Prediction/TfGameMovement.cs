@@ -273,7 +273,6 @@ public sealed class TfGameMovement
         // FullWalkMove — is overwritten here with nothing reading it between, so none of them is ported (D180).
         _player.OldButtons = _buttons;
         _player.OldForwardMove = _forwardMove;
-        _player.CurTime += frametime;
 
         if (_noWorld)
         {

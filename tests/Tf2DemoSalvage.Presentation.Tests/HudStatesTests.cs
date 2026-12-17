@@ -87,18 +87,19 @@ public sealed class HudStatesTests
 
     /// <remarks>
     /// `engine->IsPaused()` for the crosshair (B949): a demo pausing at tick 10 is paused at 15 and not at 5 on the timeline;
-    /// given a host, the host's pause is read instead, so a host played past a recorded pause answers paused for a timeline
-    /// tick of 5, and a host over the same demo without the pause does not.
+    /// given a host, the host's pause is read instead and the timeline's not at all: over the timeline of the paused demo, a
+    /// host played past the recorded pause answers paused at tick 5, where the timeline is not, and a host over the same
+    /// demo without the pause answers unpaused at 15, where the timeline is paused.
     /// </remarks>
-    /// <param name="recordedPause">Whether the packet at tick 10 carries `svc_SetPause`.</param>
-    /// <param name="hostPaused">The host's answer.</param>
-    [TestCase(false, false)]
-    [TestCase(true, true)]
-    public void For_ARecordedPause_IsTheEnginesPause(bool recordedPause, bool hostPaused)
+    /// <param name="hostRecordedPause">Whether the host's demo carries `svc_SetPause` at tick 10.</param>
+    /// <param name="tick">The timeline tick asked.</param>
+    [TestCase(false, 15)]
+    [TestCase(true, 5)]
+    public void For_ARecordedPause_IsTheEnginesPause(bool hostRecordedPause, int tick)
     {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithMessagesAt((10, [new Core.Net.SetPauseMessage(true)])));
         byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
-            (10, recordedPause ? [new Core.Net.SetPauseMessage(true)] : []));
-        DemoTimeline timeline = DemoTimeline.Build(demo);
+            (10, hostRecordedPause ? [new Core.Net.SetPauseMessage(true)] : []));
         System.ReadOnlyMemory<byte> file = demo;
         using DemoHost host = new(
             [.. Core.Container.DemoCommandReader.Read(file[Core.Container.DemoHeader.SizeBytes..])],
@@ -111,7 +112,7 @@ public sealed class HudStatesTests
         }
 
         (HudStates.For(timeline, 5).EnginePaused, HudStates.For(timeline, 15).EnginePaused,
-            HudStates.For(timeline, 5, host: host).EnginePaused).ShouldBe((false, recordedPause, hostPaused));
+            HudStates.For(timeline, tick, host: host).EnginePaused).ShouldBe((false, true, hostRecordedPause));
     }
 
     /// <remarks>

@@ -39,8 +39,9 @@ tick base is one short of the predicted one. That is a prediction error, even wh
 curtime as a float and rounded it back to ticks for the comparison. That is arithmetic, and it fails on any long-running
 server: at a tick base of 2,208,000 (about nine hours at 66 ticks a second) curtime is 33,120 seconds, where one unit in
 the last place of a float is about a quarter of a tick, so a few dozen accumulated commands land a tick off and the
-exact comparison reports an error the engine never sees. Three review seats found it independently in round 3. The
-engine never makes that trip: `m_nTickBase` is an integer, and curtime is computed from it before each command
+exact comparison reports an error the engine never sees. Every review seat and the lead found it independently in
+round 3, and round 4 found the same accumulation still feeding the stun fade's last command time. The engine never
+makes that trip: `m_nTickBase` is an integer, and curtime is computed from it before each command
 (`prediction.cpp:894`, `:1635`). The port now carries the integer the same way.
 
 ## The wrong turn: "the teleport list covers `EF_NOINTERP`"

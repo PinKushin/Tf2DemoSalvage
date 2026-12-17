@@ -50550,7 +50550,10 @@ each read from the engine (*read from published source* where an SDK line is cit
   as the engine's integer, never recovered from a time: `PredictedCommand.TickBase` is the tick base the command ran at,
   and prediction sets curtime from it before each command (`prediction.cpp:894`, `:1635`). A first draft rounded the
   float change time back to ticks; a float holds a tick base past about 140,000 only to within a tick after a few dozen
-  commands (review round 3, Sonnet and the lead), which would have flagged a false error on a long-running server.
+  commands (review round 3, Sonnet, Fable, Gemini and the lead), which would have flagged a false error on a
+  long-running server. The stun fade's last command time is computed from the integer too: the first round
+  accumulated it as a float, the same drift (review round 4, Fable and the lead). Movement no longer advances curtime
+  itself; prediction sets it from the tick base before each command, as `RunCommand` does.
   Where a packet carries no `m_nTickBase` (a table that does not declare it), the host's entity reads 0 and the
   recorder's restore falls back to the packet tick, so every check errors and resets. The engine's would too: its
   networked copy would hold whatever the table left, not the predicted value. *Measured, unexplained*: a review seat
@@ -50569,10 +50572,11 @@ each read from the engine (*read from published source* where an SDK line is cit
   (D279). Missing from the first round (review round 3, Fable).
 - `svc_ServerInfo`'s clear (`0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0 to `+0x1bc`,
   `m_bPaused`: a second server info unpauses. A list built for a second `dem_datatables` takes the host's pause. The
-  host's table clock is not cleared: the host reads only that clock's interval, never its pause. A clear added to
-  `EntityStateTable.NoteClock` was deleted (D180): the timeline's loop handles the message and continues before
-  reaching it, so nothing reached it (review round 3, the lead). The timeline therefore still holds a pause across a
-  server info, a timeline-only gap D283 removes.
+  host's table clock is not cleared. A clear added to `EntityStateTable.NoteClock` in round 2 was deleted (D180).
+  The timeline's main walk handles the message and continues before reaching it (review round 3, the lead). The
+  host, the item look-ahead and the timeline's clock pass do hand it a server info, but none of them reads that
+  table's pause, so no assertion could notice the clear (review round 4, the lead). The timeline therefore still holds
+  a pause across a server info, a timeline-only gap D283 removes.
 
 Each site listed has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
 had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Build note*: the addresses

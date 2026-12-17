@@ -101,7 +101,7 @@ public sealed class TfHudCrosshairConformanceTests
     /// </remarks>
     [TestCase(false, true)]
     [TestCase(true, false)]
-    public void ShouldDraw_WhileTheServerIsPaused_IsHidden(bool paused, bool drawn)
+    public void ShouldDraw_ByTheServersPause_HidesOnlyWhilePaused(bool paused, bool drawn)
     {
         (TfHudCrosshair crosshair, _) = Painted(Alive("CTFRocketLauncher"));
 

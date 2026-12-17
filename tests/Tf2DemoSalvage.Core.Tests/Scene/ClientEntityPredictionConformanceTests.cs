@@ -660,7 +660,7 @@ public sealed class ClientEntityPredictionConformanceTests
         entity.ShouldSatisfyAllConditions(
             () => entity.Origin[0].ShouldBe(x),
             () => entity.Velocity[0].ShouldBe(speed),
-            () => entity.FinalPredictedTime.ShouldBe(((finalTick - 1) * Tick) + Tick));
+            () => entity.FinalPredictedTime.ShouldBe(finalTick * Tick));
     }
 
     /// <summary>

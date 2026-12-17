@@ -202,7 +202,7 @@ public sealed class RecorderPrediction
         for (int index = FirstAfter(commands, acknowledged) - 1; index >= 0; index--)
         {
             RecordedUserCommand command = commands[index];
-            for (int sequence = next - 1; sequence >= command.Sequence && behind <= window; sequence--)
+            for (int sequence = command.Sequence; sequence < next; sequence++)
             {
                 behind += ranPaused?.Invoke(sequence) == true ? 0 : 1;
             }
@@ -468,12 +468,15 @@ public sealed class RecorderPrediction
         // paused moves at a frame time of 0 (`:895`) and leaves his tick base where it was (`:975-978`; B949).
         bool timelinePaused = _timeline.ServerPausedAt(tick);
         bool[] paused = new bool[pending.Count];
-        float lastCommandTime = packetTime;
+        int lastTickBase = player.TickBase;
         for (int i = 0; i < pending.Count; i++)
         {
             paused[i] = pausedAt?.Invoke(i, pending[i].Sequence) ?? timelinePaused;
-            lastCommandTime += paused[i] ? 0f : _timeline.IntervalPerTick;
+            lastTickBase += paused[i] ? 0 : 1;
         }
+
+        // From the integer, never accumulated as a float, which drifts at a long-running server's tick base.
+        float lastCommandTime = lastTickBase * _timeline.IntervalPerTick;
 
         Func<int, bool>? ranPaused = read.Buffer is { } ring ? ring.RanPaused : null;
 

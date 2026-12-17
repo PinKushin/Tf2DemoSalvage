@@ -191,6 +191,41 @@ public sealed class RecorderPredictionInputTests
         frame.Commands.Select(command => command.TickBase).ShouldBe(Enumerable.Range(Base, 20));
     }
 
+    /// <summary>
+    /// **The stun fade's last command time is the integer tick base's** (B949): at a packet and tick base of 2,208,000,
+    /// twenty unpaused commands end at tick base 2,208,020, curtime 33,120.3, so the fade reaches 33,120.5. A movement
+    /// stun lasting 0.505 from the packet ends past it and prediction runs; 0.495 ends inside it and prediction declines.
+    /// Accumulated as a float instead, each 0.015 rounds to 1/64 at that magnitude, the sum lands 0.0125 late, and both
+    /// decline.
+    /// </summary>
+    /// <param name="duration">`m_flMovementStunTime`.</param>
+    /// <param name="predicts">Whether prediction runs.</param>
+    [TestCase(0.495f, false)]
+    [TestCase(0.505f, true)]
+    public void FrameThrough_AStunAtALargeTickBase_DeclinesOnlyInsideTheFade(float duration, bool predicts)
+    {
+        const int Base = 2_208_000;
+        ScenePlayer stunned = Recorder with
+        {
+            StunIndex = 0,
+            Conditions = new PlayerConditions(1 << PlayerConditions.Stunned, 0, 0, 0, 0),
+            StunFlags = 1, // TF_STUN_MOVEMENT, tf_shareddefs.h
+            MovementStunTime = duration,
+            MovementStunParity = 1,
+            Movement = new SceneLocalMovement { TickBase = Base },
+        };
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(Base, [stunned])],
+            PlayerFlagLayout.Current,
+            [.. Enumerable.Range(1, 20).Select(offset => Command(Base + offset, 5 + offset))],
+            [(Base, 5)],
+            Interval,
+            new ClientClock());
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+
+        (new RecorderPrediction(timeline, () => level).FrameThrough(Base + 20) is not null).ShouldBe(predicts);
+    }
+
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
         Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();

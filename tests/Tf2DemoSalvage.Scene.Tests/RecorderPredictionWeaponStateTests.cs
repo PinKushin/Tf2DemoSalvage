@@ -135,6 +135,38 @@ public sealed class RecorderPredictionWeaponStateTests
         frame.Commands[0].Velocity.Z.ShouldBe(airDash == 2 ? 268.3281572999747f - 6f : -12f, 1e-3f);
     }
 
+    /// <summary>
+    /// A switch among the commands prediction runs stamps the curtime that command runs at, its tick base's
+    /// (`prediction.cpp:894`, `:903-910`; B949), and the jump <paramref name="after"/> ticks later reads its own: 48 ticks,
+    /// 0.72 s, is outside the Atomizer's 0.7 s window and he dashes; 46, 0.69 s, is inside and he falls on, 12 a tick.
+    /// </summary>
+    /// <param name="after">Ticks from the switch to the jump.</param>
+    /// <param name="dashes">Whether the jump air-dashes.</param>
+    [TestCase(48, true)]
+    [TestCase(46, false)]
+    public void FrameThrough_ASwitchAmongThePredictedCommands_StampsItsOwnCurtime(int after, bool dashes)
+    {
+        SceneItem bat = new(30, "CTFBat", 450, new EconAttributeWire([], [], false), IsWeapon: true);
+        ScenePlayer scout = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f, ActiveWeapon: 31)
+        {
+            Items = [bat], Movement = new SceneLocalMovement { AirDash = 1 },
+        };
+        int jump = 3 + after;
+        List<RecordedUserCommand> commands = [.. Enumerable.Range(3, after + 1).Select(sequence => new RecordedUserCommand(
+            sequence + 97, sequence, new UserCommand(
+                sequence, sequence + 97, 0f, 0f, 0f, sequence == jump ? 450f : 0f, 0f, 0f, sequence == jump ? 1u << 1 : 0u, 0,
+                sequence == 3 ? 30 : 0, 0, 0, 0, 0)))];
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(100, [scout])], PlayerFlagLayout.Current, commands, [(100, 2)], Interval, new ClientClock());
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+        AttributeHooks hooks = new(ItemSchema.Read(Encoding.UTF8.GetBytes(AtomizerSchema)));
+        RecorderPrediction prediction = new(timeline, () => level) { Hooks = () => hooks };
+
+        PredictedFrame frame = prediction.FrameThrough(jump + 97).ShouldNotBeNull();
+
+        frame.Commands[^1].Velocity.Z.ShouldBe(dashes ? 268.3281572999747f - 6f : -12f * (after + 1), 1e-3f);
+    }
+
     /// <summary>`items_game.txt`'s attribute 250; item 450 is the Atomizer's definition, given only that attribute.</summary>
     private const string AtomizerSchema = """
         "items_game"

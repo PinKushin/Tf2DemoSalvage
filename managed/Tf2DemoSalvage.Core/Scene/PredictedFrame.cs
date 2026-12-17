@@ -18,7 +18,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <c>m_bEnginePaused</c> as it ran (B949): its <c>gpGlobals-&gt;frametime</c> was 0 (<c>prediction.cpp:895</c>), so his tick
 /// base did not advance past it (<c>:975-978</c>).
 /// </param>
-/// <param name="CurTime">The curtime it ran at where stated apart from <paramref name="TickBase"/>; null for the tick base's.</param>
+/// <param name="CurTime">
+/// A curtime stated apart from <paramref name="TickBase"/>, for a test whose times no whole tick reaches; null, the tick
+/// base's, everywhere in production. The engine has no such state (<c>prediction.cpp:894</c>, <c>:1635</c>).
+/// </param>
 public readonly record struct PredictedCommand(
     int TickBase,
     (float X, float Y, float Z) Origin,
@@ -29,10 +32,9 @@ public readonly record struct PredictedCommand(
     float? CurTime = null)
 {
     /// <summary>
-    /// <c>gpGlobals-&gt;curtime</c> as the command ran, <c>m_nTickBase · TICK_INTERVAL</c> (<c>prediction.cpp:1635</c>): the
-    /// time <c>GetLastChangeTime</c> gives a predictable (<c>c_baseentity.cpp:5966-5968</c>), so the time its latch is noted at.
-    /// <see cref="CurTime"/> where given: `RunSimulation` takes curtime as its own argument (`:1637`), so a caller may
-    /// state it apart from the tick base.
+    /// <c>gpGlobals-&gt;curtime</c> as the command ran, <c>m_nTickBase · TICK_INTERVAL</c> (<c>prediction.cpp:894</c>,
+    /// <c>:1635</c>): the time <c>GetLastChangeTime</c> gives a predictable (<c>c_baseentity.cpp:5966-5968</c>), so the time
+    /// its latch is noted at. <see cref="CurTime"/> where a test states one.
     /// </summary>
     /// <param name="intervalPerTick">The tick interval.</param>
     /// <returns>The time.</returns>
