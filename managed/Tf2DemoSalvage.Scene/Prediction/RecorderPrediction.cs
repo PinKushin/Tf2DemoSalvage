@@ -199,22 +199,19 @@ public sealed class RecorderPrediction
         int behind = 0;
         int next = acknowledged + 1;
 
-        // The ring answers for its last MULTIPLAYER_BACKUP sequences only, so the walk goes no further back: paused
-        // commands add no tick, and without this a long pause would walk the whole recording every frame.
-        int oldest = next - CommandBuffer.MultiplayerBackup;
-
+        // Bounded in unpaused ticks by the window. Paused ticks are bounded by the list itself: on the host it is the
+        // ring's MULTIPLAYER_BACKUP commands, and on the timeline nothing is paused (ranPaused is null).
         for (int index = FirstAfter(commands, acknowledged) - 1; index >= 0; index--)
         {
             RecordedUserCommand command = commands[index];
-            // Backwards, bounded by the window (in unpaused ticks) and by the ring (in sequences).
-            for (int sequence = next - 1; sequence >= command.Sequence && sequence >= oldest && behind <= window; sequence--)
+            for (int sequence = next - 1; sequence >= command.Sequence && behind <= window; sequence--)
             {
                 behind += ranPaused?.Invoke(sequence) == true ? 0 : 1;
             }
 
             next = command.Sequence;
 
-            if (behind > window || command.Sequence < oldest)
+            if (behind > window)
             {
                 break;
             }
