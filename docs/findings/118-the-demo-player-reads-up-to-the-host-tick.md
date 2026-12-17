@@ -5002,9 +5002,15 @@ playback host.
 paths kept alive side by side, which `tf2-parity-structural-fix` forbids. So the resumed decodes go before the
 builder changes its input:
 
-1. **The window steps host frames** (the step this section began with): a seek's window replays the walk's snapshot
-   through host frames, posing from the whole timeline's tracks with the replaying host's played classes, and
-   `TimelineWindows`' resumed builders are deleted. That is the seek on the host.
+1. ~~The window steps host frames, and `TimelineWindows`' resumed builders are deleted.~~ **Wrong premise**
+   (*read*, a Sonnet census the lead checked, 2026-12-17): `FramePresenter`'s seek never resumes a builder. Its window
+   already steps the scene over the WHOLE timeline (`Rebuild.Timeline` is `_frame.Timeline`,
+   `FramePresenter.Seek.cs:362-369`) with the playback host through `TimelineMoments` (`DemoSystems.cs:320`).
+   `TimelineWindows` served only `--windows`, a diagnostic that compared D217's windows with the whole timeline
+   (`WindowCheck.cs:15-16`: "It changes nothing drawn"). D217's windows were the earlier plan to replace the whole
+   timeline, and D283's host replaced that plan. So the viewer's `--windows`, `WindowCheck` and `WindowCache` are
+   deleted. `TimelineWindows` and `DemoTimeline.Checkpoints` stay until the timeline core goes, because thirteen
+   conformance files use a window as a second path to the whole build. The scene half of a seek is step 2's.
 2. **The walker poses the scene**: each `WalkFrame` steps the scene from the walker host and keeps the scene checkpoint
    as the snapshot's second half; `CheckpointPass` and its own timeline are deleted.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied

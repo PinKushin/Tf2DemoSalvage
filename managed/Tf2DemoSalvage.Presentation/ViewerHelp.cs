@@ -95,9 +95,6 @@ public static class ViewerHelp
                                      is not a demo.
           --then-seek <tick>         With --measure: then pause, seek to this tick and measure the
                                      paused frame as long again (mean ms, phases, live particles).
-          --windows                  Also walk the demo into 2-second checkpoints and, on every seek,
-                                     log what answering it through a window cost and whether it
-                                     matched; nothing drawn changes.
           +<command> [<value>]       Run a console command after the configs, as TF2's launch
                                      line does: +fps_max 0, +exec my.cfg, +toggle cl_showfps.
                                      Anything in settings.cfg works here too. As in TF2, the

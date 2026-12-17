@@ -466,9 +466,6 @@ public sealed partial class ViewerPresenter : IDisposable
         // stick without being passed again every time.
         ChooseHud(launch.Hud ?? _settings.ChosenHud);
 
-        // `--windows` (D217 step 4): the window cache beside the whole timeline, for every demo this run opens.
-        CheckWindows = launch.Windows;
-
         return launch;
     }
 
@@ -625,10 +622,6 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _audio?.Dispose();
         _audio = null;
-
-        // `--windows`: the walk told to stop and every window build cancelled.
-        _windowCheck?.Dispose();
-        _windowCheck = null;
         ClosePlayback();
     }
 
@@ -1185,7 +1178,6 @@ public sealed partial class ViewerPresenter : IDisposable
                 _demoLog,
                 interp: _settings.Interp,
                 classes: game.ClassAnimation,
-                keepBytes: CheckWindows,
                 models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
@@ -1308,7 +1300,6 @@ public sealed partial class ViewerPresenter : IDisposable
                             progress.Report,
                             interp,
                             game.ClassAnimation,
-                            keepBytes: CheckWindows,
                             models: game.ModelFactsAt(map.Path, demoLog));
                     },
                     _shutdown)
@@ -1823,11 +1814,6 @@ public sealed partial class ViewerPresenter : IDisposable
         _timeline = decoded.Timeline;
         _items = decoded.Items;
 
-        // `--windows` (D217 step 4): the window cache walks beside the whole timeline and is checked on every seek.
-        // The last demo's check stops first: its walk and its windows are cancelled.
-        _windowCheck?.Dispose();
-        _windowCheck = CheckWindows ? WindowCheck.For(decoded, new Core.Scene.WindowSettings(_settings.Interp), _demoLog) : null;
-
         _camera.DemoOpening(_spectateWho());
 
         // **One call where there were six assignments, and that is the whole point** (B193). The
@@ -2025,8 +2011,6 @@ public sealed partial class ViewerPresenter : IDisposable
         _timeline = null;
         _items = new HashSet<(string ClassName, int Item)>();
         _emitted = [];
-        _windowCheck?.Dispose();
-        _windowCheck = null;
         ClosePlayback();
 
         // **`DemoSystems.Open` with no timeline IS "close the demo", and calling it is what makes

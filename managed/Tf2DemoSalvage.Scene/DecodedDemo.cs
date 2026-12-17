@@ -24,10 +24,6 @@ namespace Tf2DemoSalvage.Scene;
 /// </remarks>
 public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
 {
-    /// <summary>The file's bytes, when the read was asked to keep them (`--windows`, D217 step 4); empty otherwise.</summary>
-    /// <remarks>Kept only when asked: the whole file held for the demo's life is the window cache's input, not a default.</remarks>
-    public ReadOnlyMemory<byte> Bytes { get; init; }
-
     /// <summary>
     /// Every (class name, item definition) the recording's entities ever carry, D287's look-ahead (<see cref="ItemLookAhead"/>):
     /// what the worn and attachment models are resolved from at level load. Empty when the timeline could not be built.
@@ -47,7 +43,6 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
     /// <param name="progress">Told the fraction of the timeline decoded, for a loading screen; null for none.</param>
     /// <param name="interp">The viewer's `cl_interp` settings; null for TF2's defaults.</param>
     /// <param name="classes">The installed game's class scripts, which the anim state reads (B437); null for none.</param>
-    /// <param name="keepBytes">Whether to keep the file's bytes for the window cache (`--windows`).</param>
     /// <param name="models">The installed game's model facts, which `OnNewModel` reads at the update that sets a model (B870); null for none.</param>
     /// <returns>The header, and the timeline when one could be built.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -64,7 +59,6 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
         Action<double>? progress = null,
         ClientInterp? interp = null,
         IClassAnimationScripts? classes = null,
-        bool keepBytes = false,
         IModelFacts? models = null)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -162,7 +156,6 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
 
         return new DecodedDemo(loaded, timeline)
         {
-            Bytes = keepBytes ? bytes : ReadOnlyMemory<byte>.Empty,
             Items = items,
             Classes = classes,
             Models = models,
