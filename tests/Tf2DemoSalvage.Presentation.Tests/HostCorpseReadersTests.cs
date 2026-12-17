@@ -354,12 +354,12 @@ public sealed class HostCorpseReadersTests
     }
 
     /// <summary>
-    /// **A jump while paused lands at once, and its corpses are the host's** (B944, D270): a paused frame asks the host for
-    /// the tick it draws, as every frame does, so the jump replays there and the bodies come from the host's `CorpsesAt`; the
-    /// timeline's list is drawn at no point. The control: the played frame before it, the host's too.
+    /// **A jump while paused keeps the timeline's corpses, as the props, until play resumes** (D283 group F, round 9; B399,
+    /// D270): a paused frame does not advance the host, so the bodies are drawn from the same `CorpsesAt` the readers take,
+    /// the timeline's while the jump is not landed. The control: the first played frame lands it, and both are the host's.
     /// </summary>
     [Test]
-    public void CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce()
+    public void CorpsesAt_AJumpWhilePaused_IsTheTimelinesUntilPlayResumes()
     {
         byte[] demo = SyntheticPlayer.DemoOfACorpse(
             Soldier, string.Empty, damageCustom: Decapitation, corpseLater: [(104, EntityUpdateType.Delete), (MadeTick, EntityUpdateType.Enter)]);
@@ -375,10 +375,13 @@ public sealed class HostCorpseReadersTests
 
         jumps++;
         moments.PropsAt(MadeTick, new List<SceneProp>(), interpolating: false);
+        IReadOnlyList<SceneRagdoll> paused = moments.CorpsesAt();
+        int pausedTick = playback.Host.PlaybackTick;
+        moments.PropsAt(MadeTick, new List<SceneProp>());
 
+        paused.ShouldBeSameAs(timeline.Corpses);
+        pausedTick.ShouldBe(MadeTick - 1);
         moments.CorpsesAt().ShouldBeSameAs(playback.Host.Corpses.All);
-        moments.CorpsesAt().ShouldNotBeSameAs(timeline.Corpses);
-        playback.Host.PlaybackTick.ShouldBe(MadeTick);
     }
 
     /// <summary>

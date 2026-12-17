@@ -851,21 +851,24 @@ public sealed partial class FramePresenter
 
                 // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused.
                 _moments.PlaysThrough = true;
+                FreeCamera? watching;
 
                 try
                 {
                     ShowOnly(rebuild.Next);
+
+                    // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups
+                    // and `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what
+                    // playing through it with the same camera would have drawn. With no camera to ask (a test, a probe),
+                    // nothing is drawn. Asked as the played frame it is, so it follows the bodies just shown (Sonnet, B944
+                    // review 4): asked paused, it held the host at its last received for the pose and sounds below.
+                    watching = CameraAt?.Invoke(rebuild.Next);
                 }
                 finally
                 {
                     _moments.PreRolls = true;
                     _moments.PlaysThrough = false;
                 }
-
-                // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
-                // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
-                // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
-                FreeCamera? watching = CameraAt?.Invoke(rebuild.Next);
 
                 if (watching is { } camera)
                 {

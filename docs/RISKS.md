@@ -50506,6 +50506,16 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B955 — a playing read of the tick already drawn takes a pending jump (2026-12-17) — OPEN
+
+**Read** (this project; Fable, B944 review 3): a seek's HUD-only batches show no moment, so a camera that reads the moment
+asks for the tick last shown, the old one, while the seek's jump is pending. `TimelineMoments.Advance` takes a jump on the
+first playing read, so that read replays the host to the old tick and the window's first tick is then one played frame,
+never the replay D270 asks for. Older than group G for the first-person camera, which always asked as playing. Review 3
+left the jump pending on any read of the tick drawn, and review 4 found that it then stayed pending through a seek to the
+tick already drawn and that a decal replay behind took it instead. Which read is the jump's own show is the presenter's
+to say: goes with the seek path (D283 group G).
+
 ## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — OPEN
 
 **Measured** (synthetic, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`'s fixture, a host stepping 20 units a tick):
@@ -50760,31 +50770,35 @@ the host's, drawn as TF2 draws one: `C_BaseEntity::InterpolateServerEntities` tu
 paused (`c_baseentity.cpp:3226-3229`) and moves each listed entity to its last received origin and angles
 (`MoveToLastReceivedPosition(false)`, `:2843-2849`, `:3020-3027`), which `ClientEntityList.HoldPaused` does on the host's
 interpolation list and `ReleasePaused` undoes before the next played step or the next playing show, whether or not that
-show then draws the host (D279; a resume into a waiting jump, Gemini, review 3). A pause asks for the whole tick behind the
-moment drawn (`ClientFrameTime.Of`), so the host holds that frame rather than replaying back to it (Sonnet, review 1). A
-jump while paused lands as a playing one does, once the walk has reached it, and a paused seek's window then plays on from
-it, a frame a tick, because the window's frames are played frames (D270; Gemini, review 3); forward play through a
-recorded pause does the same (Fable, review 3). The bounds are the tick last asked, not the host's `DrawnTick`, which a
-float frame time lands a hair short of, so `floor` put a tick-behind replay on the host (Sonnet, Fable, review 3; the
-host's own short landing is B954). A read of that tick while a jump is pending leaves the jump pending: a camera read of
-the old tick in a seek's HUD-only batch took the jump, and the window never replayed (Fable, review 3). Any other paused
-show behind the whole tick drawn, a seek's model-decal replay of earlier ticks
-(Fable) or reverse play through a recorded pause (Gemini, both review 2), keeps the timeline's as before, because the pause
-model it belongs to is the presenter's. A played frame renders unheld, because its render writes state the next frame
-reads. The camera asks for its viewpoint paused or playing as the frame is (Fable, lead, review 1), and
+show then draws the host (D279; a resume into a waiting jump, Gemini, review 3). **A paused show never moves the host**
+(review 4, D269): it is the frame drawn, any moment in the whole tick of the tick a playing show last ran the host to,
+or it keeps the timeline's as before the host drew a pause. A pause asks for the whole tick behind the moment drawn
+(`ClientFrameTime.Of`), so the host holds that frame rather than replaying back to it (Sonnet, review 1). The bound is the
+tick last asked, not the host's `DrawnTick`, which a float frame time lands a hair short of, so `floor` put a tick-behind
+replay on the host (Sonnet, Fable, review 3; the host's own short landing is B954). Off the frame drawn, a seek's
+model-decal replay (Fable), reverse or forward play through a recorded pause (Gemini, review 2; Fable, review 3) and a
+jump while paused all keep the timeline's, and a jump stays pending for the first playing show, which replays it as if no
+paused read came before. Rounds 2 to 4 tried reader rules for those shows and each opened another path: which moment a
+paused show is, the presenter knows and the reader does not, so it goes with the seek path. A played frame renders
+unheld, because its render writes state the next frame reads. The camera asks for its viewpoint paused or playing as the
+frame is (Fable, lead, review 1), and as played in a seek's window, where it is asked while the window plays through
+(`MomentPresenter.PlaysThrough`; Sonnet, review 4: asked paused, it held the host for the window's pose and sounds).
 `SpectatorView.Eye` caches by tick and recorded viewpoint, so a walk landing on a tick another source drew draws again
 when the two viewpoints differ; equal ones still share the cache.
 *Limits*: an ordinary pause shows no new moment, so the bodies stay as last played until a seek, scrub or reprojection
-rebuilds it (Fable, review 2; older than this); the camera's pause flag is a frame old inside a show (B952); and the host
-leaves entities listed where the presenter's pause takes them off (B953).
+rebuilds it (Fable, review 2; older than this); the camera's pause flag is a frame old inside a show (B952); the host
+leaves entities listed where the presenter's pause takes them off (B953); a playing read of the old tick takes a pending
+jump (B955); and forward play through a recorded pause draws the host for its first tick and the timeline after it.
 *Tested by*: `PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing`,
-`PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`, `PropsAt_APausedShowATickBehind_IsTheTimelinesAndLeavesTheHost`,
-`PropsAt_APausedJumpBack_LandsTheHostThere`, `PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain`,
-`PropsAt_APausedSeekWindow_PlaysEachTickAFrame`, `Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack`,
-`PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`, `Advance_AReadOfTheTickDrawnWithAJumpPending_LeavesTheJumpPending`,
+`PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`,
+`PropsAt_APausedShowOffTheTickDrawn_IsTheTimelinesAndLeavesTheHost`,
+`PropsAt_APausedJump_IsTheTimelinesAndLeavesTheJumpToPlay`, `PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain`,
+`Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack`, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`,
+`Seek_PausedTheWindowsCamera_IsAskedWhileTheWindowPlaysThrough`,
 `HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`, `Eye_TheSameTickWithANewViewpoint_IsTheNewView`,
-`Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`, `CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce`; each but the
-first reddened by a sabotage of its own line. *Untested*: the unheld render, which needs a fixture with a turning parent.
+`Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`; each but the first reddened by a sabotage of its rule (the
+two resume tests share the release). *Untested*: the unheld render, which needs a fixture with a turning parent, and the
+viewer's own camera flag reading `PlaysThrough` (`ViewerPresenter`'s wiring; the seek test asks the presenter's flag).
 *Not verified by looking.*
 
 **The waiting half, still open.** A jump the walk has yet to reach still draws the timeline (D284) until the seek path holds

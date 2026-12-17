@@ -649,6 +649,30 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A paused seek's window asks its camera as the played frame it is** (D270; Sonnet, B944 review 4): the camera is asked
+    /// while the window's show still plays through, so a first-person or chase camera that reads the moment's `Playing`
+    /// follows the bodies just shown, rather than asking paused and holding the host at its last received for the pose and
+    /// sounds after it. The control is the transport, paused throughout.
+    /// </summary>
+    [Test]
+    public void Seek_PausedTheWindowsCamera_IsAskedWhileTheWindowPlaysThrough()
+    {
+        Seeker seek = new();
+        List<bool> playsThrough = [];
+        seek.Frames.CameraAt = tick =>
+        {
+            playsThrough.Add(seek.Moments.PlaysThrough);
+            return new FreeCamera { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        };
+
+        seek.Show(450d);
+
+        seek.Playing.ShouldBeFalse("the control: a seek made paused");
+        playsThrough.Count.ShouldBe(450 - 317 + 1);
+        playsThrough.ShouldAllBe(static through => through);
+    }
+
+    /// <summary>
     /// **A checkpoint does not depend on the view it was kept under** (B876, D270): a playthrough one frame a tick watched
     /// following the scout, in third person or through his eyes, keeps at every checkpoint tick what the light step's fixed
     /// view (third person, following nobody) keeps. The control: the scout jumps and turns, so the state moves.

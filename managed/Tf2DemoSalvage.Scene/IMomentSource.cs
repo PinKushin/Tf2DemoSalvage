@@ -443,7 +443,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>The jump count when the last frame landed: a jump that waits on the walk is not taken until it lands.</summary>
     private int _jumps;
 
-    /// <summary>The tick the host was last run to, exactly as asked, or null before the first: the frame drawn.</summary>
+    /// <summary>The tick a playing show last ran the host to, exactly as asked, or null before the first: the frame drawn.</summary>
     private double? _asked;
 
     /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
@@ -544,8 +544,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>
     /// Runs <see cref="Playback"/> to the drawn tick, for every reader of the host's frame: whether the host draws it. The
-    /// second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing. A paused frame draws as TF2
-    /// draws one (<see cref="DemoPlayback.DrawPaused"/>, B399). False while a jump waits on the walk (D284), which keeps the
+    /// second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing. A paused show of the frame
+    /// drawn holds it as TF2 draws one (<see cref="DemoPlayback.DrawPaused"/>, B399) and runs nothing; any other paused show
+    /// is not the host's. False while a jump waits on the walk (D284), which keeps the
     /// timeline's until it lands; D292's freeze comes with the seek path, which owns the tick a frame shows (group G).
     /// </summary>
     private bool Advance(double tick, bool interpolating)
@@ -559,50 +560,41 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // jump the walk ahead has yet to reach waits until it does (D284) and stays a jump until then: taken as landed while
         // waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
+        bool jumped = jumps != _jumps;
 
-        // Keyed on the tick last asked rather than the host's `DrawnTick`, which a float frame time lands a hair short of
-        // and a paused replay up to a frame past (Sonnet, Fable, B944 review 3). A read of that tick is the frame already
-        // drawn, not a jump's own show, so it leaves a jump pending: a camera read of the old tick in a seek's HUD-only batch
-        // took the seek's jump, and the window then never replayed (Fable, review 3). A paused read of it is any moment in
-        // its whole tick, which the pause draws at the same last received positions.
-        bool drawnHere = _asked is { } asked && (interpolating
-            ? BitConverter.DoubleToInt64Bits(tick) == BitConverter.DoubleToInt64Bits(asked)
-            : tick <= asked && tick >= Math.Floor(asked));
-        bool jumped = jumps != _jumps && !drawnHere;
-
-        // A playing show gives back a pause's hold first, whatever it then draws: a resume into a jump still waiting on the
-        // walk would otherwise render the held positions (Gemini, B944 review 3).
-        if (interpolating)
+        // **A paused show never moves the host** (D279: the viewer's pause plays nothing). It is the frame drawn, held as TF2
+        // holds one, or it is not the host's. The frame drawn is any moment in the whole tick of the tick last played to: a
+        // pause asks for the whole tick (`ClientFrameTime.Of`; Sonnet, B944 review 1), and the host's own `DrawnTick` lands a
+        // hair short of a whole tick through the float frame time (Sonnet, Fable, review 3; B954). Any other paused show, a
+        // seek's model-decal replay, a jump while paused, reverse or forward play through a recorded pause, keeps the timeline's
+        // as before the host drew a pause, and a jump stays pending for the playing show that takes it: which moment a
+        // paused show is, the presenter knows and the reader does not, and four review rounds of reader rules each opened
+        // another of its paths (B944 reviews 1-4, D269). The seek path, which owns that, replaces them (group G).
+        if (!interpolating)
         {
-            playback.DrawPaused(false);
-        }
-
-        // A paused frame asks for the whole tick (`ClientFrameTime.Of`), at or behind the moment drawn: TF2 draws the frame
-        // it stopped on and plays nothing, so the host holds it rather than replaying back to the whole tick (D279). A jump
-        // while paused lands, and a paused seek's window plays on from it, each tick a frame (D270; Gemini, review 3). A
-        // show behind the whole tick drawn is not the frame drawn (a seek's model-decal replay of earlier ticks, Fable;
-        // reverse play through a recorded pause, Gemini; B944 review 2) and keeps the timeline's, as before the host drew a
-        // pause: its pause model is the presenter's, which group G's seek path replaces.
-        if (!interpolating && !jumped && (playback.Host.Frame is null || _asked is not { } last || tick < Math.Floor(last)))
-        {
-            return false;
-        }
-
-        // A jump this frame's first reader found waiting waits for every later reader of the frame too (HostFrame).
-        // Rendered later, with the gates the frame's own view decides (`DemoPlayback.Render`, after `SetUpViews`).
-        if (interpolating || jumped || !drawnHere)
-        {
-            if (_waitingThisFrame == jumps || !playback.AdvanceTo(tick, jumped))
+            if (jumped || playback.Host.Frame is null || _asked is not { } last || tick > last || tick < Math.Floor(last))
             {
-                _waitingThisFrame = _inHostFrame ? jumps : null;
                 return false;
             }
 
-            _jumps = jumped ? jumps : _jumps;
-            _asked = tick;
+            playback.DrawPaused(true);
+            return true;
         }
 
-        playback.DrawPaused(!interpolating);
+        // A playing show gives back a pause's hold first, whatever it then draws: a resume into a jump still waiting on the
+        // walk would otherwise render the held positions (Gemini, B944 review 3).
+        playback.DrawPaused(false);
+
+        // A jump this frame's first reader found waiting waits for every later reader of the frame too (HostFrame).
+        // Rendered later, with the gates the frame's own view decides (`DemoPlayback.Render`, after `SetUpViews`).
+        if (_waitingThisFrame == jumps || !playback.AdvanceTo(tick, jumped))
+        {
+            _waitingThisFrame = _inHostFrame ? jumps : null;
+            return false;
+        }
+
+        _jumps = jumps;
+        _asked = tick;
         return true;
     }
 

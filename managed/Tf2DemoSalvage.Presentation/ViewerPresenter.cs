@@ -253,8 +253,9 @@ public sealed partial class ViewerPresenter : IDisposable
             ServerTickAt = tick => (_moments?.Source as TimelineMoments)?.LandedHost(tick)?.Frame?.ServerTick ?? _timeline?.ServerTickAt(tick),
             ClientTickAt = tick => _timeline?.ClientTickAt(tick) ?? tick,
 
-            // The moment samples its players with the window's `Playing`; the cameras follow those same bodies (B747).
-            Interpolating = () => _viewerWindow?.Frame().Playing ?? true,
+            // The moment samples its players with the window's `Playing`, or as played in a seek's window
+            // (`MomentPresenter.PlaysThrough`, D270); the cameras follow those same bodies (B747; Sonnet, B944 review 4).
+            Interpolating = () => _moments?.PlaysThrough == true || (_viewerWindow?.Frame().Playing ?? true),
         };
         _camera = new CameraPresenter(cameraView, _spectator, loggers, window, () => _timeline, () => _loaded, () => settings.Current);
         _maps = maps;

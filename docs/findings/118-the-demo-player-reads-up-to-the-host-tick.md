@@ -4769,19 +4769,28 @@ presenter's own pause model (`MomentPresenter.ViewerPause`, B880 review 15), whi
 the timeline as before; only the frame drawn is the host's. The same family again as the waiting jump: the presenter, not
 the reader, knows which moment a show is.
 
-**Review 3: a paused seek's window is played frames** (Gemini). Review 2's rule sent every paused show ahead of the frame
-drawn to the timeline. A paused seek's window shows its first tick as a jump, which lands, and every later window tick as
-a paused show ahead of it, so the host stopped at the first window tick with the jump already taken, and the resume then
-stepped the whole window as one frame. The window's frames are played frames (D270), so a paused show ahead of the frame
-drawn now plays forward to it; only a show behind the whole tick drawn keeps the timeline. The same review found the
-resume into a waiting jump never gave the hold back, because the waiting return came before the release; a playing show
-now releases first, whatever it draws. Sonnet and Fable found the rest of the family in the bounds themselves: they read
-the host's `DrawnTick`, and a jump landed through the float frame time stops a few hundred-millionths short of a whole
-tick, so `floor` of it is the tick before and a replay of that tick drew the host. The bounds now read the tick last
-asked, exactly. Measuring that found a defect of the host's own (B954): on exactly the rates that land short, the
-target's packet is not yet read, and the paused frame shows the tick before's positions. And a camera read of the tick
-already drawn, in a seek's HUD-only batch, took a pending jump as its own, so the window's first tick was one played
-frame; a read of the tick drawn now leaves the jump pending (Fable).
+**Review 3: three more reader rules.** Gemini reported that a paused seek's later window ticks were paused shows ahead of
+the frame drawn, sent to the timeline, and proposed that a paused show ahead play forward; that was done. The resume into
+a waiting jump never gave the hold back, because the waiting return came before the release; a playing show now releases
+first, whatever it draws. Sonnet and Fable found the bounds read the host's `DrawnTick`, which a jump landed through the
+float frame time leaves a few hundred-millionths short of a whole tick, so `floor` of it was the tick before; the bounds
+now read the tick last asked. Measuring that found a defect of the host's own (B954): on exactly the rates that land
+short, the target's packet is not yet read, and the paused frame shows the tick before's positions. And Fable found a
+camera read of the old tick, in a seek's HUD-only batch, took a pending jump as its own, so a read of the tick drawn was
+made to leave the jump pending.
+
+**Review 4: the premise was wrong, and the method changed** (D269). All three seats found that a seek window's shows are
+not paused at all: `StepRebuild` sets `PlaysThrough`, and `MomentPresenter.Show` turns each into a playing show. Only the
+camera, asked after the window's show with the transport's flag, read paused. So "paused ahead plays forward" had no
+window to serve, and it let a decal replay, and the camera, step the host. Leaving a jump pending on a read of the tick
+drawn kept it pending through a seek to that tick, and let a decal replay behind take it instead (the lead's pass). Four
+rounds, each closing one path of the presenter's and opening the next, is the reader trying to know which moment a show
+is. It cannot; the presenter can. So the reader stopped trying: **a paused show never moves the host and never takes a
+jump**. It holds the frame drawn, or it keeps the timeline's, exactly as every paused show did before the branch, and a
+jump stays for the first playing show (B955 is that show's own question). The one presenter change kept is the camera:
+the window asks it while `PlaysThrough` still holds, and the viewer's camera flag reads `PlaysThrough`, so it follows the
+bodies the window just showed. What is left of B944 — a paused jump, a recorded pause played forward — goes with the seek
+path, with the waiting half.
 
 **A waiting jump: decided, then deferred.** The SDK has no equivalent to a seek the walk has yet to reach, because TF2
 does not seek; its skip reads ahead with the screen frozen. Asked what to show, the owner picked the freeze (D292). The

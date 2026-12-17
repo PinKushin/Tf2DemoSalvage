@@ -599,11 +599,15 @@ public sealed class TimelineMomentsPlaybackTests
     /// <summary>
     /// A paused show a whole tick behind the frame drawn is not the frame drawn: a seek's model-decal replay of earlier ticks
     /// (Fable) and reverse play through a recorded pause (Gemini) ask for one (B944 review 2). It keeps the timeline's, as
-    /// every paused show did before the host drew a pause, and leaves the host where it stands. The host's demo steps twenty
-    /// a tick and the timeline's ten, so the two are told apart; the control is the hold one tick nearer, above.
+    /// every paused show did before the host drew a pause, and leaves the host where it stands. So does one ahead of it, which
+    /// a paused show never plays to (D279; B944 review 4: the paused shows ahead, a decal replay's and the camera's in a seek
+    /// window, are not played frames). The host's demo steps twenty a tick and the timeline's ten, so the two are told apart;
+    /// the control is the hold within the tick drawn, above.
     /// </summary>
-    [Test]
-    public void PropsAt_APausedShowATickBehind_IsTheTimelinesAndLeavesTheHost()
+    /// <param name="tick">A tick behind the whole tick drawn, or ahead of the moment drawn.</param>
+    [TestCase(19d)]
+    [TestCase(21d)]
+    public void PropsAt_APausedShowOffTheTickDrawn_IsTheTimelinesAndLeavesTheHost(double tick)
     {
         HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
         (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
@@ -614,40 +618,61 @@ public sealed class TimelineMomentsPlaybackTests
             DrawnX(moments, 20.6d);
             double drawn = playback.Host.DrawnTick;
 
-            float paused = DrawnX(moments, 19d, interpolating: false);
+            float paused = DrawnX(moments, tick, interpolating: false);
 
-            paused.ShouldBe(DrawnX(timeline, 19d, interpolating: false));
+            paused.ShouldBe(DrawnX(timeline, tick, interpolating: false));
             BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(BitConverter.DoubleToInt64Bits(drawn));
         }
     }
 
     /// <summary>
-    /// A jump while paused lands at once, backwards too (Sonnet, B944 review 2): a scrub back to 20 from 30 is the host's
-    /// frame at 20, not the frame at 30 held. The control is the same tick asked with no jump, which the timeline draws.
+    /// A jump while paused keeps the timeline's and moves nothing, as before the host drew a pause (B944 review 4, D269): a
+    /// paused show never moves the host, so a scrub back to 20 from 30 draws the timeline's 20 and leaves the host at 30 and
+    /// the jump for the first playing show, which replays exactly as many frames as one with no paused read before it. A
+    /// jump to the tick drawn is the timeline's too, as its corpses are while the jump is pending (`CorpsesAt`; Fable, review
+    /// 4).
     /// </summary>
-    [Test]
-    public void PropsAt_APausedJumpBack_LandsTheHostThere()
+    /// <param name="target">Behind the tick drawn, or the tick drawn.</param>
+    [TestCase(20d)]
+    [TestCase(30d)]
+    public void PropsAt_APausedJump_IsTheTimelinesAndLeavesTheJumpToPlay(double target)
     {
-        int jumps = 0;
         HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
-        using (playback)
+        float timeline = DrawnX(new TimelineMoments(DemoTimeline.Build(Stepping())), target, interpolating: false);
+        int[] replayed = new int[2];
+        for (int paused = 0; paused < 2; paused++)
         {
-            DrawnX(moments, 30d);
-            jumps++;
+            int jumps = 0;
+            (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+            using (playback)
+            {
+                DrawnX(moments, 30d);
+                double drawn = playback.Host.DrawnTick;
+                int before = playback.RecordedFrames;
+                jumps++;
 
-            DrawnX(moments, 20d, interpolating: false);
+                if (paused == 1)
+                {
+                    DrawnX(moments, target, interpolating: false).ShouldBe(timeline);                    BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(BitConverter.DoubleToInt64Bits(drawn));
+                    playback.RecordedFrames.ShouldBe(before, "a paused show runs nothing");
+                }
 
-            playback.Host.DrawnTick.ShouldBeInRange(19.99d, 20.01d);
-            DrawnX(moments, 20d, interpolating: false).ShouldBe(400f, "a second paused read of the tick landed is the host's too");
+                DrawnX(moments, target);
+                // Within a hundredth: a replay back lands through the float `host_frametime`, 20.001 here.
+                playback.Host.DrawnTick.ShouldBeInRange(target - 0.01d, target + 0.01d);
+                replayed[paused] = playback.RecordedFrames - before;
+            }
         }
+
+        replayed[1].ShouldBe(replayed[0], "the jump is the playing show's, as with no paused read");
     }
 
     /// <summary>
-    /// A paused read of the tick a paused jump landed on is the frame drawn even where the host's float frame time lands a
-    /// hair short of it (Sonnet, Fable, B944 review 3): after play at a fractional rate, a paused seek to 20 read twice is the
-    /// host's last received both times, 400, not the timeline's 200. The control is that some rate here does land short, or
-    /// the test proves nothing.
+    /// A paused read of the tick a jump landed on is the frame drawn even where the host's float frame time lands a hair
+    /// short of it (Sonnet, Fable, B944 review 3): after play at a fractional rate, a seek to 20 then paused there is the
+    /// host's last received, not the timeline's 200, and a tick behind it is the timeline's. The last received is tick 20's
+    /// 400 on a landing at 20 and tick 19's 380 on a landing short, which is B954's defect, pinned until it is fixed. The
+    /// control is that some rate here does land short, or the test proves nothing.
     /// </summary>
     [Test]
     public void PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts()
@@ -667,44 +692,17 @@ public sealed class TimelineMomentsPlaybackTests
                 }
 
                 jumps++;
-                float landed = DrawnX(moments, 20d, interpolating: false);
-                shortOf += playback.Host.DrawnTick < 20d ? 1 : 0;
+                DrawnX(moments, 20d);
+                bool landedShort = playback.Host.DrawnTick < 20d;
+                shortOf += landedShort ? 1 : 0;
 
-                BitConverter.SingleToInt32Bits(DrawnX(moments, 20d, interpolating: false)).ShouldBe(
-                    BitConverter.SingleToInt32Bits(landed), $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}, landed {landed}");
-                landed.ShouldBeGreaterThanOrEqualTo(380f, "the host's, not the timeline's 200");
-                DrawnX(moments, 19d, interpolating: false).ShouldBe(timeline, $"a tick behind is the timeline's, at {rate} hundredths");            }
+                DrawnX(moments, 20d, interpolating: false).ShouldBe(
+                    landedShort ? 380f : 400f, $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}");
+                DrawnX(moments, 19d, interpolating: false).ShouldBe(timeline, $"a tick behind is the timeline's, at {rate} hundredths");
+            }
         }
 
         shortOf.ShouldBeGreaterThan(0, "no rate landed short: the condition is not reached");
-    }
-
-    /// <summary>
-    /// A read of the tick already drawn while a jump is pending is not the jump's own show and leaves it pending (Fable,
-    /// B944 review 3): a seek's HUD-only batches show no moment, so the camera reads the old tick, and taking the jump there
-    /// made the window's first tick one played frame. The control is a show with no such read, which replays.
-    /// </summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Advance_AReadOfTheTickDrawnWithAJumpPending_LeavesTheJumpPending(bool readOldTick)
-    {
-        int jumps = 0;
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
-        using (playback)
-        {
-            DrawnX(moments, 10d);
-            int before = playback.RecordedFrames;
-            jumps++;
-            if (readOldTick)
-            {
-                DrawnX(moments, 10d);
-            }
-
-            DrawnX(moments, 30d);
-
-            (playback.RecordedFrames - before).ShouldBeGreaterThan(1, "the jump replays the ticks between");
-        }
     }
 
     /// <summary>
@@ -724,34 +722,6 @@ public sealed class TimelineMomentsPlaybackTests
             float resumed = DrawnX(moments, 20d);
 
             resumed.ShouldBe(360f, 0.05f);
-        }
-    }
-
-    /// <summary>
-    /// A paused seek's window plays on from the tick the jump landed, each tick a frame (D270; Gemini, B944 review 3): a
-    /// paused show ahead of the frame drawn is a played frame, not the timeline's, or the host stays at the window's first
-    /// tick and the resume steps the whole window as one frame. The control is the hold on the tick landed, which runs none.
-    /// </summary>
-    [Test]
-    public void PropsAt_APausedSeekWindow_PlaysEachTickAFrame()
-    {
-        int jumps = 0;
-        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
-        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
-        using (playback)
-        {
-            DrawnX(moments, 5d);
-            jumps++;
-            DrawnX(moments, 20d, interpolating: false);
-            int landed = playback.RecordedFrames;
-
-            DrawnX(moments, 20d, interpolating: false);
-            playback.RecordedFrames.ShouldBe(landed, "the tick landed holds");
-            DrawnX(moments, 21d, interpolating: false);
-            DrawnX(moments, 22d, interpolating: false);
-
-            playback.Host.DrawnTick.ShouldBeInRange(21.99d, 22.01d);
-            playback.RecordedFrames.ShouldBe(landed + 2, "one frame a tick");
         }
     }
 
