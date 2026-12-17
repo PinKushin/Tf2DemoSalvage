@@ -879,10 +879,10 @@ public sealed partial class CheckpointPassTests
 
     /// <summary>
     /// **A jump that ends a hold lands with the transport's pause, not the held frames'** (D292; every seat, step 2a review 4;
-    /// Fable, review 5): a held frame covers no demo time whatever the transport does, as production's held clock gives it,
-    /// so `StepSkip` reads the transport's pause each held frame and the held seek carries it. A paused seek's window plays
-    /// its target, and its landing shows it again; a playing one's stops short of it (D270). The control: the held seek was
-    /// made while playing.
+    /// Fable, reviews 5-7): a held frame covers no demo time and its client clock is stopped whatever the transport does, so
+    /// the seek reads the transport's own pause (`ViewFrame.TransportPaused`). A paused seek's window plays its target, and
+    /// its landing shows it again; a playing one's stops short of it (D270). The control: the held seek was made while
+    /// playing.
     /// </summary>
     /// <param name="pausedWhileHeld">Whether the transport is paused while the seek is held.</param>
     [TestCase(true)]
@@ -936,6 +936,99 @@ public sealed partial class CheckpointPassTests
         }
 
         windowTicks.Contains(near).ShouldBe(pausedWhileHeld, "a paused seek's window plays its target (End = target + 1)");
+    }
+
+    /// <summary>
+    /// **Over the window's frames as production fills them, a seek plays and lands as the transport** (D270, D292; Fable,
+    /// step 2a review 7, whose test this is): a show's frame carries the client's running clock as last placed, a frame
+    /// behind the transport and stopped while held, so the seek reads the transport's own pause. Cases: a jump ending a hold
+    /// while playing, a pause then a seek before a frame is placed, a pause or a play pressed in the landing frame, and two
+    /// controls.
+    /// </summary>
+    /// <param name="what">The case.</param>
+    [TestCase("rejumpPlaying")]
+    [TestCase("pauseThenSeek")]
+    [TestCase("pauseInLandingFrame")]
+    [TestCase("playInLandingFrame")]
+    [TestCase("controlPlaying")]
+    [TestCase("controlPaused")]
+    public void StepSkip_OverProductionWindowFrames_LandsAsTheTransport(string what)
+    {
+        ArgumentNullException.ThrowIfNull(what);
+        Seeker seek = new() { Playing = what is not ("playInLandingFrame" or "controlPaused") };
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        int near = seek.Timeline.FirstTick + 40;
+        List<SceneProp> props = [];
+
+        for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
+        {
+            moments.PropsAt(tick, props);
+        }
+
+        playback.WalkFrame().ShouldBeTrue();
+
+        for (int frame = 0; frame < 400 && playback.WaitsFor(seek.Timeline.FirstTick + 1); frame++)
+        {
+            playback.WalkFrame().ShouldBeTrue();
+        }
+
+        List<double> windowTicks = [];
+        seek.Frames.CameraAt = tick =>
+        {
+            windowTicks.Add(tick);
+            return new FreeCamera { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        };
+        seek.Frames.SkipsAcrossFrames = true;
+
+        // `FlyCamera`: the client's clock, running as the transport is and not while held, once a frame is placed.
+        void Placed() => seek.Client = seek.Playing && !seek.Frames.Holding;
+
+        Placed();
+
+        if (what == "rejumpPlaying")
+        {
+            jumps = 1;
+            seek.Show(450d);
+            seek.Frames.StepSkip(seek.Frame(450d));
+            Placed();
+            seek.Frames.Holding.ShouldBeTrue("the control: still held");
+            jumps = 2;
+        }
+        else
+        {
+            seek.Playing = what != "pauseThenSeek" && seek.Playing;
+            jumps = 1;
+        }
+
+        bool beganPaused = !seek.Playing;
+
+        seek.Show(near);
+        Placed();
+        seek.Frames.Skipping.ShouldBeTrue("the control: spread over frames");
+        bool pressInLanding = what.EndsWith("InLandingFrame", StringComparison.Ordinal);
+
+        for (int frame = 0; frame < 400 && seek.Frames.Skipping; frame++)
+        {
+            if (pressInLanding && seek.Frames.PreRollLeft <= FramePresenter.RewindTicksPerFrame)
+            {
+                seek.Playing = what == "playInLandingFrame";
+            }
+
+            seek.Frames.StepSkip(seek.Frame(near));
+
+            if (seek.Frames.Skipping)
+            {
+                Placed();
+            }
+        }
+
+        windowTicks.Contains(near).ShouldBe(beganPaused, "a seek begun paused plays its target in its window (End = target + 1)");
+        seek.Models.Paused.ShouldBe(!seek.Playing, "the landing's pose reads the transport's pause as it lands");
     }
 
     /// <summary>
@@ -1734,7 +1827,26 @@ public sealed partial class CheckpointPassTests
         /// <summary>Whether the transport plays: each frame then covers a tick of demo time, and its moment is a playing one.</summary>
         public bool Playing { get; set; }
 
-        public void Show(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, ++_jumps);
+        public void Show(double tick) => Frames.ShowMomentOver(Window(tick), tick, null, Shows, ++_jumps);
+
+        /// <summary>
+        /// The client's running clock as production's window last placed it (`FlyCamera`), a frame behind the transport, or
+        /// null for the transport's own; shows and their window ticks read it, `StepSkip`'s frame does not (Fable, step 2a
+        /// review 7).
+        /// </summary>
+        public bool? Client { get; set; }
+
+        private ViewFrame Window(double shown)
+        {
+            if (Client is not { } running)
+            {
+                return Frame(shown);
+            }
+
+            double seconds = running ? Timeline.IntervalPerTick : 0d;
+
+            return Frame(shown) with { Playing = running, DemoFrameSeconds = seconds };
+        }
 
         /// <summary>A played frame: the transport moved without a jump (D221).</summary>
         public void Play(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, _jumps);
@@ -1742,15 +1854,19 @@ public sealed partial class CheckpointPassTests
         /// <summary>The frame's demo time, when not the transport's: a held frame's is zero while playing (D292).</summary>
         public double? DemoSeconds { get; set; }
 
+        /// <summary>
+        /// A frame as production's window gives it: its <see cref="ViewFrame.Playing"/> the client's running clock, stopped
+        /// while a seek is held, and the transport's own pause beside it (step 2a review 7).
+        /// </summary>
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, Playing, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing ? Timeline.IntervalPerTick : 0d), true, true, true, 2048, 50);
+            new(Timeline, null, null, (int)shown, shown, Playing && !Frames.Holding, false, null, 1280, 720, 0.016f, DemoSeconds ?? (Playing ? Timeline.IntervalPerTick : 0d), true, true, true, 2048, 50, TransportPaused: !Playing);
 
         private ViewFrame Shows(double shown)
         {
             Shown.Add(shown);
             _pipe.Moments.Show(shown, new MomentView((int)shown, false, null, null, 54f, Playing: Playing));
 
-            return Frame(shown);
+            return Window(shown);
         }
     }
 

@@ -185,7 +185,7 @@ public sealed class FramePresenterHudTests
 
             try
             {
-                Frames.StepSkip(new ViewFrame(_timeline, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true, 2048, 50));
+                Frames.StepSkip(new ViewFrame(_timeline, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true, 2048, 50, TransportPaused: !PlaysFrames));
                 later?.Invoke();
             }
             finally
@@ -199,7 +199,7 @@ public sealed class FramePresenterHudTests
         private readonly DemoTimeline _timeline;
 
         private ViewFrame Frame(double shown) =>
-            new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50) { ViewerPaused = ViewerPaused };
+            new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames };
     }
 
     /// <remarks>
@@ -842,7 +842,7 @@ public sealed class FramePresenterHudTests
             handed.Add(corpses);
             return null;
         };
-        ViewFrame frame = new(timeline, null, null, 106, 106d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+        ViewFrame frame = new(timeline, null, null, 106, 106d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50, TransportPaused: true);
         HudState freezing = default(HudState) with { HasLocalPlayer = true, ObserverMode = ObserverModes.FreezeCam };
 
         (window.Frames.WithFreezeCallouts(freezing with { ObserverMode = ObserverModes.Chase }, 106, frame).FreezeCallouts is null)

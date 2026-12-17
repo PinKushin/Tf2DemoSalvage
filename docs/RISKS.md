@@ -50831,9 +50831,10 @@ camera seeing `PlaysThrough` (the seek test asks the presenter's flag at the cam
 (`PublishSkip`, at `BeginHeld`): nothing it restores, poses or publishes touches the frame drawn. Each frame meanwhile is
 a paused frame at the tick shown last (`ViewerSession.ClientTimeAt` and `ViewerPaused`: clock, HUD animation, jiggle
 bones and shader clock held; bloom held at its value), its sounds and voice only follow the ears
-(`ViewerPresenter.Skipping`), every seek's pause is the transport's (`ViewFrame.Playing`): read when it begins for its
-window's end and when it lands for the landing's pose, never the frame's no-demo-time flag, which a held frame, a held
-clock or a recorded pause also sets; a held frame itself is paused (no demo time, so no animation events), its corpses are the host's while the seek is held only if the host drew
+(`ViewerPresenter.Skipping`), every seek lands paused when the transport is paused or the demo records a pause at its
+tick (`FramePresenter.LandsPaused`, from `ViewFrame.TransportPaused`, the session's `_transport` alone): asked when it
+begins for its window's end and again when it lands for the landing's pose, never the frame's no-demo-time flag nor
+`ViewFrame.Playing`, the client's running clock, which a held seek also stops; a held frame itself is paused (no demo time, so no animation events), its corpses are the host's while the seek is held only if the host drew
 the frame shown (`TimelineMoments.HoldsFrame`, set from `TimelineMoments.Drew`; a begun seek's light ticks keep the
 timeline's), and `TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's
 light ticks included, from moving the host or taking the jump until the window's first tick takes it (D292). The wait is
@@ -50859,7 +50860,13 @@ landing pause carried on the held seek and given back once the begin returned, s
 later: the landing's pose follows its show, and read whatever an earlier frame left, so a pause pressed while held
 landed playing and a play pressed landed paused (Fable, measured; Sonnet, Gemini, the lead by reading). Every seek now
 reads the transport itself, when it begins and when it lands, so there is no carried copy to go stale; `Snap`'s own
-write of the flag, which only that copy needed, is deleted. A held frame's own pause was never set when it showed
+write of the flag, which only that copy needed, is deleted. Review 7 found the source wrong (every seat; Fable measured
+it over production-like window frames): `ViewFrame.Playing` is the client's running clock as last placed, a frame behind
+and stopped while held, so a jump ending a hold while playing began as a paused seek, a pause then a seek before a frame
+was placed began playing, and a pause or play pressed in the landing frame landed with the old value. The transport now
+travels on its own field (`WindowFrame`/`ViewFrame.TransportPaused`), and a recorded pause at the landing tick lands
+paused too (Fable). The frame's own show after a seek it finished poses with the frame's flag, not the landing's
+(Sonnet, the lead). A held frame's own pause was never set when it showed
 nothing (Sonnet, Fable); `StepSkip` sets it. It also found `HoldsFrame` meaning "held" rather than "the host drew
 the frame shown" (Fable, the lead): set now from the predicate the host's held answer uses, so a held frame the
 timeline drew keeps the timeline's corpses; it is asked at the whole tick shown last, which differs from the held
@@ -50873,9 +50880,13 @@ skip unpublished until the seek begins, the host's corpses for a frame the host 
 `Show_AJumpDroppingASeekUnderWay_BeginsWithoutHolding`, `Show_AJumpEndingAHold_LandsWithTheTransportsPause` (paused
 while held, and playing throughout with held frames of zero demo time),
 `StepSkip_ASpreadSeekLanding_PosesWithTheTransportsPause` (unheld paused and playing, held playing, a pause or a play
-pressed while held, a new jump ending a hold; Fable's, review 6); each
-reddened by a sabotage of its rule. *Untested, to close before group G merges (D246)*: the window's use of `Holding` (its
-tick, its paused clock and `ViewerPaused`, the sound gate, the bloom) and the held answer's `DrawPaused`; the session rig
+pressed while held, a new jump ending a hold; Fable's, review 6),
+`StepSkip_OverProductionWindowFrames_LandsAsTheTransport` (shows carrying the client's clock as production's window
+places it: a jump ending a hold while playing, a pause then a seek, a pause or play in the landing frame; Fable's,
+review 7); each reddened by a sabotage of its rule. *Untested, to close before group G merges (D246)*: the window's use
+of `Holding` (its tick, its paused clock and `ViewerPaused`, the sound gate, the bloom), the held answer's
+`DrawPaused`, a landing in a recorded pause (`LandsPaused`'s second half), and the frame's own show after a seek it
+finished (step 2a review 7); the session rig
 cannot hold (its walk lands at once), so these need a presenter-level fake device and sink. *Still the timeline's*: a seek wanted
 now (`FinishSkip`, or `SkipsAcrossFrames` off) or a jump that drops a seek under way draws its window from the timeline
 while the jump waits; and should the walk's spacing shrink

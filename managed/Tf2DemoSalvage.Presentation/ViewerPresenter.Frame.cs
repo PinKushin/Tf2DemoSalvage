@@ -16,6 +16,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="FrameSeconds">How long the last frame took.</param>
 /// <param name="DemoFrameSeconds">Demo time the last frame covered: zero while paused.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which a pause recorded in the demo is not: everything drawn holds (D279).</param>
+/// <param name="TransportPaused">Whether the transport itself is paused, which neither a held seek nor a recorded pause is: what a seek plays and lands as (D270, D292).</param>
 public readonly record struct WindowFrame(
     int Tick,
     double ShownTick,
@@ -24,7 +25,8 @@ public readonly record struct WindowFrame(
     int ViewportHeight,
     float FrameSeconds,
     double DemoFrameSeconds,
-    bool ViewerPaused = false);
+    bool ViewerPaused = false,
+    bool TransportPaused = false);
 
 /// <summary>What the presenter asks of the window at its own moment — attached once, read when needed (D214).</summary>
 /// <param name="Frame">The window's frame facts as they are now.</param>
@@ -121,7 +123,8 @@ public sealed partial class ViewerPresenter
             _settings.ShadowMaxRendered,
             _settings.Shadows,
             SpeakingNow,
-            window.ViewerPaused);
+            window.ViewerPaused,
+            window.TransportPaused);
 
     /// <summary>
     /// `IsPlayerSpeaking` for the demo on screen (B549): only its own plan's, so one replaced before the next sound pass speaks

@@ -41,7 +41,7 @@ public sealed class FramePresenterTests
     }
 
     private static ViewFrame Frame(DemoTimeline? timeline = null, int tick = 4321) =>
-        new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+        new(timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50, TransportPaused: true);
 
     /// <remarks>
     /// **The econ effects are decided at the pose, not the draw** (B69 g): the presenter hands the moment its decision and

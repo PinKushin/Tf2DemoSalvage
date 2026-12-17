@@ -168,6 +168,9 @@ public sealed partial class FramePresenter
             return;
         }
 
+        // The frame's own moment, after any seek this show finished: posed with the frame's own pause, not that landing's
+        // (Sonnet, the lead, step 2a review 7).
+        _models.Paused = _frame.DemoFrameSeconds == 0d;
         ReplayModelDecals((int)tick);
         ShowOnly(tick);
     }
@@ -611,7 +614,7 @@ public sealed partial class FramePresenter
 
         // Spread over frames as a cold seek's pre-roll is (review 7): in one call it was up to ~265 ticks.
         _snap = null;
-        // Paused, as the transport is (review 8, 5c): the seek reads it from this frame (step 2a review 6).
+        // Paused, as the transport is (review 8, 5c): the seek reads it from this frame (step 2a reviews 6-7).
         _frame = frame;
         BeginRebuild(owed.Timeline, owed.Target, owed.Tick);
 
@@ -772,9 +775,7 @@ public sealed partial class FramePresenter
             // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
             // window's last played frame, and the landing the paused frame after it. **So is a seek to a fraction** (review 8,
             // 5b): the playthrough's frame before 500.5 is 500's own, and the landing is the fraction's.
-            // **The seek's pause is the transport's** (D292; Fable, step 2a review 5; every seat, review 6): not the frame's
-            // no-demo-time flag, which a held frame, a held clock or a recorded pause also sets.
-            End = (!_frame.Playing || tick > target) && target > first ? target + 1 : target,
+            End = (LandsPaused(timeline, tick) || tick > target) && target > first ? target + 1 : target,
         };
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
@@ -1103,13 +1104,21 @@ public sealed partial class FramePresenter
         // **The landing is the playthrough's frame at the target** (D270; review 7 G), whichever way the seek went: its own
         // frame reading on from the window's last tick, or — paused — the paused frame after it, reading its own tick. It was
         // TF2's way back for a rewind (D246, a jump from the file's start), which no playthrough frame is.
-        // **Paused as the transport is when it lands**, however long ago the seek began or held, and left so for the landing
-        // frame's pose, which follows (Fable, step 2a review 6).
+        // **Paused as the transport and the demo are when it lands**, however long ago the seek began or held, and left so for
+        // the landing frame's pose, which follows (Fable, step 2a reviews 6-7).
         _moments.ShowsSkipFrames = false;
         _moments.NextPreRollFrame();
-        _models.Paused = !_frame.Playing;
+        _models.Paused = LandsPaused(rebuild.Timeline, rebuild.Tick);
         ShowOnly(rebuild.Tick);
     }
+
+    /// <summary>
+    /// Whether a seek to <paramref name="tick"/> lands on a paused frame, asked of this frame when the seek begins (its window
+    /// then plays the target, D270) and again when it lands (the landing's pose): the transport paused, or the demo's own
+    /// recorded pause at the tick, whose frames cover no demo time. Not the frame's no-demo-time flag, nor the client's
+    /// running clock, which a held seek also stops (D292; Fable, step 2a review 5; every seat, reviews 6-7).
+    /// </summary>
+    private bool LandsPaused(DemoTimeline timeline, double tick) => _frame.TransportPaused || timeline.ServerPausedAt(tick);
 
     /// <summary>Forgets a rewind's pre-roll unlanded: what it posed stays, and whoever drops it rebuilds or shows what it needs.</summary>
     private void DropRebuild()
