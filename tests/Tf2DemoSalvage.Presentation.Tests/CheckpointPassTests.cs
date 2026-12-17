@@ -747,21 +747,23 @@ public sealed partial class CheckpointPassTests
         };
         seek.Frames.SkipsAcrossFrames = true;
         jumps = 1;
+        FrameSkip? before = seek.Frames.Skip;
         seek.Show(450d);
         int held = 0;
 
         for (int frame = 0; frame < 400 && windowTicks.Count == 0; frame++)
         {
             int shown = seek.Shown.Count;
-            bool waits = moments.JumpWaits(windowFirst);
 
             seek.Frames.StepSkip(seek.Frame(450d));
 
-            if (waits)
+            if (seek.Frames.Holding)
             {
+                // Asked a tick past the pre-roll: a checkpoint there starts the window one later (review 2).
+                moments.JumpWaits(windowFirst + 1).ShouldBeTrue("held only while the jump waits");
                 windowTicks.ShouldBeEmpty("held before the window while the jump waits");
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
-                seek.Frames.Holding.ShouldBeTrue("held before the seek begins");
+                seek.Frames.Skip.ShouldBe(before, "the skip is the landing's, not a held frame's (review 2)");
                 moments.PropsAt(drawn, props);
                 BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(hostDrawn, "the host holds the frame drawn");
                 held++;
@@ -772,12 +774,14 @@ public sealed partial class CheckpointPassTests
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
         windowTicks[0].ShouldBe(windowFirst);
+        seek.Frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the begun seek publishes its jump");
+        seek.Frames.Skip.Tick.ShouldBe(450);
     }
 
     /// <summary>
     /// **A seek short enough to land in one call still freezes while its jump waits** (D292): it waits to begin, so the frame
-    /// drawn holds until the walk can land it; its window starts at its first tick, the case with no window tick before the
-    /// landing (the lead, Gemini, step 2a review 1). The control: the jump waits when asked.
+    /// drawn holds until the walk can land it, and it publishes no skip until then (the lead, Gemini, step 2a review 1;
+    /// every seat, review 2). The control: the jump waits when asked.
     /// </summary>
     [Test]
     public void Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins()
@@ -793,6 +797,7 @@ public sealed partial class CheckpointPassTests
         int target = seek.Timeline.FirstTick + 5;
         seek.Frames.SkipsAcrossFrames = true;
         jumps = 1;
+        FrameSkip? before = seek.Frames.Skip;
 
         moments.JumpWaits(target).ShouldBeTrue("the control: the jump waits");
         seek.Show(target);
@@ -800,11 +805,13 @@ public sealed partial class CheckpointPassTests
         seek.Frames.Holding.ShouldBeTrue("held, not landed in the call");
         seek.Shown.ShouldBeEmpty();
         moments.SeekHolds.ShouldBeTrue("the host holds its frame drawn and its jump");
+        seek.Frames.Skip.ShouldBe(before, "nothing published while held (review 2)");
 
         seek.Frames.DropSkip();
 
         seek.Frames.Holding.ShouldBeFalse("a dropped seek holds nothing");
         moments.SeekHolds.ShouldBeFalse();
+        seek.Frames.Skip.ShouldBe(before, "a dropped hold published nothing");
     }
 
     /// <summary>

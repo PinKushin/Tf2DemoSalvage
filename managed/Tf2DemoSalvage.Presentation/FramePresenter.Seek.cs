@@ -90,7 +90,8 @@ public sealed partial class FramePresenter
 
         // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
         // the moment is shown because its pose follows, and reads it.
-        _models.Paused = frame.DemoFrameSeconds == 0d;
+        // A held frame's zero is the hold's, not the transport's (D292; Fable, step 2a review 2).
+        _models.Paused = Holding ? !frame.Playing : frame.DemoFrameSeconds == 0d;
 
         ShowMomentNow(tick);
     }
@@ -138,7 +139,7 @@ public sealed partial class FramePresenter
         // other tick wants it now.
         if (_heldSeek is { } held && !_posingBatch)
         {
-            if (!ReferenceEquals(_frame.Timeline, held.Timeline) || _jumpsNow != _jumpsSkipped)
+            if (!ReferenceEquals(_frame.Timeline, held.Timeline) || _jumpsNow != held.Jumps)
             {
                 DropRebuild();
             }
@@ -183,6 +184,8 @@ public sealed partial class FramePresenter
 
             if (!JumpWaits(HeldWindowFirst(held.Timeline, held.Target)))
             {
+                // The transport's own pause decides the seek's landing, not the held frames' zero demo time (Fable, review 2).
+                _models.Paused = !frame.Playing;
                 BeginHeld();
             }
 
@@ -319,19 +322,51 @@ public sealed partial class FramePresenter
 
         int? from = _skipShown;
 
-        _skipShown = target;
-
         // **The frame's one skip decision** (D221): the particles and the sound read this, rather than each keeping a
         // cursor of its own that a different call cadence could leave disagreeing. **A skip is a JUMP, not a distance**:
         // the engine skips only on an explicit `demo_gototick`, and a played frame — whose demo time `Host_FilterTime`
         // (engine.dll x64 `0x1801a1920`) caps at 0.1 s times the timescale — never is, however many ticks it covers.
         bool skipped = from is null || _jumpsNow != _jumpsSkipped;
 
+        // **A jump the walk has yet to reach freezes the frame drawn, as TF2's skip does** (D292): the seek waits to begin,
+        // and so does the skip it publishes, so each frame meanwhile draws, sounds and lights the tick shown last as a paused
+        // frame (`Holding`) until the walk can land the jump; the landing takes the skip (every seat, step 2a review 2). A
+        // seek wanted now (`FinishSkip`) begins at once, its window drawn from the timeline as before.
+        if (skipped && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(HeldWindowFirst(waiting, target)))
+        {
+            _heldSeek = new HeldSeek(waiting, target, tick, _jumpsNow);
+            HoldHost(true);
+
+            return true;
+        }
+
+        PublishSkip(from, target, skipped);
+
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Timeline is not { } timeline || !skipped)
+        {
+            return false;
+        }
+
+        // A rewind lands as the engine's reload (D246); a forward skip and a cold seek read on from the pre-roll's last tick (D270).
+        // The entities' own built-up state is rebuilt from the timeline (B527).
+        BeginRebuild(timeline, target, tick);
+
+        return true;
+    }
+
+    /// <summary>Takes the move to <paramref name="target"/> as the tick shown, and publishes it for the frame's readers.</summary>
+    /// <param name="from">The tick shown before, or null for none.</param>
+    /// <param name="target">The tick moved to.</param>
+    /// <param name="skipped">Whether the move is a jump.</param>
+    private void PublishSkip(int? from, int target, bool skipped)
+    {
+        _skipShown = target;
         _jumpsSkipped = _jumpsNow;
 
         // Going back behaves as a reload (B676, `FUN_1800eb5d0`): TF2's skip back is one, so every model instance is new and its next draw a
-        // first draw; reverse play is ours and follows it, whole ticks being the measure, so a frame behind within its tick holds. The
-        // guard above returns only inside a seek's own walk, whose outer call has cleared already and whose poses draw nothing.
+        // first draw; reverse play is ours and follows it, whole ticks being the measure, so a frame behind within its tick holds.
+        // `ReplaySkip`'s guard returns only inside a seek's own walk, whose outer call has cleared already and whose poses draw nothing.
         if (target < from)
         {
             _models.LightAverage.Clear();
@@ -342,30 +377,6 @@ public sealed partial class FramePresenter
         {
             Skip = new FrameSkip(target, (Skip?.Generation ?? 0) + 1, (Skip?.Skips ?? 0) + (skipped ? 1 : 0)) { Skipped = skipped };
         }
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || !skipped)
-        {
-            return false;
-        }
-
-        // **A jump the walk has yet to reach freezes the frame drawn, as TF2's skip does** (D292): the seek waits to begin,
-        // so nothing it restores or poses touches the frame drawn, and each frame meanwhile draws the tick shown last as a
-        // paused frame (`Holding`) until the walk can land the jump (the lead, Fable, step 2a review 1). A seek wanted now
-        // (`FinishSkip`) begins at once, its window drawn from the timeline as before.
-        if (SkipsAcrossFrames && JumpWaits(HeldWindowFirst(timeline, target)))
-        {
-            _heldSeek = new HeldSeek(timeline, target, tick);
-            HoldHost(true);
-
-            return true;
-        }
-
-        // A rewind lands as the engine's reload (D246); a forward skip and a cold seek read on from the pre-roll's last tick (D270).
-        // The entities' own built-up state is rebuilt from the timeline (B527).
-        BeginRebuild(timeline, target, tick);
-
-        return true;
     }
 
     /// <summary>How many of a rewind's pre-roll ticks one drawn frame poses, when a rewind spreads over frames.</summary>
@@ -777,10 +788,12 @@ public sealed partial class FramePresenter
     private bool JumpWaits(int tick) => (_moments.Source as TimelineMoments)?.JumpWaits(tick) == true;
 
     /// <summary>
-    /// The first tick a seek's window would ask the host for, before its start is chosen: the window's own unless a
-    /// checkpoint inside the window starts it later, which only asks the walk for less.
+    /// The last tick a seek's window could first ask the host for, before its start is chosen: a pre-roll before the target,
+    /// or one past it when the checkpoint restored sits there (`SceneCheckpoints.Restore` returns the tick after it), never
+    /// past the target (Sonnet, Gemini, review 2). The walk past it is past the window's first tick either way.
     /// </summary>
-    private static int HeldWindowFirst(DemoTimeline timeline, int target) => Math.Max(timeline.FirstTick, target - SceneCheckpoints.PreRollTicks);
+    private static int HeldWindowFirst(DemoTimeline timeline, int target) =>
+        Math.Min(target, Math.Max(timeline.FirstTick, target - SceneCheckpoints.PreRollTicks) + 1);
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
@@ -793,13 +806,17 @@ public sealed partial class FramePresenter
     {
         if (_heldSeek is { } held)
         {
+            // Given back before it begins, which holds the host again once its seek is under way: a begin that throws
+            // leaves no hold behind (Sonnet, Fable, review 2).
             _heldSeek = null;
+            HoldHost(false);
+            PublishSkip(_skipShown, held.Target, skipped: true);
             BeginRebuild(held.Timeline, held.Target, held.Tick);
         }
     }
 
-    /// <summary>A seek held before it begins: the demo, the target and the exact tick asked (D292).</summary>
-    private sealed record HeldSeek(DemoTimeline Timeline, int Target, double Tick);
+    /// <summary>A seek held before it begins: the demo, the target, the exact tick asked and the jump it is (D292).</summary>
+    private sealed record HeldSeek(DemoTimeline Timeline, int Target, double Tick, int Jumps);
 
     /// <summary>Holds the host's frame drawn and its jump while a seek is before its window, or gives them back (D292).</summary>
     private void HoldHost(bool holds)

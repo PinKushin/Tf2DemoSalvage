@@ -440,7 +440,7 @@ public sealed class DemoPlaybackConformanceTests
     /// <summary>
     /// D292: the seek path asks whether a jump would wait before it shows the jump, and freezes the frame drawn while it
     /// would. So the answer is the jump's own, walk frame by walk frame, and asking moves nothing. The control: it waited
-    /// over several walk frames, and the tick drawn does not wait.
+    /// over several walk frames, and a tick just past the one drawn, which plays on from it, does not wait.
     /// </summary>
     [Test]
     public void WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing()

@@ -4835,10 +4835,18 @@ the host running 103 to 700 in one frame).
 **Where it holds now.** Before the seek begins. `ReplaySkip` asks whether the jump would wait (`DemoPlayback.WaitsFor`,
 the same decision `Replay` makes, now one method, `PlanReplay`) at the tick the window would start, and if so keeps the
 seek (`FramePresenter.Holding`) instead of beginning it. The frame then draws the tick shown last as a paused frame
-(`ViewerSession.ClientTimeAt`), so its clock stops and its particles hold, and `TimelineMoments.SeekHolds` answers every
+(`ViewerSession.ClientTimeAt`), so its clock stops, and `TimelineMoments.SeekHolds` answers every
 show at the frame drawn as that frame and no other as the host's, until the window's first tick. *Measured on synthetic
 demos*: playing, with each held frame read at its tick, the hold lasted several walk frames, the host's drawn tick did
 not move, and the window then began at its first tick (`StepSkip_AJumpTheWalkHasYetToReach_...`).
+
+**Review 2: the skip was the leak.** Holding the seek was not holding everything it decided. `ReplaySkip` still published
+the new skip (`FrameSkip`) before choosing to hold, and the held frame's particles, econ effects and sounds each read
+it as a skip under way at the tick drawn; the sounds, stepped at the transport's tick, which is already the target, ran
+the target's sounds under a frozen picture. All four seats found it. Moving the publish to the seek's begin
+(`PublishSkip` from `BeginHeld`) and gating the sounds on the presenter's `Skipping`, which counts a hold, closed it; the
+same round made the held frame a viewer pause in every reader (`ViewerPaused`), kept its corpses and bloom, and asks
+the wait a tick past the pre-roll, where `SceneCheckpoints.Restore` can start the window.
 
 **What TF2 does, for comparison** (finding 118, Seeking): `demo_gototick` reads ahead with the screen frozen, every
 packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The

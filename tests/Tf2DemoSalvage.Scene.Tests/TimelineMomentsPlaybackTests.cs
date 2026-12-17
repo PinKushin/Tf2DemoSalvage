@@ -96,10 +96,11 @@ public sealed class TimelineMomentsPlaybackTests
         paused.ShouldBe(-170f, 0.001f);
     }
 
-    private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null) =>
+    private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null, Func<int>? jumps = null) =>
         new(DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null)))
         {
             Playback = playback,
+            Jumps = jumps,
             ClassModels = () => playerClass => $"models/class{playerClass}.mdl",
             WatcherConVar = name => name == "tf_spectate_pyrovision" ? pyrovision() : null,
         };
@@ -259,6 +260,31 @@ public sealed class TimelineMomentsPlaybackTests
 
         (moments.CorpsesAt() == moments.Playback?.Host.Corpses.All).ShouldBe(hosted);
         drawn.ShouldBe([SyntheticPlayer.CorpseSecondHat, expected]);
+    }
+
+    /// <summary>
+    /// **A seek holding the frame drawn keeps that frame's corpses** (D292; Fable, group G step 2a review 2): the death camera,
+    /// the freeze callouts and the blood read the bodies drawn, not the timeline's while the jump waits. The control: the same
+    /// jump unheld takes the timeline's.
+    /// </summary>
+    [Test]
+    public void CorpsesAt_AJumpHeldBySeek_KeepsTheHostsFrame()
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(8, string.Empty);
+        using DemoPlayback playback = new(SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
+        int jumps = 0;
+        TimelineMoments moments = Spectating(demo, () => "0", playback, () => jumps);
+        Draw(moments, double.NegativeInfinity, FirstEntityTick);
+        Draw(moments, FirstEntityTick, SecondCorpseTick - 1);
+        moments.PropsAt(SecondCorpseTick - 1, []);
+        (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeTrue("the control: the host drew the frame");
+        jumps = 1;
+
+        (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeFalse("the control: an unheld jump takes the timeline's");
+
+        moments.SeekHolds = true;
+
+        (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeTrue("held, the frame drawn's");
     }
 
     /// <summary>The second corpse's models one frame past it, played one frame a tick from the first with the cvar fixed.</summary>

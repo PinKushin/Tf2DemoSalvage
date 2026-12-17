@@ -584,9 +584,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // camera, sounds and bodies), it is that frame, untouched; asked anywhere else (a light tick) it is not the host's.
         // Taken at the frame drawn, the jump would land where it started and the window would play the whole distance as one
         // frame (Sonnet, the lead, step 2a review 1).
+        // Held as a paused frame is (Gemini, review 2): a frame played up to the jump would otherwise draw its released gates.
         if (SeekHolds)
         {
-            return playback.Host.Frame is not null && _asked is { } held && tick <= held && tick >= Math.Floor(held);
+            if (playback.Host.Frame is null || _asked is not { } held || tick > held || tick < Math.Floor(held))
+            {
+                return false;
+            }
+
+            playback.DrawPaused(true);
+            return true;
         }
 
         // **A paused show never moves the host** (D279: the viewer's pause plays nothing). It is the frame drawn, held as TF2
@@ -867,11 +874,13 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// at its end: a corpse made and deleted inside one is a placeholder there, ending before it starts, with the player and
     /// feign death it was made with, which the timeline built in full. Only
     /// the whole-demo corpse record stays on the timeline (<see cref="RecordedCorpses"/>, D181), which is above Valve. A jump
-    /// the host has yet to land (D284) keeps the timeline's, as the props do, rather than the stale list it jumped from (D270).
+    /// the host has yet to land (D284) keeps the timeline's, as the props do, rather than the stale list it jumped from (D270),
+    /// except while a seek holds the frame drawn (<see cref="SeekHolds"/>, D292), whose corpses are that frame's (Fable, step
+    /// 2a review 2).
     /// </summary>
     /// <returns>The corpses.</returns>
     public IReadOnlyList<SceneRagdoll> CorpsesAt() =>
-        Playback is { Host: { Frame: not null } host } && (Jumps?.Invoke() ?? 0) == _jumps ? host.Corpses.All : timeline.Corpses;
+        Playback is { Host: { Frame: not null } host } && (SeekHolds || (Jumps?.Invoke() ?? 0) == _jumps) ? host.Corpses.All : timeline.Corpses;
 
     /// <summary>Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsAt"/> draws them with (D181).</summary>
     /// <returns>The corpses and gibs, or none when there is no class table yet.</returns>

@@ -81,7 +81,7 @@ public sealed partial class ViewerPresenter
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_audio is not { } output)
         {
-            if (!_effects.Skipping)
+            if (!Skipping)
             {
                 // A landing sat out leaves nothing for a later pass (B550), nor do the frame's emits (B918).
                 _sound.SitOut(_effects.Skip);
@@ -126,7 +126,7 @@ public sealed partial class ViewerPresenter
             is not { } ears)
         {
             // A seek's move is its landing's to take (B550); a seek's emits are its landing's to drop.
-            if (!_effects.Skipping)
+            if (!Skipping)
             {
                 _sound.SitOut(_effects.Skip);
             }
@@ -134,8 +134,9 @@ public sealed partial class ViewerPresenter
             return;
         }
 
-        // A seek's pre-roll starts nothing: what is playing follows the ears until the landing (B708).
-        if (_effects.Skipping)
+        // A seek's pre-roll starts nothing: what is playing follows the ears until the landing (B708). Nor does a seek held
+        // before it begins (D292), whose transport tick is already the target (Fable, Sonnet, Gemini, step 2a review 2).
+        if (Skipping)
         {
             _sound.FollowListener(output, ears.Origin, ears.Right);
 

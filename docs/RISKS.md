@@ -50827,16 +50827,27 @@ camera seeing `PlaysThrough` (the seek test asks the presenter's flag at the cam
 
 **The waiting half, closed for the viewer (group G step 2a).** A seek spread over frames (every viewer seek, a headless
 `--shot` included, `ViewerSession.Window.cs:221`) whose jump would wait on the walk (`DemoPlayback.WaitsFor`,
-`TimelineMoments.JumpWaits`) waits to begin (`FramePresenter.Holding`): nothing it restores or poses touches the frame
-drawn, each frame meanwhile draws the tick shown last as a paused frame (its clock stopped, its particles held), and
-`TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's light ticks included, from
-moving the host or taking the jump until the window's first tick takes it (D292). Review 1 of the first form, which held
-inside the seek before its window, found a playing camera read of the held frame took the jump where it started (Sonnet,
-the lead), the light ticks and the restore had already replaced the scene drawn (Fable), and a seek with no window tick
-never held (the lead, Gemini). *Tested by*: `WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
-`StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand` (playing, each held frame read at its tick),
-`Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins`; each reddened by a sabotage of its rule. *Untested*: the window's
-use of `Holding` (its tick, its paused clock). *Still the timeline's*: a seek wanted now (`FinishSkip`, or
+`TimelineMoments.JumpWaits`) waits to begin (`FramePresenter.Holding`), and so does the skip it publishes
+(`PublishSkip`, at `BeginHeld`): nothing it restores, poses or publishes touches the frame drawn. Each frame meanwhile is
+a paused frame at the tick shown last (`ViewerSession.ClientTimeAt` and `ViewerPaused`: clock, HUD animation, jiggle
+bones, shader clock and voice held; bloom kept), its sounds only follow the ears (`ViewerPresenter.Skipping`), its
+corpses are the host's, and `TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's
+light ticks included, from moving the host or taking the jump until the window's first tick takes it (D292). The wait is
+asked a tick past the pre-roll, where a checkpoint at the pre-roll starts the window. A walk that ends or faults ends the
+wait (`_walkEnded`, set in a `finally`). Review 1 of the first form, which held inside the seek before its window, found
+a playing camera read of the held frame took the jump where it started (Sonnet, the lead), the light ticks and the
+restore had already replaced the scene drawn (Fable), and a seek with no window tick never held (the lead, Gemini).
+Review 2 found the skip published at the hold, so the particles, econ effects and sounds took the landing at the old
+tick, and the sounds ran at the target while the picture held (all four seats); the frame not paused for the HUD,
+jiggle bones and shaders (Fable, Sonnet, Gemini); a seek's pause read from the held frames' zero (Fable); the corpses
+switched to the timeline's (Fable); a rewind's light reset and the bloom's jump taken at the hold (Fable, Sonnet); the
+window one tick past the tick asked (Sonnet, Gemini). *Tested by*:
+`WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
+`StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand` (playing, each held frame read at its tick, the
+skip unpublished until the seek begins), `Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins`,
+`CorpsesAt_AJumpHeldBySeek_KeepsTheHostsFrame`; each reddened by a sabotage of its rule. *Untested*: the window's use of
+`Holding` (its tick, its paused clock and `ViewerPaused`, the sound gate, the bloom), the transport pause taken at
+`BeginHeld`, and the held answer's `DrawPaused`. *Still the timeline's*: a seek wanted now (`FinishSkip`, or
 `SkipsAcrossFrames` off) draws its window from the timeline while the jump waits; and should the walk's spacing shrink
 between the check and the window's first tick, that window does too (the lead; not reproduced). *Not verified by
 looking.* The history, kept: the
