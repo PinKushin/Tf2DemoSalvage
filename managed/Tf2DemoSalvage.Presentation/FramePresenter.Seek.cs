@@ -874,8 +874,9 @@ public sealed partial class FramePresenter
     /// pausing** (D270; review 7 C): the target itself is the window's last played frame, and the landing the paused frame
     /// after it. **So is a seek to a fraction** (review 8, 5b): the playthrough's frame before 500.5 is 500's own, and the
     /// landing is the fraction's. The transport alone: only the landing asks the recorded pause (`LandsPaused`; step 2a
-    /// review 8). Asked again each step until the target is posed, since a pause or a play pressed while the window is under
-    /// way is the landing's, and a same-tick rejump moves the fraction (Fable, step 2a review 9).
+    /// review 8). Asked again each step, since a pause or a play pressed while the window is under way is the landing's, and a
+    /// repaint at another fraction of the target moves the fraction (Fable, step 2a review 9). A step always begins with the
+    /// target unposed (`Next` &lt; `End` &lt;= target + 1; a step reaching `End` lands), so it never drops below `Next`.
     /// </summary>
     private int EndOf(Rebuild rebuild) =>
         (_frame.TransportPaused || rebuild.Tick > rebuild.Target) && rebuild.Target > rebuild.First ? rebuild.Target + 1 : rebuild.Target;
@@ -885,10 +886,7 @@ public sealed partial class FramePresenter
     {
         _seekQueue?.Lock();
 
-        if (rebuild.Next <= rebuild.Target)
-        {
-            rebuild.End = EndOf(rebuild);
-        }
+        rebuild.End = EndOf(rebuild);
 
         long began = Stopwatch.GetTimestamp();
         int end = (int)Math.Min(rebuild.End, (long)rebuild.Next + ticks);

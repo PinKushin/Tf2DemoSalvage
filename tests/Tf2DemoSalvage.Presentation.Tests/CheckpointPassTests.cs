@@ -171,13 +171,13 @@ public sealed partial class CheckpointPassTests
         seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 133 ticks before 450 ").ShouldBe(1, "the approximate window");
         seek.Frames.Approximate.ShouldBeTrue();
         pass.Into.Count.ShouldBe(0, "nothing approximate is kept");
-        seek.Frames.StepSkip(seek.Frame(450d)).ShouldBeFalse("the control: owed, and not due while the pass waits");
+        seek.Frames.StepSkip(seek.Window(450d)).ShouldBeFalse("the control: owed, and not due while the pass waits");
 
         gate.Set();
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
         seek.Shown.Clear();
 
-        seek.Frames.StepSkip(seek.Frame(450d)).ShouldBeTrue("the exact frame, with nothing asked");
+        seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the exact frame, with nothing asked");
 
         seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 183 ticks before 450 ").ShouldBe(1, "restored from the pass's 266");
         seek.Frames.Approximate.ShouldBeFalse();
@@ -211,7 +211,7 @@ public sealed partial class CheckpointPassTests
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
         seek.Shown.Clear();
 
-        seek.Frames.StepSkip(seek.Frame(450.5d)).ShouldBeTrue("the exact frame, with nothing asked");
+        seek.Frames.StepSkip(seek.Window(450.5d)).ShouldBeTrue("the exact frame, with nothing asked");
         seek.Frames.Approximate.ShouldBeFalse();
         seek.Shown[^1].ShouldBe(450.5d);
     }
@@ -247,7 +247,7 @@ public sealed partial class CheckpointPassTests
 
         foreach (double shown in frames)
         {
-            seek.Frames.StepSkip(seek.Frame(shown)).ShouldBeFalse($"no clock held at {shown}");
+            seek.Frames.StepSkip(seek.Window(shown)).ShouldBeFalse($"no clock held at {shown}");
             seek.Shown.Clear();
             seek.Play(shown);
             seek.Shown.ShouldBe([shown], $"the transport's moment alone at {shown}");
@@ -360,7 +360,7 @@ public sealed partial class CheckpointPassTests
 
         foreach (double shown in Enumerable.Range(1, 120).Select(frame => target + (frame * step)).Where(static shown => shown <= 1000d))
         {
-            seek.Frames.StepSkip(seek.Frame(shown)).ShouldBeFalse();
+            seek.Frames.StepSkip(seek.Window(shown)).ShouldBeFalse();
             seek.Play(shown);
             sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)shown, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
 
@@ -569,7 +569,7 @@ public sealed partial class CheckpointPassTests
 
         for (int frame = 0; frame < 40; frame++)
         {
-            seek.Frames.StepSkip(seek.Frame(900d));
+            seek.Frames.StepSkip(seek.Window(900d));
         }
 
         seek.Frames.Checkpoints.ShouldBeGreaterThan(0, "the control: the seek keeps the checkpoints it crosses");
@@ -710,7 +710,7 @@ public sealed partial class CheckpointPassTests
                 seek.Moments.PlaysThrough.ShouldBeTrue($"between batches with {windowTicks} window ticks posed");
             }
 
-            seek.Frames.StepSkip(seek.Frame(450d));
+            seek.Frames.StepSkip(seek.Window(450d));
         }
 
         seek.Frames.Skipping.ShouldBeFalse("the control: the seek landed");
@@ -773,7 +773,7 @@ public sealed partial class CheckpointPassTests
             // Asked a tick past the pre-roll: a checkpoint there starts the window one later (review 2).
             bool waits = moments.JumpWaits(windowFirst + 1);
 
-            seek.Frames.StepSkip(seek.Frame(450d));
+            seek.Frames.StepSkip(seek.Window(450d));
 
             if (windowTicks.Count == 0)
             {
@@ -931,7 +931,7 @@ public sealed partial class CheckpointPassTests
 
         seek.Playing = !pausedWhileHeld;
         seek.DemoSeconds = 0d;
-        seek.Frames.StepSkip(seek.Frame(450d));
+        seek.Frames.StepSkip(seek.Window(450d));
         seek.Frames.Holding.ShouldBeTrue("still held");
         jumps = 2;
         seek.Show(near);
@@ -939,7 +939,7 @@ public sealed partial class CheckpointPassTests
 
         for (int frame = 0; frame < 400 && seek.Frames.Skipping; frame++)
         {
-            seek.Frames.StepSkip(seek.Frame(near));
+            seek.Frames.StepSkip(seek.Window(near));
         }
 
         windowTicks.Contains(near).ShouldBe(pausedWhileHeld, "a paused seek's window plays its target (End = target + 1)");
@@ -1001,7 +1001,7 @@ public sealed partial class CheckpointPassTests
         {
             jumps = 1;
             seek.Show(450d);
-            seek.Frames.StepSkip(seek.Frame(450d));
+            seek.Frames.StepSkip(seek.Window(450d));
             Placed();
             seek.Frames.Holding.ShouldBeTrue("the control: still held");
             jumps = 2;
@@ -1026,7 +1026,7 @@ public sealed partial class CheckpointPassTests
                 seek.Playing = what == "playInLandingFrame";
             }
 
-            seek.Frames.StepSkip(seek.Frame(near));
+            seek.Frames.StepSkip(seek.Window(near));
 
             if (seek.Frames.Skipping)
             {
@@ -1091,7 +1091,7 @@ public sealed partial class CheckpointPassTests
         {
             seek.DemoSeconds = 0d;
             seek.Playing = what != "pausePressed";
-            seek.Frames.StepSkip(seek.Frame(target));
+            seek.Frames.StepSkip(seek.Window(target));
             seek.Frames.Holding.ShouldBeTrue("still held");
             seek.Models.Paused.ShouldBeTrue("a held frame covers no demo time, so it walks no events (Sonnet, review 6)");
 
@@ -1105,7 +1105,7 @@ public sealed partial class CheckpointPassTests
             for (int frame = 0; frame < 4000 && seek.Frames.Holding; frame++)
             {
                 playback.WalkFrame();
-                seek.Frames.StepSkip(seek.Frame(target));
+                seek.Frames.StepSkip(seek.Window(target));
             }
         }
 
@@ -1114,7 +1114,7 @@ public sealed partial class CheckpointPassTests
 
         for (int frame = 0; frame < 4000 && seek.Frames.Skipping; frame++)
         {
-            seek.Frames.StepSkip(seek.Frame(target));
+            seek.Frames.StepSkip(seek.Window(target));
         }
 
         seek.Shown[^1].ShouldBe(target, "the control: the last show is the landing");
@@ -1141,7 +1141,7 @@ public sealed partial class CheckpointPassTests
 
         for (int frame = 0; frame < 400 && windowTicks.Count == 0; frame++)
         {
-            seek.Frames.StepSkip(seek.Frame(450d));
+            seek.Frames.StepSkip(seek.Window(450d));
         }
 
         seek.Frames.Skipping.ShouldBeTrue("the control: dropped before its landing");
