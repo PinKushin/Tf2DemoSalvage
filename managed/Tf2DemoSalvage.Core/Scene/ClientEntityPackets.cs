@@ -459,6 +459,7 @@ public sealed class ClientEntityPackets(
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();
         (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
+        entity.TickBase = state.Integer("DT_LocalPlayerExclusive.m_nTickBase") ?? 0;
         ReceivePlayerExclusive(ref entity.PlayerNetworked, state);
     }
 

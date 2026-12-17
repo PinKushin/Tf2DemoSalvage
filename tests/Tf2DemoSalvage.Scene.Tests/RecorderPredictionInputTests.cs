@@ -98,9 +98,10 @@ public sealed class RecorderPredictionInputTests
     /// their slots (`ComputeFirstCommandToExecute`, `prediction.cpp:1434`), built when they ran, and runs only the rest at
     /// this frame's `m_bEnginePaused` (`:1714`); a command run paused takes a frame time of 0 (`:895`) and leaves his tick
     /// base, so the next one's curtime, where it was (`:975-978`). Command 6 last ran <paramref name="ranPaused"/>, the
-    /// host restores <paramref name="skip"/> and is <paramref name="paused"/> now; one tick of gravity is 12 down.
+    /// host restores <paramref name="skip"/> and is <paramref name="paused"/> now; one tick of gravity is 12 down. A slot
+    /// no prediction filled holds no run, and its command takes the host's pause.
     /// </summary>
-    /// <param name="ranPaused">Whether command 6's slot was built paused.</param>
+    /// <param name="ranPaused">Whether command 6's slot was built paused; null for never predicted.</param>
     /// <param name="skip">The host's `skipahead`.</param>
     /// <param name="paused">The host's pause now.</param>
     /// <param name="fallen">The vertical velocity prediction leaves.</param>
@@ -110,11 +111,15 @@ public sealed class RecorderPredictionInputTests
     [TestCase(false, 1, false, -24f, false, false)]
     [TestCase(true, 0, false, -24f, false, false)]
     [TestCase(false, 1, true, -12f, false, true)]
+    [TestCase(null, 1, true, 0f, true, true)]
     public void FrameThrough_ARestoredCommand_RunsAtThePauseItRanAt(
-        bool ranPaused, int skip, bool paused, float fallen, bool sixPaused, bool sevenPaused)
+        bool? ranPaused, int skip, bool paused, float fallen, bool sixPaused, bool sevenPaused)
     {
         CommandBuffer input = Buffer(6, 7);
-        input.MarkPredicted(6, ranPaused);
+        if (ranPaused is { } ran)
+        {
+            input.MarkPredicted(6, ran);
+        }
 
         PredictedFrame frame = Prediction().FrameThrough(102, input, (_ => skip, paused)).ShouldNotBeNull();
 
@@ -146,6 +151,25 @@ public sealed class RecorderPredictionInputTests
         };
 
         (Prediction(paused ? 101 : null, stunned).FrameThrough(102) is not null).ShouldBe(predicts);
+    }
+
+    /// <summary>
+    /// The host's own list answers the pause (B949): asked with the list, prediction takes its `EnginePaused` for the
+    /// commands it runs; a fresh list has predicted nothing, so it restores none (`skipahead` 0). Paused, neither command
+    /// falls; the control falls 24.
+    /// </summary>
+    /// <param name="paused">The list's pause.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(false, -24f)]
+    [TestCase(true, 0f)]
+    public void FrameThrough_AHostsList_RunsAtItsPause(bool paused, float fallen)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = new(_ => false) { Input = input, EnginePaused = paused };
+
+        PredictedFrame frame = Prediction().FrameThrough(102, input, list).ShouldNotBeNull();
+
+        (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused).ShouldBe((fallen, paused, paused));
     }
 
     [Test]

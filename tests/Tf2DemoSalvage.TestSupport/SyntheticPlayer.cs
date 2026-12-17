@@ -3568,9 +3568,13 @@ internal static class SyntheticPlayer
     /// </param>
     /// <param name="lastTick">The last snapshot's tick; 110 as before, later for a demo a seek's skip frames cross (B876).</param>
     /// <param name="recorderVelocityY">The recorder's networked <c>m_vecVelocity[1]</c>; 300 as before.</param>
+    /// <param name="recorderTickBaseLead">
+    /// Network the recorder's <c>m_nTickBase</c> (c_baseplayer.cpp:402) as each snapshot's tick plus this; null sends none,
+    /// as before (B949).
+    /// </param>
     /// <exception cref="ArgumentException">A turn is asked for without a view to carry it (B611).</exception>
     public static byte[] DemoOfARecorderAndABystander(
-        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f)
+        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f, int? recorderTickBaseLead = null)
     {
         if (!viewed && localYawPerTick != 0f)
         {
@@ -3587,10 +3591,13 @@ internal static class SyntheticPlayer
                 : table);
         }
 
-        tables.Add(new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true,
-        [
-            NoScaleFloat("m_vecVelocity[0]"), NoScaleFloat("m_vecVelocity[1]"), NoScaleFloat("m_vecVelocity[2]"),
-        ]));
+        List<SendProperty> exclusive = [NoScaleFloat("m_vecVelocity[0]"), NoScaleFloat("m_vecVelocity[1]"), NoScaleFloat("m_vecVelocity[2]")];
+        if (recorderTickBaseLead is not null)
+        {
+            exclusive.Add(Int("m_nTickBase", bits: 32));
+        }
+
+        tables.Add(new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true, exclusive));
 
         DemoSchema schema = new(tables, baseline.ServerClasses);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -3628,6 +3635,11 @@ internal static class SyntheticPlayer
                         values["m_vecVelocity[1]"] = PropertyValue.FromFloat(recorderVelocityY);
                         values["m_vecVelocity[2]"] = PropertyValue.FromFloat(0f);
                     }
+                }
+
+                if (entity == 1 && recorderTickBaseLead is { } lead)
+                {
+                    values["m_nTickBase"] = PropertyValue.FromInt(tick + lead);
                 }
 
                 players.Add(Entity(decoder, PlayerClassId, entity, values) with

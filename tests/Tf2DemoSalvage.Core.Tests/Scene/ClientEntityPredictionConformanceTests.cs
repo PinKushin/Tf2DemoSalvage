@@ -23,13 +23,21 @@ public sealed class ClientEntityPredictionConformanceTests
         new(1, new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
             PropertyValue.FromVector(x, 0f, 0f));
 
-    /// <summary>A player entered at x = 0 and through his first `OnDataChanged`, with prediction on.</summary>
+    /// <summary>His `m_nTickBase`, which the acknowledgement's check compares (`c_baseplayer.cpp:402`; B949).</summary>
+    private static DecodedProperty TickBase(int ticks) =>
+        new(2, new FlatProperty(new SendProperty(SendPropType.Int, "m_nTickBase", 0, string.Empty, 0f, 0f, 32, 0), "DT_LocalPlayerExclusive", null),
+            PropertyValue.FromInt(ticks));
+
+    /// <summary>
+    /// A player entered at x = 0 and through his first `OnDataChanged`, with prediction on, at the tick base of 100 the
+    /// fixtures' first acknowledgement networks.
+    /// </summary>
     internal static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Entered(int index, bool predicts = true)
     {
         ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = predicts, IntervalPerTick = Tick };
         ClientEntityPackets packets = new(list, _ => false, animating: _ => true, player: _ => true);
         EntityStateTable table = new(EntityBaselines.None);
-        Send(packets, table, new ClientFrameClock(0.1f, 0.1f, 0.1f), new DecodedEntity(index, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        Send(packets, table, new ClientFrameClock(0.1f, 0.1f, 0.1f), new DecodedEntity(index, 1, Serial, EntityUpdateType.Enter, [Origin(0f), TickBase(100)]));
         list.ProcessOnDataChangedEvents(0.1f);
         return (list, packets, table);
     }
@@ -287,8 +295,8 @@ public sealed class ClientEntityPredictionConformanceTests
     /// The slot checked is `m_nServerCommandsAcknowledged − 1` (`c_baseentity.cpp:4694`), counted from the last `_Update`,
     /// whatever filled it. Command 10 alone is predicted; a packet then acknowledges 11, two past 9, so slot 1 is checked,
     /// which no command filled and which holds what `InitPredictable` copied into every slot (`c_baseentity.cpp:4561-4585`):
-    /// x = 0 at rest. A networked x of 500 is an error and resets the history at `102 · TI − TI`. The control: the
-    /// networked state at x = 0 and at rest matches the slot, so nothing resets.
+    /// x = 0 at rest, tick base 100. A networked x of 500 is an error and resets the history at `100 · TI − TI`. The
+    /// control: the networked state at x = 0, at rest and at tick base 100 matches the slot, so nothing resets.
     /// </summary>
     [TestCase(500f, true)]
     [TestCase(0f, false)]
@@ -300,10 +308,10 @@ public sealed class ClientEntityPredictionConformanceTests
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(Commands((10, 100f)));
 
-        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 102);
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(Commands((12, 300f)));
 
-        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 99 * Tick : entered);
     }
 
     /// <summary>
@@ -323,10 +331,10 @@ public sealed class ClientEntityPredictionConformanceTests
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(Commands((10, 100f)));
 
-        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 102);
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(Commands((12, 300f)));
 
-        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 99 * Tick : entered);
     }
 
     /// <summary>
@@ -397,10 +405,34 @@ public sealed class ClientEntityPredictionConformanceTests
         list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
         list.RunPrediction(Commands((11, 200f)));
 
-        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (5f, 0f, 0f), 102);
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (5f, 0f, 0f), 111);
         list.RunPrediction(Commands((12, 300f)));
 
-        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 110 * Tick : entered);
+    }
+
+    /// <summary>
+    /// `m_nTickBase` is a `DEFINE_PRED_FIELD` in the send table (`c_baseplayer.cpp:402`), so the acknowledgement compares it
+    /// exactly (`predictioncopy.cpp`, B949): command 10 runs at tick 100, unpaused, leaving 101 (`prediction.cpp:975-978`);
+    /// a packet acknowledging it at the right origin and velocity but a tick base of 100, which a server that ran it paused
+    /// networks, is an error and resets at `100 · TI − TI`. The controls: 101 matches; and a command the client ran paused
+    /// leaves 100, which then matches.
+    /// </summary>
+    [TestCase(false, 100, true)]
+    [TestCase(false, 101, false)]
+    [TestCase(true, 100, false)]
+    public void PostNetworkDataReceived_ATickBaseOtherThanThePredictedOne_IsAnError(bool ranPaused, int networkTickBase, bool reset)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f), Paused: ranPaused)]));
+
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), networkTickBase);
+        list.RunPrediction(Commands((11, 200f)));
+
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 99 * Tick : entered);
     }
 
     /// <summary>
@@ -739,7 +771,7 @@ public sealed class ClientEntityPredictionConformanceTests
 
         list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
         list.ClientPredicts = true;
-        list.PostNetworkDataReceived(11, (200f, 0f, 0f), (5f, 0f, 0f), 102);
+        list.PostNetworkDataReceived(11, (200f, 0f, 0f), (5f, 0f, 0f), 111);
         list.RunPrediction(Commands((11, 201f), (12, 301f)));
 
         LatchedAt(entity, 110 * Tick).ShouldBe(latched);
@@ -768,10 +800,10 @@ public sealed class ClientEntityPredictionConformanceTests
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 101);
         list.RunPrediction(Commands((10, 100f), (11, 200f)));
         list.RunPrediction(Commands((10, 700f)));
-        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (5f, 0f, 0f), 102);
+        list.PostNetworkDataReceived(11, (networkX, 0f, 0f), (5f, 0f, 0f), 101);
         list.RunPrediction(Commands((12, 800f)));
 
-        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+        entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 100 * Tick : entered);
     }
 
     /// <summary>

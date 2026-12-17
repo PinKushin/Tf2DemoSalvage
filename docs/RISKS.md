@@ -50536,11 +50536,24 @@ each read from the engine (*read from published source* where an SDK line is cit
   each command last ran at, the list answers the skip without restoring (`ClientEntityList.PredictionSkip`), and
   prediction runs restored commands at their own pause and new ones at the host's. The weapon machine's frame time
   (fire duration, the sniper's charge and uncharge), the final predicted time and the stun fade's last command time each
-  follow the command's pause. The timeline's path, with no host, still asks the timeline's clock (`ServerPausedAt`).
+  follow the command's pause, and so does the deploy time the weapon machine walks back from (`LastDeployTime` counts
+  only commands that ran unpaused). A restored command whose slot the ring never marked runs at the host's pause, as
+  the engine's slot would have been built then. The viewer and the probe reach this through one overload,
+  `RecorderPrediction.FrameThrough(int, CommandBuffer, ClientEntityList)`, so the wiring has its own test. The
+  timeline's path, with no host, still asks the timeline's clock (`ServerPausedAt`), and its `MotionAt` and
+  `VelocityThrough` ask it too (timeline only, replaced by D283).
+- **The tick base is compared.** `m_nTickBase` is `DEFINE_PRED_FIELD( m_nTickBase, FIELD_INTEGER, FTYPEDESC_INSENDTABLE )`
+  (`c_baseplayer.cpp:402`), so the acknowledgement check compares it exactly beside the origin and velocity. A command run
+  unpaused leaves its tick plus one, a paused one its tick; a server that ran a command paused while the client did not
+  networks a tick base one short, which is an error and resets the history (review round 2, Fable). The packet's
+  `m_nTickBase` is read onto the entity and handed to the check from there, one route.
 - `svc_ServerInfo`'s clear (`0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0 to `+0x1bc`,
-  `m_bPaused`: a second server info unpauses. A list built for a second `dem_datatables` takes the host's pause.
+  `m_bPaused`: a second server info unpauses. A list built for a second `dem_datatables` takes the host's pause. The
+  timeline's table clock clears on it too (`EntityStateTable.NoteClock`). The host's table clock does not need to: the
+  host reads only that clock's interval, never its pause, and a line clearing it was deleted when sabotage showed
+  nothing could notice it (D6).
 
-Each site has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
+Each site listed has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
 had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Build note*: the addresses
 were read in the engine.dll Ghidra holds (`docs/memory/a-static-address-is-the-imported-builds.md`), not re-read in the
 build TF2 runs today. *Instrument note*: the first prediction fixture paused `ClientClock.None`, the shared default every

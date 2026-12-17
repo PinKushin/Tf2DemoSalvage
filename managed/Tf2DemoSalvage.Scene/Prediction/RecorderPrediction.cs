@@ -29,7 +29,7 @@ public sealed class RecorderPrediction
     private readonly DemoTimeline _timeline;
     private readonly Func<MapLevel?> _world;
 
-    /// <summary>Guards the caches below: the host's walk ahead predicts on its own thread (<see cref="FrameThrough"/>).</summary>
+    /// <summary>Guards the caches below: the host's walk ahead predicts on its own thread (<see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>).</summary>
     private readonly System.Threading.Lock _gate = new();
 
     // The movement ConVars as of the tick predicted (B450), rebuilt only when a net_SetConVar has moved them.
@@ -174,7 +174,11 @@ public sealed class RecorderPrediction
     /// <param name="activeWeapon">The active weapon's entity at the packet.</param>
     /// <param name="activeBefore">The active weapon's entity before a command ran, by its sequence; null when not known.</param>
     /// <param name="curTime">The curtime of the command after <paramref name="acknowledged"/>.</param>
-    /// <param name="intervalPerTick">The tick interval; each command advances curtime by one.</param>
+    /// <param name="intervalPerTick">The tick interval; each command run unpaused advances curtime by one.</param>
+    /// <param name="ranPaused">
+    /// Whether a sequence last ran paused, which leaves the tick base where it was (`prediction.cpp:975-978`; B949); null for
+    /// none.
+    /// </param>
     /// <returns>When it deployed, or null when it did so earlier than <c>CanAirDash</c>'s 0.7 s could ask.</returns>
     /// <remarks>*Interpolated:* a switch is taken to succeed — <c>Weapon_Switch</c> can refuse on <c>CanHolster</c>/<c>CanDeploy</c>.</remarks>
     internal static float? LastDeployTime(
@@ -183,17 +187,27 @@ public sealed class RecorderPrediction
         int activeWeapon,
         Func<int, int?> activeBefore,
         float curTime,
-        float intervalPerTick)
+        float intervalPerTick,
+        Func<int, bool>? ranPaused = null)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(activeBefore);
 
         int window = (int)MathF.Ceiling(AtomizerDeployWindow / intervalPerTick);
 
+        // The ticks from each command to the one after the acknowledgement: one per sequence between that ran unpaused.
+        int behind = 0;
+        int next = acknowledged + 1;
+
         for (int index = FirstAfter(commands, acknowledged) - 1; index >= 0; index--)
         {
             RecordedUserCommand command = commands[index];
-            int behind = acknowledged + 1 - command.Sequence;
+            for (int sequence = command.Sequence; sequence < next; sequence++)
+            {
+                behind += ranPaused?.Invoke(sequence) == true ? 0 : 1;
+            }
+
+            next = command.Sequence;
 
             if (behind > window)
             {
@@ -322,11 +336,27 @@ public sealed class RecorderPrediction
             int skip = asking.Skip(outstanding);
             bool paused = asking.Paused;
             CommandBuffer? ring = read.Buffer;
-            pausedAt = (index, sequence) => index < skip && ring is not null ? ring.RanPaused(sequence) : paused;
+            // A slot no prediction filled, or one read again since, holds no run: such a command runs at this frame's pause.
+            pausedAt = (index, sequence) => index < skip && ring?.HasBeenPredicted(sequence) == true ? ring.RanPaused(sequence) : paused;
         }
 
         List<PredictedCommand> commands = [];
         return PredictFrom(packet, tick, null, commands, read, pausedAt) is not null ? new PredictedFrame(commands, outstanding) : null;
+    }
+
+    /// <summary>
+    /// <see cref="FrameThrough(int, CommandBuffer?, ValueTuple{Func{int, int}, bool}?)"/> as a host's
+    /// <see cref="ClientEntityList.LocalPrediction"/> asks it: the list's `skipahead` and `IsPaused()` (B949).
+    /// </summary>
+    /// <param name="tick">The whole tick the demo has read through.</param>
+    /// <param name="input">The host's own inputs.</param>
+    /// <param name="host">The host's entity list.</param>
+    /// <returns>As the other overload.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public PredictedFrame? FrameThrough(int tick, CommandBuffer input, ClientEntityList host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        return FrameThrough(tick, input, (host.PredictionSkip, host.EnginePaused));
     }
 
     private PredictedMotion? Predict(int tick, Inputs read) =>
@@ -345,10 +375,10 @@ public sealed class RecorderPrediction
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
     /// <param name="landings">Receives each command's landing; null for none. Also records the newest pending command.</param>
     /// <remarks>Public so the next packet can be compared with it: its state includes exactly these commands.</remarks>
-    /// <param name="commands">Receives each command's latch (<see cref="FrameThrough"/>); null for none.</param>
+    /// <param name="commands">Receives each command's latch (<see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>); null for none.</param>
     /// <param name="read">The commands and acknowledgements read (<see cref="Read"/>).</param>
     /// <param name="pausedAt">
-    /// Whether the command at an index, with a sequence, runs paused (<see cref="FrameThrough"/>); null for the timeline's
+    /// Whether the command at an index, with a sequence, runs paused (<see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>); null for the timeline's
     /// pause at <paramref name="tick"/>.
     /// </param>
     private PredictedMotion? PredictFrom(
@@ -445,6 +475,8 @@ public sealed class RecorderPrediction
             lastCommandTime += paused[i] ? 0f : _timeline.IntervalPerTick;
         }
 
+        Func<int, bool>? ranPaused = read.Buffer is { } ring ? ring.RanPaused : null;
+
         if (!TryGrapple(players, recorder, out GrapplingTarget? grapple) ||
             StunExpireTime(packet.Tick, recorder) is not { } stunExpireTime ||
             StunFadeUnknown(packet.Tick, recorder, stunExpireTime, lastCommandTime))
@@ -471,7 +503,7 @@ public sealed class RecorderPrediction
             LastDeployTime = recorder.ActiveWeapon is { } active
                 ? LastDeployTime(
                     read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), packetTime,
-                    _timeline.IntervalPerTick)
+                    _timeline.IntervalPerTick, ranPaused)
                 : null,
         };
 

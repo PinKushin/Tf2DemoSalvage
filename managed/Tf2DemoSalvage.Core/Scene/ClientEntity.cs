@@ -933,6 +933,12 @@ public sealed class ClientEntity
         }
     }
 
+    /// <summary>
+    /// A player's `m_nTickBase` (`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:402`; B949): the packet's until prediction runs a
+    /// command, then one past the tick it ran at, or at it when it ran paused (`prediction.cpp:975-978`).
+    /// </summary>
+    public int TickBase { get; set; }
+
     /// <summary>`SaveData( PC_EVERYTHING )`: everything a slot holds, as it is now.</summary>
     internal PredictedSlot SavePredictedSlot() =>
         new(
@@ -941,7 +947,8 @@ public sealed class ClientEntity
             (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]),
             (Velocity[0], Velocity[1], Velocity[2]),
             (Angles[0], Angles[1], Angles[2]),
-            (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]));
+            (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]),
+            TickBase);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): its copied fields, its networked
@@ -956,6 +963,7 @@ public sealed class ClientEntity
             (NetworkOrigin[0], NetworkOrigin[1], NetworkOrigin[2]) = from.NetworkOrigin;
             (NetworkAngles[0], NetworkAngles[1], NetworkAngles[2]) = from.NetworkAngles;
             (Velocity[0], Velocity[1], Velocity[2]) = from.Velocity;
+            TickBase = from.TickBase;
         }
 
         if (part != PredictionCopy.NetworkedOnly)

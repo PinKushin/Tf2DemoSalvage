@@ -124,8 +124,6 @@ public sealed class DemoHost : IDisposable
     /// <summary>Entity updates applied, so a packet's end can tell whether it carried one: `m_nServerTick == m_nDeltaTick`.</summary>
     private int _entityUpdates;
 
-    private const string TickBaseProperty = "DT_LocalPlayerExclusive.m_nTickBase";
-
     /// <summary>Starts playback of a demo's commands.</summary>
     /// <param name="commands">The commands, in file order.</param>
     /// <param name="protocol">The header's network protocol.</param>
@@ -812,7 +810,7 @@ public sealed class DemoHost : IDisposable
                 commandAck,
                 (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]),
                 state.LocalVelocity() ?? default,
-                state.Integer(TickBaseProperty) ?? 0,
+                local.TickBase,
                 state.ObserverTarget() is not null);
         }
     }

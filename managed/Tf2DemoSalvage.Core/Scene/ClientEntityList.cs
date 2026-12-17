@@ -1039,6 +1039,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 }
             }
 
+            // His tick base after the command: `m_nTickBase++` only `if ( gpGlobals->frametime > 0 )` (`:975-978`; B949).
+            local.TickBase = (int)MathF.Round(command.ChangeTime / IntervalPerTick) + (command.Paused ? 0 : 1);
+
             // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
             foreach (ClientEntity entity in All)
             {
@@ -1118,6 +1121,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // the first's errors with its own.
         _previousAckHadErrors = false;
 
+        // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:402`; B949), so the original holds it.
+        if (Get(LocalPlayer) is { } received)
+        {
+            received.TickBase = tickBase;
+        }
+
         // Each predictable's `PostNetworkDataReceived` first saves its data as the original (`c_baseentity.cpp:4675`).
         if (ClientPredicts)
         {
@@ -1146,7 +1155,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // The slot is the sum's (`c_baseentity.cpp:4694`), whatever last filled it.
         if (ClientPredicts && _serverCommandsAcknowledged > 0 && local.Predictable &&
             local.PredictedFrame(_serverCommandsAcknowledged - 1) is { } slot &&
-            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance)))
+            (Differs(slot.NetworkOrigin, origin, CoordTolerance) || Differs(slot.Velocity, velocity, VelocityTolerance) ||
+             slot.TickBase != tickBase))
         {
             _previousAckHadErrors = true;
             _observing = observing;

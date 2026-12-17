@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Prediction;
@@ -67,6 +69,86 @@ public sealed class RecorderPredictionWeaponStateTests
 
         deployed.ShouldNotBeNull().ShouldBe(1.455f, 1e-4f);
     }
+
+    /// <summary>
+    /// A command run paused leaves the tick base where it was (`prediction.cpp:975-978`; B949), so it puts no tick between
+    /// the switch and now: commands 9 and 10 paused leave command 8 one tick before command 11's 1.5. The control, none
+    /// paused, is three ticks.
+    /// </summary>
+    [TestCase(false, 1.455f)]
+    [TestCase(true, 1.485f)]
+    public void LastDeployTime_PausedCommandsSinceTheSwitch_AddNoTime(bool paused, float expected)
+    {
+        float? deployed = RecorderPrediction.LastDeployTime(
+            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 31, curTime: 1.5f, Interval,
+            sequence => paused && sequence is 9 or 10);
+
+        deployed.ShouldNotBeNull().ShouldBe(expected, 1e-4f);
+    }
+
+    /// <summary>
+    /// Prediction hands the ring's per-command pause to the deploy time (B949), which the Atomizer's third jump reads
+    /// (`tf_player_shared.cpp:12867-12873`). A scout with one air dash used, holding a bat whose `air_dash_count` adds 1,
+    /// switched to it at command 4; the packet at 100 acknowledges 50, and command 51 jumps. Unpaused, the switch is 47
+    /// ticks back, 0.705 s, outside the 0.7 s window, so he dashes; with commands 20 and 21 run paused it is 45 ticks,
+    /// 0.675 s, inside it, so he does not.
+    /// </summary>
+    [TestCase(false, 2)]
+    [TestCase(true, 1)]
+    public void FrameThrough_PausedCommandsSinceTheSwitch_MoveTheAtomizersWindow(bool paused, int airDash)
+    {
+        SceneItem bat = new(30, "CTFBat", 450, new EconAttributeWire([], [], false), IsWeapon: true);
+        ScenePlayer scout = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f, ActiveWeapon: 30)
+        {
+            Items = [bat], Movement = new SceneLocalMovement { AirDash = 1 },
+        };
+        List<RecordedUserCommand> commands = [.. Enumerable.Range(1, 52).Select(sequence => new RecordedUserCommand(
+            sequence + 50, sequence, new UserCommand(
+                sequence, sequence + 50, 0f, 0f, 0f, sequence == 51 ? 450f : 0f, 0f, 0f, sequence == 51 ? 1u << 1 : 0u, 0,
+                sequence == 4 ? 30 : 0, 0, 0, 0, 0)))];
+
+        CommandBuffer input = new();
+        input.ReadPacket(99, 2);
+        foreach (RecordedUserCommand command in commands.Take(50))
+        {
+            input.ReadUserCmd(command);
+        }
+
+        input.ReadPacket(100, 50);
+        input.ReadUserCmd(commands[50]);
+        input.ReadUserCmd(commands[51]);
+        if (paused)
+        {
+            input.MarkPredicted(20, paused: true);
+            input.MarkPredicted(21, paused: true);
+        }
+
+        DemoTimeline timeline = DemoTimeline.ForRecorder(
+            [new TimelineFrame(99, [scout with { ActiveWeapon = 31 }]), new TimelineFrame(100, [scout])],
+            PlayerFlagLayout.Current, commands, [(99, 2), (100, 50)], Interval, new ClientClock());
+        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+        AttributeHooks hooks = new(ItemSchema.Read(Encoding.UTF8.GetBytes(AtomizerSchema)));
+        RecorderPrediction prediction = new(timeline, () => level) { Hooks = () => hooks };
+
+        PredictedFrame frame = prediction.FrameThrough(102, input).ShouldNotBeNull();
+
+        frame.Commands[0].Velocity.Z.ShouldBe(airDash == 2 ? 268.3281572999747f - 6f : -12f, 1e-3f);
+    }
+
+    /// <summary>`items_game.txt`'s attribute 250; item 450 is the Atomizer's definition, given only that attribute.</summary>
+    private const string AtomizerSchema = """
+        "items_game"
+        {
+            "attributes"
+            {
+                "250" { "name" "air dash count" "attribute_class" "air_dash_count" "description_format" "value_is_additive" }
+            }
+            "items"
+            {
+                "450" { "name" "an atomizer" "attributes" { "air dash count" { "attribute_class" "air_dash_count" "value" "1" } } }
+            }
+        }
+        """;
 
     [Test]
     public void LastDeployTime_ASelectOfTheWeaponAlreadyHeld_IsNoDeploy()

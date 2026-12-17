@@ -295,6 +295,12 @@ public sealed class EntityStateTable
                 NotePause(pause.Paused, type, demoTick);
                 return true;
 
+            // `svc_ServerInfo`'s clear (engine.dll `0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0
+            // to `m_bPaused` (+0x1bc; B949). Not consumed: the rest of the message is still the caller's.
+            case Net.ServerInfoMessage:
+                NotePause(paused: false, type, demoTick);
+                return false;
+
             // Signon state 6 (`ReadAt`); not consumed, the snapshot is still the caller's to apply.
             case Net.PacketEntitiesMessage { IsFullSnapshot: true }:
                 _signonFull = true;
