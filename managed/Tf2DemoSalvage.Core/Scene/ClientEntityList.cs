@@ -945,11 +945,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>Gives back what <see cref="HoldPaused"/> moved; nothing when nothing is held.</summary>
-    public void ReleasePaused()
+    /// <returns>Whether anything was held.</returns>
+    public bool ReleasePaused()
     {
         if (_pausedHold is not { } held)
         {
-            return;
+            return false;
         }
 
         foreach ((ClientEntity entity, float[] origin, float[] angles) in held)
@@ -959,6 +960,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         }
 
         _pausedHold = null;
+        return true;
     }
 
     /// <summary>The origins and angles <see cref="HoldPaused"/> moved, or null when nothing is held.</summary>

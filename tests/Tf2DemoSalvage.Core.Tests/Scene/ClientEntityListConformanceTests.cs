@@ -176,10 +176,6 @@ public sealed class ClientEntityListConformanceTests
     }
 
     /// <summary>
-    /// `cl_interp_all.GetInt() || (m_EntClientFlags &amp; ENTCLIENTFLAG_ALWAYS_INTERPOLATE)` forces `bNoMoreChanges` to 0
-    /// (`c_baseentity.cpp:2869-2870`): the entity stays listed. The flag is a view model's (`baseviewmodel_shared.cpp:44`).
-    /// </summary>
-    /// <summary>
     /// A paused frame (B399, B944): `InterpolateServerEntities` with `s_bInterpolate` false (`c_baseentity.cpp:3226-3229`)
     /// moves each entity on the interpolation list to its last received origin and angles (`:2843-2849`), a ragdoll render
     /// effect excepted (`:3020-3027`), and leaves the rest. Held for the viewer's pause and given back before the next frame
@@ -215,6 +211,10 @@ public sealed class ClientEntityListConformanceTests
             .ShouldBe(((heldX, heldYaw), 3f, 7f, listed ? 1 : 0));
     }
 
+    /// <summary>
+    /// `cl_interp_all.GetInt() || (m_EntClientFlags &amp; ENTCLIENTFLAG_ALWAYS_INTERPOLATE)` forces `bNoMoreChanges` to 0
+    /// (`c_baseentity.cpp:2869-2870`): the entity stays listed. The flag is a view model's (`baseviewmodel_shared.cpp:44`).
+    /// </summary>
     [TestCase(true, false)]
     [TestCase(false, true)]
     public void InterpolateServerEntities_PastTheNewestWithInterpAllOrTheFlag_StaysOnTheList(bool interpAll, bool flag)

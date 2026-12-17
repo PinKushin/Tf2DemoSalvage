@@ -34,8 +34,8 @@ public sealed class SpectatorViewpointTests
     [Test]
     public void Eye_TheSameTickWithANewViewpoint_IsTheNewView()
     {
-        // A jump the walk has yet to reach draws the last landed frame at the target tick, and the walk later lands on
-        // that same tick (D292): the frame is a new moment, so the view is computed again rather than handed back.
+        // A jump the walk has yet to reach draws another source's view of the target tick, and the walk later lands on
+        // that same tick (D284): the frame is a new moment, so the view is computed again rather than handed back.
         Interpolating eyes = new();
         SpectatorView view = new(new RecordingLogger()) { Eyes = eyes };
 
@@ -43,6 +43,22 @@ public sealed class SpectatorViewpointTests
         eyes.Offset = 300f;
 
         view.Eye(105.5, 1f).ShouldNotBeNull().Origin.X.ShouldBe(1355f, 1e-3f);
+    }
+
+    /// <summary>
+    /// The view asks for its viewpoint paused or playing as the frame is, so a host source draws one frame, not a paused
+    /// frame released by the camera partway through (Fable, lead, B944 review 1).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs(bool interpolating)
+    {
+        Interpolating eyes = new();
+        SpectatorView view = new(new RecordingLogger()) { Eyes = eyes, Interpolating = () => interpolating };
+
+        view.Eye(105.5, 1f);
+
+        eyes.AskedInterpolating.ShouldBe(interpolating);
     }
 
     private static SpectatorView View() => new(new RecordingLogger()) { Eyes = new Interpolating() };
@@ -59,8 +75,14 @@ public sealed class SpectatorViewpointTests
         /// <summary>Added to every viewpoint's x, so one tick can answer two moments.</summary>
         public float Offset { get; set; }
 
-        public RecordedView? ViewpointAt(double tick) =>
-            new RecordedView { ViewOrigin = (((float)tick * 10f) + Offset, 0f, 0f), ViewAngles = (0f, (float)tick / 2f, 0f) };
+        /// <summary>What the last viewpoint asked for was paused or playing; null before one was asked.</summary>
+        public bool? AskedInterpolating { get; private set; }
+
+        public RecordedView? ViewpointAt(double tick, bool interpolating = true)
+        {
+            AskedInterpolating = interpolating;
+            return new RecordedView { ViewOrigin = (((float)tick * 10f) + Offset, 0f, 0f), ViewAngles = (0f, (float)tick / 2f, 0f) };
+        }
 
         public IReadOnlyList<ScenePlayer> PlayersAt(int tick) =>
             [new ScenePlayer(1, 0f, 0f, 0f, SceneTeams.Red, 125, 3)];

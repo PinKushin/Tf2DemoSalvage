@@ -501,8 +501,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>
     /// Runs <see cref="Playback"/> to the drawn tick and moves each played class's prop to where its host entity is drawn.
-    /// A paused frame draws the host's last received positions (B399, <see cref="DemoPlayback.DrawPaused"/>), and a jump the
-    /// walk has yet to reach the last frame landed (D292).
+    /// A paused frame draws the host's last received positions (B399, <see cref="DemoPlayback.DrawPaused"/>); a jump the
+    /// walk has yet to reach keeps the timeline's (D284).
     /// </summary>
     private void Play(double tick, ICollection<SceneProp> into, bool interpolating)
     {
@@ -540,10 +540,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// Runs <see cref="Playback"/> to the drawn tick, for every reader of the host's frame: whether the host has a frame to
-    /// draw. The second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing. A paused frame
-    /// draws as TF2 draws one (<see cref="DemoPlayback.DrawPaused"/>, B399), and a jump the walk has yet to reach draws the
-    /// last frame landed until it lands (D292); false only before the host has landed any frame.
+    /// Runs <see cref="Playback"/> to the drawn tick, for every reader of the host's frame: whether the host draws it. The
+    /// second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing. A paused frame draws as TF2
+    /// draws one (<see cref="DemoPlayback.DrawPaused"/>, B399). False while a jump waits on the walk (D284), which keeps the
+    /// timeline's until it lands; D292's freeze comes with the seek path, which owns the tick a frame shows (group G).
     /// </summary>
     private bool Advance(double tick, bool interpolating)
     {
@@ -554,34 +554,31 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         // A jump (a seek, a scrub, a load) since the frame that last landed replays; a played frame is one frame (B931). A
         // jump the walk ahead has yet to reach waits until it does (D284) and stays a jump until then: taken as landed while
-        // waiting, the next frame would run the whole distance as one frame (B931 review 1). A paused frame asks again for
-        // the tick it holds, which plays nothing; a jump while paused lands.
+        // waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
+        bool jumped = jumps != _jumps;
+
+        // A paused frame asks for the whole tick (`ClientFrameTime.Of`), at or behind the moment drawn: TF2 draws the frame
+        // it stopped on and plays nothing, so the host holds it rather than replaying back to the whole tick (D279). A
+        // server pause's ticks still arrive, so a tick past the one drawn plays; a jump while paused lands.
+        bool holds = !interpolating && !jumped && playback.Host.Frame is not null && tick <= playback.Host.DrawnTick;
 
         // A jump this frame's first reader found waiting waits for every later reader of the frame too (HostFrame).
         // Rendered later, with the gates the frame's own view decides (`DemoPlayback.Render`, after `SetUpViews`).
-        if (_waitingThisFrame != jumps && playback.AdvanceTo(tick, jumps != _jumps))
+        if (!holds)
         {
-            _jumps = jumps;
-            Waiting = false;
-        }
-        else
-        {
-            _waitingThisFrame = _inHostFrame ? jumps : null;
-            Waiting = true;
-        }
+            if (_waitingThisFrame == jumps || !playback.AdvanceTo(tick, jumped))
+            {
+                _waitingThisFrame = _inHostFrame ? jumps : null;
+                return false;
+            }
 
-        if (playback.Host.Frame is null)
-        {
-            return false;
+            _jumps = jumps;
         }
 
         playback.DrawPaused(!interpolating);
         return true;
     }
-
-    /// <summary>Whether the last frame asked for a jump the walk has yet to reach, which draws the last frame landed (D292).</summary>
-    private bool Waiting { get; set; }
 
     /// <summary>
     /// Puts each player the host holds where it draws him, with the eyes it sees through (step 5, `ClientEntityList.Placed`),
@@ -617,9 +614,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>
     /// The recorder's `EyeAngles()` on <paramref name="viewAngles"/>, his `pl.v_angle`: turned by his move parent's
     /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
-    /// <see cref="PlayPlayers"/> lands it: the frame drawn, paused (B399) or held for a jump the walk has yet to reach
-    /// (D292), whose `pl.v_angle` the view's own <c>ViewpointAt</c> hands in (B944). No host frame, or no local player in it,
-    /// gives the angles themselves.
+    /// <see cref="PlayPlayers"/> lands it: the frame drawn or paused (B399), whose `pl.v_angle` the view's own
+    /// <c>ViewpointAt</c> hands in. A jump the walk has yet to reach, no host frame, or no local player in it gives the
+    /// angles themselves (B944, open until the seek path holds the last frame landed, D292).
     /// </summary>
     /// <param name="tick">The drawn frame's playback position.</param>
     /// <param name="viewAngles">His `pl.v_angle` this frame.</param>
@@ -657,13 +654,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>
     /// The host the HUD reads once it has landed on <paramref name="tick"/> (D283 group B): its entities' frame state
-    /// (<see cref="DemoHost.Frame"/>) and what its messages left; and while a jump waits on the walk, the frame it holds
-    /// (D292). Null where it has not, which leaves the timeline's record.
+    /// (<see cref="DemoHost.Frame"/>) and what its messages left. Null where it has not, which leaves the timeline's record.
     /// </summary>
     /// <param name="tick">The HUD's tick.</param>
     /// <returns>The host, or null.</returns>
     public DemoHost? LandedHost(int tick) =>
-        Playback is { Host: { Frame: not null } host } && (host.PlaybackTick == tick || Waiting) ? host : null;
+        Playback is { Host: { Frame: not null } host } && host.PlaybackTick == tick ? host : null;
 
     /// <summary>Every drawn player's anim-state feet, turned per frame: the recorder's from the viewpoint (B450), the rest from their drawn eyes (B750).</summary>
     private readonly PlayerFeet _playerFeet = new();
@@ -686,8 +682,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
-    /// The frame's `InterpolateViewpoint` answer from the client's one `demoplayer` (finding 68): the host's frame drawn,
-    /// paused or held for a jump the walk has yet to reach (D292); <see cref="Player"/>'s before the host has landed one.
+    /// The frame's `InterpolateViewpoint` answer from the client's one `demoplayer` (finding 68): the host's frame drawn or
+    /// paused (B399); <see cref="Player"/>'s where the host does not draw it (a jump the walk has yet to reach, D284).
     /// </summary>
     /// <param name="tick">The drawn tick.</param>
     /// <param name="interpolating">False while paused.</param>

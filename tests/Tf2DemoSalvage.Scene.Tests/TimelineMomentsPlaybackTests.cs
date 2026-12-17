@@ -483,16 +483,17 @@ public sealed class TimelineMomentsPlaybackTests
     }
 
     /// <summary>
-    /// D292: a jump the walk ahead has yet to reach draws the last frame landed, frozen as TF2's skip freezes it, until the
-    /// walk passes the target, then the host's frame there. The timeline's prop at the target is the control: it is drawn
-    /// at no point. B931: the same distance played, with no jump, is one frame, drawn by the host at once. The jump is kept
-    /// until it lands, through a frame that waits and through a paused one, and taken once: the next frame, five ticks on,
-    /// is one played frame, where a replay would run five (B931 review 1).
+    /// D284: a jump the walk ahead has yet to reach draws the timeline's prop until the walk passes it, then the host's.
+    /// The two differ by sixty units here (the control above), so each answer is told apart. B931: the same distance
+    /// played, with no jump, is one frame, drawn by the host at once. The jump is kept until it lands, through a frame
+    /// that waits and through a paused frame (which waits too, and holds nothing), and taken once: the next frame, five
+    /// ticks on, is one played frame, where a replay would run five (B931 review 1). D292's freeze replaces the timeline
+    /// here once the seek path owns the tick a frame shows (group G).
     /// </summary>
     [TestCase(true, false)]
     [TestCase(true, true)]
     [TestCase(false, false)]
-    public void PropsAt_FarAheadOfTheWalk_HoldsTheLastFrameOnlyAfterAJump(bool jump, bool jumpWhilePaused)
+    public void PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump(bool jump, bool jumpWhilePaused)
     {
         int jumps = 0;
         (TimelineMoments moments, DemoPlayback playback) =
@@ -502,7 +503,7 @@ public sealed class TimelineMomentsPlaybackTests
             List<SceneProp> props = [];
             DemoTimeline.Build(Stepping()).PropsAt(30d, props);
             float timeline = props.Single(prop => prop.EntityIndex == Prop).Pose.X;
-            float held = DrawnX(moments, 5d);
+            DrawnX(moments, 5d);
             playback.WalkFrame().ShouldBeTrue();
             jumps += jump ? 1 : 0;
 
@@ -515,16 +516,14 @@ public sealed class TimelineMomentsPlaybackTests
 
             if (jumpWhilePaused)
             {
-                DrawnX(moments, 30d, interpolating: false).ShouldBe(playback.Host.Entities!.Get(Prop)!.NetworkOrigin[0]);
+                DrawnX(moments, 30d, interpolating: false);
+                moments.LandedHost(30).ShouldBeNull("a paused jump waits on the walk too");
             }
 
             int waiting = playback.RecordedFrames;
-            DrawnX(moments, 30d).ShouldBe(held);
-            DrawnX(moments, 30d).ShouldBe(held, "still waiting: the jump is kept until it lands");
+            DrawnX(moments, 30d).ShouldBe(timeline);
+            DrawnX(moments, 30d).ShouldBe(timeline, "still waiting: the jump is kept until it lands");
             playback.RecordedFrames.ShouldBe(waiting, "a waiting jump runs no frame");
-            held.ShouldNotBe(timeline);
-            moments.LandedHost(30).ShouldBeSameAs(playback.Host, "the HUD reads the frame held too");
-            playback.Host.PlaybackTick.ShouldNotBe(30);
 
             while (playback.WalkFrame())
             {
@@ -563,6 +562,37 @@ public sealed class TimelineMomentsPlaybackTests
             playing.ShouldBe(360f, 0.05f);
             paused.ShouldBe(400f);
             BitConverter.SingleToInt32Bits(DrawnX(moments, 20.6d)).ShouldBe(BitConverter.SingleToInt32Bits(DrawnX(straight, 20.6d)));
+        }
+    }
+
+    /// <summary>
+    /// A pause between ticks asks for the whole tick behind the moment drawn (`ClientFrameTime.Of`; Sonnet, B944 review 1):
+    /// TF2 draws the frame it stopped on and runs nothing, so the host holds it rather than replaying back to the whole
+    /// tick. The control is a playthrough with no pause: the frame after it draws the same bits, and the pause adds no
+    /// frame to the record.
+    /// </summary>
+    [Test]
+    public void PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing()
+    {
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
+        (TimelineMoments straight, DemoPlayback control) = Moments(played, Stepping(20f));
+        using (playback)
+        using (control)
+        {
+            DrawnX(moments, 20d);
+            DrawnX(moments, 20.6d);
+            DrawnX(straight, 20d);
+            DrawnX(straight, 20.6d);
+            int frames = playback.RecordedFrames;
+            double drawn = playback.Host.DrawnTick;
+
+            float paused = DrawnX(moments, 20d, interpolating: false);
+
+            paused.ShouldBe(400f);
+            playback.RecordedFrames.ShouldBe(frames, "a paused frame runs nothing");
+            BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(BitConverter.DoubleToInt64Bits(drawn), "nor goes back");
+            BitConverter.SingleToInt32Bits(DrawnX(moments, 21.2d)).ShouldBe(BitConverter.SingleToInt32Bits(DrawnX(straight, 21.2d)));
         }
     }
 }

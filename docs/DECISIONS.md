@@ -12568,3 +12568,8 @@ own (D183). *Not offered:* how long the freeze lasts on a long match early in it
 last landed frame, and the jump lands from the walk's snapshot once the walk passes the target. D284's waiting rules
 (which jumps wait, which land at once) are unchanged.
 
+**Where it lands** (the lead's call, not the owner's). A first attempt in group G's step 1 had each reader draw the held
+frame while the frame still showed the target tick; review 1 found the HUD's events, two camera caches, the corpses and
+the rosters all broken by it, one at a time (B944). The freeze therefore comes with the seek path, which owns the tick a
+frame shows: the frame shows the held frame's own tick until the jump lands. Until then D284's timeline stands.
+

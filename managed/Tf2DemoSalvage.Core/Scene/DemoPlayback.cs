@@ -192,7 +192,15 @@ public sealed class DemoPlayback : IDisposable
             }
         }
 
+        // A played frame renders what it played: the render writes state the next frame reads (the fog's blend), so a
+        // frame played while paused renders unheld, as the playthrough did, and is held again to be drawn (D279, D270).
+        bool held = Host.Entities?.ReleasePaused() == true;
         Host.RenderView(gates);
+        if (held)
+        {
+            Host.Entities?.HoldPaused();
+        }
+
         Recorded();
     }
 
@@ -209,7 +217,7 @@ public sealed class DemoPlayback : IDisposable
         }
         else
         {
-            Host.Entities?.ReleasePaused();
+            _ = Host.Entities?.ReleasePaused();
         }
     }
 
@@ -228,7 +236,7 @@ public sealed class DemoPlayback : IDisposable
         RenderPending();
 
         // The viewer's pause is drawn, never played (D279): what it moved goes back before the frame runs.
-        Host.Entities?.ReleasePaused();
+        _ = Host.Entities?.ReleasePaused();
 
         // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds (D279).
         if (Host.Stopped)
@@ -728,7 +736,7 @@ public sealed class DemoPlayback : IDisposable
             (ahead is null || (ahead.Drawn - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
 
         // The walk will get nearer: the owner's choice is to wait for it rather than replay the rest here (D284), the last
-        // frame landed held meanwhile, as TF2's skip freezes it (D292).
+        // timeline drawn meanwhile until the seek path holds the last frame landed, as TF2's skip freezes it (D292).
         if (walking && !hostNear && (ahead is null || !Near(ahead.Drawn, target)))
         {
             return false;

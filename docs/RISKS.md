@@ -50506,16 +50506,15 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
-## B951 — a viewmodel on a jump the walk has yet to reach is the timeline's, not the held frame's (2026-12-17) — OPEN
+## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — OPEN
 
-**Read** (this project): `TimelineMoments.HostViewmodel` hands over the host's sequence, rate and cycle only when the
-host's `PlaybackTick` equals the drawn tick. D292 holds the last landed frame while a jump waits on the walk, and the
-props, players, eyes, corpses and HUD now draw that frame (`LandedHost` takes the waiting term). The viewmodel does not:
-on those frames it draws the timeline's record at the target tick, which the frozen frame has not reached. Untested:
-no synthetic demo carries a viewmodel with a model, sequence and cycle, so the gap was found by reading. The record the
-host animates is itself the timeline's (`TimelineViewmodels`), so this closes when group G moves the viewmodels onto the
-host (D283), or sooner by taking `LandedHost` in `HostViewmodel` with a viewmodel fixture to hold it. Found while fixing
-B944.
+**Read** (published source): while paused, `C_BaseViewModel::Interpolate` recomputes the cycle and drops the partial tick
+(`c_baseviewmodel.cpp:182-218`). `TimelineMoments.HostViewmodel` hands over the host's cycle as the last played frame left
+it, up to a tick ahead of that (Fable, B944 review 1). `ClientEntityList.HoldPaused` moves only origins and angles, as
+`MoveToLastReceivedPosition` does, so it does not cover this. Also: `HostViewmodel` asks whether the host stands on the
+tick, not `Advance`, so once D292's freeze lands it must take the held frame too. Untested: no synthetic demo carries a
+viewmodel with a model, sequence and cycle. The record the host animates is itself the timeline's (`TimelineViewmodels`),
+so this goes with group G moving the viewmodels onto the host (D283).
 
 ## B950 — the recorder's movement stun end is on the demo's clock, compared with curtime on the server's (2026-12-17) — OPEN
 
@@ -50705,7 +50704,7 @@ flag on the host), but the only shot path is the timeline's (`ShotFeed`, B415), 
 path is D283's step; this draws the predicted shots through it. Split from B862's layer 3b by the owner (D290); must be
 fixed before the main merge and any release.
 
-## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — FIXED 2026-12-17
+## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 
 **Read** (published source): the local player's anim state runs on `EyeAngles()` (`c_tf_player.cpp:4279-4284`), which a
 move parent turns (`baseplayer_shared.cpp:312-321`). `DemoTimeline.LocalPlayer` animates the recorder on
@@ -50723,17 +50722,30 @@ the host's. The owner, 2026-12-14: *"the timeline shoiuld be coming out for the 
 redoing it, thats what we have been building towards"*: D283 moves every reader off the timeline onto the host, so this
 closes when the players' paused and not-yet-landed frames stop falling back to the timeline. Split from B936 (D289).
 
-**Fixed** (D283 group G, step 1, 2026-12-17) by taking both frames off the timeline. A paused frame is now the host's,
-drawn as TF2 draws one: `C_BaseEntity::InterpolateServerEntities` turns interpolation off while the engine is paused
-(`c_baseentity.cpp:3226-3229`) and moves each listed entity to its last received origin and angles
-(`MoveToLastReceivedPosition(false)`, `:2843-2849`, `:3020-3027`), which `ClientEntityList.HoldPaused` does on the host's
-interpolation list and `ReleasePaused` undoes before the next played step (D279: the viewer's pause is drawn, never
-played). A jump the walk has yet to reach draws the last landed frame (D292, the owner's pick), so `Advance` reports the
-host whenever it has any frame. `SpectatorView.Eye` caches its view by tick and recorded viewpoint, so a walk landing on
-the tick it was frozen at draws again. *Tested by*: `PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing`,
-`PropsAt_FarAheadOfTheWalk_HoldsTheLastFrameOnlyAfterAJump`, `HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`,
-`Eye_TheSameTickWithANewViewpoint_IsTheNewView`, `CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce`. *Not verified by
-looking.* The viewmodel still reads the timeline on a waiting frame: B951.
+**The paused half, fixed** (D283 group G, step 1, 2026-12-17). A paused frame is now the host's, drawn as TF2 draws one:
+`C_BaseEntity::InterpolateServerEntities` turns interpolation off while the engine is paused (`c_baseentity.cpp:3226-3229`)
+and moves each listed entity to its last received origin and angles (`MoveToLastReceivedPosition(false)`, `:2843-2849`,
+`:3020-3027`), which `ClientEntityList.HoldPaused` does on the host's interpolation list and `ReleasePaused` undoes before
+the next played step (D279: the viewer's pause is drawn, never played). A pause asks for the whole tick behind the moment
+drawn (`ClientFrameTime.Of`), so the host holds that frame rather than replaying back to it (Sonnet, review 1); a played
+frame renders unheld, because its render writes state the next frame reads. The camera asks for its viewpoint paused or
+playing as the frame is, so it no longer releases a paused frame partway through (Fable, lead, review 1), and
+`SpectatorView.Eye` caches by tick and recorded viewpoint, so a walk landing on a tick another source drew draws again.
+*Tested by*: `PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing`,
+`PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`,
+`HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`, `Eye_TheSameTickWithANewViewpoint_IsTheNewView`,
+`Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`, `CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce`.
+*Untested*: the unheld render, which needs a fixture with a turning parent. *Not verified by looking.*
+
+**The waiting half, still open.** A jump the walk has yet to reach still draws the timeline (D284) until the seek path holds
+the last frame landed (D292). Review 1 of the first try showed why it cannot be done reader by reader: drawn at the target
+tick, a held frame breaks everything keyed on the tick, and each break was found separately. The HUD's event feed marks
+the target's window heard from a list that stops before it, so the kill feed and chat in it never show; `LandedHost`
+answers any tick; `SpectatorView.FreezeSince` and the SourceTV chase distance cache a held frame under the target tick;
+the corpses and the timeline's rosters stay at the target; and a paused jump that lands is never shown, because a paused
+frame is not rebuilt. *So*: the frame shows the held frame's own tick until it lands, as the timeline's skip already shows
+the tick it has read to (`ViewerSession.TickOfThisFrame`), and the landing is shown when it happens. That is the seek
+path's, which group G replaces next.
 
 ## B943 — a bone-merged parent's frame is the base `GetAimEntOrigin`, not `C_BaseAnimating`'s (2026-12-14) — OPEN
 

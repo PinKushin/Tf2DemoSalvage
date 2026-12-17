@@ -40,8 +40,9 @@ public interface IEyeSource
     /// <c>CDemoPlayer::InterpolateViewpoint</c>'s view at the moment being drawn, or null when it sets none (B56).
     /// </summary>
     /// <param name="tick">The drawn frame's playback position, the fraction included.</param>
+    /// <param name="interpolating">False while paused, which a host source draws as TF2 draws a paused frame (B399).</param>
     /// <returns>The viewpoint; a stand-in without a demo player answers the stepped view.</returns>
-    public RecordedView? ViewpointAt(double tick) => RecordedViewAt((int)Math.Floor(tick));
+    public RecordedView? ViewpointAt(double tick, bool interpolating = true) => RecordedViewAt((int)Math.Floor(tick));
 
     /// <summary>Which entity did the recording, when the demo says.</summary>
     public int? RecorderEntityIndex { get; }
@@ -97,7 +98,8 @@ public sealed class TimelineEyes(DemoTimeline timeline, DemoPlayer player, Timel
     public RecordedView? RecordedViewAt(int tick) => timeline.RecordedViewAt(tick);
 
     /// <inheritdoc/>
-    public RecordedView? ViewpointAt(double tick) => moments is { } shared ? shared.ViewpointAt(tick) : player.InterpolateViewpoint(tick);
+    public RecordedView? ViewpointAt(double tick, bool interpolating = true) =>
+        moments is { } shared ? shared.ViewpointAt(tick, interpolating) : player.InterpolateViewpoint(tick);
 
     /// <inheritdoc/>
     public int? RecorderEntityIndex => timeline.RecorderEntityIndex;
@@ -794,14 +796,14 @@ public sealed class SpectatorView
         // Every view computed moves the clock, a tick with no recorded viewpoint too, so a hold cannot outlast it (B738).
         CurTime = ServerSeconds(whole) + ((tick - whole) * SecondsPerTick);
 
-        if (eyes.ViewpointAt(tick) is not { } recorded)
+        if (eyes.ViewpointAt(tick, Interpolating?.Invoke() ?? true) is not { } recorded)
         {
             return SpectatingEye(tick, aspect);
         }
 
         // The same drawn moment, bit for bit: an identity, not a range. The viewpoint is part of the moment, because a
-        // jump the walk has yet to reach draws the last landed frame at the target tick and the walk later lands on that
-        // same tick (D292).
+        // jump the walk has yet to reach draws another source's view of the target tick until the walk lands on that same
+        // tick (D284; Fable, B936 review 6). *Not exact*: two sources that hand back equal viewpoints still share the cache.
         if (_frame is { } frame && frame.Recorded == recorded
             && BitConverter.DoubleToInt64Bits(frame.Tick) == BitConverter.DoubleToInt64Bits(tick))
         {
