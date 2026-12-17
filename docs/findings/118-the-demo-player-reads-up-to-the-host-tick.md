@@ -5011,6 +5011,13 @@ builder changes its input:
    timeline, and D283's host replaced that plan. So the viewer's `--windows`, `WindowCheck` and `WindowCache` are
    deleted. `TimelineWindows` and `DemoTimeline.Checkpoints` stay until the timeline core goes, because thirteen
    conformance files use a window as a second path to the whole build. The scene half of a seek is step 2's.
+
+   *Measured* (2026-12-17, f12 `demostf-cp_process_f12-2026-08-08-2207.dem`, 96,628 ticks, Release, under the
+   machine lock): D284's walk ahead alone plays the whole demo in **97.3 s** (`walk-time` probe). The checkpoint
+   pass takes **575.1 s**, of which 71.8 s decodes its own timeline, so posing the scene costs about 503 s (the
+   `checkpoint-pass` probe; 727 checkpoints; full step 11.4 ms a tick, light 8.3 ms). Posing on the walk's own
+   frames therefore makes the walk about six times slower: a jump past the walk, which freezes until the walk
+   reaches it (D292), would wait up to about 600 s instead of about 97 s early in this demo.
 2. **The walker poses the scene**: each `WalkFrame` steps the scene from the walker host and keeps the scene checkpoint
    as the snapshot's second half; `CheckpointPass` and its own timeline are deleted.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
