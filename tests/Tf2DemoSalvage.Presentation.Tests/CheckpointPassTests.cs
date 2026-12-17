@@ -742,7 +742,6 @@ public sealed partial class CheckpointPassTests
             moments.PropsAt(tick, props);
         }
 
-
         // Shown, so the frame drawn is this demo's (review 5): a demo's first show is a seek, in one call here.
         seek.Play(drawn);
         moments.Drew(drawn).ShouldBeTrue("the control: the host drew the frame shown");
@@ -780,6 +779,7 @@ public sealed partial class CheckpointPassTests
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
                 seek.Frames.Skip.ShouldBe(before, "the skip is the landing's, not a held frame's (review 2)");
                 moments.HoldsFrame.ShouldBeTrue("the frame drawn, its corpses included, is the host's (review 4)");
+                seek.Models.Paused.ShouldBeTrue("a held frame covers no demo time, so it walks no events (review 6)");
                 moments.PropsAt(drawn, props);
                 BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(hostDrawn, "the host holds the frame drawn");
                 held++;
@@ -936,6 +936,85 @@ public sealed partial class CheckpointPassTests
         }
 
         windowTicks.Contains(near).ShouldBe(pausedWhileHeld, "a paused seek's window plays its target (End = target + 1)");
+    }
+
+    /// <summary>
+    /// **A seek's landing is posed with the transport's pause at the landing**, however it began: unheld, held while
+    /// playing, a pause or a play pressed while held, or a new jump ending a hold (D270, D292; Fable, step 2a review 6, whose
+    /// test this is). The pose follows the landing's show, so the flag must outlive it. The control: held or not as asked,
+    /// and the seek spread over frames.
+    /// </summary>
+    /// <param name="what">The case.</param>
+    [TestCase("unheldPaused")]
+    [TestCase("unheldPlaying")]
+    [TestCase("heldPlaying")]
+    [TestCase("pausePressed")]
+    [TestCase("playPressed")]
+    [TestCase("rejump")]
+    public void StepSkip_ASpreadSeekLanding_PosesWithTheTransportsPause(string what)
+    {
+        ArgumentNullException.ThrowIfNull(what);
+        bool unheld = what.StartsWith("unheld", StringComparison.Ordinal);
+        Seeker seek = new() { Playing = what is not ("unheldPaused" or "playPressed") };
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        int near = seek.Timeline.FirstTick + 40;
+        List<SceneProp> props = [];
+
+        for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
+        {
+            moments.PropsAt(tick, props);
+        }
+
+        playback.WalkFrame().ShouldBeTrue();
+
+        for (int frame = 0; frame < 400 && playback.WaitsFor(seek.Timeline.FirstTick + 1); frame++)
+        {
+            playback.WalkFrame().ShouldBeTrue();
+        }
+
+        seek.Frames.SkipsAcrossFrames = true;
+        jumps = 1;
+        double target = unheld ? near : 450d;
+        seek.Show(target);
+        seek.Frames.Holding.ShouldBe(!unheld, "the control: held or not");
+
+        if (!unheld)
+        {
+            seek.DemoSeconds = 0d;
+            seek.Playing = what != "pausePressed";
+            seek.Frames.StepSkip(seek.Frame(target));
+            seek.Frames.Holding.ShouldBeTrue("still held");
+            seek.Models.Paused.ShouldBeTrue("a held frame covers no demo time, so it walks no events (Sonnet, review 6)");
+
+            if (what == "rejump")
+            {
+                jumps = 2;
+                target = near;
+                seek.Show(near);
+            }
+
+            for (int frame = 0; frame < 4000 && seek.Frames.Holding; frame++)
+            {
+                playback.WalkFrame();
+                seek.Frames.StepSkip(seek.Frame(target));
+            }
+        }
+
+        seek.DemoSeconds = null;
+        seek.Frames.Skipping.ShouldBeTrue("the control: the seek is spread over frames");
+
+        for (int frame = 0; frame < 4000 && seek.Frames.Skipping; frame++)
+        {
+            seek.Frames.StepSkip(seek.Frame(target));
+        }
+
+        seek.Shown[^1].ShouldBe(target, "the control: the last show is the landing");
+        seek.Models.Paused.ShouldBe(!seek.Playing, "the landing's pose reads the transport's pause");
     }
 
     /// <summary>

@@ -191,7 +191,7 @@ public sealed class FramePresenterSeekTests
         public DemoTimeline Demo { get; set; } = Timeline;
 
         private ViewFrame Frame(double shown, double demoFrameSeconds) =>
-            new(Demo, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, demoFrameSeconds, true, true, true, 2048, 50);
+            new(Demo, null, null, (int)shown, shown, demoFrameSeconds > 0d, false, null, 1280, 720, 0.016f, demoFrameSeconds, true, true, true, 2048, 50);
 
         /// <summary>One frame's step of the seek: the host's frame over the open demo.</summary>
         public bool Step() =>

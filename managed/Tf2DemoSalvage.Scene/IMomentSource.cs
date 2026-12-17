@@ -473,7 +473,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public bool SeekHolds { get; set; }
 
     /// <summary>
-    /// Whether a seek is held before it begins (D292): the frame drawn is the host's last landed one, so its corpses are too.
+    /// Whether a seek is held before it begins (D292) and the host drew the frame shown (<see cref="Drew"/>), so its corpses
+    /// are the host's too; a held frame the timeline drew keeps the timeline's (step 2a review 5).
     /// Not a begun seek's light ticks, which pose the timeline's (Sonnet, Fable, the lead, Gemini, step 2a reviews 3-4).
     /// </summary>
     public bool HoldsFrame { get; set; }

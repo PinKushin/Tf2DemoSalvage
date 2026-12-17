@@ -4867,8 +4867,12 @@ transport's pause read each held frame, and `HoldsFrame` set by the hold itself 
 says "this frame covers no demo time", which decides whether a frame walks animation events (B541), and it also decided
 whether a seek lands paused (its window plays the target). Round 4 read the transport's pause into it on held frames
 and guarded it from the frame's own value, so a seek that began and landed inside one call left the guard set and the
-next frame's events read the wrong answer (Fable, the lead). The held seek now carries its landing pause itself, applied
-for the seek's begin and given back after, and the guard is deleted. The corpse flag had the same shape: "held" stood in
+next frame's events read the wrong answer (Fable, the lead). The guard is deleted. Round 5 then carried the landing
+pause on the held seek, applied for the begin and given back after; review 6 measured that wrong for any seek landing
+frames later (Fable), because the landing's pose follows its show and reads what an earlier frame left. A carried copy
+of the pause is the same mistake as an inferred one, one step removed. **What ended it: no copy.** Every seek asks the
+transport (`ViewFrame.Playing`) when it begins, for whether its window plays the target, and again when it lands, for
+the landing's pose; the frame's flag means only "no demo time", and a held frame sets it. The corpse flag had the same shape: "held" stood in
 for "the host drew the frame shown", which a held frame the timeline drew (the demo's first show, or a frame the host
 had not reached) is not. It is set now from the same predicate the host's held answer uses (`TimelineMoments.Drew`), so
 corpses and props agree on whose frame is held.
