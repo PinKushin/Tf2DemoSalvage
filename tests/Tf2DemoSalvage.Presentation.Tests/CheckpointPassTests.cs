@@ -755,12 +755,18 @@ public sealed partial class CheckpointPassTests
         {
             int shown = seek.Shown.Count;
 
+            // Asked a tick past the pre-roll: a checkpoint there starts the window one later (review 2).
+            bool waits = moments.JumpWaits(windowFirst + 1);
+
             seek.Frames.StepSkip(seek.Frame(450d));
+
+            if (windowTicks.Count == 0)
+            {
+                seek.Frames.Holding.ShouldBe(waits, "held exactly while the jump waits (the lead, review 3)");
+            }
 
             if (seek.Frames.Holding)
             {
-                // Asked a tick past the pre-roll: a checkpoint there starts the window one later (review 2).
-                moments.JumpWaits(windowFirst + 1).ShouldBeTrue("held only while the jump waits");
                 windowTicks.ShouldBeEmpty("held before the window while the jump waits");
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
                 seek.Frames.Skip.ShouldBe(before, "the skip is the landing's, not a held frame's (review 2)");
@@ -812,6 +818,50 @@ public sealed partial class CheckpointPassTests
         seek.Frames.Holding.ShouldBeFalse("a dropped seek holds nothing");
         moments.SeekHolds.ShouldBeFalse();
         seek.Frames.Skip.ShouldBe(before, "a dropped hold published nothing");
+    }
+
+    /// <summary>
+    /// **A jump that drops a seek under way begins at once, even while it would wait** (D292; Fable, step 2a review 3): the
+    /// dropped seek has restored the scene and published its skip, so the frame drawn is no longer the last landed one. The
+    /// control: the second jump waits when asked, and the first seek was under way.
+    /// </summary>
+    [Test]
+    public void Show_AJumpDroppingASeekUnderWay_BeginsWithoutHolding()
+    {
+        Seeker seek = new() { Playing = true };
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        int near = seek.Timeline.FirstTick + 40;
+        List<SceneProp> props = [];
+
+        for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
+        {
+            moments.PropsAt(tick, props);
+        }
+
+        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+
+        for (int frame = 0; frame < 400 && playback.WaitsFor(near - SceneCheckpoints.PreRollTicks + 1); frame++)
+        {
+            playback.WalkFrame().ShouldBeTrue();
+        }
+
+        seek.Frames.SkipsAcrossFrames = true;
+        jumps = 1;
+        seek.Show(near);
+        seek.Frames.Skipping.ShouldBeTrue("the control: the first seek is under way");
+        seek.Frames.Holding.ShouldBeFalse();
+        moments.JumpWaits(449).ShouldBeTrue("the control: the second jump waits");
+
+        jumps = 2;
+        seek.Show(450d);
+
+        seek.Frames.Holding.ShouldBeFalse("a seek dropped under way leaves nothing to hold");
+        seek.Frames.Skipping.ShouldBeTrue("the second seek begins");
     }
 
     /// <summary>

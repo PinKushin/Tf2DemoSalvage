@@ -283,8 +283,13 @@ public sealed class TimelineMomentsPlaybackTests
         (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeFalse("the control: an unheld jump takes the timeline's");
 
         moments.SeekHolds = true;
+        moments.PropsAt(SecondCorpseTick - 1, []);
 
         (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeTrue("held, the frame drawn's");
+
+        moments.PropsAt(SecondCorpseTick + 5, []);
+
+        (moments.CorpsesAt() == playback.Host.Corpses.All).ShouldBeFalse("a light tick elsewhere keeps the timeline's (review 3)");
     }
 
     /// <summary>The second corpse's models one frame past it, played one frame a tick from the first with the cvar fixed.</summary>

@@ -50830,8 +50830,9 @@ camera seeing `PlaysThrough` (the seek test asks the presenter's flag at the cam
 `TimelineMoments.JumpWaits`) waits to begin (`FramePresenter.Holding`), and so does the skip it publishes
 (`PublishSkip`, at `BeginHeld`): nothing it restores, poses or publishes touches the frame drawn. Each frame meanwhile is
 a paused frame at the tick shown last (`ViewerSession.ClientTimeAt` and `ViewerPaused`: clock, HUD animation, jiggle
-bones, shader clock and voice held; bloom kept), its sounds only follow the ears (`ViewerPresenter.Skipping`), its
-corpses are the host's, and `TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's
+bones and shader clock held; bloom held at its value), its sounds and voice only follow the ears
+(`ViewerPresenter.Skipping`), the seek's pause is the one taken when it held until `StepSkip` reads the transport's, its
+corpses are the host's while the last show was the frame drawn (a light tick elsewhere keeps the timeline's), and `TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's
 light ticks included, from moving the host or taking the jump until the window's first tick takes it (D292). The wait is
 asked a tick past the pre-roll, where a checkpoint at the pre-roll starts the window. A walk that ends or faults ends the
 wait (`_walkEnded`, set in a `finally`). Review 1 of the first form, which held inside the seek before its window, found
@@ -50841,14 +50842,19 @@ Review 2 found the skip published at the hold, so the particles, econ effects an
 tick, and the sounds ran at the target while the picture held (all four seats); the frame not paused for the HUD,
 jiggle bones and shaders (Fable, Sonnet, Gemini); a seek's pause read from the held frames' zero (Fable); the corpses
 switched to the timeline's (Fable); a rewind's light reset and the bloom's jump taken at the hold (Fable, Sonnet); the
-window one tick past the tick asked (Sonnet, Gemini). *Tested by*:
+window one tick past the tick asked (Sonnet, Gemini). Review 3 found the pause still read from the held frame, whose
+client clock is stopped (every seat but Gemini); the corpse rule covering every begun seek's light ticks (Sonnet, Fable,
+the lead); a hold after dropping a seek under way, whose scene and skip were already the dropped seek's (Fable), so a
+jump that drops a seek under way begins at once; and the kept bloom not marked held (Fable). *Tested by*:
 `WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
 `StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand` (playing, each held frame read at its tick, the
 skip unpublished until the seek begins), `Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins`,
-`CorpsesAt_AJumpHeldBySeek_KeepsTheHostsFrame`; each reddened by a sabotage of its rule. *Untested*: the window's use of
-`Holding` (its tick, its paused clock and `ViewerPaused`, the sound gate, the bloom), the transport pause taken at
-`BeginHeld`, and the held answer's `DrawPaused`. *Still the timeline's*: a seek wanted now (`FinishSkip`, or
-`SkipsAcrossFrames` off) draws its window from the timeline while the jump waits; and should the walk's spacing shrink
+`CorpsesAt_AJumpHeldBySeek_KeepsTheHostsFrame` (and a light tick elsewhere),
+`Show_AJumpDroppingASeekUnderWay_BeginsWithoutHolding`; each reddened by a sabotage of its rule. *Untested, to close
+before group G merges (D246)*: the window's use of `Holding` (its tick, its paused clock and `ViewerPaused`, the sound
+gate, the bloom), the pause kept while held, and the held answer's `DrawPaused`. *Still the timeline's*: a seek wanted
+now (`FinishSkip`, or `SkipsAcrossFrames` off) or a jump that drops a seek under way draws its window from the timeline
+while the jump waits; and should the walk's spacing shrink
 between the check and the window's first tick, that window does too (the lead; not reproduced). *Not verified by
 looking.* The history, kept: the
 first try (step 1, review 1) showed why it cannot be done reader by reader: drawn at the target

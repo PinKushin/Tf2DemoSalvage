@@ -4845,8 +4845,16 @@ the new skip (`FrameSkip`) before choosing to hold, and the held frame's particl
 it as a skip under way at the tick drawn; the sounds, stepped at the transport's tick, which is already the target, ran
 the target's sounds under a frozen picture. All four seats found it. Moving the publish to the seek's begin
 (`PublishSkip` from `BeginHeld`) and gating the sounds on the presenter's `Skipping`, which counts a hold, closed it; the
-same round made the held frame a viewer pause in every reader (`ViewerPaused`), kept its corpses and bloom, and asks
-the wait a tick past the pre-roll, where `SceneCheckpoints.Restore` can start the window.
+same round made the held frame a viewer pause (`ViewerPaused`), kept its corpses and bloom, and asks the wait a tick
+past the pre-roll, where `SceneCheckpoints.Restore` can start the window.
+
+**Review 3: the hold reaches further than the frame drawn.** Three rules written for the held frame read a flag or a
+frame that also covered something else. The seek's pause read the held frame's own stopped clock, so a held seek
+finished by another tick landed paused while playing. The corpse rule keyed on `SeekHolds`, which every begun seek also
+sets through its light ticks, so those ticks would have posed the old frame's corpses; it now follows whether the last
+show was the frame drawn. And a hold after a jump that dropped a seek under way froze a scene the dropped seek had
+already restored, with its skip already published; such a jump begins at once instead, drawing its window from the
+timeline while the timeline lasts.
 
 **What TF2 does, for comparison** (finding 118, Seeking): `demo_gototick` reads ahead with the screen frozen, every
 packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The

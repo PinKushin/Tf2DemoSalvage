@@ -90,8 +90,12 @@ public sealed partial class FramePresenter
 
         // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
         // the moment is shown because its pose follows, and reads it.
-        // A held frame's zero is the hold's, not the transport's (D292; Fable, step 2a review 2).
-        _models.Paused = Holding ? !frame.Playing : frame.DemoFrameSeconds == 0d;
+        // A held frame's zero is the hold's, and so is its client's stopped clock (D292): the pause taken when it held stands
+        // until `StepSkip` reads the transport's (Fable, step 2a review 2; every seat, review 3).
+        if (!Holding)
+        {
+            _models.Paused = frame.DemoFrameSeconds == 0d;
+        }
 
         ShowMomentNow(tick);
     }
@@ -113,8 +117,14 @@ public sealed partial class FramePresenter
         // A pre-roll under way (B727): a repaint of its target waits for the landing; another jump starts again for its own tick,
         // which a drag's next event is (D270: every seek poses from a checkpoint, so nothing of the one under way is owed); another
         // demo's drops it. A show re-entered from inside a pre-roll batch is that batch's own tick, never a jump.
+        // A seek dropped under way has restored the scene and published its skip, so the frame drawn is no longer one to hold
+        // and the next seek begins at once (D292; Fable, step 2a review 3).
+        bool mayHold = true;
+
         if (_rebuild is { } rebuilding && !_posingBatch)
         {
+            mayHold = false;
+
             if (!ReferenceEquals(_frame.Timeline, rebuilding.Timeline))
             {
                 DropRebuild();
@@ -156,7 +166,7 @@ public sealed partial class FramePresenter
         }
 
         // Rebuilt: it is under way and will show the tick when it lands, or ran to its landing in this call and already has.
-        if (ReplaySkip((int)tick, tick))
+        if (ReplaySkip((int)tick, tick, mayHold))
         {
             return;
         }
@@ -306,7 +316,7 @@ public sealed partial class FramePresenter
     /// HUD, animation events and vision flags were the viewer's forward skip until B876; a forward skip, a rewind and a cold
     /// seek now draw what playing to the tick one frame a tick draws, with the same camera.
     /// </remarks>
-    private bool ReplaySkip(int target, double tick)
+    private bool ReplaySkip(int target, double tick, bool mayHold)
     {
         if (Replaying || _posingBatch)
         {
@@ -332,7 +342,7 @@ public sealed partial class FramePresenter
         // and so does the skip it publishes, so each frame meanwhile draws, sounds and lights the tick shown last as a paused
         // frame (`Holding`) until the walk can land the jump; the landing takes the skip (every seat, step 2a review 2). A
         // seek wanted now (`FinishSkip`) begins at once, its window drawn from the timeline as before.
-        if (skipped && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(HeldWindowFirst(waiting, target)))
+        if (skipped && mayHold && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(HeldWindowFirst(waiting, target)))
         {
             _heldSeek = new HeldSeek(waiting, target, tick, _jumpsNow);
             HoldHost(true);

@@ -470,7 +470,15 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// Whether a seek is before its window: from its start until its window's first tick, its light ticks and the frames held
     /// meanwhile included. While true no show moves the host or takes the jump (D292); the seek path sets it.
     /// </summary>
-    public bool SeekHolds { get; set; }
+    public bool SeekHolds
+    {
+        get;
+        set
+        {
+            field = value;
+            _showsHeld = false;
+        }
+    }
 
     /// <summary>
     /// Whether a jump not yet landed would wait on the walk to land at <paramref name="tick"/> (D284), or already waited this
@@ -587,13 +595,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // Held as a paused frame is (Gemini, review 2): a frame played up to the jump would otherwise draw its released gates.
         if (SeekHolds)
         {
-            if (playback.Host.Frame is null || _asked is not { } held || tick > held || tick < Math.Floor(held))
+            _showsHeld = playback.Host.Frame is not null && _asked is { } held && tick <= held && tick >= Math.Floor(held);
+
+            if (_showsHeld)
             {
-                return false;
+                playback.DrawPaused(true);
             }
 
-            playback.DrawPaused(true);
-            return true;
+            return _showsHeld;
         }
 
         // **A paused show never moves the host** (D279: the viewer's pause plays nothing). It is the frame drawn, held as TF2
@@ -875,12 +884,18 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// feign death it was made with, which the timeline built in full. Only
     /// the whole-demo corpse record stays on the timeline (<see cref="RecordedCorpses"/>, D181), which is above Valve. A jump
     /// the host has yet to land (D284) keeps the timeline's, as the props do, rather than the stale list it jumped from (D270),
-    /// except while a seek holds the frame drawn (<see cref="SeekHolds"/>, D292), whose corpses are that frame's (Fable, step
-    /// 2a review 2).
+    /// except while a seek holds the frame drawn (<see cref="SeekHolds"/>, D292) and the last show was that frame, whose corpses
+    /// are its own (Fable, step 2a review 2); a seek's light tick before its window keeps the timeline's (Sonnet, Fable, the
+    /// lead, review 3).
     /// </summary>
     /// <returns>The corpses.</returns>
     public IReadOnlyList<SceneRagdoll> CorpsesAt() =>
-        Playback is { Host: { Frame: not null } host } && (SeekHolds || (Jumps?.Invoke() ?? 0) == _jumps) ? host.Corpses.All : timeline.Corpses;
+        Playback is { Host: { Frame: not null } host } && ((SeekHolds && _showsHeld) || (Jumps?.Invoke() ?? 0) == _jumps)
+            ? host.Corpses.All
+            : timeline.Corpses;
+
+    /// <summary>Whether the last show while <see cref="SeekHolds"/> was the frame drawn (D292).</summary>
+    private bool _showsHeld;
 
     /// <summary>Every body the demo's corpses simulate as, from the same suppliers <see cref="PropsAt"/> draws them with (D181).</summary>
     /// <returns>The corpses and gibs, or none when there is no class table yet.</returns>
