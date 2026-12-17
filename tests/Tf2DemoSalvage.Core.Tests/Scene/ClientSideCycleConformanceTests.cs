@@ -301,6 +301,30 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
+    /// **The cycle rate is the model's at the frame, not the last model's** (D294): `ComputeClientSideAnimationFlags` reads
+    /// `GetSequenceCycleRate` from the model the prop has when the flags are computed (`c_props.cpp:104-117`), and a model
+    /// changed later has not been read yet. The rate-1 back-step at 41, its model changed at 100 to one whose rate is 0:
+    /// frame 60 still latches per frame under rate 1 and draws 7, where the rate-0 model's answer is 10 (the cases above).
+    /// </summary>
+    [Test]
+    public void At_AModelOfRateZeroArrivingAfterTheFrame_DrawsByTheRateOfTheModelThen()
+    {
+        ScenePropTrack track = BackStepTrack("CDynamicProp", 1f, 41, refusedFrom: null);
+
+        for (int tick = 0; tick <= 10; tick++)
+        {
+            Update(track, tick, tick / 100f, tick, clientSide: false, simulationTime: tick, x: tick);
+        }
+
+        Update(track, 20, 0.20f, 20, clientSide: true, simulationTime: 10, x: 10, sequence: 0);
+        Update(track, 40, 0.40f, 40, clientSide: true, simulationTime: 10, x: 10, sequence: 0);
+        Update(track, 60, 0.60f, 60, clientSide: true, simulationTime: 10, x: 10, sequence: 0);
+        track.OnNewModel(new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCycleRate = (_, _) => 0f }, 100);
+
+        track.At(60, ScheduleAt(track, 60), null)!.Value.X.ShouldBe(7f);
+    }
+
+    /// <summary>
     /// **The per-frame latch asks `ShouldInterpolate()` too** (round 6, item 2): `UpdateClientSideAnimation`'s
     /// `OnLatchInterpolatedVariables` adds the entity only when it answers true (`c_baseentity.cpp:2832-2835`), false
     /// for an entity not `IsVisible()` with no visible move child (`:3029-3053`). The back-step fixture with sequence 0

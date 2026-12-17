@@ -120,6 +120,26 @@ public sealed class LayerControllerReviewConformanceTests
     }
 
     /// <summary>
+    /// **The guard's looping flag is the model's at the tick, not the last model's** (D294): `IsSequenceLooping` reads the
+    /// model the entity has when the guard runs (`c_baseanimatingoverlay.cpp:250-268`). The looping case above, its model
+    /// changed at 200 to one where nothing loops: the guard at 12.5 still runs under the first model, 0.95, where the
+    /// non-looping answer would be built from 0.9 and 0.1 on a line.
+    /// </summary>
+    [Test]
+    public void At_AModelLoopingNothingArrivingLater_GuardsByTheModelThen()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+        track.OnNewModel(Facts() with { SequenceLooping = sequence => sequence == 4 }, at: 0);
+        track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.6f, 1f)) with { X = 1f });
+        track.Add(20, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f, PrevCycle: 0.9f)) with { X = 2f });
+        track.OnNewModel(Facts() with { SequenceLooping = _ => false }, at: 200);
+
+        track.At(12.5d + Delay)!.Value.Layers.ShouldHaveSingleItem().Cycle.ShouldBe(0.95f, 1e-5f);
+    }
+
+    /// <summary>
     /// **A third sample the guard of ITS pair rewrote** (`pPrev1` of 3 @0 → 4 @10, `:243-248`): the later pair 4 @10 → 4 @20
     /// reads it as sequence 4 at the newer's prev cycle 0.1, so 0.1, 0.3, 0.5 on a line and 0.4 halfway. Unrewritten its
     /// 0.9 bends the spline. No view: a frame bracketed (0, 10), so the guard ran.

@@ -5054,8 +5054,11 @@ builder changes its input:
    The same was true of the two facts only the install states, the layers' `IsSequenceLooping` and
    `GetSequenceCycleRate`: the build's last `OnNewModel` answered for every tick, though no reader wrote them. They are
    in the same record now, read at the tick (the layers' guard, the client clock's seed, the dynamic prop's listing).
+   Tests: `At_AModelOfRateZeroArrivingAfterTheFrame_DrawsByTheRateOfTheModelThen` (a rate-0 model arriving at 100 leaves
+   frame 60 listed under rate 1, 7 not 10) and `At_AModelLoopingNothingArrivingLater_GuardsByTheModelThen` (the guard at
+   12.5 loops under the first model, 0.95); each reddened when its reader was made to read the last model.
 
-   *Not established*: no test pins those two to a model change; they follow the same record the flags' tests do. The
+   *Not established*: the client clock's seed (`WithClientClock`) reads the same record with no test of its own. The
    posing thread does not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the
    recording is the walk's.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
