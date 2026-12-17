@@ -4948,7 +4948,15 @@ parent and attachment, ownership, bone merge, econ item, effects, move type, vis
 timeline's build pass into each track's `internal set` properties from the decoded updates, then stamped by tick.
 The host holds the same decoded state per entity (`DemoHost.Table`, `ClientEntityList`). So the builder is not a second
 derivation: the per-update rule that fills a track's facts becomes one function of an entity's state, which the
-timeline's pass and the host's per-frame list both call. Next step: list every writer of those properties.
+timeline's pass and the host's per-frame list both call.
+
+*Read* (2026-12-17): every writer of those properties is one method, `DemoTimeline.RecordProp`
+(`DemoTimeline.cs:8003-9176`, 1,173 lines, 25 parameters), which interleaves the identity rules (item, class, team,
+bone merge and fast cull, `ValidateModelIndex`'s vision models, ownership, parents) with the track's history writes
+(stamps, latches, lag arrays). The extraction is therefore in two moves: first the identity half becomes a function of
+the decoded entity, the entity table and the precache, returning `ScenePropFacts`, with the timeline calling it and
+the existing fact tests (`PropFactsInTimeTests`, the weapon and wearable conformance suites) unchanged and green; then
+the host calls the same function on its own table each frame. Nothing is built yet.
 
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,
 `StepSkip`, `FinishSkip`, `DropSkip`, `SkipsAcrossFrames`, `Skipping`, `HostFrame`, `Skip`, `Holding`),
