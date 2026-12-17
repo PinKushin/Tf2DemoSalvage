@@ -1367,6 +1367,22 @@ public sealed class MomentPresenterTests
         models.PlayersOnly.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// What is read now samples playing when the window plays, or inside a seek's window tick whatever the window says (D270;
+    /// B944 reviews 4-5): the one rule the cameras and the bullets read beside the show.
+    /// </summary>
+    [TestCase(false, false, false)]
+    [TestCase(true, false, true)]
+    [TestCase(false, true, true)]
+    [TestCase(true, true, true)]
+    public void SamplesPlaying_TheWindowAndASeekWindowTick_PlaysIfEither(bool playing, bool playsThrough, bool expected)
+    {
+        MomentPresenter moments = Presenter(out FrameLedger _);
+        moments.PlaysThrough = playsThrough;
+
+        moments.SamplesPlaying(playing).ShouldBe(expected);
+    }
+
     private static MomentPresenter Presenter(out FrameLedger ledger) =>
         Presenter(out ledger, out MomentScene _);
 

@@ -427,6 +427,14 @@ public sealed class MomentPresenter
     /// </summary>
     public bool PlaysThrough { get; set; }
 
+    /// <summary>
+    /// Whether what is read now samples as a playing frame: the window's own <paramref name="playing"/>, or a seek's window
+    /// tick (<see cref="PlaysThrough"/>). The one rule the show, the cameras and the bullets read, so a window tick's camera
+    /// and bullets follow the bodies its show drew (D270; Sonnet, Fable, B944 reviews 4-5).
+    /// </summary>
+    /// <param name="playing">Whether the window plays.</param>
+    public bool SamplesPlaying(bool playing) => PlaysThrough || playing;
+
     /// <summary>Shows the moment at a tick.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="view">What the window knows and the recording does not.</param>

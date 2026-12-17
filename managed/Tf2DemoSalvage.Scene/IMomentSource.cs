@@ -563,8 +563,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         bool jumped = jumps != _jumps;
 
         // **A paused show never moves the host** (D279: the viewer's pause plays nothing). It is the frame drawn, held as TF2
-        // holds one, or it is not the host's. The frame drawn is any moment in the whole tick of the tick last played to: a
-        // pause asks for the whole tick (`ClientFrameTime.Of`; Sonnet, B944 review 1), and the host's own `DrawnTick` lands a
+        // holds one, or it is not the host's. The frame drawn is from the whole tick of the tick last played to up to that
+        // tick itself (a moment past it in the same tick is not drawn yet; Sonnet, review 5): a pause asks for the whole tick (`ClientFrameTime.Of`; Sonnet, B944 review 1), and the host's own `DrawnTick` lands a
         // hair short of a whole tick through the float frame time (Sonnet, Fable, review 3; B954). Any other paused show, a
         // seek's model-decal replay, a jump while paused, reverse or forward play through a recorded pause, keeps the timeline's
         // as before the host drew a pause, and a jump stays pending for the playing show that takes it: which moment a

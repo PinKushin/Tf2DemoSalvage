@@ -849,26 +849,17 @@ public sealed partial class FramePresenter
                 // through computed.
                 _moments.PreRolls = false;
 
-                // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused.
+                // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused. The
+                // whole tick is, its show and everything read after it: the camera, the bullets, the HUD (Sonnet, Fable, B944
+                // reviews 4-5): read paused, each held the host at its last received where the playthrough interpolated. Given
+                // back by the batch's `finally`: the window's ticks are the batch's last, so no light tick follows one.
                 _moments.PlaysThrough = true;
-                FreeCamera? watching;
+                ShowOnly(rebuild.Next);
 
-                try
-                {
-                    ShowOnly(rebuild.Next);
-
-                    // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups
-                    // and `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what
-                    // playing through it with the same camera would have drawn. With no camera to ask (a test, a probe),
-                    // nothing is drawn. Asked as the played frame it is, so it follows the bodies just shown (Sonnet, B944
-                    // review 4): asked paused, it held the host at its last received for the pose and sounds below.
-                    watching = CameraAt?.Invoke(rebuild.Next);
-                }
-                finally
-                {
-                    _moments.PreRolls = true;
-                    _moments.PlaysThrough = false;
-                }
+                // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
+                // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
+                // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
+                FreeCamera? watching = CameraAt?.Invoke(rebuild.Next);
 
                 if (watching is { } camera)
                 {
@@ -912,6 +903,7 @@ public sealed partial class FramePresenter
 
                 // A decapitation waits on the list this frame drew, as the played frame's does (round 15, Fable).
                 rebuild.Deals?.DealOnly(rebuild.Next, (_moments.Source as TimelineMoments)?.CorpsesAt());
+                _moments.PreRolls = true;
             }
 
             posed = true;
@@ -920,6 +912,7 @@ public sealed partial class FramePresenter
         {
             _firedEvents.Clear();
             _posingBatch = false;
+            _moments.PlaysThrough = false;
             _moment.EntitiesOnly = rebuild.Was.EntitiesOnly;
             _models.SimulatesOnly = rebuild.Was.SimulatesOnly;
             _models.WalksEvents = false;

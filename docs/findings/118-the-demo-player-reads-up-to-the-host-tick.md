@@ -4789,7 +4789,10 @@ is. It cannot; the presenter can. So the reader stopped trying: **a paused show 
 jump**. It holds the frame drawn, or it keeps the timeline's, exactly as every paused show did before the branch, and a
 jump stays for the first playing show (B955 is that show's own question). The one presenter change kept is the camera:
 the window asks it while `PlaysThrough` still holds, and the viewer's camera flag reads `PlaysThrough`, so it follows the
-bodies the window just showed. What is left of B944 — a paused jump, a recorded pause played forward — goes with the seek
+bodies the window just showed. Review 5 found that rule had to cover the whole window tick, not its camera alone: the
+bullets traced after it and the HUD read the transport's paused flag too, so `MomentPresenter.SamplesPlaying` is now the
+one rule they all read and `PlaysThrough` lasts to the tick's end; and the camera's cache, keyed by tick and viewpoint,
+handed the paused landing the eyes its window had computed playing, so it is keyed paused or playing too. What is left of B944 — a paused jump, a recorded pause played forward — goes with the seek
 path, with the waiting half.
 
 **A waiting jump: decided, then deferred.** The SDK has no equivalent to a seek the walk has yet to reach, because TF2

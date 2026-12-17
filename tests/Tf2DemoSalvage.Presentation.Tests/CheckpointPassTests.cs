@@ -670,6 +670,7 @@ public sealed partial class CheckpointPassTests
         seek.Playing.ShouldBeFalse("the control: a seek made paused");
         playsThrough.Count.ShouldBe(450 - 317 + 1);
         playsThrough.ShouldAllBe(static through => through);
+        seek.Moments.PlaysThrough.ShouldBeFalse("given back once the window is posed");
     }
 
     /// <summary>

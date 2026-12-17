@@ -61,6 +61,29 @@ public sealed class SpectatorViewpointTests
         eyes.AskedInterpolating.ShouldBe(interpolating);
     }
 
+    /// <summary>
+    /// The same tick and viewpoint asked paused after playing is computed again, not handed back (the lead, B944 review 5):
+    /// a seek's window asks its last tick playing and the paused landing asks it again, whose observer eyes turn with the
+    /// held parent (`RecorderEyeAngles`). Counted by the recorder lookup only a computed view makes; the control is the same
+    /// question asked twice playing, which the cache answers.
+    /// </summary>
+    /// <param name="pausedSecond">Whether the second ask is paused.</param>
+    /// <param name="computed">How many views are computed.</param>
+    [TestCase(false, 1)]
+    [TestCase(true, 2)]
+    public void Eye_TheSameTickAskedPausedAfterPlaying_IsComputedAgain(bool pausedSecond, int computed)
+    {
+        bool interpolating = true;
+        Interpolating eyes = new();
+        SpectatorView view = new(new RecordingLogger()) { Eyes = eyes, Interpolating = () => interpolating };
+
+        view.Eye(105.5, 1f);
+        interpolating = !pausedSecond;
+        view.Eye(105.5, 1f);
+
+        eyes.PlayerLookups.ShouldBe(computed);
+    }
+
     private static SpectatorView View() => new(new RecordingLogger()) { Eyes = new Interpolating() };
 
     /// <summary>A point-of-view demo whose interpolated view moves ten units a tick and whose packets do not.</summary>
@@ -84,7 +107,13 @@ public sealed class SpectatorViewpointTests
             return new RecordedView { ViewOrigin = (((float)tick * 10f) + Offset, 0f, 0f), ViewAngles = (0f, (float)tick / 2f, 0f) };
         }
 
-        public IReadOnlyList<ScenePlayer> PlayersAt(int tick) =>
-            [new ScenePlayer(1, 0f, 0f, 0f, SceneTeams.Red, 125, 3)];
+        /// <summary>How many times the players of a whole tick were asked for.</summary>
+        public int PlayerLookups { get; private set; }
+
+        public IReadOnlyList<ScenePlayer> PlayersAt(int tick)
+        {
+            PlayerLookups++;
+            return [new ScenePlayer(1, 0f, 0f, 0f, SceneTeams.Red, 125, 3)];
+        }
     }
 }

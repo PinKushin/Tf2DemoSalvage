@@ -653,7 +653,8 @@ public sealed class TimelineMomentsPlaybackTests
 
                 if (paused == 1)
                 {
-                    DrawnX(moments, target, interpolating: false).ShouldBe(timeline);                    BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(BitConverter.DoubleToInt64Bits(drawn));
+                    DrawnX(moments, target, interpolating: false).ShouldBe(timeline);
+                    BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(BitConverter.DoubleToInt64Bits(drawn));
                     playback.RecordedFrames.ShouldBe(before, "a paused show runs nothing");
                 }
 

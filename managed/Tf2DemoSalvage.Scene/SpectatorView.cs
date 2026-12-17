@@ -796,7 +796,9 @@ public sealed class SpectatorView
         // Every view computed moves the clock, a tick with no recorded viewpoint too, so a hold cannot outlast it (B738).
         CurTime = ServerSeconds(whole) + ((tick - whole) * SecondsPerTick);
 
-        if (eyes.ViewpointAt(tick, Interpolating?.Invoke() ?? true) is not { } recorded)
+        bool interpolating = Interpolating?.Invoke() ?? true;
+
+        if (eyes.ViewpointAt(tick, interpolating) is not { } recorded)
         {
             return SpectatingEye(tick, aspect);
         }
@@ -804,7 +806,9 @@ public sealed class SpectatorView
         // The same drawn moment, bit for bit: an identity, not a range. The viewpoint is part of the moment, because a
         // jump the walk has yet to reach draws another source's view of the target tick until the walk lands on that same
         // tick (D284; Fable, B936 review 6). *Not exact*: two sources that hand back equal viewpoints still share the cache.
-        if (_frame is { } frame && frame.Recorded == recorded
+        // So is paused or playing: a seek's window asks its last tick playing and the paused landing then asks it paused,
+        // whose eyes turn with the held parent, not the interpolated one (the lead, B944 review 5).
+        if (_frame is { } frame && frame.Interpolating == interpolating && frame.Recorded == recorded
             && BitConverter.DoubleToInt64Bits(frame.Tick) == BitConverter.DoubleToInt64Bits(tick))
         {
             return ViewAt(frame.Origin, frame.Angles, aspect);
@@ -869,7 +873,7 @@ public sealed class SpectatorView
             _freezeStarted = true;
             _freezeEndedLast = false;
         }
-        _frame = (tick, recorded, origin, angles);
+        _frame = (tick, interpolating, recorded, origin, angles);
 
         return ViewAt(origin, angles, aspect);
     }
@@ -940,10 +944,10 @@ public sealed class SpectatorView
     public Func<int, int, (Vector3 Origin, ObserverSubjectKind Kind, float Scale)?>? EntityOf { get; set; }
 
     /// <summary>
-    /// The view the last frame computed: its tick and recorded viewpoint, and what <see cref="ObserverCamera.Remember"/>
-    /// was given.
+    /// The view the last frame computed: its tick, whether it was asked playing, its recorded viewpoint, and what
+    /// <see cref="ObserverCamera.Remember"/> was given.
     /// </summary>
-    private (double Tick, RecordedView Recorded, Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles)? _frame;
+    private (double Tick, bool Interpolating, RecordedView Recorded, Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles)? _frame;
 
     /// <summary>The recorder's freeze cam this frame belongs to, by his death time, and when it began.</summary>
     private (float DeathTime, double Since)? _freeze;
