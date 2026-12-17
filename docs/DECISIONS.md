@@ -12576,7 +12576,7 @@ frame shows: the frame shows the held frame's own tick until the jump lands. Unt
 shown last as paused frames (RISKS B944, finding 118). A seek wanted in one call still draws the timeline until the
 timeline goes.
 
-## D293 — anything built is built once: the prop tracks come from the host's one walk, not two feeds (2026-12-17)
+## D293 — correction: the prop tracks are built once, from the host's one walk, not by two feeds (2026-12-17)
 
 **What was asked.** Group G step 2b moved the prop tracks' client state into one object, `PropFeed` (finding 118, "the
 facts are a state machine"). The lead's report said "one feed object both paths use": the timeline's builder filling
@@ -12584,7 +12584,10 @@ one, and the host's walker filling a second, while the checkpoint pass poses on 
 
 **What the owner said.** *"anything we build should be built once, not in multiple places, single responsibility, is the
 very first letter in SOLID"*, and then, quoting the report's "one feed object both paths use": *"i just saw that, thats
-why i said that."* So the objection is to both paths running the feed, not only to two copies of its rules.
+why i said that."* So the objection is to both paths running the feed, not only to two copies of its rules. And then:
+*"that rule was already a thing, we have been building SOLID and MVP, its inherent to the design."* This entry is not a
+new rule. It records a plan of the lead's that broke the standing one (single responsibility, DRY: the global
+`CLAUDE.md`), and the correction.
 
 **So.** A piece of state has one builder. The prop and player tracks are recorded once, from the host's own decode of
 each packet, during D284's one walk of the recording; the timeline's builder stops decoding packets for them, and the
