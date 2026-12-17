@@ -24,11 +24,11 @@ public sealed class TimelineMomentsPlaybackTests
 
     private static readonly ClientInterp TwoTicks = new(Interp: 0f, Ratio: 1f, UpdateRate: 66f);
 
-    /// <summary>A prop stepping ten units a tick from tick 0, as a real recording's first packet follows its synctick.</summary>
-    private static byte[] Stepping()
+    /// <summary>A prop stepping ten units a tick (or <paramref name="step"/>) from tick 0, as a real recording's first packet follows its synctick.</summary>
+    private static byte[] Stepping(float step = 10f)
     {
         (int, int, int?, float?, bool)[] frames =
-            [.. Enumerable.Range(0, 40).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * 10f), true))];
+            [.. Enumerable.Range(0, 40).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * step), true))];
         return SyntheticProp.DemoWithMotion(frames);
     }
 
@@ -78,21 +78,22 @@ public sealed class TimelineMomentsPlaybackTests
     }
 
     /// <summary>
-    /// The host turns the eyes only on the tick it landed on: a frame it has not reached (a jump the walk has yet to reach
-    /// leaves it on the frame before, B944) gets the `pl.v_angle` it was handed, since the parent there is another frame's.
-    /// The paused frame on the tick landed is the control, turned as playing turned it.
+    /// A paused frame turns the eyes by the host's parent as the frame drawn holds it (B944): the timeline's fallback, which
+    /// handed back the unturned `pl.v_angle`, is gone. The played frame before it is the control.
     /// </summary>
     [Test]
-    public void RecorderEyeAngles_OnATickTheHostHasNotLanded_AreTheAnglesHanded()
+    public void RecorderEyeAngles_OnAPausedFrame_TurnWithTheHostsParent()
     {
         byte[] demo = SyntheticFog.Demo([SyntheticFog.A], SyntheticFog.ControllerA, null, parentYaw: 180f);
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false), 0.25);
         TimelineMoments hosted = new(DemoTimeline.Build(demo)) { Playback = playback };
-        _ = hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: true);
+        float played = hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: true).Yaw;
 
-        hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: false).Yaw.ShouldBe(-170f, 0.001f);
-        hosted.RecorderEyeAngles(4, (0f, 10f, 0f), interpolating: false).ShouldBe((0f, 10f, 0f));
+        float paused = hosted.RecorderEyeAngles(3, (0f, 10f, 0f), interpolating: false).Yaw;
+
+        played.ShouldBe(-170f, 0.001f);
+        paused.ShouldBe(-170f, 0.001f);
     }
 
     private static TimelineMoments Spectating(byte[] demo, Func<string?> pyrovision, DemoPlayback? playback = null) =>
@@ -482,16 +483,16 @@ public sealed class TimelineMomentsPlaybackTests
     }
 
     /// <summary>
-    /// D284: a jump the walk ahead has yet to reach draws the timeline's prop until the walk passes it, then the host's.
-    /// The two differ by sixty units here (the control above), so each answer is told apart. B931: the same distance
-    /// played, with no jump, is one frame, drawn by the host at once. The jump is kept until it lands, through a frame
-    /// that waits and through a paused frame (which runs no playback), and taken once: the next frame, five ticks on, is
-    /// one played frame, where a replay would run five (B931 review 1).
+    /// D292: a jump the walk ahead has yet to reach draws the last frame landed, frozen as TF2's skip freezes it, until the
+    /// walk passes the target, then the host's frame there. The timeline's prop at the target is the control: it is drawn
+    /// at no point. B931: the same distance played, with no jump, is one frame, drawn by the host at once. The jump is kept
+    /// until it lands, through a frame that waits and through a paused one, and taken once: the next frame, five ticks on,
+    /// is one played frame, where a replay would run five (B931 review 1).
     /// </summary>
     [TestCase(true, false)]
     [TestCase(true, true)]
     [TestCase(false, false)]
-    public void PropsAt_FarAheadOfTheWalk_IsDrawnOffTheTimelineOnlyAfterAJump(bool jump, bool jumpWhilePaused)
+    public void PropsAt_FarAheadOfTheWalk_HoldsTheLastFrameOnlyAfterAJump(bool jump, bool jumpWhilePaused)
     {
         int jumps = 0;
         (TimelineMoments moments, DemoPlayback playback) =
@@ -501,7 +502,7 @@ public sealed class TimelineMomentsPlaybackTests
             List<SceneProp> props = [];
             DemoTimeline.Build(Stepping()).PropsAt(30d, props);
             float timeline = props.Single(prop => prop.EntityIndex == Prop).Pose.X;
-            DrawnX(moments, 5d);
+            float held = DrawnX(moments, 5d);
             playback.WalkFrame().ShouldBeTrue();
             jumps += jump ? 1 : 0;
 
@@ -514,13 +515,16 @@ public sealed class TimelineMomentsPlaybackTests
 
             if (jumpWhilePaused)
             {
-                DrawnX(moments, 30d, interpolating: false);
+                DrawnX(moments, 30d, interpolating: false).ShouldBe(playback.Host.Entities!.Get(Prop)!.NetworkOrigin[0]);
             }
 
             int waiting = playback.RecordedFrames;
-            DrawnX(moments, 30d).ShouldBe(timeline);
-            DrawnX(moments, 30d).ShouldBe(timeline, "still waiting: the jump is kept until it lands");
+            DrawnX(moments, 30d).ShouldBe(held);
+            DrawnX(moments, 30d).ShouldBe(held, "still waiting: the jump is kept until it lands");
             playback.RecordedFrames.ShouldBe(waiting, "a waiting jump runs no frame");
+            held.ShouldNotBe(timeline);
+            moments.LandedHost(30).ShouldBeSameAs(playback.Host, "the HUD reads the frame held too");
+            playback.Host.PlaybackTick.ShouldNotBe(30);
 
             while (playback.WalkFrame())
             {
@@ -536,18 +540,29 @@ public sealed class TimelineMomentsPlaybackTests
         }
     }
 
-    /// <summary>A paused frame draws the last received position (B399), which the host does not model: the timeline's.</summary>
+    /// <summary>
+    /// A paused frame draws the host's prop at its last received position (B399, B944): the host's demo steps twenty units a
+    /// tick and the timeline's ten, so the paused draw is the host's 400 at tick 20, not the timeline's 200 nor the 360 the
+    /// host draws playing two ticks behind. The viewer's pause plays nothing (D279): the frame after it draws what a
+    /// playthrough with no pause draws, the control.
+    /// </summary>
     [Test]
-    public void PropsAt_APausedFrame_IsDrawnOffTheTimeline()
+    public void PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing()
     {
-        (TimelineMoments moments, DemoPlayback playback) = Moments(new HashSet<string>(StringComparer.Ordinal) { "CDynamicProp" });
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
+        (TimelineMoments straight, DemoPlayback control) = Moments(played, Stepping(20f));
         using (playback)
+        using (control)
         {
-            DemoTimeline timeline = DemoTimeline.Build(Stepping());
-            List<SceneProp> props = [];
-            timeline.PropsAt(20d, props, interpolating: false);
+            float playing = DrawnX(moments, 20d);
+            float paused = DrawnX(moments, 20d, interpolating: false);
+            DrawnX(straight, 20d);
 
-            DrawnX(moments, 20d, interpolating: false).ShouldBe(props.Single(prop => prop.EntityIndex == Prop).Pose.X);
+            // A twentieth on the playing frame: the host's float render clock (the control test above).
+            playing.ShouldBe(360f, 0.05f);
+            paused.ShouldBe(400f);
+            BitConverter.SingleToInt32Bits(DrawnX(moments, 20.6d)).ShouldBe(BitConverter.SingleToInt32Bits(DrawnX(straight, 20.6d)));
         }
     }
 }

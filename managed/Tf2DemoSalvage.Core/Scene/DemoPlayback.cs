@@ -196,6 +196,23 @@ public sealed class DemoPlayback : IDisposable
         Recorded();
     }
 
+    /// <summary>
+    /// Draws the host's frame as TF2 draws a paused one, or as it played (B399, B944): <see cref="ClientEntityList.HoldPaused"/>
+    /// while the viewer is paused, given back once it is not and before any frame runs.
+    /// </summary>
+    /// <param name="paused">Whether the viewer is paused.</param>
+    public void DrawPaused(bool paused)
+    {
+        if (paused)
+        {
+            Host.Entities?.HoldPaused();
+        }
+        else
+        {
+            Host.Entities?.ReleasePaused();
+        }
+    }
+
     /// <summary>A played frame not yet rendered renders with the gates last given before anything runs past it.</summary>
     private void RenderPending()
     {
@@ -209,6 +226,9 @@ public sealed class DemoPlayback : IDisposable
     private void Step(double frameTime, ViewGates? drawn)
     {
         RenderPending();
+
+        // The viewer's pause is drawn, never played (D279): what it moved goes back before the frame runs.
+        Host.Entities?.ReleasePaused();
 
         // `dem_stop` ended playback (`CDemoPlayer::StopPlayback`): the last frame drawn holds (D279).
         if (Host.Stopped)
@@ -707,8 +727,8 @@ public sealed class DemoPlayback : IDisposable
         bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target) &&
             (ahead is null || (ahead.Drawn - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
 
-        // The walk will get nearer: the owner's choice is to wait for it, drawn from the timeline meanwhile, rather than
-        // replay the rest here (D284).
+        // The walk will get nearer: the owner's choice is to wait for it rather than replay the rest here (D284), the last
+        // frame landed held meanwhile, as TF2's skip freezes it (D292).
         if (walking && !hostNear && (ahead is null || !Near(ahead.Drawn, target)))
         {
             return false;

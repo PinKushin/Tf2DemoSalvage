@@ -922,6 +922,49 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     }
 
     /// <summary>
+    /// The frame TF2 draws while its demo is paused (B399, B944): `InterpolateServerEntities` with `s_bInterpolate` false
+    /// (`c_baseentity.cpp:3226-3229`) runs `BaseInterpolatePart1`'s `MoveToLastReceivedPosition( false )` on each entity of
+    /// the interpolation list (`:2843-2849`, `:3020-3027`), which then draws at its last received origin and angles; every
+    /// other interpolated value keeps the last frame's. Held while the viewer is paused and given back by
+    /// <see cref="ReleasePaused"/> before the next frame runs, so the viewer's pause changes nothing played (D279). The
+    /// engine's frame also takes each entity off the list, which this leaves, for the same reason.
+    /// </summary>
+    public void HoldPaused()
+    {
+        if (_pausedHold is not null)
+        {
+            return;
+        }
+
+        _pausedHold = [];
+        foreach (ClientEntity entity in _interpolationList)
+        {
+            _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles]));
+            entity.MoveToLastReceivedPosition(false);
+        }
+    }
+
+    /// <summary>Gives back what <see cref="HoldPaused"/> moved; nothing when nothing is held.</summary>
+    public void ReleasePaused()
+    {
+        if (_pausedHold is not { } held)
+        {
+            return;
+        }
+
+        foreach ((ClientEntity entity, float[] origin, float[] angles) in held)
+        {
+            origin.CopyTo(entity.Origin, 0);
+            angles.CopyTo(entity.Angles, 0);
+        }
+
+        _pausedHold = null;
+    }
+
+    /// <summary>The origins and angles <see cref="HoldPaused"/> moved, or null when nothing is held.</summary>
+    private List<(ClientEntity Entity, float[] Origin, float[] Angles)>? _pausedHold;
+
+    /// <summary>
     /// What `CPrediction::Update` leaves on the local player (D205, B862): each command's origin latched at its `curtime`
     /// as `RunSimulation` latches it (`prediction.cpp:1195-1282`), the final predicted time (`:1650-1653`), and the velocity
     /// `FinishMove` wrote, which `EstimateAbsVelocity` reads.

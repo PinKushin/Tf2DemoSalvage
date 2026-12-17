@@ -799,8 +799,11 @@ public sealed class SpectatorView
             return SpectatingEye(tick, aspect);
         }
 
-        // The same drawn moment, bit for bit: an identity, not a range.
-        if (_frame is { } frame && BitConverter.DoubleToInt64Bits(frame.Tick) == BitConverter.DoubleToInt64Bits(tick))
+        // The same drawn moment, bit for bit: an identity, not a range. The viewpoint is part of the moment, because a
+        // jump the walk has yet to reach draws the last landed frame at the target tick and the walk later lands on that
+        // same tick (D292).
+        if (_frame is { } frame && frame.Recorded == recorded
+            && BitConverter.DoubleToInt64Bits(frame.Tick) == BitConverter.DoubleToInt64Bits(tick))
         {
             return ViewAt(frame.Origin, frame.Angles, aspect);
         }
@@ -864,7 +867,7 @@ public sealed class SpectatorView
             _freezeStarted = true;
             _freezeEndedLast = false;
         }
-        _frame = (tick, origin, angles);
+        _frame = (tick, recorded, origin, angles);
 
         return ViewAt(origin, angles, aspect);
     }
@@ -934,8 +937,11 @@ public sealed class SpectatorView
     /// <remarks>Its scale is its own <c>m_flModelScale</c>, which a mini building carries below one.</remarks>
     public Func<int, int, (Vector3 Origin, ObserverSubjectKind Kind, float Scale)?>? EntityOf { get; set; }
 
-    /// <summary>The view the last frame computed: its tick, and what <see cref="ObserverCamera.Remember"/> was given.</summary>
-    private (double Tick, Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles)? _frame;
+    /// <summary>
+    /// The view the last frame computed: its tick and recorded viewpoint, and what <see cref="ObserverCamera.Remember"/>
+    /// was given.
+    /// </summary>
+    private (double Tick, RecordedView Recorded, Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles)? _frame;
 
     /// <summary>The recorder's freeze cam this frame belongs to, by his death time, and when it began.</summary>
     private (float DeathTime, double Since)? _freeze;

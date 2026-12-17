@@ -4738,3 +4738,34 @@ The precache list took only the table's studio models, because `Needed` is also 
 with `atol(name + 1) * 0xa4` past the inline models' base, no load, and "bad inline model number %i, worldmodel not yet
 setup" if the world is absent (*read*, disassembly). So `DemoModels.Precache` now adds every `*N` the `modelprecache`
 table names, outside `Needed`. *Measured*, one run: no moment stall, 1,411 packed at the precache.
+
+### Group G, step 1: a paused frame and a waiting jump stop falling back to the timeline (2026-12-17, landed)
+
+**Why first.** Before the timeline can come out, every frame has to have a host answer. Two kinds still did not: a
+paused frame, where `Advance` returned early and the timeline drew, and a jump the walk had yet to reach, which D284
+had drawn from the timeline until the walk caught up. B944 was the visible cost: on those frames a parented recorder
+animated on his unturned eyes.
+
+**A paused frame, read** (published source). `C_BaseEntity::InterpolateServerEntities` sets `s_bInterpolate` false when
+`engine->IsPaused()` (`c_baseentity.cpp:3226-3229`), and every entity on the interpolation list then takes
+`MoveToLastReceivedPosition(false)` (`:3020-3027`), which moves origin and angles to the last received values
+(`:2843-2849`) and touches nothing else. The ragdoll render effect is the only exception the loop makes, and it is
+inside the move, not the list. So TF2's paused frame is not a held picture: it is the last packet's positions, drawn.
+`ClientEntityList.HoldPaused` does that on the host's list and saves what it replaced; `ReleasePaused` puts it back
+before the next played step, because the viewer's pause is drawn and never played (D279). The control: a host stepping
+20 units a tick draws 360 at tick 20 while playing (the interpolation delay behind) and 400, the last packet, paused there, and resuming to 20.6 gives the same bits as a
+playthrough that never paused.
+
+**A waiting jump, decided.** The SDK has no equivalent to a seek the walk has yet to reach, because TF2 does not seek;
+its skip reads ahead with the screen frozen. Asked what to show, the owner picked the freeze (D292), which supersedes
+D284's timeline fallback. `Advance` now answers whenever the host has any frame, and `LandedHost` takes the held frame
+while waiting.
+
+**The wrong turn worth keeping.** The first rewrite passed every prop and player test and still froze the observer
+camera, because `SpectatorView.Eye` cached its view by tick alone. A jump that waits draws the held frame *at the target
+tick*; when the walk lands, the tick is the same, so the cache handed back the frozen view. Fable had named the same
+cache in B936's sixth review, for a pause. The key is now the tick and the recorded viewpoint, which is what "the same
+drawn moment" means once one tick can show two frames.
+
+**Not closed here.** The viewmodel still takes the host only on a landed tick, so a waiting frame draws the timeline's
+record: B951, found by reading, with no fixture yet.

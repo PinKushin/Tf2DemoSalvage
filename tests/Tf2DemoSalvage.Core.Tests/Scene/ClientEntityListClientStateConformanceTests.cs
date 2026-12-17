@@ -45,6 +45,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_teleportList",
         "_clientSideAnimationList",
         "<Gestures>k__BackingField",
+        "_pausedHold", // the viewer's pause drawn on these entities, given back before any frame runs (B944)
 
         // Given by the factory that builds every list.
         "<alwaysInterpolates>P",

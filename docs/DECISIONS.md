@@ -12552,3 +12552,19 @@ same way: it blocks D283's main merge and any release (D285).
 **So.** B947 holds every refusal in `TfWeaponPredictionConformanceTests.Refusal` that a demo could exercise. B862 merges
 into the D283 branch without it. This does not break D261: the owner made the split.
 
+## D292 — a jump the walk has yet to reach freezes the last frame, as TF2's skip does (2026-12-17)
+
+**What was asked.** D284's second pick drew the timeline's picture of a jump's target while the walk ahead had yet to
+reach it ("timeline until caught up"). Group G deletes the timeline, so that picture goes. The lead offered three
+replacements: freeze the last frame until the jump lands, as TF2 does during `demo_gototick`
+(`CDemoPlayer::SkipToTick`, finding 118); replay from the walk's latest snapshot on a worker thread, holding the old frame
+meanwhile; or replay on the draw thread, which stops the window answering (35 s on `z1800.dem` at worst). The first was
+recommended.
+
+**What the owner said.** He picked "Freeze, like TF2 (Recommended)". It was picked from the menu, with no reasoning of his
+own (D183). *Not offered:* how long the freeze lasts on a long match early in its walk, which nobody has measured.
+
+**So.** It supersedes D284's "timeline until caught up". While a jump waits on the walk, every reader draws the host's
+last landed frame, and the jump lands from the walk's snapshot once the walk passes the target. D284's waiting rules
+(which jumps wait, which land at once) are unchanged.
+

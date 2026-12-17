@@ -31,6 +31,20 @@ public sealed class SpectatorViewpointTests
         View().Chase(105.5, 1f).ShouldNotBeNull().Origin.X.ShouldBe(1055f, 1e-3f);
     }
 
+    [Test]
+    public void Eye_TheSameTickWithANewViewpoint_IsTheNewView()
+    {
+        // A jump the walk has yet to reach draws the last landed frame at the target tick, and the walk later lands on
+        // that same tick (D292): the frame is a new moment, so the view is computed again rather than handed back.
+        Interpolating eyes = new();
+        SpectatorView view = new(new RecordingLogger()) { Eyes = eyes };
+
+        view.Eye(105.5, 1f).ShouldNotBeNull().Origin.X.ShouldBe(1055f, 1e-3f);
+        eyes.Offset = 300f;
+
+        view.Eye(105.5, 1f).ShouldNotBeNull().Origin.X.ShouldBe(1355f, 1e-3f);
+    }
+
     private static SpectatorView View() => new(new RecordingLogger()) { Eyes = new Interpolating() };
 
     /// <summary>A point-of-view demo whose interpolated view moves ten units a tick and whose packets do not.</summary>
@@ -42,8 +56,11 @@ public sealed class SpectatorViewpointTests
 
         public RecordedView? RecordedViewAt(int tick) => new RecordedView { ViewOrigin = (0f, 0f, 0f) };
 
+        /// <summary>Added to every viewpoint's x, so one tick can answer two moments.</summary>
+        public float Offset { get; set; }
+
         public RecordedView? ViewpointAt(double tick) =>
-            new RecordedView { ViewOrigin = ((float)tick * 10f, 0f, 0f), ViewAngles = (0f, (float)tick / 2f, 0f) };
+            new RecordedView { ViewOrigin = (((float)tick * 10f) + Offset, 0f, 0f), ViewAngles = (0f, (float)tick / 2f, 0f) };
 
         public IReadOnlyList<ScenePlayer> PlayersAt(int tick) =>
             [new ScenePlayer(1, 0f, 0f, 0f, SceneTeams.Red, 125, 3)];
