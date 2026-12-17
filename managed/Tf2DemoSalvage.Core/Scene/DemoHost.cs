@@ -87,6 +87,12 @@ public sealed class DemoHost : IDisposable
     /// <summary>`gpGlobals->framecount`: the host frames run so far.</summary>
     private int _frameCount;
 
+    /// <summary>
+    /// `cl.m_bPaused` (`+0x1bc`), which a recorded `svc_SetPause` sets and `cl.IsPaused()` (engine.dll `0x1800a47c0`) answers
+    /// (B949). The viewer's own pause (`demo_pause`) is not this: it holds the viewer's frame (D279).
+    /// </summary>
+    private bool _paused;
+
     /// <summary>The `Signon` and `Packet` commands read so far (<see cref="SceneGameEvent.Read"/>).</summary>
     private int _reads;
 
@@ -160,6 +166,12 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>The last frame's `gpGlobals->curtime`, which its render draws at (`OnRenderStart`).</summary>
     public float CurTime { get; private set; }
+
+    /// <summary>
+    /// The last frame's `gpGlobals->frametime`, which its client-side animation, thinks and simulation advance by: 0 while
+    /// a recorded `svc_SetPause` holds (`GetFrameTime`, engine.dll `0x1800a4040`; B949).
+    /// </summary>
+    public float FrameTime { get; private set; }
 
     /// <summary>The last `net_Tick`'s tick.</summary>
     public int ServerTick { get; private set; }
@@ -406,7 +418,10 @@ public sealed class DemoHost : IDisposable
             }
         }
 
-        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (float)_remainder, _interpolation, LastTimeStamp);
+        // Paused (B949): `_Host_RunFrame` sets `insimulation = IsPaused()` (`0x1801a6662`-`0x1801a6670`), so `GetTime`
+        // (`0x1800a4320`) leaves the remainder out, and `GetFrameTime` (`0x1800a4040`) answers 0.
+        FrameTime = _paused ? 0f : (float)frameTime;
+        ClientFrameClock frame = new((ClientTick * IntervalPerTick) + (_paused ? 0f : (float)_remainder), _interpolation, LastTimeStamp);
         CurTime = frame.CurTime;
 
         // `SCR_UpdateScreen` runs `InterpolateViewpoint` before `FRAME_RENDER_START` (finding 68): `SetViewOrigin`,
@@ -421,7 +436,8 @@ public sealed class DemoHost : IDisposable
 
         // `OnRenderStart`: the interpolation, the client-side animation, the data-change events, then `SimulateEntities`
         // (`cdll_client_int.cpp:2156`, `:2189`, `:2194`, `:2207`).
-        Entities?.InterpolateServerEntities(frame, interpolate: true, extrapolate: true);
+        // `engine->IsPaused()` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`; B949).
+        Entities?.InterpolateServerEntities(frame, interpolate: !_paused, extrapolate: !_paused);
 
         // `view->OnRenderStart()` (`cdll_client_int.cpp:2184`) runs `SetUpViews` (`view.cpp:503`), whose `GetZFar`
         // (`:598-622`, `:633`) reads `GetFogParams()->farz`, `&m_CurrentFog`: before this frame's data changes and
@@ -429,7 +445,7 @@ public sealed class DemoHost : IDisposable
         // `DataChanged(created)` has not run yet: its farz is 0, which `GetZFar` does not take (`view.cpp:609-615`).
         float farZ = TryLocal(out _) && Entities!.Get(_playerSlot + 1) is { DataChangeEventCreated: false } ? _fog.Current.FarZ : 0;
         FogFarZ = farZ > 0 ? farZ : null;
-        Entities?.UpdateClientSideAnimations(frame, (float)frameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
+        Entities?.UpdateClientSideAnimations(frame, FrameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
         // `FogControllerChanged` on a new handle (`c_baseplayer.cpp:1025-1056`).
@@ -454,8 +470,8 @@ public sealed class DemoHost : IDisposable
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
-        Entities?.PerformThinkFunctions(frame.CurTime, (float)frameTime);
-        Entities?.Simulate(frame, (float)frameTime);
+        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime);
+        Entities?.Simulate(frame, FrameTime);
         if (hasLocal)
         {
             (int? handle, FogParams? controller) = FogController(local!);
@@ -701,7 +717,11 @@ public sealed class DemoHost : IDisposable
     /// <summary>`_Host_RunFrame_Client` as far as `CL_ReadPackets` and `ProcessPlayback`.</summary>
     private void RunFrameClient()
     {
-        ClientTick++;
+        // `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only `if ( !cl.IsPaused() )`, before it reads (B949).
+        if (!_paused)
+        {
+            ClientTick++;
+        }
 
         while (_reader.ReadPacket(HostTickCount, _fullyConnected, Process) is { } packet)
         {
@@ -862,6 +882,17 @@ public sealed class DemoHost : IDisposable
 
             case NetTickMessage netTick:
                 SetServerTick(netTick.Tick);
+                break;
+
+            case SetPauseMessage pause:
+                // `ProcessSetPause` sets `m_bPaused` as the message is read, so a player updated later in the same packet
+                // reads it in `PostDataUpdate` (B949).
+                _paused = pause.Paused;
+                if (Entities is { } pausing)
+                {
+                    pausing.EnginePaused = _paused;
+                }
+
                 break;
 
             case SetConVarMessage conVars:
@@ -1321,6 +1352,7 @@ public sealed class DemoHost : IDisposable
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.FrameCount = _frameCount;
+        Entities.EnginePaused = _paused;
         Entities.ViewEntity = _viewEntity;
         Entities.InterpolateAll = _client.All;
         _packets = new ClientEntityPackets(

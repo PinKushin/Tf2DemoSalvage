@@ -50506,6 +50506,36 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B949 — the host ignored a recorded `svc_SetPause` (2026-12-16) — FIXED 2026-12-16
+
+Found while reading for group G (the lead). `ProcessSetPause` sets `cl.m_bPaused` (+0x1bc), which `cl.IsPaused()`
+(engine.dll `0x1800a47c0`) answers. The timeline's clock honoured it (B880 review 13), but `DemoHost` read the message and
+dropped it: a server pause recorded in a demo drew as if the game ran on. Every reader of `IsPaused()` on the host's path,
+each read from the engine (*read from published source* where an SDK line is cited, *decompiled* where an address is):
+- `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only `if ( !cl.IsPaused() )`, before reading the frame's
+  packets. So the frame that reads the pause still counts its tick, and the frames after hold it.
+- `_Host_RunFrame` sets `insimulation = IsPaused()` (`0x1801a6662`-`0x1801a6670`), so `GetTime` (`0x1800a4320`) leaves the
+  tick remainder out of curtime, and `GetFrameTime` (`0x1800a4040`) answers 0. The host now exposes that as
+  `DemoHost.FrameTime`, which the client-side animation, the thinks and the simulation take.
+- `InterpolateServerEntities` clears `s_bInterpolate` and extrapolation (`c_baseentity.cpp:3226-3229`, `:3257`): every
+  entity takes its last received position.
+- `C_BasePlayer::PostDataUpdate` ends `if ( engine->IsPaused() || bForceEFNoInterp ) ResetLatched();`
+  (`c_baseplayer.cpp:957-961`). The pause half is ported. The `EF_NOINTERP` half is deliberately not: the same update
+  puts the player on the teleport list, whose `ResetLatched` at render start overwrites this one before anything reads
+  the history, so no output could show it (D6: a path no assertion can notice is deleted, not kept).
+- `C_BaseViewModel::Interpolate` adds the partial frame only `if ( !engine->IsPaused() )` (`c_baseviewmodel.cpp:184-187`).
+- `CPrediction::Update` takes `m_bEnginePaused` (`prediction.cpp:1714`), and every re-run command moves at a frame time of
+  0 (`:895`, `:1227`, `:1640`). Our movement divided `CheckInterval`'s stuck schedule by the frame time; the engine
+  divides by `TICK_INTERVAL` (`gamemovement.cpp:71-74`), so the two are now passed apart. Prediction asks the timeline's
+  clock (`ServerPausedAt`), not the host, because it is still timeline-built (D283 group G).
+
+Each site has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
+had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Not established*: whether
+`svc_ServerInfo`'s clear (`0x1800a1be0`) resets `m_bPaused`. Not read; a demo with a pause spanning a second signon is
+not known. *Instrument note*: the first prediction fixture paused `ClientClock.None`, the shared default every
+`ForRecorder` timeline uses, and turned three unrelated tests red. The seam now takes its own clock. The shared mutable
+default is still there for any other caller that pauses it. Not verified by looking.
+
 ## B948 — a second `dem_datatables` rebuilds the host's entities, where the engine keeps its own (2026-12-16) — OPEN
 
 Found in the B862 round 15 review (the lead). `DemoHost.ReadDataTables` builds a new `ClientEntityList` for each

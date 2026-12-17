@@ -1000,6 +1000,144 @@ public sealed class DemoHostConformanceTests
         BeforeASecondServerInfo,
     }
 
+    /// <summary>
+    /// **A recorded `svc_SetPause` pauses the client** (B949): `CBaseClientState::ProcessSetPause` sets `m_bPaused`, which
+    /// `cl.IsPaused()` (engine.dll `0x1800a47c0`) answers. `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only
+    /// while not paused, before it reads the frame's packets, so the frame that reads the pause still counts its tick and
+    /// the frames after hold it. `InterpolateServerEntities` clears `s_bInterpolate` under `engine->IsPaused()`
+    /// (`c_baseentity.cpp:3226-3229`) at render start, after the read, so from the frame that reads the pause every entity
+    /// takes `MoveToLastReceivedPosition` (`:2845-2850`): its newest packet's origin, not the one two ticks late. The
+    /// control, no pause, is <see cref="RunFrame_OneTickAFrame_DrawsEachPacketTwoTicksLate"/>'s.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_ARecordedPause_HoldsTheClientTickAndDrawsTheLastReceived(bool paused)
+    {
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames = new (int, int, int?, float?, bool)[6];
+        for (int index = 0; index < frames.Length; index++)
+        {
+            frames[index] = (index + 1, 1001 + index, 1001 + index, index * 10f, true);
+        }
+
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionAndPauses(paused ? [(3, true)] : [], frames), TwoTicks);
+        List<(int ClientTick, float X)> drawn = [];
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            drawn.Add((host.ClientTick, host.Entities!.Get(Prop)!.Origin[0]));
+        }
+
+        drawn.ShouldBe(paused
+            ? [(1001, 0f), (1002, 0f), (1003, 20f), (1003, 30f), (1003, 40f)]
+            : [(1001, 0f), (1002, 0f), (1003, 0f), (1004, 10f), (1005, 20f)]);
+    }
+
+    /// <summary>
+    /// **Paused, curtime leaves the remainder out** (B949): `_Host_RunFrame` sets `insimulation = IsPaused()`
+    /// (`0x1801a6662`-`0x1801a6670`), so `CClientState::GetTime` (`0x1800a4320`) answers `GetClientTickCount() *
+    /// interval` with no partial tick. Frames of a tick and a half leave half a tick over every other frame; the control
+    /// draws it, the paused host drops it from the frame that reads the pause.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_ARecordedPause_DropsTheRemainderAndTheFrameTime(bool paused)
+    {
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames = new (int, int, int?, float?, bool)[10];
+        for (int index = 0; index < frames.Length; index++)
+        {
+            frames[index] = (index + 1, 1001 + index, 1001 + index, index * 10f, true);
+        }
+
+        using DemoHost host = Host(SyntheticProp.DemoWithMotionAndPauses(paused ? [(2, true)] : [], frames), TwoTicks);
+        List<(double Partial, double FrameTicks)> drawn = [];
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick * 1.5);
+            drawn.Add((Math.Round((host.CurTime / host.IntervalPerTick) - host.ClientTick, 3), Math.Round(host.FrameTime / host.IntervalPerTick, 3)));
+        }
+
+        // `GetFrameTime` (`0x1800a4040`) answers 0 while paused: the frame time the client-side animation, the thinks and
+        // the simulation advance by.
+        drawn.ShouldBe(paused
+            ? [(0.5, 1.5), (0, 0), (0, 0), (0, 0), (0, 0)]
+            : [(0.5, 1.5), (0, 1.5), (0.5, 1.5), (0, 1.5), (0.5, 1.5)]);
+    }
+
+    /// <summary>
+    /// **Paused, a player's update resets his history** (B949): `C_BasePlayer::PostDataUpdate` ends `if (
+    /// engine->IsPaused() || bForceEFNoInterp ) ResetLatched();` (`c_baseplayer.cpp:957-961`), and `Reset` leaves three
+    /// entries of the value just received (`interpolatedvar.h:740-751`). The pause arrives after the entities at tick 3,
+    /// so the updates at 4 and 5 are read paused: the origin history is three copies of 40. The control keeps each
+    /// packet's own X.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_APlayerUpdatedWhilePaused_ResetsHisHistory(bool paused)
+    {
+        using DemoHost host = Host(
+            SyntheticPlayer.DemoOfAServerPause(
+                0.015f, (1, 1001, 0f, null), (2, 1002, 10f, null), (3, 1003, 20f, paused ? true : null), (4, 1004, 30f, null), (5, 1005, 40f, null)),
+            TwoTicks);
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        InterpolatedVar history = host.Entities!.Get(1).ShouldNotBeNull().OriginWatcher;
+        float[] xs = [.. Enumerable.Range(0, history.Count).Select(index => history.ValuesAt(index)[0])];
+        if (paused)
+        {
+            xs.ShouldBe([40f, 40f, 40f]);
+        }
+        else
+        {
+            xs[..3].ShouldBe([40f, 30f, 20f], "the control: newest first, one entry a packet");
+        }
+    }
+
+    /// <summary>
+    /// **Paused, a client-animated prop's cycle holds** (B949): `C_BaseAnimating::FrameAdvance` runs the cycle by `curtime
+    /// - m_flAnimTime` (`c_baseanimating.cpp:5488-5491`), and a paused curtime does not move (see
+    /// <see cref="RunFrame_ARecordedPause_DropsTheRemainderAndTheFrameTime"/>), so every frame after the pause draws the
+    /// cycle the pause's own frame drew. The control runs on.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RunFrame_ARecordedPause_HoldsAClientAnimatedCycle(bool paused)
+    {
+        using DemoHost host = Host(
+            SyntheticProp.DemoWithFrameResetsAndPauses(
+                paused ? [(3, true)] : [],
+                Enumerable.Range(1, 8).ToDictionary(tick => tick, _ => 0),
+                [.. Enumerable.Range(1, 8).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]),
+            TwoTicks,
+            new ModelResetConformanceTests.FixedFacts(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
+            {
+                [SyntheticProp.ModelPath] = new([false], StaticProp: false, SequenceLoops: null) { SequenceDuration = (_, _) => 10f },
+            }));
+        List<float> cycles = [];
+
+        for (int frame = 0; frame < 6; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            cycles.Add(host.Entities!.Get(Prop)!.Cycle[0]);
+        }
+
+        cycles[3].ShouldBeGreaterThan(cycles[1], "the control: it was running before the pause");
+        if (paused)
+        {
+            cycles[3..].ShouldBe([cycles[2], cycles[2], cycles[2]]);
+        }
+        else
+        {
+            cycles[3..].ShouldBeInOrder(SortDirection.Ascending);
+            cycles[5].ShouldBeGreaterThan(cycles[3]);
+        }
+    }
+
     [Test]
     public void RunFrame_TheFirstNetTick_SlamsTheClientTickToIt()
     {

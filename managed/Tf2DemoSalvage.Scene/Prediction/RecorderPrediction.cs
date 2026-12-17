@@ -413,6 +413,10 @@ public sealed class RecorderPrediction
         // The movement modes' inputs (B450).
         int flags = recorder.Flags ?? 0;
         float packetTime = player.CurTime;
+
+        // `CPrediction::Update` takes `m_bEnginePaused = engine->IsPaused()` (`prediction.cpp:1714`), and every command it
+        // re-runs then moves at a frame time of 0 (`:895`; B949): a paused recorder's commands move him nowhere.
+        float frametime = _timeline.ServerPausedAt(tick) ? 0f : _timeline.IntervalPerTick;
         float lastCommandTime = packetTime + (pending.Count * _timeline.IntervalPerTick);
 
         if (!TryGrapple(players, recorder, out GrapplingTarget? grapple) ||
@@ -467,7 +471,7 @@ public sealed class RecorderPrediction
             // `curtime` as the command runs, `m_nTickBase · TICK_INTERVAL` before it (`prediction.cpp:1635`): its latch's time.
             float changeTime = player.CurTime;
 
-            if (!movement.ProcessMovement(ref player, command.Command, _timeline.IntervalPerTick, first, command.Sequence))
+            if (!movement.ProcessMovement(ref player, command.Command, _timeline.IntervalPerTick, frametime, first, command.Sequence))
             {
                 return null;
             }

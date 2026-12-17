@@ -75,19 +75,45 @@ public sealed class RecorderPredictionInputTests
         (frame?.Commands.Count, frame?.Outstanding).ShouldBe((reached, outstanding));
     }
 
+    /// <summary>
+    /// **A paused frame predicts at a frame time of 0** (B949): `CPrediction::Update` takes `m_bEnginePaused =
+    /// engine->IsPaused()` (`prediction.cpp:1714`) and `RunCommand` sets `gpGlobals->frametime` to 0 under it (`:895`), so
+    /// both commands re-run and gravity takes nothing: he keeps the 0 he had. The control, not paused, falls 24.
+    /// </summary>
+    /// <param name="paused">Whether the server paused at 101.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(false, -24f)]
+    [TestCase(true, 0f)]
+    public void FrameThrough_APausedFrame_MovesAtAFrameTimeOfZero(bool paused, float fallen)
+    {
+        RecorderPrediction prediction = Prediction(paused ? 101 : null);
+
+        PredictedFrame frame = prediction.FrameThrough(102).ShouldNotBeNull();
+
+        (frame.Commands.Count, frame.Commands[^1].Velocity.Z).ShouldBe((2, fallen));
+    }
+
     [Test]
     public void FrameThrough_TheHostsBufferWithNoPacket_IsNull() =>
         Prediction().FrameThrough(102, new CommandBuffer()).ShouldBeNull();
 
-    private static RecorderPrediction Prediction()
+    private static RecorderPrediction Prediction(int? pausedFrom = null)
     {
         ScenePlayer recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
+        ClientClock clock = new();
+        if (pausedFrom is { } from)
+        {
+            clock.Pause(from, paused: true);
+        }
+
         DemoTimeline timeline = DemoTimeline.ForRecorder(
             [new TimelineFrame(100, [recorder])],
             PlayerFlagLayout.Current,
             [Command(101, 6), Command(102, 7)],
             [(100, 5)],
-            Interval);
+            Interval,
+            clock);
+
         MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
 
         return new RecorderPrediction(timeline, () => level);

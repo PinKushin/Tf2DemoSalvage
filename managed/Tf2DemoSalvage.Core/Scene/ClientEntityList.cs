@@ -746,6 +746,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             SetLocalAngles(entity, _engineViewAngles);
         }
 
+        // Its tail, every player: "If we are updated while paused, allow the player origin to be snapped by the server"
+        // (`c_baseplayer.cpp:957-961`; B949). Its other half, `bForceEFNoInterp` (`:842`), is left out: such an update also
+        // puts him on the teleport list, whose `ResetLatched` at render start (`ProcessTeleportList`) overwrites this one
+        // before anything reads the history, so no output could tell it was there.
+        if (entity.IsPlayer && EnginePaused)
+        {
+            ResetLatched(entity, clock.CurTime);
+        }
+
         // `C_BaseViewModel::PostDataUpdate` latches its animation variables after the base, predictable or not
         // (`c_baseviewmodel.cpp:488-492`).
         if (entity.IsViewModel)
@@ -1378,6 +1387,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`gpGlobals->framecount`: the host's frames so far, which the crit roll checks once each (B862).</summary>
     public int FrameCount { get; set; }
 
+    /// <summary>`engine->IsPaused()`: a recorded `svc_SetPause` holds the client (B949). The host sets it as it reads one.</summary>
+    public bool EnginePaused { get; set; }
+
     /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
     /// or what prediction wrote (<see cref="RunPrediction"/>) — anyone else's origin history differentiated at the frame's
@@ -1804,7 +1816,6 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// first, then the cycle extrapolated from `m_flAnimTime` on curtime, or for a predicted viewmodel on the local player's
     /// final predicted time plus the frame's part of a tick.
     /// </summary>
-    /// <remarks>Not ported: `engine->IsPaused()`, which the host never is.</remarks>
     private void Interpolate(ClientEntity entity, ClientFrameClock clock, bool interpolate, float? lastTimeStamp)
     {
         if (!entity.IsViewModel)
@@ -1827,7 +1838,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         if (entity.Predictable)
         {
             float curtime = Get(LocalPlayer)?.FinalPredictedTime ?? clock.CurTime;
-            elapsed = curtime - entity.AnimTime + (InterpolationFraction * IntervalPerTick);
+            // "Adjust for interpolated partial frame" only `if ( !engine->IsPaused() )` (`:184-187`; B949).
+            elapsed = curtime - entity.AnimTime + (EnginePaused ? 0f : InterpolationFraction * IntervalPerTick);
         }
 
         float cycle = MathF.Max(elapsed, 0f) * SequenceCycleRate(entity) * entity.PlaybackRate;

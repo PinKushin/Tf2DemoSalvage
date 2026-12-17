@@ -3393,6 +3393,7 @@ public sealed class DemoTimeline
     /// <param name="commands">The recorded usercmds.</param>
     /// <param name="acknowledgements">Each packet's tick and the last command it acknowledges.</param>
     /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <param name="clock">The client's clock, for its server pauses; null for <see cref="ClientClock.None"/>.</param>
     /// <returns>The timeline.</returns>
     /// <remarks>Same seam as <see cref="ForTracks"/>: a way to ask a question, not to build a timeline.</remarks>
     internal static DemoTimeline ForRecorder(
@@ -3400,9 +3401,11 @@ public sealed class DemoTimeline
         PlayerFlagLayout flagLayout,
         IReadOnlyList<RecordedUserCommand> commands,
         IReadOnlyList<(int Tick, int Acknowledged)> acknowledgements,
-        float intervalPerTick) =>
+        float intervalPerTick,
+        ClientClock? clock = null) =>
         new(frames)
         {
+            Clock = clock ?? ClientClock.None,
             RecorderEntityIndex = 1,
             MaxClients = 24,
             FlagLayout = flagLayout,

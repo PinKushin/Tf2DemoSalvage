@@ -114,6 +114,25 @@ public sealed class TfGameMovementBranchConformanceTests
         player.Origin.Z.ShouldBe(0.025f, 1e-4f);
     }
 
+    /// <summary>
+    /// **Paused, the stuck check keeps its tick schedule** (B949): `CPrediction::RunCommand` sets `gpGlobals->frametime` to
+    /// 0 while the engine is paused (`prediction.cpp:895`), but `CHECK_STUCK_TICK_INTERVAL_SP` divides by `TICK_INTERVAL`
+    /// (`gamemovement.cpp:73-74`), so command 13 still checks and frees him, as at a playing frame time. A frame time of 0
+    /// then walks him nowhere: his 100 units a second leave X at 0, where the control's tick carries him 1.41 (`Friction`,
+    /// `gamemovement.cpp`: a drop of max(100, `sv_stopspeed` 100) × `sv_friction` 4 × 0.015 = 6, then 94 × 0.015).
+    /// </summary>
+    [TestCase(0f, 0f)]
+    [TestCase(Tick, 1.41f)]
+    public void ProcessMovement_AtAPausedFrameTime_ChecksStuckOnTheTickScheduleAndMovesNothing(float frametime, float x)
+    {
+        PredictedPlayer player = Standing() with { Origin = new Vector3(0f, 0f, -0.1f), Velocity = new Vector3(100f, 0f, 0f) };
+
+        new TfGameMovement(Floor(), MovementConVars.Defaults, maxClients: 1)
+            .ProcessMovement(ref player, Move(), Tick, frametime, first: true, commandNumber: 13).ShouldBeTrue();
+
+        new[] { player.Origin.X, player.Origin.Z }.ShouldBe([x, 0.025f], 1e-4f);
+    }
+
     [Test]
     public void ProcessMovement_StillBeingUnstuck_IsCheckedOnEveryCommand()
     {
