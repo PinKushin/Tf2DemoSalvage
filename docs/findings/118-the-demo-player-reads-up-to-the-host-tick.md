@@ -4893,3 +4893,45 @@ frozen screen is the same; what runs behind it differs by the snapshots, D283's 
 **Left with the timeline.** A seek wanted now (`FinishSkip`, or `SkipsAcrossFrames` off), or made by a jump that drops a
 seek under way, cannot hold, so its window
 still draws the timeline while the jump waits. A headless `--shot` spreads, so it holds.
+
+### Group G, step 2b: what a host seek carries, and what only the window builds (2026-12-17, census)
+
+*Read, this project* (a Sonnet census, every row cited to file:line; the lead checked the headline rows). The question
+before moving the viewer's seek onto the host: of everything `FramePresenter.Seek` rebuilds today, what does
+`DemoPlayback`'s seek (a `DemoHost.StateCopy` snapshot, `DemoHost.cs:666`, then recorded frames replayed,
+`DemoPlayback.cs:715-768`) already bring back?
+
+**Carried by the host.** The snapshot is the whole host less its schema, commands, entity factory and view inputs
+(`Shared()`, `:683`): reader and decode state, convars, precache, the entity table and `ClientEntityList` with its
+interpolation histories, animation states, gestures and prediction, the clocks, roster, heard HUD messages, the corpse
+list, fog, soundscape, tonemap, suns. A replayed frame re-steps packets, prediction, interpolation, client-side
+animation, think and simulate (`RunFrame`, `:351`). So the entity half of a seek is the host's already.
+
+**Built only by the window.** Nothing that lives in Scene or Presentation is in a host snapshot or stepped by a host
+frame: the Scene's own clocks for classes the host does not play, the B878 bone setups and what only a bone setup
+writes (a barrel's spin, a missing sequence's reset), animation event positions (`RunFrame` walks none; `Fire`,
+`:650`, handles only the player's), ragdoll physics and fade, decals and their landing sounds, the sound decks and
+footsteps, tracers and whizzes, crit-power loops, particles, the HUD's panels and its clock, the vision flags, the
+`r_lightaverage` record, and the observer camera. Today those come from a scene checkpoint (`SceneCheckpoints`, kept
+by `CheckpointPass`'s own walk of the demo) and the window's 133 ticks.
+
+**What follows for the design** (the lead's reading, not yet built). A host seek alone lands without the window's
+work, and D270 (a seek draws the playthrough) keeps that work: TF2's own `demo_gototick` drops it, which is the
+above-Valve part (`docs/ABOVE-VALVE.md`). So the move is not "the host seeks, the window goes" but "the window's
+ticks become the host's replayed frames":
+
+- **One walk, not two.** `CheckpointPass` walks the demo for scene checkpoints and D284's walk walks it again for host
+  snapshots. The scene checkpoint becomes the second half of a host snapshot, kept by the one walk at the same frame.
+- **The window steps host frames.** The light ticks and the window's full ticks run over the frames the host replays,
+  each with that frame's own frame time, instead of over timeline ticks with a running frame assumed. A recorded pause
+  then reaches them as it reaches playing (zero frame time, the whole tick: `ClientFrameTime.Of`), which retires
+  step 2a's three recorded-pause items without a guard.
+- **The checkpoint pass, its snap and adoption, and `LightStep`'s own clock go;** the held seek is the host's
+  `WaitsFor` (`DemoPlayback.cs:689`) already.
+
+**Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,
+`StepSkip`, `FinishSkip`, `DropSkip`, `SkipsAcrossFrames`, `Skipping`, `HostFrame`, `Skip`, `Holding`),
+`ViewerPresenter` (`DropSkip` three times, `Follow`, `RestartSeek`, `CameraAt`, `FollowedAt`), `ViewerPresenter.Sound`
+(`Skip`), `FramePresenter` and `FramePresenter.Hud` (`Skip`, `Replaying`, `ViewLeaves`, `HudSound`), and
+`ViewerSession.Window` (`SkipsAcrossFrames`); three probes (`CheckpointPassProbe`, `SeekPoseProbe`,
+`RewindCostProbe`); and the tests of nine files plus one UI test (`TransportUiTests`, `RewindRebuiltLine`).
