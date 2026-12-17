@@ -4989,6 +4989,30 @@ project allows (`tf2-parity-structural-fix`: bound the reach, not the storage). 
 consumer of a track reads it at a tick rather than at its end; `Stamp` exists because the scalars did answer the
 demo's end (B548), so a reader that skips it would see the future.
 
+**Corrected again: one builder, not one feed run twice** (D293, the owner, 2026-12-17). "Then the host owns it" meant
+the timeline's builder and the host's walker each RUNNING the feed, which is the same state built twice. And the feed
+is not the only such state. *Read* (`DemoTimeline.Builder.Run`, `:4790-5220`): the builder keeps its own
+`NetDecodeState`, `EntityDecoder` and `EntityStateTable`, routes baselines (`BaselineBuilder.Route`), and keeps its own
+model precache, sound names, scene precache, materials, roster and string tables, from its own `MessagesOf` of every
+command, while `DemoHost.ReadPacket` builds every one of those again. Today the recording is decoded by the timeline's
+whole build, by the checkpoint pass's own timeline, by each window's resumed builder, and by the walker and the
+playback host.
+
+**The order that ends it without a dual-mode builder.** A builder that could either decode or observe would be two
+paths kept alive side by side, which `tf2-parity-structural-fix` forbids. So the resumed decodes go before the
+builder changes its input:
+
+1. **The window steps host frames** (the step this section began with): a seek's window replays the walk's snapshot
+   through host frames, posing from the whole timeline's tracks with the replaying host's played classes, and
+   `TimelineWindows`' resumed builders are deleted. That is the seek on the host.
+2. **The walker poses the scene**: each `WalkFrame` steps the scene from the walker host and keeps the scene checkpoint
+   as the snapshot's second half; `CheckpointPass` and its own timeline are deleted.
+3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied
+   entities from the walker host, reading the host's table, precache and string tables, and its own decode state is
+   deleted. The host's duplicates of the builder's state (`_creationModels` beside `TfWeaponModels`) go in the same
+   change.
+4. Then the timeline's remaining consumers move and it goes (D283).
+
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,
 `StepSkip`, `FinishSkip`, `DropSkip`, `SkipsAcrossFrames`, `Skipping`, `HostFrame`, `Skip`, `Holding`),
 `ViewerPresenter` (`DropSkip` three times, `Follow`, `RestartSeek`, `CameraAt`, `FollowedAt`), `ViewerPresenter.Sound`
