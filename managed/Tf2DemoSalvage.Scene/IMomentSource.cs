@@ -467,6 +467,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
+    /// Whether a seek is before its window: from its start until its window's first tick, its light ticks and the frames held
+    /// meanwhile included. While true no show moves the host or takes the jump (D292); the seek path sets it.
+    /// </summary>
+    public bool SeekHolds { get; set; }
+
+    /// <summary>
     /// Whether a jump not yet landed would wait on the walk to land at <paramref name="tick"/> (D284), or already waited this
     /// host frame: the seek path holds the frame drawn while it would, as TF2's skip freezes the screen (D292).
     /// </summary>
@@ -556,8 +562,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// Runs <see cref="Playback"/> to the drawn tick, for every reader of the host's frame: whether the host draws it. The
     /// second reader of a frame finds the tick drawn, which `AdvanceTo` answers without playing. A paused show of the frame
     /// drawn holds it as TF2 draws one (<see cref="DemoPlayback.DrawPaused"/>, B399) and runs nothing; any other paused show
-    /// is not the host's. False while a jump waits on the walk (D284), which keeps the
-    /// timeline's until it lands; D292's freeze comes with the seek path, which owns the tick a frame shows (group G).
+    /// is not the host's. A seek before its window (<see cref="SeekHolds"/>) holds the frame drawn the same way and takes no
+    /// jump (D292). False while a jump waits on the walk (D284): the seek path holds before its window meanwhile, so only a
+    /// seek wanted in one call draws the timeline then.
     /// </summary>
     private bool Advance(double tick, bool interpolating)
     {
@@ -571,6 +578,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
         bool jumped = jumps != _jumps;
+
+        // **A seek before its window holds the frame drawn, as TF2's skip freezes the screen** (D292): no show moves the host
+        // or takes the jump, playing or paused, so the window's first tick takes it. Asked at the frame drawn (a held frame's
+        // camera, sounds and bodies), it is that frame, untouched; asked anywhere else (a light tick) it is not the host's.
+        // Taken at the frame drawn, the jump would land where it started and the window would play the whole distance as one
+        // frame (Sonnet, the lead, step 2a review 1).
+        if (SeekHolds)
+        {
+            return playback.Host.Frame is not null && _asked is { } held && tick <= held && tick >= Math.Floor(held);
+        }
 
         // **A paused show never moves the host** (D279: the viewer's pause plays nothing). It is the frame drawn, held as TF2
         // holds one, or it is not the host's. The frame drawn is from the whole tick of the tick last played to up to that
@@ -645,7 +662,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// `EntityToWorldTransform` in the host (`ClientEntityList.EyeAngles`, B936), the frame landed first as
     /// <see cref="PlayPlayers"/> lands it: the frame drawn or paused (B399), whose `pl.v_angle` the view's own
     /// <c>ViewpointAt</c> hands in. A jump the walk has yet to reach, no host frame, or no local player in it gives the
-    /// angles themselves (B944, open until the seek path holds the last frame landed, D292).
+    /// angles themselves; a viewer seek holds the last frame landed instead while its jump waits (D292, <see cref="SeekHolds"/>).
     /// </summary>
     /// <param name="tick">The drawn frame's playback position.</param>
     /// <param name="viewAngles">His `pl.v_angle` this frame.</param>

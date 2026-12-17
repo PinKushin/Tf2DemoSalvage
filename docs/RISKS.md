@@ -50825,15 +50825,21 @@ wiring of `SamplesPlaying` into the viewer's camera flag and the bullet scene, a
 camera seeing `PlaysThrough` (the seek test asks the presenter's flag at the camera only).
 *Not verified by looking.*
 
-**The waiting half, closed for the viewer (group G step 2a).** A seek spread over frames, which every viewer seek is, now
-holds before its window's first tick while the host's jump there would wait on the walk (`DemoPlayback.WaitsFor`,
-`TimelineMoments.JumpWaits`), so the frames meanwhile draw the tick shown last, untouched, and the window enters once the
-walk can land it; a seek short enough to land in one call spreads instead when its jump waits (D292). *Tested by*:
-`WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
-`StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand`,
-`Show_AShortSeekWhoseJumpWaits_SpreadsAndHoldsTheFrameDrawn`; each reddened by a sabotage of its rule. *Still the
-timeline's*: a seek wanted now (`FinishSkip`, a headless `--shot`, `SkipsAcrossFrames` off) draws its window from the
-timeline while the jump waits, as before; it goes with the timeline. *Not verified by looking.* The history, kept: the
+**The waiting half, closed for the viewer (group G step 2a).** A seek spread over frames (every viewer seek, a headless
+`--shot` included, `ViewerSession.Window.cs:221`) whose jump would wait on the walk (`DemoPlayback.WaitsFor`,
+`TimelineMoments.JumpWaits`) waits to begin (`FramePresenter.Holding`): nothing it restores or poses touches the frame
+drawn, each frame meanwhile draws the tick shown last as a paused frame (its clock stopped, its particles held), and
+`TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's light ticks included, from
+moving the host or taking the jump until the window's first tick takes it (D292). Review 1 of the first form, which held
+inside the seek before its window, found a playing camera read of the held frame took the jump where it started (Sonnet,
+the lead), the light ticks and the restore had already replaced the scene drawn (Fable), and a seek with no window tick
+never held (the lead, Gemini). *Tested by*: `WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
+`StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand` (playing, each held frame read at its tick),
+`Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins`; each reddened by a sabotage of its rule. *Untested*: the window's
+use of `Holding` (its tick, its paused clock). *Still the timeline's*: a seek wanted now (`FinishSkip`, or
+`SkipsAcrossFrames` off) draws its window from the timeline while the jump waits; and should the walk's spacing shrink
+between the check and the window's first tick, that window does too (the lead; not reproduced). *Not verified by
+looking.* The history, kept: the
 first try (step 1, review 1) showed why it cannot be done reader by reader: drawn at the target
 tick, a held frame breaks everything keyed on the tick, and each break was found separately. The HUD's event feed marks
 the target's window heard from a list that stops before it, so the kill feed and chat in it never show; `LandedHost`

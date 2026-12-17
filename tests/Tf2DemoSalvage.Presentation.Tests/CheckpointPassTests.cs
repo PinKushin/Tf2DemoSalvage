@@ -714,12 +714,14 @@ public sealed partial class CheckpointPassTests
     /// <summary>
     /// **A jump the walk has yet to reach freezes the frame drawn, as TF2's skip does** (D292): a spread seek holds before its
     /// window's first tick, showing nothing new, while the host's jump there would wait on the walk, and enters it once the
-    /// walk can land it. The control: the walk is under way and the jump waited over several frames.
+    /// walk can land it. Each held frame is read as a playing frame at the tick it draws, as a first-person camera and the
+    /// client sounds read it: taken there, the jump would land where it started and end the hold (Sonnet, the lead, step 2a
+    /// review 1). The control: the walk is under way and the jump waited over several frames.
     /// </summary>
     [Test]
     public void StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand()
     {
-        Seeker seek = new();
+        Seeker seek = new() { Playing = true };
         using DemoPlayback playback = new(
             SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
             _ => new ClientEntityList(_ => false), 0);
@@ -727,6 +729,16 @@ public sealed partial class CheckpointPassTests
         TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
         seek.Moments.Source = moments;
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+        int drawn = seek.Timeline.FirstTick + 20;
+        List<SceneProp> props = [];
+
+        for (int tick = seek.Timeline.FirstTick; tick <= drawn; tick++)
+        {
+            moments.PropsAt(tick, props);
+        }
+
+        int windowFirst = 450 - SceneCheckpoints.PreRollTicks;
+        long hostDrawn = BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick);
         List<double> windowTicks = [];
         seek.Frames.CameraAt = tick =>
         {
@@ -741,7 +753,7 @@ public sealed partial class CheckpointPassTests
         for (int frame = 0; frame < 400 && windowTicks.Count == 0; frame++)
         {
             int shown = seek.Shown.Count;
-            bool waits = moments.JumpWaits(317d);
+            bool waits = moments.JumpWaits(windowFirst);
 
             seek.Frames.StepSkip(seek.Frame(450d));
 
@@ -749,6 +761,9 @@ public sealed partial class CheckpointPassTests
             {
                 windowTicks.ShouldBeEmpty("held before the window while the jump waits");
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
+                seek.Frames.Holding.ShouldBeTrue("held before the seek begins");
+                moments.PropsAt(drawn, props);
+                BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(hostDrawn, "the host holds the frame drawn");
                 held++;
                 playback.WalkFrame().ShouldBeTrue("the walk reaches the window before dem_stop");
             }
@@ -756,15 +771,16 @@ public sealed partial class CheckpointPassTests
 
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
-        windowTicks[0].ShouldBe(317d);
+        windowTicks[0].ShouldBe(windowFirst);
     }
 
     /// <summary>
-    /// **A seek short enough to land in one call still freezes while its jump waits** (D292): it spreads instead, so the frame
-    /// drawn holds until the walk can land it. The control: the jump waits when asked.
+    /// **A seek short enough to land in one call still freezes while its jump waits** (D292): it waits to begin, so the frame
+    /// drawn holds until the walk can land it; its window starts at its first tick, the case with no window tick before the
+    /// landing (the lead, Gemini, step 2a review 1). The control: the jump waits when asked.
     /// </summary>
     [Test]
-    public void Show_AShortSeekWhoseJumpWaits_SpreadsAndHoldsTheFrameDrawn()
+    public void Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins()
     {
         Seeker seek = new();
         using DemoPlayback playback = new(
@@ -781,8 +797,14 @@ public sealed partial class CheckpointPassTests
         moments.JumpWaits(target).ShouldBeTrue("the control: the jump waits");
         seek.Show(target);
 
-        seek.Frames.Skipping.ShouldBeTrue("held, not landed in the call");
+        seek.Frames.Holding.ShouldBeTrue("held, not landed in the call");
         seek.Shown.ShouldBeEmpty();
+        moments.SeekHolds.ShouldBeTrue("the host holds its frame drawn and its jump");
+
+        seek.Frames.DropSkip();
+
+        seek.Frames.Holding.ShouldBeFalse("a dropped seek holds nothing");
+        moments.SeekHolds.ShouldBeFalse();
     }
 
     /// <summary>

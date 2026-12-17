@@ -63,8 +63,9 @@ public sealed partial class ViewerSession
     }
 
     /// <summary>The client's time for this frame at a moment of the transport (<see cref="ClientFrameTime.Of"/>).</summary>
+    /// <remarks>A frame held while a seek's jump waits on the walk is paused: TF2's skip freezes the screen (D292).</remarks>
     private ClientFrameTime ClientTimeAt(double tick, double seconds = 0d) =>
-        ClientFrameTime.Of(_presenter.Timeline, _transport.Playing, tick, seconds);
+        ClientFrameTime.Of(_presenter.Timeline, _transport.Playing && !_presenter.Holding, tick, seconds);
 
     /// <summary>The tick this frame draws: the transport's, or on a skip's frame the one it has read to, where the HUD and the camera are.</summary>
     private int TickOfThisFrame => _presenter.Skipping ? (int)_shownTick : _transport.CurrentTick;

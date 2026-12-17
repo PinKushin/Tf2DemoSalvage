@@ -457,7 +457,7 @@ public sealed class DemoPlaybackConformanceTests
             DemoHost host = sought.Host;
             string drawn = Digest(sought);
 
-            sought.WaitsFor(sought.Host.DrawnTick).ShouldBeFalse("the control: the tick drawn holds");
+            sought.WaitsFor(sought.Host.DrawnTick + 1).ShouldBeFalse("the control: a tick past the one drawn plays on from it");
             sought.Host.ShouldBeSameAs(host);
             Digest(sought).ShouldBe(drawn);
             sought.AdvanceTo(target, jumped: true, Drawn).ShouldBeFalse();

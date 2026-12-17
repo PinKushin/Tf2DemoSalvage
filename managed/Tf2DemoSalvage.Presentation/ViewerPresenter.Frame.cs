@@ -193,7 +193,10 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>Whether a skip is under way, so the moment shown is on its way to the transport's tick (B708).</summary>
-    public bool Skipping => _effects.Skipping;
+    public bool Skipping => _effects.Skipping || _effects.Holding;
+
+    /// <summary>Whether a seek waits to begin while its jump waits on the walk, so the frame is the tick shown last, paused (D292).</summary>
+    public bool Holding => _effects.Holding;
 
     /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>

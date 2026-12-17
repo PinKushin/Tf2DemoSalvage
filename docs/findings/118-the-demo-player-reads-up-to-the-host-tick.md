@@ -4821,18 +4821,28 @@ that same tick was handed the cached view.
 batches, the tick it showed last (`ViewerSession.TickOfThisFrame` picks `_shownTick` while skipping), and a frame between
 batches shows and poses nothing (B876 review 8). Step 1's first try failed because each reader drew a held frame while
 the frame still said the target tick. Here nothing is drawn at the target until the host can land there, so every
-reader sees one moment, the old one, with no reader changed.
+reader sees one moment, the old one.
 
-**Where the jump is taken.** A paused or playing seek's window ticks are played shows (`PlaysThrough`), and the window's
-first tick is the first to ask the host for the jump. So `StepRebuild` asks, before that tick, whether the jump would
-wait (`DemoPlayback.WaitsFor`, the same decision `Replay` makes, now one method, `PlanReplay`), and holds while it would.
-The light and HUD-only ticks before the window go on meanwhile; they read the timeline and change nothing drawn. A seek
-short enough to land in one call spreads instead when its jump waits. *Measured on synthetic demos*: the hold lasted
-several walk frames and the window then began at its first tick (`StepSkip_AJumpTheWalkHasYetToReach_...`).
+**First form, and what killed it.** The first form held inside the seek, before its window's first tick, on the belief
+that the window's first tick is the first to ask the host for the jump and that the light ticks before it change
+nothing drawn. Review 1 found both false. The light step shows its ticks as playing, so they reach the host. The restore
+at the seek's start and each light tick's build replace the scene drawn, so a held frame re-posed the last light tick
+(Fable, measured in a scratch project: built for 316 while showing 103). And the held frame's own playing readers, a
+first-person camera and the client sounds, asked the host for the tick drawn with the jump pending; the host answered
+it as landed, the hold ended, and the window played the whole distance as one frame (Sonnet, the lead; Fable measured
+the host running 103 to 700 in one frame).
+
+**Where it holds now.** Before the seek begins. `ReplaySkip` asks whether the jump would wait (`DemoPlayback.WaitsFor`,
+the same decision `Replay` makes, now one method, `PlanReplay`) at the tick the window would start, and if so keeps the
+seek (`FramePresenter.Holding`) instead of beginning it. The frame then draws the tick shown last as a paused frame
+(`ViewerSession.ClientTimeAt`), so its clock stops and its particles hold, and `TimelineMoments.SeekHolds` answers every
+show at the frame drawn as that frame and no other as the host's, until the window's first tick. *Measured on synthetic
+demos*: playing, with each held frame read at its tick, the hold lasted several walk frames, the host's drawn tick did
+not move, and the window then began at its first tick (`StepSkip_AJumpTheWalkHasYetToReach_...`).
 
 **What TF2 does, for comparison** (finding 118, Seeking): `demo_gototick` reads ahead with the screen frozen, every
 packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The
 frozen screen is the same; what runs behind it differs by the snapshots, D283's one addition.
 
-**Left with the timeline.** A seek wanted now (`FinishSkip`: a headless `--shot`, tests with `SkipsAcrossFrames` off)
-cannot hold, so its window still draws the timeline while the jump waits.
+**Left with the timeline.** A seek wanted now (`FinishSkip`, or `SkipsAcrossFrames` off) cannot hold, so its window
+still draws the timeline while the jump waits. A headless `--shot` spreads, so it holds.
