@@ -4790,10 +4790,13 @@ jump**. It holds the frame drawn, or it keeps the timeline's, exactly as every p
 jump stays for the first playing show (B955 is that show's own question). The one presenter change kept is the camera:
 the window asks it while `PlaysThrough` still holds, and the viewer's camera flag reads `PlaysThrough`, so it follows the
 bodies the window just showed. Review 5 found that rule had to cover the whole window tick, not its camera alone: the
-bullets traced after it and the HUD read the transport's paused flag too, so `MomentPresenter.SamplesPlaying` is now the
-one rule they all read and `PlaysThrough` lasts to the tick's end; and the camera's cache, keyed by tick and viewpoint,
-handed the paused landing the eyes its window had computed playing, so it is keyed paused or playing too. What is left of B944 — a paused jump, a recorded pause played forward — goes with the seek
-path, with the waiting half.
+bullets traced after it read the transport's paused flag too, so `MomentPresenter.SamplesPlaying` is now the rule both
+read and `PlaysThrough` lasts to the tick's end; and the camera's cache, keyed by tick and viewpoint, handed the paused
+landing the eyes its window had computed playing, so it is keyed paused or playing too. That key opened the next path,
+found in review 6: a seek spread over frames draws the last window tick again between batches, and that frame's camera,
+now a cache miss, stepped the observer camera a second time, moving the freeze cam's aim. So `PlaysThrough` holds from
+the first window tick to the landing. What is left of B944 — a paused jump, a recorded pause played forward — goes with
+the seek path, with the waiting half.
 
 **A waiting jump: decided, then deferred.** The SDK has no equivalent to a seek the walk has yet to reach, because TF2
 does not seek; its skip reads ahead with the screen frozen. Asked what to show, the owner picked the freeze (D292). The

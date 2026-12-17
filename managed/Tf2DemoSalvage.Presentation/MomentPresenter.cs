@@ -429,8 +429,8 @@ public sealed class MomentPresenter
 
     /// <summary>
     /// Whether what is read now samples as a playing frame: the window's own <paramref name="playing"/>, or a seek's window
-    /// tick (<see cref="PlaysThrough"/>). The one rule the show, the cameras and the bullets read, so a window tick's camera
-    /// and bullets follow the bodies its show drew (D270; Sonnet, Fable, B944 reviews 4-5).
+    /// tick (<see cref="PlaysThrough"/>). The rule the cameras and the bullets read, and the show's own test below, so a
+    /// window tick's camera and bullets follow the bodies its show drew (D270; Sonnet, Fable, B944 reviews 4-5).
     /// </summary>
     /// <param name="playing">Whether the window plays.</param>
     public bool SamplesPlaying(bool playing) => PlaysThrough || playing;
@@ -444,7 +444,7 @@ public sealed class MomentPresenter
     /// </remarks>
     public void Show(double tick, in MomentView view)
     {
-        if (PlaysThrough && !view.Playing)
+        if (!view.Playing && SamplesPlaying(view.Playing))
         {
             // A played frame steps its jiggle springs too (D279 review 7): the landing carries the playthrough's swing.
             ShowAs(tick, view with { Playing = true, ViewerPaused = false });

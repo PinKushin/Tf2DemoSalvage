@@ -50790,12 +50790,16 @@ jump while paused all keep the timeline's, and a jump stays pending for the firs
 paused read came before. Rounds 2 to 4 tried reader rules for those shows and each opened another path: which moment a
 paused show is, the presenter knows and the reader does not, so it goes with the seek path. A played frame renders
 unheld, because its render writes state the next frame reads. The camera asks for its viewpoint paused or playing as the
-frame is (Fable, lead, review 1), and as played through a seek's window tick, with the bullets and the HUD read after its
-show: `MomentPresenter.SamplesPlaying` is the one rule, and `PlaysThrough` now covers the whole window tick (Sonnet,
-review 4; Fable, review 5: read paused, each held the host at its last received for the window's pose, bullets and
-sounds). `SpectatorView.Eye` caches by tick, paused or playing, and recorded viewpoint, so a walk landing on a tick
-another source drew draws again when the two viewpoints differ, and a paused landing asks again the tick its window asked
-playing (the lead, review 5); equal ones still share the cache.
+frame is (Fable, lead, review 1), and as played through a seek's window, with the bullets traced after its show:
+`MomentPresenter.SamplesPlaying` is the rule both read, and `PlaysThrough` now covers every window tick to its end
+(Sonnet, review 4; Fable, review 5: read paused, each held the host at its last received for the window's pose, bullets
+and sounds) and the frames between a spread seek's batches, to the landing (Fable, review 6: asked paused, a frame
+between batches computed the last window tick's view again and stepped the observer camera, whose freeze cam aims from
+the eye it last computed). `SpectatorView.Eye` caches by tick, paused or playing, and recorded viewpoint, so a walk
+landing on a tick another source drew draws again when the two viewpoints differ, and a paused landing asks again the
+tick its window asked playing, one recompute as playing then pausing makes (the lead, review 5); equal ones still share
+the cache. A window tick inside a recorded server pause samples as playing too, where forward play samples it paused
+(Fable, review 6; the show half is older than the branch, and the host honours the recorded pause itself, B949).
 *Limits*: an ordinary pause shows no new moment, so the bodies stay as last played until a seek, scrub or reprojection
 rebuilds it (Fable, review 2; older than this); the camera's pause flag is a frame old inside a show (B952); the host
 leaves entities listed where the presenter's pause takes them off (B953); a playing read of the old tick takes a pending
@@ -50808,6 +50812,7 @@ camera used to ask as playing and step it); and a chase camera's rebuild moves t
 `PropsAt_APausedJump_IsTheTimelinesAndLeavesTheJumpToPlay`, `PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain`,
 `Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack`, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`,
 `Seek_PausedTheWindowsCamera_IsAskedWhileTheWindowPlaysThrough`,
+`StepSkip_PausedBetweenTheWindowsBatches_StaysPlayedThroughToTheLanding`,
 `SamplesPlaying_TheWindowAndASeekWindowTick_PlaysIfEither`, `Eye_TheSameTickAskedPausedAfterPlaying_IsComputedAgain`,
 `HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`, `Eye_TheSameTickWithANewViewpoint_IsTheNewView`,
 `Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`; each but the first reddened by a sabotage of its rule (the

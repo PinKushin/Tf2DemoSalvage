@@ -674,6 +674,43 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A paused seek spread over frames stays played through between its window's batches** (D270; Fable, B944 review 6):
+    /// a frame between batches draws the window tick posed last, so its camera, asked paused, would compute that tick's view
+    /// again and step the observer camera once more than the same seek in one call. The control: window ticks ran on
+    /// several frames before the landing gave the flag back.
+    /// </summary>
+    [Test]
+    public void StepSkip_PausedBetweenTheWindowsBatches_StaysPlayedThroughToTheLanding()
+    {
+        Seeker seek = new();
+        int windowTicks = 0;
+        seek.Frames.CameraAt = _ =>
+        {
+            windowTicks++;
+            return new FreeCamera { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        };
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Show(450d);
+
+        int betweenBatches = 0;
+
+        for (int frame = 0; frame < 400 && seek.Frames.Skipping; frame++)
+        {
+            if (windowTicks > 0)
+            {
+                betweenBatches++;
+                seek.Moments.PlaysThrough.ShouldBeTrue($"between batches with {windowTicks} window ticks posed");
+            }
+
+            seek.Frames.StepSkip(seek.Frame(450d));
+        }
+
+        seek.Frames.Skipping.ShouldBeFalse("the control: the seek landed");
+        betweenBatches.ShouldBeGreaterThan(1, "the control: the window spread over frames");
+        seek.Moments.PlaysThrough.ShouldBeFalse("given back by the landing");
+    }
+
+    /// <summary>
     /// **A checkpoint does not depend on the view it was kept under** (B876, D270): a playthrough one frame a tick watched
     /// following the scout, in third person or through his eyes, keeps at every checkpoint tick what the light step's fixed
     /// view (third person, following nobody) keeps. The control: the scout jumps and turns, so the state moves.

@@ -255,7 +255,12 @@ public sealed partial class ViewerPresenter : IDisposable
 
             // The moment samples its players with the window's `Playing`, or as played in a seek's window
             // (`MomentPresenter.PlaysThrough`, D270); the cameras follow those same bodies (B747; Sonnet, B944 review 4).
-            Interpolating = () => _moments?.SamplesPlaying(_viewerWindow?.Frame().Playing ?? true) ?? _viewerWindow?.Frame().Playing ?? true,
+            Interpolating = () =>
+            {
+                bool playing = _viewerWindow?.Frame().Playing ?? true;
+
+                return _moments?.SamplesPlaying(playing) ?? playing;
+            },
         };
         _camera = new CameraPresenter(cameraView, _spectator, loggers, window, () => _timeline, () => _loaded, () => settings.Current);
         _maps = maps;

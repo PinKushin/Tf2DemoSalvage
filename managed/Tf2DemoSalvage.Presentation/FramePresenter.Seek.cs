@@ -851,8 +851,10 @@ public sealed partial class FramePresenter
 
                 // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused. The
                 // whole tick is, its show and everything read after it: the camera, the bullets, the HUD (Sonnet, Fable, B944
-                // reviews 4-5): read paused, each held the host at its last received where the playthrough interpolated. Given
-                // back by the batch's `finally`: the window's ticks are the batch's last, so no light tick follows one.
+                // reviews 4-5): read paused, each held the host at its last received where the playthrough interpolated. Held
+                // to the landing, frames between batches included: such a frame draws the window tick posed last, so its camera
+                // asked paused would compute that tick's view a second time and step the observer camera, which the playthrough
+                // never did (Fable, B944 review 6). Given back by `LandRebuild` and `DropRebuild`.
                 _moments.PlaysThrough = true;
                 ShowOnly(rebuild.Next);
 
@@ -903,7 +905,6 @@ public sealed partial class FramePresenter
 
                 // A decapitation waits on the list this frame drew, as the played frame's does (round 15, Fable).
                 rebuild.Deals?.DealOnly(rebuild.Next, (_moments.Source as TimelineMoments)?.CorpsesAt());
-                _moments.PreRolls = true;
             }
 
             posed = true;
@@ -912,7 +913,6 @@ public sealed partial class FramePresenter
         {
             _firedEvents.Clear();
             _posingBatch = false;
-            _moments.PlaysThrough = false;
             _moment.EntitiesOnly = rebuild.Was.EntitiesOnly;
             _models.SimulatesOnly = rebuild.Was.SimulatesOnly;
             _models.WalksEvents = false;
@@ -937,6 +937,9 @@ public sealed partial class FramePresenter
     private void LandRebuild(Rebuild rebuild)
     {
         _rebuild = null;
+
+        // The landing is the paused frame after the playthrough's last, so it reads paused.
+        _moments.PlaysThrough = false;
         _models.HoldsCorpses = rebuild.Was.Corpses;
         _models.WalksEvents = rebuild.Was.Walks;
 
@@ -987,6 +990,7 @@ public sealed partial class FramePresenter
         // So does the HUD clock its landing would have read (B876 review 10, Fable L4): kept, the next frame — another demo's,
         // at another tick — would shift the HUD's clock by the distance between the two.
         _hudLanding = null;
+        _moments.PlaysThrough = false;
 
         if (_rebuild is not { } rebuild)
         {

@@ -504,10 +504,10 @@ public sealed partial class FramePresenter
     /// <summary>Whether a skip is held for the next frame whose effects run, for a test.</summary>
     internal bool SeekPending => _seekPending;
 
-    /// <summary>What a bullet is traced against this frame.</summary>
     /// <summary>The host landed on a tick (D283 group B), whose received feeds stand in for the timeline's; null otherwise.</summary>
     private DemoHost? LandedHost(int tick) => (_moments.Source as TimelineMoments)?.LandedHost(tick);
 
+    /// <summary>What a bullet is traced against this frame.</summary>
     private BulletScene BulletSceneNow => new(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, _frame.ShownTick, _moments.SamplesPlaying(_frame.Playing));
 
     /// <summary>What the decals are stepped against at a tick this frame shows.</summary>
