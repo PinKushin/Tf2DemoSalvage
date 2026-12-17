@@ -190,12 +190,19 @@ public sealed class FramePresenterSeekTests
         /// <summary>The demo the window has open.</summary>
         public DemoTimeline Demo { get; set; } = Timeline;
 
-        private ViewFrame Frame(double shown, double demoFrameSeconds) =>
-            new(Demo, null, null, (int)shown, shown, demoFrameSeconds > 0d, false, null, 1280, 720, 0.016f, demoFrameSeconds, true, true, true, 2048, 50) { TransportPaused = demoFrameSeconds == 0d };
+        /// <summary>The transport as the last show gave it, which a step's frame states as production's does (step 2a review 9).</summary>
+        private bool _transportPaused = true;
+
+        private ViewFrame Frame(double shown, double demoFrameSeconds)
+        {
+            _transportPaused = demoFrameSeconds == 0d;
+
+            return new(Demo, null, null, (int)shown, shown, demoFrameSeconds > 0d, false, null, 1280, 720, 0.016f, demoFrameSeconds, true, true, true, 2048, 50) { TransportPaused = _transportPaused };
+        }
 
         /// <summary>One frame's step of the seek: the host's frame over the open demo.</summary>
         public bool Step() =>
-            Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, 0f, 0d, true, true, true, 2048, 50) { TransportPaused = true });
+            Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, 0f, 0d, true, true, true, 2048, 50) { TransportPaused = _transportPaused });
     }
 
     /// <summary>

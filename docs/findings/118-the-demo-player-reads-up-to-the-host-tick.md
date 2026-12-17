@@ -4876,7 +4876,9 @@ found it asking the wrong thing. `ViewFrame.Playing` reads like the transport an
 window last placed it, a frame behind and stopped by the hold itself; the rigs had always filled it from the transport,
 so no test could tell them apart until Fable's filled it as production does. The transport now has its own field
 (`TransportPaused`), required, so no frame can be built without saying what the transport is; review 8 found that its
-default had already turned three probes' paused seeks into playing ones. The window's end asks the transport alone; the
+default had already turned three probes' paused seeks into playing ones. The window's end asks the transport alone, and
+asks it every step until the target is posed: review 9 found the end itself was the last carried copy, fixed when the
+seek began, so a pause pressed mid-window landed paused at a target the window never played (Fable). The
 landing asks the transport or the demo's own recorded pause at the tick (`LandsPaused`), since inside a recorded pause
 the playthrough has no running frame at the target to play. The frame's flag means only "no demo time", and a held
 frame sets it. The corpse flag had the same shape: "held" stood in

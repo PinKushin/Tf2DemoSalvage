@@ -434,8 +434,8 @@ public sealed partial class FramePresenter
         /// <summary>The window's first tick, the scene's own frames: the HUD hears every tick before it on its own.</summary>
         public int WindowFirst => Math.Max(First, Target - SceneCheckpoints.PreRollTicks);
 
-        /// <summary>The tick after the window's last: the target, or the one after it for a paused landing.</summary>
-        public int End { get; init; } = target;
+        /// <summary>The tick after the window's last: the target, or the one after it for a paused landing (<see cref="EndOf"/>).</summary>
+        public int End { get; set; } = target;
 
         /// <summary>Whether a checkpoint at the tick before <see cref="First"/> was put back, which the first tick reads on from.</summary>
         public bool Restored { get; init; }
@@ -774,14 +774,8 @@ public sealed partial class FramePresenter
             Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
             Kept = sounds as SavedDeals,
             Restored = !approximate && first > timeline.FirstTick,
-
-            // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
-            // window's last played frame, and the landing the paused frame after it. **So is a seek to a fraction** (review 8,
-            // 5b): the playthrough's frame before 500.5 is 500's own, and the landing is the fraction's.
-            // The transport alone: inside a recorded pause the playthrough has no running frame at the target to play, so
-            // only the landing asks the recorded pause (`LandsPaused`; Sonnet, Fable, Gemini, the lead, step 2a review 8).
-            End = (_frame.TransportPaused || tick > target) && target > first ? target + 1 : target,
         };
+        _rebuild.End = EndOf(_rebuild);
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
         HoldSkip();
@@ -875,10 +869,26 @@ public sealed partial class FramePresenter
         return deals;
     }
 
+    /// <summary>
+    /// The tick after a window's last, asked of the transport now. **A seek made paused is playing to the target, then
+    /// pausing** (D270; review 7 C): the target itself is the window's last played frame, and the landing the paused frame
+    /// after it. **So is a seek to a fraction** (review 8, 5b): the playthrough's frame before 500.5 is 500's own, and the
+    /// landing is the fraction's. The transport alone: only the landing asks the recorded pause (`LandsPaused`; step 2a
+    /// review 8). Asked again each step until the target is posed, since a pause or a play pressed while the window is under
+    /// way is the landing's, and a same-tick rejump moves the fraction (Fable, step 2a review 9).
+    /// </summary>
+    private int EndOf(Rebuild rebuild) =>
+        (_frame.TransportPaused || rebuild.Tick > rebuild.Target) && rebuild.Target > rebuild.First ? rebuild.Target + 1 : rebuild.Target;
+
     /// <summary>Up to <paramref name="ticks"/> of the pre-roll, then the landing once the window is posed.</summary>
     private void StepRebuild(Rebuild rebuild, int ticks)
     {
         _seekQueue?.Lock();
+
+        if (rebuild.Next <= rebuild.Target)
+        {
+            rebuild.End = EndOf(rebuild);
+        }
 
         long began = Stopwatch.GetTimestamp();
         int end = (int)Math.Min(rebuild.End, (long)rebuild.Next + ticks);

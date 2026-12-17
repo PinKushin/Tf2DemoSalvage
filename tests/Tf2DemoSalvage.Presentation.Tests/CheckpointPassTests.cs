@@ -312,7 +312,7 @@ public sealed partial class CheckpointPassTests
         gate.Set();
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
         seek.Client = clientStopped ? false : null;
-        seek.Frames.StepSkip(seek.Frame(950d)).ShouldBeFalse("no clock held");
+        seek.Frames.StepSkip(seek.Window(950d)).ShouldBeFalse("no clock held");
         seek.Play(950d);
 
         seek.Frames.Approximate.ShouldBeFalse("the control: made exact by the frame");
@@ -1034,7 +1034,11 @@ public sealed partial class CheckpointPassTests
             }
         }
 
-        windowTicks.Contains(near).ShouldBe(beganPaused, "a seek begun paused plays its target in its window (End = target + 1)");
+        // A pause or a play pressed while the window is under way is the landing's (Fable, step 2a review 9): the window plays
+        // its target when the landing is paused, however it began.
+        bool landsPaused = !seek.Playing;
+        landsPaused.ShouldBe(pressInLanding ? !beganPaused : beganPaused, "the control: the press turned the transport");
+        windowTicks.Contains(near).ShouldBe(landsPaused, "a seek landing paused plays its target in its window (End = target + 1)");
         seek.Models.Paused.ShouldBe(!seek.Playing, "the landing's pose reads the transport's pause as it lands");
     }
 
@@ -1838,12 +1842,11 @@ public sealed partial class CheckpointPassTests
 
         /// <summary>
         /// The client's running clock as production's window last placed it (`FlyCamera`), a frame behind the transport, or
-        /// null for the transport's own; shows and their window ticks read it, `StepSkip`'s frame does not (Fable, step 2a
-        /// review 7).
+        /// null for the transport's own; every frame production gives reads it, `StepSkip`'s too (Fable, step 2a reviews 7, 9).
         /// </summary>
         public bool? Client { get; set; }
 
-        private ViewFrame Window(double shown)
+        public ViewFrame Window(double shown)
         {
             if (Client is not { } running)
             {
