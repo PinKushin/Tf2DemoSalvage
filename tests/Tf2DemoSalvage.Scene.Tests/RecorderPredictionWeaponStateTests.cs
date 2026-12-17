@@ -65,7 +65,7 @@ public sealed class RecorderPredictionWeaponStateTests
         // m_flLastDeployTime = gpGlobals->curtime (tf_weaponbase.cpp:1319), which no table sends or predicts (:169-248). Command 11 runs at 1.5, so command 8 ran at
         // 1.5 − 3 · 0.015.
         float? deployed = RecorderPrediction.LastDeployTime(
-            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 31, curTime: 1.5f, Interval);
+            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 31, tickBase: 100, Interval);
 
         deployed.ShouldNotBeNull().ShouldBe(1.455f, 1e-4f);
     }
@@ -80,7 +80,7 @@ public sealed class RecorderPredictionWeaponStateTests
     public void LastDeployTime_PausedCommandsSinceTheSwitch_AddNoTime(bool paused, float expected)
     {
         float? deployed = RecorderPrediction.LastDeployTime(
-            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 31, curTime: 1.5f, Interval,
+            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 31, tickBase: 100, Interval,
             sequence => paused && sequence is 9 or 10);
 
         deployed.ShouldNotBeNull().ShouldBe(expected, 1e-4f);
@@ -151,11 +151,12 @@ public sealed class RecorderPredictionWeaponStateTests
         {
             Items = [bat], Movement = new SceneLocalMovement { AirDash = 1 },
         };
-        int jump = 3 + after;
-        List<RecordedUserCommand> commands = [.. Enumerable.Range(3, after + 1).Select(sequence => new RecordedUserCommand(
+        // The third command switches, two ticks past the packet's curtime, so its own curtime is not the packet's.
+        int jump = 5 + after;
+        List<RecordedUserCommand> commands = [.. Enumerable.Range(3, after + 3).Select(sequence => new RecordedUserCommand(
             sequence + 97, sequence, new UserCommand(
                 sequence, sequence + 97, 0f, 0f, 0f, sequence == jump ? 450f : 0f, 0f, 0f, sequence == jump ? 1u << 1 : 0u, 0,
-                sequence == 3 ? 30 : 0, 0, 0, 0, 0)))];
+                sequence == 5 ? 30 : 0, 0, 0, 0, 0)))];
         DemoTimeline timeline = DemoTimeline.ForRecorder(
             [new TimelineFrame(100, [scout])], PlayerFlagLayout.Current, commands, [(100, 2)], Interval, new ClientClock());
         MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
@@ -164,7 +165,7 @@ public sealed class RecorderPredictionWeaponStateTests
 
         PredictedFrame frame = prediction.FrameThrough(jump + 97).ShouldNotBeNull();
 
-        frame.Commands[^1].Velocity.Z.ShouldBe(dashes ? 268.3281572999747f - 6f : -12f * (after + 1), 1e-3f);
+        frame.Commands[^1].Velocity.Z.ShouldBe(dashes ? 268.3281572999747f - 6f : -12f * (after + 3), 1e-3f);
     }
 
     /// <summary>`items_game.txt`'s attribute 250; item 450 is the Atomizer's definition, given only that attribute.</summary>
@@ -187,7 +188,7 @@ public sealed class RecorderPredictionWeaponStateTests
     {
         // SelectItem returns when the item is already active, so nothing deploys.
         RecorderPrediction.LastDeployTime(
-            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 30, curTime: 1.5f, Interval)
+            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 30, tickBase: 100, Interval)
             .ShouldBeNull();
     }
 
@@ -196,7 +197,7 @@ public sealed class RecorderPredictionWeaponStateTests
     {
         // 0.7 s is 47 ticks: command 8 ran 53 commands before command 61, outside anything CanAirDash asks.
         RecorderPrediction.LastDeployTime(
-            Commands(switchAt: 8, to: 30, count: 70), acknowledged: 60, activeWeapon: 30, activeBefore: _ => 31, curTime: 1.5f, Interval)
+            Commands(switchAt: 8, to: 30, count: 70), acknowledged: 60, activeWeapon: 30, activeBefore: _ => 31, tickBase: 100, Interval)
             .ShouldBeNull();
     }
 
@@ -218,6 +219,35 @@ public sealed class RecorderPredictionWeaponStateTests
         new(30, "CTFFlameThrower", 21, new EconAttributeWire([], [], false), IsWeapon: true) { FlameThrowerState = state };
 
     private static ScenePlayer Holding(SceneItem weapon) => new(1, 0f, 0f, 0f, 2, 175, 7, ActiveWeapon: 30) { Items = [weapon] };
+
+    /// <summary>
+    /// The deploy time is the curtime the switching command ran at, one multiply of its tick base (`prediction.cpp:894`,
+    /// `tf_weaponbase.cpp:1319`; B949): command 8, three ticks before 4,369,064 (about eighteen hours into a server), ran at
+    /// 4,369,061 × 0.015 = 65,535.9140625 in floats. Subtracting three ticks from the later curtime instead gives
+    /// 65,535.91015625, a unit in the last place off, which moves the Atomizer's 0.7 s verdict at that magnitude.
+    /// </summary>
+    [Test]
+    public void LastDeployTime_ALargeTickBase_IsOneMultiplyOfTheSwitchesTickBase() =>
+        RecorderPrediction.LastDeployTime(
+            Commands(switchAt: 8, to: 30), acknowledged: 10, activeWeapon: 30, activeBefore: _ => 31, tickBase: 4_369_064, Interval)
+            .ShouldBe(65535.9140625f);
+
+    /// <summary>
+    /// The walk back stops at the Atomizer's window, ⌈0.7 / 0.015⌉ = 47 ticks, however far the acknowledgement is past the
+    /// last recorded command: a gap of 100,000 sequences asks the ring about 48 of them, the 48th putting it past the
+    /// window, and finds no deploy.
+    /// </summary>
+    [Test]
+    public void LastDeployTime_AGapFarPastTheWindow_AsksOnlyTheWindow()
+    {
+        int asked = 0;
+
+        float? deployed = RecorderPrediction.LastDeployTime(
+            Commands(switchAt: 8, to: 30), acknowledged: 100_000, activeWeapon: 30, activeBefore: _ => 31, tickBase: 100, Interval,
+            _ => ++asked < 0);
+
+        (deployed, asked).ShouldBe((null, 48));
+    }
 
     private static List<RecordedUserCommand> Commands(int switchAt, int to, int count = 12) =>
         [.. Enumerable.Range(1, count).Select(sequence => new RecordedUserCommand(

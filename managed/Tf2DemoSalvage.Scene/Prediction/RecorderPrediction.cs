@@ -173,8 +173,8 @@ public sealed class RecorderPrediction
     /// <param name="acknowledged">The last command the packet's state includes.</param>
     /// <param name="activeWeapon">The active weapon's entity at the packet.</param>
     /// <param name="activeBefore">The active weapon's entity before a command ran, by its sequence; null when not known.</param>
-    /// <param name="curTime">The curtime of the command after <paramref name="acknowledged"/>.</param>
-    /// <param name="intervalPerTick">The tick interval; each command run unpaused advances curtime by one.</param>
+    /// <param name="tickBase">The tick base of the command after <paramref name="acknowledged"/>.</param>
+    /// <param name="intervalPerTick">The tick interval; each command run unpaused advances the tick base by one.</param>
     /// <param name="ranPaused">
     /// Whether a sequence last ran paused, which leaves the tick base where it was (`prediction.cpp:975-978`; B949); null for
     /// none.
@@ -186,7 +186,7 @@ public sealed class RecorderPrediction
         int acknowledged,
         int activeWeapon,
         Func<int, int?> activeBefore,
-        float curTime,
+        int tickBase,
         float intervalPerTick,
         Func<int, bool>? ranPaused = null)
     {
@@ -202,7 +202,8 @@ public sealed class RecorderPrediction
         for (int index = FirstAfter(commands, acknowledged) - 1; index >= 0; index--)
         {
             RecordedUserCommand command = commands[index];
-            for (int sequence = command.Sequence; sequence < next; sequence++)
+            // Backwards and bounded by the window, so a gap in the recorded commands costs at most the window.
+            for (int sequence = next - 1; sequence >= command.Sequence && behind <= window; sequence--)
             {
                 behind += ranPaused?.Invoke(sequence) == true ? 0 : 1;
             }
@@ -216,7 +217,9 @@ public sealed class RecorderPrediction
 
             if (command.Command.WeaponSelect == activeWeapon && activeBefore(command.Sequence) is { } held && held != activeWeapon)
             {
-                return curTime - (behind * intervalPerTick);
+                // The curtime that command ran at, one multiply of its tick base (`prediction.cpp:894`), never a float
+                // subtraction from a later one, which rounds differently at a long-running server's tick base.
+                return (tickBase - behind) * intervalPerTick;
             }
         }
 
@@ -475,7 +478,9 @@ public sealed class RecorderPrediction
             lastTickBase += paused[i] ? 0 : 1;
         }
 
-        // From the integer, never accumulated as a float, which drifts at a long-running server's tick base.
+        // From the integer, never accumulated as a float, which drifts at a long-running server's tick base. It is the tick
+        // base after the last command, one past the curtime that command ran at, as before B949: the fade check is this
+        // port's own (no engine line), and whether it wants the last command's curtime is not settled.
         float lastCommandTime = lastTickBase * _timeline.IntervalPerTick;
 
         Func<int, bool>? ranPaused = read.Buffer is { } ring ? ring.RanPaused : null;
@@ -505,7 +510,7 @@ public sealed class RecorderPrediction
             IsLoser = IsLoserAt(_timeline, recorder, packet.Tick, tick),
             LastDeployTime = recorder.ActiveWeapon is { } active
                 ? LastDeployTime(
-                    read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), packetTime,
+                    read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), player.TickBase,
                     _timeline.IntervalPerTick, ranPaused)
                 : null,
         };

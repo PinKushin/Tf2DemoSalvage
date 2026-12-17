@@ -50506,6 +50506,26 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B950 — the recorder's movement stun end is on the demo's clock, compared with curtime on the server's (2026-12-17) — OPEN
+
+Found in B949's review round 5 census (Sonnet and Fable, independently). `RecorderPrediction.StunExpireTime` builds
+`m_flStunEnd` as `changed × interval + duration`, where `changed` is the demo tick of the packet whose
+`m_iMovementStunParity` changed. Prediction compares it with curtime, which is the tick base's
+(`prediction.cpp:894`): in `StunFadeUnknown`, in the restored stun's lerp target, and in `TfGameMovement`'s
+`StunExpireTime > CurTime`. The engine stamps it from the client's curtime, which runs on the server's clock
+(`tf_player_shared.cpp:1442-1447`). *Measured* by Fable with the `tick-offset` probe: demo minus server tick is -12,728
+on every z1800 snapshot and about -2,012 to -2,152 on the live POV demo, so the stun end lands about 191 s (z1800) or
+30 s (live) early. Any stun shorter than that then reads as already over: `StunFadeUnknown` declines prediction for its
+whole length, and a restored stun is not lerped. This is on the host's path, not only the timeline's. Every stun
+fixture sets the packet tick equal to the tick base, so none can see it. *Not measured*: an actual stun in a real demo.
+Two smaller problems sit in the same check:
+- `lastCommandTime` is the tick base after the last command, one tick past the curtime that command ran at. The fade
+  check is this port's own (no engine line), and it errs toward declining.
+- Where a packet carries no `m_nTickBase`, the restore falls back to the demo tick, so every networked server time
+  (`DuckTimer`, `VehicleReverseTime`) is compared across clocks.
+Fix shape: put `changed` on the server's clock (the clock's offset at that packet, B880), and add a fixture whose
+packet tick and tick base differ.
+
 ## B949 — the host ignored a recorded `svc_SetPause` (2026-12-16) — FIXED 2026-12-16
 
 Found while reading for group G (the lead). `ProcessSetPause` sets `cl.m_bPaused` (+0x1bc), which `cl.IsPaused()`
@@ -50553,7 +50573,10 @@ each read from the engine (*read from published source* where an SDK line is cit
   commands (review round 3, Sonnet, Fable, Gemini and the lead), which would have flagged a false error on a
   long-running server. The stun fade's last command time is computed from the integer too: the first round
   accumulated it as a float, the same drift (review round 4, Fable and the lead). Movement no longer advances curtime
-  itself; prediction sets it from the tick base before each command, as `RunCommand` does.
+  itself; prediction sets it from the tick base before each command, as `RunCommand` does. Round 5 was a census of
+  every float game time on the prediction path, in place of a free review (D269), and found one more: the deploy time
+  walked back as a float subtraction from a later curtime. It is now one multiply of the switching command's tick base,
+  which differs at a tick base past about 4.3 million (Fable). The census's clock mismatch is B950.
   Where a packet carries no `m_nTickBase` (a table that does not declare it), the host's entity reads 0 and the
   recorder's restore falls back to the packet tick, so every check errors and resets. The engine's would too: its
   networked copy would hold whatever the table left, not the predicted value. *Measured, unexplained*: a review seat
@@ -50562,7 +50585,8 @@ each read from the engine (*read from published source* where an SDK line is cit
   clock there (which would be a genuine error in the engine too) or the port mispredicts.
 - **The deploy time is walked back, not kept.** The engine stores `m_flLastDeployTime` on the weapon when it deploys. The
   port finds it by walking the recorded commands back from the acknowledgement, counting a tick for each that ran
-  unpaused, up to the Atomizer's 0.7 s window. Which commands ran paused comes from the ring, which holds 90 (about
+  unpaused, up to the Atomizer's 0.7 s window. The walk is bounded by that window, so a gap in the recorded commands
+  costs at most the window (`LastDeployTime_AGapFarPastTheWindow_AsksOnlyTheWindow`). Which commands ran paused comes from the ring, which holds 90 (about
   1.35 s at 66 ticks a second). Inside a pause longer than that the walk reads slots the ring has reused, so the
   deploy time it finds can be wrong. Carrying the deploy time on the predicted weapon, as the engine does, removes the
   limit (review round 3, Fable). Not tested past the ring.

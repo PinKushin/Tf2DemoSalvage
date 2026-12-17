@@ -201,7 +201,10 @@ public sealed class TfGameMovement
     public Func<BspTrace, VphysicsSurface?>? GroundSurface { get; init; }
 
     /// <summary><c>CPrediction::RunCommand</c>'s movement half: <c>SetupMove</c>, <c>ProcessMovement</c>, <c>FinishMove</c>.</summary>
-    /// <param name="player">The player, advanced in place.</param>
+    /// <param name="player">
+    /// The player, advanced in place. His curtime is read, never advanced: the caller sets it from his tick base before each
+    /// command, as <c>RunCommand</c> does (<c>prediction.cpp:894</c>; B949).
+    /// </param>
     /// <param name="command">The usercmd.</param>
     /// <param name="frametime">The tick interval.</param>
     /// <param name="first">
@@ -218,7 +221,7 @@ public sealed class TfGameMovement
     /// from the tick interval: `CPrediction::RunCommand` sets the frame time to 0 while `m_bEnginePaused`
     /// (`prediction.cpp:895`), and `CheckInterval` still counts in `TICK_INTERVAL` (`gamemovement.cpp:71-74`; B949).
     /// </summary>
-    /// <param name="player">The player, advanced in place.</param>
+    /// <param name="player">The player, advanced in place; his curtime as the other overload's.</param>
     /// <param name="command">The usercmd.</param>
     /// <param name="intervalPerTick">`TICK_INTERVAL`.</param>
     /// <param name="frametime">`gpGlobals->frametime`: the tick interval, or 0 while the engine is paused.</param>

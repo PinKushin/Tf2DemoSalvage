@@ -194,14 +194,14 @@ public sealed class RecorderPredictionInputTests
     /// <summary>
     /// **The stun fade's last command time is the integer tick base's** (B949): at a packet and tick base of 2,208,000,
     /// twenty unpaused commands end at tick base 2,208,020, curtime 33,120.3, so the fade reaches 33,120.5. A movement
-    /// stun lasting 0.505 from the packet ends past it and prediction runs; 0.495 ends inside it and prediction declines.
-    /// Accumulated as a float instead, each 0.015 rounds to 1/64 at that magnitude, the sum lands 0.0125 late, and both
-    /// decline.
+    /// stun lasting 0.507 from the packet ends past it and prediction runs; 0.493 ends inside it and prediction declines.
+    /// Both sit two units in the last place (1/256 at that magnitude) from the boundary. Accumulated as a float instead,
+    /// each 0.015 rounds to 1/64, the sum lands 0.0125 late, and both decline.
     /// </summary>
     /// <param name="duration">`m_flMovementStunTime`.</param>
     /// <param name="predicts">Whether prediction runs.</param>
-    [TestCase(0.495f, false)]
-    [TestCase(0.505f, true)]
+    [TestCase(0.493f, false)]
+    [TestCase(0.507f, true)]
     public void FrameThrough_AStunAtALargeTickBase_DeclinesOnlyInsideTheFade(float duration, bool predicts)
     {
         const int Base = 2_208_000;
