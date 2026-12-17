@@ -50831,8 +50831,9 @@ camera seeing `PlaysThrough` (the seek test asks the presenter's flag at the cam
 (`PublishSkip`, at `BeginHeld`): nothing it restores, poses or publishes touches the frame drawn. Each frame meanwhile is
 a paused frame at the tick shown last (`ViewerSession.ClientTimeAt` and `ViewerPaused`: clock, HUD animation, jiggle
 bones and shader clock held; bloom held at its value), its sounds and voice only follow the ears
-(`ViewerPresenter.Skipping`), the seek's pause is the one taken when it held until `StepSkip` reads the transport's, its
-corpses are the host's while the last show was the frame drawn (a light tick elsewhere keeps the timeline's), and `TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's
+(`ViewerPresenter.Skipping`), the seek's pause is the transport's, which `StepSkip` reads each held frame because the held
+frame's own demo time is zero, its corpses are the host's while the seek is held (`TimelineMoments.HoldsFrame`; a begun
+seek's light ticks keep the timeline's), and `TimelineMoments.SeekHolds` keeps every show, the held frame's playing readers and the seek's
 light ticks included, from moving the host or taking the jump until the window's first tick takes it (D292). The wait is
 asked a tick past the pre-roll, where a checkpoint at the pre-roll starts the window. A walk that ends or faults ends the
 wait (`_walkEnded`, set in a `finally`). Review 1 of the first form, which held inside the seek before its window, found
@@ -50845,14 +50846,19 @@ switched to the timeline's (Fable); a rewind's light reset and the bloom's jump 
 window one tick past the tick asked (Sonnet, Gemini). Review 3 found the pause still read from the held frame, whose
 client clock is stopped (every seat but Gemini); the corpse rule covering every begun seek's light ticks (Sonnet, Fable,
 the lead); a hold after dropping a seek under way, whose scene and skip were already the dropped seek's (Fable), so a
-jump that drops a seek under way begins at once; and the kept bloom not marked held (Fable). *Tested by*:
+jump that drops a seek under way begins at once; and the kept bloom not marked held (Fable). Review 4 found the pause
+still stale when a show, not `StepSkip`, ended the hold (every seat), and the corpse flag of review 3, cleared at the
+hold's start and set only by a show the held frame never makes, so a free camera's held frame read the timeline's
+corpses (every seat). Both were state inferred by a reader; now the presenter states it (`StepSkip`'s pause each held
+frame, `HoldsFrame` set by the hold). *Tested by*:
 `WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
 `StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand` (playing, each held frame read at its tick, the
 skip unpublished until the seek begins), `Show_AShortSeekWhoseJumpWaits_HoldsBeforeItBegins`,
 `CorpsesAt_AJumpHeldBySeek_KeepsTheHostsFrame` (and a light tick elsewhere),
-`Show_AJumpDroppingASeekUnderWay_BeginsWithoutHolding`; each reddened by a sabotage of its rule. *Untested, to close
-before group G merges (D246)*: the window's use of `Holding` (its tick, its paused clock and `ViewerPaused`, the sound
-gate, the bloom), the pause kept while held, and the held answer's `DrawPaused`. *Still the timeline's*: a seek wanted
+`Show_AJumpDroppingASeekUnderWay_BeginsWithoutHolding`, `Show_AJumpEndingAHoldPausedWhileHeld_LandsPaused`; each
+reddened by a sabotage of its rule. *Untested, to close before group G merges (D246)*: the window's use of `Holding` (its
+tick, its paused clock and `ViewerPaused`, the sound gate, the bloom) and the held answer's `DrawPaused`; the session rig
+cannot hold (its walk lands at once), so these need a presenter-level fake device and sink. *Still the timeline's*: a seek wanted
 now (`FinishSkip`, or `SkipsAcrossFrames` off) or a jump that drops a seek under way draws its window from the timeline
 while the jump waits; and should the walk's spacing shrink
 between the check and the window's first tick, that window does too (the lead; not reproduced). *Not verified by

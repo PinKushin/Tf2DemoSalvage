@@ -90,9 +90,9 @@ public sealed partial class FramePresenter
 
         // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
         // the moment is shown because its pose follows, and reads it.
-        // A held frame's zero is the hold's, and so is its client's stopped clock (D292): the pause taken when it held stands
-        // until `StepSkip` reads the transport's (Fable, step 2a review 2; every seat, review 3).
-        if (!Holding)
+        // A held frame's zero is the hold's, and so is its client's stopped clock (D292), for every show of a frame drawn held:
+        // `StepSkip` read the transport's pause for it (Fable, step 2a review 2; every seat, reviews 3-4).
+        if (!Holding && !_drawnHeld)
         {
             _models.Paused = frame.DemoFrameSeconds == 0d;
         }
@@ -118,7 +118,8 @@ public sealed partial class FramePresenter
         // which a drag's next event is (D270: every seek poses from a checkpoint, so nothing of the one under way is owed); another
         // demo's drops it. A show re-entered from inside a pre-roll batch is that batch's own tick, never a jump.
         // A seek dropped under way has restored the scene and published its skip, so the frame drawn is no longer one to hold
-        // and the next seek begins at once (D292; Fable, step 2a review 3).
+        // and the next seek begins at once (D292; Fable, step 2a review 3). Another demo's frame drawn is not the new demo's
+        // to hold either.
         bool mayHold = true;
 
         if (_rebuild is { } rebuilding && !_posingBatch)
@@ -180,10 +181,17 @@ public sealed partial class FramePresenter
     /// <returns>Whether a seek took this frame, the one it lands on included: its clock does not move past what was asked for.</returns>
     public bool StepSkip(in ViewFrame frame)
     {
+        _drawnHeld = _heldSeek is not null;
+
         // A held seek (D292): the frame draws the tick shown last until the walk can land the jump, then the seek begins.
         if (_heldSeek is { } held)
         {
             _frame = frame;
+
+            // **The transport's own pause, every held frame**: the held frame's zero demo time is the hold's, so a pause or a
+            // play pressed while held, and whatever seek follows it in this frame, read it here (Fable, review 2; Sonnet,
+            // Fable, Gemini, the lead, review 4).
+            _models.Paused = !frame.Playing;
 
             if (!ReferenceEquals(frame.Timeline, held.Timeline))
             {
@@ -194,8 +202,6 @@ public sealed partial class FramePresenter
 
             if (!JumpWaits(HeldWindowFirst(held.Timeline, held.Target)))
             {
-                // The transport's own pause decides the seek's landing, not the held frames' zero demo time (Fable, review 2).
-                _models.Paused = !frame.Playing;
                 BeginHeld();
             }
 
@@ -345,7 +351,7 @@ public sealed partial class FramePresenter
         if (skipped && mayHold && SkipsAcrossFrames && _frame.Timeline is { } waiting && JumpWaits(HeldWindowFirst(waiting, target)))
         {
             _heldSeek = new HeldSeek(waiting, target, tick, _jumpsNow);
-            HoldHost(true);
+            HoldHost(true, frame: true);
 
             return true;
         }
@@ -808,6 +814,9 @@ public sealed partial class FramePresenter
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
 
+    /// <summary>Whether this frame began held (D292): its clock is stopped, so its pause is the transport's, read by <see cref="StepSkip"/>.</summary>
+    private bool _drawnHeld;
+
     /// <summary>Whether a seek waits to begin while its jump waits on the walk: the frame draws the tick shown last, paused (D292).</summary>
     public bool Holding => _heldSeek is not null;
 
@@ -829,11 +838,14 @@ public sealed partial class FramePresenter
     private sealed record HeldSeek(DemoTimeline Timeline, int Target, double Tick, int Jumps);
 
     /// <summary>Holds the host's frame drawn and its jump while a seek is before its window, or gives them back (D292).</summary>
-    private void HoldHost(bool holds)
+    /// <param name="holds">Whether the host holds.</param>
+    /// <param name="frame">Whether the seek is held before it begins, its frame drawn the host's last landed one.</param>
+    private void HoldHost(bool holds, bool frame = false)
     {
         if (_moments.Source is TimelineMoments host)
         {
             host.SeekHolds = holds;
+            host.HoldsFrame = frame;
         }
     }
 

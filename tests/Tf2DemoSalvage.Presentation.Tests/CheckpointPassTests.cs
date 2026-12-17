@@ -770,6 +770,7 @@ public sealed partial class CheckpointPassTests
                 windowTicks.ShouldBeEmpty("held before the window while the jump waits");
                 seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
                 seek.Frames.Skip.ShouldBe(before, "the skip is the landing's, not a held frame's (review 2)");
+                moments.HoldsFrame.ShouldBeTrue("the frame drawn, its corpses included, is the host's (review 4)");
                 moments.PropsAt(drawn, props);
                 BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(hostDrawn, "the host holds the frame drawn");
                 held++;
@@ -780,6 +781,7 @@ public sealed partial class CheckpointPassTests
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
         windowTicks[0].ShouldBe(windowFirst);
+        moments.HoldsFrame.ShouldBeFalse("a begun seek's light ticks pose the timeline's corpses");
         seek.Frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the begun seek publishes its jump");
         seek.Frames.Skip.Tick.ShouldBe(450);
     }
@@ -845,7 +847,8 @@ public sealed partial class CheckpointPassTests
 
         playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
 
-        for (int frame = 0; frame < 400 && playback.WaitsFor(near - SceneCheckpoints.PreRollTicks + 1); frame++)
+        // The first seek's window starts at the demo's first tick, the tick after it asked (`HeldWindowFirst`).
+        for (int frame = 0; frame < 400 && playback.WaitsFor(seek.Timeline.FirstTick + 1); frame++)
         {
             playback.WalkFrame().ShouldBeTrue();
         }
@@ -855,13 +858,69 @@ public sealed partial class CheckpointPassTests
         seek.Show(near);
         seek.Frames.Skipping.ShouldBeTrue("the control: the first seek is under way");
         seek.Frames.Holding.ShouldBeFalse();
-        moments.JumpWaits(449).ShouldBeTrue("the control: the second jump waits");
+        moments.JumpWaits(450 - SceneCheckpoints.PreRollTicks + 1).ShouldBeTrue("the control: the second jump waits where the hold asks");
 
         jumps = 2;
         seek.Show(450d);
 
         seek.Frames.Holding.ShouldBeFalse("a seek dropped under way leaves nothing to hold");
         seek.Frames.Skipping.ShouldBeTrue("the second seek begins");
+    }
+
+    /// <summary>
+    /// **A pause pressed while a seek is held is the pause the next seek lands with** (D292; Sonnet, Fable, Gemini, the lead,
+    /// step 2a review 4): a held frame's demo time is zero whatever the transport does, so `StepSkip` reads the transport's
+    /// pause each held frame, and a jump that ends the hold begins from it. A paused seek's window plays its target, and its
+    /// landing shows it again (D270). The control: the held seek was made while playing, and the target's window ticks.
+    /// </summary>
+    [Test]
+    public void Show_AJumpEndingAHoldPausedWhileHeld_LandsPaused()
+    {
+        Seeker seek = new() { Playing = true };
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        int near = seek.Timeline.FirstTick + 40;
+        List<SceneProp> props = [];
+
+        for (int tick = seek.Timeline.FirstTick; tick <= seek.Timeline.FirstTick + 20; tick++)
+        {
+            moments.PropsAt(tick, props);
+        }
+
+        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+
+        for (int frame = 0; frame < 400 && playback.WaitsFor(seek.Timeline.FirstTick + 1); frame++)
+        {
+            playback.WalkFrame().ShouldBeTrue();
+        }
+
+        List<double> windowTicks = [];
+        seek.Frames.CameraAt = tick =>
+        {
+            windowTicks.Add(tick);
+            return new FreeCamera { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        };
+        seek.Frames.SkipsAcrossFrames = true;
+        jumps = 1;
+        seek.Show(450d);
+        seek.Frames.Holding.ShouldBeTrue("the control: held while playing");
+
+        seek.Playing = false;
+        seek.Frames.StepSkip(seek.Frame(450d));
+        seek.Frames.Holding.ShouldBeTrue("still held");
+        jumps = 2;
+        seek.Show(near);
+
+        for (int frame = 0; frame < 400 && seek.Frames.Skipping; frame++)
+        {
+            seek.Frames.StepSkip(seek.Frame(near));
+        }
+
+        windowTicks.ShouldContain(near, "a paused seek's window plays its target (End = target + 1)");
     }
 
     /// <summary>

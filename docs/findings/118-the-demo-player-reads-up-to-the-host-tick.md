@@ -4856,9 +4856,17 @@ show was the frame drawn. And a hold after a jump that dropped a seek under way 
 already restored, with its skip already published; such a jump begins at once instead, drawing its window from the
 timeline while the timeline lasts.
 
+**Review 4, and the cause behind rounds 2-4.** Two of review 3's fixes came back: the pause was still stale when a show
+rather than `StepSkip` ended the hold, and the corpse flag, recorded by whichever show last asked, was cleared at the
+hold's start and never set by a held frame that shows nothing. Named before a fifth round (D269): every finding since
+round 2 was a reader **inferring** the hold from state the hold changes as a side effect (a zero demo time, a stopped
+clock, a show's answer, a flag that covered begun seeks too). The method changed to the presenter **stating** it: the
+transport's pause read each held frame, and `HoldsFrame` set by the hold itself and by nothing else.
+
 **What TF2 does, for comparison** (finding 118, Seeking): `demo_gototick` reads ahead with the screen frozen, every
 packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The
 frozen screen is the same; what runs behind it differs by the snapshots, D283's one addition.
 
-**Left with the timeline.** A seek wanted now (`FinishSkip`, or `SkipsAcrossFrames` off) cannot hold, so its window
+**Left with the timeline.** A seek wanted now (`FinishSkip`, or `SkipsAcrossFrames` off), or made by a jump that drops a
+seek under way, cannot hold, so its window
 still draws the timeline while the jump waits. A headless `--shot` spreads, so it holds.
