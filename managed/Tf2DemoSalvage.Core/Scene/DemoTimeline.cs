@@ -1454,12 +1454,7 @@ public sealed class DemoTimeline
     /// `DT_BaseCombatWeapon` table (`basecombatweapon_shared.cpp:2871`) rather than in
     /// `DT_LocalWeaponData`, which is what makes another player's weapon answerable at all.
     /// </remarks>
-    private const string CombatWeaponTable = "DT_BaseCombatWeapon";
-
-    /// <summary><c>CTFWeaponBase</c>'s table, so a class reaching it predicts for its owner (B860): the one constant
-    /// <see cref="EntityState"/> also reads it by.</summary>
-    private const string TfWeaponTable = EntityState.TfWeaponTable;
-
+    internal const string CombatWeaponTable = "DT_BaseCombatWeapon";
     /// <summary>The entity that carries the round.</summary>
     /// <remarks>
     /// **`CTFGameRulesProxy`, not the teamplay one it inherits from.** A demo's schema declares
@@ -4249,7 +4244,7 @@ public sealed class DemoTimeline
         private long messageTicks;
         private readonly int[] simulationLag;
         private readonly int[] animationLag;
-        private readonly int[] animationLatches = new int[5];
+        private readonly int[] animationLatches;
         private readonly int[] clockGap;
         private readonly Dictionary<string, int[]> lagByClass;
         private long entityTicks;
@@ -4313,10 +4308,13 @@ public sealed class DemoTimeline
         private bool FrameEndsBefore(int readTick) => frameTick < readTick || corpseFrame < readTick;
 
         /// <summary>What a TF weapon's client reads beside its own update (B873 review 3).</summary>
-        private readonly TfWeaponModels weaponModels = new();
+        private readonly TfWeaponModels weaponModels;
 
         /// <summary>This packet's TF weapon updates awaiting their `OnDataChanged`, by entity index (B873 reviews 4-5).</summary>
-        private readonly Dictionary<int, WeaponCall> weaponCalls = [];
+        private readonly Dictionary<int, WeaponCall> weaponCalls;
+
+        /// <summary>The prop and player tracks' client-entity state (D283 group G, step 2b).</summary>
+        private readonly PropFeed propFeed;
 
         /// <summary>
         /// The frame's queued `OnDataChanged` events, one per entity in the order first queued (B873 review 11, item 3):
@@ -4539,13 +4537,6 @@ public sealed class DemoTimeline
         this.commandTicks = commandTicks;
         messageTicks = 0;
 
-        // Seventeen buckets for −8 to +8 ticks, and one past them for updates that said nothing —
-        // the control that tells a real distribution from a partial one (B273).
-        simulationLag = new int[LagBuckets + 1];
-        animationLag = new int[LagBuckets + 1];
-        clockGap = new int[LagBuckets + 1];
-        lagByClass = [];
-
         entityTicks = 0;
         samplingTicks = 0;
         frameTicks = 0;
@@ -4579,34 +4570,23 @@ public sealed class DemoTimeline
         // **Class names come from dem_datatables, not from svc_ClassInfo.** TF2 sets the
         // "create on client" flag and sends no names, so a reader waiting for that message names
         // nothing and finds no players while decoding every entity correctly.
-        // **Which classes bone-merge themselves, computed once from the schema** (B231).
-        // `CEconWearable::Spawn` calls `AddEffects( EF_BONEMERGE )` outside its server-only guard
-        // (`econ_wearable.cpp:112`), so every client sets it for every wearable it creates and the
-        // flag never travels — measured, 26 of 26 `CTFWearable` entities send no `m_fEffects` at
-        // all. This viewer is the only reader that never runs `Spawn`, so it derives the same
-        // answer from the class, which `dem_datatables` does carry.
-        //
-        // Per class rather than per entity because the answer cannot vary between two instances of
-        // one class, and the walk is over send tables rather than over anything cheap.
-        mergesItself = [];
-
-        // **Which classes ARE combat weapons, so an absent `m_iState` can mean its default rather
-        // than "not a weapon"** (B245). The two readings of absence want opposite answers: a
-        // `CTFWearable` never sends the property and must always draw, while a weapon that has not
-        // restated it since re-entering the visible set is at `WEAPON_NOT_CARRIED` and must not.
-        //
-        // Only the schema can tell them apart, and it can: `m_iState` is declared by
-        // `DT_BaseCombatWeapon` (`basecombatweapon_shared.cpp:2871`), so a class whose table chain
-        // reaches that table has the field and a class that does not never had it.
-        //
-        // Per class for the same reason `mergesItself` is: the answer cannot vary between two
-        // instances, and the walk is over send tables rather than over anything cheap.
-        combatWeapons = [];
-
-        // **Which classes the client gives no IK** (B739): their NextBot class sets `ENTCLIENTFLAG_DONTUSEIK`, which
-        // never travels — per class, as the two above are.
-        noIk = [];
-        predictsForOwner = [];
+        // The prop and player tracks' client-entity state, one feed (D283 group G, step 2b): its per-class facts are
+        // computed from the schema as it is made.
+        propFeed = new(schema);
+        tracks = propFeed.Tracks;
+        props = propFeed.Props;
+        playerTracks = propFeed.Players;
+        weaponModels = propFeed.Weapons;
+        weaponCalls = propFeed.WeaponCalls;
+        mergesItself = propFeed.MergesItself;
+        combatWeapons = propFeed.CombatWeapons;
+        noIk = propFeed.NoIk;
+        predictsForOwner = propFeed.PredictsForOwner;
+        simulationLag = propFeed.SimulationLag;
+        animationLag = propFeed.AnimationLag;
+        clockGap = propFeed.ClockGap;
+        lagByClass = propFeed.LagByClass;
+        animationLatches = propFeed.AnimationLatches;
 
         // **Names for temp entities, which carry a class id and nothing else** (B282). A player's
         // animation layers are excluded from the wire entirely (`tf_player.cpp:774`), so a reload,
@@ -4618,43 +4598,6 @@ public sealed class DemoTimeline
         {
             entities.SetClassName(serverClass.Id, serverClass.ClassName);
             effectClassNames[serverClass.Id] = serverClass.ClassName;
-
-            if (SchemaClasses.BoneMergesItself(schema, serverClass.TableName))
-            {
-                mergesItself.Add(serverClass.Id);
-            }
-
-            if (SchemaClasses.Inherits(schema, serverClass.TableName, CombatWeaponTable))
-            {
-                combatWeapons.Add(serverClass.Id);
-            }
-
-            if (SchemaClasses.UsesNoIk(schema, serverClass.TableName))
-            {
-                noIk.Add(serverClass.Id);
-            }
-
-            // `CTFWeaponBase::ShouldPredict`: predicted while its owner is the local player (`tf_weaponbase.cpp:3433-3441`, B860).
-            if (SchemaClasses.Inherits(schema, serverClass.TableName, TfWeaponTable))
-            {
-                predictsForOwner.Add(serverClass.Id);
-            }
-
-            // `CTFWearable` and `C_TFAmmoPack` set `m_nModelIndex = GetWorldModelIndex()` before the base's
-            // `ValidateModelIndex` (`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`; B873 review 6, item 4).
-            // Only a wearable has the parachute branch (`tf_item_wearable.cpp:478-495`; `c_tf_ammo_pack.cpp:94-111` has none —
-            // review 7, item 7).
-            bool wearable = SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable");
-
-            if (wearable || string.Equals(serverClass.TableName, "DT_AmmoPack", StringComparison.Ordinal))
-            {
-                weaponModels.TranslatesEachDraw.Add(serverClass.Id);
-            }
-
-            if (wearable)
-            {
-                weaponModels.Wearables.Add(serverClass.Id);
-            }
         }
 
         // **Every player's gesture slots, filled from the temp entity stream** (B282). Not per
@@ -4747,12 +4690,6 @@ public sealed class DemoTimeline
         // rather than always from C_HLTVCamera::Reset's defaults.
         director = [];
 
-        // Live tracks by slot, plus every track ever started. A slot is reused when its occupant
-        // is destroyed, so the two are not the same list - keeping only the live ones would lose
-        // every rocket the moment the next one took its index.
-        tracks = [];
-        props = [];
-        playerTracks = [];
         viewCommands = [];
         userCommands = [];
         packetAcknowledgements = [];
