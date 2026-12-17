@@ -559,13 +559,21 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         bool jumped = jumps != _jumps;
 
         // A paused frame asks for the whole tick (`ClientFrameTime.Of`), at or behind the moment drawn: TF2 draws the frame
-        // it stopped on and plays nothing, so the host holds it rather than replaying back to the whole tick (D279). A
-        // server pause's ticks still arrive, so a tick past the one drawn plays; a jump while paused lands.
-        bool holds = !interpolating && !jumped && playback.Host.Frame is not null && tick <= playback.Host.DrawnTick;
+        // it stopped on and plays nothing, so the host holds it rather than replaying back to the whole tick (D279). A jump
+        // while paused lands. Any other paused show is not the frame drawn (a seek's model-decal replay of earlier ticks,
+        // Fable; reverse play through a recorded pause, Gemini; B944 review 2) and keeps the timeline's, as before the host
+        // drew a pause: its pause model is the presenter's, which group G's seek path replaces.
+        if (!interpolating && !jumped)
+        {
+            if (playback.Host.Frame is null || tick > playback.Host.DrawnTick || tick < Math.Floor(playback.Host.DrawnTick))
+            {
+                return false;
+            }
+        }
 
         // A jump this frame's first reader found waiting waits for every later reader of the frame too (HostFrame).
         // Rendered later, with the gates the frame's own view decides (`DemoPlayback.Render`, after `SetUpViews`).
-        if (!holds)
+        else
         {
             if (_waitingThisFrame == jumps || !playback.AdvanceTo(tick, jumped))
             {

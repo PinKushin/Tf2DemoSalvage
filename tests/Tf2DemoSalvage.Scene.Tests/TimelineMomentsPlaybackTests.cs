@@ -595,4 +595,70 @@ public sealed class TimelineMomentsPlaybackTests
             BitConverter.SingleToInt32Bits(DrawnX(moments, 21.2d)).ShouldBe(BitConverter.SingleToInt32Bits(DrawnX(straight, 21.2d)));
         }
     }
+
+    /// <summary>
+    /// A paused show a whole tick behind the frame drawn is not the frame drawn: a seek's model-decal replay of earlier ticks
+    /// (Fable) and reverse play through a recorded pause (Gemini) ask for one (B944 review 2). It keeps the timeline's, as
+    /// every paused show did before the host drew a pause, and leaves the host where it stands. The host's demo steps twenty
+    /// a tick and the timeline's ten, so the two are told apart; the control is the hold one tick nearer, above.
+    /// </summary>
+    [Test]
+    public void PropsAt_APausedShowATickBehind_IsTheTimelinesAndLeavesTheHost()
+    {
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
+        TimelineMoments timeline = new(DemoTimeline.Build(Stepping()));
+        using (playback)
+        {
+            DrawnX(moments, 20d);
+            DrawnX(moments, 20.6d);
+            double drawn = playback.Host.DrawnTick;
+
+            float paused = DrawnX(moments, 19d, interpolating: false);
+
+            paused.ShouldBe(DrawnX(timeline, 19d, interpolating: false));
+            BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick).ShouldBe(BitConverter.DoubleToInt64Bits(drawn));
+        }
+    }
+
+    /// <summary>
+    /// A jump while paused lands at once, backwards too (Sonnet, B944 review 2): a scrub back to 20 from 30 is the host's
+    /// frame at 20, not the frame at 30 held. The control is the same tick asked with no jump, which the timeline draws.
+    /// </summary>
+    [Test]
+    public void PropsAt_APausedJumpBack_LandsTheHostThere()
+    {
+        int jumps = 0;
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+        using (playback)
+        {
+            DrawnX(moments, 30d);
+            jumps++;
+
+            DrawnX(moments, 20d, interpolating: false);
+
+            playback.Host.DrawnTick.ShouldBeInRange(19.99d, 20.01d);
+        }
+    }
+
+    /// <summary>
+    /// A resume on the tick the pause held plays nothing, so nothing steps to give the hold back; the frame gives it back
+    /// itself (`DemoPlayback.DrawPaused`; Sonnet, B944 review 2): the host's 360, drawn two ticks behind, not the 400 held.
+    /// </summary>
+    [Test]
+    public void PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain()
+    {
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f));
+        using (playback)
+        {
+            DrawnX(moments, 20d);
+            DrawnX(moments, 20d, interpolating: false);
+
+            float resumed = DrawnX(moments, 20d);
+
+            resumed.ShouldBe(360f, 0.05f);
+        }
+    }
 }

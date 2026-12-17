@@ -4758,9 +4758,16 @@ there, and resuming to 20.6 gives the same bits as a playthrough that never paus
 
 **Two details the first try missed** (review 1). A paused frame's curtime is the whole tick (`ClientFrameTime.Of`, read
 from `GetTime` in engine.dll), so pausing at 20.6 asks for 20, behind the frame drawn, and asking the host for it
-replayed the host back to 20: TF2's pause rewinds nothing (Sonnet). Now a paused frame at or behind the frame drawn holds
-it, and only a later tick (a server pause, whose packets still arrive) plays. And the camera asked for its viewpoint as
-if playing, which released the hold partway through a paused frame (Fable, the lead); it now asks as the frame is.
+replayed the host back to 20: TF2's pause rewinds nothing (Sonnet). Now a paused show within the whole tick drawn holds
+the frame. And the camera asked for its viewpoint as if playing, which released the hold partway through a paused frame
+(Fable, the lead); `SpectatorView.Eye` now passes its own flag on, though that flag is a frame old inside a show (B952).
+
+**Review 2: the presenter shows paused moments that are not the frame drawn.** After a paused seek lands, its model-decal
+replay shows earlier ticks paused, and each drew the host's frame at the target, so bullets were judged against bodies a
+second away (Fable). Reverse play through a recorded pause did the same the other way (Gemini). Those shows belong to the
+presenter's own pause model (`MomentPresenter.ViewerPause`, B880 review 15), which the seek path still drives, so they keep
+the timeline as before; only the frame drawn is the host's. The same family again as the waiting jump: the presenter, not
+the reader, knows which moment a show is.
 
 **A waiting jump: decided, then deferred.** The SDK has no equivalent to a seek the walk has yet to reach, because TF2
 does not seek; its skip reads ahead with the screen frozen. Asked what to show, the owner picked the freeze (D292). The

@@ -50506,6 +50506,26 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B953 — the host's pause leaves its entities on the interpolation list, which the presenter's pause takes off (2026-12-17) — OPEN
+
+**Read** (published source and this project): while paused, the engine moves each listed entity to its last received
+values and takes it off `g_InterpolationList` (`c_baseentity.cpp:3020-3027`, `:3263-3264`), so after a resume it draws
+those values until its next packet relists it. The presenter models that for the timeline (`MomentPresenter.Show`,
+`ViewerPause`, B880 review 15 item 7). `ClientEntityList.HoldPaused` instead restores the interpolated values and leaves
+the list as it was, keyed to D279's "the viewer's pause changes nothing played" (Sonnet, B944 review 2; Fable, review 1).
+Two pause models now disagree on the first frames after a resume. *Not decided*: which rule wins for the host; B880
+item 7 is the later, specific reading and D279 the general one. Goes with the seek path, which owns the presenter's pause.
+
+## B952 — a show inside the frame reads the pause flag the last frame placed (2026-12-17) — OPEN
+
+**Read** (this project): `SpectatorView.Interpolating` is the window frame's `Playing`, which `ViewerSession` sets from
+`_client.Running` only in `FlyCamera`. `ShowOnly` computes the frame's own client time and hands it to `Show`, but the
+camera reads the stored one, a frame old (Fable, B944 review 2). A `demo_togglepause` waited inside
+`PlaybackPresenter.Advance` still raises `MomentChanged`, so the first person camera asks the host for the whole tick as if
+playing and the host replays back to it; the first played frame after a resume asks as paused. Older than B944's branch:
+before it, the same stale flag drove the same `AdvanceTo`. Fix: store the frame's client time in `ShowOnly` before `Show`.
+Untested: needs a session test that pauses through a waited command.
+
 ## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — OPEN
 
 **Read** (published source): while paused, `C_BaseViewModel::Interpolate` recomputes the cycle and drops the partial tick
@@ -50722,20 +50742,28 @@ the host's. The owner, 2026-12-14: *"the timeline shoiuld be coming out for the 
 redoing it, thats what we have been building towards"*: D283 moves every reader off the timeline onto the host, so this
 closes when the players' paused and not-yet-landed frames stop falling back to the timeline. Split from B936 (D289).
 
-**The paused half, fixed** (D283 group G, step 1, 2026-12-17). A paused frame is now the host's, drawn as TF2 draws one:
-`C_BaseEntity::InterpolateServerEntities` turns interpolation off while the engine is paused (`c_baseentity.cpp:3226-3229`)
-and moves each listed entity to its last received origin and angles (`MoveToLastReceivedPosition(false)`, `:2843-2849`,
-`:3020-3027`), which `ClientEntityList.HoldPaused` does on the host's interpolation list and `ReleasePaused` undoes before
-the next played step (D279: the viewer's pause is drawn, never played). A pause asks for the whole tick behind the moment
-drawn (`ClientFrameTime.Of`), so the host holds that frame rather than replaying back to it (Sonnet, review 1); a played
-frame renders unheld, because its render writes state the next frame reads. The camera asks for its viewpoint paused or
-playing as the frame is, so it no longer releases a paused frame partway through (Fable, lead, review 1), and
-`SpectatorView.Eye` caches by tick and recorded viewpoint, so a walk landing on a tick another source drew draws again.
+**The paused half, fixed for the frame drawn** (D283 group G, step 1, 2026-12-17). A paused show of the frame drawn is now
+the host's, drawn as TF2 draws one: `C_BaseEntity::InterpolateServerEntities` turns interpolation off while the engine is
+paused (`c_baseentity.cpp:3226-3229`) and moves each listed entity to its last received origin and angles
+(`MoveToLastReceivedPosition(false)`, `:2843-2849`, `:3020-3027`), which `ClientEntityList.HoldPaused` does on the host's
+interpolation list and `ReleasePaused` undoes before the next played step or the next playing show (D279). A pause asks
+for the whole tick behind the moment drawn (`ClientFrameTime.Of`), so the host holds that frame rather than replaying back
+to it (Sonnet, review 1); a jump while paused lands. Any other paused show, a seek's model-decal replay of earlier ticks
+(Fable) or reverse play through a recorded pause (Gemini, both review 2), keeps the timeline's as before, because the pause
+model it belongs to is the presenter's. A played frame renders unheld, because its render writes state the next frame
+reads. The camera asks for its viewpoint paused or playing as the frame is (Fable, lead, review 1), and
+`SpectatorView.Eye` caches by tick and recorded viewpoint, so a walk landing on a tick another source drew draws again
+when the two viewpoints differ; equal ones still share the cache.
+*Limits*: an ordinary pause shows no new moment, so the bodies stay as last played until a seek, scrub or reprojection
+rebuilds it (Fable, review 2; older than this); the camera's pause flag is a frame old inside a show (B952); and the host
+leaves entities listed where the presenter's pause takes them off (B953).
 *Tested by*: `PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing`,
-`PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`,
+`PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`, `PropsAt_APausedShowATickBehind_IsTheTimelinesAndLeavesTheHost`,
+`PropsAt_APausedJumpBack_LandsTheHostThere`, `PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain`,
 `HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`, `Eye_TheSameTickWithANewViewpoint_IsTheNewView`,
-`Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`, `CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce`.
-*Untested*: the unheld render, which needs a fixture with a turning parent. *Not verified by looking.*
+`Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`, `CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce`; each but the
+first reddened by a sabotage of its own line. *Untested*: the unheld render, which needs a fixture with a turning parent.
+*Not verified by looking.*
 
 **The waiting half, still open.** A jump the walk has yet to reach still draws the timeline (D284) until the seek path holds
 the last frame landed (D292). Review 1 of the first try showed why it cannot be done reader by reader: drawn at the target
