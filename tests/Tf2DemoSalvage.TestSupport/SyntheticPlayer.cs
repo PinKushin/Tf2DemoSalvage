@@ -3569,7 +3569,7 @@ internal static class SyntheticPlayer
     /// <param name="lastTick">The last snapshot's tick; 110 as before, later for a demo a seek's skip frames cross (B876).</param>
     /// <param name="recorderVelocityY">The recorder's networked <c>m_vecVelocity[1]</c>; 300 as before.</param>
     /// <param name="recorderTickBaseLead">
-    /// Network the recorder's <c>m_nTickBase</c> (c_baseplayer.cpp:402) as each snapshot's tick plus this; null sends none,
+    /// Network the recorder's <c>m_nTickBase</c> (c_baseplayer.cpp:403) as each snapshot's tick plus this; null sends none,
     /// as before (B949).
     /// </param>
     /// <exception cref="ArgumentException">A turn is asked for without a view to carry it (B611).</exception>

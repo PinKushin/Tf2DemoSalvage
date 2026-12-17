@@ -202,7 +202,7 @@ public sealed class RecorderPrediction
         for (int index = FirstAfter(commands, acknowledged) - 1; index >= 0; index--)
         {
             RecordedUserCommand command = commands[index];
-            for (int sequence = command.Sequence; sequence < next; sequence++)
+            for (int sequence = next - 1; sequence >= command.Sequence && behind <= window; sequence--)
             {
                 behind += ranPaused?.Invoke(sequence) == true ? 0 : 1;
             }
@@ -519,6 +519,10 @@ public sealed class RecorderPrediction
             RecordedUserCommand command = pending[index];
             float frametime = paused[index] ? 0f : _timeline.IntervalPerTick;
 
+            // `curtime` as the command runs, set from `m_nTickBase` before it (`prediction.cpp:894`, `:1635`): its latch's time.
+            int tickBase = player.TickBase;
+            player.CurTime = tickBase * _timeline.IntervalPerTick;
+
             // RunCommand's weapon selection, before the movement (prediction.cpp:903-910); Deploy stamps the time.
             if (command.Command.WeaponSelect is not 0 and int selected && selected != recorder.ActiveWeapon &&
                 recorder.Items?.FirstOrDefault(item => item.IsWeapon && item.EntityIndex == selected) is { } weapon)
@@ -529,17 +533,16 @@ public sealed class RecorderPrediction
                 player.LastDeployTime = player.CurTime;
             }
 
-            // `curtime` as the command runs, `m_nTickBase · TICK_INTERVAL` before it (`prediction.cpp:1635`): its latch's time.
-            float changeTime = player.CurTime;
-
             if (!movement.ProcessMovement(ref player, command.Command, _timeline.IntervalPerTick, frametime, first, command.Sequence))
             {
                 return null;
             }
 
-            commands?.Add(new PredictedCommand(
-                changeTime, (player.Origin.X, player.Origin.Y, player.Origin.Z), command.Sequence,
-                (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command, paused[index]));
+            PredictedCommand ran = new(
+                tickBase, (player.Origin.X, player.Origin.Y, player.Origin.Z), command.Sequence,
+                (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command, paused[index]);
+            player.TickBase = ran.TickBaseAfter;
+            commands?.Add(ran);
 
             if (movement.LandingVolume is { } volume)
             {
@@ -636,6 +639,7 @@ public sealed class RecorderPrediction
             PlayerState = recorder.PlayerState,
             WaterLevel = recorder.WaterLevel ?? 0,
             CurTime = packetTick * intervalPerTick,
+            TickBase = packetTick,
             Team = recorder.Team,
             EntityIndex = recorder.EntityIndex,
             Gravity = recorder.Gravity,
@@ -667,6 +671,7 @@ public sealed class RecorderPrediction
             AirDucked = local.AirDucked,
             DuckTimer = local.DuckTimer,
             CurTime = local.TickBase is { } tickBase ? tickBase * intervalPerTick : player.CurTime,
+            TickBase = local.TickBase ?? player.TickBase,
         };
     }
 

@@ -77,7 +77,7 @@ public sealed class ClientViewModelConformanceTests
         entity.AnimationParity = 1;
         list.InterpolationFraction = 0.5f;
         list.EnginePaused = paused;
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (0f, 0f, 0f), Paused: paused)]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102, (0f, 0f, 0f), Paused: paused)]));
 
         Frame(list, 2f);
 

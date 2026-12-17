@@ -86,6 +86,35 @@ public sealed class HudStatesTests
                 IsReplay: false))));
 
     /// <remarks>
+    /// `engine->IsPaused()` for the crosshair (B949): a demo pausing at tick 10 is paused at 15 and not at 5 on the timeline;
+    /// given a host, the host's pause is read instead, so a host played past a recorded pause answers paused for a timeline
+    /// tick of 5, and a host over the same demo without the pause does not.
+    /// </remarks>
+    /// <param name="recordedPause">Whether the packet at tick 10 carries `svc_SetPause`.</param>
+    /// <param name="hostPaused">The host's answer.</param>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void For_ARecordedPause_IsTheEnginesPause(bool recordedPause, bool hostPaused)
+    {
+        byte[] demo = SyntheticPlayer.DemoWithMessagesAt(
+            (10, recordedPause ? [new Core.Net.SetPauseMessage(true)] : []));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        System.ReadOnlyMemory<byte> file = demo;
+        using DemoHost host = new(
+            [.. Core.Container.DemoCommandReader.Read(file[Core.Container.DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new Core.Net.ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false));
+        for (int frame = 0; frame < 100 && !host.Stopped; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (HudStates.For(timeline, 5).EnginePaused, HudStates.For(timeline, 15).EnginePaused,
+            HudStates.For(timeline, 5, host: host).EnginePaused).ShouldBe((false, recordedPause, hostPaused));
+    }
+
+    /// <remarks>
     /// **The HUD reads the server's ConVars as of its tick, and an event as of its own** (B843): the client applies each
     /// `net_SetConVar` as its packet is read (`DemoTimeline.ServerConVarsAt`, B450), so a frame at tick 15 runs under the
     /// 30 sent at tick 10, not the 20 the recording ends with; an event of tick 12 hears 30 and one of tick 25 hears 20.

@@ -57,6 +57,9 @@ public static class HudStates
             RunTime = (float)(timeline.ClientTickAt(tick) * interval),
             LocalIndex = timeline.RecorderEntityIndex ?? 0,
             FrozenFlag = timeline.FrozenFlag,
+
+            // `engine->IsPaused()`, which the crosshair reads (hud_crosshair.cpp:125; B949): the host's, else the timeline's.
+            EnginePaused = host?.Entities?.EnginePaused ?? timeline.ServerPausedAt(tick),
             Players = players,
             Names = Names(timeline),
             AccountIds = AccountIds(timeline),

@@ -934,7 +934,7 @@ public sealed class ClientEntity
     }
 
     /// <summary>
-    /// A player's `m_nTickBase` (`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:402`; B949): the packet's until prediction runs a
+    /// A player's `m_nTickBase` (`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:403`; B949): the packet's until prediction runs a
     /// command, then one past the tick it ran at, or at it when it ran paused (`prediction.cpp:975-978`).
     /// </summary>
     public int TickBase { get; set; }

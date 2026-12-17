@@ -105,6 +105,9 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// How many of those holds have begun, counted where the hold is decided: a held jiggle bone's new pause (B917), which a
 /// panel hidden across the edge would miss counting for itself.
 /// </param>
+/// <param name="EnginePaused">
+/// `engine->IsPaused()`: the recorded server pause, `cl.m_bPaused` (B949). Not the viewer's own pause (D279).
+/// </param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -164,7 +167,8 @@ public readonly record struct HudState(
     float? RunTime = null,
     float? TickTime = null,
     bool AnimationHeld = false,
-    int AnimationPauses = 0)
+    int AnimationPauses = 0,
+    bool EnginePaused = false)
 {
     /// <summary>
     /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),

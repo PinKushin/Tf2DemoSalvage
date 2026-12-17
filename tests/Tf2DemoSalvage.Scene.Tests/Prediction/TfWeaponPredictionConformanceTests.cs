@@ -3008,5 +3008,5 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     private static PredictedCommand Command(float now, int buttons, int select = 0, int number = 5, int impulse = 0) =>
-        new(now, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, (byte)impulse, select, 0, 0, 0, 0));
+        new(0, default, Command: new UserCommand(number, 5, 0f, 0f, 0f, 0f, 0f, 0f, (uint)buttons, (byte)impulse, select, 0, 0, 0, 0), CurTime: now);
 }

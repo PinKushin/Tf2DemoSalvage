@@ -82,7 +82,7 @@ public sealed class CommandBufferConformanceTests
                         [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged)];
                     predicted.AddRange(outstanding.Select(command => command.Sequence));
                     return new PredictedFrame([.. outstanding.Select(command => new PredictedCommand(
-                        (command.Sequence - 4900) * 0.015f, (4f * (command.Sequence - 4900), 100f, 0f), command.Sequence,
+                        command.Sequence - 4900, (4f * (command.Sequence - 4900), 100f, 0f), command.Sequence,
                         (0f, 300f, 0f), Paused: paused))]);
                 },
             });
@@ -255,7 +255,7 @@ public sealed class CommandBufferConformanceTests
     /// `0x1801f9010`, B862). Prediction here predicts every buffered usercmd past the last acknowledgement, as
     /// `PerformPrediction` runs them from `incoming_acknowledged + 1` (`prediction.cpp:1611-1628`), at the state the packet acknowledging it will
     /// network — the recorder at (4·tick, 100, 0), velocity (0, 300, 0), the packet at tick t acknowledging the command written
-    /// at t − 1, his tick base after it t + 1001 (`c_baseplayer.cpp:402`, B949; clock 1000 ticks ahead of the packets so the
+    /// at t − 1, his tick base after it t + 1001 (`c_baseplayer.cpp:403`, B949; clock 1000 ticks ahead of the packets so the
     /// reset's stamp is no packet's) — or one unit off along X. Off, the next frame resets his history at the networked tick
     /// base times the interval less one interval (`prediction.cpp:1495-1553`, `interpolatedvar.h:740-752`); exact, it never
     /// does.
@@ -274,7 +274,7 @@ public sealed class CommandBufferConformanceTests
             {
                 LocalPrediction = (_, input, _) => new PredictedFrame(
                     [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged).Select(command => new PredictedCommand(
-                        (command.Sequence - 3900) * 0.015f,
+                        command.Sequence - 3900,
                         ((4f * (command.Sequence - 4900)) + offX, 100f, 0f),
                         command.Sequence,
                         (0f, 300f, 0f)))]),

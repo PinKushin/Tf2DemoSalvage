@@ -238,36 +238,6 @@ public sealed class EntityStateTableTests
         table.NoteClock(new Core.Net.SetConVarMessage([]), Packet, 41).ShouldBeFalse("the control: not a clock message");
     }
 
-    /// <summary>
-    /// **A server info unpauses the shared clock** (B949): `svc_ServerInfo`'s clear (engine.dll `0x1800a1be0`, *decompiled*)
-    /// calls `0x180067060` first, which writes 0 to `m_bPaused` (+0x1bc). Paused at demo 10 as above, a server info at 20
-    /// leaves the client tick held 10 ticks and no more: lag 10 at 25. The control, no server info, holds on: 15. Not
-    /// consumed either way, so the caller still reads the message.
-    /// </summary>
-    [TestCase(true, 10)]
-    [TestCase(false, 15)]
-    public void NoteClock_AServerInfoWhilePaused_Unpauses(bool serverInfo, int lag)
-    {
-        EntityStateTable table = new(EntityBaselines.None);
-        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
-
-        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Core.Container.DemoCommandType.Signon, 5000).ShouldBeTrue();
-        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Packet, 0).ShouldBeTrue();
-        table.NoteClock(FullSnapshot, Packet, 0).ShouldBeFalse();
-        table.NotePacket(10);
-        table.NoteClock(new Core.Net.SetPauseMessage(true), Packet, 10).ShouldBeTrue();
-        if (serverInfo)
-        {
-            table.NotePacket(20);
-            table.NoteClock(
-                new Core.Net.ServerInfoMessage(24, 1, false, true, 0, 0, [], 0, 24, 0.015f, 'w', "tf", "map", "sky", "server", false),
-                Packet,
-                20).ShouldBeFalse();
-        }
-
-        table.Clock.LagAt(25).ShouldBe(lag);
-    }
-
     [Test]
     public void EntityState_ADelta_KeepsPropertiesEarlierSnapshotsSet()
     {

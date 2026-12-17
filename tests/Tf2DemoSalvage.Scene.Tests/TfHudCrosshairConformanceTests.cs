@@ -95,6 +95,19 @@ public sealed class TfHudCrosshairConformanceTests
         crosshair.ShouldDraw(Alive("CTFRocketLauncher") with { Flags = (1 << 6) | (1 << 0) }).ShouldBeFalse();
     }
 
+    /// <remarks>
+    /// `!engine->IsPaused()` (hud_crosshair.cpp:125): a recorded server pause hides it (B949). The viewer's own pause is
+    /// not the engine's and does not.
+    /// </remarks>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void ShouldDraw_WhileTheServerIsPaused_IsHidden(bool paused, bool drawn)
+    {
+        (TfHudCrosshair crosshair, _) = Painted(Alive("CTFRocketLauncher"));
+
+        crosshair.ShouldDraw(Alive("CTFRocketLauncher") with { EnginePaused = paused }).ShouldBe(drawn);
+    }
+
     /// <remarks>A nine-bit demo's `FL_FROZEN` is `1&lt;&lt;5`, and its `1&lt;&lt;6` is `FL_ATCONTROLS` (orangebox const.h).</remarks>
     [TestCase(1 << 5, false, TestName = "ShouldDraw_FrozenInANineBitDemo_IsHidden")]
     [TestCase(1 << 6, true, TestName = "ShouldDraw_AtControlsInANineBitDemo_Draws")]

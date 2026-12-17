@@ -50543,15 +50543,36 @@ each read from the engine (*read from published source* where an SDK line is cit
   timeline's path, with no host, still asks the timeline's clock (`ServerPausedAt`), and its `MotionAt` and
   `VelocityThrough` ask it too (timeline only, replaced by D283).
 - **The tick base is compared.** `m_nTickBase` is `DEFINE_PRED_FIELD( m_nTickBase, FIELD_INTEGER, FTYPEDESC_INSENDTABLE )`
-  (`c_baseplayer.cpp:402`), so the acknowledgement check compares it exactly beside the origin and velocity. A command run
+  (`c_baseplayer.cpp:403`), so the acknowledgement check compares it exactly beside the origin and velocity. A command run
   unpaused leaves its tick plus one, a paused one its tick; a server that ran a command paused while the client did not
   networks a tick base one short, which is an error and resets the history (review round 2, Fable). The packet's
-  `m_nTickBase` is read onto the entity and handed to the check from there, one route.
+  `m_nTickBase` is read onto the entity and handed to the check from there, one route. The predicted side is carried
+  as the engine's integer, never recovered from a time: `PredictedCommand.TickBase` is the tick base the command ran at,
+  and prediction sets curtime from it before each command (`prediction.cpp:894`, `:1635`). A first draft rounded the
+  float change time back to ticks; a float holds a tick base past about 140,000 only to within a tick after a few dozen
+  commands (review round 3, Sonnet and the lead), which would have flagged a false error on a long-running server.
+  Where a packet carries no `m_nTickBase` (a table that does not declare it), the host's entity reads 0 and the
+  recorder's restore falls back to the packet tick, so every check errors and resets. The engine's would too: its
+  networked copy would hold whatever the table left, not the predicted value. *Measured, unexplained*: a review seat
+  (round 3, Fable) counted 86 checks out of 32,422 on `tf2-live-build11138802-spec-pov-cp_granary` where the tick base
+  alone differed, all at low tick bases. Not re-measured by the lead, and not known whether the server corrected its
+  clock there (which would be a genuine error in the engine too) or the port mispredicts.
+- **The deploy time is walked back, not kept.** The engine stores `m_flLastDeployTime` on the weapon when it deploys. The
+  port finds it by walking the recorded commands back from the acknowledgement, counting a tick for each that ran
+  unpaused, up to the Atomizer's 0.7 s window. Which commands ran paused comes from the ring, which holds 90 (about
+  1.35 s at 66 ticks a second). Inside a pause longer than that the walk reads slots the ring has reused, so the
+  deploy time it finds can be wrong. Carrying the deploy time on the predicted weapon, as the engine does, removes the
+  limit (review round 3, Fable). Not tested past the ring.
+- `CHudCrosshair::ShouldDraw` draws only while `!engine->IsPaused()` (`hud_crosshair.cpp:125`; `:113` is the same
+  term in the Xbox 360 branch).
+  `HudState.EnginePaused` carries the host's pause (the timeline's clock without a host), never the viewer's own pause
+  (D279). Missing from the first round (review round 3, Fable).
 - `svc_ServerInfo`'s clear (`0x1800a1be0`, *decompiled*) calls `0x180067060` first, which writes 0 to `+0x1bc`,
   `m_bPaused`: a second server info unpauses. A list built for a second `dem_datatables` takes the host's pause. The
-  timeline's table clock clears on it too (`EntityStateTable.NoteClock`). The host's table clock does not need to: the
-  host reads only that clock's interval, never its pause, and a line clearing it was deleted when sabotage showed
-  nothing could notice it (D6).
+  host's table clock is not cleared: the host reads only that clock's interval, never its pause. A clear added to
+  `EntityStateTable.NoteClock` was deleted (D180): the timeline's loop handles the message and continues before
+  reaching it, so nothing reached it (review round 3, the lead). The timeline therefore still holds a pause across a
+  server info, a timeline-only gap D283 removes.
 
 Each site listed has a conformance test with its control, and each reddened when its line was sabotaged. The paused frame time
 had no test at all before this: forcing it to 0 on every frame left 5,094 scene tests green. *Build note*: the addresses

@@ -1,3 +1,4 @@
+using System.Linq;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
@@ -125,8 +126,7 @@ public sealed class RecorderPredictionInputTests
 
         // 7's curtime is 6's plus the frame time 6 ran at, in ticks.
         (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused,
-            System.Math.Round((frame.Commands[1].ChangeTime - frame.Commands[0].ChangeTime) / Interval, 3)).ShouldBe(
-            (fallen, sixPaused, sevenPaused, sixPaused ? 0d : 1d));
+            frame.Commands[1].TickBase - frame.Commands[0].TickBase).ShouldBe((fallen, sixPaused, sevenPaused, sixPaused ? 0 : 1));
     }
 
     /// <summary>
@@ -170,6 +170,25 @@ public sealed class RecorderPredictionInputTests
         PredictedFrame frame = Prediction().FrameThrough(102, input, list).ShouldNotBeNull();
 
         (frame.Commands[^1].Velocity.Z, frame.Commands[0].Paused, frame.Commands[1].Paused).ShouldBe((fallen, paused, paused));
+    }
+
+    /// <summary>
+    /// **The tick base is carried as an integer** (B949): `m_nTickBase` is an int the engine increments once per unpaused
+    /// command (`prediction.cpp:975-978`) and compares exactly (`predictioncopy.cpp:653-678`). At a networked tick base of
+    /// 2,208,000, about nine hours into a server, a float curtime is 33,120 seconds, where one unit in the last place is
+    /// about a quarter of a tick, so a tick base read back from a float drifts; twenty commands from it run at exactly
+    /// 2,208,000 to 2,208,019.
+    /// </summary>
+    [Test]
+    public void FrameThrough_ALargeTickBase_CountsEveryCommandExactly()
+    {
+        const int Base = 2_208_000;
+        ScenePlayer recorder = Recorder with { Movement = new SceneLocalMovement { TickBase = Base } };
+        CommandBuffer input = Buffer([.. Enumerable.Range(6, 20)]);
+
+        PredictedFrame frame = Prediction(player: recorder).FrameThrough(102, input, (_ => 0, false)).ShouldNotBeNull();
+
+        frame.Commands.Select(command => command.TickBase).ShouldBe(Enumerable.Range(Base, 20));
     }
 
     [Test]

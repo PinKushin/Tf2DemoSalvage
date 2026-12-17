@@ -749,7 +749,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         // Its tail, every player: "If we are updated while paused, allow the player origin to be snapped by the server"
         // (`c_baseplayer.cpp:957-961`; B949), on `IsPaused()` or a changed `m_ubInterpolationFrame` as the update found it
-        // (`bForceEFNoInterp`, `:842`). The teleport list does not cover the second: a later packet in the same frame copies
+        // (`bForceEFNoInterp`, `:843`). The teleport list does not cover the second: a later packet in the same frame copies
         // the counter forward, and `ProcessTeleportList` then drops him without a reset (`c_baseentity.cpp:3067-3079`).
         if (entity.IsPlayer && (EnginePaused || entity.IsNoInterpolationFrame))
         {
@@ -1025,7 +1025,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 Input.MarkPredicted(predictedNow, command.Paused);
             }
 
-            ClientFrameClock latch = new(command.ChangeTime, IntervalPerTick, command.ChangeTime);
+            float changeTime = command.ChangeTime(IntervalPerTick);
+            ClientFrameClock latch = new(changeTime, IntervalPerTick, changeTime);
 
             // Every predictable, him first (`:1223-1277`); only a player-simulated one is skipped, and only a beam is
             // (`beam_shared.cpp:570`), which this list does not hold.
@@ -1039,8 +1040,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 }
             }
 
-            // His tick base after the command: `m_nTickBase++` only `if ( gpGlobals->frametime > 0 )` (`:975-978`; B949).
-            local.TickBase = (int)MathF.Round(command.ChangeTime / IntervalPerTick) + (command.Paused ? 0 : 1);
+            local.TickBase = command.TickBaseAfter;
 
             // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
             foreach (ClientEntity entity in All)
@@ -1058,7 +1058,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             // `:975-978`; B949); none when the loop stops short.
             if (index == predicted.Outstanding - 1)
             {
-                local.FinalPredictedTime = command.ChangeTime + (command.Paused ? 0f : IntervalPerTick);
+                local.FinalPredictedTime = command.TickBaseAfter * IntervalPerTick;
             }
         }
     }
@@ -1121,7 +1121,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // the first's errors with its own.
         _previousAckHadErrors = false;
 
-        // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:402`; B949), so the original holds it.
+        // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:403`; B949), so the original holds it.
         if (Get(LocalPlayer) is { } received)
         {
             received.TickBase = tickBase;

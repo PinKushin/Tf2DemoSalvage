@@ -23,7 +23,7 @@ public sealed class ClientEntityPredictionConformanceTests
         new(1, new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
             PropertyValue.FromVector(x, 0f, 0f));
 
-    /// <summary>His `m_nTickBase`, which the acknowledgement's check compares (`c_baseplayer.cpp:402`; B949).</summary>
+    /// <summary>His `m_nTickBase`, which the acknowledgement's check compares (`c_baseplayer.cpp:403`; B949).</summary>
     private static DecodedProperty TickBase(int ticks) =>
         new(2, new FlatProperty(new SendProperty(SendPropType.Int, "m_nTickBase", 0, string.Empty, 0f, 0f, 32, 0), "DT_LocalPlayerExclusive", null),
             PropertyValue.FromInt(ticks));
@@ -137,7 +137,7 @@ public sealed class ClientEntityPredictionConformanceTests
         list.InterpolationFraction = 0.5f;
 
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f))]));
+            [new PredictedCommand(100, (100f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f)), new PredictedCommand(102, (300f, 0f, 0f))]));
         list.InterpolateServerEntities(new ClientFrameClock(2f, 0.1f, 2f), interpolate: true, extrapolate: true);
 
         entity.Origin[0].ShouldBe(250f, 0.01f);
@@ -149,7 +149,7 @@ public sealed class ClientEntityPredictionConformanceTests
     {
         (ClientEntityList list, _, _) = Entered(Local);
 
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), Velocity: (320f, -5f, 2f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), Velocity: (320f, -5f, 2f))]));
 
         list.EstimateAbsVelocity(list.Get(Local)!, new ClientFrameClock(2f, 0.1f, 2f)).ShouldBe((320f, -5f, 2f));
     }
@@ -188,12 +188,12 @@ public sealed class ClientEntityPredictionConformanceTests
         float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+            [new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
 
         Send(packets, table, new ClientFrameClock(2f, 0.1f, 2f), new DecodedEntity(Local, 1, 0, EntityUpdateType.Delta, [Origin(networkX)]));
         list.PostNetworkDataReceived(10, (networkX, 0f, 0f), (networkVelocityX, 0f, 0f), 101);
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f)), new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+            [new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f)), new PredictedCommand(102, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
 
         int oldest = entity.OriginWatcher.Count - 1;
         if (reset)
@@ -221,12 +221,12 @@ public sealed class ClientEntityPredictionConformanceTests
         float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+            [new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
         list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
 
         list.PostNetworkDataReceived(acknowledged, (900f, 0f, 0f), (5f, 0f, 0f), 102);
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
 
         entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
     }
@@ -236,7 +236,7 @@ public sealed class ClientEntityPredictionConformanceTests
         PredictedCommand[] predicted = new PredictedCommand[commands.Length];
         for (int index = 0; index < commands.Length; index++)
         {
-            predicted[index] = new PredictedCommand(commands[index].Sequence * 10 * Tick, (commands[index].X, 0f, 0f), commands[index].Sequence, (5f, 0f, 0f));
+            predicted[index] = new PredictedCommand(commands[index].Sequence * 10, (commands[index].X, 0f, 0f), commands[index].Sequence, (5f, 0f, 0f));
         }
 
         return new PredictedFrame(predicted);
@@ -412,7 +412,7 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
-    /// `m_nTickBase` is a `DEFINE_PRED_FIELD` in the send table (`c_baseplayer.cpp:402`), so the acknowledgement compares it
+    /// `m_nTickBase` is a `DEFINE_PRED_FIELD` in the send table (`c_baseplayer.cpp:403`), so the acknowledgement compares it
     /// exactly (`predictioncopy.cpp`, B949): command 10 runs at tick 100, unpaused, leaving 101 (`prediction.cpp:975-978`);
     /// a packet acknowledging it at the right origin and velocity but a tick base of 100, which a server that ran it paused
     /// networks, is an error and resets at `100 · TI − TI`. The controls: 101 matches; and a command the client ran paused
@@ -427,7 +427,7 @@ public sealed class ClientEntityPredictionConformanceTests
         ClientEntity entity = list.Get(Local)!;
         float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f), Paused: ranPaused)]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f), Paused: ranPaused)]));
 
         list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), networkTickBase);
         list.RunPrediction(Commands((11, 200f)));
@@ -472,11 +472,11 @@ public sealed class ClientEntityPredictionConformanceTests
         float entered = entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1);
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+            [new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
 
         list.PostNetworkDataReceived(10, (900f, 0f, 0f), (5f, 0f, 0f), 101);
         list.PostNetworkDataReceived(11, (secondX, 0f, 0f), (5f, 0f, 0f), 102);
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(102 * Tick, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
 
         entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
     }
@@ -543,7 +543,7 @@ public sealed class ClientEntityPredictionConformanceTests
         int before = other.OriginWatcher.Count;
 
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+            [new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
 
         (other.OriginWatcher.Count - before, other.OriginWatcher.ChangeTimeAt(0)).ShouldBe((added, newest));
     }
@@ -572,7 +572,7 @@ public sealed class ClientEntityPredictionConformanceTests
 
         other.Origin[0] = 20f;
 
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f))]));
 
         other.OriginWatcher.ValuesAt(0)[0].ShouldBe(latched);
     }
@@ -594,7 +594,7 @@ public sealed class ClientEntityPredictionConformanceTests
         list.SetView((0f, 0f, 0f), (0f, 30f, 0f), 0.1f);
         entity.Angles[1] = 5f;
 
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))]));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f))]));
 
         (entity.WatcherOf(entity.Angles)!.ValuesAt(0)[1], entity.Angles[1]).ShouldBe((12f, 30f));
     }
@@ -649,8 +649,8 @@ public sealed class ClientEntityPredictionConformanceTests
         PredictedCommand[] again = new PredictedCommand[89];
         for (int index = 0; index < 89; index++)
         {
-            first[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
-            again[index] = new PredictedCommand((101 + index) * Tick, (1000 + index, 0f, 0f), 10 + index, (6f, 0f, 0f));
+            first[index] = new PredictedCommand(100 + index, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
+            again[index] = new PredictedCommand(101 + index, (1000 + index, 0f, 0f), 10 + index, (6f, 0f, 0f));
         }
 
         list.RunPrediction(new PredictedFrame(first));
@@ -677,7 +677,7 @@ public sealed class ClientEntityPredictionConformanceTests
         ClientEntity entity = list.Get(Local)!;
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
 
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f))], outstanding));
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f))], outstanding));
 
         entity.FinalPredictedTime.ShouldBe(reached ? 101 * Tick : null);
     }
@@ -697,7 +697,7 @@ public sealed class ClientEntityPredictionConformanceTests
         list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
 
         list.RunPrediction(new PredictedFrame(
-            [new PredictedCommand(100 * Tick, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101 * Tick, (200f, 0f, 0f), 11, (7f, 0f, 0f))],
+            [new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f), 11, (7f, 0f, 0f))],
             outstanding));
 
         (entity.Origin[0], entity.Velocity[0], entity.FinalPredictedTime).ShouldBe((x, speed, finalTick * Tick));
@@ -726,7 +726,7 @@ public sealed class ClientEntityPredictionConformanceTests
         PredictedCommand[] commands = new PredictedCommand[89];
         for (int index = 0; index < 89; index++)
         {
-            commands[index] = new PredictedCommand((100 + index) * Tick, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
+            commands[index] = new PredictedCommand(100 + index, (index, 0f, 0f), 10 + index, (5f, 0f, 0f));
         }
 
         if (delta)

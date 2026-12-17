@@ -236,7 +236,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         // `gpGlobals->frametime` as the command runs: 0 when it ran paused (`prediction.cpp:895`, B949).
         float frameTime = command.Paused ? 0f : list.IntervalPerTick;
-        if (!switches && Prepare(list, player, (command.ChangeTime, frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
+        if (!switches && Prepare(list, player, (command.ChangeTime(list.IntervalPerTick), frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
         {
             run.Commit();
         }
