@@ -4958,6 +4958,37 @@ the decoded entity, the entity table and the precache, returning `ScenePropFacts
 the existing fact tests (`PropFactsInTimeTests`, the weapon and wearable conformance suites) unchanged and green; then
 the host calls the same function on its own table each frame. Nothing is built yet.
 
+**That plan was wrong: the facts are a state machine, not a function** (*read*, 2026-12-17, the lead mapping every
+`track.X =` write in `RecordProp` by line before extracting). Three things in the identity half read state that no
+single update carries:
+
+- **Held values.** `ItemDefinitionIndex`, `ClassName`, `ItemTeam` and `TeamNumber` are `wire ?? track's own`; `Econ` is
+  recomputed only when the update carried an element-scoped property, else kept; `Received` is written only once the
+  track already holds an item; `EffectsReceived` asks whether the track is fresh.
+- **The weapon's latches.** `HeldModel`, `ClientModelIndex` and `CachedWorldModel` are the engine's per-object
+  `m_iCachedModelIndex` and model pointer, cleared on a created entity and otherwise kept; `WeaponCall` carries the
+  track itself, and its `WeaponContext` carries the whole track dictionary, so a weapon's model reads OTHER entities'
+  tracks.
+- **The rest of the pass shares the same state.** By line, `tracks` is also read by the weapon pass at
+  `DemoTimeline.cs:5301-5345` and by the methods at `:9200-9380` and `:9585`; `weaponModels` by about forty other lines
+  of the pass; `combatWeapons` and `predictsForOwner` by the weapon pass; the lag arrays and `animationLatches` by the
+  pass's end at `:6939-6947`.
+
+A function returning `ScenePropFacts` from one entity's state would be a second derivation of a state machine whose
+first one stays in the timeline, which is the shape that took five review rounds on the corpse's frame (above, "Round 5:
+one state machine for the corpse's frame") before the method changed. **So the precedent is the corpse's, not a
+function:** the prop recording becomes one feed object, like `CorpseFeed`, owning the tracks, the prop and player lists,
+the weapon calls and models, the class sets, the lag arrays and the latches, with one `Observe` per packet's applied
+entities. The timeline's builder owns one first, as a pure move with every fact test unchanged; then the host owns it.
+
+**And the host feeds it from the one walk, not from playback.** A track is a history keyed by tick, appended in order.
+A host frame replayed after a backward seek would append again, so the feed belongs to D284's walk of the whole
+recording, which reads every packet once in order, and playback and the window read the tracks at a tick. That keeps
+the reach of each read to the moment drawn while the storage stays whole, the one difference from the engine this
+project allows (`tf2-parity-structural-fix`: bound the reach, not the storage). *Not yet established*: that every
+consumer of a track reads it at a tick rather than at its end; `Stamp` exists because the scalars did answer the
+demo's end (B548), so a reader that skips it would see the future.
+
 **Consumers to move** (exact, from `find_references`): in production, `ViewerPresenter.Frame` (`ShowMoment`,
 `StepSkip`, `FinishSkip`, `DropSkip`, `SkipsAcrossFrames`, `Skipping`, `HostFrame`, `Skip`, `Holding`),
 `ViewerPresenter` (`DropSkip` three times, `Follow`, `RestartSeek`, `CameraAt`, `FollowedAt`), `ViewerPresenter.Sound`
