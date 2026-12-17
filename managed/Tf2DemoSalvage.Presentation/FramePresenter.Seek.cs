@@ -850,7 +850,7 @@ public sealed partial class FramePresenter
                 _moments.PreRolls = false;
 
                 // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused. The
-                // whole tick is, its show and everything read after it: the camera, the bullets, the HUD (Sonnet, Fable, B944
+                // whole tick is, its show and everything read after it: the camera, the bullets (Sonnet, Fable, B944
                 // reviews 4-5): read paused, each held the host at its last received where the playthrough interpolated. Held
                 // to the landing, frames between batches included: such a frame draws the window tick posed last, so its camera
                 // asked paused would compute that tick's view a second time and step the observer camera, which the playthrough

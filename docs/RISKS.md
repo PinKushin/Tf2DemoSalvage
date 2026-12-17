@@ -50805,7 +50805,10 @@ rebuilds it (Fable, review 2; older than this); the camera's pause flag is a fra
 leaves entities listed where the presenter's pause takes them off (B953); a playing read of the old tick takes a pending
 jump (B955); forward play through a recorded pause draws the timeline from its first paused tick (Sonnet, review 5), and
 in first person the host no longer steps through it, so the resume plays the pause as one frame (Fable, review 5; the
-camera used to ask as playing and step it); and a chase camera's rebuild moves the host inside a paused frame (B956).
+camera used to ask as playing and step it); a chase camera's rebuild moves the host inside a paused frame (B956); and a
+spread seek's frames before its first window tick, or after a seek dropped inside its window, still ask the tick shown
+last paused, so an unequal viewpoint misses the camera's cache and steps the observer camera once more than the same
+seek in one call (Fable, review 7; a flag held earlier would take the pending jump, B955, so it goes with the seek path).
 *Tested by*: `PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing`,
 `PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`,
 `PropsAt_APausedShowOffTheTickDrawn_IsTheTimelinesAndLeavesTheHost`,
@@ -50813,6 +50816,7 @@ camera used to ask as playing and step it); and a chase camera's rebuild moves t
 `Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack`, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`,
 `Seek_PausedTheWindowsCamera_IsAskedWhileTheWindowPlaysThrough`,
 `StepSkip_PausedBetweenTheWindowsBatches_StaysPlayedThroughToTheLanding`,
+`DropSkip_APausedSeekInsideItsWindow_GivesThePlayedThroughFlagBack`,
 `SamplesPlaying_TheWindowAndASeekWindowTick_PlaysIfEither`, `Eye_TheSameTickAskedPausedAfterPlaying_IsComputedAgain`,
 `HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`, `Eye_TheSameTickWithANewViewpoint_IsTheNewView`,
 `Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`; each but the first reddened by a sabotage of its rule (the

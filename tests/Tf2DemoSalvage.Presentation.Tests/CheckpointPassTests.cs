@@ -711,6 +711,37 @@ public sealed partial class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A paused seek dropped inside its window gives the played-through flag back** (Fable, Sonnet, B944 review 7): no
+    /// batch's `finally` does any more, so a drop that left it would sample every later paused show and camera as playing.
+    /// The control: the flag held before the drop.
+    /// </summary>
+    [Test]
+    public void DropSkip_APausedSeekInsideItsWindow_GivesThePlayedThroughFlagBack()
+    {
+        Seeker seek = new();
+        List<double> windowTicks = [];
+        seek.Frames.CameraAt = tick =>
+        {
+            windowTicks.Add(tick);
+            return new FreeCamera { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        };
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Show(450d);
+
+        for (int frame = 0; frame < 400 && windowTicks.Count == 0; frame++)
+        {
+            seek.Frames.StepSkip(seek.Frame(450d));
+        }
+
+        seek.Frames.Skipping.ShouldBeTrue("the control: dropped before its landing");
+        seek.Moments.PlaysThrough.ShouldBeTrue("the control: inside its window");
+
+        seek.Frames.DropSkip();
+
+        seek.Moments.PlaysThrough.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// **A checkpoint does not depend on the view it was kept under** (B876, D270): a playthrough one frame a tick watched
     /// following the scout, in third person or through his eyes, keeps at every checkpoint tick what the light step's fixed
     /// view (third person, following nobody) keeps. The control: the scout jumps and turns, so the state moves.

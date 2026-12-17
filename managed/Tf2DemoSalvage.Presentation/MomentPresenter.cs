@@ -423,7 +423,9 @@ public sealed class MomentPresenter
 
     /// <summary>
     /// While true, every show samples as a playing frame whatever the transport says: a seek's window ticks, which are the
-    /// playthrough's played frames even when the seek was made paused (D270; B876 review 7 C). The landing keeps its own.
+    /// playthrough's played frames even when the seek was made paused (D270; B876 review 7 C), and the frames drawn between
+    /// its batches, which draw the window tick posed last (B944 review 6). Set at the first window tick, given back by the
+    /// landing or a drop. The landing keeps its own.
     /// </summary>
     public bool PlaysThrough { get; set; }
 
