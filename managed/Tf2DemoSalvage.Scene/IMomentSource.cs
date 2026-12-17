@@ -443,6 +443,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>The jump count when the last frame landed: a jump that waits on the walk is not taken until it lands.</summary>
     private int _jumps;
 
+    /// <summary>The tick the host was last run to, exactly as asked, or null before the first: the frame drawn.</summary>
+    private double? _asked;
+
     /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
     private bool _inHostFrame;
 
@@ -556,24 +559,38 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // jump the walk ahead has yet to reach waits until it does (D284) and stays a jump until then: taken as landed while
         // waiting, the next frame would run the whole distance as one frame (B931 review 1).
         int jumps = Jumps?.Invoke() ?? 0;
-        bool jumped = jumps != _jumps;
+
+        // Keyed on the tick last asked rather than the host's `DrawnTick`, which a float frame time lands a hair short of
+        // and a paused replay up to a frame past (Sonnet, Fable, B944 review 3). A read of that tick is the frame already
+        // drawn, not a jump's own show, so it leaves a jump pending: a camera read of the old tick in a seek's HUD-only batch
+        // took the seek's jump, and the window then never replayed (Fable, review 3). A paused read of it is any moment in
+        // its whole tick, which the pause draws at the same last received positions.
+        bool drawnHere = _asked is { } asked && (interpolating
+            ? BitConverter.DoubleToInt64Bits(tick) == BitConverter.DoubleToInt64Bits(asked)
+            : tick <= asked && tick >= Math.Floor(asked));
+        bool jumped = jumps != _jumps && !drawnHere;
+
+        // A playing show gives back a pause's hold first, whatever it then draws: a resume into a jump still waiting on the
+        // walk would otherwise render the held positions (Gemini, B944 review 3).
+        if (interpolating)
+        {
+            playback.DrawPaused(false);
+        }
 
         // A paused frame asks for the whole tick (`ClientFrameTime.Of`), at or behind the moment drawn: TF2 draws the frame
         // it stopped on and plays nothing, so the host holds it rather than replaying back to the whole tick (D279). A jump
-        // while paused lands. Any other paused show is not the frame drawn (a seek's model-decal replay of earlier ticks,
-        // Fable; reverse play through a recorded pause, Gemini; B944 review 2) and keeps the timeline's, as before the host
-        // drew a pause: its pause model is the presenter's, which group G's seek path replaces.
-        if (!interpolating && !jumped)
+        // while paused lands, and a paused seek's window plays on from it, each tick a frame (D270; Gemini, review 3). A
+        // show behind the whole tick drawn is not the frame drawn (a seek's model-decal replay of earlier ticks, Fable;
+        // reverse play through a recorded pause, Gemini; B944 review 2) and keeps the timeline's, as before the host drew a
+        // pause: its pause model is the presenter's, which group G's seek path replaces.
+        if (!interpolating && !jumped && (playback.Host.Frame is null || _asked is not { } last || tick < Math.Floor(last)))
         {
-            if (playback.Host.Frame is null || tick > playback.Host.DrawnTick || tick < Math.Floor(playback.Host.DrawnTick))
-            {
-                return false;
-            }
+            return false;
         }
 
         // A jump this frame's first reader found waiting waits for every later reader of the frame too (HostFrame).
         // Rendered later, with the gates the frame's own view decides (`DemoPlayback.Render`, after `SetUpViews`).
-        else
+        if (interpolating || jumped || !drawnHere)
         {
             if (_waitingThisFrame == jumps || !playback.AdvanceTo(tick, jumped))
             {
@@ -581,7 +598,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 return false;
             }
 
-            _jumps = jumps;
+            _jumps = jumped ? jumps : _jumps;
+            _asked = tick;
         }
 
         playback.DrawPaused(!interpolating);

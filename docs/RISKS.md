@@ -50506,6 +50506,19 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
+## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — OPEN
+
+**Measured** (synthetic, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`'s fixture, a host stepping 20 units a tick):
+after play at a fractional rate from tick 5, a paused jump to 20 leaves `DrawnTick` a few hundred-millionths short of 20
+on some rates, and on exactly those rates the paused frame shows 380, the tick-19 packet's position; every rate that lands
+on 20 shows 400, tick 20's. Checked once over rates of 0.01 to 0.40 tick a frame. `DemoPlayback.AdvanceTo`'s `reached`
+accepts a landing within a millionth of a second of the target (`SameFrameSeconds`, for the float `host_frametime`), but
+the host's packet read is keyed on the tick, so the target's own packet is left for the next frame. TF2's
+`demo_gototick` lands on whole ticks (`host_tickcount` is an integer), so the frame after a seek reads the target's
+packet. Visible as a paused seek showing the tick before's positions; a playing frame reads it on the next step. Belongs
+to the seek path (D283 group G), which owns the landing. Found by Sonnet and Fable in B944 review 3 as a reader bound; the
+reader half is fixed there.
+
 ## B953 — the host's pause leaves its entities on the interpolation list, which the presenter's pause takes off (2026-12-17) — OPEN
 
 **Read** (published source and this project): while paused, the engine moves each listed entity to its last received
@@ -50746,9 +50759,16 @@ closes when the players' paused and not-yet-landed frames stop falling back to t
 the host's, drawn as TF2 draws one: `C_BaseEntity::InterpolateServerEntities` turns interpolation off while the engine is
 paused (`c_baseentity.cpp:3226-3229`) and moves each listed entity to its last received origin and angles
 (`MoveToLastReceivedPosition(false)`, `:2843-2849`, `:3020-3027`), which `ClientEntityList.HoldPaused` does on the host's
-interpolation list and `ReleasePaused` undoes before the next played step or the next playing show (D279). A pause asks
-for the whole tick behind the moment drawn (`ClientFrameTime.Of`), so the host holds that frame rather than replaying back
-to it (Sonnet, review 1); a jump while paused lands. Any other paused show, a seek's model-decal replay of earlier ticks
+interpolation list and `ReleasePaused` undoes before the next played step or the next playing show, whether or not that
+show then draws the host (D279; a resume into a waiting jump, Gemini, review 3). A pause asks for the whole tick behind the
+moment drawn (`ClientFrameTime.Of`), so the host holds that frame rather than replaying back to it (Sonnet, review 1). A
+jump while paused lands as a playing one does, once the walk has reached it, and a paused seek's window then plays on from
+it, a frame a tick, because the window's frames are played frames (D270; Gemini, review 3); forward play through a
+recorded pause does the same (Fable, review 3). The bounds are the tick last asked, not the host's `DrawnTick`, which a
+float frame time lands a hair short of, so `floor` put a tick-behind replay on the host (Sonnet, Fable, review 3; the
+host's own short landing is B954). A read of that tick while a jump is pending leaves the jump pending: a camera read of
+the old tick in a seek's HUD-only batch took the jump, and the window never replayed (Fable, review 3). Any other paused
+show behind the whole tick drawn, a seek's model-decal replay of earlier ticks
 (Fable) or reverse play through a recorded pause (Gemini, both review 2), keeps the timeline's as before, because the pause
 model it belongs to is the presenter's. A played frame renders unheld, because its render writes state the next frame
 reads. The camera asks for its viewpoint paused or playing as the frame is (Fable, lead, review 1), and
@@ -50760,6 +50780,8 @@ leaves entities listed where the presenter's pause takes them off (B953).
 *Tested by*: `PropsAt_APausedFrame_IsTheHostsLastReceivedAndPlaysNothing`,
 `PropsAt_APauseBetweenTicks_HoldsTheFrameDrawnAndReplaysNothing`, `PropsAt_APausedShowATickBehind_IsTheTimelinesAndLeavesTheHost`,
 `PropsAt_APausedJumpBack_LandsTheHostThere`, `PropsAt_AResumeOnTheHeldTick_DrawsPlayingAgain`,
+`PropsAt_APausedSeekWindow_PlaysEachTickAFrame`, `Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack`,
+`PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`, `Advance_AReadOfTheTickDrawnWithAJumpPending_LeavesTheJumpPending`,
 `HoldPaused_AnEntity_DrawsItsLastReceivedOnlyIfListedAndGivesItBack`, `Eye_TheSameTickWithANewViewpoint_IsTheNewView`,
 `Eye_OnAFrame_AsksForTheViewpointPausedOrPlayingAsTheFrameIs`, `CorpsesAt_AJumpWhilePaused_IsTheHostsAtOnce`; each but the
 first reddened by a sabotage of its own line. *Untested*: the unheld render, which needs a fixture with a turning parent.

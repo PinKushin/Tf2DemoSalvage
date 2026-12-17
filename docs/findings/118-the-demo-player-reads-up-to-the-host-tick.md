@@ -4769,6 +4769,20 @@ presenter's own pause model (`MomentPresenter.ViewerPause`, B880 review 15), whi
 the timeline as before; only the frame drawn is the host's. The same family again as the waiting jump: the presenter, not
 the reader, knows which moment a show is.
 
+**Review 3: a paused seek's window is played frames** (Gemini). Review 2's rule sent every paused show ahead of the frame
+drawn to the timeline. A paused seek's window shows its first tick as a jump, which lands, and every later window tick as
+a paused show ahead of it, so the host stopped at the first window tick with the jump already taken, and the resume then
+stepped the whole window as one frame. The window's frames are played frames (D270), so a paused show ahead of the frame
+drawn now plays forward to it; only a show behind the whole tick drawn keeps the timeline. The same review found the
+resume into a waiting jump never gave the hold back, because the waiting return came before the release; a playing show
+now releases first, whatever it draws. Sonnet and Fable found the rest of the family in the bounds themselves: they read
+the host's `DrawnTick`, and a jump landed through the float frame time stops a few hundred-millionths short of a whole
+tick, so `floor` of it is the tick before and a replay of that tick drew the host. The bounds now read the tick last
+asked, exactly. Measuring that found a defect of the host's own (B954): on exactly the rates that land short, the
+target's packet is not yet read, and the paused frame shows the tick before's positions. And a camera read of the tick
+already drawn, in a seek's HUD-only batch, took a pending jump as its own, so the window's first tick was one played
+frame; a read of the tick drawn now leaves the jump pending (Fable).
+
 **A waiting jump: decided, then deferred.** The SDK has no equivalent to a seek the walk has yet to reach, because TF2
 does not seek; its skip reads ahead with the screen frozen. Asked what to show, the owner picked the freeze (D292). The
 first try had each reader draw the held frame while the frame kept the target tick, and review 1 found one break per

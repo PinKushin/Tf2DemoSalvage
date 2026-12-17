@@ -639,6 +639,71 @@ public sealed class TimelineMomentsPlaybackTests
             DrawnX(moments, 20d, interpolating: false);
 
             playback.Host.DrawnTick.ShouldBeInRange(19.99d, 20.01d);
+            DrawnX(moments, 20d, interpolating: false).ShouldBe(400f, "a second paused read of the tick landed is the host's too");
+        }
+    }
+
+    /// <summary>
+    /// A paused read of the tick a paused jump landed on is the frame drawn even where the host's float frame time lands a
+    /// hair short of it (Sonnet, Fable, B944 review 3): after play at a fractional rate, a paused seek to 20 read twice is the
+    /// host's last received both times, 400, not the timeline's 200. The control is that some rate here does land short, or
+    /// the test proves nothing.
+    /// </summary>
+    [Test]
+    public void PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts()
+    {
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        int shortOf = 0;
+        float timeline = DrawnX(new TimelineMoments(DemoTimeline.Build(Stepping())), 19d, interpolating: false);
+        for (int rate = 1; rate <= 40; rate++)
+        {
+            int jumps = 0;
+            (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+            using (playback)
+            {
+                for (double tick = 5d; tick < 10d; tick += rate / 100d)
+                {
+                    DrawnX(moments, tick);
+                }
+
+                jumps++;
+                float landed = DrawnX(moments, 20d, interpolating: false);
+                shortOf += playback.Host.DrawnTick < 20d ? 1 : 0;
+
+                BitConverter.SingleToInt32Bits(DrawnX(moments, 20d, interpolating: false)).ShouldBe(
+                    BitConverter.SingleToInt32Bits(landed), $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}, landed {landed}");
+                landed.ShouldBeGreaterThanOrEqualTo(380f, "the host's, not the timeline's 200");
+                DrawnX(moments, 19d, interpolating: false).ShouldBe(timeline, $"a tick behind is the timeline's, at {rate} hundredths");            }
+        }
+
+        shortOf.ShouldBeGreaterThan(0, "no rate landed short: the condition is not reached");
+    }
+
+    /// <summary>
+    /// A read of the tick already drawn while a jump is pending is not the jump's own show and leaves it pending (Fable,
+    /// B944 review 3): a seek's HUD-only batches show no moment, so the camera reads the old tick, and taking the jump there
+    /// made the window's first tick one played frame. The control is a show with no such read, which replays.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Advance_AReadOfTheTickDrawnWithAJumpPending_LeavesTheJumpPending(bool readOldTick)
+    {
+        int jumps = 0;
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+        using (playback)
+        {
+            DrawnX(moments, 10d);
+            int before = playback.RecordedFrames;
+            jumps++;
+            if (readOldTick)
+            {
+                DrawnX(moments, 10d);
+            }
+
+            DrawnX(moments, 30d);
+
+            (playback.RecordedFrames - before).ShouldBeGreaterThan(1, "the jump replays the ticks between");
         }
     }
 
@@ -659,6 +724,62 @@ public sealed class TimelineMomentsPlaybackTests
             float resumed = DrawnX(moments, 20d);
 
             resumed.ShouldBe(360f, 0.05f);
+        }
+    }
+
+    /// <summary>
+    /// A paused seek's window plays on from the tick the jump landed, each tick a frame (D270; Gemini, B944 review 3): a
+    /// paused show ahead of the frame drawn is a played frame, not the timeline's, or the host stays at the window's first
+    /// tick and the resume steps the whole window as one frame. The control is the hold on the tick landed, which runs none.
+    /// </summary>
+    [Test]
+    public void PropsAt_APausedSeekWindow_PlaysEachTickAFrame()
+    {
+        int jumps = 0;
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+        using (playback)
+        {
+            DrawnX(moments, 5d);
+            jumps++;
+            DrawnX(moments, 20d, interpolating: false);
+            int landed = playback.RecordedFrames;
+
+            DrawnX(moments, 20d, interpolating: false);
+            playback.RecordedFrames.ShouldBe(landed, "the tick landed holds");
+            DrawnX(moments, 21d, interpolating: false);
+            DrawnX(moments, 22d, interpolating: false);
+
+            playback.Host.DrawnTick.ShouldBeInRange(21.99d, 22.01d);
+            playback.RecordedFrames.ShouldBe(landed + 2, "one frame a tick");
+        }
+    }
+
+    /// <summary>
+    /// A resume into a jump the walk has yet to reach runs no frame, so nothing steps to give a pause's hold back; the
+    /// playing show gives it back itself (Gemini, B944 review 3): the host's entity is at its interpolated position again,
+    /// not the last received one the pause held. The control is the position drawn before the pause.
+    /// </summary>
+    [Test]
+    public void Advance_AResumeIntoAWaitingJump_GivesThePauseHoldBack()
+    {
+        int jumps = 0;
+        HashSet<string> played = new(StringComparer.Ordinal) { "CDynamicProp" };
+        (TimelineMoments moments, DemoPlayback playback) = Moments(played, Stepping(20f), () => jumps);
+        using (playback)
+        {
+            DrawnX(moments, 5d);
+            ClientEntity prop = playback.Host.Entities!.Get(Prop)!;
+            float interpolated = prop.Origin[0];
+            DrawnX(moments, 5d, interpolating: false);
+            prop.Origin[0].ShouldNotBe(interpolated, "held at its last received");
+            playback.WalkFrame().ShouldBeTrue();
+            jumps++;
+
+            DrawnX(moments, 30d);
+
+            moments.LandedHost(30).ShouldBeNull("the jump waits on the walk");
+            prop.Origin[0].ShouldBe(interpolated);
         }
     }
 }
