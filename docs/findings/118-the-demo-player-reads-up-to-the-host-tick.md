@@ -4814,3 +4814,25 @@ Fable named in B936's sixth review: a waiting jump drew the timeline's view of t
 that same tick was handed the cached view.
 
 **Not closed here.** A paused viewmodel's cycle (B951), found by reading, with no fixture yet.
+
+### Group G, step 2a: a waiting jump freezes the frame drawn (2026-12-17)
+
+**The observation that made it small.** The seek path already had a freeze. A seek spread over frames draws, between its
+batches, the tick it showed last (`ViewerSession.TickOfThisFrame` picks `_shownTick` while skipping), and a frame between
+batches shows and poses nothing (B876 review 8). Step 1's first try failed because each reader drew a held frame while
+the frame still said the target tick. Here nothing is drawn at the target until the host can land there, so every
+reader sees one moment, the old one, with no reader changed.
+
+**Where the jump is taken.** A paused or playing seek's window ticks are played shows (`PlaysThrough`), and the window's
+first tick is the first to ask the host for the jump. So `StepRebuild` asks, before that tick, whether the jump would
+wait (`DemoPlayback.WaitsFor`, the same decision `Replay` makes, now one method, `PlanReplay`), and holds while it would.
+The light and HUD-only ticks before the window go on meanwhile; they read the timeline and change nothing drawn. A seek
+short enough to land in one call spreads instead when its jump waits. *Measured on synthetic demos*: the hold lasted
+several walk frames and the window then began at its first tick (`StepSkip_AJumpTheWalkHasYetToReach_...`).
+
+**What TF2 does, for comparison** (finding 118, Seeking): `demo_gototick` reads ahead with the screen frozen, every
+packet, until the target. Ours freezes while the walk thread reads ahead, then lands from its snapshot (D284). The
+frozen screen is the same; what runs behind it differs by the snapshots, D283's one addition.
+
+**Left with the timeline.** A seek wanted now (`FinishSkip`: a headless `--shot`, tests with `SkipsAcrossFrames` off)
+cannot hold, so its window still draws the timeline while the jump waits.

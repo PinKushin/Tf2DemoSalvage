@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -708,6 +709,80 @@ public sealed partial class CheckpointPassTests
         seek.Frames.Skipping.ShouldBeFalse("the control: the seek landed");
         betweenBatches.ShouldBeGreaterThan(1, "the control: the window spread over frames");
         seek.Moments.PlaysThrough.ShouldBeFalse("given back by the landing");
+    }
+
+    /// <summary>
+    /// **A jump the walk has yet to reach freezes the frame drawn, as TF2's skip does** (D292): a spread seek holds before its
+    /// window's first tick, showing nothing new, while the host's jump there would wait on the walk, and enters it once the
+    /// walk can land it. The control: the walk is under way and the jump waited over several frames.
+    /// </summary>
+    [Test]
+    public void StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand()
+    {
+        Seeker seek = new();
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+        List<double> windowTicks = [];
+        seek.Frames.CameraAt = tick =>
+        {
+            windowTicks.Add(tick);
+            return new FreeCamera { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        };
+        seek.Frames.SkipsAcrossFrames = true;
+        jumps = 1;
+        seek.Show(450d);
+        int held = 0;
+
+        for (int frame = 0; frame < 400 && windowTicks.Count == 0; frame++)
+        {
+            int shown = seek.Shown.Count;
+            bool waits = moments.JumpWaits(317d);
+
+            seek.Frames.StepSkip(seek.Frame(450d));
+
+            if (waits)
+            {
+                windowTicks.ShouldBeEmpty("held before the window while the jump waits");
+                seek.Shown.Count.ShouldBe(shown, "nothing new shown while held");
+                held++;
+                playback.WalkFrame().ShouldBeTrue("the walk reaches the window before dem_stop");
+            }
+        }
+
+        held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
+        windowTicks.ShouldNotBeEmpty();
+        windowTicks[0].ShouldBe(317d);
+    }
+
+    /// <summary>
+    /// **A seek short enough to land in one call still freezes while its jump waits** (D292): it spreads instead, so the frame
+    /// drawn holds until the walk can land it. The control: the jump waits when asked.
+    /// </summary>
+    [Test]
+    public void Show_AShortSeekWhoseJumpWaits_SpreadsAndHoldsTheFrameDrawn()
+    {
+        Seeker seek = new();
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(Bytes), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false), 0);
+        int jumps = 0;
+        TimelineMoments moments = new(seek.Timeline) { Playback = playback, Jumps = () => jumps };
+        seek.Moments.Source = moments;
+        playback.WalkFrame().ShouldBeTrue("the control: the walk is under way");
+        int target = seek.Timeline.FirstTick + 5;
+        seek.Frames.SkipsAcrossFrames = true;
+        jumps = 1;
+
+        moments.JumpWaits(target).ShouldBeTrue("the control: the jump waits");
+        seek.Show(target);
+
+        seek.Frames.Skipping.ShouldBeTrue("held, not landed in the call");
+        seek.Shown.ShouldBeEmpty();
     }
 
     /// <summary>

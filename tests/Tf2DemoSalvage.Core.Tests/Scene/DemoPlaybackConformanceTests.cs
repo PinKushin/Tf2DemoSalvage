@@ -438,6 +438,38 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// D292: the seek path asks whether a jump would wait before it shows the jump, and freezes the frame drawn while it
+    /// would. So the answer is the jump's own, walk frame by walk frame, and asking moves nothing. The control: it waited
+    /// over several walk frames, and the tick drawn does not wait.
+    /// </summary>
+    [Test]
+    public void WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing()
+    {
+        byte[] demo = Demo(2);
+        using DemoPlayback sought = Playback(demo, snapshotSeconds: 0);
+        Opening(sought, new Random(2));
+        int target = (sought.Host.PlaybackTick + LastTick(demo)) / 2;
+        sought.WalkFrame().ShouldBeTrue();
+        int waited = 0;
+
+        while (sought.WaitsFor(target))
+        {
+            DemoHost host = sought.Host;
+            string drawn = Digest(sought);
+
+            sought.WaitsFor(sought.Host.DrawnTick).ShouldBeFalse("the control: the tick drawn holds");
+            sought.Host.ShouldBeSameAs(host);
+            Digest(sought).ShouldBe(drawn);
+            sought.AdvanceTo(target, jumped: true, Drawn).ShouldBeFalse();
+            sought.WalkFrame().ShouldBeTrue("the walk reaches the target before dem_stop");
+            waited++;
+        }
+
+        waited.ShouldBeGreaterThan(1, "the control: the jump waited over several walk frames");
+        sought.AdvanceTo(target, jumped: true, Drawn).ShouldBeTrue();
+    }
+
+    /// <summary>
     /// D284: a jump before any frame is played lands from the walk too, after one frame of the playback's own: the
     /// opening frame, which a landing at frame 0 would share with the start snapshot.
     /// </summary>

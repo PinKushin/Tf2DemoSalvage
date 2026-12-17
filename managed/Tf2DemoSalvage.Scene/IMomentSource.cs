@@ -467,6 +467,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     }
 
     /// <summary>
+    /// Whether a jump not yet landed would wait on the walk to land at <paramref name="tick"/> (D284), or already waited this
+    /// host frame: the seek path holds the frame drawn while it would, as TF2's skip freezes the screen (D292).
+    /// </summary>
+    /// <param name="tick">The tick the jump would land at.</param>
+    /// <returns>Whether the jump waits; false with no jump pending or no host.</returns>
+    public bool JumpWaits(double tick) =>
+        Playback is { } playback && Jumps?.Invoke() is { } jumps && jumps != _jumps &&
+        (_waitingThisFrame == jumps || playback.WaitsFor(tick));
+
+    /// <summary>
     /// The classes <see cref="Playback"/> draws: doors first (D283 step 5), then the projectiles whose client code is their
     /// base's spawn rules alone (step 6, group A), then the dynamic props, whose client code is `C_BaseAnimating`'s
     /// per-frame `FrameAdvance` under `C_DynamicProp`'s list flags (`c_props.cpp:104-117`; `C_BasePropDoor::OnDataChanged`

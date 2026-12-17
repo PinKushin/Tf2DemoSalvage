@@ -709,12 +709,16 @@ public sealed partial class FramePresenter
         // 11, item 8).
         _moments.ShowsSkipFrames = true;
 
-        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
-        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && windowFirst - hudFirst <= HudTicksPerFrame))
+        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call, unless the host's
+        // jump waits on the walk, which a spread seek holds the frame drawn for (D292).
+        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && windowFirst - hudFirst <= HudTicksPerFrame && !JumpWaits(windowFirst)))
         {
             FinishSkip();
         }
     }
+
+    /// <summary>Whether the host's jump would wait on the walk to land at <paramref name="tick"/> (D284, D292).</summary>
+    private bool JumpWaits(int tick) => (_moments.Source as TimelineMoments)?.JumpWaits(tick) == true;
 
     /// <summary>
     /// The pre-roll's own deck (B876, the lead's call): the checkpoint's put back and its cursor after the checkpoint's tick,
@@ -796,6 +800,15 @@ public sealed partial class FramePresenter
 
             for (; rebuild.Next < end; rebuild.Next++)
             {
+                // **A jump the walk has yet to reach freezes the frame drawn, as TF2's skip does** (D292): the window's first
+                // tick is where the host takes the jump, so a spread seek holds before it, and the frames meanwhile draw the
+                // tick shown last, untouched, until the walk can land there. A seek wanted now (`FinishSkip`) goes on, its
+                // window drawn from the timeline as before.
+                if (ticks != int.MaxValue && rebuild.Next == rebuild.WindowFirst && JumpWaits(rebuild.Next))
+                {
+                    break;
+                }
+
                 // **The pre-roll's first tick reads on from where its state stands, as the pass's did** (review 7 D): from the
                 // restored checkpoint's tick, or — every entity forgotten, nothing restored — as a jump; the tick shown before
                 // the seek is no frame of this one. **Each tick is its own frame of the playthrough**, light or window, though

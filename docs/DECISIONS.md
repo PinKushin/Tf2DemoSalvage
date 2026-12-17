@@ -12572,4 +12572,6 @@ last landed frame, and the jump lands from the walk's snapshot once the walk pas
 frame while the frame still showed the target tick; review 1 found the HUD's events, two camera caches, the corpses and
 the rosters all broken by it, one at a time (B944). The freeze therefore comes with the seek path, which owns the tick a
 frame shows: the frame shows the held frame's own tick until the jump lands. Until then D284's timeline stands.
+*Landed* in group G step 2a (2026-12-17): a spread seek holds before its window's first tick while the jump would wait
+(RISKS B944, finding 118). A seek wanted in one call still draws the timeline until the timeline goes.
 

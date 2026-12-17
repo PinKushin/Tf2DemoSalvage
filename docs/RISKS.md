@@ -50825,15 +50825,22 @@ wiring of `SamplesPlaying` into the viewer's camera flag and the bullet scene, a
 camera seeing `PlaysThrough` (the seek test asks the presenter's flag at the camera only).
 *Not verified by looking.*
 
-**The waiting half, still open.** A jump the walk has yet to reach still draws the timeline (D284) until the seek path holds
-the last frame landed (D292). Review 1 of the first try showed why it cannot be done reader by reader: drawn at the target
+**The waiting half, closed for the viewer (group G step 2a).** A seek spread over frames, which every viewer seek is, now
+holds before its window's first tick while the host's jump there would wait on the walk (`DemoPlayback.WaitsFor`,
+`TimelineMoments.JumpWaits`), so the frames meanwhile draw the tick shown last, untouched, and the window enters once the
+walk can land it; a seek short enough to land in one call spreads instead when its jump waits (D292). *Tested by*:
+`WaitsFor_AJumpPastTheWalksReach_IsWhatTheJumpAnswersAndMovesNothing`,
+`StepSkip_AJumpTheWalkHasYetToReach_HoldsTheFrameDrawnUntilItCanLand`,
+`Show_AShortSeekWhoseJumpWaits_SpreadsAndHoldsTheFrameDrawn`; each reddened by a sabotage of its rule. *Still the
+timeline's*: a seek wanted now (`FinishSkip`, a headless `--shot`, `SkipsAcrossFrames` off) draws its window from the
+timeline while the jump waits, as before; it goes with the timeline. *Not verified by looking.* The history, kept: the
+first try (step 1, review 1) showed why it cannot be done reader by reader: drawn at the target
 tick, a held frame breaks everything keyed on the tick, and each break was found separately. The HUD's event feed marks
 the target's window heard from a list that stops before it, so the kill feed and chat in it never show; `LandedHost`
 answers any tick; `SpectatorView.FreezeSince` and the SourceTV chase distance cache a held frame under the target tick;
 the corpses and the timeline's rosters stay at the target; and a paused jump that lands is never shown, because a paused
 frame is not rebuilt. *So*: the frame shows the held frame's own tick until it lands, as the timeline's skip already shows
-the tick it has read to (`ViewerSession.TickOfThisFrame`), and the landing is shown when it happens. That is the seek
-path's, which group G replaces next.
+the tick it has read to (`ViewerSession.TickOfThisFrame`), and the landing is shown when it happens: step 2a above.
 
 ## B943 — a bone-merged parent's frame is the base `GetAimEntOrigin`, not `C_BaseAnimating`'s (2026-12-14) — OPEN
 

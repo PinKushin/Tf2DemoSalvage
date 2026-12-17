@@ -654,12 +654,12 @@ public sealed class DemoPlayback : IDisposable
         // frame now drawn is the first to draw it. Ahead after `dem_stop`: nothing more is played. "Past" by a millionth
         // of a second: a frame landed on a tick through the float `host_frametime` stops a hair short of it, and a strict
         // compare would keep the later frame. Each holds the frame drawn, which steps nothing (D279).
-        double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
-        if (Math.Abs(ahead) < SameFrameSeconds ||
-            (ahead < 0d && Host.Synced && (tick - _previousDrawn) * Host.IntervalPerTick >= SameFrameSeconds) || (ahead > 0d && Host.Stopped))
+        if (Holds(tick))
         {
             return true;
         }
+
+        double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
 
         // A played frame is one frame however long it runs (B931): `Host_FilterTime` (engine.dll `0x1801a1920`) caps it at a
         // tenth of a second times the timescale, which the viewer's clock does (`PlaybackPresenter.MaximumFrameSeconds`),
@@ -677,6 +677,28 @@ public sealed class DemoPlayback : IDisposable
             (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds,
             host => (tick - host.DrawnTick) * host.IntervalPerTick < SameFrameSeconds,
             _frameTime ?? Host.IntervalPerTick);
+    }
+
+    /// <summary>
+    /// Whether a jump to <paramref name="tick"/> would wait on the walk now (D284): what <see cref="AdvanceTo(double, bool)"/> answers
+    /// false for, asked without running or restoring anything. The seek path holds the frame drawn while it is true, as
+    /// TF2's skip freezes the screen (D292).
+    /// </summary>
+    /// <param name="tick">The jump's target.</param>
+    /// <returns>Whether the jump would wait.</returns>
+    public bool WaitsFor(double tick) =>
+        double.IsFinite(tick) && !Holds(tick) &&
+        PlanReplay(tick, (_, drawn) => drawn < tick, (_, drawn) => (drawn - tick) * Host.IntervalPerTick < SameFrameSeconds).Waits;
+
+    /// <summary>
+    /// Whether the frame drawn answers <paramref name="tick"/> as it is: the tick already drawn, a tick behind it but past
+    /// the frame before, or ahead after `dem_stop` (D279).
+    /// </summary>
+    private bool Holds(double tick)
+    {
+        double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
+        return Math.Abs(ahead) < SameFrameSeconds ||
+            (ahead < 0d && Host.Synced && (tick - _previousDrawn) * Host.IntervalPerTick >= SameFrameSeconds) || (ahead > 0d && Host.Stopped);
     }
 
     /// <summary>
@@ -699,45 +721,11 @@ public sealed class DemoPlayback : IDisposable
     {
         RenderPending();
 
-        // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
-        // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
-        Snapshot start;
-        lock (_recordLock)
-        {
-            start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
-        }
+        (Snapshot start, int? skipped, Snapshot? ahead, bool hostNear, bool waits) = PlanReplay(target, before, notPast);
 
-        int? skipped = NextLanding(start);
-
-        // A target the next landing does not pass is the landing's frame, and the record goes on from it: before is
-        // strict, so the landing alone is not the latest snapshot before the target. For a seek that is the landing's
-        // own playback tick; for a drawn tick, its own drawn tick.
-        if (skipped is { } at && notPast(_landings[at].Snapshot.Tick, _landings[at].Snapshot.Drawn))
-        {
-            start = _landings[at].Snapshot;
-            skipped = NextLanding(start);
-        }
-
-        (int Tick, double Drawn) drawnEnd = skipped is { } next ? _landings[next].DrawnBefore : _recordEnd;
-        bool pastDrawn = before(drawnEnd.Tick, drawnEnd.Drawn);
-
-        // The walk's state before its snapshots: a walk that passes the target between the two reads has listed the
-        // snapshot that lands it.
-        bool walking = pastDrawn && Walking(before);
-        Snapshot? ahead = pastDrawn ? Ahead(before) : null;
-        ahead = ahead is not null && ahead.Tick > drawnEnd.Tick ? ahead : null;
-
-        // A target within a spacing of the host now drawn is played to here, as a short skip is (a hitch is a played frame
-        // and never reaches this, B931): a jump
-        // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does. A walk snapshot
-        // past the host is nearer the target, so when it saves more than a quarter second it wins: a spacing picked from
-        // memory can be a minute or more (B940), and the host would replay all of it here.
-        bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target) &&
-            (ahead is null || (ahead.Drawn - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
-
-        // The walk will get nearer: the owner's choice is to wait for it rather than replay the rest here (D284), the last
-        // timeline drawn meanwhile until the seek path holds the last frame landed, as TF2's skip freezes it (D292).
-        if (walking && !hostNear && (ahead is null || !Near(ahead.Drawn, target)))
+        // The walk will get nearer: the owner's choice is to wait for it rather than replay the rest here (D284); the seek
+        // path holds the last frame landed meanwhile, as TF2's skip freezes it (D292, `WaitsFor`).
+        if (waits)
         {
             return false;
         }
@@ -777,6 +765,61 @@ public sealed class DemoPlayback : IDisposable
         // The landed frame is held with the viewer's gates by `Render` (D279): a restored snapshot or a recorded frame drew
         // its own, and a host already at the target or stopped ran no frame.
         return true;
+    }
+
+    /// <summary>
+    /// Where a replay to <paramref name="target"/> would start, and whether it would wait on the walk; reads only.
+    /// </summary>
+    /// <param name="target">The target tick.</param>
+    /// <param name="before">Whether a playback tick and drawn tick come before the target.</param>
+    /// <param name="notPast">Whether a playback tick and drawn tick are not past the target, as a landing's own frame.</param>
+    /// <returns>The latest snapshot before the target, the landing that skipped past it, the walk's snapshot to land from,
+    /// whether the host now drawn is near enough to play on, and whether the jump waits.</returns>
+    private (Snapshot Start, int? Skipped, Snapshot? Ahead, bool HostNear, bool Waits) PlanReplay(
+        double target,
+        Func<int, double, bool> before,
+        Func<int, double, bool> notPast)
+    {
+        // The latest snapshot of the record before the target, and the end of the ground drawn on from it: the record's
+        // end, or where a later jump left it. Past that end nothing was drawn, so there is nothing there to match (D270).
+        Snapshot start;
+        lock (_recordLock)
+        {
+            start = _snapshots.FindLast(snapshot => !snapshot.Synced || before(snapshot.Tick, snapshot.Drawn))!;
+        }
+
+        int? skipped = NextLanding(start);
+
+        // A target the next landing does not pass is the landing's frame, and the record goes on from it: before is
+        // strict, so the landing alone is not the latest snapshot before the target. For a seek that is the landing's
+        // own playback tick; for a drawn tick, its own drawn tick.
+        if (skipped is { } at && notPast(_landings[at].Snapshot.Tick, _landings[at].Snapshot.Drawn))
+        {
+            start = _landings[at].Snapshot;
+            skipped = NextLanding(start);
+        }
+
+        (int Tick, double Drawn) drawnEnd = skipped is { } next ? _landings[next].DrawnBefore : _recordEnd;
+        bool pastDrawn = before(drawnEnd.Tick, drawnEnd.Drawn);
+
+        // The walk's state before its snapshots: a walk that passes the target between the two reads has listed the
+        // snapshot that lands it.
+        bool walking = pastDrawn && Walking(before);
+        Snapshot? ahead = pastDrawn ? Ahead(before) : null;
+        ahead = ahead is not null && ahead.Tick > drawnEnd.Tick ? ahead : null;
+
+        // A target within a spacing of the host now drawn is played to here, as a short skip is (a hitch is a played frame
+        // and never reaches this, B931): a jump
+        // lands from the walk only when it would otherwise replay farther than a seek from a snapshot does. A walk snapshot
+        // past the host is nearer the target, so when it saves more than a quarter second it wins: a spacing picked from
+        // memory can be a minute or more (B940), and the host would replay all of it here.
+        bool hostNear = !Host.Stopped && before(Host.PlaybackTick, Host.DrawnTick) && Near(Host.DrawnTick, target) &&
+            (ahead is null || (ahead.Drawn - Host.DrawnTick) * Host.IntervalPerTick <= NearJumpSeconds);
+
+        // The walk will get nearer than the host or its snapshot: wait for it.
+        bool waits = walking && !hostNear && (ahead is null || !Near(ahead.Drawn, target));
+
+        return (start, skipped, ahead, hostNear, waits);
     }
 
     /// <summary>
