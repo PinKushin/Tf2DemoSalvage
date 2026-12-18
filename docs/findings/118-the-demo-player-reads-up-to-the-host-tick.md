@@ -5327,3 +5327,13 @@ packet's acknowledgement where the host takes each schema and only `PacketEnd`'s
 The builder's decode goes in 3b and 3c, after which it sees the host's schema; and the acknowledgement list is
 `RecorderPrediction`'s input, which goes when prediction moves onto the host. Patching either first would be work spent
 on code that is to be ripped out (D155).
+
+**3a, the pre-read (2026-12-18, `07145b224`).** `DemoPreRead` reads the recording's messages once and keeps the view
+commands, the convar history, the interval, `cl.m_nMaxClients` and `IsHLTV`; `DemoPlayer` has a constructor over it.
+The builder stopped collecting those lists and publishes the pre-read's, so each has one builder (D293), and the
+read-tick rule moved out of `EntityStateTable` into `ReadTicks` for both to share. Two things turned up on the way. A
+packet that cannot be read does not end the pre-read: `NetMessageReader` reports a stop and returns what it read, so the
+catch first written for D224 could never run and went. And the first convar test could not fail under the sabotage of
+the never-backwards stamp, because none of its stamps fell behind; it now has a packet repeating a tick after a late
+signon. Not yet done: nothing in production builds the player from the pre-read, because the host still runs after the
+timeline; that wiring is 3c's. The build pays a second message parse until its decode goes (1.8 s on f12).
