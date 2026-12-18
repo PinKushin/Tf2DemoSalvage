@@ -1065,49 +1065,54 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // frame, so if no occupant of the slot covers that frame then nothing of that entity is being
         // drawn and there is no track this belongs to — a guess would be the failure again with an
         // extra step (`docs/memory/fallbacks-do-not-make-guesses-safe.md`).
-        if (timeline.TrackFor(entityIndex, _lastTick) is { } track)
+        //
+        // **A drawn model states the flags and nothing else, and only for a track the build named no model for** (B870,
+        // D294; `ScenePropTrack.Describe`): the history's resize is `OnNewModel`'s, which
+        // the build ran inside the update that set the model. Resizing here, at view time, seeded the end of the
+        // recording after entries that arrived later. Keyed by the model DRAWN (D294 review 4): the build's
+        // `FactsUnknown` names the pointer, which for a TF weapon is its item's world model, not the wire's.
+        //
+        // **Kept for its object whether or not a track covers the frame** (D294 review 7): the model set reports once, so a
+        // report dropped here, or overwritten by another object's in the same slot, is never heard again.
+        ModelFacts facts = new(looping, staticProp, sequenceLoops);
+
+        _modelFacts[(entityIndex, serial)] = (model, facts);
+
+        if (timeline.TrackFor(entityIndex, _lastTick) is { } track && track.Continues(serial))
         {
-            // **A drawn model states the flags and nothing else, and only for a track the build named no model for** (B870,
-            // D294; `ScenePropTrack.Describe`): the history's resize is `OnNewModel`'s, which
-            // the build ran inside the update that set the model. Resizing here, at view time, seeded the end of the
-            // recording after entries that arrived later. Keyed by the model DRAWN (D294 review 4): the build's
-            // `FactsUnknown` names the pointer, which for a TF weapon is its item's world model, not the wire's.
-            ModelFacts facts = new(looping, staticProp, sequenceLoops);
-
-            _modelFacts[entityIndex] = (serial, model, facts);
-
-            if (track.Continues(serial))
-            {
-                Inform(track, model, facts);
-            }
+            Inform(track, model, facts);
         }
     }
 
     /// <summary>
-    /// Each slot's last report (B726): the serial of the object it was for, the model the view drew, and its facts.
+    /// Each object's last report (B726), by slot and serial: the model the view drew, and its facts.
     /// </summary>
     /// <remarks>
-    /// **The object, not a path** (D294 reviews 5-6): the engine runs `OnNewModel` on an entity, its index and serial
-    /// (`C_BaseEntity::Init( entnum, iSerialNum )`, `c_baseentity.cpp:1088`). A new serial is reported by the model set
-    /// itself (`Occupy`, B727); what is left for the source is another track of the same object, which the model set
-    /// cannot see, as a re-entry may make. Matched by a source path, a weapon's wire model and the item drawn from it were
-    /// two strings that had to agree.
+    /// **The object, not a path** (D294 reviews 5-7): the engine runs `OnNewModel` on an entity, which it identifies by
+    /// index and serial (`C_BaseEntity::Init( entnum, iSerialNum )`, `c_baseentity.cpp:1088`). A new serial is reported by
+    /// the model set itself (`Occupy`, B727); what is left for the source is another track of the same object, which the
+    /// model set cannot see, as a re-entry may make. Matched by a source path, a weapon's wire model and the item drawn
+    /// from it were two strings that had to agree.
     /// </remarks>
-    private readonly Dictionary<int, (int Serial, string Drawn, ModelFacts Facts)> _modelFacts = [];
+    private readonly Dictionary<(int Entity, int Serial), (string Drawn, ModelFacts Facts)> _modelFacts = [];
 
-    /// <summary>Which model each track was last told about.</summary>
-    private readonly Dictionary<ScenePropTrack, string> _informed = [];
+    /// <summary>The tracks told about a model, by a report or by <see cref="InformOccupants"/>.</summary>
+    private readonly HashSet<ScenePropTrack> _informed = [];
 
     /// <summary>The occupant each slot was last seen with, so a frame asks <c>TrackFor</c> only when it may have changed.</summary>
     private readonly Dictionary<int, ScenePropTrack> _occupants = [];
 
-    /// <summary>Tells every drawn track whose model is known and which has not been told about it (B726).</summary>
+    /// <summary>Tells every drawn track never told a model its object's last report (B726).</summary>
     /// <remarks>
     /// **The engine runs `OnNewModel` on each new entity** (`c_baseanimating.cpp:1124-1178`), which the model set reports
     /// for each new serial itself (B727). A second track of the same object, which the model set sees as the same entity,
     /// would otherwise never be told and would blend its cycle with the no-model answer. **One frame late**: this runs after the frame's
     /// sample, and the engine tells the entity before its first `Interpolate`; that first frame of a track holds one sample,
     /// where the flag makes no difference.
+    ///
+    /// **Only a track never told** (D294 review 7): a told track of the same object may draw another model than the last
+    /// report (a caber before and after it is spent), and a change of model on a drawn track is reported by the model set
+    /// itself, whose last path then differs.
     /// </remarks>
     private void InformOccupants(double tick, ICollection<SceneProp> drawn)
     {
@@ -1118,8 +1123,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         foreach (SceneProp prop in drawn)
         {
-            if (!_modelFacts.TryGetValue(prop.EntityIndex, out (int Serial, string Drawn, ModelFacts Facts) reported)
-                || reported.Serial != prop.SerialNumber)
+            if (!_modelFacts.TryGetValue((prop.EntityIndex, prop.SerialNumber), out (string Drawn, ModelFacts Facts) reported))
             {
                 continue;
             }
@@ -1134,7 +1138,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 _occupants[prop.EntityIndex] = track = alive;
             }
 
-            if (!_informed.TryGetValue(track, out string? told) || !string.Equals(told, reported.Drawn, StringComparison.Ordinal))
+            if (track.Continues(prop.SerialNumber) && !_informed.Contains(track))
             {
                 Inform(track, reported.Drawn, reported.Facts);
             }
@@ -1145,7 +1149,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     private void Inform(ScenePropTrack track, string model, ModelFacts facts)
     {
         track.Describe(model, facts.PoseParameterLoops, facts.StaticProp, facts.SequenceLoops);
-        _informed[track] = model;
+        _informed.Add(track);
     }
 
     /// <summary>When each corpse expires — <c>C_TFRagdoll::ClientThink</c>'s rule.</summary>

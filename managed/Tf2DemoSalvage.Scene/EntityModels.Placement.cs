@@ -15,8 +15,8 @@ public sealed partial class EntityModelSet
     /// only consumer is the interpolator, which lives under the scene rather than beside it; the
     /// window wires the two together where it already registers every other system.
     ///
-    /// **Entity, its serial and the model drawn**: the object the engine runs it on (`C_BaseEntity::Init( entnum,
-    /// iSerialNum )`, `c_baseentity.cpp:1088`) and the model the facts are of (D294 reviews 4-6); **then which parameters wrap and
+    /// **Entity, its serial and the model drawn**: the object the engine runs it on, identified by index and serial
+    /// (`C_BaseEntity::Init( entnum, iSerialNum )`, `c_baseentity.cpp:1088`) and the model the facts are of (D294 reviews 4-6); **then which parameters wrap and
     /// whether the model is a static prop** — what `C_BaseAnimating::OnNewModel` and `PostDataUpdate` need from the
     /// studio header and cannot get anywhere else (<c>c_baseanimating.cpp:1124</c>, <c>:4740</c>) — then whether each
     /// sequence loops, which `Interpolate` sets the cycle interpolator's flag from every frame (<c>:4471-4472</c>, B726).

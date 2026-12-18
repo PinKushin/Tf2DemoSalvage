@@ -89,6 +89,28 @@ public sealed class WireCycleConformanceTests
     }
 
     /// <remarks>
+    /// **The report names its object, index and serial** (D294 reviews 6-7): the engine runs `OnNewModel` on an entity it
+    /// identifies by both (`C_BaseEntity::Init( entnum, iSerialNum )`, `c_baseentity.cpp:1088`), and the source tells only
+    /// a track of that object. Serial 5, so a dropped or defaulted serial reads 0; a skinned and a baked model, which
+    /// report by two calls.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ModelResolved_AnEntityWithASerial_ReportsItsSerial(bool skinned)
+    {
+        EntityModelSet models = new();
+        int? told = null;
+        SceneProp[] props = [new(7, "models/props_gameplay/crate.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null) { SerialNumber = 5 }];
+        Func<string, PropModels.ModelFrames> frames = skinned ? Boxed(ModelFramesFixture.OneSecondLoop) : ModelFramesFixture.BoxedTriangle;
+
+        models.ModelResolved = (_, serial, _, _, _, _) => told = serial;
+        models.Add(props, frames);
+        models.Instances(props, [], seconds: 0.5d, frustum: default);
+
+        told.ShouldBe(5);
+    }
+
+    /// <remarks>
     /// **A sequence the model does not have is played as sequence 0, and its flag is sequence 0's** — one mapping for the
     /// pose and for the interpolator. `StandardBlendingRules` sets `SetSequence( 0 )` when `GetSequence() &gt;= hdr-&gt;GetNumSeq()`
     /// (`c_baseanimating.cpp:1967-1970`), as `OnNewModel` does (`:1172-1178`), so the next `Interpolate`'s

@@ -1388,9 +1388,9 @@ public sealed class MomentPresenterTests
     /// entity drawn under the old source was never reported to the new one, whose tracks then blended with the no-model
     /// answer. The control is the same source kept, which hears nothing more.
     /// </remarks>
-    [TestCase(true, 1)]
-    [TestCase(false, 0)]
-    public void Source_SetToANewSource_HearsEveryModelAgain(bool replaced, int expected)
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Source_SetToANewSource_HearsEveryModelAgain(bool replaced)
     {
         EntityModelSet models = new() { Geometry = _ => DemoCameraSeekTests.Minigun() };
         MomentPresenter presenter = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
@@ -1411,7 +1411,7 @@ public sealed class MomentPresenterTests
 
         models.Instances(props, [], seconds: 0.1d);
 
-        (replaced ? second : first).NewModels.Count.ShouldBe(replaced ? expected : 1 + expected);
+        (replaced ? second : first).NewModels.Count.ShouldBe(1, "the source now listening has heard the model once");
     }
 
     private static MomentPresenter Presenter(out FrameLedger ledger) =>

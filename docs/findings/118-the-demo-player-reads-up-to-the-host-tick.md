@@ -5183,6 +5183,14 @@ builder changes its input:
    had heard no model of an entity already drawn, older than D294: the presenter now tells the model set to report
    everything again when its source changes (`Source_SetToANewSource_HearsEveryModelAgain`).
 
+   Review 7 (the lead) found three ways the per-slot record still lost or misplaced a report. A report was dropped when
+   no track of the slot covered the frame, and the model set never sends it again. A report for another object in the
+   slot overwrote the occupant's. And a told track of the same object was told the last report even when it draws
+   another model. So the record is now per object (slot and serial), kept whether or not a track covers the frame, and
+   only a track never told is told from it, and only when that track is the prop's object. A change of model on a
+   drawn track needs nothing here: the model set reports it, since its last path for the slot differs. Sonnet found no
+   test carried a real serial through the model set's report (`ModelResolved_AnEntityWithASerial_ReportsItsSerial`).
+
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a
    track's listing lock unchunked where the window's classifier yields to frames (B933). `PoseParameterLoops` and
@@ -5195,7 +5203,9 @@ builder changes its input:
    `m_flAnimTime` (`:5466-5468`, the stamp at `:5525`), so the next frame with a header advances the whole interval
    at its own rate (`:5480`, `:5492-5493`), which is the model now only when no other model came between. The
    flags-only `OnNewModel` keeps the earlier model's layer looping and rate, which only tests call without facts. A
-   model said out of order is not tested for what it carries over; the build never says one. The posing thread does
+   model said out of order is not tested for what it carries over; the build never says one. Whether a track ever had a
+   `.mdl` is asked of the whole track, so on a track still being built an early headerless span's answer turns when a
+   later `.mdl` arrives; step 3 builds ahead of every reader. The posing thread does
    not yet FOLLOW the walk: it still runs free from the first tick, which is step 3's, when the recording is the
    walk's.
 3. **The builder observes the walker host**: the one remaining builder takes each command's messages and applied

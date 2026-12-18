@@ -273,6 +273,99 @@ public sealed class TimelineMomentsTests
     }
 
     /// <remarks>
+    /// **A report made while no track of the slot covers the frame is kept for its object** (D294 review 7, the lead): the
+    /// model set reports once, so a report dropped there is never heard again, and the object's later track blended
+    /// straight, 0.5 where the loop's is 0.
+    /// </remarks>
+    [Test]
+    public void PropsAt_AReportBetweenTwoTracksOfAnObject_IsToldTheLaterTrack()
+    {
+        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
+
+        ScenePropTrack early = new(entityIndex: 7, "models/weapons/c_models/c_shotgun/c_shotgun.mdl");
+        early.Add(100, new ScenePose { Sequence = 4 });
+        early.End(200);
+
+        ScenePropTrack late = Blending(300, serial: 0);
+        TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
+
+        moments.PropsAt(250, new List<SceneProp>());
+        moments.OnNewModel(7, 0, "models/weapons/c_models/c_shotgun/c_shotgun.mdl", [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+
+        moments.PropsAt(305 + delay, new List<SceneProp>());
+
+        late.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+    }
+
+    /// <remarks>
+    /// **Each object's report is its own** (D294 review 7, the lead). Slot 7 holds object 1 while object 1's model is
+    /// reported, then object 0's, then another of object 1's: object 1's track is told only its own, a model whose
+    /// sequence 4 does not loop (0.5), and object 0's later track is told object 0's, which does (0). Told regardless of
+    /// serial, object 1's track took object 0's report of the same model; kept per slot, object 0's report was
+    /// overwritten by object 1's next.
+    /// </remarks>
+    [Test]
+    public void OnNewModel_TwoObjectsOfOneSlot_TellsEachTrackItsOwnObjectsReport()
+    {
+        const string Model = "models/weapons/c_models/c_shotgun/c_shotgun.mdl";
+        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
+
+        ScenePropTrack early = Blending(100, serial: 1);
+        early.FactsUnknown(100, Model);
+        early.End(200);
+
+        ScenePropTrack late = Blending(300, serial: 0);
+        TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
+
+        moments.PropsAt(105 + delay, new List<SceneProp>());
+        moments.OnNewModel(7, 1, Model, [], staticProp: false, sequenceLoops: _ => false);
+        moments.OnNewModel(7, 0, Model, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+        moments.OnNewModel(7, 1, "models/other.mdl", [], staticProp: false, sequenceLoops: _ => false);
+
+        moments.PropsAt(305 + delay, new List<SceneProp>());
+
+        early.At(105d + delay).ShouldNotBeNull().Cycle.ShouldBe(0.5f, 1e-4f);
+        late.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+    }
+
+    /// <remarks>
+    /// **A told track is not told its object's later report** (D294 review 7, the lead). The first track of object 0 draws
+    /// model X, whose sequence 4 loops; its later track draws Y, which does not. Revisited, the first track keeps X's loop
+    /// (0); told the last report, Y, it blended straight (0.5). A change of model on a drawn track is the model set's to
+    /// report, its last path then differing.
+    /// </remarks>
+    [Test]
+    public void PropsAt_ATrackRevisitedAfterItsObjectReportsAnotherModel_KeepsItsOwn()
+    {
+        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
+
+        ScenePropTrack early = Blending(100, serial: 0);
+        early.End(200);
+
+        ScenePropTrack late = Blending(300, serial: 0);
+        TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
+
+        moments.PropsAt(105 + delay, new List<SceneProp>());
+        moments.OnNewModel(7, 0, "models/x.mdl", [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+
+        moments.PropsAt(305 + delay, new List<SceneProp>());
+        moments.OnNewModel(7, 0, "models/y.mdl", [], staticProp: false, sequenceLoops: _ => false);
+
+        moments.PropsAt(105 + delay, new List<SceneProp>());
+
+        early.At(105d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+    }
+
+    /// <summary>A weapon track of slot 7 whose sequence 4 runs 0.9 then 0.1 ten ticks apart: 0.5 straight, 0 looped.</summary>
+    private static ScenePropTrack Blending(int from, int serial)
+    {
+        ScenePropTrack track = new(entityIndex: 7, "models/weapons/v_models/v_shotgun_soldier.mdl", serial);
+        track.Add(from, new ScenePose { Cycle = 0.9f, Sequence = 4 });
+        track.Add(from + 10, new ScenePose { Cycle = 0.1f, Sequence = 4 });
+        return track;
+    }
+
+    /// <remarks>
     /// **The wiring, which is the only level that could catch this one** (B395).
     /// `RagdollBodygroupConformanceTests` proves `RagdollProps.Fill` computes a corpse's
     /// `m_nBody` when it is handed an appearance and a part table; it says nothing about whether
