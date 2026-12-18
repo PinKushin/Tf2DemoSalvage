@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Container;
@@ -211,6 +212,60 @@ public sealed class RecorderPredictionInputTests
         (Prediction().FrameThrough(102, input, list) is not null).ShouldBe(predicts);
     }
 
+    /// <summary>
+    /// The host's own list answers the server's convars (D283 group G): its `sv_gravity` as read, the engine's global
+    /// state when prediction runs, where the timeline's are the defaults. At 400 two commands fall 12; the control, with no
+    /// `net_SetConVar`, falls 24.
+    /// </summary>
+    /// <param name="gravity">The `sv_gravity` the host has read; null for none.</param>
+    /// <param name="fallen">The vertical velocity prediction leaves.</param>
+    [TestCase(null, -24f)]
+    [TestCase("400", -12f)]
+    public void FrameThrough_AHostsListWithItsConVars_MovesUnderThem(string? gravity, float fallen)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        Core.Net.ServerConVars conVars = new();
+        if (gravity is not null)
+        {
+            conVars.Apply(new Core.Net.SetConVarMessage([new("sv_gravity", gravity)]));
+        }
+
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ConVars = conVars });
+
+        Prediction().FrameThrough(102, input, list).ShouldNotBeNull().Commands[^1].Velocity.Z.ShouldBe(fallen);
+    }
+
+    /// <summary>
+    /// The host's own list answers `IsLoser()` (D283 group G), off its game rules: a red recorder ducking on the ground
+    /// after blue's win cannot move (`CTFGameMovement::HandleDuckingSpeedCrop`, `tf_gamemovement.cpp:3375-3383`), and with
+    /// no game rules proxy received `TFGameRules()` is null and he is no loser (`tf_player_shared.cpp:13659`), so he
+    /// moves. The timeline carries no rules in either case.
+    /// </summary>
+    /// <param name="rulesReceived">Whether the list has received the proxy.</param>
+    /// <param name="moves">Whether the command moves him along the ground.</param>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void FrameThrough_AHostsListWithItsGameRules_CropsALosersDuck(bool rulesReceived, bool moves)
+    {
+        const int OnGroundDucking = 3; // FL_ONGROUND | FL_DUCKING, const.h:148-149
+        const uint InDuck = 1 << 2; // IN_DUCK, in_buttons.h
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        RecordedUserCommand command = Command(101, 6);
+        input.ReadUserCmd(command with { Command = command.Command with { ForwardMove = 400f, Buttons = InDuck } });
+        ClientEntityList list = WithRecorder(
+            new(_ => false) { Input = input, GameRules = new GameRulesState(5, SceneTeams.Blu, false, -1, rulesReceived) },
+            flags: OnGroundDucking);
+        list.Get(Recorder.EntityIndex)!.NetworkOrigin[2] = 0.03125f; // standing on the floor, as TfGameMovementConformanceTests.Standing
+        MapLevel floor = new(
+            null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,
+            [], [], [], [], null, default);
+
+        PredictedCommand ran = Prediction(level: floor).FrameThrough(101, input, list).ShouldNotBeNull().Commands.ShouldHaveSingleItem();
+
+        (ran.Velocity.X != 0f).ShouldBe(moves);
+    }
+
     /// <summary>The list with the recorder's client entity as <see cref="Recorder"/> is on the timeline, his flags given.</summary>
     private static ClientEntityList WithRecorder(ClientEntityList list, int flags = 0)
     {
@@ -285,7 +340,7 @@ public sealed class RecorderPredictionInputTests
 
     private static readonly ScenePlayer Recorder = new(1, 0f, 0f, 1000f, 2, 125, 1, Flags: 0, MaxSpeed: 400f);
 
-    private static RecorderPrediction Prediction(int? pausedFrom = null, ScenePlayer? player = null)
+    private static RecorderPrediction Prediction(int? pausedFrom = null, ScenePlayer? player = null, MapLevel? level = null)
     {
         ScenePlayer recorder = player ?? Recorder;
         ClientClock clock = new();
@@ -302,9 +357,9 @@ public sealed class RecorderPredictionInputTests
             Interval,
             clock);
 
-        MapLevel level = RecorderPredictionFlagLayoutTests.EmptyWorld();
+        MapLevel world = level ?? RecorderPredictionFlagLayoutTests.EmptyWorld();
 
-        return new RecorderPrediction(timeline, () => level);
+        return new RecorderPrediction(timeline, () => world);
     }
 
     private static CommandBuffer Buffer(params int[] sequences)

@@ -348,7 +348,9 @@ public sealed class ClientEntityPackets(
             list.GameRules = new GameRulesState(
                 state.Integer("DT_TeamplayRoundBasedRules.m_iRoundState") ?? rules.RoundState,
                 state.Integer("DT_TeamplayRoundBasedRules.m_iWinningTeam") ?? rules.WinningTeam,
-                state.Integer("DT_TFGameRules.m_bPowerupMode") is { } powerup ? powerup != 0 : rules.PowerupMode);
+                state.Integer("DT_TFGameRules.m_bPowerupMode") is { } powerup ? powerup != 0 : rules.PowerupMode,
+                state.Integer("DT_TFGameRules.m_nMatchGroupType") ?? rules.MatchGroup,
+                Exists: true);
         }
 
         if (entity.IsTfWeapon)

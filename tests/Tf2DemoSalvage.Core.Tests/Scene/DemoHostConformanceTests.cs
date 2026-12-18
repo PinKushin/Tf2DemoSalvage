@@ -243,6 +243,7 @@ public sealed class DemoHostConformanceTests
         }
 
         (host.TouchedPoint, host.SpectatorGuiShown, host.ConVars.Value("sv_maxspeed")).ShouldBe((-1, false, "320"), "the control: before the packet");
+        ServerConVars handed = host.Entities.ShouldNotBeNull().ConVars.ShouldNotBeNull();
 
         while (!host.Stopped)
         {
@@ -250,6 +251,10 @@ public sealed class DemoHostConformanceTests
         }
 
         (host.TouchedPoint, host.SpectatorGuiShown, host.ConVars.Value("sv_maxspeed")).ShouldBe((2, true, "400"));
+
+        // The list is handed a new set when one is read, never the old one changed: prediction keys its movement convars
+        // on the instance it was handed (D283 group G).
+        (handed.Value("sv_maxspeed"), host.Entities.ConVars?.Value("sv_maxspeed")).ShouldBe(("320", "400"));
         (timeline.TouchedPointAt(102), timeline.SpectatorGuiShownAt(102), timeline.ServerConVarsAt(102).Value("sv_maxspeed")).ShouldBe((2, true, "400"));
     }
 

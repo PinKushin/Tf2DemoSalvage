@@ -1560,7 +1560,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// The game rules as the proxy last sent them (B862): `m_iRoundState`, `m_iWinningTeam`
     /// (`teamplayroundbased_gamerules.cpp:87-89`) and `m_bPowerupMode` (`tf_gamerules.cpp:1467`).
     /// </summary>
-    public GameRulesState GameRules { get; set; }
+    public GameRulesState GameRules { get; set; } = new(0, 0, false);
 
     /// <summary>The server's replicated convars as the host last read them; null where no host sets them.</summary>
     public Net.ServerConVars? ConVars { get; set; }

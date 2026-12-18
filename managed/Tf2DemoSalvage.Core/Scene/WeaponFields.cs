@@ -189,7 +189,11 @@ public readonly record struct WeaponUnpredicted(
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
 /// <param name="WinningTeam">`m_iWinningTeam`.</param>
 /// <param name="PowerupMode">`m_bPowerupMode`.</param>
-public readonly record struct GameRulesState(int RoundState, int WinningTeam, bool PowerupMode);
+/// <param name="MatchGroup">`m_nMatchGroupType` (`tf_gamerules.cpp:1536`), `k_eTFMatchGroup_Invalid` (-1) unsent.</param>
+/// <param name="Exists">
+/// Whether a game rules proxy has been received: `TFGameRules()` is null without one, which `IsLoser` asks (`:13659`).
+/// </param>
+public readonly record struct GameRulesState(int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false);
 
 /// <summary>
 /// A TF weapon's crit roll state the client keeps for itself (B862): neither sent nor in the prediction data

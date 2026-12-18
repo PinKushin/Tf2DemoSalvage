@@ -5466,3 +5466,23 @@ the timeline's player fails that test. Two
 differences from the timeline's player are the timeline's gaps, not this record's: its team and class come from the
 player resource, where the engine's prediction reads the entity's own, and an unsent velocity is null there and zero
 on the entity, as the engine's zeroed field is.
+
+**What the host's prediction still read off the timeline (2026-12-18, after B958).** A census of `RecorderPrediction`'s
+host path found seven reads left: the server's convars, the game rules for `IsLoser()`, the world (brush entities, other
+players and buildings, the round state the brush filter asks), the stun's start (`m_flStunEnd`, client state stamped in
+`OnDataChanged`), the stun fade's earlier state, the deploy time's earlier active weapon, and his items (step 4, by the
+owner's choice). The first two moved first, being values the list already held. The engine's convars and game rules are
+globals when prediction runs, so the host's ask reads the list's as read so far, where the timeline's ask read the convars
+at the command tick and the rules at the packet. The list's game rules now carry `m_nMatchGroupType` and whether a proxy
+has arrived at all, since `IsLoser()` returns false on a null `TFGameRules()` (`tf_player_shared.cpp:13659`); a proxy
+that is deleted later is not cleared, which no demo has shown. Two tests run the host's ask: `sv_gravity` 400 halves the
+fall, and a red recorder ducking after blue's win cannot move (`tf_gamemovement.cpp:3375-3383`) while without the proxy he
+does. Each reddened when its read was sent back to the timeline.
+
+Writing the convar test found a host bug. The host handed the list its own mutable convar set, so prediction's cache of
+movement convars, keyed on the instance, would never have seen a change (the weapons, the only reader until now, ask each
+value afresh). Handing over the snapshot instead, the list kept the
+old snapshot until the next frame start, so a prediction later in the same frame would read the convars from before the
+message. The host now hands the list each new snapshot as the message is read, and the host test checks both the old
+snapshot unchanged and the new value on the list; dropping the handover reddens it. The other reads (world, stun, deploy
+time) are client state or entities and come next.

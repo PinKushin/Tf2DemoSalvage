@@ -481,12 +481,14 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
 
     /// <summary>
     /// `CTFGameRulesProxy` carries `m_iRoundState` and `m_iWinningTeam` (`teamplayroundbased_gamerules.cpp:87-89`) and
-    /// `m_bPowerupMode` (`tf_gamerules.cpp`) into the list; the control is the same table on another class, which leaves
-    /// the list's rules untouched.
+    /// `m_bPowerupMode` and `m_nMatchGroupType` (`tf_gamerules.cpp:1536`) into the list, and that it exists, which is
+    /// `TFGameRules()` being non-null; the control is the same table on another class, which leaves the list's rules
+    /// untouched, with no proxy.
     /// </summary>
-    [TestCase("CTFGameRulesProxy", 5, 3, true)]
-    [TestCase("CTFPlayer", 0, 0, false)]
-    public void Apply_TheGameRulesProxy_TakesTheRulesTheAttackReads(string className, int roundState, int winningTeam, bool powerup)
+    [TestCase("CTFGameRulesProxy", 5, 3, true, 2, true)]
+    [TestCase("CTFPlayer", 0, 0, false, -1, false)]
+    public void Apply_TheGameRulesProxy_TakesTheRulesTheAttackReads(
+        string className, int roundState, int winningTeam, bool powerup, int matchGroup, bool exists)
     {
         ClientEntityList list = new(_ => true);
         ClientEntityPackets packets = new(list, _ => false);
@@ -500,12 +502,13 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                 Property(0, "DT_TeamplayRoundBasedRules", "m_iRoundState", PropertyValue.FromInt(5)),
                 Property(1, "DT_TeamplayRoundBasedRules", "m_iWinningTeam", PropertyValue.FromInt(3)),
                 Property(2, "DT_TFGameRules", "m_bPowerupMode", PropertyValue.FromInt(1)),
+                Property(3, "DT_TFGameRules", "m_nMatchGroupType", PropertyValue.FromInt(2)),
             ]);
         table.SetClassName(1, className);
         table.Apply(rules);
         packets.Apply([rules], table, Clock);
 
-        list.GameRules.ShouldBe(new GameRulesState(roundState, winningTeam, powerup));
+        list.GameRules.ShouldBe(new GameRulesState(roundState, winningTeam, powerup, matchGroup, exists));
     }
 
     /// <summary>

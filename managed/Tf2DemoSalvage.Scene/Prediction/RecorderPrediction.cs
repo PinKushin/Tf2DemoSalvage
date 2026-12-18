@@ -36,6 +36,9 @@ public sealed class RecorderPrediction
     private ServerConVars? _convarsFrom;
     private MovementConVars _convars = MovementConVars.Defaults;
 
+    /// <summary>Valve's defaults, for a host list no host has handed its convars.</summary>
+    private static readonly ServerConVars NoConVars = new();
+
     private MapLevel? _brushLevel;
     private IReadOnlyList<(ScenePropTrack Track, int HeadNode)> _brushTracks = [];
     private double _askedTick = double.NaN;
@@ -466,7 +469,8 @@ public sealed class RecorderPrediction
 
         AttributeHooks? hooks = Hooks?.Invoke();
         MovementWorld world = MovementWorld.At(_timeline, _brushTracks, level, packet.Tick, recorder);
-        ServerConVars serverConVars = _timeline.ServerConVarsAt(tick);
+        // The host's convars as read so far, as the engine's are global state (D283 group G); the timeline's at the tick.
+        ServerConVars serverConVars = globals.Host is { } global ? global.ConVars ?? NoConVars : _timeline.ServerConVarsAt(tick);
 
         if (!ReferenceEquals(serverConVars, _convarsFrom))
         {
@@ -538,7 +542,9 @@ public sealed class RecorderPrediction
             CurrentTauntMoveSpeed = recorder.CurrentTauntMoveSpeed ?? 0f,
             VehicleReverseTime = recorder.VehicleReverseTime ?? float.MaxValue,
             GrapplingHook = grapple,
-            IsLoser = IsLoserAt(_timeline, recorder, packet.Tick, tick),
+            IsLoser = globals.Host is { } ruled
+                ? IsLoserOn(ruled.GameRules, serverConVars, recorder)
+                : IsLoserAt(_timeline, recorder, packet.Tick, tick),
             LastDeployTime = recorder.ActiveWeapon is { } active
                 ? LastDeployTime(
                     read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), player.TickBase,
@@ -605,11 +611,35 @@ public sealed class RecorderPrediction
     /// <returns>Whether the recorder is a loser.</returns>
     /// <remarks>One step, so the packet path's wiring — which ConVars, which ticks — has a test (B823 review 4, Fable).</remarks>
     internal static bool IsLoserAt(DemoTimeline timeline, RecorderInputs recorder, int packetTick, int commandTick) =>
+        IsLoser(
+            timeline.ServerConVarsAt(commandTick),
+            timeline.RulesAt(packetTick).IsMatchTypeCompetitive,
+            timeline.RoundStateAt(packetTick),
+            timeline.RulesAt(packetTick).WinningTeam,
+            recorder);
+
+    /// <summary>
+    /// <c>m_Shared.IsLoser()</c> as the host's prediction asks it (D283 group G): the host's game rules and convars as read
+    /// so far, which are the client's globals when prediction runs. No proxy is the engine's null <c>TFGameRules()</c>.
+    /// </summary>
+    /// <param name="rules">The host's game rules.</param>
+    /// <param name="conVars">The host's convars.</param>
+    /// <param name="recorder">The recorder.</param>
+    /// <returns>Whether the recorder is a loser.</returns>
+    internal static bool IsLoserOn(GameRulesState rules, ServerConVars conVars, RecorderInputs recorder) =>
+        IsLoser(
+            conVars,
+            SceneGameRules.MatchTypeCompetitive(rules.MatchGroup),
+            rules.Exists ? rules.RoundState : null,
+            rules.WinningTeam,
+            recorder);
+
+    private static bool IsLoser(ServerConVars conVars, bool matchTypeCompetitive, int? roundState, int? winningTeam, RecorderInputs recorder) =>
         LoserState.IsLoser(
-            alwaysLoser: timeline.ServerConVarsAt(commandTick).GetBool(LoserState.AlwaysLoserConVar),
-            matchTypeCompetitive: timeline.RulesAt(packetTick).IsMatchTypeCompetitive,
-            roundState: timeline.RoundStateAt(packetTick),
-            winningTeam: timeline.RulesAt(packetTick).WinningTeam,
+            alwaysLoser: conVars.GetBool(LoserState.AlwaysLoserConVar),
+            matchTypeCompetitive: matchTypeCompetitive,
+            roundState: roundState,
+            winningTeam: winningTeam,
             team: recorder.Team,
             playerClass: recorder.PlayerClass,
             conditions: recorder.Conditions,

@@ -379,7 +379,7 @@ public sealed class DemoHost : IDisposable
         if (Entities is { } counted)
         {
             counted.FrameCount = _frameCount;
-            counted.ConVars = _conVars;
+            counted.ConVars = ConVars;
         }
 
         // `FRAME_START` runs before the frame's ticks (`CEngine::Frame` before `HostState_Frame`), and there
@@ -927,6 +927,13 @@ public sealed class DemoHost : IDisposable
                 // messages, which a reader asking every frame relies on (B848).
                 _conVars.Apply(conVars);
                 ConVars = _conVars.Snapshot();
+
+                // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
+                if (Entities is { } reading)
+                {
+                    reading.ConVars = ConVars;
+                }
+
                 break;
 
             // `CHudControlPointIcons::FireGameEvent` as the event is read: the local player's touches only (:874-891).
@@ -1009,7 +1016,7 @@ public sealed class DemoHost : IDisposable
         if (Entities is { } predicting)
         {
             predicting.ClientPredicts = _conVars.GetBool(ClientPredictConVar);
-            predicting.ConVars = _conVars;
+            predicting.ConVars = ConVars;
             if (snapshot.IsDelta)
             {
                 // First `CL_RunPrediction` where `NET_IsMultiplayer() || lastoutgoingcommand == command_ack`: the flag holds
