@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -905,5 +906,52 @@ public sealed class ClientEntityPredictionConformanceTests
         packets.Apply(entities, table, new ClientFrameClock(0.1f, 0.1f, 0.1f));
 
         (list.Get(10)!.Predictable, list.Get(Local)?.Predictable ?? false).ShouldBe((predictable, false));
+    }
+
+    /// <summary>
+    /// The frame before he is predictable (B958): his weapon already is (B959), and nothing in `_Update` or
+    /// `PerformPrediction` asks about him (`prediction.cpp:1742-1788`, `:1570-1698`), so the pass runs. `RunSimulation`
+    /// simulates only predictables (`:1223-1273`), but a weapon he carries has him as its move parent, and
+    /// `CBaseEntity::PhysicsSimulate` simulates the parent first (`physics_main_shared.cpp:1794-1797`): his
+    /// `C_BasePlayer::PhysicsSimulate` runs his command (`c_baseplayer.cpp:2381`) unless he was already simulated this
+    /// tick (`:2351-2355`). `RunSimulation` resets that guard only on predictables (`:1213-1220`), so of the frame's two
+    /// commands only the first moves him. The control: a weapon with no move parent simulates alone, and he does not move.
+    /// Both walk the two commands, so `m_nCommandsPredicted` is 2 (`:1648`) and caps the next frame's `skipahead`
+    /// (`:1450-1452`): with three outstanding and none acknowledged, it skips two.
+    /// </summary>
+    [TestCase(true, 100f, new[] { 1 })]
+    [TestCase(false, 0f, new int[0])]
+    public void RunPrediction_BeforeHeIsPredictableWithAPredictableWeaponOnHim_RunsOnlyHisFirstCommand(
+        bool carried, float x, int[] simulated)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(
+            list, _ => false, animating: _ => true, player: state => state.ClassId == 1, tfWeapon: state => state.ClassId == 2);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedProperty ownerHandle = new(
+            1, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), "DT_BaseCombatWeapon", null),
+            PropertyValue.FromInt(Local | (Serial << EntityState.EdictBitCount)));
+        DecodedEntity[] entities =
+        [
+            new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]),
+            new DecodedEntity(10, 2, Serial, EntityUpdateType.Enter, [Origin(0f), ownerHandle]),
+        ];
+        foreach (DecodedEntity entity in entities)
+        {
+            table.Apply(entity);
+        }
+
+        packets.Apply(entities, table, new ClientFrameClock(0.1f, 0.1f, 0.1f));
+        ClientEntity him = list.Get(Local)!;
+        ClientEntity weapon = list.Get(10)!;
+        weapon.MoveParent = carried ? him : null;
+        List<int> ran = [];
+        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence ?? -1);
+
+        list.RunPrediction(Commands((1, 100f), (2, 200f)));
+
+        (him.Predictable, weapon.Predictable, him.Origin[0]).ShouldBe((false, true, x));
+        ran.ShouldBe(simulated);
+        list.PredictionSkip(3).ShouldBe(2);
     }
 }

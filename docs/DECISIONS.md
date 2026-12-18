@@ -12525,8 +12525,12 @@ bugs, and the owner corrected it at once: *"like a lot of bugs are because we ar
 dont waste time on shit that doesnt have to do with the refactor. but if these bugs are in the new code, and not the
 old, they do have to be fixed for the refactor"*. So the line is which system the bug is in: a bug in the host (the new
 code) is refactor work and is fixed; a bug only in the old timeline, or one that exists only because both systems run
-side by side, is not worked on, and goes when the timeline does. B958, B959 and B960 are all in the host, so all three
-are fixed.
+side by side, is not worked on, and goes when the timeline does. He then drew the line exactly: *"if the host bug isnt
+a bug the old timeline had, yes. if the bug was also in the old timeline so a new release with the new refactor wont be
+worse than the current release, its fine to file"*. So the test is D285's: would the release be worse. A host bug the
+timeline did not have is fixed before the merge; a host bug the timeline shares is filed. B959 (fixed) and B958 (the
+timeline ran every first-frame command, the host runs none, the engine one) are new; B960 (no ground-entity rewind)
+the timeline shares, so it is filed.
 
 ## D290 — B862's own shots and its weapon-field error check get their own bugs; both block the main merge (2026-12-16)
 

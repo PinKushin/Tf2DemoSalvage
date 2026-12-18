@@ -1029,10 +1029,8 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             return;
         }
 
-        if (!local.Predictable)
-        {
-            return;
-        }
+        // Nothing asks whether he is predictable (`:1742-1788`, `:1570-1698`): the pass runs for whatever is, and
+        // `Perform` decides whether a command reaches him (B958).
 
         // Prediction starts from what the packet left, never from an interpolated value (`:1454-1455`, `:1476-1478`,
         // `:1781-1784`): for a field this port does not simulate, the original data and every predicted frame agree.
@@ -1077,6 +1075,21 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>.</summary>
     private void Perform(ClientEntity local, PredictedFrame predicted, int skip)
     {
+        // Before he is predictable his command reaches him only through a predictable carried on him: its
+        // `PhysicsSimulate` simulates its move parent first (`physics_main_shared.cpp:1794-1797`), and his
+        // `m_nSimulationTick` guard (`c_baseplayer.cpp:2351-2355`), which `RunSimulation` resets only on predictables
+        // (`prediction.cpp:1213-1220`), lets one command through a tick. He is never simulated before that frame (his guard
+        // starts at -1, `c_baseentity.cpp:943`), and the frame is the one tick, so the first walked command is the one
+        // (B958). Of the three kinds this port predicts, only a TF weapon has a move parent, and it is its owner.
+        bool reachesHim = local.Predictable;
+        if (!reachesHim)
+        {
+            foreach (ClientEntity entity in All)
+            {
+                reachesHim |= entity.Predictable && entity.MoveParent == local;
+            }
+        }
+
         // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
         // past the outgoing command (`:1617-1618`).
         for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
@@ -1090,27 +1103,40 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
             }
 
             PredictedCommand command = predicted.Commands[index];
-            (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
-            (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
-            local.Velocity[0] = command.Velocity.X;
-            local.Velocity[1] = command.Velocity.Y;
-            local.Velocity[2] = command.Velocity.Z;
 
-            // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its effects
-            // only the first time it is predicted (`:1208`, `:1632`, `:1675`).
-            bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
-            CommandSimulation?.Invoke(this, command, first);
+            // `curtime` is his tick base as the command starts (`:1635`): what a command run before left, his networked
+            // one when none reaches him.
+            float changeTime = local.Predictable ? command.ChangeTime(IntervalPerTick) : local.TickBase * IntervalPerTick;
+            bool runsHim = local.Predictable || (reachesHim && index == skip);
+            if (runsHim)
+            {
+                (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
+                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
+                local.Velocity[0] = command.Velocity.X;
+                local.Velocity[1] = command.Velocity.Y;
+                local.Velocity[2] = command.Velocity.Z;
+
+                // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
+                // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
+                bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
+                CommandSimulation?.Invoke(this, command, first);
+            }
+
+            // `cmd->hasbeenpredicted = true` for every walked command, whether it reached him or not (`:1675`).
             if (command.Sequence is { } predictedNow)
             {
                 Input.MarkPredicted(predictedNow, command.Paused);
             }
 
-            float changeTime = command.ChangeTime(IntervalPerTick);
             ClientFrameClock latch = new(changeTime, IntervalPerTick, changeTime);
 
             // Every predictable, him first (`:1223-1277`); only a player-simulated one is skipped, and only a beam is
             // (`beam_shared.cpp:570`), which this list does not hold.
-            OnLatchInterpolatedVariables(local, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+            if (local.Predictable)
+            {
+                OnLatchInterpolatedVariables(local, ClientEntity.LatchSimulationVar | ClientEntity.LatchAnimationVar, latch, omitLastNetworked: true);
+            }
+
             foreach (ClientEntity entity in All)
             {
                 if (entity.Predictable && entity != local)
@@ -1120,7 +1146,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 }
             }
 
-            local.TickBase = command.TickBaseAfter;
+            // `RunCommand` advances his tick base (`:975-978`), only where it ran.
+            if (runsHim)
+            {
+                local.TickBase = command.TickBaseAfter;
+            }
 
             // `StorePredictionResults( i − 1 )` (`:1646`), then `m_nCommandsPredicted = i` (`:1648`).
             foreach (ClientEntity entity in All)
@@ -1135,10 +1165,11 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             // `m_nFinalPredictedTick = m_nTickBase` at the outgoing command (`:1650-1653`): his tick base after it, one tick
             // past the time it ran at, or at it when it ran paused (`if ( gpGlobals->frametime > 0 ) m_nTickBase++`,
-            // `:975-978`; B949); none when the loop stops short.
+            // `:975-978`; B949), or where his networked one stands when no command reached him (B958); none when the loop
+            // stops short.
             if (index == predicted.Outstanding - 1)
             {
-                local.FinalPredictedTime = command.TickBaseAfter * IntervalPerTick;
+                local.FinalPredictedTime = local.TickBase * IntervalPerTick;
             }
         }
     }

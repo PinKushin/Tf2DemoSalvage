@@ -50541,7 +50541,7 @@ predictable one frame late, on every creation and change of owner; the timeline 
 whether entity order inside a packet changes which frame that is. Belongs with B958, whose window is not empty of
 predictables once this is fixed. Before group G merges (D246).
 
-## B958 — before the local player is predictable, the host skips the prediction pass the engine still runs for everything else (2026-12-18) — OPEN
+## B958 — before the local player is predictable, the host skips the prediction pass the engine still runs for everything else (2026-12-18) — FIXED
 
 **Read** (`prediction.cpp`; group G step 3 reviews, rounds 1 and 2): `_Update` returns for no local player, an invalid
 frame and `cl_predict 0` (`:1746-1768`), then restores and calls `PerformPrediction` (`:1781-1787`). Nothing there asks
@@ -50573,6 +50573,24 @@ Sonnet):
 The ground entity step (`:1584-1591`) is missing whether he is predictable or not: B960. **The fix's shape**: no early
 return on him; the pass runs, and only his own simulation is skipped, as `RunSimulation` skips anything not on the list.
 *Not checked*: how many frames the window holds on a real demo (the first frame only, per finding 118).
+
+**And one command does move him** (the lead, reading for the fix; *corrects the first paragraph's "no command moves
+him"*): a predictable carried weapon's `CBaseEntity::PhysicsSimulate` simulates its move parent first
+(`physics_main_shared.cpp:1794-1797`), which is his `C_BasePlayer::PhysicsSimulate`, and that runs `RunCommand` for
+the local player with no predictable check (`c_baseplayer.cpp:2340-2387`). His `m_nSimulationTick` guard (`:2351-2355`)
+is reset only on predictables (`prediction.cpp:1213-1220`), so after the first command it holds the frame's one tick
+and the rest return. The timeline ran every command of that frame; the host ran none; the engine runs one: new in the
+host, so fixed before the merge (D289 addendum).
+
+**Fixed** (group G): the early return is gone. `Perform` walks every command: it marks each predicted, latches and
+stores the predictables, and counts `m_nCommandsPredicted`; his command runs (origin, `CommandSimulation`, tick base)
+only when he is predictable, or for the first walked command when a predictable has him as its move parent. Latch time
+and `m_nFinalPredictedTick` read his tick base as it stands (`:1635`, `:1650-1653`). `ponytail:` the guard is held as
+"the first walked command" rather than his `m_nSimulationTick`, equivalent because his guard is still -1
+(`c_baseentity.cpp:943`) on the one frame the window holds, and only a TF weapon of the three kinds this port predicts
+has a move parent, its owner. Tested by `RunPrediction_BeforeHeIsPredictableWithAPredictableWeaponOnHim_RunsOnlyHisFirstCommand`
+(carried: one command, his origin moved, skip of 2 next frame; not carried: none). *Not ported*: `Untouch` (`:1643`) and
+`RemoveStalePredictedEntities` (`:1778`) in that window; *not checked*: whether the host runs either anywhere.
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
 

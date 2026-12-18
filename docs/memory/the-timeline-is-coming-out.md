@@ -23,7 +23,8 @@ timeline-only gap found: one line in the risk entry pointing at the D283 step th
 
 **Second correction, 2026-12-18 (D289 addendum):** *"thats all we are supoposd to be doing right now, is getting this
 refactor done and the old timeline BS out"*, then, correcting a reading that parked host bugs: *"if these bugs are in
-the new code, and not the old, they do have to be fixed for the refactor"*. Test: which system is the bug in. Host (new
-code): fix, it is the refactor. Old timeline only, or only from running both side by side: no work, goes with the
-timeline. Related:
+the new code, and not the old, they do have to be fixed for the refactor"* and *"if the bug was also in the old
+timeline so a new release with the new refactor wont be worse than the current release, its fine to file"*. Test (D285):
+would the release be worse. Host bug the timeline lacked: fix before merge. Host bug the timeline shares: file. Old
+timeline only, or only from running both: no work, goes with the timeline. Related:
 [[a-filed-part-is-not-split-off-to-merge]], [[ask-the-owner-in-plain-words]].
