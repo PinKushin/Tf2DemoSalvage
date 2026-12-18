@@ -50506,7 +50506,30 @@ an empty `dem_packet` and reported 0. *Not established why*: the likely reading 
 info does not frame back as one, but that was not checked. A console command, which waits as a packet does, carries the
 case.
 
-## B958 — before the local player is predictable, the host skips the prediction bookkeeping the engine still does (2026-12-18) — OPEN
+## B960 — the host's prediction never moves his ground entity chain back to its last received position (2026-12-18) — OPEN
+
+**Read** (`prediction.cpp`; Sonnet, group G step 3 review round 3): `PerformPrediction` first walks the local player's
+ground entity and its move parents, calling `MoveToLastReceivedPosition` on each with an index above 0 (`:1584-1591`),
+so a lift or train he stands on is predicted against from its networked position, not its interpolated one.
+`ClientEntityList.RunPrediction` and `Perform` have no such step, whether he is predictable or not. Older than group G
+step 3 (B862). *Not checked*: whether the port's restore already leaves those entities at their networked origin by
+another route, which would make this a difference in name only.
+
+## B959 — the host makes an entity predictable only in its `OnDataChanged`, a frame after the engine's `PostDataUpdate` (2026-12-18) — OPEN
+
+**Read** (`c_baseentity.cpp`, `tf_weaponbase.cpp`; Fable, group G step 3 review round 3): `C_BaseEntity::PostDataUpdate`
+calls `CheckInitPredictable( "PostDataUpdate" )` (`c_baseentity.cpp:2622`) as well as `OnDataChanged` does (`:3312`). A
+TF weapon's `ShouldPredict` is true once its owner is the local player (`tf_weaponbase.cpp:3433-3441`), and
+`s_pLocalPlayer` is set in his own `PostDataUpdate` (`c_baseplayer.cpp:831`), so his weapons join the predictables list
+at their `PostDataUpdate` in the same packet, while he joins only at his `OnDataChanged` (`c_baseplayer.cpp:1014-1020`),
+whose events run at render start after the frame's prediction (finding 118). The port calls `CheckInitPredictable` only
+from `OnDataChanged` (`ClientEntityList.cs:444`) and its creation path (`:1245`), so every weapon of his becomes
+predictable one frame late, on every creation and change of owner; the timeline side already knew the `:2622` rule
+(this file, the entry near line 60324). The viewmodel takes the same route (`c_baseviewmodel.cpp:484`); *not checked*:
+whether entity order inside a packet changes which frame that is. Belongs with B958, whose window is not empty of
+predictables once this is fixed. Before group G merges (D246).
+
+## B958 — before the local player is predictable, the host skips the prediction pass the engine still runs for everything else (2026-12-18) — OPEN
 
 **Read** (`prediction.cpp`; group G step 3 reviews, rounds 1 and 2): `_Update` returns for no local player, an invalid
 frame and `cl_predict 0` (`:1746-1768`), then restores and calls `PerformPrediction` (`:1781-1787`). Nothing there asks
@@ -50514,17 +50537,30 @@ whether he is predictable, but nothing needs to for his movement: `RunSimulation
 predictables list (`:1223-1273`), `RunCommand` is reached only from `C_BasePlayer::PhysicsSimulate`
 (`c_baseplayer.cpp:2381`), and he joins that list only in `InitPredictable` (`c_baseentity.cpp:4571`). So before he is
 predictable no command moves him, and the port's early return (`if (!local.Predictable)` in
-`ClientEntityList.RunPrediction`, from B862 `0bc014716`) agrees on that. *Corrected*: round 1 filed this as the engine
-running his commands there; the round 2 seats (Sonnet, Fable, the lead) read `RunSimulation` and showed it does not.
+`ClientEntityList.RunPrediction`, from B862 `0bc014716`) agrees on that. *Corrected twice*: round 1 filed this as the
+engine running his commands there, which the round 2 seats (Sonnet, Fable, the lead) refuted by reading `RunSimulation`;
+round 2 then called what remained bookkeeping, which round 3 refuted below.
 
-What the engine still does in that window, and the port does not: `PerformPrediction` moves the ground entity chain back
-to its last received position (`:1584-1591`); `ComputeFirstCommandToExecute` spends the acknowledgement counters
-(`:1560-1562`); and the command loop still runs for each outstanding command, setting `m_nCommandsPredicted` (`:1648`),
-`m_nFinalPredictedTick` from his networked tick base at the outgoing command (`:1650-1653`) and
-`cmd->hasbeenpredicted` (`:1675`). The last means a command first run after he becomes predictable is not first-time
-predicted, so its events are suppressed (`:1208`, `:1632`). *Not checked*: how many frames that window holds on a real
-demo (the first frame only, per finding 118, if he is predictable from the first `OnRenderStart`), and whether any of
-these fields is read before the next frame overwrites it.
+But the port's early return skips the whole pass, and the engine's pass is not empty in that window (round 3, Fable and
+Sonnet):
+
+- **Other predictables are simulated.** His weapons are predictable from their `PostDataUpdate` in the same packet
+  (B959), so for each outstanding command the engine restores them (`:1781-1784`, `:1455`), simulates and latches them
+  (`:1272`, `:1276`), and stores their results (`:1646`). Today the port's list holds none in that window only because
+  of B959; once B959 is fixed, this early return would skip them.
+- **The next frame's skip changes.** The loop sets `m_nCommandsPredicted` (`:1648`), which caps the next frame's
+  `skipahead` (`:1450-1452`) and feeds its `cl_pred_optimize 2` shift (`:1471-1485`). So the engine's first predicted
+  frame for him can skip commands the window walked, where the port enters with nothing predicted and runs them. That
+  is a difference in his movement, not only in bookkeeping.
+- **Bookkeeping.** `ComputeFirstCommandToExecute` spends the acknowledgement counters (`:1560-1562`);
+  `m_nFinalPredictedTick` is set from his networked tick base at the outgoing command (`:1650-1653`); each walked
+  command gets `cmd->hasbeenpredicted` (`:1675`), so those commands, and only those, are not first-time predicted when
+  he later runs them, and their events are suppressed (`:1208`, `:1632`); the command context is written
+  (`:1201-1206`); `Untouch` runs (`:1643`); `RemoveStalePredictedEntities` runs (`:1778`).
+
+The ground entity step (`:1584-1591`) is missing whether he is predictable or not: B960. **The fix's shape**: no early
+return on him; the pass runs, and only his own simulation is skipped, as `RunSimulation` skips anything not on the list.
+*Not checked*: how many frames the window holds on a real demo (the first frame only, per finding 118).
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
 

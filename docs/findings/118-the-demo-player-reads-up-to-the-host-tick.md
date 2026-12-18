@@ -5402,9 +5402,11 @@ The first two are explicit in `_Update` (`prediction.cpp:1746-1768`). The third 
 route: no function asks it, and instead `RunSimulation` simulates only the predictables list (`:1223-1273`), which he
 joins in `InitPredictable` (`c_baseentity.cpp:4571`), so no command moves him before then. The step 3 review's first
 round read only `_Update`, `PerformPrediction` and `RunCommand`, found no test of the flag, and called the gate this
-port's; the second round read `RunSimulation` and reversed that. What does differ is the bookkeeping the engine's loop
-still does with nothing to simulate, filed as B958. He becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at
-render start, after the frame's prediction (`cdll_client_int.cpp:2194`). So the first frame that reads him never
+port's; the second round read `RunSimulation` and reversed that. What does differ is everything else in the engine's
+pass, which still runs: his weapons are already predictable then and are simulated, and the commands the pass walks
+shorten the next frame's prediction. The third round found both, filed as B958, with the late weapons as B959. He
+becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at render start, after the
+frame's prediction (`cdll_client_int.cpp:2194`). So the first frame that reads him never
 predicts; the second is the first. The old order asked every frame and threw the answer away. Four host tests used
 the ask as a probe in a single frame: the two interval tests, the `svc_FixAngle` test, and the one that the host
 hands prediction its own command ring. They now run until a later
