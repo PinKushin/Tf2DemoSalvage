@@ -63,6 +63,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<LocalPlayer>k__BackingField",
         "<ViewEntity>k__BackingField",
         "<IntervalPerTick>k__BackingField",
+        "<MaxClients>k__BackingField",
+        "<FlagLayout>k__BackingField",
         "<InterpolateAll>k__BackingField",
         "<ClientPredicts>k__BackingField",
         "<ConVars>k__BackingField",

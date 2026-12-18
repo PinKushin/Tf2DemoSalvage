@@ -82,6 +82,29 @@ public sealed class DemoHostConformanceTests
         return SyntheticProp.DemoWithMotion(frames);
     }
 
+    /// <summary>
+    /// `gpGlobals->maxClients` is `cl.m_nMaxClients`, which `CClientState::ProcessServerInfo` (`0x1801f9720`) takes from
+    /// each `svc_ServerInfo`. The first comes before `dem_datatables`, so the list built there takes its 7; a second, read
+    /// once the list exists, hands it 9.
+    /// </summary>
+    /// <param name="later">Whether a second `svc_ServerInfo` follows the data tables.</param>
+    /// <param name="expected">The list's `maxClients`.</param>
+    [TestCase(false, 7)]
+    [TestCase(true, 9)]
+    public void RunFrame_AServerInfo_HandsTheListItsMaxClients(bool later, int expected)
+    {
+        DemoCommand[] commands = later
+            ? [SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 10, SyntheticViews.ServerInfo(9, sourceTv: false))]
+            : [];
+        using DemoHost host = Host(SyntheticViews.Demo(7, commands), TwoTicks);
+        for (int frame = 0; frame < 20; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        host.Entities.ShouldNotBeNull().MaxClients.ShouldBe(expected);
+    }
+
     [Test]
     public void RunFrame_OneTickAFrame_DrawsEachPacketTwoTicksLate()
     {

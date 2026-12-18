@@ -295,7 +295,7 @@ public sealed class RecorderPrediction
     public (float X, float Y, float Z)? VelocityThrough(int tick, CommandBuffer? input = null)
     {
         Inputs read = Read(input);
-        return LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, null, read, null)?.Velocity : null;
+        return LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, null, null, read, null, TimelineGlobals)?.Velocity : null;
     }
 
     /// <summary>
@@ -313,7 +313,25 @@ public sealed class RecorderPrediction
     /// `IsPaused()`, which decide each command's frame time (B949); null for the timeline's pause at <paramref name="tick"/>.
     /// </param>
     /// <remarks>A walk ahead's host asks from its own thread while the frame's asks from the view's, so the prediction is locked.</remarks>
-    public PredictedFrame? FrameThrough(int tick, CommandBuffer? input = null, (Func<int, int> Skip, bool Paused)? host = null)
+    public PredictedFrame? FrameThrough(int tick, CommandBuffer? input = null, (Func<int, int> Skip, bool Paused)? host = null) =>
+        Through(tick, input, host, TimelineGlobals);
+
+    /// <summary>
+    /// <see cref="FrameThrough(int, CommandBuffer?, ValueTuple{Func{int, int}, bool}?)"/> as a host's
+    /// <see cref="ClientEntityList.LocalPrediction"/> asks it: the list's `skipahead`, `IsPaused()` (B949) and globals.
+    /// </summary>
+    /// <param name="tick">The whole tick the demo has read through.</param>
+    /// <param name="input">The host's own inputs.</param>
+    /// <param name="host">The host's entity list.</param>
+    /// <returns>As the other overload.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public PredictedFrame? FrameThrough(int tick, CommandBuffer input, ClientEntityList host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        return Through(tick, input, (host.PredictionSkip, host.EnginePaused), new Globals(host.MaxClients, host.IntervalPerTick, host.FlagLayout));
+    }
+
+    private PredictedFrame? Through(int tick, CommandBuffer? input, (Func<int, int> Skip, bool Paused)? host, Globals globals)
     {
         Inputs read = Read(input);
         if (LastPacket(read.Packets, tick) is not { } packet)
@@ -345,33 +363,26 @@ public sealed class RecorderPrediction
         }
 
         List<PredictedCommand> commands = [];
-        return PredictFrom(packet, tick, null, commands, read, pausedAt) is not null ? new PredictedFrame(commands, outstanding) : null;
+        return PredictFrom(packet, tick, null, commands, read, pausedAt, globals) is not null ? new PredictedFrame(commands, outstanding) : null;
     }
 
     /// <summary>
-    /// <see cref="FrameThrough(int, CommandBuffer?, ValueTuple{Func{int, int}, bool}?)"/> as a host's
-    /// <see cref="ClientEntityList.LocalPrediction"/> asks it: the list's `skipahead` and `IsPaused()` (B949).
+    /// The client globals prediction reads: `gpGlobals->maxClients`, `gpGlobals->interval_per_tick`, and the demo's
+    /// `m_fFlags` list. A host's list answers them (D283 group G); the timeline answers them until it goes.
     /// </summary>
-    /// <param name="tick">The whole tick the demo has read through.</param>
-    /// <param name="input">The host's own inputs.</param>
-    /// <param name="host">The host's entity list.</param>
-    /// <returns>As the other overload.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
-    public PredictedFrame? FrameThrough(int tick, CommandBuffer input, ClientEntityList host)
-    {
-        ArgumentNullException.ThrowIfNull(host);
-        return FrameThrough(tick, input, (host.PredictionSkip, host.EnginePaused));
-    }
+    private readonly record struct Globals(int MaxClients, float IntervalPerTick, PlayerFlagLayout FlagLayout);
+
+    private Globals TimelineGlobals => new(_timeline.MaxClients, _timeline.IntervalPerTick, _timeline.FlagLayout);
 
     private PredictedMotion? Predict(int tick, Inputs read) =>
-        LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, _landings, null, read, null) : null;
+        LastPacket(read.Packets, tick) is { } packet ? PredictFrom(packet, tick, _landings, null, read, null, TimelineGlobals) : null;
 
     /// <summary>The velocity prediction reaches from one packet's state, over the timeline's lists.</summary>
     /// <param name="packet">The packet's tick and acknowledgement.</param>
     /// <param name="tick">The tick whose commands are read; later than the packet's for there to be any.</param>
     /// <returns>The velocity, or null as for <see cref="VelocityAt"/>.</returns>
     public (float X, float Y, float Z)? PredictFrom((int Tick, int Acknowledged) packet, int tick) =>
-        PredictFrom(packet, tick, null, null, Read(null), null)?.Velocity;
+        PredictFrom(packet, tick, null, null, Read(null), null, TimelineGlobals)?.Velocity;
 
     /// <summary>The velocity prediction reaches from one packet's state, with every command read by a tick re-run on it.</summary>
     /// <param name="packet">The packet's tick and acknowledgement.</param>
@@ -385,13 +396,15 @@ public sealed class RecorderPrediction
     /// Whether the command at an index, with a sequence, runs paused (<see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>); null for the timeline's
     /// pause at <paramref name="tick"/>.
     /// </param>
+    /// <param name="globals">`maxClients`, the interval and the flag list: the asking host's, or the timeline's.</param>
     private PredictedMotion? PredictFrom(
         (int Tick, int Acknowledged) packet,
         int tick,
         List<PredictedLanding>? landings,
         List<PredictedCommand>? commands,
         Inputs read,
-        Func<int, int, bool>? pausedAt)
+        Func<int, int, bool>? pausedAt,
+        Globals globals)
     {
         using System.Threading.Lock.Scope held = _gate.EnterScope();
 
@@ -444,7 +457,7 @@ public sealed class RecorderPrediction
             _convarsFrom = serverConVars;
         }
 
-        TfGameMovement movement = new(world.Trace, _convars, _timeline.MaxClients)
+        TfGameMovement movement = new(world.Trace, _convars, globals.MaxClients)
         {
             Items = ItemsOf(recorder, hooks),
             GroundSurface = GroundSurface,
@@ -454,7 +467,7 @@ public sealed class RecorderPrediction
                 ? null
                 : point => leaves.ContentsAt(point.X, point.Y, point.Z),
         };
-        PredictedPlayer player = Restore(recorder, _timeline.IntervalPerTick, packet.Tick);
+        PredictedPlayer player = Restore(recorder, globals.IntervalPerTick, packet.Tick);
 
         // m_isPassingThroughEnemies is the movement object's own and is not networked; the client carries it from the
         // last CheckStuck. *Interpolated:* the restore takes what that check would conclude here — inside an enemy or not.
@@ -462,7 +475,7 @@ public sealed class RecorderPrediction
 
         player.PassingThroughEnemies =
             world.Trace(player.Origin, player.Origin, new Vector3(-24f, -24f, 0f), maxs, MovementWorld.MaskPlayerSolid | EnemyContents(player.Team))
-            is { StartSolid: true, BrushEntity: > 0 and int entity } && entity <= _timeline.MaxClients;
+            is { StartSolid: true, BrushEntity: > 0 and int entity } && entity <= globals.MaxClients;
 
         // The movement modes' inputs (B450).
         int flags = recorder.Flags ?? 0;
@@ -482,7 +495,7 @@ public sealed class RecorderPrediction
         // From the integer, never accumulated as a float, which drifts at a long-running server's tick base. It is the tick
         // base after the last command, one past the curtime that command ran at, as before B949: the fade check is this
         // port's own (no engine line), and whether it wants the last command's curtime is not settled.
-        float lastCommandTime = lastTickBase * _timeline.IntervalPerTick;
+        float lastCommandTime = lastTickBase * globals.IntervalPerTick;
 
         Func<int, bool>? ranPaused = read.Buffer is { } ring ? ring.RanPaused : null;
 
@@ -496,7 +509,7 @@ public sealed class RecorderPrediction
         player = player with
         {
             ViewOffsetZ = recorder.ViewOffsetZ ?? 0f,
-            WaterJumpUnknown = WaterJumping(flags, _timeline.FlagLayout),
+            WaterJumpUnknown = WaterJumping(flags, globals.FlagLayout),
             StunActive = recorder.StunIndex is >= 0,
             StunAmount = recorder.MovementStunAmount ?? 0,
             StunFlags = recorder.StunFlags ?? 0,
@@ -512,7 +525,7 @@ public sealed class RecorderPrediction
             LastDeployTime = recorder.ActiveWeapon is { } active
                 ? LastDeployTime(
                     read.Commands, packet.Acknowledged, active, sequence => ActiveBefore(read.Packets, sequence), player.TickBase,
-                    _timeline.IntervalPerTick, ranPaused)
+                    globals.IntervalPerTick, ranPaused)
                 : null,
         };
 
@@ -526,11 +539,11 @@ public sealed class RecorderPrediction
         for (int index = 0; index < pending.Count; index++)
         {
             RecordedUserCommand command = pending[index];
-            float frametime = paused[index] ? 0f : _timeline.IntervalPerTick;
+            float frametime = paused[index] ? 0f : globals.IntervalPerTick;
 
             // `curtime` as the command runs, set from `m_nTickBase` before it (`prediction.cpp:894`, `:1635`): its latch's time.
             int tickBase = player.TickBase;
-            player.CurTime = tickBase * _timeline.IntervalPerTick;
+            player.CurTime = tickBase * globals.IntervalPerTick;
 
             // RunCommand's weapon selection, before the movement (prediction.cpp:903-910); Deploy stamps the time.
             if (command.Command.WeaponSelect is not 0 and int selected && selected != recorder.ActiveWeapon &&
@@ -542,7 +555,7 @@ public sealed class RecorderPrediction
                 player.LastDeployTime = player.CurTime;
             }
 
-            if (!movement.ProcessMovement(ref player, command.Command, _timeline.IntervalPerTick, frametime, first, command.Sequence))
+            if (!movement.ProcessMovement(ref player, command.Command, globals.IntervalPerTick, frametime, first, command.Sequence))
             {
                 return null;
             }

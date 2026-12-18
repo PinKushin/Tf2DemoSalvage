@@ -75,6 +75,7 @@ public sealed class DemoHost : IDisposable
     private double _remainder;
     private bool _fullyConnected;
     private int _playerSlot;
+    private int _maxClients;
     private int _viewEntity;
 
     /// <summary>
@@ -850,10 +851,12 @@ public sealed class DemoHost : IDisposable
 
                 _playerSlot = info.PlayerSlot;
                 _viewEntity = info.PlayerSlot + 1;
+                _maxClients = info.MaxPlayers;
                 if (Entities is not null)
                 {
                     Entities.LocalPlayer = _playerSlot + 1;
                     Entities.ViewEntity = _viewEntity;
+                    Entities.MaxClients = _maxClients;
                 }
 
                 if (!AcceptsTickInterval(info.IntervalPerTick))
@@ -1356,6 +1359,8 @@ public sealed class DemoHost : IDisposable
 
         Entities.LocalPlayer = _playerSlot + 1;
         Entities.IntervalPerTick = IntervalPerTick;
+        Entities.MaxClients = _maxClients;
+        Entities.FlagLayout = PlayerFlagLayout.For(schema);
         Entities.FrameCount = _frameCount;
         Entities.EnginePaused = _paused;
         Entities.ViewEntity = _viewEntity;

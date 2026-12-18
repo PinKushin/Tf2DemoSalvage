@@ -160,6 +160,12 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>`gpGlobals->interval_per_tick`.</summary>
     public float IntervalPerTick { get; set; } = (float)ScenePropTrack.Tf2TickInterval;
 
+    /// <summary>`gpGlobals->maxClients`: `cl.m_nMaxClients`, which `CClientState::ProcessServerInfo` takes from the message.</summary>
+    public int MaxClients { get; set; }
+
+    /// <summary>The `m_fFlags` list the demo was written with (<see cref="PlayerFlagLayout.For"/>), from the list's schema.</summary>
+    public PlayerFlagLayout FlagLayout { get; set; } = PlayerFlagLayout.Current;
+
     /// <summary>`gpGlobals->interpolation_amount`: the fraction of the next tick the frame has reached (finding 118).</summary>
     public float InterpolationFraction { get; set; }
 

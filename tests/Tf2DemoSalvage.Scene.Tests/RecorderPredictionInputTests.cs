@@ -173,6 +173,41 @@ public sealed class RecorderPredictionInputTests
     }
 
     /// <summary>
+    /// The host's own list answers `gpGlobals->interval_per_tick` (D283 group G): asked with a list at 0.03 s, both
+    /// commands run at its frame time, `800 × 0.03 × 2 = 48` down, where the timeline's 0.015 gives 24 (the control,
+    /// <see cref="FrameThrough_AHostsList_RunsAtItsPause"/>).
+    /// </summary>
+    [Test]
+    public void FrameThrough_AHostsListAtAnotherInterval_RunsAtItsInterval()
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = new(_ => false) { Input = input, IntervalPerTick = 0.03f };
+
+        Prediction().FrameThrough(102, input, list).ShouldNotBeNull().Commands[^1].Velocity.Z.ShouldBe(-48f);
+    }
+
+    /// <summary>
+    /// The host's own list answers which `m_fFlags` list the demo was written with (B501, D283 group G). The recorder's
+    /// `1&lt;&lt;3` is `FL_WATERJUMP` in the timeline's current list, a move this port declines; in a nine-bit list it is
+    /// `FL_ONTRAIN`, and he falls.
+    /// </summary>
+    /// <param name="nineBit">Whether the list holds the nine-bit layout.</param>
+    /// <param name="predicts">Whether prediction answers.</param>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void FrameThrough_AHostsListWithItsFlagLayout_ReadsTheWaterJumpThroughIt(bool nineBit, bool predicts)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = new(_ => false)
+        {
+            Input = input,
+            FlagLayout = nineBit ? PlayerFlagLayout.OrangeBox : PlayerFlagLayout.Current,
+        };
+
+        (Prediction(player: Recorder with { Flags = 1 << 3 }).FrameThrough(102, input, list) is not null).ShouldBe(predicts);
+    }
+
+    /// <summary>
     /// **The tick base is carried as an integer** (B949): `m_nTickBase` is an int the engine increments once per unpaused
     /// command (`prediction.cpp:975-978`) and compares exactly (`predictioncopy.cpp:653-678`). At a networked tick base of
     /// 2,208,000, about nine hours into a server, a float curtime is 33,120 seconds, where one unit in the last place is

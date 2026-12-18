@@ -5361,3 +5361,12 @@ the rule. What they found:
   escort) need a test with a synthetic entity, because the host test checks only `Frame.Tick`. And the host diverges
   from the engine: `DemoHost.ReadDataTables` builds a new `EntityStateTable` on each `dem_datatables`. That resets the
   signon state, the latch and the clock, which the engine keeps.
+
+**Prediction onto the host, the globals (2026-12-18).** The host's list now holds `gpGlobals->maxClients` (taken from
+each `svc_ServerInfo`, and handed to a list built after it) and the demo's `m_fFlags` list (from the list's schema),
+beside the interval it already held. Prediction asked through the list reads all three from it; asked through the
+timeline, the timeline's. The census's first item, calling `LocalPrediction` after the restore, turned out not to be a
+reorder: `FrameThrough` asks `PredictionSkip(outstanding)`, which reads `_serverCommandsAcknowledged`, and
+`FirstCommandToExecute` zeroes it. The skip has to be worked out first and handed in, so that waits for the step that
+makes prediction read the host's entities, where the order starts to matter. `maxClients` in prediction itself is
+untested: it decides `CheckStuck`'s interval and which hits are players, and neither shows in an empty world.
