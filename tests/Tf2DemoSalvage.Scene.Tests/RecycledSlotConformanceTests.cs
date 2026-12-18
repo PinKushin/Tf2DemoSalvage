@@ -29,7 +29,7 @@ public sealed class RecycledSlotConformanceTests
     {
         int reports = 0;
         SceneProp first = new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null);
-        EntityModelSet models = new() { ModelResolved = (_, _, _, _, _) => reports++ };
+        EntityModelSet models = new() { ModelResolved = (_, _, _, _, _, _) => reports++ };
 
         models.Add([first], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
         models.Instances([first], [], seconds: 0d);

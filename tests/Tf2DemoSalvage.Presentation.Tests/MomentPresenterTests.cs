@@ -1383,6 +1383,37 @@ public sealed class MomentPresenterTests
         moments.SamplesPlaying(playing).ShouldBe(expected);
     }
 
+    /// <remarks>
+    /// **A new source hears every model again** (D294 review 6): the model set reports once per entity and model, so an
+    /// entity drawn under the old source was never reported to the new one, whose tracks then blended with the no-model
+    /// answer. The control is the same source kept, which hears nothing more.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Source_SetToANewSource_HearsEveryModelAgain(bool replaced, int expected)
+    {
+        EntityModelSet models = new() { Geometry = _ => DemoCameraSeekTests.Minigun() };
+        MomentPresenter presenter = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
+        StubSource first = new();
+        StubSource second = new();
+        SceneProp[] props = [new(7, "models/weapons/w_models/w_minigun.mdl", SceneModelKind.Studio, new ScenePose(), null)];
+
+        presenter.Hear(models);
+        presenter.Source = first;
+        models.Add(props, _ => DemoCameraSeekTests.Minigun());
+        models.Instances(props, [], seconds: 0d);
+        first.NewModels.Count.ShouldBe(1, "the control: the first source heard the model");
+
+        if (replaced)
+        {
+            presenter.Source = second;
+        }
+
+        models.Instances(props, [], seconds: 0.1d);
+
+        (replaced ? second : first).NewModels.Count.ShouldBe(replaced ? expected : 1 + expected);
+    }
+
     private static MomentPresenter Presenter(out FrameLedger ledger) =>
         Presenter(out ledger, out MomentScene _);
 
@@ -1607,7 +1638,7 @@ public sealed class MomentPresenterTests
         public List<(int Entity, IReadOnlyList<bool> Looping, bool StaticProp)> NewModels { get; } = [];
 
         public void OnNewModel(
-            int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null) =>
+            int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp, System.Func<int, bool>? sequenceLoops = null) =>
             NewModels.Add((entityIndex, looping, staticProp));
     }
 }

@@ -516,7 +516,7 @@ public sealed class ModelLoaderTests
 
         public int? RoundStateAt(double tick) => null;
 
-        public void OnNewModel(int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
+        public void OnNewModel(int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
         {
         }
     }

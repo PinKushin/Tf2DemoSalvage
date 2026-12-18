@@ -235,6 +235,10 @@ public sealed class MomentPresenter
         {
             _source = value;
             _moment.EarlierPlayer = value is null ? null : value.ActivityPlayerAt;
+
+            // A new source has been told no model (D294 review 6): the model set reports once per entity and model, so
+            // without this the new source's tracks of an entity already drawn would never hear theirs.
+            _heard?.ForgetReports();
             _framedAt = null;
 
             // A new source has seen no setups of this view (B878), and the held build is the old source's: posing it would
@@ -271,9 +275,13 @@ public sealed class MomentPresenter
     {
         ArgumentNullException.ThrowIfNull(models);
 
-        models.ModelResolved = (entity, model, looping, staticProp, sequenceLoops) =>
-            Source?.OnNewModel(entity, model, looping, staticProp, sequenceLoops);
+        models.ModelResolved = (entity, serial, model, looping, staticProp, sequenceLoops) =>
+            Source?.OnNewModel(entity, serial, model, looping, staticProp, sequenceLoops);
+        _heard = models;
     }
+
+    /// <summary>The models this presenter hears, told to report every model again to a new source (D294 review 6).</summary>
+    private EntityModelSet? _heard;
 
     /// <summary>The tick the last frame was shown at, or null before the first of this source (B860).</summary>
     private double? _framedAt;

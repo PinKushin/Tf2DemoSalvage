@@ -215,6 +215,7 @@ public interface IMomentSource
 
     /// <summary>Tells the source what an entity's model says about its pose parameters.</summary>
     /// <param name="entityIndex">The entity whose model has been resolved.</param>
+    /// <param name="serial">The entity's serial: with its index, the object the engine runs <c>OnNewModel</c> on.</param>
     /// <param name="model">
     /// The model drawn, which the facts are of: for a TF weapon its item's world model, not the wire's (D294 review 4).
     /// </param>
@@ -243,7 +244,8 @@ public interface IMomentSource
     /// answer: nothing loops (<c>game/shared/animation.cpp:572-580</c>).
     /// </param>
     public void OnNewModel(
-        int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null);
+        int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp,
+        Func<int, bool>? sequenceLoops = null);
 }
 
 /// <summary>A demo's timeline, as a moment source.</summary>
@@ -1049,7 +1051,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     public void OnNewModel(
-        int entityIndex, string model, IReadOnlyList<bool> looping, bool staticProp, Func<int, bool>? sequenceLoops = null)
+        int entityIndex, int serial, string model, IReadOnlyList<bool> looping, bool staticProp,
+        Func<int, bool>? sequenceLoops = null)
     {
         // **The occupant of that slot at the frame being drawn, not whichever was written last**
         // (B389). An edict index does not name a track: the engine recycles slots, so
@@ -1071,21 +1074,26 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             // `FactsUnknown` names the pointer, which for a TF weapon is its item's world model, not the wire's.
             ModelFacts facts = new(looping, staticProp, sequenceLoops);
 
-            _modelFacts[entityIndex] = (track.FactsAt(_lastTick).ModelPath, model, facts);
-            Inform(track, model, facts);
+            _modelFacts[entityIndex] = (serial, model, facts);
+
+            if (track.Continues(serial))
+            {
+                Inform(track, model, facts);
+            }
         }
     }
 
     /// <summary>
-    /// Each slot's last report (B726): the model this source's props name, the model the view drew from it, and its facts.
+    /// Each slot's last report (B726): the serial of the object it was for, the model the view drew, and its facts.
     /// </summary>
     /// <remarks>
-    /// **Two paths, because the view resolves the source's** (D294 review 5): a TF weapon's prop names the wire's model and
-    /// the view draws its item's (`WeaponPropModels`), which is the one the facts are of and the one the build records.
-    /// **By slot**, because the model set reports once per slot and drawn model: another slot drawing the same model is
-    /// reported for itself, and only a later occupant of this slot drawing it again is the source's to tell.
+    /// **The object, not a path** (D294 reviews 5-6): the engine runs `OnNewModel` on an entity, its index and serial
+    /// (`C_BaseEntity::Init( entnum, iSerialNum )`, `c_baseentity.cpp:1088`). A new serial is reported by the model set
+    /// itself (`Occupy`, B727); what is left for the source is another track of the same object, which the model set
+    /// cannot see, as a re-entry may make. Matched by a source path, a weapon's wire model and the item drawn from it were
+    /// two strings that had to agree.
     /// </remarks>
-    private readonly Dictionary<int, (string Source, string Drawn, ModelFacts Facts)> _modelFacts = [];
+    private readonly Dictionary<int, (int Serial, string Drawn, ModelFacts Facts)> _modelFacts = [];
 
     /// <summary>Which model each track was last told about.</summary>
     private readonly Dictionary<ScenePropTrack, string> _informed = [];
@@ -1095,10 +1103,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <summary>Tells every drawn track whose model is known and which has not been told about it (B726).</summary>
     /// <remarks>
-    /// **The engine runs `OnNewModel` on each new entity** (`c_baseanimating.cpp:1124-1178`): a recycled slot is a new
-    /// `C_BaseAnimating`. The model set reports a model once per index and path, so a second occupant with the same model —
-    /// a rocket, a pickup, a rebuilt building — or a timeline rebuilt with new tracks would otherwise never be told and would
-    /// blend its cycle with the no-model answer. **One frame late for a new occupant**: this runs after the frame's
+    /// **The engine runs `OnNewModel` on each new entity** (`c_baseanimating.cpp:1124-1178`), which the model set reports
+    /// for each new serial itself (B727). A second track of the same object, which the model set sees as the same entity,
+    /// would otherwise never be told and would blend its cycle with the no-model answer. **One frame late**: this runs after the frame's
     /// sample, and the engine tells the entity before its first `Interpolate`; that first frame of a track holds one sample,
     /// where the flag makes no difference.
     /// </remarks>
@@ -1111,8 +1118,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         foreach (SceneProp prop in drawn)
         {
-            if (!_modelFacts.TryGetValue(prop.EntityIndex, out (string Source, string Drawn, ModelFacts Facts) reported)
-                || !string.Equals(reported.Source, prop.ModelPath, StringComparison.Ordinal))
+            if (!_modelFacts.TryGetValue(prop.EntityIndex, out (int Serial, string Drawn, ModelFacts Facts) reported)
+                || reported.Serial != prop.SerialNumber)
             {
                 continue;
             }

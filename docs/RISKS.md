@@ -50508,13 +50508,15 @@ case.
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
 
-**Read** (this project; Fable, D294 review 5): two code paths choose a TF weapon's model. The build's
-(`TfWeaponModels`, `WeaponModels.cs:198-201`) is the client's pointer as `C_TFWeaponBase::ValidateModelIndex` sets it:
-`model_world`, else `GetPlayerDisplayModel( class, team )` with the item's style, plus the caber, bubble wand, guitar,
-taunt prop, disguise weapon, PASS Time gun, builder object, vision translation and `m_nModelIndexOverrides` branches
-(`TfWeaponModels.cs:768-838`). The view's (`WeaponPropModels.cs:118-129`) asks the item alone, with the owner's class and
-no team or style. So a styled item, or one whose model differs by team, draws a different model from the engine's, and on
-every other branch the two disagree whenever the build's differs from the item's. Visible wherever it fires; older than
+**Read** (this project; Fable, D294 reviews 5-6): two code paths choose a TF weapon's model. The build's is the client's
+pointer as `C_TFWeaponBase::ValidateModelIndex` sets it, through `TfWeaponModels` (Core) and the shared resolver
+`WeaponModels` (Scene): `model_world`, else `GetPlayerDisplayModel( class, team )` with the item's style
+(`WeaponModels.cs:200-205`), the PASS Time gun and builder object (`WeaponModels.cs:174-186`), and the caber, bubble
+wand, guitar, taunt prop, disguise weapon and vision translation (`TfWeaponModels.cs:768-838`). The view's
+(`WeaponPropModels.cs:117-129`) asks the item alone, with the owner's class and no team or style, then applies vision and
+`m_nModelIndexOverrides` itself (`ValidateModels`, `MomentScene.cs:765-771`). So a styled item, or one whose model
+differs by team, draws a different model from the engine's, and on the taunt, disguise and builder branches the two
+disagree whenever the build's differs from the item's. Visible wherever it fires; older than
 group G. It also leaves D294's description unmatched there, since a view's facts are keyed by the model it drew and the
 build records its pointer: one cause, two builders joined by a string. **The fix is one builder** (D293): the view draws
 the model the build set at the tick it samples, and `WeaponPropModels`' weapon route goes. Belongs to group G step 3,

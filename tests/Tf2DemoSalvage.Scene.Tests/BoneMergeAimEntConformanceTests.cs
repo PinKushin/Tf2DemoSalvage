@@ -373,7 +373,7 @@ public sealed class BoneMergeAimEntConformanceTests
         models.PlaceFrame([player, item]);
 
         (int Built, int Simulating, int Drawing, long Queried)? measured = null;
-        models.ModelResolved = (entity, _, _, _, _) =>
+        models.ModelResolved = (entity, _, _, _, _, _) =>
         {
             if (entity != trigger.EntityIndex)
             {

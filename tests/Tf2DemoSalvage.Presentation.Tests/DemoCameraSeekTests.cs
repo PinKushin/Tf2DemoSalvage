@@ -478,7 +478,7 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>A one-sequence model with a barrel bone, as `MinigunBarrelWiringTests.Frames` builds it.</summary>
-    private static PropModels.ModelFrames Minigun() => Model(SyntheticSkinnedModel.WithBones("weapon_bone", "barrel"));
+    internal static PropModels.ModelFrames Minigun() => Model(SyntheticSkinnedModel.WithBones("weapon_bone", "barrel"));
 
     /// <summary>The same model without a barrel bone, which `SpinBarrel` never turns.</summary>
     private static PropModels.ModelFrames Plain() => Model(SyntheticSkinnedModel.WithBones("weapon_bone", "stock"));

@@ -15,12 +15,16 @@ public sealed partial class EntityModelSet
     /// only consumer is the interpolator, which lives under the scene rather than beside it; the
     /// window wires the two together where it already registers every other system.
     ///
-    /// **Entity and the model drawn**, the one the facts are of (D294 review 4); **then which parameters wrap and
+    /// **Entity, its serial and the model drawn**: the object the engine runs it on (`C_BaseEntity::Init( entnum,
+    /// iSerialNum )`, `c_baseentity.cpp:1088`) and the model the facts are of (D294 reviews 4-6); **then which parameters wrap and
     /// whether the model is a static prop** — what `C_BaseAnimating::OnNewModel` and `PostDataUpdate` need from the
     /// studio header and cannot get anywhere else (<c>c_baseanimating.cpp:1124</c>, <c>:4740</c>) — then whether each
     /// sequence loops, which `Interpolate` sets the cycle interpolator's flag from every frame (<c>:4471-4472</c>, B726).
     /// </remarks>
-    public Action<int, string, IReadOnlyList<bool>, bool, Func<int, bool>>? ModelResolved { get; set; }
+    public Action<int, int, string, IReadOnlyList<bool>, bool, Func<int, bool>>? ModelResolved { get; set; }
+
+    /// <summary>Forgets which models were reported, so each entity's is reported again: a new listener has heard none.</summary>
+    public void ForgetReports() => _resolvedModels.Clear();
 
     /// <summary>Tells <see cref="ModelResolved"/> what an entity's model says, once per entity and model (B726).</summary>
     /// <remarks>
@@ -28,8 +32,9 @@ public sealed partial class EntityModelSet
     /// whatever draws it — so a BAKED model reports as a skinned one does, from its own studio header: the pose
     /// parameters, `STUDIOHDR_FLAGS_STATIC_PROP`, and each sequence's `STUDIO_LOOPING` (asked of the sequence the model
     /// PLAYS, <see cref="PropModels.SkinnedModel.Played"/>). Called before the skinned gate in `Simulate`, which every
-    /// resolved prop passes. Reported once per entity index and model path; a later occupant of the slot with the same
-    /// model is the source's to tell (`TimelineMoments.PropsAt`).
+    /// resolved prop passes. Reported once per entity index and model path, and again for a new serial, a new object
+    /// (`Occupy`, B727); another track of the same object, as a re-entry may make, is the source's to tell
+    /// (`TimelineMoments.PropsAt`).
     /// </remarks>
     private void Resolved(SceneProp prop, PropModels.ModelFrames entry)
     {
@@ -44,11 +49,11 @@ public sealed partial class EntityModelSet
 
         if (entry.Skinned is { } skinned)
         {
-            resolved(prop.EntityIndex, prop.ModelPath, LoopingPoseParameters(skinned), skinned.StaticProp, sequence => skinned.Loops(skinned.Played(sequence)));
+            resolved(prop.EntityIndex, prop.SerialNumber, prop.ModelPath, LoopingPoseParameters(skinned), skinned.StaticProp, sequence => skinned.Loops(skinned.Played(sequence)));
             return;
         }
 
-        resolved(prop.EntityIndex, prop.ModelPath, entry.PoseParameterLoops, (entry.StudioFlags & StudioModelFlags.StaticProp) != 0, entry.LoopsAsPlayed);
+        resolved(prop.EntityIndex, prop.SerialNumber, prop.ModelPath, entry.PoseParameterLoops, (entry.StudioFlags & StudioModelFlags.StaticProp) != 0, entry.LoopsAsPlayed);
     }
 
     /// <summary>Which of a model's pose parameters wrap, one entry per parameter it declares.</summary>

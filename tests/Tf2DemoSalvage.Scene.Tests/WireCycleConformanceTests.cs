@@ -80,7 +80,7 @@ public sealed class WireCycleConformanceTests
 
         string? drawn = null;
 
-        models.ModelResolved = (_, model, _, _, sequenceLoops) => (drawn, told) = (model, sequenceLoops);
+        models.ModelResolved = (_, _, model, _, _, sequenceLoops) => (drawn, told) = (model, sequenceLoops);
         models.Add(props, loops ? Boxed(ModelFramesFixture.OneSecondLoop) : Boxed(ModelFramesFixture.OneSecondOneShot));
         models.Instances(props, [], seconds: 0.5d, frustum: default);
 
@@ -107,7 +107,7 @@ public sealed class WireCycleConformanceTests
             7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Sequence = wire }, null);
         SceneProp[] props = [prop];
 
-        models.ModelResolved = (_, _, _, _, sequenceLoops) => told = sequenceLoops;
+        models.ModelResolved = (_, _, _, _, _, sequenceLoops) => told = sequenceLoops;
         models.Add(props, Boxed(ModelFramesFixture.OneSecondLoop));
         models.Instances(props, [], seconds: 0.5d, frustum: default);
 
@@ -131,7 +131,7 @@ public sealed class WireCycleConformanceTests
 
         string? drawn = null;
 
-        models.ModelResolved = (_, model, poses, staticProp, sequenceLoops) => (drawn, told) = (model, (poses, staticProp, sequenceLoops));
+        models.ModelResolved = (_, _, model, poses, staticProp, sequenceLoops) => (drawn, told) = (model, (poses, staticProp, sequenceLoops));
         models.Add(props, path => ModelFramesFixture.BoxedTriangle(path) with { StudioFlags = 0x10 });
         models.Instances(props, [], seconds: 0.5d, frustum: default);
 
@@ -155,7 +155,7 @@ public sealed class WireCycleConformanceTests
         track.Add(0, new ScenePose { Cycle = 0.9f, Sequence = 4 });
         track.Add(10, new ScenePose { Cycle = 0.1f, Sequence = 4 });
 
-        new TimelineMoments(DemoTimeline.ForTracks([track])).OnNewModel(7, track.ModelPath, [], staticProp: false, sequenceLoops: _ => false);
+        new TimelineMoments(DemoTimeline.ForTracks([track])).OnNewModel(7, 0, track.ModelPath, [], staticProp: false, sequenceLoops: _ => false);
 
         track.At(5d + ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval)).ShouldNotBeNull().Cycle.ShouldBe(0.5f, 1e-4f);
     }

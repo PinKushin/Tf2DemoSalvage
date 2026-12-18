@@ -5161,17 +5161,27 @@ builder changes its input:
 
    Review 5 (all four seats) found the review-4 weapon fix half-made, and the same shape of cause one layer up:
 
-   - **A later weapon in the slot was never told** (the lead, Sonnet, Gemini). `OnNewModel` stored the facts under the
-     drawn model, while `InformOccupants`, which tells a later occupant of the slot, runs inside the source's `PropsAt`
-     before the scene substitutes the item's model, and looked them up under the source's. The source now keeps each
-     slot's last report as both paths and its facts, matched by the source's and told under the drawn
-     (`PropsAt_ASecondWeaponInTheSlotDrawingTheSameItem_IsToldTheModelDrawn`, reddened by telling the source's).
+   - **A later track of a weapon was never told** (the lead, Sonnet, Gemini). `OnNewModel` stored the facts under the
+     drawn model, while `InformOccupants`, which tells a later track of the slot, runs inside the source's `PropsAt`
+     before the scene substitutes the item's model, and looked them up under the source's. Review 5's fix matched the
+     report by the source's path and told the drawn one; review 6 replaced it (below).
    - **The view and the build choose a weapon's model apart** (Fable): the view asks the item alone, with no team or
      style, where the build's pointer takes both and a dozen engine branches besides. Where they differ the view draws a
      different model from the engine, and its description cannot match. **The cause, for round 5 (D269): two builders of
      one fact, joined by a string.** Not patched by matching strings: B957, one builder, in step 3.
    - `_everNamed` stays whole-track (the lead, Gemini): a headerless span's answer is the engine's wherever it falls; a
-     view's description stands in only on a track the build never set a model on.
+     view's description stands in for a headerless span only on a track the build never set a model on.
+
+   Review 6 (all four seats) found review 5's fix joined two strings again: a later track whose wire model differs but
+   whose item is the same was not told, the source path was recomputed rather than carried, and the two maps could
+   drift. It also corrected the record: **a new serial was never the source's case** (Sonnet, Fable), since the model set
+   forgets a slot's report on a new serial and reports the new object itself (`Occupy`, B727); only another track of the
+   same object, which a re-entry may make, depends on the source. So the join is gone instead of patched: the model set
+   carries the prop's serial with its report, the source keeps each slot's last report by serial, and tells any drawn
+   track of that same object, index and serial, the model drawn (`c_baseentity.cpp:1088`,
+   `PropsAt_ALaterTrackOfAWeapon_IsToldTheModelDrawnOnlyForTheSameObject`, a new serial its control). And a new source
+   had heard no model of an entity already drawn, older than D294: the presenter now tells the model set to report
+   everything again when its source changes (`Source_SetToANewSource_HearsEveryModelAgain`).
 
    *Not established*: two costs are unmeasured: the window and the pass evict each other from a track's one-slot frame
    targets (B891 review 12's saving) for as long as the pass runs, and the pass, at below-normal priority, takes a

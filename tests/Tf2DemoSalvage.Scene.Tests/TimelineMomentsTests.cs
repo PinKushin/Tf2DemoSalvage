@@ -93,7 +93,7 @@ public sealed class TimelineMomentsTests
 
         TimelineMoments moments = new(DemoTimeline.ForTracks([track]));
 
-        moments.OnNewModel(7, track.ModelPath, [false, true], staticProp: false);
+        moments.OnNewModel(7, 0, track.ModelPath, [false, true], staticProp: false);
 
         track.PoseParameterLoops.Count.ShouldBe(2);
         track.PoseParameterLoops[0].ShouldBeFalse();
@@ -114,7 +114,7 @@ public sealed class TimelineMomentsTests
 
         TimelineMoments moments = new(DemoTimeline.ForTracks([track]));
 
-        moments.OnNewModel(999, track.ModelPath, [true], staticProp: false);
+        moments.OnNewModel(999, 0, track.ModelPath, [true], staticProp: false);
 
         track.PoseParameterLoops.ShouldBeEmpty("the wrong entity's track must be left alone");
     }
@@ -146,7 +146,7 @@ public sealed class TimelineMomentsTests
         // The frame being drawn, which is the only thing that says which occupant this is about.
         moments.PropsAt(150, new List<SceneProp>());
 
-        moments.OnNewModel(7, early.ModelPath, [false, true], staticProp: true);
+        moments.OnNewModel(7, 0, early.ModelPath, [false, true], staticProp: true);
 
         early.PoseParameterLoops.Count.ShouldBe(2);
         early.StaticPropModel.ShouldBeTrue();
@@ -175,7 +175,7 @@ public sealed class TimelineMomentsTests
 
         moments.PropsAt(450, new List<SceneProp>());
 
-        moments.OnNewModel(7, late.ModelPath, [true], staticProp: false);
+        moments.OnNewModel(7, 0, late.ModelPath, [true], staticProp: false);
 
         late.PoseParameterLoops.Count.ShouldBe(1);
         early.PoseParameterLoops.ShouldBeEmpty();
@@ -206,7 +206,7 @@ public sealed class TimelineMomentsTests
         TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
 
         moments.PropsAt(150, new List<SceneProp>());
-        moments.OnNewModel(7, Locker, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+        moments.OnNewModel(7, 0, Locker, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
 
         moments.PropsAt(305 + delay, new List<SceneProp>());
 
@@ -233,30 +233,31 @@ public sealed class TimelineMomentsTests
         TimelineMoments moments = new(DemoTimeline.ForTracks([weapon]));
 
         moments.PropsAt(305 + delay, new List<SceneProp>());
-        moments.OnNewModel(7, World, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+        moments.OnNewModel(7, 0, World, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
 
         weapon.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
     }
 
     /// <remarks>
-    /// **A later weapon in the slot drawing the same item is told the drawn model too** (D294 review 5, the lead): the
-    /// model set reports once per slot and drawn model, so the second weapon is the source's to tell, and its props name the
-    /// wire's model while the view's facts are the item's. Told under the wire's, the second weapon never matched what the
-    /// build recorded and blended straight, 0.5 where the loop's is 0.
+    /// **Another track of the same object is told the model drawn, whatever its props name** (D294 reviews 5-6): the
+    /// engine runs `OnNewModel` on an entity, its index and serial (`c_baseentity.cpp:1088`). A second track of serial 0,
+    /// as a re-entry may make, names another wire model than the first and draws the same item, which the model set does
+    /// not report again; told by a matched path, it never was, and blended straight, 0.5 where the loop's is 0. The control
+    /// is a new serial, a new object, which the model set reports itself (`Occupy`, B727) and the source leaves alone.
     /// </remarks>
-    [Test]
-    public void PropsAt_ASecondWeaponInTheSlotDrawingTheSameItem_IsToldTheModelDrawn()
+    [TestCase(0, 0f)]
+    [TestCase(1, 0.5f)]
+    public void PropsAt_ALaterTrackOfAWeapon_IsToldTheModelDrawnOnlyForTheSameObject(int lateSerial, float expected)
     {
-        const string Wire = "models/weapons/v_models/v_shotgun_soldier.mdl";
         const string World = "models/weapons/c_models/c_shotgun/c_shotgun.mdl";
         int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
 
-        ScenePropTrack early = new(entityIndex: 7, Wire);
+        ScenePropTrack early = new(entityIndex: 7, "models/weapons/v_models/v_shotgun_soldier.mdl");
         early.Add(100, new ScenePose { Sequence = 4 });
         early.FactsUnknown(100, World);
         early.End(200);
 
-        ScenePropTrack late = new(entityIndex: 7, Wire);
+        ScenePropTrack late = new(entityIndex: 7, "models/weapons/v_models/v_shotgun_pyro.mdl", lateSerial);
         late.Add(300, new ScenePose { Cycle = 0.9f, Sequence = 4 });
         late.FactsUnknown(300, World);
         late.Add(310, new ScenePose { Cycle = 0.1f, Sequence = 4 });
@@ -264,11 +265,11 @@ public sealed class TimelineMomentsTests
         TimelineMoments moments = new(DemoTimeline.ForTracks([early, late]));
 
         moments.PropsAt(150, new List<SceneProp>());
-        moments.OnNewModel(7, World, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
+        moments.OnNewModel(7, 0, World, [], staticProp: false, sequenceLoops: sequence => sequence == 4);
 
         moments.PropsAt(305 + delay, new List<SceneProp>());
 
-        late.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(0f, 1e-4f);
+        late.At(305d + delay).ShouldNotBeNull().Cycle.ShouldBe(expected, 1e-4f);
     }
 
     /// <remarks>
