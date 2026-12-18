@@ -654,6 +654,13 @@ public sealed class ClientEntity
     /// <summary>`GetPredictable()`: set by `InitPredictable` from `CheckInitPredictable` (`c_baseentity.cpp:2674-2713`).</summary>
     internal bool Predictable { get; set; }
 
+    /// <summary>
+    /// `GetPredictionEligible()` (`c_baseentity.cpp:2686`), for the two that become eligible in their own `OnDataChanged`:
+    /// the local player (`c_baseplayer.cpp:1017-1020`) and a view model (`c_baseviewmodel.cpp:484`). A TF weapon is
+    /// eligible from its constructor (`tf_weaponbase.cpp:289`), which <see cref="IsTfWeapon"/> already says.
+    /// </summary>
+    internal bool PredictionEligible { get; set; }
+
     /// <summary>`GetFinalPredictedTime()` (`c_baseplayer.cpp:2636-2639`); null until prediction has run a command.</summary>
     internal float? FinalPredictedTime { get; set; }
 

@@ -872,4 +872,38 @@ public sealed class ClientEntityPredictionConformanceTests
 
         list.Get(10)!.Predictable.ShouldBe(predictable);
     }
+
+    /// <summary>
+    /// `C_BaseEntity::PostDataUpdate` calls `CheckInitPredictable` too (`c_baseentity.cpp:2622`), so a TF weapon, eligible
+    /// from its constructor (`tf_weaponbase.cpp:289`), is predictable at the end of the packet that creates it with its
+    /// owner, before any `OnDataChanged` (B959). Its owner is not: he is eligible only from his own `OnDataChanged`
+    /// (`c_baseplayer.cpp:1017-1020`), so his `PostDataUpdate` check returns at `:2686-2697`. The controls: a weapon of
+    /// another player, and one whose owner has not arrived, so its owner handle names nobody.
+    /// </summary>
+    [TestCase(true, Local, true)]
+    [TestCase(true, Other, false)]
+    [TestCase(false, Local, false)]
+    public void PostDataUpdate_ATfWeaponCreatedWithTheLocalPlayer_IsPredictableBeforeHisDataChanged(
+        bool withHim, int owner, bool predictable)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(
+            list, _ => false, animating: _ => true, player: state => state.ClassId == 1, tfWeapon: state => state.ClassId == 2);
+        EntityStateTable table = new(EntityBaselines.None);
+        DecodedProperty ownerHandle = new(
+            1, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), "DT_BaseCombatWeapon", null),
+            PropertyValue.FromInt(owner | (Serial << EntityState.EdictBitCount)));
+        DecodedEntity weapon = new(10, 2, Serial, EntityUpdateType.Enter, [Origin(0f), ownerHandle]);
+        DecodedEntity[] entities = withHim
+            ? [new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]), new DecodedEntity(Other, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]), weapon]
+            : [weapon];
+        foreach (DecodedEntity entity in entities)
+        {
+            table.Apply(entity);
+        }
+
+        packets.Apply(entities, table, new ClientFrameClock(0.1f, 0.1f, 0.1f));
+
+        (list.Get(10)!.Predictable, list.Get(Local)?.Predictable ?? false).ShouldBe((predictable, false));
+    }
 }

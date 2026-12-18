@@ -50515,7 +50515,19 @@ so a lift or train he stands on is predicted against from its networked position
 step 3 (B862). *Not checked*: whether the port's restore already leaves those entities at their networked origin by
 another route, which would make this a difference in name only.
 
-## B959 — the host makes an entity predictable only in its `OnDataChanged`, a frame after the engine's `PostDataUpdate` (2026-12-18) — OPEN
+## B959 — the host makes an entity predictable only in its `OnDataChanged`, a frame after the engine's `PostDataUpdate` (2026-12-18) — FIXED
+
+**Fixed** (2026-12-18): `ClientEntityList.PostDataUpdate` calls `CheckInitPredictable` after the creation's
+`ResetLatched`, where `:2622` sits, so the latch above it still saw the entity unpredictable. `CheckInitPredictable` now
+asks eligibility (`:2686-2698`): `ClientEntity.PredictionEligible`, set for the local player and a view model in their
+`OnDataChanged` before the base's check (`c_baseplayer.cpp:1017-1020`, `c_baseviewmodel.cpp:484`), and a TF weapon's,
+which is its kind. Tested by `PostDataUpdate_ATfWeaponCreatedWithTheLocalPlayer_IsPredictableBeforeHisDataChanged`, red
+before the fix on its predicting case. Sabotage: making a player eligible without his `OnDataChanged` failed that test's
+two cases with him in the packet; dropping a view model's eligibility failed
+`Interpolate_ThePredictedViewmodel_RunsFromTheFinalPredictedTime`. The engine's own local-player check (`:2681-2684`)
+was written and then deleted: no sabotage of it failed anything, because every `ShouldPredict` here names him and an
+owner handle to an entity not yet received resolves to none. Whether entity order inside a packet ever matters is still
+not checked.
 
 **Read** (`c_baseentity.cpp`, `tf_weaponbase.cpp`; Fable, group G step 3 review round 3): `C_BaseEntity::PostDataUpdate`
 calls `CheckInitPredictable( "PostDataUpdate" )` (`c_baseentity.cpp:2622`) as well as `OnDataChanged` does (`:3312`). A

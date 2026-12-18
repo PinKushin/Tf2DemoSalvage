@@ -440,7 +440,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 AnimatingOnDataChanged(entity, created, curtime);
             }
 
-            // The base `OnDataChanged`'s `CheckInitPredictable` (`c_baseentity.cpp:3312`).
+            // `C_BasePlayer::OnDataChanged` and `C_BaseViewModel::OnDataChanged` make them eligible before the base
+            // (`c_baseplayer.cpp:1017-1020`, `c_baseviewmodel.cpp:484`), whose `CheckInitPredictable` follows (`:3312`).
+            if ((entity.IsPlayer && entity.Index == LocalPlayer) || entity.IsViewModel)
+            {
+                entity.PredictionEligible = true;
+            }
+
             CheckInitPredictable(entity);
 
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
@@ -724,6 +730,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         {
             ResetLatched(entity, clock.CurTime);
         }
+
+        // `CheckInitPredictable( "PostDataUpdate" )` (`:2622`), after the latch above saw it unpredictable (B959).
+        CheckInitPredictable(entity);
 
         if (entity.Teleported || entity.IsNoInterpolationFrame)
         {
@@ -1319,11 +1328,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// (`C_BasePlayer::OnDataChanged` makes him eligible, `c_baseplayer.cpp:1014-1020`; `ShouldPredict` is `IsLocalPlayer`),
     /// his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player), and
     /// his TF weapons (eligible from the constructor, `tf_weaponbase.cpp:289`; `CTFWeaponBase::ShouldPredict`, `:3433-3441`).
+    /// It needs eligibility (`:2686-2698`; the predictable-ID route is for client-created entities, which this port has none
+    /// of) and a local player (`:2681-2684`). The second needs no test here: each `ShouldPredict` names him, and an owner
+    /// handle to an entity not yet received resolves to none.
     /// </summary>
     private void CheckInitPredictable(ClientEntity entity)
     {
         // `IsIntermediateDataAllocated` (`:2706`): once, until a shutdown destroys the slots.
-        if (ClientPredicts && !entity.Predictable &&
+        if (ClientPredicts && !entity.Predictable && (entity.PredictionEligible || entity.IsTfWeapon) &&
             ((entity.IsPlayer && entity.Index == LocalPlayer) ||
              (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer) ||
              (entity.IsTfWeapon && entity.WeaponOwner == LocalPlayer)))
