@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -884,7 +885,7 @@ public sealed class ClientEntityPredictionConformanceTests
     [TestCase(true, Local, true)]
     [TestCase(true, Other, false)]
     [TestCase(false, Local, false)]
-    public void PostDataUpdate_ATfWeaponCreatedWithTheLocalPlayer_IsPredictableBeforeHisDataChanged(
+    public void PostDataUpdate_ATfWeaponCreatedInAPacket_IsPredictableOnlyWhenHeArrivedAndOwnsIt(
         bool withHim, int owner, bool predictable)
     {
         ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
@@ -921,20 +922,123 @@ public sealed class ClientEntityPredictionConformanceTests
     /// </summary>
     [TestCase(true, 100f, new[] { 1 })]
     [TestCase(false, 0f, new int[0])]
-    public void RunPrediction_BeforeHeIsPredictableWithAPredictableWeaponOnHim_RunsOnlyHisFirstCommand(
+    public void RunPrediction_BeforeHeIsPredictable_RunsHisFirstCommandOnlyThroughACarriedWeapon(
         bool carried, float x, int[] simulated)
+    {
+        (ClientEntityList list, ClientEntity him, ClientEntity weapon) = HisWindow(carried, null);
+        List<int> ran = [];
+        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence ?? -1);
+
+        list.RunPrediction(Commands((1, 100f), (2, 200f)));
+
+        (him.Predictable, weapon.Predictable, him.Origin[0]).ShouldBe((false, true, x));
+        ran.ShouldBe(simulated);
+        list.PredictionSkip(3).ShouldBe(2);
+    }
+
+    /// <summary>
+    /// His guard compares `gpGlobals->tickcount` (`c_baseplayer.cpp:2351-2355`), which prediction never sets, so it holds
+    /// across passes (B958): a host frame calls `CL_RunPrediction` before each delta packet and again after its ticks, all
+    /// before his `OnDataChanged`. A second pass at the same tick runs nothing of his; one at the next tick runs its first
+    /// walked command, here the third, after the first pass's three set `skipahead` to two (`:1450-1452`). Nothing restores
+    /// him, so each runs at the tick base the last left (`:1635`), one past it after (`:975-978`), from his networked 0.
+    /// </summary>
+    [TestCase(5, new[] { 1 }, 1)]
+    [TestCase(6, new[] { 1, 3 }, 2)]
+    public void RunPrediction_ASecondPassBeforeHeIsPredictable_RunsHimOnlyAtANewTick(int secondTick, int[] simulated, int tickBase)
+    {
+        (ClientEntityList list, ClientEntity him, _) = HisWindow(true, (_, _, _) => Commands((1, 100f), (2, 200f), (3, 300f)));
+        List<int> ran = [];
+        List<float> times = [];
+        list.CommandSimulation = (_, command, _) =>
+        {
+            ran.Add(command.Sequence ?? -1);
+            times.Add(command.ChangeTime(Tick));
+        };
+
+        list.RunPrediction(5);
+        list.RunPrediction(secondTick);
+
+        ran.ShouldBe(simulated);
+        times.ShouldBe(simulated.Select((_, index) => index * Tick));
+        (him.TickBase, him.FinalPredictedTime ?? -1f).ShouldBe((tickBase, tickBase * Tick));
+    }
+
+    /// <summary>
+    /// `CheckInitPredictable` returns without a local player (`c_baseentity.cpp:2681-2684`). A view model's `m_hOwner` is
+    /// read as a slot, unresolved, so it names him before his entity has arrived. The control: with him there, it is
+    /// predictable from its `OnDataChanged` (`c_baseviewmodel.cpp:484`).
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void OnDataChanged_AViewModelOfHis_IsPredictableOnlyOnceHeExists(bool withHim, bool predictable)
+    {
+        ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
+        ClientEntityPackets packets = new(
+            list, _ => false, animating: _ => true, player: state => state.ClassId == 1, viewModel: state => state.ClassId == 4);
+        EntityStateTable table = new(EntityBaselines.None);
+        ClientFrameClock clock = new(0.1f, 0.1f, 0.1f);
+        if (withHim)
+        {
+            Send(packets, table, clock, new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        }
+
+        DecodedProperty ownerHandle = new(
+            1, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), EntityState.ViewModelTable, null),
+            PropertyValue.FromInt(Local | (Serial << EntityState.EdictBitCount)));
+        Send(packets, table, clock, new DecodedEntity(10, 4, Serial, EntityUpdateType.Enter, [Origin(0f), ownerHandle]));
+        list.ProcessOnDataChangedEvents(0.1f);
+
+        list.Get(10)!.Predictable.ShouldBe(predictable);
+    }
+
+    /// <summary>
+    /// `CTFWeaponBase::OnDataChanged` shuts a predictable weapon down once `ShouldPredict` fails (`tf_weaponbase.cpp:3509-3512`):
+    /// an owner that is no longer the local player (`:3433-3441`). The control: the same update with him still the owner.
+    /// </summary>
+    [TestCase(Local, true)]
+    [TestCase(Other, false)]
+    public void OnDataChanged_AWeaponOfHisGivenAnotherOwner_StaysPredictableOnlyWhileHis(int newOwner, bool predictable)
     {
         ClientEntityList list = new(_ => true) { LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick };
         ClientEntityPackets packets = new(
             list, _ => false, animating: _ => true, player: state => state.ClassId == 1, tfWeapon: state => state.ClassId == 2);
         EntityStateTable table = new(EntityBaselines.None);
-        DecodedProperty ownerHandle = new(
-            1, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), "DT_BaseCombatWeapon", null),
-            PropertyValue.FromInt(Local | (Serial << EntityState.EdictBitCount)));
+        ClientFrameClock clock = new(0.1f, 0.1f, 0.1f);
+        Send(packets, table, clock, new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        Send(packets, table, clock, new DecodedEntity(Other, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]));
+        Send(packets, table, clock, new DecodedEntity(10, 2, Serial, EntityUpdateType.Enter, [Origin(0f), OwnerHandle(Local)]));
+        list.ProcessOnDataChangedEvents(0.1f);
+        bool before = list.Get(10)!.Predictable;
+
+        Send(packets, table, clock, new DecodedEntity(10, 2, Serial, EntityUpdateType.Delta, [Origin(1f), OwnerHandle(newOwner)]));
+        list.ProcessOnDataChangedEvents(0.2f);
+
+        (before, list.Get(10)!.Predictable, list.Get(10)!.PredictedFrame(0) is not null).ShouldBe((true, predictable, predictable));
+    }
+
+    private static DecodedProperty OwnerHandle(int owner) => new(
+        1, new FlatProperty(new SendProperty(SendPropType.Int, "m_hOwner", 0, string.Empty, 0f, 0f, 21, 0), "DT_BaseCombatWeapon", null),
+        PropertyValue.FromInt(owner | (Serial << EntityState.EdictBitCount)));
+
+    /// <summary>
+    /// The frame he and a TF weapon of his arrive in, before his `OnDataChanged`: the weapon predictable (B959), he not, and
+    /// the weapon's move parent him when <paramref name="carried"/>.
+    /// </summary>
+    private static (ClientEntityList List, ClientEntity Him, ClientEntity Weapon) HisWindow(
+        bool carried, Func<int, CommandBuffer, ClientEntityList, PredictedFrame?>? prediction)
+    {
+        ClientEntityList list = new(_ => true)
+        {
+            LocalPlayer = Local, ClientPredicts = true, IntervalPerTick = Tick, LocalPrediction = prediction,
+        };
+        ClientEntityPackets packets = new(
+            list, _ => false, animating: _ => true, player: state => state.ClassId == 1, tfWeapon: state => state.ClassId == 2);
+        EntityStateTable table = new(EntityBaselines.None);
         DecodedEntity[] entities =
         [
             new DecodedEntity(Local, 1, Serial, EntityUpdateType.Enter, [Origin(0f)]),
-            new DecodedEntity(10, 2, Serial, EntityUpdateType.Enter, [Origin(0f), ownerHandle]),
+            new DecodedEntity(10, 2, Serial, EntityUpdateType.Enter, [Origin(0f), OwnerHandle(Local)]),
         ];
         foreach (DecodedEntity entity in entities)
         {
@@ -945,13 +1049,6 @@ public sealed class ClientEntityPredictionConformanceTests
         ClientEntity him = list.Get(Local)!;
         ClientEntity weapon = list.Get(10)!;
         weapon.MoveParent = carried ? him : null;
-        List<int> ran = [];
-        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence ?? -1);
-
-        list.RunPrediction(Commands((1, 100f), (2, 200f)));
-
-        (him.Predictable, weapon.Predictable, him.Origin[0]).ShouldBe((false, true, x));
-        ran.ShouldBe(simulated);
-        list.PredictionSkip(3).ShouldBe(2);
+        return (list, him, weapon);
     }
 }

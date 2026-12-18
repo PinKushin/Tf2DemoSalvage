@@ -449,6 +449,14 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
             CheckInitPredictable(entity);
 
+            // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
+            // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
+            if (entity.IsTfWeapon && entity.Predictable && entity.WeaponOwner != LocalPlayer)
+            {
+                entity.Predictable = false;
+                entity.DestroyPredicted();
+            }
+
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
             if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
             {
@@ -1065,22 +1073,24 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
         if (frame is { Commands.Count: > 0 } predicted)
         {
-            Perform(local, predicted, skip);
+            Perform(local, predicted, skip, tick);
         }
 
         // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
         SetLocalAngles(local, _engineViewAngles);
     }
 
-    /// <summary>`PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>.</summary>
-    private void Perform(ClientEntity local, PredictedFrame predicted, int skip)
+    /// <summary>
+    /// `PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>, at <paramref name="tick"/>, the
+    /// `gpGlobals->tickcount` his simulation guard compares, which prediction never changes.
+    /// </summary>
+    private void Perform(ClientEntity local, PredictedFrame predicted, int skip, int tick)
     {
         // Before he is predictable his command reaches him only through a predictable carried on him: its
         // `PhysicsSimulate` simulates its move parent first (`physics_main_shared.cpp:1794-1797`), and his
         // `m_nSimulationTick` guard (`c_baseplayer.cpp:2351-2355`), which `RunSimulation` resets only on predictables
-        // (`prediction.cpp:1213-1220`), lets one command through a tick. He is never simulated before that frame (his guard
-        // starts at -1, `c_baseentity.cpp:943`), and the frame is the one tick, so the first walked command is the one
-        // (B958). Of the three kinds this port predicts, only a TF weapon has a move parent, and it is its owner.
+        // (`prediction.cpp:1213-1220`), lets one command through a tick, across every pass at that tick (B958). Of the three
+        // kinds this port predicts, only a TF weapon has a move parent, and it is its owner.
         bool reachesHim = local.Predictable;
         if (!reachesHim)
         {
@@ -1102,14 +1112,33 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
                 continue;
             }
 
-            PredictedCommand command = predicted.Commands[index];
+            // `curtime` is his tick base as the command starts (`:1635`). While he is predictable that is the recorded one,
+            // since every pass restores him; before, nothing restores him, so it is where his networked one and the commands
+            // that reached him left it.
+            PredictedCommand command = local.Predictable
+                ? predicted.Commands[index]
+                : predicted.Commands[index] with { TickBase = local.TickBase, CurTime = null };
+            float changeTime = command.ChangeTime(IntervalPerTick);
 
-            // `curtime` is his tick base as the command starts (`:1635`): what a command run before left, his networked
-            // one when none reaches him.
-            float changeTime = local.Predictable ? command.ChangeTime(IntervalPerTick) : local.TickBase * IntervalPerTick;
-            bool runsHim = local.Predictable || (reachesHim && index == skip);
+            // `RunSimulation` resets the guard on every predictable for each command (`:1213-1220`), him included once he
+            // is one; his `PhysicsSimulate` then runs only where it does not hold the tick (`c_baseplayer.cpp:2351-2355`).
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    entity.SimulationTick = -1;
+                }
+            }
+
+            bool runsHim = reachesHim && local.SimulationTick != tick;
             if (runsHim)
             {
+                local.SimulationTick = tick;
+
+                // ponytail: his origin is the command's recorded result, which assumes the commands before it ran from his
+                // restored state. Before he is predictable that holds only for the first command to reach him; a later
+                // one (a later tick in the same window, with a skip) runs from where the earlier left him. Movement run on
+                // the host replaces the recorded result with group G step 3b+3c, before group G merges.
                 (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
                 (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
                 local.Velocity[0] = command.Velocity.X;
@@ -1360,13 +1389,13 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// his view models (`c_baseviewmodel.cpp:484`; `CTFViewModel::ShouldPredict`, an owner that is the local player), and
     /// his TF weapons (eligible from the constructor, `tf_weaponbase.cpp:289`; `CTFWeaponBase::ShouldPredict`, `:3433-3441`).
     /// It needs eligibility (`:2686-2698`; the predictable-ID route is for client-created entities, which this port has none
-    /// of) and a local player (`:2681-2684`). The second needs no test here: each `ShouldPredict` names him, and an owner
-    /// handle to an entity not yet received resolves to none.
+    /// of) and a local player (`:2681-2684`), which a view model's owner does not imply: its handle is read as a slot
+    /// without resolving it, so it can name him before his entity exists.
     /// </summary>
     private void CheckInitPredictable(ClientEntity entity)
     {
         // `IsIntermediateDataAllocated` (`:2706`): once, until a shutdown destroys the slots.
-        if (ClientPredicts && !entity.Predictable && (entity.PredictionEligible || entity.IsTfWeapon) &&
+        if (ClientPredicts && !entity.Predictable && Get(LocalPlayer) is not null && (entity.PredictionEligible || entity.IsTfWeapon) &&
             ((entity.IsPlayer && entity.Index == LocalPlayer) ||
              (entity.IsViewModel && entity.ViewModelOwner == LocalPlayer) ||
              (entity.IsTfWeapon && entity.WeaponOwner == LocalPlayer)))

@@ -50521,13 +50521,18 @@ another route, which would make this a difference in name only.
 `ResetLatched`, where `:2622` sits, so the latch above it still saw the entity unpredictable. `CheckInitPredictable` now
 asks eligibility (`:2686-2698`): `ClientEntity.PredictionEligible`, set for the local player and a view model in their
 `OnDataChanged` before the base's check (`c_baseplayer.cpp:1017-1020`, `c_baseviewmodel.cpp:484`), and a TF weapon's,
-which is its kind. Tested by `PostDataUpdate_ATfWeaponCreatedWithTheLocalPlayer_IsPredictableBeforeHisDataChanged`, red
+which is its kind. Tested by `PostDataUpdate_ATfWeaponCreatedInAPacket_IsPredictableOnlyWhenHeArrivedAndOwnsIt`, red
 before the fix on its predicting case. Sabotage: making a player eligible without his `OnDataChanged` failed that test's
 two cases with him in the packet; dropping a view model's eligibility failed
 `Interpolate_ThePredictedViewmodel_RunsFromTheFinalPredictedTime`. The engine's own local-player check (`:2681-2684`)
-was written and then deleted: no sabotage of it failed anything, because every `ShouldPredict` here names him and an
-owner handle to an entity not yet received resolves to none. Whether entity order inside a packet ever matters is still
-not checked.
+was first deleted as unreachable, on the belief that an owner handle to an entity not yet received resolves to none.
+That holds for a weapon's `m_hOwner`, which is resolved, but not for a view model's, read as a bare slot
+(`EntityState.ViewmodelOwner`), so the check is back (the B958 review round, Gemini), held by
+`OnDataChanged_AViewModelOfHis_IsPredictableOnlyOnceHeExists`. The same round (the lead) found the shutdown on the other
+side missing: `CTFWeaponBase::OnDataChanged` shuts a predictable weapon down once its owner is no longer the local player
+(`tf_weaponbase.cpp:3509-3512`), and only `cl_predict 0` did here, now ported and held by
+`OnDataChanged_AWeaponOfHisGivenAnotherOwner_StaysPredictableOnlyWhileHis`. Whether entity order inside a packet ever
+matters is still not checked.
 
 **Read** (`c_baseentity.cpp`, `tf_weaponbase.cpp`; Fable, group G step 3 review round 3): `C_BaseEntity::PostDataUpdate`
 calls `CheckInitPredictable( "PostDataUpdate" )` (`c_baseentity.cpp:2622`) as well as `OnDataChanged` does (`:3312`). A
@@ -50541,7 +50546,7 @@ predictable one frame late, on every creation and change of owner; the timeline 
 whether entity order inside a packet changes which frame that is. Belongs with B958, whose window is not empty of
 predictables once this is fixed. Before group G merges (D246).
 
-## B958 — before the local player is predictable, the host skips the prediction pass the engine still runs for everything else (2026-12-18) — FIXED
+## B958 — before the local player is predictable, the host skips the prediction pass the engine still runs for everything else (2026-12-18) — FIXED, his origin on a later pass open (step 3b+3c)
 
 **Read** (`prediction.cpp`; group G step 3 reviews, rounds 1 and 2): `_Update` returns for no local player, an invalid
 frame and `cl_predict 0` (`:1746-1768`), then restores and calls `PerformPrediction` (`:1781-1787`). Nothing there asks
@@ -50578,18 +50583,29 @@ return on him; the pass runs, and only his own simulation is skipped, as `RunSim
 him"*): a predictable carried weapon's `CBaseEntity::PhysicsSimulate` simulates its move parent first
 (`physics_main_shared.cpp:1794-1797`), which is his `C_BasePlayer::PhysicsSimulate`, and that runs `RunCommand` for
 the local player with no predictable check (`c_baseplayer.cpp:2340-2387`). His `m_nSimulationTick` guard (`:2351-2355`)
-is reset only on predictables (`prediction.cpp:1213-1220`), so after the first command it holds the frame's one tick
-and the rest return. The timeline ran every command of that frame; the host ran none; the engine runs one: new in the
+is reset only on predictables (`prediction.cpp:1213-1220`), so after the first command it holds the tick and the rest
+return, in that pass and in any later pass at the same tick. The timeline ran every command of that frame; the host ran none; the engine runs one: new in the
 host, so fixed before the merge (D289 addendum).
 
 **Fixed** (group G): the early return is gone. `Perform` walks every command: it marks each predicted, latches and
 stores the predictables, and counts `m_nCommandsPredicted`; his command runs (origin, `CommandSimulation`, tick base)
-only when he is predictable, or for the first walked command when a predictable has him as its move parent. Latch time
-and `m_nFinalPredictedTick` read his tick base as it stands (`:1635`, `:1650-1653`). `ponytail:` the guard is held as
-"the first walked command" rather than his `m_nSimulationTick`, equivalent because his guard is still -1
-(`c_baseentity.cpp:943`) on the one frame the window holds, and only a TF weapon of the three kinds this port predicts
-has a move parent, its owner. Tested by `RunPrediction_BeforeHeIsPredictableWithAPredictableWeaponOnHim_RunsOnlyHisFirstCommand`
-(carried: one command, his origin moved, skip of 2 next frame; not carried: none). *Not ported*: `Untouch` (`:1643`) and
+only when he is predictable, or when a predictable has him as its move parent and his `m_nSimulationTick`
+(`ClientEntity.SimulationTick`, -1 from creation, `c_baseentity.cpp:943`) is not the host tick; `RunSimulation`'s reset
+(`:1213-1220`) is ported for every predictable. Before he is predictable his command runs at the tick base where his
+networked one and the commands that reached him left it, one past after, and the weapon's simulation is handed that
+curtime too (`:1635`, `:975-978`); latch time and `m_nFinalPredictedTick` read the same (`:1650-1653`). *Corrected in
+review* (all four seats): the first version held the guard as "the first walked command" of each pass, on the claim
+that the window is one tick. It is one render frame, but the host calls `RunPrediction` before every delta packet
+(`DemoHost.cs:1001`) and after the frame's ticks (`:416`), all before `ProcessOnDataChangedEvents`, so a second pass at
+the same tick ran him again, and one at a later tick took the recorded tick base. Tested by
+`RunPrediction_BeforeHeIsPredictable_RunsHisFirstCommandOnlyThroughACarriedWeapon` (carried: one command, his origin
+moved, skip of 2 next frame; not carried: none) and `RunPrediction_ASecondPassBeforeHeIsPredictable_RunsHimOnlyAtANewTick`
+(same tick: nothing; next tick: the third command, at tick base 1, leaving 2). **Still open, before group G merges**:
+his ORIGIN on a later pass. The port writes the command's recorded result, which assumes the commands before it ran from
+his restored state; before he is predictable nothing restores him, so the engine runs that command from where the earlier
+one left him. Only movement run on the host answers that, which is group G step 3b+3c (the builder driven by a host);
+a `ponytail:` note marks it in `Perform`. *Not verified*: that the engine's frame-end `CL_RunPrediction` shares the last
+delta packet's `tickcount`, as the host's `PlaybackTick` does (closed engine). *Not ported*: `Untouch` (`:1643`) and
 `RemoveStalePredictedEntities` (`:1778`) in that window; *not checked*: whether the host runs either anywhere.
 
 ## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
