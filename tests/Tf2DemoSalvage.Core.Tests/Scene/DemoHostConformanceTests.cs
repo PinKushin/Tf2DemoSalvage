@@ -788,18 +788,16 @@ public sealed class DemoHostConformanceTests
 
     /// <summary>
     /// Prediction reads `gpGlobals->interval_per_tick`, which `svc_ServerInfo` sets before any entity (B862 round 6), so the
-    /// pass before a delta's entities, in the frame that reads them, already predicts at the demo's 0.01. The first frame
-    /// here reads the full snapshot at tick 1 and the deltas at 2 and 3, and every call in it sees 0.01; the list's own
-    /// default is 0.015.
+    /// pass before a delta's entities already predicts at the demo's 0.01; the list's own default is 0.015. He is
+    /// predictable from the first frame's `OnRenderStart`, after its prediction (`cdll_client_int.cpp:2194`), so the
+    /// second frame is the first to predict: one pass before each delta it reads, then its own, so more than one call.
     /// </summary>
     [Test]
     public void RunFrame_ThePassBeforeADelta_PredictsAtTheServerInfoInterval()
     {
         byte[] demo = SyntheticPlayer.DemoOfInterpolationFrames(
             0.01f,
-            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
-            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0),
-            new SyntheticPlayer.InterpolationSnapshot(3, Updated: true, NoInterp: 0));
+            [.. Enumerable.Range(1, 8).Select(tick => new SyntheticPlayer.InterpolationSnapshot(tick, Updated: true, NoInterp: 0))]);
         ReadOnlyMemory<byte> file = demo;
         List<float> seen = [];
         ClientEntityList? list = null;
@@ -817,8 +815,9 @@ public sealed class DemoHostConformanceTests
             });
 
         host.RunFrame(0.05);
+        host.RunFrame(0.05);
 
-        seen.ShouldNotBeEmpty();
+        seen.Count.ShouldBeGreaterThan(1);
         seen.Distinct().ShouldBe([0.01f]);
     }
 
@@ -827,14 +826,14 @@ public sealed class DemoHostConformanceTests
     /// here is authored, `dem_datatables` first, so the list is created at the default 0.015, and the pass before the
     /// deltas still predicts at the 0.01 that follows. A recorded demo writes the server info first; the case a recording
     /// can reach is a second `svc_ServerInfo` while the list exists, which no specimen was searched for (interpolated).
+    /// The second frame is the first to predict, as above.
     /// </summary>
     [Test]
     public void RunFrame_AServerInfoAfterTheList_SetsItsInterval()
     {
         ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
             0.01f,
-            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
-            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+            [.. Enumerable.Range(1, 8).Select(tick => new SyntheticPlayer.InterpolationSnapshot(tick, Updated: true, NoInterp: 0))]);
         List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
         (commands[0], commands[1]) = (commands[1], commands[0]);
         commands[0].Type.ShouldBe(DemoCommandType.DataTables);
@@ -854,8 +853,9 @@ public sealed class DemoHostConformanceTests
             });
 
         host.RunFrame(0.05);
+        host.RunFrame(0.05);
 
-        seen.ShouldNotBeEmpty();
+        seen.Count.ShouldBeGreaterThan(1);
         seen.Distinct().ShouldBe([0.01f]);
     }
 
@@ -880,15 +880,15 @@ public sealed class DemoHostConformanceTests
     public void RunFrame_AFixAngle_SetsHisRotationUnlessRelativeOrCleared(
         bool relative, FixAt at, float sentPitch, float sentYaw, float sentRoll, float expectedPitch, float expectedYaw, float expectedRoll)
     {
+        const int LastTick = 6;
         ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfInterpolationFrames(
             0.015f,
-            new SyntheticPlayer.InterpolationSnapshot(1, Updated: true, NoInterp: 0),
-            new SyntheticPlayer.InterpolationSnapshot(2, Updated: true, NoInterp: 0));
+            [.. Enumerable.Range(1, LastTick).Select(tick => new SyntheticPlayer.InterpolationSnapshot(tick, Updated: true, NoInterp: 0))]);
         List<DemoCommand> commands = [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])];
         commands[1].Type.ShouldBe(DemoCommandType.DataTables);
         DemoCommand fix = SyntheticDemo.Packet(
             SyntheticDemo.DefaultProtocol,
-            at == FixAt.BeforeHisDelta ? 2 : 0,
+            at == FixAt.BeforeHisDelta ? LastTick : 0,
             new FixAngleMessage(relative, sentPitch, sentYaw, sentRoll));
         switch (at)
         {
@@ -905,7 +905,7 @@ public sealed class DemoHostConformanceTests
                 commands.InsertRange(2, [fix, commands[1]]);
                 break;
             default:
-                // Before the delta's packet, which the stop command follows.
+                // Before the last delta's packet, which the stop command follows.
                 commands.Insert(commands.Count - 2, fix);
                 break;
         }
@@ -920,16 +920,19 @@ public sealed class DemoHostConformanceTests
             {
                 LocalPrediction = (_, _, _) =>
                 {
-                    if (list!.Get(list.LocalPlayer) is { } local)
-                    {
-                        seen.Add((local.Angles[0], local.Angles[1], local.Angles[2]));
-                    }
-
+                    ClientEntity local = list!.Get(list.LocalPlayer)!;
+                    seen.Add((local.Angles[0], local.Angles[1], local.Angles[2]));
                     return null;
                 },
             });
 
-        host.RunFrame(0.05);
+        // He is predictable from the first frame's `OnRenderStart`, so a later frame is the first to predict: it starts
+        // from the original his last update saved (`prediction.cpp:1781-1784`), whose rotation that update's
+        // `PostDataUpdate` set from `cl.viewangles`.
+        while (host.PlaybackTick < LastTick)
+        {
+            host.RunFrame(0.05);
+        }
 
         seen.ShouldNotBeEmpty();
         (float pitch, float yaw, float roll) = seen[^1];

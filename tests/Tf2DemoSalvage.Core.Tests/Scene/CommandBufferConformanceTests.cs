@@ -207,6 +207,9 @@ public sealed class CommandBufferConformanceTests
                 },
             });
 
+        // He is predictable from the first frame's `OnRenderStart`, after its prediction (`cdll_client_int.cpp:2194`), so
+        // the second frame is the first to predict.
+        host.RunFrame(host.IntervalPerTick);
         host.RunFrame(host.IntervalPerTick);
 
         handed.ShouldBeSameAs(host.Input);

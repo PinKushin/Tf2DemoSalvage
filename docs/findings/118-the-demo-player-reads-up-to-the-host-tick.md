@@ -5389,3 +5389,20 @@ One ordering problem surfaced while designing the record. The host asks for pred
 restores the original data, so a record built off the client entity at that moment would read the previous frame's
 predicted origin, velocity and tick base instead of the networked ones. The engine restores first and then runs the
 commands (`prediction.cpp:1781-1784`, then `PerformPrediction` at `:1786`). The host has to ask after the restore.
+
+So the list now asks. The host hands `RunPrediction` the tick, and the list calls its `LocalPrediction` after the
+restore of the original data and before `ComputeFirstCommandToExecute` spends the acknowledgement that `skipahead` is
+counted from. A test pins it: after a frame whose command left origin 100, velocity 320 and tick base 101, the next
+frame's prediction reads 0, 0 and 100, what the packet left. Moving the call back before the restore reddens only that
+test.
+
+A consequence the reorder surfaced, engine-faithful and worth stating because four older tests had leaned on the
+opposite. Prediction is asked only where `PerformPrediction` would run: a local player who exists, `cl_predict` on,
+and predictable. He becomes predictable in his first `OnDataChanged`, which `ProcessOnDataChangedEvents` runs at
+render start, after the frame's prediction (`cdll_client_int.cpp:2194`). So the first frame that reads him never
+predicts; the second is the first. The old order asked every frame and threw the answer away. Four host tests used
+the ask as a probe in a single frame: the two interval tests, the `svc_FixAngle` test, and the one that the host
+hands prediction its own command ring. They now run until a later
+frame predicts. The fix-angle test reads his rotation at that frame's prediction, which is the original his last
+update saved, set from `cl.viewangles` by that update's `PostDataUpdate` (`c_baseplayer.cpp:865-883`). Its signon
+cases still hold there, since nothing in a demo without a view moves `cl.viewangles` afterwards.

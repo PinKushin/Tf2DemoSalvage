@@ -150,8 +150,9 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     public bool ClientPredicts { get; set; }
 
     /// <summary>
-    /// `CPrediction::Update` for the local player (D205, B862): asked once a frame with the tick the demo has read through,
-    /// it answers what prediction ran; null for no prediction (a SourceTV demo, or no map yet). It is handed the host's
+    /// `CPrediction::Update` for the local player (D205, B862): asked by <see cref="RunPrediction(int)"/> with the tick the
+    /// demo has read through, where `PerformPrediction` would run and after the original data is restored, it answers
+    /// what prediction ran; null for no prediction (a SourceTV demo, or no map yet). It is handed the host's
     /// own <see cref="CommandBuffer"/>, as `CL_RunPrediction` reads `cl` (engine.dll `0x180092710`, D283 group E), and
     /// this list, whose pause and restores decide each command's frame time (B949).
     /// </summary>
@@ -977,7 +978,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// as `RunSimulation` latches it (`prediction.cpp:1195-1282`), the final predicted time (`:1650-1653`), and the velocity
     /// `FinishMove` wrote, which `EstimateAbsVelocity` reads.
     /// </summary>
-    /// <param name="frame">The frame's prediction; null when the port declines to run it.</param>
+    /// <param name="tick">The whole tick the demo has read through, which <see cref="LocalPrediction"/> is asked with.</param>
     /// <remarks>
     /// First the reset an acknowledgement with errors asks for (<see cref="PostNetworkDataReceived"/>).
     /// **Not ported:** `CheckError`'s own `ResetLatched` from `NotePredictionError` (`prediction.cpp:128-200`,
@@ -985,7 +986,15 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// the engine would have predicted. Only his origin is set from the command; every other latched variable, his and every
     /// other predictable's, keeps its networked value, as the restore leaves it for what this port does not predict.
     /// </remarks>
-    public void RunPrediction(PredictedFrame? frame)
+    public void RunPrediction(int tick) => RunPrediction(() => LocalPrediction?.Invoke(tick, Input, this));
+
+    /// <summary>
+    /// <see cref="RunPrediction(int)"/> with the frame's prediction asked of <paramref name="predict"/>, after the original
+    /// data is restored (`prediction.cpp:1781-1784`) and before `ComputeFirstCommandToExecute` spends the acknowledgement
+    /// its `skipahead` is counted from, so it reads what the packet left on every predictable.
+    /// </summary>
+    /// <param name="predict">The frame's prediction; null, or a null answer, when the port declines to run it.</param>
+    internal void RunPrediction(Func<PredictedFrame?>? predict)
     {
         if (Get(LocalPlayer) is not { } local)
         {
@@ -1026,6 +1035,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
         // always restores a whole slot, so the order of the two decides nothing; and here every acknowledgement comes with
         // one (`PostNetworkDataReceived` runs only at the end of an entity update), so the flag decides no branch either.
         RestorePredictedFrame(-1);
+        PredictedFrame? frame = predict?.Invoke();
         int skip = FirstCommandToExecute(local, frame?.Outstanding ?? 0);
 
         // `PerformPrediction` returns false when its `i`, `1 + skipahead`, starts past `MULTIPLAYER_BACKUP` (`:1692-1695`),
@@ -1147,7 +1157,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// acknowledged, and where that is above 0 the local player's networked state checked against the state his prediction
     /// left after the newest of them (`C_BaseEntity::PostNetworkDataReceived`, `c_baseentity.cpp:4666-4717`). A component of
     /// `m_vecNetworkOrigin` more than `2 / 32` off, or of `m_vecVelocity` more than 0.5 (`:487`, `:498`, `:519`;
-    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction"/> answers.
+    /// `predictioncopy.cpp:900-934`), is an error, which the next <see cref="RunPrediction(int)"/> answers.
     /// </summary>
     /// <param name="commandAck">`command_ack`: the packet's acknowledged sequence (`CClientState::PacketStart`, `0x1801f9070`).</param>
     /// <param name="origin">His networked `m_vecOrigin`.</param>
@@ -1435,7 +1445,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
     /// <summary>
     /// `CPrediction::OnReceivedUncompressedPacket` (`prediction.cpp:276-283`), which `ProcessPacketEntities` calls for a full
     /// packet (engine.dll `0x1801f9620`): nothing counts as predicted or acknowledged. Its `m_nPreviousStartFrame = -1` makes
-    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction"/>).
+    /// the next frame a new world update, which decides nothing here (<see cref="RunPrediction(int)"/>).
     /// </summary>
     public void OnReceivedUncompressedPacket()
     {
@@ -1473,7 +1483,7 @@ public sealed class ClientEntityList(Func<ClientEntity, bool> alwaysInterpolates
 
     /// <summary>
     /// `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`): the local player's `GetAbsVelocity()` — networked,
-    /// or what prediction wrote (<see cref="RunPrediction"/>) — anyone else's origin history differentiated at the frame's
+    /// or what prediction wrote (<see cref="RunPrediction(int)"/>) — anyone else's origin history differentiated at the frame's
     /// time. Its own `CInterpolationContext` allows extrapolation, and its last timestamp is the one the context stack
     /// restored: `InterpolateServerEntities`' context is gone by then and no other is open (`cdll_client_int.cpp:2154-2189`),
     /// so it is the initial 0 (`interpolatedvar.cpp:24`).

@@ -413,7 +413,7 @@ public sealed class DemoHost : IDisposable
             predicted.InterpolationFraction = (float)(_remainder / IntervalPerTick);
             if (!_reader.IsSkipping)
             {
-                predicted.RunPrediction(predicted.LocalPrediction?.Invoke(PlaybackTick, Input, predicted));
+                predicted.RunPrediction(PlaybackTick);
             }
         }
 
@@ -998,7 +998,7 @@ public sealed class DemoHost : IDisposable
                 // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
                 if (!_reader.IsSkipping)
                 {
-                    predicting.RunPrediction(predicting.LocalPrediction?.Invoke(PlaybackTick, Input, predicting));
+                    predicting.RunPrediction(PlaybackTick);
                 }
 
                 predicting.PreEntityPacketReceived(_commandAck);

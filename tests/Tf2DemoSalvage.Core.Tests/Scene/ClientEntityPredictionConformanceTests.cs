@@ -168,6 +168,28 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CPrediction::_Update` restores the original data (`RestoreOriginalEntityState`, `prediction.cpp:1781-1784`) and
+    /// only then runs the commands (`PerformPrediction`, `:1786`), so what the frame's prediction reads off him is what the
+    /// packet left: origin 0, velocity 0, tick base 100 here, not the 100, 320 and 101 the last frame's command wrote.
+    /// </summary>
+    [Test]
+    public void RunPrediction_TheFramesPrediction_ReadsWhatThePacketLeft()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (100f, 0f, 0f), Velocity: (320f, 0f, 0f))]));
+        (float Origin, float Velocity, int TickBase)? seen = null;
+
+        list.RunPrediction(() =>
+        {
+            seen = (entity.Origin[0], entity.Velocity[0], entity.TickBase);
+            return new PredictedFrame([]);
+        });
+
+        seen.ShouldBe((0f, 0f, 100));
+    }
+
+    /// <summary>
     /// `CPrediction::PostNetworkDataReceived` and the next `_Update` (B862; `prediction.cpp:415-560`, `:1495-1553`). A frame
     /// predicts commands 10 and 11, leaving x = 100 and 200 at velocity 5. A packet then acknowledges command 10 with the
     /// networked state given here and a tick base of 101, and the next frame predicts 11 and 12. Where any component of the
