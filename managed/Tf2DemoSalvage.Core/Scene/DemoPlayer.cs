@@ -125,11 +125,34 @@ public sealed class DemoPlayer
     /// <param name="timeline">The demo.</param>
     /// <exception cref="ArgumentNullException"><paramref name="timeline"/> is null.</exception>
     public DemoPlayer(DemoTimeline timeline)
+        : this(
+            (timeline ?? throw new ArgumentNullException(nameof(timeline))).ViewCommands,
+            timeline.IsSourceTv,
+            timeline.IntervalPerTick,
+            timeline.MaxClients,
+            timeline.Interpolation)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
+    }
 
-        _commands = timeline.ViewCommands;
-        _hltv = timeline.IsSourceTv;
+    /// <summary>A demo player over a demo's pre-read, before any host has run (D283 group G step 3a).</summary>
+    /// <param name="read">The demo's pre-read.</param>
+    /// <param name="interpolation">The watcher's schedule, <see cref="DemoPreRead.Interpolation"/>.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public DemoPlayer(DemoPreRead read, InterpolationSchedule interpolation)
+        : this(
+            (read ?? throw new ArgumentNullException(nameof(read))).ViewCommands,
+            read.IsSourceTv,
+            read.IntervalPerTick,
+            read.MaxClients,
+            interpolation ?? throw new ArgumentNullException(nameof(interpolation)))
+    {
+    }
+
+    private DemoPlayer(
+        IReadOnlyList<DemoViewCommand> commands, bool sourceTv, float intervalPerTick, int maxClients, InterpolationSchedule interpolation)
+    {
+        _commands = commands;
+        _hltv = sourceTv;
         _latestPacketTick = new int[_commands.Count];
 
         int latest = int.MinValue;
@@ -142,9 +165,9 @@ public sealed class DemoPlayer
         }
 
         NotSimpleBecause = Simple(_commands, out _bodyStart);
-        _interval = timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        _maxClients = timeline.MaxClients;
-        _interpolation = timeline.Interpolation;
+        _interval = intervalPerTick > 0f ? intervalPerTick : PlaybackClock.DefaultIntervalPerTick;
+        _maxClients = maxClients;
+        _interpolation = interpolation;
 
         _stamped = new int[_commands.Count];
 

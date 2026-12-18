@@ -2056,7 +2056,7 @@ public sealed class DemoTimeline
     /// (<c>0x180072e60</c>'s jump table), so they are not kept. Zeroed views included: the engine's current view is
     /// the last packet READ, whatever it holds.
     /// </remarks>
-    private readonly List<DemoViewCommand> _viewCommands;
+    private readonly IReadOnlyList<DemoViewCommand> _viewCommands;
 
     /// <summary>Which of <see cref="_viewCommands"/> carry a camera — a non-zero origin — in order.</summary>
     /// <remarks>
@@ -2152,7 +2152,7 @@ public sealed class DemoTimeline
         List<TimelineFrame> frames,
         List<ScenePropTrack>? props = null,
         List<ScenePropTrack>? playerTracks = null,
-        List<DemoViewCommand>? viewCommands = null,
+        IReadOnlyList<DemoViewCommand>? viewCommands = null,
         List<(int Tick, SceneViewmodel Weapon)>? viewmodels = null,
         List<(int Tick, ViewFog Fog)>? fog = null,
         List<SceneSound>? sounds = null,
@@ -4239,6 +4239,9 @@ public sealed class DemoTimeline
         private readonly IModelFacts? modelFacts;
         private readonly DemoHeader header;
         private readonly List<DemoCommand> commands;
+
+        /// <summary>The demo player's lists, read once at the start (group G step 3a); never written, so every copy shares it.</summary>
+        private readonly DemoPreRead preRead;
         private readonly long buildFrom;
         private readonly long commandTicks;
         private readonly long schemaTicks;
@@ -4405,7 +4408,6 @@ public sealed class DemoTimeline
         private readonly Dictionary<int, ScenePropTrack> tracks;
         private readonly List<ScenePropTrack> props;
         private readonly List<ScenePropTrack> playerTracks;
-        private readonly TailList<DemoViewCommand> viewCommands;
         private readonly TailList<RecordedUserCommand> userCommands;
         private readonly TailList<(int Tick, int Acknowledged)> packetAcknowledgements;
         private int? recorderSlot;
@@ -4435,7 +4437,6 @@ public sealed class DemoTimeline
             return conditions;
         }
 
-        private int maxClients;
         private uint? mapCrc;
         private bool isSourceTv;
         private string? levelName;
@@ -4444,7 +4445,6 @@ public sealed class DemoTimeline
 
         /// <summary>The bounds that delayed interpolation the most so far, Valve's defaults before any set (B849).</summary>
         private ServerConVars widestBounds = new();
-        private readonly TailList<(int Tick, ServerConVars ConVars)> conVarHistory;
         private readonly TailList<(int Tick, SceneViewmodel Weapon)> viewmodels;
 
         /// <summary>Each viewmodel entity's update ticks: what latches it back onto the interpolation list (B880 review 15, item 6).</summary>
@@ -4530,6 +4530,7 @@ public sealed class DemoTimeline
         {
         this.header = header;
         this.commands = commands;
+        preRead = DemoPreRead.Read(header.NetworkProtocol, commands);
         this.progress = progress;
         this.client = client;
         this.classes = classes;
@@ -4691,11 +4692,9 @@ public sealed class DemoTimeline
         // rather than always from C_HLTVCamera::Reset's defaults.
         director = [];
 
-        viewCommands = [];
         userCommands = [];
         packetAcknowledgements = [];
         recorderSlot = null;
-        maxClients = 0;
         mapCrc = null;
         isSourceTv = false;
         levelName = null;
@@ -4705,7 +4704,6 @@ public sealed class DemoTimeline
         // a caller because the values arrive as messages in this stream and nowhere else, and the
         // engine applies them the same way: at signon, and again whenever one changes mid-match.
         serverConVars = new();
-        conVarHistory = [];
         viewmodels = [];
         fogSamples = [];
         fogControllersSeen = 0;
@@ -4734,20 +4732,6 @@ public sealed class DemoTimeline
         reportEvery = Math.Max(1, commands.Count / ProgressReports);
         }
 
-        /// <summary>The last <c>net_Tick</c> among a packet's messages, or null when it carries none.</summary>
-        private static int? LastServerTick(IReadOnlyList<INetMessage> messages)
-        {
-            for (int index = messages.Count - 1; index >= 0; index--)
-            {
-                if (messages[index] is NetTickMessage tick)
-                {
-                    return tick.Tick;
-                }
-            }
-
-            return null;
-        }
-
         /// <summary>Walks commands, continuing from wherever the pass stands.</summary>
         /// <param name="batch">The next commands of the demo, in order.</param>
         public void Run(IEnumerable<DemoCommand> batch)
@@ -4770,12 +4754,6 @@ public sealed class DemoTimeline
             if (progress is not null && walked++ % reportEvery == 0)
             {
                 progress((double)walked / commands.Count);
-            }
-
-            // **The two commands that end `ParseAheadForInterval`** (B56): kept where they sit among the packets.
-            if (command.Type is DemoCommandType.SyncTick or DemoCommandType.Stop)
-            {
-                viewCommands.Add(new DemoViewCommand(command.Type, command.Tick, default));
             }
 
             // **The recorder's input, which prediction re-runs** (D205); a SourceTV demo records none.
@@ -4840,21 +4818,6 @@ public sealed class DemoTimeline
 
             messageTicks += Stopwatch.GetTimestamp() - readFrom;
 
-            // **The recorder's own camera, kept while the file is already open.** A viewer asking
-            // for it per frame cannot re-walk a 39 MB demo, and this loop is the only pass over
-            // the commands there is. Every packet, zeroed ones included: the demo player's current
-            // view is the last packet read, and a zeroed one is the engine's "set nothing". After
-            // the decode, so it carries the packet's last `net_Tick` — the server's clock, which
-            // `demo_retimeview` places the recorded origin on (finding 106, D238).
-            if (!block)
-            {
-                viewCommands.Add(new DemoViewCommand(
-                    command.Type,
-                    command.Tick,
-                    command.Prologue.Length >= RecordedView.SizeBytes ? RecordedView.Parse(command.Prologue.Span) : default,
-                    LastServerTick(messages)));
-            }
-
             foreach (INetMessage message in messages)
             {
                 // Which reads can relink a move child (B891 round 12), an empty snapshot included.
@@ -4904,9 +4867,6 @@ public sealed class DemoTimeline
                         // eye height, and picking whichever player moves like the camera would be
                         // an instrument that agrees with its own hypothesis.
                         recorderSlot = server.PlayerSlot;
-
-                        // `cl.m_nMaxClients`, which decides InterpolateViewpoint's rollback (B56).
-                        maxClients = server.MaxPlayers;
                         continue;
 
                     // **What the server changed, which for a mod is the whole of how it plays.**
@@ -4916,21 +4876,8 @@ public sealed class DemoTimeline
                     case SetConVarMessage convars:
                         serverConVars.Apply(convars);
 
-                        // A signon's set holds from where `EntityStateTable.ReadAt` places it (B843 reviews 4 to 7, one
-                        // rule with the clock since B880 review 12), as the light styles' does below. Every stamp is at
-                        // least the one before it, so `ServerConVarsAt`'s binary search holds whatever the stream does
-                        // (review 8, Fable, Gemini, Sonnet; a POV demo's packets can repeat a tick, finding 106): a
-                        // packet repeating a tick after a late signon takes the signon's stamp, a recorded bound beside
-                        // the same-tick one.
-                        int stamp = entities.ReadAt(read.Type, read.Tick);
-
-                        if (conVarHistory.Count > 0)
-                        {
-                            stamp = Math.Max(stamp, conVarHistory[conVarHistory.Count - 1].Tick);
-                        }
-
+                        // The history of these sets is the pre-read's (`DemoPreRead.ConVarChanges`, group G step 3a).
                         ServerConVars setNow = serverConVars.Snapshot();
-                        conVarHistory.Add((stamp, setNow));
 
                         // The bounds that delay the most anywhere in the recording, which a checkpoint's reach covers (B849).
                         if (client.Amount(setNow) > client.Amount(widestBounds))
@@ -6283,7 +6230,7 @@ public sealed class DemoTimeline
         /// </remarks>
         private ITailList[] Outputs() =>
         [
-            frames, sounds, soundscapes, director, viewCommands, userCommands, packetAcknowledgements, conVarHistory,
+            frames, sounds, soundscapes, director, userCommands, packetAcknowledgements,
             viewmodels, fogSamples, gameEvents, userMessages, voice, voiceInits,
         ];
 
@@ -6506,12 +6453,11 @@ public sealed class DemoTimeline
             lease.Refuse("trim");
             int tracksFrom = trackCut;
 
-            // **The schedule `Finish` would build, from the con vars read so far** (B920 round 5): a trim's carries
-            // are scanned under each track's own schedule, which until `Finish` was Valve's default — so a server's
-            // bounds read before the cut were not the delay a carried settle was found under. Every frame through
-            // the cut runs under steps read by then; the steps still to come start after it.
-            InterpolationSchedule interpolation =
-                InterpolationSchedule.From(client, new ServerConVars(), conVarHistory, interval);
+            // **The schedule `Finish` builds** (B920 round 5): a trim's carries are scanned under each track's own
+            // schedule, which until `Finish` was Valve's default — so a server's bounds read before the cut were not the
+            // delay a carried settle was found under. The pre-read holds every step (group G step 3a); a step read after
+            // the cut starts after it, so every frame through the cut runs under the steps read by then.
+            InterpolationSchedule interpolation = preRead.Interpolation(client);
 
             foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
@@ -6555,11 +6501,8 @@ public sealed class DemoTimeline
                 [.. gameEvents.Where(fired => fired.Tick >= cut && fired.Tick < trackCut).Select(fired => fired.Tick).Distinct()]);
             soundscapes.DropBefore(sample => sample.Tick, cut);
             director.DropBefore(shot => shot.Tick, cut);
-            viewCommands.DropBefore(command => command.Tick, cut);
             userCommands.DropBefore(command => command.Tick, cut);
             packetAcknowledgements.DropBefore(ack => ack.Tick, cut);
-            // `conVarHistory` is kept whole (B920 round 6, item 2): a later trim builds its schedule from it, and every
-            // step before the one in force is a frame's delay the carries scan under. A match holds a few.
             // By stream: `viewmodels` interleaves every player's two hands, each written only on CHANGE, so the record in
             // force for one can sit far behind the cut — a plain tick cut lost it (f12: 50 of 80 seeks differed).
             viewmodels.DropBefore(sample => sample.Tick, sample => (sample.Weapon.OwnerEntityIndex, sample.Weapon.IsMainHand), cut);
@@ -6672,7 +6615,7 @@ public sealed class DemoTimeline
             // The schema and everything under it never change once parsed; walked once, then shared by every snapshot.
             schemaGraph ??= StateCopy.Reachable(schema);
 
-            HashSet<object> shared = new(schemaGraph, ReferenceEqualityComparer.Instance) { commands, schemaGraph };
+            HashSet<object> shared = new(schemaGraph, ReferenceEqualityComparer.Instance) { commands, schemaGraph, preRead };
             shared.UnionWith(decoder.SchemaDerived());
 
             if (classes is not null)
@@ -6802,10 +6745,8 @@ public sealed class DemoTimeline
             heard = [.. heard.OrderBy(sound => sound.Tick)];
         }
 
-        // The viewer's own interp (`cl_interp` and friends from its config), under the server's bounds as they stand at each
-        // tick (B849): `GetClientInterpAmount` is computed when asked, so a bound set mid-recording delays from its tick on.
-        IReadOnlyList<(int Tick, ServerConVars ConVars)> conVarChanges = conVarHistory.HandOut();
-        InterpolationSchedule interpolation = InterpolationSchedule.From(client, new ServerConVars(), conVarChanges, interval);
+        // The pre-read's schedule, the one `DemoPlayer` reads (group G step 3a).
+        InterpolationSchedule interpolation = preRead.Interpolation(client);
 
         foreach (ScenePropTrack track in props.Concat(playerTracks))
         {
@@ -6813,17 +6754,17 @@ public sealed class DemoTimeline
         }
 
         return new DemoTimeline(
-            frames.HandOut(), props, playerTracks, viewCommands.HandOut(), viewmodels.HandOut(), fogSamples.HandOut(), heard,
+            frames.HandOut(), props, playerTracks, preRead.ViewCommands, viewmodels.HandOut(), fogSamples.HandOut(), heard,
             soundscapes.HandOut(), director.HandOut(), end.FirstStated)
         {
-            MaxClients = maxClients,
+            MaxClients = preRead.MaxClients,
             Interpolation = interpolation,
             Clock = entities.Clock,
             ReadAFullSnapshot = entities.SignonFull,
             ViewmodelUpdates = viewmodelUpdates,
             FogControllersSeen = fogControllersSeen,
             FogControllerProperties = fogProperties,
-            IntervalPerTick = interval,
+            IntervalPerTick = preRead.IntervalPerTick,
             Roster = end.Everyone,
             GameEvents = gameEvents.HandOut(),
             UserMessages = userMessages.HandOut(),
@@ -6862,11 +6803,11 @@ public sealed class DemoTimeline
             Scenes = choreography,
             ServerConVars = end.ServerConVars,
             StopTick = end.StopTick,
-            ConVarChanges = conVarChanges,
+            ConVarChanges = preRead.ConVarChanges,
             UserCommands = userCommands.HandOut(),
             PacketAcknowledgements = packetAcknowledgements.HandOut(),
             MapCrc = mapCrc,
-            IsSourceTv = isSourceTv,
+            IsSourceTv = preRead.IsSourceTv,
             ProvisionsRegistered = weaponModels.ProvisionsAdded,
             ParityReapplications = weaponModels.ParityReapplications,
             LocalVision = weaponModels.Vision,

@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>
+/// **The quick pre-read** (D283 group G step 3a): one in-order parse of a recording at open that keeps only the small lists
+/// `DemoPlayer` reads before any host has run, and none of the messages.
+/// </summary>
+/// <remarks>
+/// The owner on D283: *"running from the front, without anything in memory, because valve does not keep jack shit from
+/// the demo in memory"*; his Q2 answer allows a quick pre-read for what the look-ahead extras need (`demo_retimeview`,
+/// D238, reads ±333 packets of server ticks). *Measured* (the `message-parse` probe, f12, Release): 1.8 s for 96,596
+/// commands and 277,262 messages, 173 MiB allocated and none kept, against a 58 MiB file.
+///
+/// Each value is read as the engine's client reads it: every command at the tick `CDemoPlayer::ReadPacket` reads it on
+/// (<see cref="ReadTicks"/>); `ProcessServerInfo` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1801f9720</c>) sets the
+/// tick interval (inside its accepted range), `cl.m_nMaxClients` and `IsHLTV`; `ProcessSetConVar` sets each value as read.
+/// </remarks>
+public sealed class DemoPreRead
+{
+    private DemoPreRead(List<DemoViewCommand> viewCommands, List<(int Tick, ServerConVars ConVars)> conVarChanges)
+    {
+        ViewCommands = viewCommands;
+        ConVarChanges = conVarChanges;
+    }
+
+    /// <summary>
+    /// Every packet and signon with its <c>democmdinfo_t</c> and last <c>net_Tick</c>, and each <c>dem_synctick</c> and
+    /// <c>dem_stop</c> where it sits, in stream order: the demo player's commands (B56, D238). A packet's tick is the one it
+    /// is read on; a signon keeps its block tick.
+    /// </summary>
+    internal IReadOnlyList<DemoViewCommand> ViewCommands { get; }
+
+    /// <summary>The server's convars after each set, at the tick it is read on and never before the set ahead of it.</summary>
+    /// <remarks>
+    /// A signon's set holds from where <see cref="ReadTicks.ReadAt"/> places it (B843 reviews 4 to 7, one rule with the
+    /// clock since B880 review 12). Every stamp is at least the one before it, so `ServerConVarsAt`'s binary search holds
+    /// whatever the stream does (B843 review 8; a POV demo's packets can repeat a tick, finding 106): a packet repeating a
+    /// tick after a late signon takes the signon's stamp.
+    /// </remarks>
+    internal IReadOnlyList<(int Tick, ServerConVars ConVars)> ConVarChanges { get; }
+
+    /// <summary>Whether `svc_ServerInfo` said SourceTV: `engine->IsHLTV()`.</summary>
+    public bool IsSourceTv { get; private init; }
+
+    /// <summary>The server's tick interval, or 0 when no accepted one was read.</summary>
+    public float IntervalPerTick { get; private init; }
+
+    /// <summary>`cl.m_nMaxClients`, or 0 before any `svc_ServerInfo`.</summary>
+    public int MaxClients { get; private init; }
+
+    /// <summary>
+    /// The watcher's own interp (`cl_interp` and friends from his config) under the server's bounds as they stand at each
+    /// tick (B849): `GetClientInterpAmount` is computed when asked, so a bound set mid-recording delays from its tick on.
+    /// </summary>
+    /// <param name="client">The watcher's settings.</param>
+    /// <returns>The schedule.</returns>
+    public InterpolationSchedule Interpolation(ClientInterp client) =>
+        InterpolationSchedule.From(client, new ServerConVars(), ConVarChanges, IntervalPerTick);
+
+    /// <summary>Reads a whole demo file.</summary>
+    /// <param name="file">The file, header included.</param>
+    /// <returns>The lists.</returns>
+    public static DemoPreRead Read(ReadOnlyMemory<byte> file) =>
+        Read(DemoHeader.Parse(file.Span).NetworkProtocol, DemoCommandReader.Read(file[DemoHeader.SizeBytes..]));
+
+    /// <summary>Reads a demo's commands, in file order.</summary>
+    /// <param name="networkProtocol">The header's network protocol, which the message reader needs.</param>
+    /// <param name="commands">The commands.</param>
+    /// <returns>The lists.</returns>
+    internal static DemoPreRead Read(int networkProtocol, IEnumerable<DemoCommand> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+
+        NetDecodeState state = new() { NetworkProtocol = (ushort)networkProtocol };
+        ReadTicks ticks = new();
+        ServerConVars conVars = new();
+        List<DemoViewCommand> views = [];
+        List<(int Tick, ServerConVars ConVars)> changes = [];
+        float interval = 0f;
+        bool sourceTv = false;
+        int maxClients = 0;
+
+        foreach (DemoCommand command in DemoPacketReader.ReadAhead(commands))
+        {
+            if (command.Type == DemoCommandType.Packet)
+            {
+                ticks.NotePacket(command.Tick);
+            }
+
+            int readAt = ticks.ReadAt(command.Type, command.Tick);
+
+            if (command.Type is DemoCommandType.SyncTick or DemoCommandType.Stop)
+            {
+                views.Add(new DemoViewCommand(command.Type, readAt, default));
+                continue;
+            }
+
+            if (command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))
+            {
+                continue;
+            }
+
+            int? serverTick = null;
+
+            // A packet that cannot be read to its end gives what was read before the fault (`NetMessageReader` reports a
+            // stop rather than throwing), so a broken packet costs only itself (D224), as it does the host.
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state)!)
+            {
+                switch (message)
+                {
+                    case NetTickMessage netTick:
+                        serverTick = netTick.Tick;
+                        break;
+
+                    case ServerInfoMessage server:
+                        interval = DemoHost.AcceptsTickInterval(server.IntervalPerTick) ? server.IntervalPerTick : interval;
+                        sourceTv = server.IsSourceTv;
+                        maxClients = server.MaxPlayers;
+                        break;
+
+                    case SetConVarMessage set:
+                        conVars.Apply(set);
+                        changes.Add((changes.Count > 0 ? Math.Max(readAt, changes[^1].Tick) : readAt, conVars.Snapshot()));
+                        break;
+
+                    case PacketEntitiesMessage { IsFullSnapshot: true }:
+                        ticks.NoteFullSnapshot();
+                        break;
+
+                    default:
+                        break;
+                }
+            }
+
+            views.Add(new DemoViewCommand(
+                command.Type,
+                command.Type == DemoCommandType.Signon ? command.Tick : readAt,
+                command.Prologue.Length >= RecordedView.SizeBytes ? RecordedView.Parse(command.Prologue.Span) : default,
+                serverTick));
+        }
+
+        return new DemoPreRead(views, changes) { IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients };
+    }
+}

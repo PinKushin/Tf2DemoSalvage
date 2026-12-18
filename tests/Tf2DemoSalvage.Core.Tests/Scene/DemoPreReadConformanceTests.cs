@@ -1,0 +1,169 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// **The quick pre-read** (D283 group G step 3a): one in-order parse at open that keeps only what `DemoPlayer` reads
+/// before a host has run, the owner's Q2 answer to *"valve does not keep jack shit from the demo in memory"*. Each list
+/// is the one a client's demo player builds as it reads: `CDemoPlayer::ReadPacket` (engine.dll x64 PE stamp
+/// <c>0x6AC41507</c>, <c>0x1800741e0</c>) reads every command through the first full <c>PacketEntities</c> on playback's
+/// first frame (<c>0x18006ac80</c> moves signon state 5 to 6) and a later packet at its own tick; `ProcessServerInfo`
+/// (<c>0x1801f9720</c>) sets the tick interval, `cl.m_nMaxClients` and `IsHLTV`; `ProcessSetConVar` sets each value as it is
+/// read.
+/// </summary>
+public sealed class DemoPreReadConformanceTests
+{
+    /// <summary>The full packet at demo 6 is read on frame 0, a later packet at 6 at 6, the one at 7 at 7.</summary>
+    [Test]
+    public void Read_AFullFirstPacketThenAPacketAtItsTick_StampsTheFirstZeroAndTheRestTheirTicks()
+    {
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            Full(SyntheticViews.Packet(6, (6f, 0f, 0f))),
+            SyntheticViews.Packet(6, (60f, 0f, 0f)),
+            SyntheticViews.Packet(7, (7f, 0f, 0f))));
+
+        PacketTicks(read).ShouldBe([0, 6, 7]);
+        read.ViewCommands.Where(static command => command.IsPacket).Select(static command => command.View.Origin.X).ShouldBe([6f, 60f, 7f]);
+    }
+
+    /// <summary>A packet with no entities (5) and a delta (6) leave signon state 5, so they and the full one (8) read on frame 0.</summary>
+    [Test]
+    public void Read_AFirstPacketThatIsNotFull_StampsZeroThroughTheFirstFullPacket()
+    {
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            SyntheticViews.Packet(5, (5f, 0f, 0f)),
+            With(SyntheticViews.Packet(6, (6f, 0f, 0f)), new PacketEntitiesMessage(64, true, 5, false, 0, 0, false, default)),
+            Full(SyntheticViews.Packet(8, (8f, 0f, 0f))),
+            SyntheticViews.Packet(9, (9f, 0f, 0f))));
+
+        PacketTicks(read).ShouldBe([0, 0, 0, 9]);
+    }
+
+    /// <summary>
+    /// Every packet and signon is kept, with each packet's last <c>net_Tick</c> (the server tick `demo_retimeview` places
+    /// the view on, D238); `dem_synctick` and `dem_stop` are kept where they sit, as `ParseAheadForInterval` reads them.
+    /// </summary>
+    [Test]
+    public void Read_APacketWithANetTickBetweenSyncAndStop_KeepsEveryCommandInOrderWithItsServerTick()
+    {
+        DemoPreRead read = DemoPreRead.Read(SyntheticViews.Demo(
+            SyntheticViews.SyncTick(0),
+            SyntheticViews.Packet(10, (1f, 2f, 3f), serverTick: 5010),
+            SyntheticViews.Stop(11)));
+
+        read.ViewCommands.Select(static command => (command.Type, command.Tick, command.ServerTick)).ShouldBe(
+        [
+            (DemoCommandType.Packet, 0, null),
+            (DemoCommandType.Packet, 0, null),
+            (DemoCommandType.SyncTick, 0, null),
+            (DemoCommandType.Packet, 10, 5010),
+            (DemoCommandType.Stop, 11, null),
+        ]);
+    }
+
+    /// <summary>`ProcessServerInfo`'s three: the interval, `cl.m_nMaxClients` and `IsHLTV`.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Read_AServerInfo_KeepsTheIntervalTheMaxClientsAndWhetherItIsSourceTv(bool sourceTv)
+    {
+        DemoPreRead read = DemoPreRead.Read(SyntheticViews.Demo(7, [SyntheticViews.Packet(10, (1f, 2f, 3f))], sourceTv));
+
+        (read.IntervalPerTick, read.MaxClients, read.IsSourceTv).ShouldBe((SyntheticViews.Interval, 7, sourceTv));
+    }
+
+    /// <summary>With no `svc_ServerInfo` nothing is set: interval 0, which `DemoPlayer` replaces with TF2's own.</summary>
+    [Test]
+    public void Read_NoServerInfo_LeavesTheIntervalAndMaxClientsAtZero()
+    {
+        DemoPreRead read = DemoPreRead.Read(Demo(Full(SyntheticViews.Packet(6, (6f, 0f, 0f)))));
+
+        (read.IntervalPerTick, read.MaxClients, read.IsSourceTv).ShouldBe((0f, 0, false));
+    }
+
+    /// <summary>
+    /// A set read on frame 0 holds from 0; a set in a packet after the first full update from that packet's tick; a later
+    /// signon from just past the last packet read (`EntityStateTable.ReadAt`), each holding every value set before it; and
+    /// a packet repeating tick 9 after that signon takes the signon's 10, so the history never runs backwards.
+    /// </summary>
+    [Test]
+    public void Read_ConVarsSetBeforeTheFullUpdateInALaterPacketAndInALateSignon_StampsEachWhereItIsRead()
+    {
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            With(SyntheticViews.Packet(6, default), Set("sv_maxspeed", "400")),
+            Full(SyntheticViews.Packet(6, default)),
+            With(SyntheticViews.Packet(9, default), Set("sv_gravity", "600")),
+            new DemoCommand(DemoCommandType.Signon, 70_000, Set(9, "sv_maxspeed", "520"), new byte[RecordedView.SizeBytes + 8]),
+            With(SyntheticViews.Packet(9, default), Set("sv_gravity", "700"))));
+
+        read.ConVarChanges.Select(static change => (change.Tick, change.ConVars.Value("sv_maxspeed"), change.ConVars.Value("sv_gravity"))).ShouldBe(
+        [
+            (0, "400", "800"),
+            (9, "400", "600"),
+            (10, "520", "600"),
+            (10, "520", "700"),
+        ]);
+    }
+
+    /// <summary>
+    /// A packet whose messages cannot be read costs only itself (D224): `NetMessageReader` reports a stop rather than
+    /// throwing, and the demo player reads on, so the packet and every one after it are still the player's commands.
+    /// </summary>
+    [Test]
+    public void Read_APacketThatCannotBeRead_KeepsItAndEveryCommandAfterIt()
+    {
+        DemoCommand broken = SyntheticViews.Packet(8, (8f, 0f, 0f)) with { Payload = new byte[] { 0xff, 0xff, 0xff, 0xff, 0xff } };
+
+        DemoPreRead read = DemoPreRead.Read(Demo(
+            Full(SyntheticViews.Packet(6, (6f, 0f, 0f))),
+            SyntheticViews.Packet(7, (7f, 0f, 0f)),
+            broken,
+            SyntheticViews.Packet(9, (9f, 0f, 0f))));
+
+        PacketTicks(read).ShouldBe([0, 7, 8, 9]);
+    }
+
+    /// <summary>
+    /// A demo player built from the pre-read alone, before any timeline, plays as the engine does: on a single-player
+    /// server whose `sv_client_min_interp_ratio` rises to 4 at tick 110, the view at 120.5 rolls back 1 + (int)(0.2 / 0.015
+    /// + 0.5) = 14 ticks, to 106.5, where the line is at 426 (`CDemoPlayer::InterpolateViewpoint`, B849). That needs every
+    /// value the pre-read holds: the view commands, `cl.m_nMaxClients`, the interval, and the convar history's schedule.
+    /// </summary>
+    [Test]
+    public void DemoPlayer_BuiltFromThePreReadOnASinglePlayerServerAfterTheBoundsRose_RollsBackByTheAmountThen()
+    {
+        List<DemoCommand> commands = [.. SyntheticViews.Run(100, 130, tick => SyntheticViews.Packet(tick, (tick * 4f, 0f, 0f), (0f, 10f, 0f)))];
+        commands.Insert(
+            commands.FindIndex(command => command.Tick >= 110),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 110, Set("sv_client_min_interp_ratio", "4")));
+        DemoPreRead read = DemoPreRead.Read(SyntheticViews.Demo(1, commands));
+        DemoPlayer player = new(read, read.Interpolation(new ClientInterp()))
+        {
+            ConVars = () => DemoViewConVars.Defaults with { RetimeView = false },
+        };
+
+        player.InterpolateViewpoint(120.5).ShouldNotBeNull().Origin.X.ShouldBe(426f, 1e-3f);
+    }
+
+    private static int[] PacketTicks(DemoPreRead read) =>
+        [.. read.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
+
+    private static DemoCommand Full(DemoCommand packet) => packet with { Payload = SyntheticDemo.SignonFull().Payload };
+
+    private static DemoCommand With(DemoCommand packet, INetMessage message) =>
+        packet with { Payload = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, packet.Tick, message).Payload };
+
+    private static SetConVarMessage Set(string name, string value) => new([new KeyValuePair<string, string>(name, value)]);
+
+    private static System.ReadOnlyMemory<byte> Set(int tick, string name, string value) =>
+        SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, Set(name, value)).Payload;
+
+    private static byte[] Demo(params DemoCommand[] packets) =>
+        SyntheticDemo.AsRecorded(
+            SyntheticDemo.DefaultProtocol,
+            [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), .. packets]);
+}
